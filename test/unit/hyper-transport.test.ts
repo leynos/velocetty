@@ -56,7 +56,9 @@ const registerHyperModuleMocks = () => {
 };
 
 let Hyper: HyperComponent;
+
 let cleanupHappyDom: (() => void) | null = null;
+
 let moduleInstanceCounter = 0;
 
 const loadHyperComponent = async () => {
@@ -86,6 +88,8 @@ afterEach(() => {
 });
 
 const buildHyperProps = (overrides: Partial<HyperProps> = {}): HyperProps => ({
+  isSettingsOpen: false,
+  isSettingsSurfaceActive: false,
   isMac: false,
   customCSS: '',
   uiFontFamily: 'sans-serif',

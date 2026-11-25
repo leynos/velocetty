@@ -18,6 +18,7 @@ import {connect} from '../utils/plugins';
 
 import {HeaderContainer} from './header';
 import NotificationsContainer from './notifications';
+import SettingsContainer from './settings';
 import TermsContainer from './terms';
 import * as styles from './hyper.module.css';
 
@@ -26,6 +27,13 @@ const isMac = /Mac/.test(navigator.userAgent);
 const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedRef<HTMLDivElement>) {
   const terms = useRef<Terms | null>(null);
   const bundle = useDispatcherBundle();
+
+  const handleFocusActive = (uid?: string | null) => {
+    const term = uid && terms.current?.getTermByUid(uid);
+    if (term) {
+      term.focus();
+    }
+  };
 
   useEffect(() => {
     if (!bundle) {
@@ -38,27 +46,12 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     handleFocusActive(props.activeSession);
   }, [props.activeSession]);
 
-  const handleFocusActive = (uid?: string | null) => {
-    const term = uid && terms.current?.getTermByUid(uid);
-    if (term) {
-      term.focus();
-    }
-  };
-
   const handleSelectAll = () => {
     const term = terms.current?.getActiveTerm();
     if (term) {
       term.selectAll();
     }
   };
-
-  useEffect(() => {
-    const onSelectAll = handleSelectAll;
-    transport.on('term selectAll', onSelectAll);
-    return () => {
-      transport.off('term selectAll', onSelectAll);
-    };
-  }, []);
 
   const onTermsRef = (_terms: Terms | null) => {
     terms.current = _terms;
@@ -72,12 +65,28 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
   };
 
   useEffect(() => {
+    // Returning from settings restores focus explicitly: the terminal keeps
+    // its session, and the browser does not focus it for us.
+    if (!props.isSettingsSurfaceActive) {
+      handleFocusActive(props.activeSession);
+    }
+  }, [props.isSettingsSurfaceActive]);
+
+  const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
+
+  useEffect(() => {
     return () => {
       bundle?.keybindings.reset();
     };
   }, [bundle]);
 
-  const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
+  useEffect(() => {
+    const onSelectAll = handleSelectAll;
+    transport.on('term selectAll', onSelectAll);
+    return () => {
+      transport.off('term selectAll', onSelectAll);
+    };
+  }, []);
   const borderWidth = isMac_ ? '' : `${maximized ? '0' : '1'}px`;
   stylis.set({prefix: false});
   return (
@@ -87,7 +96,21 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
         className={`${styles.hyperMain} ${isMac_ ? styles.hyperMainRounded : ''} ${fullScreen ? 'fullScreen' : ''}`}
       >
         <HeaderContainer />
-        <TermsContainer ref_={onTermsRef} />
+        <div className={styles.surfaceHost}>
+          <div
+            className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? styles.surfaceLayerOffscreen : ''}`}
+            inert={props.isSettingsSurfaceActive}
+          >
+            <TermsContainer ref_={onTermsRef} />
+          </div>
+          {props.isSettingsOpen && (
+            <div
+              className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? '' : styles.surfaceLayerOffscreen}`}
+            >
+              <SettingsContainer isActive={props.isSettingsSurfaceActive} />
+            </div>
+          )}
+        </div>
         {props.customInnerChildren}
       </div>
 
@@ -113,6 +136,8 @@ const mapStateToProps = (state: HyperState) => {
     uiFontFamily: state.ui.uiFontFamily,
     borderColor: state.ui.borderColor,
     activeSession: state.sessions.activeUid,
+    isSettingsSurfaceActive: state.settingsTab.isActive,
+    isSettingsOpen: state.settingsTab.isOpen,
     backgroundColor: state.ui.backgroundColor,
     maximized: state.ui.maximized,
     fullScreen: state.ui.fullScreen,
@@ -127,3 +152,4 @@ const HyperContainer = connect(mapStateToProps, mapDispatchToProps, undefined, {
 export default HyperContainer;
 
 export type HyperConnectedProps = ReturnType<typeof mapStateToProps>;
+// weave: run 'weave explain lib/containers/hyper.tsx' for per-hunk detail, 'weave check' to verify your resolution
