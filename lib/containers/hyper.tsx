@@ -34,7 +34,6 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
       term.focus();
     }
   };
-
   useEffect(() => {
     if (!bundle) {
       return;
@@ -72,6 +71,7 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     }
   }, [props.isSettingsSurfaceActive]);
 
+
   const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
 
   useEffect(() => {
@@ -106,6 +106,7 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
           {props.isSettingsOpen && (
             <div
               className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? '' : styles.surfaceLayerOffscreen}`}
+              inert={!props.isSettingsSurfaceActive}
             >
               <SettingsContainer isActive={props.isSettingsSurfaceActive} />
             </div>
@@ -152,4 +153,5 @@ const HyperContainer = connect(mapStateToProps, mapDispatchToProps, undefined, {
 export default HyperContainer;
 
 export type HyperConnectedProps = ReturnType<typeof mapStateToProps>;
+// weave: run 'weave explain lib/containers/hyper.tsx' for per-hunk detail, 'weave check' to verify your resolution
 // weave: run 'weave explain lib/containers/hyper.tsx' for per-hunk detail, 'weave check' to verify your resolution
