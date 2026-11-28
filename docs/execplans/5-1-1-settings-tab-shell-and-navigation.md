@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **194 non-Plan files** and **17,889 net
-non-generated lines** at `fea2676e`. Each revision entry in the revision note
+current candidate delivers **200 non-Plan files** and **18,417 net
+non-generated lines** at `8d66d9be`. Each revision entry in the revision note
 records the count at the head it names, so those earlier figures are historical
 rather than current. The excess is recorded here as the escalation the
 tolerance requires, and the maintainer's acceptance of the raised counts is
@@ -174,6 +174,9 @@ Reasons for the excess:
   attempt, added the self-write, file-state, queue, key-concern, composition,
   defaults, and serializer modules, and moved the panel vocabulary into the
   renderer, each with its own suite.
+- The refreshed pre-merge round added the one writer composition, the injected
+  plugin runtime port, the validation and projection split of the settings
+  service, the reset key rule, and the proof-tooling tests the checks named.
 
 No new runtime or development dependency was added beyond the pre-approved
 `fast-check` and `lemmascript`. No plugin-facing hook signature changed.
@@ -2671,6 +2674,60 @@ the expanded table and the repairs they depend on.
 Recorded count: 194 non-Plan files and 17,889 net non-generated lines at
 `fea2676e`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
 nixie clean; 1,350 unit tests across 154 files with zero failures; the four
+proof summaries verify 1, 8, 9 and 11 programs with zero errors;
+`make build-fast` clean; packaged settings deep E2E passing;
+`cs delta origin/main` reports no new issue.
+
+2026-11-28: thirtieth round, the refreshed pre-merge table's two errors and its
+developer-documentation and domain warnings.
+
+1. **Testing — proof tooling.** `prove-guards.test.ts` now pins an early
+   `0 verified` summary followed by a positive one (verified to fail against a
+   last-count-only script), admits the `StringSplit` axiom, and refuses an
+   unlisted axiom. `test/unit/check-proof-freshness.test.ts` drives the real
+   checker in a fixture: matching passes, a hand-edited artefact fails with its
+   differing lines, the committed text is restored, and an empty list skips
+   generation.
+2. **Unit Architecture — one composition.** `createConfigWriterDependencies`
+   (`app/config/config-writer-composition.ts`) is the only assembly of the
+   writer's `ports`, `reporting`, and `revision` groups. Both
+   `app/settings/settings-composition.ts` and `app/runtime/plugin-runtime.ts`
+   call it; `app/start.ts` is the only production supplier of the clock,
+   process identity, write token, and revision record.
+3. **Unit Architecture — service split.** `settings-service.ts` drops from 321
+   to 202 lines: pure validation is `app/settings/settings-validation.ts` and
+   the protocol projection is `app/settings/settings-projection.ts`. The
+   snapshot read is `readSnapshot` in the service, the gateway, and the hook.
+   `test/unit/settings-composition.test.ts` injects a fake token, process ID,
+   and revision port, asserts the writer used them, and asserts a read leaves
+   the file unchanged.
+4. **Unit Architecture — plugin port.** The plugin runtime no longer binds
+   `createNodeConfigFileSystem`; `app/plugins.ts` gains
+   `configurePluginRuntime`, which `app/start.ts` calls with the shared port
+   and runtime. The writer contract names the plugin namespace as the only
+   no-op guard exemption.
+5. **Domain Architecture — reset rule.** `resetValue` refuses a key outside
+   `isWritableSettingKey` before any read, with a service-level regression that
+   a `plugins` reset is `not-editable` and writes nothing. The diagnostic
+   predicate moved to `app/config/key-concerns.ts`, so `app/config` no longer
+   imports `app/settings`.
+6. **Domain Architecture — one write policy.** Not implemented: moving
+   `SETTINGS_WRITE_POLICY` into `shared/src/settings/` contradicts the
+   packaging rule. `scripts/check-package-boundaries.mjs` rejects a runtime
+   `@shared/*` import from `app/` because `dist/app` has no alias resolution,
+   and `app/tsconfig.build.json` compiles only `app/`. The dated ADR 009
+   addendum records the exception and the parity suite as the control; the
+   disposition is recorded on the PR rather than silently skipped.
+7. **Developer Documentation.** The guide now names
+   `createConfigWriterDependencies`, `createWriteQueue`,
+   `createConfiguredSettingsService`, `concernsKeyPath`, `defaultsConfigOf`,
+   `getConfigDefaults`, `settingsRejectionLine`, and the `stringifyJson5` move
+   with `validateConfigOptions` as the schema entry point; the architecture
+   document describes the queue and the composition root.
+
+Recorded count: 200 non-Plan files and 18,417 net non-generated lines at
+`8d66d9be`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
+nixie clean; 1,359 unit tests across 155 files with zero failures; the four
 proof summaries verify 1, 8, 9 and 11 programs with zero errors;
 `make build-fast` clean; packaged settings deep E2E passing;
 `cs delta origin/main` reports no new issue.
