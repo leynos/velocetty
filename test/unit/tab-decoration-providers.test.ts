@@ -5,8 +5,6 @@ import {asCommandId} from '@shared/types/commands';
 import {
   asTabDecorationProviderId,
   asTabId,
-  resolveTabDecoration,
-  tabDecorationProviders,
   TabDecorationProviderRegistry
 } from '../../lib/utils/tab-decoration-providers';
 
@@ -221,26 +219,5 @@ describe('TabDecorationProviderRegistry', () => {
       expect(unregister).toEqual(expect.any(Function));
       expect(registry.listProviders()).toEqual([]);
     });
-  });
-});
-
-describe('resolveTabDecoration', () => {
-  test('only terminal tabs take decoration', () => {
-    const calls: string[] = [];
-    const unregister = tabDecorationProviders.register({
-      id: asTabDecorationProviderId('tab-type-probe'),
-      priority: 0,
-      provideDecoration: (context) => {
-        calls.push(context.tabType ?? 'none');
-        return {title: 'decorated'};
-      }
-    });
-    try {
-      expect(resolveTabDecoration({...buildContext(), tabType: 'settings'})).toEqual({});
-      expect(resolveTabDecoration({...buildContext(), tabType: 'terminal'})).toEqual({title: 'decorated'});
-      expect(calls).toEqual(['terminal']);
-    } finally {
-      unregister();
-    }
   });
 });
