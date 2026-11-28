@@ -225,27 +225,22 @@ describe('TabDecorationProviderRegistry', () => {
 });
 
 describe('resolveTabDecoration', () => {
-  const probes = [
-    {name: 'settings', tabType: 'settings' as const, expected: {}, calls: 0},
-    {name: 'terminal', tabType: 'terminal' as const, expected: {title: 'decorated'}, calls: 1}
-  ];
-
-  for (const probe of probes) {
-    test(`a ${probe.name} tab ${probe.calls === 0 ? 'takes no decoration' : 'still reaches the providers'}`, () => {
-      const provider = mock(() => ({title: 'decorated'}));
-      const unregister = tabDecorationProviders.register({
-        id: asTabDecorationProviderId(`${probe.name}-probe`),
-        priority: 0,
-        provideDecoration: provider
-      });
-      try {
-        const decoration = resolveTabDecoration({...buildContext(), tabType: probe.tabType});
-
-        expect(decoration).toMatchObject(probe.expected);
-        expect(provider).toHaveBeenCalledTimes(probe.calls);
-      } finally {
-        unregister();
+  test('only terminal tabs take decoration', () => {
+    const calls: string[] = [];
+    const unregister = tabDecorationProviders.register({
+      id: asTabDecorationProviderId('tab-type-probe'),
+      priority: 0,
+      provideDecoration: (context) => {
+        calls.push(context.tabType ?? 'none');
+        return {title: 'decorated'};
       }
     });
-  }
+    try {
+      expect(resolveTabDecoration({...buildContext(), tabType: 'settings'})).toEqual({});
+      expect(resolveTabDecoration({...buildContext(), tabType: 'terminal'})).toEqual({title: 'decorated'});
+      expect(calls).toEqual(['terminal']);
+    } finally {
+      unregister();
+    }
+  });
 });
