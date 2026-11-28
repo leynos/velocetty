@@ -207,6 +207,34 @@ test('setRuntimePluginEnabledPersisted updates enabled flag in JSON5 namespace',
   expect(pluginSettings.enabled).toBe(false);
 });
 
+test('an out-of-order stored plugin key does not block the enabled write', () => {
+  // The writer stores objects with sorted keys, so the merged value's key order
+  // (defaults first, then the stored `alpha`) differs from the file's. The
+  // round-trip comparison must canonicalize rather than refuse the write.
+  const {fileSystem, getContent, getWrites} = createReadWritePair(`{
+    config: {
+      plugins: {
+        "${GOLDEN_PATH_PLUGIN_ID}": {enabled: true, message: "demo", tabPrefix: "GP", alpha: "first"}
+      }
+    },
+  }`);
+
+  const updated = setRuntimePluginEnabledPersisted(GOLDEN_PATH_PLUGIN_ID, false, {
+    configFilePath: CONFIG_PATH,
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
+  });
+
+  expect(updated.enabled).toBe(false);
+  expect(getWrites()).toHaveLength(1);
+
+  const persisted = ensureJsonObject(JSON5.parse(getContent()));
+  const config = ensureJsonObject(persisted.config);
+  const plugins = ensureJsonObject(config.plugins);
+  const pluginSettings = ensureJsonObject(plugins[GOLDEN_PATH_PLUGIN_ID]);
+  expect(pluginSettings).toMatchObject({enabled: false, alpha: 'first'});
+});
+
 test('ensureRuntimePluginSettingsPersisted preserves unchanged comments and formatting', () => {
   const initialContent = `{
   // keep root comment and spacing

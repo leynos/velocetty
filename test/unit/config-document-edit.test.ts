@@ -43,6 +43,12 @@ const SCENARIOS: readonly Scenario[] = [
     editedTo: {config: {fontSize: 16}}
   },
   {
+    name: 'a set with unsorted object keys is accepted',
+    text: '{config: {plugins: {demo: {enabled: true}}}}',
+    edit: {kind: 'set', path: ['config', 'plugins', 'demo'], value: {zebra: 1, alpha: 2}},
+    editedTo: {config: {plugins: {demo: {alpha: 2, zebra: 1}}}}
+  },
+  {
     name: 'a remove returns the document without the key',
     text: '{config: {fontSize: 14}}',
     edit: {kind: 'remove', path: ['config', 'fontSize']},

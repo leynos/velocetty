@@ -10,6 +10,7 @@ import JSON5 from 'json5';
 import {isJsonObject} from '../utils/runtime-guards';
 import {validateConfigOptions} from './json5-config';
 import {concernsKeyPath} from './key-concerns';
+import {sortKeys} from './json5/stringify';
 import {
   propertyKey,
   removePropertyAtPath,
@@ -86,7 +87,12 @@ export const parseDocument = (text: Json5Document): JsonValue | null => {
  */
 const editValueMatches = (edit: ConfigEditRequest, appliedValue: JsonValue | undefined): boolean => {
   if (edit.kind === 'set') {
-    return JSON.stringify(appliedValue) === JSON.stringify(edit.value);
+    // The writer spells new values with sorted object keys, so the reparse is
+    // compared in the same canonical order rather than the caller's order.
+    // Arrays keep their order on both sides, so a reordered array still fails.
+    return (
+      appliedValue !== undefined && JSON.stringify(sortKeys(appliedValue)) === JSON.stringify(sortKeys(edit.value))
+    );
   }
   return appliedValue === undefined;
 };

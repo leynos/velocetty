@@ -44,7 +44,7 @@ export const sortKeys = (value: JsonValue): JsonValue => {
  *
  * @example
  * ```ts
- * stringifyJson5({b: 1, a: 2}); // '{\n  "a": 2,\n  "b": 1\n}\n'
+ * stringifyJson5({b: 1, a: 2}); // '{\n  a: 2,\n  b: 1,\n}\n'
  * ```
  */
 export const stringifyJson5 = (value: JsonValue): string => `${JSON5.stringify(sortKeys(value), null, 2)}\n`;
