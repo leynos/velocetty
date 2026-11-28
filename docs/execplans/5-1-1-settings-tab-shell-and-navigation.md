@@ -2623,6 +2623,7 @@ truncated rows state them.
 
 Recorded count: 180 non-Plan files and 17,415 net non-generated lines at
 `0a07b111`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
-nixie clean; 1,343 unit tests across 150 files with zero failures; proofs 1 + 8
-+ 9 + 11 with zero errors; `make build-fast` clean; packaged settings deep E2E
-passing; `cs delta origin/main` reports no new issue.
+nixie clean; 1,343 unit tests across 150 files with zero failures; the four
+proof summaries verify 1, 8, 9 and 11 programs with zero errors;
+`make build-fast` clean; packaged settings deep E2E passing;
+`cs delta origin/main` reports no new issue.
