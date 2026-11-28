@@ -118,7 +118,7 @@ export const createHarness = () => {
       });
     });
   const gateway: SettingsGateway = {
-    getSnapshot: async (): Promise<SettingsSnapshot> => service.getSnapshot(),
+    readSnapshot: async (): Promise<SettingsSnapshot> => service.readSnapshot(),
     setValue: (target, value) => defer(service.setValue(target, value)),
     resetValue: (target) => defer(service.resetValue(target)),
     subscribe: () => () => {}
@@ -130,7 +130,7 @@ export const createHarness = () => {
   const externalWrite = (field: string, value: JsonValue): void => {
     port.setFile(CONFIG_PATH, JSON5.stringify({config: {...configOf(port), [field]: value}}));
     bumpRevision();
-    store.refresh(service.getSnapshot());
+    store.refresh(service.readSnapshot());
   };
   /**
    * Waits until every submitted write has reached the file.

@@ -12,7 +12,14 @@ export type ConfigEditRequest =
   | {readonly kind: 'set'; readonly path: readonly string[]; readonly value: JsonValue}
   | {readonly kind: 'remove'; readonly path: readonly string[]};
 
-/** The checks the caller supplies for one edit. */
+/**
+ * The checks the caller supplies for one edit.
+ *
+ * A guard may return no diagnostics for a namespace it owns; the plugin
+ * runtime's `config.plugins.<id>` write is the only such exemption. The
+ * writer still re-parses and validates the whole document, so an exemption
+ * cannot make a malformed result reachable.
+ */
 export type ConfigWriteGuard = {
   readonly checkPolicy: (path: readonly string[], value: JsonValue) => readonly configValidationDiagnostic[];
 };

@@ -20,6 +20,7 @@ import type {
 import {createMemoryConfigFileSystem} from '../testUtils/config-file-port';
 import {registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
 import {importFresh} from '../testUtils/import-fresh';
+import {createTestWriterRuntime} from '../testUtils/writer-runtime';
 
 const CONFIG_PATH = '/tmp/config.json5';
 const WINDOWS_CONFIG_PATH = String.raw`C:\Users\tester\AppData\Roaming\Hyper\config.json5`;
@@ -107,7 +108,11 @@ test('ensureRuntimePluginSettingsPersisted writes missing defaults to config.plu
     keymaps: {},
   }`);
 
-  const namespace = ensureRuntimePluginSettingsPersisted({configFilePath: CONFIG_PATH, fileSystem});
+  const namespace = ensureRuntimePluginSettingsPersisted({
+    configFilePath: CONFIG_PATH,
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
+  });
 
   expect(getWrites()).toHaveLength(1);
   expect(namespace[GOLDEN_PATH_PLUGIN_ID]).toEqual(goldenPathSettingsDefaults);
@@ -139,7 +144,8 @@ test('runtime plugin settings import remains safe on Windows when config paths r
 
     const namespace = runtimePluginModule.ensureRuntimePluginSettingsPersisted({
       configFilePath: WINDOWS_CONFIG_PATH,
-      fileSystem
+      fileSystem,
+      writerRuntime: createTestWriterRuntime()
     });
 
     expect(namespace[GOLDEN_PATH_PLUGIN_ID]).toEqual(goldenPathSettingsDefaults);
@@ -159,13 +165,15 @@ test('ensureRuntimePluginSettingsPersisted is idempotent after defaults are writ
 
   const firstNamespace = ensureRuntimePluginSettingsPersisted({
     configFilePath: CONFIG_PATH,
-    fileSystem
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
   });
   const firstContent = getContent();
 
   const secondNamespace = ensureRuntimePluginSettingsPersisted({
     configFilePath: CONFIG_PATH,
-    fileSystem
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
   });
   const secondContent = getContent();
 
@@ -185,7 +193,8 @@ test('setRuntimePluginEnabledPersisted updates enabled flag in JSON5 namespace',
 
   const updated = setRuntimePluginEnabledPersisted(GOLDEN_PATH_PLUGIN_ID, false, {
     configFilePath: CONFIG_PATH,
-    fileSystem
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
   });
 
   expect(updated.enabled).toBe(false);
@@ -213,7 +222,11 @@ test('ensureRuntimePluginSettingsPersisted preserves unchanged comments and form
 }`;
   const {fileSystem, getContent, getWrites} = createReadWritePair(initialContent);
 
-  ensureRuntimePluginSettingsPersisted({configFilePath: CONFIG_PATH, fileSystem});
+  ensureRuntimePluginSettingsPersisted({
+    configFilePath: CONFIG_PATH,
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
+  });
 
   expect(getWrites()).toHaveLength(1);
   expect(getContent()).toBe(`{
@@ -255,7 +268,8 @@ test('setRuntimePluginEnabledPersisted preserves unrelated plugin formatting', (
 
   setRuntimePluginEnabledPersisted(GOLDEN_PATH_PLUGIN_ID, false, {
     configFilePath: CONFIG_PATH,
-    fileSystem
+    fileSystem,
+    writerRuntime: createTestWriterRuntime()
   });
 
   expect(getWrites()).toHaveLength(1);

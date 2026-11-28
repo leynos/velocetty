@@ -18,26 +18,20 @@ import {
   type ConfigWriterDependencies,
   writeConfigEdit
 } from '../config/config-file-writer';
-import {isKeymapConfig, isStringArray, validateConfigOptions} from '../config/json5-config';
 import {observeSettingsWrite, type ConfigSpanRecorder} from '../config/config-spans';
 import {isJsonObject} from '../utils/runtime-guards';
 import {checkWritePolicy, isWritableSettingKey} from './settings-write-policy';
-import {concernsKeyPath} from './key-concerns';
+import {concernsKeyPath} from '../config/key-concerns';
 import {createWriteQueue} from './write-queue';
-import {transportSafeValues} from './transport-values';
+import {diagnostic, diagnosticsOf, parseDiagnostics} from './settings-validation';
+import {refusedOutcome, settingsFailureOf, snapshotOf} from './settings-projection';
 
 import type {ConfigMetrics} from '../config/config-metrics';
 import type {configValidationDiagnostic} from '@shared/types/config';
 import type {JsonObject, JsonValue} from '@shared/types/json';
-import type {
-  SettingTarget,
-  SettingsFileStatus,
-  SettingsSnapshot,
-  SettingsWriteFailure,
-  SettingsWriteOutcome
-} from '@shared/settings/protocol';
+import type {SettingTarget, SettingsSnapshot, SettingsWriteOutcome} from '@shared/settings/protocol';
 
-import {fileStatusOf, type FileRead} from './file-state';
+import type {FileRead} from './file-state';
 import type {SettingsFileKind} from './settings-file-kind';
 
 /** The injected dependencies of the settings service. */
@@ -62,108 +56,13 @@ export type SettingsServiceDependencies = {
 
 /** The service the IPC layer calls. */
 export type SettingsService = {
-  readonly getSnapshot: () => SettingsSnapshot;
+  readonly readSnapshot: () => SettingsSnapshot;
   readonly setValue: (target: SettingTarget, value: JsonValue) => Promise<SettingsWriteOutcome>;
   readonly resetValue: (target: SettingTarget) => Promise<SettingsWriteOutcome>;
 };
 
-const coreDefaults = (defaults: JsonObject): JsonObject => {
-  const values: JsonObject = {};
-  for (const key of Object.keys(defaults)) {
-    if (isWritableSettingKey(key)) {
-      values[key] = defaults[key];
-    }
-  }
-  return values;
-};
-
-const profileOverriddenKeys = (userValues: JsonObject, defaultProfileName: string): readonly string[] => {
-  const profiles = userValues.profiles;
-  if (!Array.isArray(profiles)) {
-    return [];
-  }
-  const profile = profiles.find((candidate) => isJsonObject(candidate) && candidate.name === defaultProfileName);
-  if (!isJsonObject(profile) || !isJsonObject(profile.config)) {
-    return [];
-  }
-  return Object.keys(profile.config);
-};
-
-const diagnostic = (path: string, message: string, suggestedFix: string): configValidationDiagnostic => ({
-  path,
-  message,
-  suggestedFix
-});
-
-const parseDiagnostics = (error: unknown): readonly configValidationDiagnostic[] => [
-  diagnostic(
-    '/',
-    error instanceof Error ? error.message : 'The config file could not be parsed.',
-    'Fix the JSON5 syntax and save the file.'
-  )
-];
-
 const userValuesOf = (parsed: JsonValue): JsonObject =>
   isJsonObject(parsed) && isJsonObject(parsed.config) ? parsed.config : {};
-
-/** One top-level field check: a diagnostic, or null when the field is valid. */
-type RawFieldCheck = (parsed: JsonObject) => configValidationDiagnostic | null;
-
-const configFieldProblem: RawFieldCheck = (parsed) =>
-  Object.hasOwn(parsed, 'config') && !isJsonObject(parsed.config)
-    ? diagnostic('/config', 'Expected `config` to be an object.', 'Set `config` to an object value.')
-    : null;
-
-const stringArrayProblem =
-  (field: 'plugins' | 'localPlugins'): RawFieldCheck =>
-  (parsed) =>
-    Object.hasOwn(parsed, field) && !isStringArray(parsed[field])
-      ? diagnostic(
-          `/${field}`,
-          `Expected \`${field}\` to be an array of strings when present.`,
-          `Set \`${field}\` to an array of plugin names, for example ['plugin-name'].`
-        )
-      : null;
-
-const keymapFieldProblem: RawFieldCheck = (parsed) =>
-  Object.hasOwn(parsed, 'keymaps') && !isKeymapConfig(parsed.keymaps)
-    ? diagnostic(
-        '/keymaps',
-        'Expected `keymaps` values to be strings or string arrays when present.',
-        'Set `keymaps` entries to keybinding strings or string arrays.'
-      )
-    : null;
-
-const RAW_FIELD_CHECKS: readonly RawFieldCheck[] = [
-  configFieldProblem,
-  stringArrayProblem('plugins'),
-  stringArrayProblem('localPlugins'),
-  keymapFieldProblem
-];
-
-/** Every top-level field the load path checks, in one diagnostic list. */
-const topLevelDiagnostics = (parsed: JsonValue): readonly configValidationDiagnostic[] => {
-  if (!isJsonObject(parsed)) {
-    return [diagnostic('/', 'Expected config payload to be an object.', 'Set the root config value to an object.')];
-  }
-  const problems: configValidationDiagnostic[] = [];
-  for (const check of RAW_FIELD_CHECKS) {
-    const problem = check(parsed);
-    if (problem !== null) {
-      problems.push(problem);
-    }
-  }
-  return problems;
-};
-
-/** The complete diagnostic list, including every `config` schema issue. */
-const diagnosticsOf = (parsed: JsonValue): readonly configValidationDiagnostic[] => {
-  const problems = [...topLevelDiagnostics(parsed)];
-  if (isJsonObject(parsed) && isJsonObject(parsed.config)) {
-    problems.push(...validateConfigOptions(parsed.config));
-  }
-  return problems;
-};
 
 /** The read result for a file that exists but cannot be read or stat'ed. */
 const unreadableFile = (): FileRead => ({
@@ -215,24 +114,6 @@ const readConfigFile = (dependencies: SettingsServiceDependencies): FileRead => 
 const concernsKey = (item: configValidationDiagnostic, key: string): boolean =>
   concernsKeyPath(item.path, `/config/${key}`);
 
-const refusedOutcome = (reason: SettingsWriteFailure): SettingsWriteOutcome => ({kind: 'failed', reason});
-
-/**
- * Projects the writer's persistence vocabulary onto the renderer protocol.
- *
- * A total record, so adding a writer reason without a protocol counterpart is a
- * compile error rather than a runtime surprise.
- */
-const SETTINGS_FAILURE_OF: Record<ConfigWriteFailureReason, SettingsWriteFailure> = {
-  'config-file-missing': 'config-file-missing',
-  'user-config-unparseable': 'user-config-unparseable',
-  'config-not-object': 'config-not-object',
-  'duplicate-key': 'duplicate-key',
-  'edit-failed': 'edit-failed',
-  'not-editable': 'not-editable',
-  'io-error': 'io-error'
-};
-
 type Precheck = {readonly kind: 'proceed'} | {readonly kind: 'refused'; readonly outcome: SettingsWriteOutcome};
 
 /**
@@ -242,19 +123,14 @@ type Precheck = {readonly kind: 'proceed'} | {readonly kind: 'refused'; readonly
  * @returns The service used by the IPC handlers.
  */
 export const createSettingsService = (dependencies: SettingsServiceDependencies): SettingsService => {
-  const snapshotOf = (read: FileRead): SettingsSnapshot => ({
-    revision: dependencies.writer.revision.currentRevision(),
-    filePath: dependencies.filePath,
-    fileStatus: fileStatusOf(read),
-    userValues: 'userValues' in read ? transportSafeValues(read.userValues) : {},
-    defaultValues: coreDefaults(dependencies.defaults),
-    profileOverriddenKeys: profileOverriddenKeys(
-      'userValues' in read ? read.userValues : {},
-      dependencies.getDefaultProfileName()
-    )
-  });
-
-  const getSnapshot = (): SettingsSnapshot => snapshotOf(readConfigFile(dependencies));
+  const readSnapshot = (): SettingsSnapshot =>
+    snapshotOf({
+      read: readConfigFile(dependencies),
+      revision: dependencies.writer.revision.currentRevision(),
+      filePath: dependencies.filePath,
+      defaults: dependencies.defaults,
+      defaultProfileName: dependencies.getDefaultProfileName()
+    });
 
   const precheck = (target: SettingTarget): Precheck => {
     if (dependencies.fileKind === 'legacy-json') {
@@ -281,12 +157,12 @@ export const createSettingsService = (dependencies: SettingsServiceDependencies)
       checkPolicy: (segments, value) => checkWritePolicy(lastPathSegment(segments), value)
     });
     if (outcome.kind === 'written') {
-      return {kind: 'applied', snapshot: getSnapshot(), durability: outcome.durability};
+      return {kind: 'applied', snapshot: readSnapshot(), durability: outcome.durability};
     }
     if (outcome.diagnostics !== undefined && outcome.diagnostics.length > 0) {
       return {kind: 'rejected', diagnostics: outcome.diagnostics};
     }
-    return refusedOutcome(SETTINGS_FAILURE_OF[outcome.reason]);
+    return refusedOutcome(settingsFailureOf(outcome.reason));
   };
 
   const writeQueue = createWriteQueue();
@@ -309,6 +185,11 @@ export const createSettingsService = (dependencies: SettingsServiceDependencies)
   const resetValue = (target: SettingTarget): Promise<SettingsWriteOutcome> =>
     writeQueue.enqueue(() =>
       observeSettingsWrite(dependencies, async () => {
+        // The IPC adapter checks the key too, but the service is the authority:
+        // a direct caller must not be able to remove an arbitrary config key.
+        if (!isWritableSettingKey(target.key)) {
+          return refusedOutcome('not-editable');
+        }
         const prechecked = precheck(target);
         if (prechecked.kind === 'refused') {
           return prechecked.outcome;
@@ -317,5 +198,5 @@ export const createSettingsService = (dependencies: SettingsServiceDependencies)
       })
     );
 
-  return {getSnapshot, setValue, resetValue};
+  return {readSnapshot, setValue, resetValue};
 };

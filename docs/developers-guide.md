@@ -860,16 +860,53 @@ walks the fixtures in `test/fixtures/json5-config/`.
 
 `writeConfigEdit` and `writeConfigEditSync` in
 `app/config/config-file-writer.ts` are the only functions that write the user's
-config file. Both take a `ConfigWriterDependencies` whose `fileSystem` is a
-`ConfigFileSystemPort`: `createNodeConfigFileSystem` supplies the production
-port, and `createMemoryConfigFileSystem` in
-`test/testUtils/config-file-port.ts` supplies a `MemoryConfigFileSystem` that
-records every write, so a test can assert that a refused edit never reached
-disk. `writeConfigEdit` retries the whole critical section; the policy, its
-counter, and its bounded lines live in `app/config/config-write-retry.ts`
-(`classifyWriteFailure`, `recordRetry`, `recordFailure`). The plugin runtime
-uses `writeConfigEditSync`, one pass, because it persists during module
-evaluation.
+config file. Both take a `ConfigWriterDependencies` grouped into `ports` (the
+file port, clock, platform, process ID, and write token), `reporting` (the log
+sink and optional counters), and `revision` (the shared revision record).
+`createConfigWriterDependencies` in `app/config/config-writer-composition.ts`
+is the one place that assembles those groups: it takes every process-supplied
+value as a parameter, and `app/start.ts` is the only production caller that
+supplies them. Neither the settings service nor the plugin runtime imports the
+revision module or a process global.
+
+`createNodeConfigFileSystem` supplies the production file port, and
+`createMemoryConfigFileSystem` in `test/testUtils/config-file-port.ts` supplies
+a `MemoryConfigFileSystem` that records every write, so a test can assert that
+a refused edit never reached disk. `writeConfigEdit` retries the whole critical
+section; the policy, its counter, and its bounded lines live in
+`app/config/config-write-retry.ts` (`classifyWriteFailure`, `recordRetry`,
+`recordFailure`). The plugin runtime uses `writeConfigEditSync`, one pass,
+because it persists during module evaluation; it is the writer's second adapter
+path, and its only policy exemption is the plugin namespace.
+
+`createWriteQueue` in `app/settings/write-queue.ts` serializes settings writes.
+Every write submitted to the queue starts after the one before it settles, a
+refused write still releases the queue for the next one, and each caller
+receives its own outcome. A new settings write path must go through this queue
+rather than calling the writer directly.
+
+`createConfiguredSettingsService` in `app/settings/settings-composition.ts` is
+the settings service's composition root. It receives the resolved path, the
+file port, the defaults query, the default profile name, the metrics and spans,
+the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
+production caller. The service's snapshot read is `readSnapshot()`, named for
+the disk work it does, and the renderer's gateway exposes the same name.
+
+`concernsKeyPath` in `app/config/key-concerns.ts` is the one rule for whether a
+diagnostic concerns a key or one of its descendants. The settings precheck and
+the writer's per-edit diagnostics both use it, and a new key-scoped check must
+use it too rather than testing a path prefix itself.
+
+`defaultsConfigOf` in `app/config/config-defaults.ts` projects the import
+module's defaults query onto the `config` object the snapshot reports, and
+`getConfigDefaults` in `app/config.ts` is the config root's query that supplies
+it. A non-object default becomes `{}`, so the settings tab never reports a
+default it cannot edit.
+
+`stringifyJson5` and `sortKeys` live in `app/config/json5/stringify.ts`, beside
+the edit core rather than in `app/config/json5-config.ts`.
+`validateConfigOptions` in `app/config/json5-config.ts` remains the schema
+validation entry point the service's pure validation module calls.
 
 The scanner and key parser have their own direct suite.
 `app/config/json5/lexer.ts` owns comment skipping, quoted-string ends,
@@ -919,30 +956,38 @@ module is deliberately a singleton, with direct tests in
 `test/unit/config-write-state.test.ts` and
 `test/unit/config-watch-selfwrite.test.ts`.
 
-`selfWriteVerdict` in `app/config.ts` takes the watched path, a read port, and
-the recorded hash explicitly, and returns `'self-write'`, `'external'`, or
-`'unreadable'`. The watcher announces anything that is not a self-write, logs
-`[config] self-write check failed reason=unreadable` for the unreadable case,
-and treats an absent file as external without a line.
+`selfWriteVerdict` in `app/config/self-write-verdict.ts` takes the watched
+path, a read port, the recorded hash, and the hash function explicitly, and
+returns `'self-write'`, `'external'`, or `'unreadable'`. `app/config.ts` only
+wires the port and the recorded hash. The watcher announces anything that is
+not a self-write, logs `[config] self-write check failed reason=unreadable` for
+the unreadable case, and treats an absent file as external without a line.
 
-`lib/settings/rejection-line.ts` builds the one bounded line for a transport
-rejection: the category always, and a name only from the built-in error names,
-so caller-supplied text cannot forge a line or leak a path.
+`settingsRejectionLine` in `lib/settings/rejection-line.ts` builds the one
+bounded line for a transport rejection: the category always, and a name only
+from the built-in error names, so caller-supplied text cannot forge a line or
+leak a path. It is the only approved logging path for a transport rejection.
 `lib/settings/file-state-messages.ts` derives the banner and the per-row
 disabled reason from the file status, including the distinct `unreadable`
 state, so the container only wires them to the view.
 
 `ConfigWriteOutcome` uses the writer's own `ConfigWriteFailureReason`
-(`app/config/config-file-writer.ts`). The settings service projects it onto the
-renderer's `SettingsWriteFailure` with one total `SETTINGS_FAILURE_OF` table,
-so a reason added on one side without the other is a compile error.
+(`app/config/config-file-writer.ts`). `app/settings/settings-projection.ts`
+projects it onto the renderer's `SettingsWriteFailure` with one total table
+behind `settingsFailureOf`, so a reason added on one side without the other is
+a compile error. The same module owns the snapshot projection; the service
+stays an orchestrator of reads, prechecks, policy, and writes, and its pure
+validation lives in `app/settings/settings-validation.ts`.
 
 The settings seams and the double each test uses:
 
 - `createSettingsService` (`app/settings/settings-service.ts`) — the
   behavioural suite runs it over `createMemoryConfigFileSystem` and a quiet
   `ConfigWriterDependencies`; the convergence property uses the same port
-  through `test/testUtils/settings-convergence-model.ts`.
+  through `test/testUtils/settings-convergence-model.ts`. Its composition suite
+  (`test/unit/settings-composition.test.ts`) asserts the writer uses the
+  supplied token, process ID, and revision port, and that a read leaves the
+  file unchanged.
 - `registerSettingsIpcHandlers` (`app/settings/settings-ipc.ts`) — its suite
   registers the handlers against a `serviceDouble()` and a stubbed
   `ipcMain.handle` from `test/testUtils/electron-path.ts`.

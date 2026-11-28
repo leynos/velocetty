@@ -30,11 +30,16 @@ remoteInitialize();
 // reads the plugin lists from the configuration. `remoteInitialize()` stays
 // ahead of it because it registers the remote module before any window loads.
 
+import {randomUUID} from 'node:crypto';
+
 import {registerClipboardIpcHandlers} from './clipboard';
 import {createNodeConfigFileSystem} from './config/node-config-file-port';
 import {cfgPath} from './config/paths';
+import {currentConfigRevision, nextConfigRevision, recordWrittenText} from './config/config-write-state';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
+
+import type {ConfigWriterRuntime} from './config/config-writer-composition';
 
 const windowSet = new Set<BrowserWindow>();
 type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
@@ -52,6 +57,17 @@ registerClipboardIpcHandlers();
 const configFileSystem = createNodeConfigFileSystem();
 /** The one log adapter for this service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
+// The process-supplied writer values live here, at the outermost root: the
+// module-level revision state is the one owner, and every composition below
+// receives it as a parameter rather than importing it.
+const configWriterRuntime: ConfigWriterRuntime = {
+  sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  platform: process.platform,
+  processId: () => process.pid,
+  newWriteToken: () => randomUUID(),
+  revision: {nextRevision: nextConfigRevision, currentRevision: currentConfigRevision, recordWrittenText}
+};
+plugins.configurePluginRuntime({fileSystem: configFileSystem, writerRuntime: configWriterRuntime});
 registerSettingsIpcHandlers(
   createConfiguredSettingsService({
     configPath: cfgPath,
@@ -60,7 +76,8 @@ registerSettingsIpcHandlers(
     getDefaultProfileName: config.getDefaultProfile,
     metrics: config.configMetrics,
     spans: config.configSpans,
-    log: logSettingsLine
+    log: logSettingsLine,
+    writerRuntime: configWriterRuntime
   })
 );
 

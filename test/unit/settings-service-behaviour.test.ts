@@ -21,7 +21,7 @@ import {
 
 import {fileKindFor} from '../../app/settings/settings-file-kind';
 import type {SettingsService} from '../../app/settings/settings-service';
-import type {SettingsSnapshot, SettingsWriteOutcome} from '@shared/settings/protocol';
+import type {SettingTarget, SettingsSnapshot, SettingsWriteOutcome} from '@shared/settings/protocol';
 
 type AppliedWrite = {
   readonly name: string;
@@ -58,7 +58,7 @@ describe('settings snapshot', () => {
       '{config: {fontSize: 14, profiles: [{name: "default", config: {fontSize: 20}}]}}'
     );
 
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
 
     expect(snapshot.fileStatus).toEqual({kind: 'ok'});
     expect(snapshot.userValues).toEqual({fontSize: 14, profiles: [{name: 'default', config: {fontSize: 20}}]});
@@ -75,7 +75,7 @@ describe('settings snapshot', () => {
 
   test('reports a missing file without inventing values', () => {
     const harness = createHarness();
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
     expect(snapshot.fileStatus).toEqual({kind: 'missing'});
     expect(snapshot.userValues).toEqual({});
     expectReadOnly(harness, CONFIG_PATH);
@@ -84,7 +84,7 @@ describe('settings snapshot', () => {
   test('reports an unparseable file with a diagnostic', () => {
     const harness = createHarness();
     harness.port.setFile(CONFIG_PATH, '{config: {');
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
     expect(snapshot.fileStatus.kind).toBe('unparseable');
     if (snapshot.fileStatus.kind !== 'unparseable') {
       return;
@@ -96,7 +96,7 @@ describe('settings snapshot', () => {
   test('reports a schema-invalid file with every diagnostic', () => {
     const harness = createHarness();
     harness.port.setFile(CONFIG_PATH, '{config: {scrollback: "lots", fontSize: "big"}}');
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
     expect(snapshot.fileStatus.kind).toBe('invalid');
     if (snapshot.fileStatus.kind !== 'invalid') {
       return;
@@ -111,7 +111,7 @@ describe('settings snapshot', () => {
     const harness = createHarness();
     harness.port.setFile(CONFIG_PATH, '{config: {}, plugins: "nope"}');
 
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
 
     expect(snapshot.fileStatus.kind).toBe('invalid');
     if (snapshot.fileStatus.kind !== 'invalid') {
@@ -129,7 +129,7 @@ describe('settings snapshot', () => {
     const harness = createHarness();
     harness.port.setFile(CONFIG_PATH, '{config: {scrollback: "lots"}, plugins: "nope"}');
 
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
 
     expect(snapshot.fileStatus.kind).toBe('invalid');
     if (snapshot.fileStatus.kind !== 'invalid') {
@@ -147,7 +147,7 @@ describe('settings snapshot', () => {
   test('reports a legacy hyper.json as read-only', () => {
     const harness = createHarness(LEGACY_PATH);
     harness.port.setFile(LEGACY_PATH, '{"config": {"fontSize": 14}}');
-    expect(harness.service.getSnapshot().fileStatus).toEqual({kind: 'legacy-json'});
+    expect(harness.service.readSnapshot().fileStatus).toEqual({kind: 'legacy-json'});
     expectReadOnly(harness, LEGACY_PATH, '{"config": {"fontSize": 14}}');
   });
 });
@@ -186,6 +186,22 @@ describe('settings writes', () => {
       return;
     }
     expect(outcome.diagnostics[0]?.path).toBe('/config/scrollback');
+    expect(harness.port.writes).toHaveLength(0);
+  });
+
+  test('a reset of a non-core key is refused and writes nothing', async () => {
+    const harness = createHarness();
+    harness.port.setFile(CONFIG_PATH, '{config: {}, plugins: []}');
+    // The IPC schema would reject this key; the raw string is what a forged
+    // payload could carry.
+    const forgedKey: string = 'plugins';
+    // SAFETY: the service is the authority and must refuse a key the schema
+    // would reject, so the test asserts a target type it would never accept.
+    const forged = {scope: 'core', key: forgedKey} as SettingTarget;
+
+    const outcome = await harness.service.resetValue(forged);
+
+    expect(outcome).toEqual({kind: 'failed', reason: 'not-editable'});
     expect(harness.port.writes).toHaveLength(0);
   });
 
@@ -280,7 +296,7 @@ describe('settings write observability', () => {
 
       // The read is total: the snapshot path needs a file state, and the write
       // path turns the same failure into a refusal rather than an exception.
-      expect(harness.service.getSnapshot().fileStatus).toEqual({
+      expect(harness.service.readSnapshot().fileStatus).toEqual({
         kind: 'unreadable',
         diagnostics: [
           {
@@ -306,7 +322,7 @@ describe('non-finite numbers in the user values', () => {
   test('encodes them so the snapshot reaches the renderer', async () => {
     const harness = harnessWithFile('{config: {fontSize: NaN, scrollback: Infinity}}');
 
-    const snapshot = harness.service.getSnapshot();
+    const snapshot = harness.service.readSnapshot();
 
     // The plain mapper tests the nesting; this asserts the service applies it
     // and that the diagnosed row still reaches the renderer and can be reset.

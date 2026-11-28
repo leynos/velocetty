@@ -158,7 +158,7 @@ export const useSettingsSnapshot = (gateway: SettingsGateway): SettingsSnapshotS
       });
 
       try {
-        const next = await gateway.getSnapshot(controller.signal);
+        const next = await gateway.readSnapshot(controller.signal);
         applySettlement(settleLoad(orderOf(), {snapshot: next}), loadId);
       } catch (error) {
         applySettlement(settleLoad(orderOf(), {error}), loadId);

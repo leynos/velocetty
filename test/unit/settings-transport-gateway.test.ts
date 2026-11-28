@@ -111,7 +111,7 @@ test('an already-aborted signal rejects without invoking the transport', async (
   const controller = new AbortController();
   controller.abort();
 
-  await expect(gateway.getSnapshot(controller.signal)).rejects.toMatchObject({name: 'AbortError'});
+  await expect(gateway.readSnapshot(controller.signal)).rejects.toMatchObject({name: 'AbortError'});
   expect(invocations).toBe(0);
 });
 
@@ -121,7 +121,7 @@ test('a result that arrives after the signal aborts is discarded', async () => {
   const gateway = createTransportSettingsGateway(transport);
   const controller = new AbortController();
 
-  const pending = gateway.getSnapshot(controller.signal);
+  const pending = gateway.readSnapshot(controller.signal);
   controller.abort();
   load.resolve(SNAPSHOT);
 

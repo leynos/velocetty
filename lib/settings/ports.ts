@@ -11,7 +11,7 @@ import type {SettingTarget, SettingsSnapshot, SettingsWriteOutcome} from '@share
 /** Everything the settings editor needs from the main process. */
 export type SettingsGateway = {
   /** Reads the current snapshot; the signal only abandons a superseded load. */
-  readonly getSnapshot: (signal: AbortSignal) => Promise<SettingsSnapshot>;
+  readonly readSnapshot: (signal: AbortSignal) => Promise<SettingsSnapshot>;
   readonly setValue: (target: SettingTarget, value: JsonValue) => Promise<SettingsWriteOutcome>;
   readonly resetValue: (target: SettingTarget) => Promise<SettingsWriteOutcome>;
   /** Subscribes to main-process config change events. */

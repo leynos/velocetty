@@ -69,7 +69,7 @@ const createFakeGateway = (): FakeGateway => {
       next?.resolve(outcome);
     },
     gateway: {
-      getSnapshot: async () => snapshotWith({}),
+      readSnapshot: async () => snapshotWith({}),
       setValue: (target, value) => {
         calls.push({kind: 'set', target, value});
         return queue();

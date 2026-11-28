@@ -1,16 +1,9 @@
 /** @file Runtime plugin manifest evaluation and JSON5-backed settings persistence. */
 import isEqual from 'lodash/isEqual';
 import merge from 'lodash/merge';
-import {randomUUID} from 'node:crypto';
 
-import {
-  asConfigFilePath,
-  writeConfigEditSync,
-  type ConfigFileSystemPort,
-  type ConfigWriterDependencies
-} from '../config/config-file-writer';
-import {currentConfigRevision, nextConfigRevision, recordWrittenText} from '../config/config-write-state';
-import {createNodeConfigFileSystem} from '../config/node-config-file-port';
+import {asConfigFilePath, writeConfigEditSync, type ConfigFileSystemPort} from '../config/config-file-writer';
+import {createConfigWriterDependencies, type ConfigWriterRuntime} from '../config/config-writer-composition';
 import {cfgPath} from '../config/paths';
 import type {JsonObject} from '@shared/types/json';
 import {describeError} from '../utils/error-code';
@@ -31,9 +24,19 @@ export type KeybindingConflict = {
   readonly keys: string;
   readonly commands: readonly string[];
 };
+/**
+ * What a caller must supply to persist plugin settings.
+ *
+ * The file port and the process-supplied writer values arrive from the
+ * composition root (`app/start.ts` through `app/plugins.ts`); this module
+ * binds neither a Node adapter nor a clock of its own.
+ */
 type PersistenceOptions = {
   configFilePath?: string;
-  fileSystem?: ConfigFileSystemPort;
+  fileSystem: ConfigFileSystemPort;
+  writerRuntime: ConfigWriterRuntime;
+  /** The bounded line sink; the plugin runtime's own console by default. */
+  log?: (message: string) => void;
 };
 
 const cloneValue = <T>(value: T): T => structuredClone(value);
@@ -80,33 +83,19 @@ const getOrInitPluginsNamespace = (cfg: rawConfig): RuntimePluginSettingsNamespa
   return pluginsNamespace;
 };
 
-const resolvePersistenceOptions = (options: PersistenceOptions = {}) => ({
+const resolvePersistenceOptions = (options: PersistenceOptions) => ({
   configFilePath: options.configFilePath ?? getDefaultConfigPath(),
-  fileSystem: options.fileSystem ?? createNodeConfigFileSystem()
-});
-
-const writerDependenciesFor = (fileSystem: ConfigFileSystemPort): ConfigWriterDependencies => ({
-  ports: {
-    fileSystem,
-    sleep: async () => {
-      // The synchronous entry point never waits, so there is no backoff to run.
-    },
-    platform: process.platform,
-    processId: () => process.pid,
-    newWriteToken: () => randomUUID()
-  },
-  reporting: {
-    log: (message) => {
-      console.error(message);
-    }
-  },
-  revision: {nextRevision: nextConfigRevision, currentRevision: currentConfigRevision, recordWrittenText}
+  fileSystem: options.fileSystem,
+  writerRuntime: options.writerRuntime,
+  log: options.log ?? ((message: string) => console.error(message))
 });
 
 /** One plugin settings write, named by the persistence path a refusal reports. */
 type PluginSettingsPersistenceRequest = {
   readonly fileSystem: ConfigFileSystemPort;
   readonly configFilePath: string;
+  readonly writerRuntime: ConfigWriterRuntime;
+  readonly log: (message: string) => void;
   readonly pluginId: string;
   readonly settings: JsonObject;
   /** Names this persistence path in a refusal; it never carries a file path. */
@@ -125,13 +114,20 @@ type PluginSettingsPersistenceRequest = {
  */
 const persistPluginSettings = (request: PluginSettingsPersistenceRequest): void => {
   const outcome = writeConfigEditSync(
-    writerDependenciesFor(request.fileSystem),
+    createConfigWriterDependencies({
+      fileSystem: request.fileSystem,
+      log: request.log,
+      runtime: request.writerRuntime
+    }),
     request.configFilePath,
     {kind: 'set', path: ['config', 'plugins', request.pluginId], value: request.settings},
+    // The plugin namespace is the writer's one admitted policy exemption: the
+    // plugin runtime owns those keys, and the writer still re-parses and
+    // validates the whole document, so a malformed result is refused.
     {checkPolicy: () => []}
   );
   if (outcome.kind !== 'written') {
-    console.error(`[runtime-plugins] ${request.label} was refused (reason=${outcome.reason}).`);
+    request.log(`[runtime-plugins] ${request.label} was refused (reason=${outcome.reason}).`);
   }
 };
 
@@ -238,10 +234,8 @@ export const detectKeybindingConflicts = (keymaps: Record<string, string[]>): re
  * Returns the persisted runtime plugin namespace after defaults have been
  * merged.
  */
-export const ensureRuntimePluginSettingsPersisted = (
-  options: PersistenceOptions = {}
-): RuntimePluginSettingsNamespace => {
-  const {configFilePath, fileSystem} = resolvePersistenceOptions(options);
+export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions): RuntimePluginSettingsNamespace => {
+  const {configFilePath, fileSystem, writerRuntime, log} = resolvePersistenceOptions(options);
   try {
     const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
     const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
@@ -267,6 +261,8 @@ export const ensureRuntimePluginSettingsPersisted = (
       persistPluginSettings({
         fileSystem,
         configFilePath,
+        writerRuntime,
+        log,
         pluginId: patch.pluginId.value,
         settings: patch.settings,
         label: 'The runtime plugin settings patch'
@@ -290,9 +286,9 @@ export const ensureRuntimePluginSettingsPersisted = (
 export const setRuntimePluginEnabledPersisted = (
   pluginId: string,
   enabled: boolean,
-  options: PersistenceOptions = {}
+  options: PersistenceOptions
 ): JsonObject => {
-  const {configFilePath, fileSystem} = resolvePersistenceOptions(options);
+  const {configFilePath, fileSystem, writerRuntime, log} = resolvePersistenceOptions(options);
   const manifestDefaults = findRuntimePluginManifest(pluginId)?.settingsDefaults ?? {};
   const fallbackSettings = merge({}, manifestDefaults, {enabled}) satisfies JsonObject;
 
@@ -314,6 +310,8 @@ export const setRuntimePluginEnabledPersisted = (
       persistPluginSettings({
         fileSystem,
         configFilePath,
+        writerRuntime,
+        log,
         pluginId,
         settings: merged,
         label: 'The runtime plugin enabled patch'

@@ -9,7 +9,7 @@ import JSON5 from 'json5';
 
 import {isJsonObject} from '../utils/runtime-guards';
 import {validateConfigOptions} from './json5-config';
-import {concernsKeyPath} from '../settings/key-concerns';
+import {concernsKeyPath} from './key-concerns';
 import {
   propertyKey,
   removePropertyAtPath,

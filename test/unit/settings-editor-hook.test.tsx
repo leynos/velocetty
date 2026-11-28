@@ -108,7 +108,7 @@ describe('useSettingsEditor', () => {
   const mountEditor = async (): Promise<HookHarness> => {
     const pending: {resolve: (outcome: SettingsWriteOutcome) => void}[] = [];
     const gateway: SettingsGateway = {
-      getSnapshot: async () => snapshotOf(1),
+      readSnapshot: async () => snapshotOf(1),
       resetValue: () =>
         new Promise<SettingsWriteOutcome>((resolve) => {
           pending.push({resolve});
@@ -134,7 +134,7 @@ describe('useSettingsEditor', () => {
     };
     await rerender('');
     await act(async () => {
-      fieldStore.refresh(await gateway.getSnapshot(new AbortController().signal));
+      fieldStore.refresh(await gateway.readSnapshot(new AbortController().signal));
     });
     const row = () =>
       current()

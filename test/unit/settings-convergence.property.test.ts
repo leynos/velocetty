@@ -63,7 +63,7 @@ describe('settings convergence', () => {
       fc.asyncProperty(actionsArbitrary, keysArbitrary, async (actions, keys) => {
         runs += 1;
         const harness = createHarness();
-        harness.store.refresh(harness.service.getSnapshot());
+        harness.store.refresh(harness.service.readSnapshot());
         const applied = await applyActions(harness, actions);
         resets += applied.resets;
         if (applied.externals > 0) {

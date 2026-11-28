@@ -5,9 +5,7 @@
  * drive: it receives the defaults query, the file-system port, the metrics and
  * spans, and the path, and returns the service the IPC handlers expose.
  */
-import {randomUUID} from 'node:crypto';
-
-import {currentConfigRevision, nextConfigRevision, recordWrittenText} from '../config/config-write-state';
+import {createConfigWriterDependencies, type ConfigWriterRuntime} from '../config/config-writer-composition';
 import {createSettingsService, type SettingsService} from './settings-service';
 import {fileKindFor} from './settings-file-kind';
 
@@ -30,6 +28,8 @@ export type SettingsCompositionDependencies = {
   readonly spans: ConfigSpanRecorder;
   /** The one bounded line sink for settings writes. */
   readonly log: (line: string) => void;
+  /** The process-supplied writer values, owned by `app/start.ts`. */
+  readonly writerRuntime: ConfigWriterRuntime;
 };
 
 /**
@@ -47,17 +47,12 @@ export const createConfiguredSettingsService = (dependencies: SettingsCompositio
   createSettingsService({
     filePath: dependencies.configPath,
     fileKind: fileKindFor(dependencies.configPath),
-    writer: {
-      ports: {
-        fileSystem: dependencies.fileSystem,
-        sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-        platform: process.platform,
-        processId: () => process.pid,
-        newWriteToken: () => randomUUID()
-      },
-      reporting: {log: dependencies.log, metrics: dependencies.metrics},
-      revision: {nextRevision: nextConfigRevision, currentRevision: currentConfigRevision, recordWrittenText}
-    },
+    writer: createConfigWriterDependencies({
+      fileSystem: dependencies.fileSystem,
+      log: dependencies.log,
+      metrics: dependencies.metrics,
+      runtime: dependencies.writerRuntime
+    }),
     defaults: dependencies.getConfigDefaults(),
     getDefaultProfileName: dependencies.getDefaultProfileName,
     spans: dependencies.spans,

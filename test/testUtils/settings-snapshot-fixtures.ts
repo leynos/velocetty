@@ -30,7 +30,7 @@ export const createRecordingGateway = () => {
   let onChange: () => void = NO_CHANGE;
 
   const gateway: SettingsGateway = {
-    getSnapshot: () =>
+    readSnapshot: () =>
       new Promise<SettingsSnapshot>((resolve, reject) => {
         loads.push({resolve, reject});
       }),

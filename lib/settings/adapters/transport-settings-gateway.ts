@@ -32,13 +32,13 @@ export type SettingsCommandTransport = Pick<RendererCommandTransport, 'invoke'>;
  *
  * @example
  * const gateway = createTransportSettingsGateway(transport);
- * await gateway.getSnapshot(new AbortController().signal);
+ * await gateway.readSnapshot(new AbortController().signal);
  */
 export const createTransportSettingsGateway = (
   transport: SettingsCommandTransport,
   subscribeToConfigChange: ConfigChangeSubscription = subscribeToTransportConfigChange
 ): SettingsGateway => ({
-  getSnapshot: async (signal) => {
+  readSnapshot: async (signal) => {
     signal.throwIfAborted();
     const snapshot = await transport.invoke('settings:getSnapshot');
     signal.throwIfAborted();

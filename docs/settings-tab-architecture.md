@@ -123,10 +123,21 @@ backoff; `app/config/config-write-retry.ts` owns the retry policy, its counter,
 and its bounded lines. The plugin runtime uses `writeConfigEditSync`, one pass,
 because it persists during module evaluation.
 
+The writer's dependency groups — `ports`, `reporting`, and `revision` — are
+assembled once by `createConfigWriterDependencies` in
+`app/config/config-writer-composition.ts`. Both writers call it, and
+`app/start.ts` is the only production caller that supplies the clock, process
+identity, write token, and revision record. The settings service serializes its
+commands through `createWriteQueue` (`app/settings/write-queue.ts`): a write
+starts after the previous one settles, and a refused write still releases the
+queue.
+
 The writer's state — the monotonic revision and the last written text hash —
-lives in one process-wide module (`app/config/config-write-state.ts`), and its
-outcome vocabulary is its own (`ConfigWriteFailureReason`); the settings
-service projects that onto the renderer protocol with a total table.
+lives in one process-wide module (`app/config/config-write-state.ts`), owned by
+`app/start.ts` and passed down as the `revision` group. Its outcome vocabulary
+is its own (`ConfigWriteFailureReason`); `app/settings/settings-projection.ts`
+projects that onto the renderer protocol with a total table, and the same
+module builds the snapshot the renderer reads.
 
 The reload watcher compares the file on disk with the writer's recorded hash
 through `selfWriteVerdict`, which takes the path, the read port, and the hash

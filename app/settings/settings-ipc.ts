@@ -42,7 +42,7 @@ export const registerSettingsIpcHandlers = (service: SettingsService): void => {
   // interface; the cast only applies the shared command contract to it.
   const typedIpcMain = ipcMain as IpcMainWithCommands;
 
-  typedIpcMain.handle('settings:getSnapshot', () => service.getSnapshot());
+  typedIpcMain.handle('settings:getSnapshot', () => service.readSnapshot());
 
   typedIpcMain.handle('settings:setValue', async (_event, target: SettingTarget, value: JsonValue) => {
     const parsedTarget = targetSchema.safeParse(target);

@@ -47,8 +47,8 @@ let calls: string[];
 let registerSettingsIpcHandlers: (service: SettingsService) => void;
 
 const serviceDouble = (): SettingsService => ({
-  getSnapshot: () => {
-    calls.push('getSnapshot');
+  readSnapshot: () => {
+    calls.push('readSnapshot');
     return SNAPSHOT;
   },
   resetValue: async (target: SettingTarget) => {
@@ -91,7 +91,7 @@ beforeEach(() => {
 test.serial('a service refusal crosses the IPC boundary with its reason intact', async () => {
   const refusal: SettingsWriteOutcome = {kind: 'failed', reason: 'user-config-unreadable'};
   registerSettingsIpcHandlers({
-    getSnapshot: () => SNAPSHOT,
+    readSnapshot: () => SNAPSHOT,
     resetValue: async () => refusal,
     setValue: async () => refusal
   });

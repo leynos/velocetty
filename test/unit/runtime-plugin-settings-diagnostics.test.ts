@@ -15,6 +15,7 @@ import type {
 import {createMemoryConfigFileSystem, type MemoryConfigFileSystem} from '../testUtils/config-file-port';
 import {registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
 import {importFresh} from '../testUtils/import-fresh';
+import {createTestWriterRuntime} from '../testUtils/writer-runtime';
 
 const CONFIG_PATH = '/tmp/config.json5';
 
@@ -59,7 +60,12 @@ const assertParseErrorBehaviour = <T>(
 
 test('ensureRuntimePluginSettingsPersisted does not write on parse errors', () => {
   assertParseErrorBehaviour(
-    ({fileSystem}) => ensureRuntimePluginSettingsPersisted({configFilePath: CONFIG_PATH, fileSystem}),
+    ({fileSystem}) =>
+      ensureRuntimePluginSettingsPersisted({
+        configFilePath: CONFIG_PATH,
+        fileSystem,
+        writerRuntime: createTestWriterRuntime()
+      }),
     {},
     '[runtime-plugins] Failed to parse the configuration. Returning empty namespace.'
   );
@@ -70,7 +76,8 @@ test('setRuntimePluginEnabledPersisted returns fallback settings on parse errors
     ({fileSystem}) =>
       setRuntimePluginEnabledPersisted(GOLDEN_PATH_PLUGIN_ID, false, {
         configFilePath: CONFIG_PATH,
-        fileSystem
+        fileSystem,
+        writerRuntime: createTestWriterRuntime()
       }),
     {...goldenPathSettingsDefaults, enabled: false},
     '[runtime-plugins] Failed to parse the configuration. Returning fallback settings.'
@@ -85,7 +92,11 @@ test('a refused plugin write logs its bounded reason and not the config path', (
     // plugin runtime reports the writer's closed reason code.
     fileSystem.queueFault('rename', 'EIO');
 
-    ensureRuntimePluginSettingsPersisted({configFilePath: CONFIG_PATH, fileSystem});
+    ensureRuntimePluginSettingsPersisted({
+      configFilePath: CONFIG_PATH,
+      fileSystem,
+      writerRuntime: createTestWriterRuntime()
+    });
 
     const logged = errorSpy.mock.calls.flat().map(String);
     expect(logged).toContain('config writer failed: {"code":"EIO","name":"Error"}');
@@ -108,7 +119,11 @@ test('a thrown persistence failure logs bounded fields instead of the raw error'
       }
     };
 
-    const namespace = ensureRuntimePluginSettingsPersisted({configFilePath: CONFIG_PATH, fileSystem: failingSystem});
+    const namespace = ensureRuntimePluginSettingsPersisted({
+      configFilePath: CONFIG_PATH,
+      fileSystem: failingSystem,
+      writerRuntime: createTestWriterRuntime()
+    });
 
     expect(namespace).toEqual({});
     expect(errorSpy).toHaveBeenCalledWith(
