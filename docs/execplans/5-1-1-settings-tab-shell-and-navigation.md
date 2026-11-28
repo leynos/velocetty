@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **176 non-Plan files** and **17,185 net
-non-generated lines** at `8f9e72d1`. Each revision entry in the revision note
+current candidate delivers **180 non-Plan files** and **17,415 net
+non-generated lines** at `0a07b111`. Each revision entry in the revision note
 records the count at the head it names, so those earlier figures are historical
 rather than current. The excess is recorded here as the escalation the
 tolerance requires, and the maintainer's acceptance of the raised counts is
@@ -2602,3 +2602,27 @@ names `lib/settings/rejection-line.ts`; and the IPC suite drives the real
 settings service over the memory port with a queued `readText` EACCES fault, so
 `user-config-unreadable` is proven end to end through the handler. Count at
 this head: 176 non-Plan files and 17,185 net non-generated lines at `8f9e72d1`.
+
+2026-11-28: twenty-eighth round, the refreshed table's Testing and Unit
+Architecture errors and its documentation and domain warnings, as far as the
+truncated rows state them.
+
+1. **Testing.** `tab-decoration-providers.test.ts` covers the settings-tab
+   skip: a settings context returns no decoration and never calls a provider,
+   while a terminal context still reaches it.
+2. **Unit Architecture.** The writer's temporary names no longer come from a
+   module-level counter: `ConfigWriterDependencies.newWriteToken` supplies one,
+   the production set uses a UUID, and `temporaryPathFor` takes the token.
+3. **Domain Architecture.** The writer is 277 lines: the pure edit rules moved
+   to `app/config/config-document-edit.ts` (`editConfigDocument`,
+   `parseDocument`) with `app/config/config-write-types.ts` holding the shared
+   vocabulary; the writer re-exports it so callers keep their import path. A
+   new suite pins each refusal the writer relies on.
+4. **Developer Documentation.** The guide documents `chokidar-handle.ts` and
+   the new edit boundary.
+
+Recorded count: 180 non-Plan files and 17,415 net non-generated lines at
+`0a07b111`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
+nixie clean; 1,343 unit tests across 150 files with zero failures; proofs 1 + 8
++ 9 + 11 with zero errors; `make build-fast` clean; packaged settings deep E2E
+passing; `cs delta origin/main` reports no new issue.
