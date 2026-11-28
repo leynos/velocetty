@@ -225,37 +225,27 @@ describe('TabDecorationProviderRegistry', () => {
 });
 
 describe('resolveTabDecoration', () => {
-  test('the settings tab takes no decoration from any provider', () => {
-    const provider = mock(() => ({title: 'decorated'}));
-    const unregister = tabDecorationProviders.register({
-      id: asTabDecorationProviderId('settings-probe'),
-      priority: 0,
-      provideDecoration: provider
+  const probes = [
+    {name: 'settings', tabType: 'settings' as const, expected: {}, calls: 0},
+    {name: 'terminal', tabType: 'terminal' as const, expected: {title: 'decorated'}, calls: 1}
+  ];
+
+  for (const probe of probes) {
+    test(`a ${probe.name} tab ${probe.calls === 0 ? 'takes no decoration' : 'still reaches the providers'}`, () => {
+      const provider = mock(() => ({title: 'decorated'}));
+      const unregister = tabDecorationProviders.register({
+        id: asTabDecorationProviderId(`${probe.name}-probe`),
+        priority: 0,
+        provideDecoration: provider
+      });
+      try {
+        const decoration = resolveTabDecoration({...buildContext(), tabType: probe.tabType});
+
+        expect(decoration).toMatchObject(probe.expected);
+        expect(provider).toHaveBeenCalledTimes(probe.calls);
+      } finally {
+        unregister();
+      }
     });
-    try {
-      const decoration = resolveTabDecoration({...buildContext(), tabType: 'settings'});
-
-      expect(decoration).toEqual({});
-      expect(provider).not.toHaveBeenCalled();
-    } finally {
-      unregister();
-    }
-  });
-
-  test('a terminal tab still reaches the providers', () => {
-    const provider = mock(() => ({title: 'decorated'}));
-    const unregister = tabDecorationProviders.register({
-      id: asTabDecorationProviderId('terminal-probe'),
-      priority: 0,
-      provideDecoration: provider
-    });
-    try {
-      const decoration = resolveTabDecoration({...buildContext(), tabType: 'terminal'});
-
-      expect(decoration.title).toBe('decorated');
-      expect(provider).toHaveBeenCalledTimes(1);
-    } finally {
-      unregister();
-    }
-  });
+  }
 });
