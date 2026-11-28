@@ -8,7 +8,7 @@
  */
 import {settingsStrings} from './i18n';
 
-import type {CoreSettingKey} from '@shared/settings/core-catalogue';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
 import type {SettingsFileStatus} from '@shared/settings/protocol';
 
 /** The banner for each state that blocks every edit. */

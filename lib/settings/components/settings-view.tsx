@@ -18,8 +18,8 @@ import {SettingRow, type SettingRowProps} from './setting-row';
 
 import * as styles from './settings-view.module.css';
 
-import type {SettingsCategorySelection} from '@shared/constants/settings-tab';
-import type {SettingCategoryId} from '@shared/settings/panel-model';
+import type {SettingsCategorySelection} from '../tab-contracts';
+import type {SettingCategoryId} from '../panel-model';
 
 /** One group of rows under a category heading. */
 export type SettingsSection = {

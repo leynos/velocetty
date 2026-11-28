@@ -8,7 +8,7 @@
 
 import type {configValidationDiagnostic} from '../types/config';
 import type {JsonValue} from '../types/json';
-import type {CoreSettingKey} from './core-catalogue';
+import type {CoreSettingKey} from './core-keys';
 
 /** Which setting a write or reset applies to. */
 export type SettingTarget = {readonly scope: 'core'; readonly key: CoreSettingKey};

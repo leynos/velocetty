@@ -1,13 +1,15 @@
 /** @file Runtime plugin manifest evaluation and JSON5-backed settings persistence. */
 import isEqual from 'lodash/isEqual';
 import merge from 'lodash/merge';
+import {randomUUID} from 'node:crypto';
+
 import {
-  defaultWriterState,
   asConfigFilePath,
   writeConfigEditSync,
   type ConfigFileSystemPort,
   type ConfigWriterDependencies
 } from '../config/config-file-writer';
+import {currentConfigRevision, nextConfigRevision, recordWrittenText} from '../config/config-write-state';
 import {createNodeConfigFileSystem} from '../config/node-config-file-port';
 import {cfgPath} from '../config/paths';
 import type {JsonObject} from '@shared/types/json';
@@ -84,16 +86,21 @@ const resolvePersistenceOptions = (options: PersistenceOptions = {}) => ({
 });
 
 const writerDependenciesFor = (fileSystem: ConfigFileSystemPort): ConfigWriterDependencies => ({
-  fileSystem,
-  sleep: async () => {
-    // The synchronous entry point never waits, so there is no backoff to run.
+  ports: {
+    fileSystem,
+    sleep: async () => {
+      // The synchronous entry point never waits, so there is no backoff to run.
+    },
+    platform: process.platform,
+    processId: () => process.pid,
+    newWriteToken: () => randomUUID()
   },
-  log: (message) => {
-    console.error(message);
+  reporting: {
+    log: (message) => {
+      console.error(message);
+    }
   },
-  platform: process.platform,
-  processId: () => process.pid,
-  ...defaultWriterState
+  revision: {nextRevision: nextConfigRevision, currentRevision: currentConfigRevision, recordWrittenText}
 });
 
 /** One plugin settings write, named by the persistence path a refusal reports. */

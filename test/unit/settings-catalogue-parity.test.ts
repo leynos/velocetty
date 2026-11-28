@@ -19,9 +19,9 @@ import {
   buildCorePanelModel,
   coreKeyFromSettingId,
   type CoreCatalogueEntry
-} from '@shared/settings/core-catalogue';
-import type {ControlDescriptor} from '@shared/settings/panel-model';
-import {isColourValue} from '@shared/settings/coerce';
+} from '../../lib/settings/core-catalogue';
+import type {ControlDescriptor} from '../../lib/settings/panel-model';
+import {isColourValue} from '../../lib/settings/coerce';
 import {
   SETTINGS_WRITE_POLICY,
   checkWritePolicy,

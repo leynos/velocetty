@@ -9,8 +9,8 @@
 import {describe, expect, test} from 'bun:test';
 import fc from 'fast-check';
 
-import {coerceInput, formatValue} from '@shared/settings/coerce';
-import type {ControlDescriptor} from '@shared/settings/panel-model';
+import {coerceInput, formatValue} from '../../lib/settings/coerce';
+import type {ControlDescriptor} from '../../lib/settings/panel-model';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {halves, numberCaseArb, otherCaseArb, type ControlCase} from '../testUtils/settings-coercion-arbitraries';
 

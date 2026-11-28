@@ -31,12 +31,10 @@ remoteInitialize();
 // ahead of it because it registers the remote module before any window loads.
 
 import {registerClipboardIpcHandlers} from './clipboard';
-import {defaultWriterState} from './config/config-file-writer';
 import {createNodeConfigFileSystem} from './config/node-config-file-port';
 import {cfgPath} from './config/paths';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
-import {fileKindFor} from './settings/settings-file-kind';
-import {createSettingsService} from './settings/settings-service';
+import {createConfiguredSettingsService} from './settings/settings-composition';
 
 const windowSet = new Set<BrowserWindow>();
 type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
@@ -55,23 +53,13 @@ const configFileSystem = createNodeConfigFileSystem();
 /** The one log adapter for this service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
 registerSettingsIpcHandlers(
-  createSettingsService({
-    filePath: cfgPath,
-    fileKind: fileKindFor(cfgPath),
+  createConfiguredSettingsService({
+    configPath: cfgPath,
     fileSystem: configFileSystem,
-    writer: {
-      fileSystem: configFileSystem,
-      sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-      log: logSettingsLine,
-      metrics: config.configMetrics,
-      platform: process.platform,
-      processId: () => process.pid,
-      ...defaultWriterState
-    },
-    defaults: config.getConfigDefaults(),
+    getConfigDefaults: config.getConfigDefaults,
     getDefaultProfileName: config.getDefaultProfile,
-    spans: config.configSpans,
     metrics: config.configMetrics,
+    spans: config.configSpans,
     log: logSettingsLine
   })
 );

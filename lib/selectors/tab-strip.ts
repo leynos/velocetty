@@ -7,7 +7,7 @@
  * surface owns input, every terminal tab reports inactive.
  */
 
-import {SETTINGS_TAB_UID} from '@shared/constants/settings-tab';
+import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 
 import {getRootGroups} from '../selectors';
 

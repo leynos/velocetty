@@ -8,8 +8,8 @@
  */
 import {describe, expect, test} from 'bun:test';
 
-import type {CoreSettingKey} from '@shared/settings/core-catalogue';
-import {settingId, type SettingId} from '@shared/settings/panel-model';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
+import {settingId, type SettingId} from '../../lib/settings/panel-model';
 import type {RendererEvents} from '@shared/types/common';
 
 import type {settingLabels} from '../../lib/settings/i18n';

@@ -3,7 +3,7 @@ import type {ComponentProps, ReactElement} from 'react';
 
 import * as styles from './controls.module.css';
 
-import type {ControlDescriptor} from '@shared/settings/panel-model';
+import type {ControlDescriptor} from '../../panel-model';
 
 import type {FieldControlProps} from './types';
 

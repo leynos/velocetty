@@ -45,11 +45,15 @@ export const classifyWriteFailure = (error: unknown, attempt: number): WriteFail
   return shouldRetry(code, attempt) ? 'retry' : 'failed';
 };
 
-/** The dependencies a retry reports through. */
-type RetryReporter = {
-  readonly metrics?: Pick<ConfigMetrics, 'increment'>;
-  readonly log: (message: string) => void;
-  readonly sleep: (milliseconds: number) => Promise<void>;
+/** The parts of the writer's dependencies a retry reports and waits through. */
+export type RetryReporter = {
+  readonly reporting: {
+    readonly metrics?: Pick<ConfigMetrics, 'increment'>;
+    readonly log: (message: string) => void;
+  };
+  readonly ports: {
+    readonly sleep: (milliseconds: number) => Promise<void>;
+  };
 };
 
 /**
@@ -60,10 +64,10 @@ type RetryReporter = {
  * @param attempt - The one-based number of the attempt that just failed.
  */
 export const recordRetry = async (dependencies: RetryReporter, error: unknown, attempt: number): Promise<void> => {
-  dependencies.metrics?.increment('settingsWriteRetries');
+  dependencies.reporting.metrics?.increment('settingsWriteRetries');
   // Only the errno and the attempt number: a key, a path, and the text are user data.
-  dependencies.log(`config writer retry attempt=${attempt} code=${boundedErrorCode(error) ?? 'unknown'}`);
-  await dependencies.sleep(attempt * 50);
+  dependencies.reporting.log(`config writer retry attempt=${attempt} code=${boundedErrorCode(error) ?? 'unknown'}`);
+  await dependencies.ports.sleep(attempt * 50);
 };
 
 /**
@@ -72,6 +76,6 @@ export const recordRetry = async (dependencies: RetryReporter, error: unknown, a
  * @param dependencies - The writer's line sink.
  * @param error - The failure that ended the write.
  */
-export const recordFailure = (dependencies: Pick<RetryReporter, 'log'>, error: unknown): void => {
-  dependencies.log(`config writer failed: ${JSON.stringify(describeError(error))}`);
+export const recordFailure = (dependencies: Pick<RetryReporter, 'reporting'>, error: unknown): void => {
+  dependencies.reporting.log(`config writer failed: ${JSON.stringify(describeError(error))}`);
 };

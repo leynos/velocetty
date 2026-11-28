@@ -14,7 +14,7 @@ import {isJsonValue, isString} from '../utils/runtime-guards';
 import {isWritableSettingKey} from './settings-write-policy';
 
 import type {SettingsService} from './settings-service';
-import type {CoreSettingKey} from '@shared/settings/core-catalogue';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
 import type {SettingTarget, SettingsWriteOutcome} from '@shared/settings/protocol';
 import type {JsonValue} from '@shared/types/json';
 import type {IpcMainWithCommands} from '@shared/types/common';

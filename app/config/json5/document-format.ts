@@ -6,7 +6,7 @@
  * job.
  */
 
-import {stringifyJson5} from '../json5-config';
+import {stringifyJson5} from './stringify';
 
 import type {PropertyKey} from './types';
 import type {JsonValue} from '@shared/types/json';

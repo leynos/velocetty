@@ -11,8 +11,8 @@ import {createTranslator} from '../../i18n/create-translator';
 
 import type {FieldError, FieldErrorCode} from '../field-store';
 
-import type {CoreSettingKey} from '@shared/settings/core-catalogue';
-import type {SettingCategoryId} from '@shared/settings/panel-model';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
+import type {SettingCategoryId} from '../panel-model';
 
 const CURSOR_STYLE_LABEL_KEY = 'cursorShape' as const;
 

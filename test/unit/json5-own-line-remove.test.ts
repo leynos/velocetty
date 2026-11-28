@@ -35,19 +35,23 @@ const createDependencies = (): WriterHarness => {
   let revision = 0;
   const port = createMemoryConfigFileSystem();
   const dependencies: ConfigWriterDependencies = {
-    currentRevision: () => revision,
-    fileSystem: port,
-    log: () => {},
-    newWriteToken: () => `${process.pid}-test`,
-    nextRevision: () => {
-      revision += 1;
-      return revision;
+    ports: {
+      fileSystem: port,
+      newWriteToken: () => `${process.pid}-test`,
+      platform: 'linux',
+      processId: () => 42,
+      sleep: async () => {
+        await Promise.resolve();
+      }
     },
-    platform: 'linux',
-    processId: () => 42,
-    recordWrittenText: () => {},
-    sleep: async () => {
-      await Promise.resolve();
+    reporting: {log: () => {}},
+    revision: {
+      currentRevision: () => revision,
+      nextRevision: () => {
+        revision += 1;
+        return revision;
+      },
+      recordWrittenText: () => {}
     }
   };
   return {dependencies, port};

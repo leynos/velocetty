@@ -9,13 +9,9 @@
 import {useMemo} from 'react';
 
 import {asCommandId} from '@shared/types/commands';
-import {
-  SETTINGS_CATEGORY_SELECT,
-  SETTINGS_QUERY_SET,
-  type SettingsCategorySelection
-} from '@shared/constants/settings-tab';
+import {SETTINGS_CATEGORY_SELECT, SETTINGS_QUERY_SET, type SettingsCategorySelection} from '../settings/tab-contracts';
 
-import {buildCorePanelModel, coreKeyFromSettingId} from '@shared/settings/core-catalogue';
+import {buildCorePanelModel, coreKeyFromSettingId} from '../settings/core-catalogue';
 
 import {SettingsView, type SettingsViewStrings} from '../settings/components/settings-view';
 import {bannerFor, disabledReasonFor} from '../settings/file-state-messages';

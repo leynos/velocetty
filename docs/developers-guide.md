@@ -884,13 +884,23 @@ as a dependency and never inspects a path itself; `app/start.ts`, the test
 harness, and the convergence model each classify their own path with
 `fileKindFor`.
 
-`app/config/chokidar-handle.ts` is the only module that touches chokidar. It
-exports `createChokidarHandle(directories)`, which returns the `WatcherHandle`
-from `app/config/watcher.ts`: a non-recursive watch (`depth: 0`,
+`app/config/chokidar-handle.ts` is the only module that touches chokidar, and
+`app/config/config-watch.ts` drives it. It exports
+`createChokidarHandle(directories)`, which returns the `WatcherHandle` from
+`app/config/watcher.ts`: a non-recursive watch (`depth: 0`,
 `ignoreInitial: true`) with `on` for `add`/`change`/`unlink`, `onError`,
 `onReady`, and an async `close`. A test drives the real adapter over a
 temporary directory without constructing the import, notification, and metric
 collaborators a reload needs.
+
+`app/config/config-file-write-io.ts` owns the atomic replacement and the
+start-up sweep: `writeFileAtomically` writes a sibling temporary file with the
+target's exact mode, fsyncs it, renames it over the target, and fsyncs the
+directory on POSIX, returning `confirmed` or `unconfirmed` durability. Its path
+and text arguments are the branded `ConfigFilePath` and `ConfigFileText`, built
+with `asConfigFilePath`/`asConfigFileText`, and the only caller is the writer.
+`sweepTemporaryFiles` removes a crashed write's sibling at start-up and reports
+a real failure as one bounded line.
 
 `app/config/config-document-edit.ts` holds the writer's pure decision:
 `editConfigDocument(text, edit, guard)` returns the edited `Json5Document` or a
@@ -945,6 +955,21 @@ The settings seams and the double each test uses:
 - `checkWritePolicy` (`app/settings/settings-write-policy.ts`) — a pure
   predicate over a key and a JSON value, so it needs no double; the parity
   suite checks it as a table.
+- `stepField` (`shared/src/settings/field-state.ts`) and
+  `searchFieldIndices` (`shared/src/settings/search.ts`) — the verified domain
+  functions behind the field machine and the search box. Their proofs live in
+  the same directory as `field-state.dfy` and `search.dfy` with generated
+  `.dfy.gen` artefacts; the proofs cover the stated transitions and selection
+  relative to `fieldMatchesQuery`, while normalization and the IPC boundary
+  stay outside them and are covered by the property suites.
+- `observeSettingsWrite` (`app/config/config-spans.ts`) — the one wrapper that
+  records a settings write's span, counter, and bounded refusal line; a test
+  passes a write that resolves, refuses, or throws.
+- `transportSafeValues` (`app/settings/transport-values.ts`) — the pure
+  projection of parsed values onto the renderer's JSON-safe payload.
+- `createTranslator` (`lib/i18n/create-translator.ts`) — the dictionary-backed
+  translator the settings hook (`useSettingsTranslation`) is built on; the hook
+  is what the container and panel model read their strings through.
 
 `createConfigWatchRuntime` (`app/config/config-watch.ts`) wires the watcher to
 the importer, and `shouldNotifyReload` (`app/config/import-report.ts`) decides
@@ -1912,10 +1937,12 @@ matter when changing it.
 ### Adding a core setting
 
 1. Add the key to `CORE_SETTINGS_CATALOGUE` in
-   `shared/src/settings/core-catalogue.ts` with its category and control. If it
-   cannot be edited safely (a structured value, a union, free-form code), add
-   it to `EXCLUDED_CONFIG_KEYS` with a reason instead. A parity test fails
-   until every schema property is decided.
+   `lib/settings/core-catalogue.ts` with its category and control. If it
+   presents a key that is not already in `CoreSettingKey`, add it to
+   `shared/src/settings/core-keys.ts` first. If it cannot be edited safely (a
+   structured value, a union, free-form code), add it to `EXCLUDED_CONFIG_KEYS`
+   with a reason instead. A parity test fails until every schema property is
+   decided.
 2. Add the label to `settingLabels` in `lib/settings/i18n/index.ts`. The table
    is typed `Record<CoreSettingKey, string>`, so a missing label is a compile
    error. Add a description if the setting needs one.

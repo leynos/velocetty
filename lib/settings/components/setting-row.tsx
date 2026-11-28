@@ -23,7 +23,7 @@ import {ToggleField} from './controls/toggle-field';
 import * as styles from './setting-row.module.css';
 
 import type {FieldControlProps} from './controls/types';
-import type {ControlDescriptor} from '@shared/settings/panel-model';
+import type {ControlDescriptor} from '../panel-model';
 import type {FieldPhase} from '@shared/settings/field-state';
 
 /** Everything one editable row needs. */

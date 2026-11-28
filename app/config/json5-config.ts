@@ -418,21 +418,3 @@ export const parseJson5WithSchema = <T>(options: ParseOptions<T>): T => {
   }
   return result.value;
 };
-
-export const sortKeys = (value: JsonValue): JsonValue => {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortKeys(item));
-  }
-
-  if (isRecord(value)) {
-    return Object.fromEntries(
-      Object.entries(value)
-        .toSorted(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
-        .map(([key, item]) => [key, sortKeys(item)])
-    );
-  }
-
-  return value;
-};
-
-export const stringifyJson5 = (value: JsonValue): string => `${JSON5.stringify(sortKeys(value), null, 2)}\n`;

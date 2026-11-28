@@ -9,6 +9,7 @@ import JSON5 from 'json5';
 
 import {isJsonObject} from '../utils/runtime-guards';
 import {validateConfigOptions} from './json5-config';
+import {concernsKeyPath} from '../settings/key-concerns';
 import {
   propertyKey,
   removePropertyAtPath,
@@ -59,7 +60,7 @@ const valueAtPath = (root: JsonValue, segments: ConfigPath): JsonValue | undefin
 };
 
 const concernsPath = (diagnostic: configValidationDiagnostic, keyPath: string): boolean =>
-  diagnostic.path === keyPath || diagnostic.path.startsWith(`${keyPath}/`);
+  concernsKeyPath(diagnostic.path, keyPath);
 
 const applyEdit = (text: Json5Document, edit: ConfigEditRequest): DocumentEditResult => {
   const segments = edit.path.map((segment) => propertyKey(segment));

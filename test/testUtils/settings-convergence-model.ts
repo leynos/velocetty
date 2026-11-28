@@ -9,7 +9,7 @@ import {expect} from 'bun:test';
 import JSON5 from 'json5';
 
 import type {ConfigWriterDependencies} from '../../app/config/config-file-writer';
-import {coerceInput} from '@shared/settings/coerce';
+import {coerceInput} from '../../lib/settings/coerce';
 import {fileKindFor} from '../../app/settings/settings-file-kind';
 import {createSettingsService} from '../../app/settings/settings-service';
 import {createFieldStore, type FieldDefinition, type FieldStore} from '../../lib/settings/field-store';
@@ -73,29 +73,34 @@ export const createHarness = () => {
   port.setFile(CONFIG_PATH, '{config: {}}');
   let revision = 0;
   const writer: ConfigWriterDependencies = {
-    fileSystem: port,
-    sleep: async () => {
-      await Promise.resolve();
+    ports: {
+      fileSystem: port,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+      platform: 'linux',
+      processId: () => 1,
+      newWriteToken: () => `${process.pid}-test`
     },
-    log: () => {
-      // Deliberately quiet.
+    reporting: {
+      log: () => {
+        // Deliberately quiet.
+      }
     },
-    platform: 'linux',
-    processId: () => 1,
-    newWriteToken: () => `${process.pid}-test`,
-    nextRevision: () => {
-      revision += 1;
-      return revision;
-    },
-    currentRevision: () => revision,
-    recordWrittenText: () => {
-      // The writer suite owns self-write detection.
+    revision: {
+      nextRevision: () => {
+        revision += 1;
+        return revision;
+      },
+      currentRevision: () => revision,
+      recordWrittenText: () => {
+        // The writer suite owns self-write detection.
+      }
     }
   };
   const service = createSettingsService({
     filePath: CONFIG_PATH,
     fileKind: fileKindFor(CONFIG_PATH),
-    fileSystem: port,
     writer,
     defaults: {fontSize: 12, shell: '/bin/bash'},
     getDefaultProfileName: () => 'default'

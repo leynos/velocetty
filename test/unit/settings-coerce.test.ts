@@ -6,8 +6,8 @@
  */
 import {describe, expect, test} from 'bun:test';
 
-import {coerceInput, formatValue, isColourValue} from '@shared/settings/coerce';
-import type {ControlDescriptor} from '@shared/settings/panel-model';
+import {coerceInput, formatValue, isColourValue} from '../../lib/settings/coerce';
+import type {ControlDescriptor} from '../../lib/settings/panel-model';
 
 const FRACTIONAL: ControlDescriptor = {kind: 'number', minimum: 6, maximum: 100, step: 1, isInteger: false};
 const INTEGER: ControlDescriptor = {kind: 'number', minimum: 1, maximum: 32, step: 1, isInteger: true};

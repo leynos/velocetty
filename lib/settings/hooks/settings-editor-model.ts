@@ -7,13 +7,14 @@
  * field order.
  */
 
-import {buildCorePanelModel, coreKeyFromSettingId, type CoreSettingKey} from '@shared/settings/core-catalogue';
+import {buildCorePanelModel, coreKeyFromSettingId} from '../core-catalogue';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
 import {keyRequiresRestart} from '@shared/constants/config-reloadability';
-import type {PanelField} from '@shared/settings/panel-model';
+import type {PanelField} from '../panel-model';
 import {normalizeSearchText, searchFieldIndices, type SearchFields} from '@shared/settings/search';
-import {SETTING_CATEGORY_IDS, type SettingCategoryId} from '@shared/settings/panel-model';
+import {SETTING_CATEGORY_IDS, type SettingCategoryId} from '../panel-model';
 import type {SettingsFileStatus, SettingsSnapshot} from '@shared/settings/protocol';
-import type {SettingsCategorySelection} from '@shared/constants/settings-tab';
+import type {SettingsCategorySelection} from '../tab-contracts';
 
 import {describeFieldError, formatResultCount} from '../i18n';
 
@@ -22,7 +23,7 @@ import type {SettingRowProps} from '../components/setting-row';
 import type {FieldError, FieldStore, FieldStoreSnapshot} from '../field-store';
 import type {SettingsGateway} from '../ports';
 import type {FieldPhase, FieldState} from '@shared/settings/field-state';
-import type {SettingValue} from '@shared/settings/coerce';
+import type {SettingValue} from '../coerce';
 
 /** Arguments for the settings editor hook. */
 export type SettingsEditorArguments = {

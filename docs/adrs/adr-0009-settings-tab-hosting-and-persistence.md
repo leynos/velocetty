@@ -106,7 +106,7 @@ original mode, fsync, rename, and fsync the directory. `EBUSY`, `EPERM`, and
 reach the user. The plugin runtime writes through the same writer.
 
 **Validation.** The load schema is unchanged. Stricter, UI-only bounds live in
-`shared/src/settings/core-catalogue.ts` and are enforced again at write time by
+`lib/settings/core-catalogue.ts` and are enforced again at write time by
 `app/settings/settings-write-policy.ts`, so no existing file can start falling
 back to defaults. A schema-invalid file is reported with every diagnostic, and
 only the diagnosed keys are editable, so it can be fixed one key at a time.
@@ -191,6 +191,26 @@ deliberate rather than an omission.
   Z3 4.12.1, a patched LemmaScript) is young enough that a transient failure
   should not block unrelated work. A red Proofs run is still treated as a real
   failure and investigated, not dismissed as a flake.
+
+### Addendum 2026-11-28: the write rule is duplicated by packaging
+
+The settings write policy (`app/settings/settings-write-policy.ts`) and the
+renderer's coercion (`lib/settings/coerce.ts`) hold the same allow-list,
+bounds, select options, and colour grammar in two copies. This is an accepted
+exception to the single-authority rule, not an oversight.
+
+- `app/` is compiled to CommonJS under `dist/app`, where the `@shared/*` alias
+  has no runtime resolution; `scripts/check-package-boundaries.mjs` therefore
+  rejects a runtime `@shared/*` import, and a relative import of shared source,
+  from `app/`. A single shared module cannot serve the main process.
+- The copies are held identical by
+  `test/unit/settings-catalogue-parity.test.ts`, which checks the two colour
+  validators against each other and against the terminal's own parser, and by
+  the catalogue parity suite for bounds and options. A divergence fails the
+  unit gate.
+- Revisit this if the main process ever loads `shared` as a built package; at
+  that point the policy should move to one module and the app copy should be
+  deleted.
 
 ## Alternatives rejected
 

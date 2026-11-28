@@ -10,7 +10,7 @@ import {beforeAll, describe, expect, test} from 'bun:test';
 import {applyMiddleware, legacy_createStore as createStore, type Store} from 'redux';
 import {thunk} from 'redux-thunk';
 
-import {SETTINGS_TAB_UID} from '@shared/constants/settings-tab';
+import {SETTINGS_TAB_UID} from '../../lib/settings/tab-contracts';
 import {asProfileId, asSessionId} from '@shared/types/common';
 
 import rootReducer from '../../lib/reducers/index';

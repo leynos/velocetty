@@ -13,7 +13,6 @@ import type {JsonObject} from '@shared/types/json';
 import {app} from 'electron';
 
 import {mkdirpSync} from 'fs-extra';
-import {errorCode} from './utils/error-code';
 import path from 'node:path';
 
 import {createConfigMetrics} from './config/config-metrics';
@@ -24,10 +23,12 @@ import {createConfigWatchRuntime, emitKeymapsMarker, type ConfigWatchRuntime} fr
 import {setCurrentConfig} from './config/current-config';
 import type {SelfWriteVerdict} from './config/import-report';
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink';
+import {defaultsConfigOf} from './config/config-defaults';
 import {createConfigImportModule} from './config/import';
 import {asConfigFilePath, sweepTemporaryFiles, type ConfigFileSystemPort} from './config/config-file-writer';
 import {createNodeConfigFileSystem} from './config/node-config-file-port';
 import {getLastWrittenTextHash, hashConfigText, nextConfigRevision} from './config/config-write-state';
+import {selfWriteVerdict} from './config/self-write-verdict';
 import {_init} from './config/init';
 import {createKeybindingsService} from './config/keybindings';
 import {keybindingsCodec} from './config/keybindings-codec';
@@ -177,73 +178,7 @@ export type ConfigurationSetupOptions = Readonly<{
  * ```
  */
 /** The bundled defaults, as the settings service reports them. */
-export const getConfigDefaults = (): JsonObject => {
-  const {defaults} = getDefaultConfig();
-  return isJsonObject(defaults.config) ? defaults.config : {};
-};
-
-/** The port this root uses to read the file it watches. */
-type ActiveConfigReader = Pick<ConfigFileSystemPort, 'readText'>;
-
-/**
- * What one read of the watched file produced.
- *
- * A failure is its own case, not an absence of text: a reload whose origin
- * cannot be compared must be treated as external rather than silently
- * attributed to the writer.
- */
-type ActiveConfigRead =
-  | {readonly kind: 'text'; readonly text: string}
-  | {readonly kind: 'missing'}
-  | {readonly kind: 'unreadable'};
-
-const readActiveConfigText = (reader: ActiveConfigReader, filePath: string): ActiveConfigRead => {
-  try {
-    return {kind: 'text', text: reader.readText(asConfigFilePath(filePath))};
-  } catch (error) {
-    // An absent file is a first run, not a fault, and the reload it triggers
-    // is announced anyway; any other failure is named.
-    return errorCode(error) === 'ENOENT' ? {kind: 'missing'} : {kind: 'unreadable'};
-  }
-};
-
-/**
- * Compares the file on disk with the settings writer's record.
- *
- * Pure: the caller decides how to report an unreadable file. Returning a
- * verdict rather than a boolean keeps "not the writer" distinct from "could
- * not check", which the watcher names in one bounded line.
- */
-export type SelfWriteInput = {
-  /** The file the watcher saw change. */
-  readonly filePath: string;
-  /** The port the comparison reads through. */
-  readonly reader: ActiveConfigReader;
-  /** The hash the writer recorded, or null when it has written nothing. */
-  readonly recordedHash: string | null;
-};
-
-/**
- * Compares one file with the writer's record.
- *
- * @param input - The path, the read port, and the recorded hash.
- * @returns `self-write`, `external`, or `unreadable`.
- *
- * @example
- * ```ts
- * selfWriteVerdict({filePath: cfgPath, reader, recordedHash: getLastWrittenTextHash()});
- * ```
- */
-export const selfWriteVerdict = ({filePath, reader, recordedHash}: SelfWriteInput): SelfWriteVerdict => {
-  const read = readActiveConfigText(reader, filePath);
-  if (read.kind === 'unreadable') {
-    return 'unreadable';
-  }
-  if (read.kind === 'missing') {
-    return 'external';
-  }
-  return recordedHash === hashConfigText(read.text) ? 'self-write' : 'external';
-};
+export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
 
 export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions = {}) => {
   // One filesystem port serves the watch-time read and the start-up sweep, so
@@ -259,7 +194,12 @@ export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions
     spans,
     watchedFiles,
     isSelfWriteReload: () =>
-      selfWriteVerdict({filePath: cfgPath, reader: fileSystem, recordedHash: getLastWrittenTextHash()}),
+      selfWriteVerdict({
+        filePath: asConfigFilePath(cfgPath),
+        reader: fileSystem,
+        recordedHash: getLastWrittenTextHash(),
+        hashText: hashConfigText
+      }),
     log: (line) => console.warn(line),
     onReloaded: nextConfigRevision
   });

@@ -20,7 +20,7 @@ import {
   type SettingsCategorySelection,
   type SettingsTabActions,
   type SettingsTabState
-} from '@shared/constants/settings-tab';
+} from '../settings/tab-contracts';
 import {SESSION_ADD, SESSION_SET_ACTIVE} from '@shared/constants/sessions';
 
 import type {HyperActions} from '../../typings/hyper';

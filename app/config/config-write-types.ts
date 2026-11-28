@@ -21,12 +21,8 @@ export type ConfigWriteGuard = {
 export type ConfigWriteFailureReason =
   | 'config-file-missing'
   | 'user-config-unparseable'
-  | 'user-config-unreadable'
-  | 'user-config-invalid'
-  | 'legacy-json-config'
-  | 'not-editable'
-  | 'duplicate-key'
   | 'config-not-object'
+  | 'duplicate-key'
   | 'edit-failed'
-  | 'read-only'
+  | 'not-editable'
   | 'io-error';

@@ -7,8 +7,8 @@
  */
 import fc from 'fast-check';
 
-import type {SettingValue} from '@shared/settings/coerce';
-import type {ControlDescriptor} from '@shared/settings/panel-model';
+import type {SettingValue} from '../../lib/settings/coerce';
+import type {ControlDescriptor} from '../../lib/settings/panel-model';
 
 /** Half-step values across a span, so fractional controls stay fractional. */
 export const halves = (minimum: number, maximum: number): fc.Arbitrary<number> =>

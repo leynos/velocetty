@@ -12,7 +12,7 @@ import {createRoot, type Root} from 'react-dom/client';
 
 import {afterEach, beforeEach, describe, expect, test} from 'bun:test';
 
-import type {CoreSettingKey} from '@shared/settings/core-catalogue';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
 import type {SettingsSnapshot, SettingsWriteOutcome} from '@shared/settings/protocol';
 
 import {

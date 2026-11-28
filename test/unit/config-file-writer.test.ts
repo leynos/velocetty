@@ -48,24 +48,30 @@ const createHarness = (): Harness => {
   const logs: string[] = [];
   const metrics = createConfigMetrics();
   const dependencies: ConfigWriterDependencies = {
-    fileSystem: port,
-    sleep: async () => {
-      await Promise.resolve();
+    ports: {
+      fileSystem: port,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+      platform: 'linux',
+      processId: () => 42,
+      newWriteToken: () => `${process.pid}-test`
     },
-    log: (message) => {
-      logs.push(message);
+    reporting: {
+      log: (message) => {
+        logs.push(message);
+      },
+      metrics
     },
-    metrics,
-    platform: 'linux',
-    processId: () => 42,
-    newWriteToken: () => `${process.pid}-test`,
-    nextRevision: () => {
-      revision += 1;
-      return revision;
-    },
-    currentRevision: () => revision,
-    recordWrittenText: (text) => {
-      lastHash = text;
+    revision: {
+      nextRevision: () => {
+        revision += 1;
+        return revision;
+      },
+      currentRevision: () => revision,
+      recordWrittenText: (text) => {
+        lastHash = text;
+      }
     }
   };
   return {
@@ -260,7 +266,7 @@ describe('config writer', () => {
     };
 
     const outcome = await writeConfigEditSync(
-      {...harness.dependencies, fileSystem: failingPort},
+      {...harness.dependencies, ports: {...harness.dependencies.ports, fileSystem: failingPort}},
       CONFIG_PATH,
       {kind: 'set', path: ['config', 'fontSize'], value: 16},
       guard

@@ -13,8 +13,6 @@
  * the same instant can win, and then the watcher reloads the file.
  */
 
-import {randomUUID} from 'node:crypto';
-
 import JSON5 from 'json5';
 
 import {
@@ -25,7 +23,6 @@ import {
   type ConfigFilePath,
   type ConfigWriteDurability
 } from './config-file-write-io';
-import {currentConfigRevision, nextConfigRevision, recordWrittenText} from './config-write-state';
 import {
   json5Document,
   propertyKey,
@@ -34,7 +31,6 @@ import {
   type DocumentEditResult,
   type Json5Document
 } from './json5';
-import {validateConfigOptions} from './json5-config';
 import {describeError, errorCode} from '../utils/error-code';
 import {MAX_ATTEMPTS, classifyWriteFailure, recordFailure, recordRetry} from './config-write-retry';
 import {isJsonObject} from '../utils/runtime-guards';
@@ -43,7 +39,6 @@ import type {ConfigEditRequest, ConfigWriteFailureReason, ConfigWriteGuard} from
 
 import type {ConfigMetrics} from './config-metrics';
 import type {configValidationDiagnostic} from '@shared/types/config';
-import type {JsonValue} from '@shared/types/json';
 
 // The port and the atomic replacement live in `config-file-write-io`; these
 // re-exports keep `config-file-writer` the documented surface for callers.
@@ -66,20 +61,35 @@ export type ConfigWriteOutcome =
       readonly diagnostics?: readonly configValidationDiagnostic[];
     };
 
-/** Everything the writer needs, with production defaults supplied by the caller. */
-export type ConfigWriterDependencies = {
+/** The file ports, clock, and process identity one attempt reaches outside itself. */
+export type ConfigWriterPorts = {
   readonly fileSystem: ConfigFileSystemPort;
   readonly sleep: (milliseconds: number) => Promise<void>;
-  readonly log: (message: string) => void;
   readonly platform: NodeJS.Platform;
   readonly processId: () => number;
   /** A token unique among this process's in-flight writes, for the temporary sibling. */
   readonly newWriteToken: () => string;
+};
+
+/** The bounded lines and counters a write reports through. */
+export type ConfigWriterReporting = {
+  readonly log: (message: string) => void;
+  /** Counts this writer's retries and unconfirmed durabilities; optional for other callers. */
+  readonly metrics?: Pick<ConfigMetrics, 'increment'>;
+};
+
+/** The shared revision record only a completed write may advance. */
+export type ConfigWriterRevision = {
   readonly nextRevision: () => number;
   readonly currentRevision: () => number;
   readonly recordWrittenText: (text: string) => void;
-  /** Counts this writer's retries and unconfirmed durabilities; optional for other callers. */
-  readonly metrics?: Pick<ConfigMetrics, 'increment'>;
+};
+
+/** Everything the writer needs, with production values supplied by the caller. */
+export type ConfigWriterDependencies = {
+  readonly ports: ConfigWriterPorts;
+  readonly reporting: ConfigWriterReporting;
+  readonly revision: ConfigWriterRevision;
 };
 
 /** A step that either yields a value or refuses the write. */
@@ -149,48 +159,84 @@ const loadConfigDocument = (source: ConfigDocumentSource): StepOutcome<Json5Docu
   return {kind: 'ok', value: text};
 };
 
+/** What one attempt produced before the command edge records it. */
+type AttemptResult =
+  | {readonly kind: 'written'; readonly text: Json5Document; readonly durability: ConfigWriteDurability}
+  | {
+      readonly kind: 'refused';
+      readonly reason: ConfigWriteFailureReason;
+      readonly diagnostics?: readonly configValidationDiagnostic[];
+    };
+
+const attemptRefused = (
+  reason: ConfigWriteFailureReason,
+  diagnostics?: readonly configValidationDiagnostic[]
+): AttemptResult => (diagnostics === undefined ? {kind: 'refused', reason} : {kind: 'refused', reason, diagnostics});
+
 /**
- * Runs the whole critical section once, without retrying.
+ * Runs the whole critical section once, without retrying or recording.
  *
- * @param dependencies - The injected ports and state hooks.
+ * Revision allocation, the recorded hash, and the durability counter belong to
+ * the command edge, so a failed or retried attempt cannot advance them.
+ *
+ * @param dependencies - The injected ports and runtime hooks.
  * @param filePath - The config file to edit.
  * @param edit - The edit to apply.
  * @param guard - The write-policy check for this edit.
- * @returns The written text and revision, or a refusal.
+ * @returns The written text and durability, or a refusal.
  */
 const attemptWrite = (
   dependencies: ConfigWriterDependencies,
   filePath: string,
   edit: ConfigEditRequest,
   guard: ConfigWriteGuard
-): ConfigWriteOutcome => {
-  const {fileSystem} = dependencies;
+): AttemptResult => {
+  const {fileSystem} = dependencies.ports;
   const targetPath = fileSystem.realpath(asConfigFilePath(filePath));
   const loaded = loadConfigDocument({fileSystem, targetPath});
   if (loaded.kind === 'refused') {
-    return refused(loaded.reason);
+    return attemptRefused(loaded.reason);
   }
   const edited = editConfigDocument(loaded.value, edit, guard);
   if (edited.kind === 'refused') {
-    return refused(edited.reason, edited.diagnostics);
+    return attemptRefused(edited.reason, edited.diagnostics);
   }
   const durability = writeFileAtomically({
     fileSystem,
-    writeToken: dependencies.newWriteToken(),
+    writeToken: dependencies.ports.newWriteToken(),
     targetPath,
     text: asConfigFileText(edited.text),
-    platform: dependencies.platform,
-    processId: dependencies.processId()
+    platform: dependencies.ports.platform,
+    processId: dependencies.ports.processId()
   });
+  return {kind: 'written', text: edited.text, durability};
+};
+
+/**
+ * Records one completed write at the command edge.
+ *
+ * The revision and the recorded hash change only for a write that reached the
+ * file, and an unconfirmed rename is counted and named here rather than inside
+ * the critical section.
+ */
+const recordWritten = (
+  dependencies: ConfigWriterDependencies,
+  text: Json5Document,
+  durability: ConfigWriteDurability
+): ConfigWriteOutcome => {
   if (durability === 'unconfirmed') {
     // The rename is visible but the directory fsync failed, so a crash could
     // still lose the text; the line names the condition, never a path.
-    dependencies.metrics?.increment('settingsDurabilityUnconfirmed');
-    dependencies.log('config writer durability=unconfirmed');
+    dependencies.reporting.metrics?.increment('settingsDurabilityUnconfirmed');
+    dependencies.reporting.log('config writer durability=unconfirmed');
   }
-  dependencies.recordWrittenText(edited.text);
-  return {kind: 'written', text: edited.text, revision: dependencies.nextRevision(), durability};
+  dependencies.revision.recordWrittenText(text);
+  return {kind: 'written', text, revision: dependencies.revision.nextRevision(), durability};
 };
+
+/** Maps one attempt onto the writer's public outcome. */
+const settleAttempt = (dependencies: ConfigWriterDependencies, attempt: AttemptResult): ConfigWriteOutcome =>
+  attempt.kind === 'written' ? recordWritten(dependencies, attempt.text, attempt.durability) : attempt;
 
 /**
  * Applies one edit to the config file.
@@ -219,7 +265,7 @@ export const writeConfigEdit = async (
 ): Promise<ConfigWriteOutcome> => {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
-      return attemptWrite(dependencies, filePath, edit, guard);
+      return settleAttempt(dependencies, attemptWrite(dependencies, filePath, edit, guard));
     } catch (error) {
       const kind = classifyWriteFailure(error, attempt);
       if (kind === 'missing') {
@@ -258,20 +304,12 @@ export const writeConfigEditSync = (
   guard: ConfigWriteGuard
 ): ConfigWriteOutcome => {
   try {
-    return attemptWrite(dependencies, filePath, edit, guard);
+    return settleAttempt(dependencies, attemptWrite(dependencies, filePath, edit, guard));
   } catch (error) {
     if (errorCode(error) === 'ENOENT') {
       return refused('config-file-missing');
     }
-    dependencies.log(`config writer failed: ${describeFailure(error)}`);
+    dependencies.reporting.log(`config writer failed: ${describeFailure(error)}`);
     return refused('io-error');
   }
-};
-
-/** The production dependency set, using the shared revision state. */
-export const defaultWriterState = {
-  newWriteToken: () => randomUUID(),
-  nextRevision: nextConfigRevision,
-  currentRevision: currentConfigRevision,
-  recordWrittenText
 };

@@ -14,7 +14,6 @@ import {
   lastPathSegment,
   asConfigFilePath,
   type ConfigEditRequest,
-  type ConfigFileSystemPort,
   type ConfigWriteFailureReason,
   type ConfigWriterDependencies,
   writeConfigEdit
@@ -23,6 +22,8 @@ import {isKeymapConfig, isStringArray, validateConfigOptions} from '../config/js
 import {observeSettingsWrite, type ConfigSpanRecorder} from '../config/config-spans';
 import {isJsonObject} from '../utils/runtime-guards';
 import {checkWritePolicy, isWritableSettingKey} from './settings-write-policy';
+import {concernsKeyPath} from './key-concerns';
+import {createWriteQueue} from './write-queue';
 import {transportSafeValues} from './transport-values';
 
 import type {ConfigMetrics} from '../config/config-metrics';
@@ -36,6 +37,7 @@ import type {
   SettingsWriteOutcome
 } from '@shared/settings/protocol';
 
+import {fileStatusOf, type FileRead} from './file-state';
 import type {SettingsFileKind} from './settings-file-kind';
 
 /** The injected dependencies of the settings service. */
@@ -47,7 +49,7 @@ export type SettingsServiceDependencies = {
    * resolved path; the service itself reads no path rules.
    */
   readonly fileKind: SettingsFileKind;
-  readonly fileSystem: ConfigFileSystemPort;
+  /** The writer's port is the only file-system access this service makes. */
   readonly writer: ConfigWriterDependencies;
   /** The built-in defaults, as they appear in `config-default.json`. */
   readonly defaults: JsonObject;
@@ -65,17 +67,27 @@ export type SettingsService = {
   readonly resetValue: (target: SettingTarget) => Promise<SettingsWriteOutcome>;
 };
 
-type FileRead =
-  | {readonly kind: 'missing'}
-  | {readonly kind: 'unreadable'; readonly diagnostics: readonly configValidationDiagnostic[]}
-  | {readonly kind: 'legacy'; readonly userValues: JsonObject}
-  | {readonly kind: 'unparseable'; readonly diagnostics: readonly configValidationDiagnostic[]}
-  | {
-      readonly kind: 'invalid';
-      readonly diagnostics: readonly configValidationDiagnostic[];
-      readonly userValues: JsonObject;
+const coreDefaults = (defaults: JsonObject): JsonObject => {
+  const values: JsonObject = {};
+  for (const key of Object.keys(defaults)) {
+    if (isWritableSettingKey(key)) {
+      values[key] = defaults[key];
     }
-  | {readonly kind: 'ok'; readonly userValues: JsonObject};
+  }
+  return values;
+};
+
+const profileOverriddenKeys = (userValues: JsonObject, defaultProfileName: string): readonly string[] => {
+  const profiles = userValues.profiles;
+  if (!Array.isArray(profiles)) {
+    return [];
+  }
+  const profile = profiles.find((candidate) => isJsonObject(candidate) && candidate.name === defaultProfileName);
+  if (!isJsonObject(profile) || !isJsonObject(profile.config)) {
+    return [];
+  }
+  return Object.keys(profile.config);
+};
 
 const diagnostic = (path: string, message: string, suggestedFix: string): configValidationDiagnostic => ({
   path,
@@ -163,7 +175,7 @@ const readConfigFile = (dependencies: SettingsServiceDependencies): FileRead => 
   const filePath = asConfigFilePath(dependencies.filePath);
   let isPresent: boolean;
   try {
-    isPresent = dependencies.fileSystem.stat(filePath) !== null;
+    isPresent = dependencies.writer.ports.fileSystem.stat(filePath) !== null;
   } catch {
     // `getSnapshot` must answer with a file state, not throw: the renderer
     // needs the tab and its diagnostic, and a `stat` failure such as EACCES is
@@ -175,7 +187,7 @@ const readConfigFile = (dependencies: SettingsServiceDependencies): FileRead => 
   }
   let text: string;
   try {
-    text = dependencies.fileSystem.readText(filePath);
+    text = dependencies.writer.ports.fileSystem.readText(filePath);
   } catch {
     return unreadableFile();
   }
@@ -200,53 +212,8 @@ const readConfigFile = (dependencies: SettingsServiceDependencies): FileRead => 
   return {kind: 'ok', userValues};
 };
 
-const statusOf = (read: FileRead): SettingsFileStatus => {
-  switch (read.kind) {
-    case 'missing': {
-      return {kind: 'missing'};
-    }
-    case 'legacy': {
-      return {kind: 'legacy-json'};
-    }
-    case 'unparseable': {
-      return {kind: 'unparseable', diagnostics: read.diagnostics};
-    }
-    case 'unreadable': {
-      return {kind: 'unreadable', diagnostics: read.diagnostics};
-    }
-    case 'invalid': {
-      return {kind: 'invalid', diagnostics: read.diagnostics};
-    }
-    case 'ok': {
-      return {kind: 'ok'};
-    }
-  }
-};
-
-const coreDefaults = (defaults: JsonObject): JsonObject => {
-  const values: JsonObject = {};
-  for (const key of Object.keys(defaults)) {
-    if (isWritableSettingKey(key)) {
-      values[key] = defaults[key];
-    }
-  }
-  return values;
-};
-
-const profileOverriddenKeys = (userValues: JsonObject, defaultProfileName: string): readonly string[] => {
-  const profiles = userValues.profiles;
-  if (!Array.isArray(profiles)) {
-    return [];
-  }
-  const profile = profiles.find((candidate) => isJsonObject(candidate) && candidate.name === defaultProfileName);
-  if (!isJsonObject(profile) || !isJsonObject(profile.config)) {
-    return [];
-  }
-  return Object.keys(profile.config);
-};
-
 const concernsKey = (item: configValidationDiagnostic, key: string): boolean =>
-  item.path === `/config/${key}` || item.path.startsWith(`/config/${key}/`);
+  concernsKeyPath(item.path, `/config/${key}`);
 
 const refusedOutcome = (reason: SettingsWriteFailure): SettingsWriteOutcome => ({kind: 'failed', reason});
 
@@ -259,14 +226,10 @@ const refusedOutcome = (reason: SettingsWriteFailure): SettingsWriteOutcome => (
 const SETTINGS_FAILURE_OF: Record<ConfigWriteFailureReason, SettingsWriteFailure> = {
   'config-file-missing': 'config-file-missing',
   'user-config-unparseable': 'user-config-unparseable',
-  'user-config-unreadable': 'user-config-unreadable',
-  'user-config-invalid': 'user-config-invalid',
-  'legacy-json-config': 'legacy-json-config',
-  'not-editable': 'not-editable',
-  'duplicate-key': 'duplicate-key',
   'config-not-object': 'config-not-object',
+  'duplicate-key': 'duplicate-key',
   'edit-failed': 'edit-failed',
-  'read-only': 'read-only',
+  'not-editable': 'not-editable',
   'io-error': 'io-error'
 };
 
@@ -280,9 +243,9 @@ type Precheck = {readonly kind: 'proceed'} | {readonly kind: 'refused'; readonly
  */
 export const createSettingsService = (dependencies: SettingsServiceDependencies): SettingsService => {
   const snapshotOf = (read: FileRead): SettingsSnapshot => ({
-    revision: dependencies.writer.currentRevision(),
+    revision: dependencies.writer.revision.currentRevision(),
     filePath: dependencies.filePath,
-    fileStatus: statusOf(read),
+    fileStatus: fileStatusOf(read),
     userValues: 'userValues' in read ? transportSafeValues(read.userValues) : {},
     defaultValues: coreDefaults(dependencies.defaults),
     profileOverriddenKeys: profileOverriddenKeys(
@@ -326,42 +289,10 @@ export const createSettingsService = (dependencies: SettingsServiceDependencies)
     return refusedOutcome(SETTINGS_FAILURE_OF[outcome.reason]);
   };
 
-  /** The write at the tail of the queue, or `undefined` when the queue is idle. */
-  let pendingWrite: Promise<void> | undefined;
-
-  /**
-   * Runs one write after every write already submitted, preserving order.
-   *
-   * `writeConfigEdit` retries a busy file with a backoff, so a later write
-   * could otherwise reach the file first and an earlier retry then overwrite
-   * its value. A write submitted to an idle queue starts immediately, so the
-   * writer's synchronous critical section is unchanged in the common case.
-   */
-  const enqueueWrite = <T>(task: () => Promise<T>): Promise<T> => {
-    const started = pendingWrite === undefined ? task() : pendingWrite.then(task);
-    // A refused write releases the queue just as an applied one does: the next
-    // submission still runs, and the refusing caller sees its own outcome.
-    const settled = (async () => {
-      try {
-        await started;
-      } catch {
-        // The outcome is already reported through `started`; the queue only
-        // needs to know the write finished.
-      }
-    })();
-    pendingWrite = settled;
-    // Only the last write releases the queue; while a later write is waiting,
-    // it still starts after this one settles.
-    void settled.then(() => {
-      if (pendingWrite === settled) {
-        pendingWrite = undefined;
-      }
-    });
-    return started;
-  };
+  const writeQueue = createWriteQueue();
 
   const setValue = (target: SettingTarget, value: JsonValue): Promise<SettingsWriteOutcome> =>
-    enqueueWrite(() =>
+    writeQueue.enqueue(() =>
       observeSettingsWrite(dependencies, async () => {
         const prechecked = precheck(target);
         if (prechecked.kind === 'refused') {
@@ -376,7 +307,7 @@ export const createSettingsService = (dependencies: SettingsServiceDependencies)
     );
 
   const resetValue = (target: SettingTarget): Promise<SettingsWriteOutcome> =>
-    enqueueWrite(() =>
+    writeQueue.enqueue(() =>
       observeSettingsWrite(dependencies, async () => {
         const prechecked = precheck(target);
         if (prechecked.kind === 'refused') {

@@ -10,7 +10,7 @@
  * late answer for a superseded request cannot overwrite a newer draft.
  */
 
-import {coerceInput, formatValue, type CoercionFailure, type SettingValue} from '@shared/settings/coerce';
+import {coerceInput, formatValue, type CoercionFailure, type SettingValue} from './coerce';
 import {
   initialFieldState,
   stepField,
@@ -18,7 +18,7 @@ import {
   type FieldEvent,
   type FieldState
 } from '@shared/settings/field-state';
-import type {ControlDescriptor} from '@shared/settings/panel-model';
+import type {ControlDescriptor} from './panel-model';
 import {isBoolean, isNumber, isObject, isString} from '@shared/types/guards';
 import type {SettingsSnapshot, SettingsWriteOutcome, SettingTarget} from '@shared/settings/protocol';
 

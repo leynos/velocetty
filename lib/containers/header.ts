@@ -16,7 +16,7 @@
  */
 import React from 'react';
 
-import {SETTINGS_TAB_UID} from '@shared/constants/settings-tab';
+import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 
 import type {HyperState, HyperDispatch, ITab} from '../../typings/hyper';
 import {closeTab, changeTab, maximize, openHamburgerMenu, unmaximize, minimize, close} from '../actions/header';

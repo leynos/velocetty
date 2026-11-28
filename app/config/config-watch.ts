@@ -37,25 +37,38 @@ type AnnounceFacts = {
   readonly keymapsBefore: Readonly<Record<string, readonly string[]>> | undefined;
   readonly keymapsAfter: Readonly<Record<string, readonly string[]>>;
   readonly isSelfWriteReload: () => SelfWriteVerdict;
-  readonly log: (line: string) => void;
+};
+
+/** Names a self-write check that could not compare the file. */
+const reportUnreadableSelfWrite = (log: (line: string) => void, isUnreadable: boolean): void => {
+  if (isUnreadable) {
+    log('[config] self-write check failed reason=unreadable');
+  }
+};
+
+/** What one reload's announcement decision concluded. */
+type Announcement = {
+  readonly announced: boolean;
+  /** The self-write check could not compare the file; the caller names it. */
+  readonly isUnreadable: boolean;
 };
 
 /**
- * Decides whether one reload announces itself.
+ * Decides whether one reload announces itself, without logging.
  *
- * An unreadable file is named once and treated as external; a self-write with
- * unchanged keybindings stays silent so the settings tab's own writes do not
- * produce a notice.
+ * An unreadable file is treated as external and reported so the caller can
+ * name it; a self-write with unchanged keybindings stays silent so the
+ * settings tab's own writes do not produce a notice.
  */
-const shouldAnnounce = ({report, keymapsBefore, keymapsAfter, isSelfWriteReload, log}: AnnounceFacts): boolean => {
+const decideAnnouncement = ({report, keymapsBefore, keymapsAfter, isSelfWriteReload}: AnnounceFacts): Announcement => {
   const verdict = isSelfWriteReload();
-  if (verdict === 'unreadable') {
-    log('[config] self-write check failed reason=unreadable');
-  }
-  return shouldNotifyReload(report, {
-    hasKeybindingsChange: keymapsDiffer(keymapsBefore, keymapsAfter),
-    isSelfWrite: verdict === 'self-write'
-  });
+  return {
+    announced: shouldNotifyReload(report, {
+      hasKeybindingsChange: keymapsDiffer(keymapsBefore, keymapsAfter),
+      isSelfWrite: verdict === 'self-write'
+    }),
+    isUnreadable: verdict === 'unreadable'
+  };
 };
 
 /** Maps the import report onto the keymap status the E2E lane asserts on. */
@@ -177,13 +190,13 @@ export const createConfigWatchRuntime = (dependencies: ConfigWatchDependencies):
     finishSpan(report.config === 'fallback' ? 'fallback' : 'applied');
     setCurrentConfig(config);
     onReloaded();
-    const announced = shouldAnnounce({
+    const {announced, isUnreadable} = decideAnnouncement({
       report,
       keymapsBefore,
       keymapsAfter: config.keymaps,
-      isSelfWriteReload,
-      log
+      isSelfWriteReload
     });
+    reportUnreadableSelfWrite(log, isUnreadable);
     const record: ImportRecord = {announced, configSource: configTree, outcome, phase: 'reload', report};
     if (report.config === 'fallback') {
       Object.assign(record, {fallbackBasis: 'defaults' as const});

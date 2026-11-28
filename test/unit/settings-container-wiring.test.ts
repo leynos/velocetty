@@ -9,7 +9,7 @@
 import {beforeEach, expect, mock, test} from 'bun:test';
 
 import type {HyperState} from '../../typings/hyper';
-import {SETTINGS_CATEGORY_SELECT, SETTINGS_QUERY_SET} from '@shared/constants/settings-tab';
+import {SETTINGS_CATEGORY_SELECT, SETTINGS_QUERY_SET} from '../../lib/settings/tab-contracts';
 import {asCommandId} from '@shared/types/commands';
 import {createTransportMock} from '../testUtils/transport-mock';
 import {registerModuleMock} from '../testUtils/mock-module';

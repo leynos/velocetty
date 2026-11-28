@@ -1,3 +1,10 @@
+/**
+ * @file UI action creators: tab and pane movement, window state, and the file
+ * and shell helpers the context menu uses.
+ *
+ * `activateTab` and `selectTabStrip` decide which surface is active, so tab
+ * movement includes the settings tab while the terminal keeps its session.
+ */
 import {stat} from 'node:fs';
 import type {Stats} from 'node:fs';
 
@@ -31,28 +38,11 @@ import {transport} from '../transport';
 
 import {requestSession, sendSessionData, setActiveSession} from './sessions';
 
-import {SETTINGS_TAB_UID} from '@shared/constants/settings-tab';
+import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 import {selectTabStrip} from '../selectors/tab-strip';
 import {activateTab} from './tab-strip';
 
-import type {CommandId} from '@shared/types/commands';
-import {isAllowedOnSettingsSurface} from '../settings/surface-command-gate';
 
-<<<<<<< ours
-  UI_CONTEXTMENU_OPEN
-||||||| original
-  UI_COMMAND_EXEC
-=======
-/**
- * @file UI action creators: tab and pane movement, window state, the command
- * dispatcher, and the file and shell helpers the context menu uses.
- *
- * `activateTab` and `selectTabStrip` in the tab-strip selectors decide which
- * surface is active; `execCommand` gates terminal-targeting commands while the
- * settings tab is active, so typing in its fields never reaches a shell.
- */
-  UI_COMMAND_EXEC
->>>>>>> theirs
 
 export function openContextMenu(uid: string, selection: string) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
@@ -342,3 +332,4 @@ export function openSSH(parsedUrl: ReturnType<typeof parseUrl>) {
   };
 }
 
+// weave: run 'weave explain lib/actions/ui.ts' for per-hunk detail, 'weave check' to verify your resolution

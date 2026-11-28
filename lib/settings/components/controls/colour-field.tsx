@@ -3,7 +3,7 @@ import type {ComponentProps, ReactElement} from 'react';
 
 import * as styles from './controls.module.css';
 
-import {isColourValue} from '@shared/settings/coerce';
+import {isColourValue} from '../../coerce';
 
 import {keyHandlerFor, type FieldControlProps} from './types';
 

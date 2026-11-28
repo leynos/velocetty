@@ -11,12 +11,12 @@ delivery plan is
 
 The code follows the repository's package boundaries:
 
-| Layer    | Location                          | Role                                                 |
-| -------- | --------------------------------- | ---------------------------------------------------- |
-| Domain   | `shared/src/settings/`            | Pure model, catalogue, search, coercion, field state |
-| Renderer | `lib/settings/`, `lib/…`          | Ports, adapters, store, controls, views, tab strip   |
-| Main     | `app/settings/`, `app/config`     | Writer, write policy, service, IPC, watcher          |
-| Protocol | `shared/src/settings/protocol.ts` | Types exchanged over IPC                             |
+| Layer        | Location                          | Role                                                  |
+| ------------ | --------------------------------- | ----------------------------------------------------- |
+| Domain       | `shared/src/settings/`            | Core keys, search, field state, protocol types        |
+| Presentation | `lib/settings/`                   | Panel model, catalogue, coercion, ports, store, views |
+| Main         | `app/settings/`, `app/config`     | Writer, write policy, service, IPC, watcher           |
+| Protocol     | `shared/src/settings/protocol.ts` | Types exchanged over IPC                              |
 
 _Table 1: the settings layers._
 
@@ -25,15 +25,27 @@ React, Redux, Electron, or transport code. The main process may import only
 types from `shared/`, because it is compiled to CommonJS without the `@shared`
 alias.
 
-## Domain ring
+## Presentation model
+
+The panel's vocabulary is renderer-only, so it lives in `lib/settings/`:
 
 - `panel-model.ts` — `SettingId` (branded), `ControlDescriptor`, `FieldLabel`,
   `PanelField`, `PanelSection`, `SettingsPanelModel`.
 - `core-catalogue.ts` — the 31 editable core keys with their categories and
   controls, the 18 documented exclusions, and `buildCorePanelModel()`.
+- `coerce.ts` — `coerceInput(control, raw)` and `formatValue`.
+- `tab-contracts.ts` — `SETTINGS_TAB_UID`, the action types, and the settings
+  tab's Redux state shape.
+
+The main process still owns the write rule, so it cannot import these modules;
+the shared key vocabulary lives in `shared/src/settings/core-keys.ts` and the
+catalogue parity suite holds the two copies together.
+
+## Domain ring
+
+- `core-keys.ts` — `CoreSettingKey`, the keys the catalogue may present.
 - `search.ts` — `searchFieldIndices` and its pure helpers, annotated for
   LemmaScript; normalization stays outside the proved core.
-- `coerce.ts` — `coerceInput(control, raw)` and `formatValue`.
 - `field-state.ts` — `FieldState`, `FieldEvent`, `FieldEffect`, `stepField`,
   `wellFormed`, and the pure predicates the contracts use.
 - `protocol.ts` — `SettingTarget`, `SettingsSnapshot`, `SettingsWriteOutcome`.

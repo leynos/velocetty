@@ -5,7 +5,7 @@
  * the settings tab is selected exactly like a terminal tab without this module
  * knowing which kind of tab a uid names.
  */
-import {SETTINGS_TAB_UID} from '@shared/constants/settings-tab';
+import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 import {CLOSE_TAB, CHANGE_TAB} from '@shared/constants/tabs';
 import {
   UI_WINDOW_MAXIMIZE,

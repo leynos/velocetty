@@ -5,7 +5,7 @@
  * so the future `settings.search` command (roadmap 5.1.2) can drive them.
  */
 
-import type {SettingCategoryId} from '../settings/panel-model';
+import type {SettingCategoryId} from './panel-model';
 
 /** The reserved uid of the settings tab in the tab strip. */
 export const SETTINGS_TAB_UID = 'velocetty:settings';

@@ -14,7 +14,7 @@ import {
   SETTINGS_TAB_CLOSE,
   SETTINGS_TAB_DEACTIVATE,
   SETTINGS_TAB_OPEN
-} from '@shared/constants/settings-tab';
+} from '../../lib/settings/tab-contracts';
 import {SESSION_ADD, SESSION_SET_ACTIVE} from '@shared/constants/sessions';
 import {asProfileId, asSessionId} from '@shared/types/common';
 

@@ -11,7 +11,7 @@ import {
   SETTINGS_TAB_CLOSE,
   SETTINGS_TAB_OPEN,
   SETTINGS_TAB_UID
-} from '@shared/constants/settings-tab';
+} from '../settings/tab-contracts';
 
 import {setActiveGroup} from './term-groups';
 

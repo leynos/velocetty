@@ -11,14 +11,14 @@
  * catalogue change that is not mirrored here fails the parity suite.
  */
 
-import type {CoreSettingKey} from '@shared/settings/core-catalogue';
+import type {CoreSettingKey} from '@shared/settings/core-keys';
 import {isBoolean, isNumber, isString} from '../utils/runtime-guards';
 import type {configValidationDiagnostic} from '@shared/types/config';
 import type {JsonValue} from '@shared/types/json';
 
 // The main process is compiled to CommonJS without the `@shared` alias, so it
 // may import only types from `shared/`. This mirrors `isColourValue` in
-// `shared/src/settings/coerce.ts`; the parity suite cross-checks the two.
+// `lib/settings/coerce.ts`; the parity suite cross-checks the two.
 const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 // The terminal parses a colour with `color-string`, which accepts a lowercase
 // `rgb`/`rgba` function whose three channels share one unit: all integers or

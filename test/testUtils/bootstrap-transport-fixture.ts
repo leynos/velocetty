@@ -21,7 +21,7 @@
 import {mock} from 'bun:test';
 
 import {INIT} from '@shared/constants';
-import {SETTINGS_TAB_CLOSE, SETTINGS_TAB_OPEN} from '@shared/constants/settings-tab';
+import {SETTINGS_TAB_CLOSE, SETTINGS_TAB_OPEN} from '../../lib/settings/tab-contracts';
 import {CONFIG_LOAD, CONFIG_RELOAD} from '@shared/constants/config';
 import type {configOptions} from '@shared/types/config';
 import {NOTIFICATION_MESSAGE} from '@shared/constants/notifications';

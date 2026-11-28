@@ -28,23 +28,29 @@ const guard: ConfigWriteGuard = {
 const writerDependencies = (): ConfigWriterDependencies => {
   let revision = 0;
   return {
-    fileSystem: createNodeConfigFileSystem(),
-    sleep: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1));
+    ports: {
+      fileSystem: createNodeConfigFileSystem(),
+      sleep: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      },
+      platform: process.platform,
+      processId: () => process.pid,
+      newWriteToken: () => `${process.pid}-test`
     },
-    log: () => {
-      // Deliberately quiet in tests.
+    reporting: {
+      log: () => {
+        // Deliberately quiet in tests.
+      }
     },
-    platform: process.platform,
-    processId: () => process.pid,
-    newWriteToken: () => `${process.pid}-test`,
-    nextRevision: () => {
-      revision += 1;
-      return revision;
-    },
-    currentRevision: () => revision,
-    recordWrittenText: () => {
-      // The state module is covered by its own suite.
+    revision: {
+      nextRevision: () => {
+        revision += 1;
+        return revision;
+      },
+      currentRevision: () => revision,
+      recordWrittenText: () => {
+        // The state module is covered by its own suite.
+      }
     }
   };
 };

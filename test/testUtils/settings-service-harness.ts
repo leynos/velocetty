@@ -50,29 +50,34 @@ export const createHarness = (filePath = CONFIG_PATH): Harness => {
   const spans: string[] = [];
   const refusals: string[] = [];
   const writer: ConfigWriterDependencies = {
-    fileSystem: port,
-    sleep: async () => {
-      await Promise.resolve();
+    ports: {
+      fileSystem: port,
+      sleep: async () => {
+        await Promise.resolve();
+      },
+      platform: 'linux',
+      processId: () => 7,
+      newWriteToken: () => `${process.pid}-test`
     },
-    log: () => {
-      // Deliberately quiet in tests.
+    reporting: {
+      log: () => {
+        // Deliberately quiet in tests.
+      }
     },
-    platform: 'linux',
-    processId: () => 7,
-    newWriteToken: () => `${process.pid}-test`,
-    nextRevision: () => {
-      revision += 1;
-      return revision;
-    },
-    currentRevision: () => revision,
-    recordWrittenText: () => {
-      // Exercised by the writer suite.
+    revision: {
+      nextRevision: () => {
+        revision += 1;
+        return revision;
+      },
+      currentRevision: () => revision,
+      recordWrittenText: () => {
+        // Exercised by the writer suite.
+      }
     }
   };
   const service = createSettingsService({
     filePath,
     fileKind: fileKindFor(filePath),
-    fileSystem: port,
     writer,
     defaults: DEFAULTS,
     getDefaultProfileName: () => 'default',

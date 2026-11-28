@@ -12,6 +12,7 @@
  * loads today.
  */
 
+import type {CoreSettingKey} from '@shared/settings/core-keys';
 import {
   type ControlDescriptor,
   type PanelField,
@@ -21,40 +22,6 @@ import {
   SETTING_CATEGORY_IDS,
   settingId
 } from './panel-model';
-
-/** Every core setting the panel can edit. */
-export type CoreSettingKey =
-  | 'backgroundColor'
-  | 'borderColor'
-  | 'copyOnSelect'
-  | 'cursorAccentColor'
-  | 'cursorBlink'
-  | 'cursorColor'
-  | 'cursorShape'
-  | 'defaultSSHApp'
-  | 'disableAutoUpdates'
-  | 'disableLigatures'
-  | 'fontFamily'
-  | 'fontSize'
-  | 'foregroundColor'
-  | 'imageSupport'
-  | 'letterSpacing'
-  | 'lineHeight'
-  | 'macOptionSelectionMode'
-  | 'padding'
-  | 'preserveCWD'
-  | 'quickEdit'
-  | 'screenReaderMode'
-  | 'scrollback'
-  | 'selectionColor'
-  | 'shell'
-  | 'uiFontFamily'
-  | 'updateChannel'
-  | 'useConpty'
-  | 'webGLRenderer'
-  | 'webGLRendererMaxContexts'
-  | 'webLinksActivationKey'
-  | 'workingDirectory';
 
 /** One catalogue entry: the key, its navigation category, and its control. */
 export type CoreCatalogueEntry = {
