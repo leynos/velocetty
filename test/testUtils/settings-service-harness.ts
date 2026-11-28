@@ -59,6 +59,7 @@ export const createHarness = (filePath = CONFIG_PATH): Harness => {
     },
     platform: 'linux',
     processId: () => 7,
+    newWriteToken: () => `${process.pid}-test`,
     nextRevision: () => {
       revision += 1;
       return revision;

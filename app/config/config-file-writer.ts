@@ -13,6 +13,8 @@
  * the same instant can win, and then the watcher reloads the file.
  */
 
+import {randomUUID} from 'node:crypto';
+
 import JSON5 from 'json5';
 
 import {
@@ -36,6 +38,8 @@ import {validateConfigOptions} from './json5-config';
 import {describeError, errorCode} from '../utils/error-code';
 import {MAX_ATTEMPTS, classifyWriteFailure, recordFailure, recordRetry} from './config-write-retry';
 import {isJsonObject} from '../utils/runtime-guards';
+import {editConfigDocument, parseDocument} from './config-document-edit';
+import type {ConfigEditRequest, ConfigWriteFailureReason, ConfigWriteGuard} from './config-write-types';
 
 import type {ConfigMetrics} from './config-metrics';
 import type {configValidationDiagnostic} from '@shared/types/config';
@@ -46,16 +50,7 @@ import type {JsonValue} from '@shared/types/json';
 export {sweepTemporaryFiles, TEMPORARY_FILE_PREFIX} from './config-file-write-io';
 export {asConfigFilePath, asConfigFileText} from './config-file-write-io';
 export type {ConfigFileStat, ConfigFileSystemPort, ConfigFilePath} from './config-file-write-io';
-
-/** One edit the writer may apply. */
-export type ConfigEditRequest =
-  | {readonly kind: 'set'; readonly path: readonly string[]; readonly value: JsonValue}
-  | {readonly kind: 'remove'; readonly path: readonly string[]};
-
-/** The checks the caller supplies for one edit. */
-export type ConfigWriteGuard = {
-  readonly checkPolicy: (path: readonly string[], value: JsonValue) => readonly configValidationDiagnostic[];
-};
+export type {ConfigEditRequest, ConfigWriteFailureReason, ConfigWriteGuard} from './config-write-types';
 
 /** The result of one write. */
 export type ConfigWriteOutcome =
@@ -71,20 +66,6 @@ export type ConfigWriteOutcome =
       readonly diagnostics?: readonly configValidationDiagnostic[];
     };
 
-/** Why a write did not happen, in the writer's own vocabulary; the service projects it. */
-export type ConfigWriteFailureReason =
-  | 'config-file-missing'
-  | 'user-config-unparseable'
-  | 'user-config-unreadable'
-  | 'user-config-invalid'
-  | 'legacy-json-config'
-  | 'not-editable'
-  | 'duplicate-key'
-  | 'config-not-object'
-  | 'edit-failed'
-  | 'read-only'
-  | 'io-error';
-
 /** Everything the writer needs, with production defaults supplied by the caller. */
 export type ConfigWriterDependencies = {
   readonly fileSystem: ConfigFileSystemPort;
@@ -92,15 +73,14 @@ export type ConfigWriterDependencies = {
   readonly log: (message: string) => void;
   readonly platform: NodeJS.Platform;
   readonly processId: () => number;
+  /** A token unique among this process's in-flight writes, for the temporary sibling. */
+  readonly newWriteToken: () => string;
   readonly nextRevision: () => number;
   readonly currentRevision: () => number;
   readonly recordWrittenText: (text: string) => void;
   /** Counts this writer's retries and unconfirmed durabilities; optional for other callers. */
   readonly metrics?: Pick<ConfigMetrics, 'increment'>;
 };
-
-/** A path from the document root to one edited property. */
-type ConfigPath = readonly string[];
 
 /** A step that either yields a value or refuses the write. */
 type StepOutcome<T> =
@@ -115,20 +95,6 @@ type StepOutcome<T> =
 type ConfigDocumentSource = {
   readonly fileSystem: ConfigFileSystemPort;
   readonly targetPath: ConfigFilePath;
-};
-
-/** One edit and the guard that vets it, applied to a loaded document. */
-type ConfigEditJob = {
-  readonly text: Json5Document;
-  readonly edit: ConfigEditRequest;
-  readonly guard: ConfigWriteGuard;
-};
-
-/** A candidate document and the checks that must pass before writing it. */
-type ConfigDiagnosticJob = {
-  readonly candidate: JsonValue;
-  readonly edit: ConfigEditRequest;
-  readonly guard: ConfigWriteGuard;
 };
 
 const refused = (
@@ -161,36 +127,6 @@ export const lastPathSegment = (segments: readonly string[]): string => {
   return last;
 };
 
-const valueAtPath = (root: JsonValue, segments: ConfigPath): JsonValue | undefined => {
-  let current = root;
-  for (const segment of segments) {
-    if (!isJsonObject(current) || !Object.hasOwn(current, segment)) {
-      return undefined;
-    }
-    current = current[segment];
-  }
-  return current;
-};
-
-const concernsPath = (diagnostic: configValidationDiagnostic, keyPath: string): boolean =>
-  diagnostic.path === keyPath || diagnostic.path.startsWith(`${keyPath}/`);
-
-const applyEdit = (text: Json5Document, edit: ConfigEditRequest): DocumentEditResult => {
-  const segments = edit.path.map((segment) => propertyKey(segment));
-  return edit.kind === 'set' ? setPropertyAtPath(text, segments, edit.value) : removePropertyAtPath(text, segments);
-};
-
-const parseDocument = (text: Json5Document): JsonValue | null => {
-  try {
-    // `JSON5.parse` produces only JSON5 primitives, arrays, and objects, which
-    // is exactly the `JsonValue` union.
-    const parsed: JsonValue = JSON5.parse(text);
-    return parsed;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * Reads and parses a candidate document, refusing failure modes the writer
  * cannot edit.
@@ -214,64 +150,6 @@ const loadConfigDocument = (source: ConfigDocumentSource): StepOutcome<Json5Docu
 };
 
 /**
- * Checks the candidate against the intended effect of the edit.
- *
- * A set must round-trip to the same JSON value; a remove must leave no value at
- * the path. Anything else means the edit did not apply as asked.
- */
-const editValueMatches = (edit: ConfigEditRequest, appliedValue: JsonValue | undefined): boolean => {
-  if (edit.kind === 'set') {
-    return JSON.stringify(appliedValue) === JSON.stringify(edit.value);
-  }
-  return appliedValue === undefined;
-};
-
-/**
- * Collects the policy and schema diagnostics that block this edit.
- *
- * The file may already be invalid elsewhere (D15); the edit is refused only
- * when it leaves a problem at or below the key it touches, so a user can fix
- * one diagnosed key at a time.
- */
-const collectEditDiagnostics = (job: ConfigDiagnosticJob): readonly configValidationDiagnostic[] => {
-  const configValue = isJsonObject(job.candidate) ? job.candidate.config : {};
-  const keyPath = `/${job.edit.path.join('/')}`;
-  const schemaDiagnostics = validateConfigOptions(configValue).filter((diagnostic) =>
-    concernsPath(diagnostic, keyPath)
-  );
-  const policyDiagnostics: readonly configValidationDiagnostic[] =
-    job.edit.kind === 'set' ? job.guard.checkPolicy(job.edit.path, job.edit.value) : [];
-  return [...policyDiagnostics, ...schemaDiagnostics];
-};
-
-/**
- * Applies one edit and verifies the result before it can be written.
- *
- * @param job - The loaded text, the edit, and its guard.
- * @returns The edited document, or the refusal that stops the write.
- */
-const applyCheckedEdit = (job: ConfigEditJob): StepOutcome<Json5Document> => {
-  const applied = applyEdit(job.text, job.edit);
-  if (applied.kind === 'refused') {
-    // A missing path is an edit failure for the writer's contract; the other
-    // two reasons map directly onto a write failure.
-    return {kind: 'refused', reason: applied.reason === 'path-not-found' ? 'edit-failed' : applied.reason};
-  }
-  const candidate = parseDocument(applied.doc);
-  if (candidate === null) {
-    return {kind: 'refused', reason: 'edit-failed'};
-  }
-  if (!editValueMatches(job.edit, valueAtPath(candidate, job.edit.path))) {
-    return {kind: 'refused', reason: 'edit-failed'};
-  }
-  const diagnostics = collectEditDiagnostics({candidate, edit: job.edit, guard: job.guard});
-  if (diagnostics.length > 0) {
-    return {kind: 'refused', reason: 'not-editable', diagnostics};
-  }
-  return {kind: 'ok', value: applied.doc};
-};
-
-/**
  * Runs the whole critical section once, without retrying.
  *
  * @param dependencies - The injected ports and state hooks.
@@ -292,14 +170,15 @@ const attemptWrite = (
   if (loaded.kind === 'refused') {
     return refused(loaded.reason);
   }
-  const edited = applyCheckedEdit({text: loaded.value, edit, guard});
+  const edited = editConfigDocument(loaded.value, edit, guard);
   if (edited.kind === 'refused') {
     return refused(edited.reason, edited.diagnostics);
   }
   const durability = writeFileAtomically({
     fileSystem,
+    writeToken: dependencies.newWriteToken(),
     targetPath,
-    text: asConfigFileText(edited.value),
+    text: asConfigFileText(edited.text),
     platform: dependencies.platform,
     processId: dependencies.processId()
   });
@@ -309,8 +188,8 @@ const attemptWrite = (
     dependencies.metrics?.increment('settingsDurabilityUnconfirmed');
     dependencies.log('config writer durability=unconfirmed');
   }
-  dependencies.recordWrittenText(edited.value);
-  return {kind: 'written', text: edited.value, revision: dependencies.nextRevision(), durability};
+  dependencies.recordWrittenText(edited.text);
+  return {kind: 'written', text: edited.text, revision: dependencies.nextRevision(), durability};
 };
 
 /**
@@ -391,6 +270,7 @@ export const writeConfigEditSync = (
 
 /** The production dependency set, using the shared revision state. */
 export const defaultWriterState = {
+  newWriteToken: () => randomUUID(),
   nextRevision: nextConfigRevision,
   currentRevision: currentConfigRevision,
   recordWrittenText

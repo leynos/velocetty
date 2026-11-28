@@ -82,6 +82,7 @@ export const createHarness = () => {
     },
     platform: 'linux',
     processId: () => 1,
+    newWriteToken: () => `${process.pid}-test`,
     nextRevision: () => {
       revision += 1;
       return revision;

@@ -884,6 +884,23 @@ as a dependency and never inspects a path itself; `app/start.ts`, the test
 harness, and the convergence model each classify their own path with
 `fileKindFor`.
 
+`app/config/chokidar-handle.ts` is the only module that touches chokidar. It
+exports `createChokidarHandle(directories)`, which returns the `WatcherHandle`
+from `app/config/watcher.ts`: a non-recursive watch (`depth: 0`,
+`ignoreInitial: true`) with `on` for `add`/`change`/`unlink`, `onError`,
+`onReady`, and an async `close`. A test drives the real adapter over a
+temporary directory without constructing the import, notification, and metric
+collaborators a reload needs.
+
+`app/config/config-document-edit.ts` holds the writer's pure decision:
+`editConfigDocument(text, edit, guard)` returns the edited `Json5Document` or a
+`ConfigWriteFailureReason` with diagnostics, and `parseDocument` answers the
+parsed JSON5 value or null. No file system is involved, so the edit, policy,
+and schema rules are tested directly in
+`test/unit/config-document-edit.test.ts`. `app/config/config-write-types.ts`
+owns the `ConfigEditRequest`, `ConfigWriteGuard`, and
+`ConfigWriteFailureReason` vocabulary shared by those modules.
+
 `app/config/config-write-state.ts` owns the one process-wide write state: the
 monotonic config revision and the hash of the text the writer last recorded.
 The writer allocates a revision and records the hash; the watcher's self-write

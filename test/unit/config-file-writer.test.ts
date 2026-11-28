@@ -58,6 +58,7 @@ const createHarness = (): Harness => {
     metrics,
     platform: 'linux',
     processId: () => 42,
+    newWriteToken: () => `${process.pid}-test`,
     nextRevision: () => {
       revision += 1;
       return revision;

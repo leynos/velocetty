@@ -37,6 +37,7 @@ const writerDependencies = (): ConfigWriterDependencies => {
     },
     platform: process.platform,
     processId: () => process.pid,
+    newWriteToken: () => `${process.pid}-test`,
     nextRevision: () => {
       revision += 1;
       return revision;

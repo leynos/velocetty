@@ -38,6 +38,7 @@ const createDependencies = (): WriterHarness => {
     currentRevision: () => revision,
     fileSystem: port,
     log: () => {},
+    newWriteToken: () => `${process.pid}-test`,
     nextRevision: () => {
       revision += 1;
       return revision;

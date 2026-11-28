@@ -81,20 +81,24 @@ export type ConfigFileWriteRequest = {
   readonly text: ConfigFileText;
   readonly platform: NodeJS.Platform;
   readonly processId: number;
+  /** A token unique among this process's in-flight writes. */
+  readonly writeToken: string;
 };
 
 /** The prefix every temporary write file uses, so start-up can sweep them. */
 export const TEMPORARY_FILE_PREFIX = '.velocetty-config-write-';
 
 const DEFAULT_MODE = 0o600;
-let temporaryCounter = 0;
 
-const temporaryPathFor = (targetPath: ConfigFilePath, processId: number): ConfigFilePath => {
-  temporaryCounter += 1;
-  return asConfigFilePath(
-    path.join(path.dirname(targetPath), `${TEMPORARY_FILE_PREFIX}${processId}-${temporaryCounter}`)
-  );
-};
+/**
+ * The sibling path one write replaces the target from.
+ *
+ * The token comes from the caller, so this module holds no counter: two writes
+ * in one process get different names because their callers supply different
+ * tokens, and a test can pin the exact name.
+ */
+const temporaryPathFor = (targetPath: ConfigFilePath, processId: number, writeToken: string): ConfigFilePath =>
+  asConfigFilePath(path.join(path.dirname(targetPath), `${TEMPORARY_FILE_PREFIX}${processId}-${writeToken}`));
 
 /**
  * Replaces the target file with `text` in one rename.
@@ -120,7 +124,7 @@ const temporaryPathFor = (targetPath: ConfigFilePath, processId: number): Config
 export const writeFileAtomically = (request: ConfigFileWriteRequest): ConfigWriteDurability => {
   const {fileSystem, targetPath, text, platform, processId} = request;
   const mode = fileSystem.stat(targetPath)?.mode ?? DEFAULT_MODE;
-  const temporaryPath = temporaryPathFor(targetPath, processId);
+  const temporaryPath = temporaryPathFor(targetPath, processId, request.writeToken);
   try {
     fileSystem.writeFile(temporaryPath, text, mode);
     fileSystem.fsyncFile(temporaryPath);
