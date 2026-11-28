@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **180 non-Plan files** and **17,415 net
-non-generated lines** at `0a07b111`. Each revision entry in the revision note
+current candidate delivers **194 non-Plan files** and **17,889 net
+non-generated lines** at `fea2676e`. Each revision entry in the revision note
 records the count at the head it names, so those earlier figures are historical
 rather than current. The excess is recorded here as the escalation the
 tolerance requires, and the maintainer's acceptance of the raised counts is
@@ -170,6 +170,10 @@ Reasons for the excess:
 - The hosted-review repair round added the settings observability seam
   (`config-metrics.ts`, `config-spans.ts`, and their tests), nine focused
   regression suites, and the documentation updates the review requested.
+- The pre-merge architecture round split the writer's command edge from its
+  attempt, added the self-write, file-state, queue, key-concern, composition,
+  defaults, and serializer modules, and moved the panel vocabulary into the
+  renderer, each with its own suite.
 
 No new runtime or development dependency was added beyond the pre-approved
 `fast-check` and `lemmascript`. No plugin-facing hook signature changed.
@@ -2624,6 +2628,49 @@ truncated rows state them.
 Recorded count: 180 non-Plan files and 17,415 net non-generated lines at
 `0a07b111`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
 nixie clean; 1,343 unit tests across 150 files with zero failures; the four
+proof summaries verify 1, 8, 9 and 11 programs with zero errors;
+`make build-fast` clean; packaged settings deep E2E passing;
+`cs delta origin/main` reports no new issue.
+
+2026-11-28: twenty-ninth round, the remaining pre-merge architecture items from
+the expanded table and the repairs they depend on.
+
+1. **Unit Architecture — self-write detection.**
+   `app/config/self-write-verdict.ts` holds `selfWriteVerdict` and its reader;
+   `app/config.ts` only wires the path, port, hash, and line sink. All four
+   outcomes are pinned with an in-memory reader
+   (`test/unit/self-write-verdict.test.ts`), and the watcher decides the
+   announcement without logging, naming an unreadable check in
+   `reloadConfiguration`.
+2. **Unit Architecture — writer state and dependencies.**
+   `attemptWrite` returns the written text and durability; `recordWritten`
+   advances the revision, records the hash, and counts an unconfirmed rename at
+   the command edge. `ConfigWriterDependencies` is grouped into `ports`,
+   `reporting`, and `revision`, and `writeConfigEditSync` keeps its second
+   adapter path.
+3. **Unit Architecture — service seams.** The write queue is
+   `app/settings/write-queue.ts`, the read classifier is
+   `app/settings/file-state.ts`, and `app/settings/key-concerns.ts` supplies
+   the one concern predicate used by the service precheck and the writer. The
+   service reads through `writer.ports.fileSystem` and carries no second port.
+4. **Domain Architecture — presentation vocabulary.** `panel-model.ts`,
+   `core-catalogue.ts`, `coerce.ts`, and the tab contracts move from
+   `shared/src/` to `lib/settings/`; `shared/src/settings/core-keys.ts` keeps
+   the key type the main process may import. The architecture document, the
+   ADR, and the developer guide follow the move.
+5. **Developer Documentation — wiring and scope.**
+   `createConfiguredSettingsService` (`app/settings/settings-composition.ts`)
+   is the testable part of the start-up wiring, and its suite asserts the
+   config root's defaults reach the snapshot. `getConfigDefaults` projects
+   `defaults.config` in `app/config/config-defaults.ts`, and `stringifyJson5`
+   lives in `app/config/json5/stringify.ts`. The figures in the tolerance
+   section and the PR description name the same head.
+6. **Domain Architecture — serialization.** The JSON5 edit core no longer
+   imports the config schema module.
+
+Recorded count: 194 non-Plan files and 17,889 net non-generated lines at
+`fea2676e`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
+nixie clean; 1,350 unit tests across 154 files with zero failures; the four
 proof summaries verify 1, 8, 9 and 11 programs with zero errors;
 `make build-fast` clean; packaged settings deep E2E passing;
 `cs delta origin/main` reports no new issue.
