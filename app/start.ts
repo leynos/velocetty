@@ -71,7 +71,11 @@ const configWriterRuntime: ConfigWriterRuntime = {
     recordWrittenText: configWriteState.recordWrittenText
   }
 };
-plugins.configurePluginRuntime({fileSystem: configFileSystem, writerRuntime: configWriterRuntime});
+plugins.configurePluginRuntime({
+  configFilePath: cfgPath,
+  fileSystem: configFileSystem,
+  writerRuntime: configWriterRuntime
+});
 registerSettingsIpcHandlers(
   createConfiguredSettingsService({
     configPath: cfgPath,

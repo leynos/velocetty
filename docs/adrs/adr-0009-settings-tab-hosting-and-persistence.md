@@ -247,3 +247,15 @@ exception to the single-authority rule, not an oversight.
   settings panels
 - `docs/adrs/adr-0003-update-react-19.md`
 - `docs/adrs/adr-0006-oxlint-plugin-strategy.md`
+
+### Addendum 2026-11-29: the boundary rationale is narrowed
+
+The 2026-11-28 addendum said `scripts/check-package-boundaries.mjs` rejects
+both a runtime `@shared/*` import and a relative import of shared source from
+`app/`. The checker enforces only the first: `isAppSharedRuntimeImport` names
+`@shared/` specifiers, and `app/`'s layer rule forbids the frontend and `lib`
+roots, not `shared/src`. A relative import of shared source would still fail
+the app build for a different reason — `app/tsconfig.build.json` includes only
+`app/`, so the shared file would either join the app program and change its
+output layout or not be emitted at all — but the accepted decision stands on
+the missing runtime alias, not on a checker rule that does not exist.

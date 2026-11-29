@@ -237,6 +237,14 @@ changing commands:
 - Run the focused stress suite with
   `bun test --concurrent test/unit/command-dispatch/` before relying on the
   default `make test` result.
+- Respect the settings surface through the dispatcher's own gate. A command
+  that must run while settings is active needs an entry in
+  `lib/settings/surface-command-gate.ts`; everything else is disabled at
+  admission by `createSettingsSurfaceCatalogue` and refused at execution by
+  `createSettingsSurfaceExecutor`
+  (`lib/command-dispatch/adapters/settings-surface.ts`), wired through the
+  `settingsSurface` option of `RendererDispatcherDependencies`
+  (`lib/command-dispatch/compose.ts`). Do not add a second check in the handler.
 
 See [Command dispatch architecture](command-dispatch-architecture.md) for the
 component map. [ADR 009](adrs/adr-0009-frontend-command-dispatcher-contract.md)
@@ -815,18 +823,18 @@ handler behind it, while a window opened earlier still reaches the rebuilt
 table through the dispatcher it already holds.
 
 `CommandDependencies` is the complete list of what a handler may reach outside
-itself: `openWindow` (optionally for a profile), `markerSink`, `openConfig`,
-`updatePlugins`, `installCLI`, `addSystemContextMenu`,
-`removeSystemContextMenu`, `popupApplicationMenu`, `getGoldenPathMessage`,
-`profileNames`, and `isHamburgerMenuEnabled`. A handler imports no Electron
-module, no configuration query, and no plugin runtime; the composition root,
-`app/start.ts`, supplies the real adapters instead. That is why the dispatcher
-is injected rather than module-level: a table built over doubles can be
-asserted in a test process with no application around it, and a command that
-reaches around its dependencies fails there rather than in a packaged build.
-`test/unit/command-table.test.ts` builds the table this way and checks each
-command's effect, including the ordered effects of a command that performs more
-than one.
+itself: `openWindow` (optionally for a profile), `openSettingsWindow`,
+`markerSink`, `openConfig`, `updatePlugins`, `installCLI`,
+`addSystemContextMenu`, `removeSystemContextMenu`, `popupApplicationMenu`,
+`getGoldenPathMessage`, `profileNames`, and `isHamburgerMenuEnabled`. A handler
+imports no Electron module, no configuration query, and no plugin runtime; the
+composition root, `app/start.ts`, supplies the real adapters instead. That is
+why the dispatcher is injected rather than module-level: a table built over
+doubles can be asserted in a test process with no application around it, and a
+command that reaches around its dependencies fails there rather than in a
+packaged build. `test/unit/command-table.test.ts` builds the table this way and
+checks each command's effect, including the ordered effects of a command that
+performs more than one.
 
 The dispatcher reaches every surface that runs a command:
 
@@ -2009,9 +2017,17 @@ matter when changing it.
 
 ### The active surface
 
-While the settings tab is active, `execCommand` drops every command outside the
-allow-list in `lib/settings/surface-command-gate.ts`, and the key handler skips
-`preventDefault` so native editing works in the fields. A new command that must
+While the settings tab is active, the command dispatcher's admission gate
+disables every command outside the allow-list in
+`lib/settings/surface-command-gate.ts`. `createSettingsSurfaceCatalogue`
+(`lib/command-dispatch/adapters/settings-surface.ts`) reports
+`defaultWhen: 'false'` for a gated command, so the keybinding binder refuses it
+with `COMMAND_DISABLED` and leaves the key alone instead of calling
+`preventDefault`; native editing therefore works in the fields.
+`createSettingsSurfaceExecutor` closes the tab for `pane:close` and refuses a
+gated command that reaches execution from a source the admission gate does not
+cover. Both wrappers are wired in `lib/command-dispatch/compose.ts`, and
+`lib/index.tsx` supplies the controller from the store. A new command that must
 work there needs an entry in that allow-list; a test drives every command in
 the three platform keymaps.
 

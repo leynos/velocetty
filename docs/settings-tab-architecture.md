@@ -90,9 +90,11 @@ While settings is active:
   and height; the inactive one is moved offscreen by changing `left` only, so
   no size changes and no terminal refit occurs;
 - the terminal layer is `inert`;
-- `execCommand` drops every command outside the allow-list before any handler
-  or main-process fallback runs, and the key handler skips `preventDefault` for
-  those commands;
+- the command dispatcher disables every command outside the allow-list at
+  admission (`createSettingsSurfaceCatalogue`), so the keybinding binder leaves
+  the key's native behaviour alone, and `createSettingsSurfaceExecutor` closes
+  the tab for `pane:close` and refuses a gated non-affordance caller, both in
+  `lib/command-dispatch/adapters/settings-surface.ts`;
 - `pane:close` closes the settings tab instead of a pane;
 - returning to a terminal restores focus to its session explicitly.
 

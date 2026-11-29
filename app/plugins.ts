@@ -18,8 +18,7 @@ import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
 import {describeError} from './utils/error-code';
-import type {ConfigWriterRuntime} from './config/config-writer-composition';
-import type {ConfigFileSystemPort} from './config/config-file-writer';
+import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
@@ -78,16 +77,19 @@ const localPath = plugs.local;
 
 patchModuleLoad();
 
-let runtimePluginDefaultsPersisted = false;
+export type {PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
 
-/** The ports the plugin runtime persists through, supplied by `app/start.ts`. */
-export type PluginRuntimeOptions = {
-  readonly fileSystem: ConfigFileSystemPort;
-  readonly writerRuntime: ConfigWriterRuntime;
-};
-
-/** The root's ports; unset until `app/start.ts` configures the runtime. */
-let pluginRuntimeOptions: PluginRuntimeOptions | undefined;
+/** The write-once persistence step, over the real writer and console. */
+const pluginSettingsPersistence = createPluginSettingsPersistence({
+  persist: (options) => ensureRuntimePluginSettingsPersisted(options),
+  warn: (message, details) => {
+    if (details === undefined) {
+      console.warn(message);
+    } else {
+      console.warn(message, details);
+    }
+  }
+});
 
 /**
  * Supplies the ports the plugin runtime persists through.
@@ -96,34 +98,11 @@ let pluginRuntimeOptions: PluginRuntimeOptions | undefined;
  * before the first window asks for a decorated config. Until then, plugin
  * settings are not persisted; a later call retries once the ports arrive.
  *
- * @param options - The file port and the process-supplied writer values.
+ * @param options - The config path, the file port, and the writer runtime.
  */
-export const configurePluginRuntime = (options: PluginRuntimeOptions): void => {
-  pluginRuntimeOptions = options;
-};
+export const configurePluginRuntime = pluginSettingsPersistence.configure;
 
-const ensureRuntimeDefaultsPersisted = () => {
-  if (runtimePluginDefaultsPersisted) {
-    return;
-  }
-  if (pluginRuntimeOptions === undefined) {
-    console.warn('[runtime-plugins] Plugin runtime is not configured; settings defaults were not persisted.');
-    return;
-  }
-
-  try {
-    ensureRuntimePluginSettingsPersisted(pluginRuntimeOptions);
-    runtimePluginDefaultsPersisted = true;
-  } catch (error) {
-    // The raw value may quote a settings path; the bounded description still
-    // says which fixed category of failure occurred.
-    console.warn('Failed to persist runtime plugin settings defaults.', {
-      category: 'thrown',
-      error: describeError(error),
-      operation: 'plugin-settings'
-    });
-  }
-};
+const ensureRuntimeDefaultsPersisted = pluginSettingsPersistence.ensurePersisted;
 
 /**
  * Loads one configured plugin list, keeping the modules that expose an API.
