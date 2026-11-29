@@ -9,7 +9,10 @@ import {beforeAll, expect, test} from 'bun:test';
 import JSON5 from 'json5';
 
 import {GOLDEN_PATH_PLUGIN_ID, goldenPathSettingsDefaults} from '@shared/runtime/golden-path-demo';
-import {createPluginSettingsPersistence} from '../../app/runtime/plugin-settings-persistence';
+import {
+  createPluginSettingsPersistence,
+  type PluginRuntimeOptions
+} from '../../app/runtime/plugin-settings-persistence';
 import {createMemoryConfigFileSystem} from '../testUtils/config-file-port';
 import {registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
 import {importFresh} from '../testUtils/import-fresh';
@@ -61,6 +64,24 @@ test('a call before configuration warns and does not persist', () => {
 
   expect(fileSystem.writes).toHaveLength(1);
   expectPersistedNamespace(fileSystem);
+});
+
+test('configure hands the supplied options to the persistence step', () => {
+  const seen: PluginRuntimeOptions[] = [];
+  const persistence = createPluginSettingsPersistence({
+    persist: (options) => seen.push(options),
+    warn: () => {}
+  });
+  const options: PluginRuntimeOptions = {
+    configFilePath: CONFIG_PATH,
+    fileSystem: createMemoryConfigFileSystem(),
+    writerRuntime: createTestWriterRuntime()
+  };
+
+  persistence.configure(options);
+  persistence.ensurePersisted();
+
+  expect(seen).toEqual([options]);
 });
 
 test('a configured call persists once and later calls are no-ops', () => {

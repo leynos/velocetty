@@ -102,7 +102,12 @@ const pluginSettingsPersistence = createPluginSettingsPersistence({
  */
 export const configurePluginRuntime = pluginSettingsPersistence.configure;
 
-const ensureRuntimeDefaultsPersisted = pluginSettingsPersistence.ensurePersisted;
+/**
+ * Persists the runtime plugin defaults once the root has supplied the ports.
+ *
+ * `app/start.ts` calls this at start-up; the query getters never write.
+ */
+export const ensureRuntimeDefaultsPersisted = pluginSettingsPersistence.ensurePersisted;
 
 /**
  * Loads one configured plugin list, keeping the modules that expose an API.
@@ -559,7 +564,6 @@ export const getDecoratedEnv = (baseEnv: NodeJS.ProcessEnv) => {
  * ```
  */
 export const getDecoratedConfig = (profile: string) => {
-  ensureRuntimeDefaultsPersisted();
   // The composition helper copies the imported palette before decoration, so
   // in-place plugin edits cannot remove the colours decoration falls back to.
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) =>
@@ -569,7 +573,6 @@ export const getDecoratedConfig = (profile: string) => {
 };
 
 export const getDecoratedKeymaps = () => {
-  ensureRuntimeDefaultsPersisted();
   const baseKeymaps = config.getKeymaps();
   const runtimeKeymaps = getRuntimePluginKeybindings(config.getConfig());
   const keymapsWithRuntimeContributions = mergeRuntimePluginKeybindings(baseKeymaps, runtimeKeymaps);
@@ -579,7 +582,6 @@ export const getDecoratedKeymaps = () => {
 };
 
 export const getRuntimePluginCommands = () => {
-  ensureRuntimeDefaultsPersisted();
   return getRuntimePluginCommandDefinitions(config.getConfig());
 };
 

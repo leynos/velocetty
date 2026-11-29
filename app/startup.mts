@@ -3,6 +3,7 @@ import {app} from 'electron';
 
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink.js';
 import {configWriteState} from './config/config-write-state.js';
+import {createNodeConfigFileSystem} from './config/node-config-file-port.js';
 import {describeError} from './utils/error-code.js';
 
 /** What an entry point supplies to the shared start-up sequence. */
@@ -48,14 +49,18 @@ export const startApplication = async ({
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
     const config = await import('./config.js');
-    config.setup({markerSink, writeState: configWriteState});
+    // One port for the whole process: the config root watches and sweeps
+    // through it, and the main process hands the same instance to the
+    // settings service and the plugin runtime.
+    const fileSystem = createNodeConfigFileSystem();
+    config.setup({markerSink, writeState: configWriteState, fileSystem});
     afterConfigurationSetup?.();
 
     // The main process takes the sink as an explicit argument, so the command
     // table and every window report through the sink this entry point chose
     // rather than through a channel the configuration root would have to hold.
     const {startMainProcess} = await import('./start.js');
-    startMainProcess({markerSink});
+    startMainProcess({markerSink, fileSystem});
   } catch (error) {
     // The bounded description keeps a failed start-up diagnosable without
     // repeating a path or a secret the error message may quote. The stage and

@@ -33,13 +33,14 @@ remoteInitialize();
 import {randomUUID} from 'node:crypto';
 
 import {registerClipboardIpcHandlers} from './clipboard';
-import {createNodeConfigFileSystem} from './config/node-config-file-port';
 import {cfgPath} from './config/paths';
 import {configWriteState} from './config/config-write-state';
+import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
+import type {ConfigFileSystemPort} from './config/config-file-writer';
 
 const windowSet = new Set<BrowserWindow>();
 type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
@@ -52,42 +53,8 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
 
-// The settings tab reads and writes the user's config through one service and
-// one writer; register it before any window loads for the same reason.
-const configFileSystem = createNodeConfigFileSystem();
-/** The one log adapter for this service, so every bounded line reaches the same sink. */
+/** The one log adapter for the settings service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
-// The process-supplied writer values live here, at the outermost root: the
-// module-level revision state is the one owner, and every composition below
-// receives it as a parameter rather than importing it.
-const configWriterRuntime: ConfigWriterRuntime = {
-  sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-  platform: process.platform,
-  processId: () => process.pid,
-  newWriteToken: () => randomUUID(),
-  revision: {
-    nextRevision: configWriteState.nextRevision,
-    currentRevision: configWriteState.currentRevision,
-    recordWrittenText: configWriteState.recordWrittenText
-  }
-};
-plugins.configurePluginRuntime({
-  configFilePath: cfgPath,
-  fileSystem: configFileSystem,
-  writerRuntime: configWriterRuntime
-});
-registerSettingsIpcHandlers(
-  createConfiguredSettingsService({
-    configPath: cfgPath,
-    fileSystem: configFileSystem,
-    getConfigDefaults: config.getConfigDefaults,
-    getDefaultProfileName: config.getDefaultProfile,
-    metrics: config.configMetrics,
-    spans: config.configSpans,
-    log: logSettingsLine,
-    writerRuntime: configWriterRuntime
-  })
-);
 
 // expose to plugins
 app.config = config;
@@ -187,6 +154,8 @@ export type StartMainProcessOptions = Readonly<{
    * discards every line.
    */
   readonly markerSink: E2EMarkerSink;
+  /** The one file-system port the process shares; start-up created it. */
+  readonly fileSystem: ConfigFileSystemPort;
 }>;
 
 /**
@@ -205,7 +174,39 @@ export type StartMainProcessOptions = Readonly<{
  * startMainProcess({markerSink: silentMarkerSink}); // an ordinary launch
  * ```
  */
-export const startMainProcess = ({markerSink}: StartMainProcessOptions): void => {
+export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
+  // The settings tab and the plugin runtime share the port the config root
+  // already watches and sweeps through. The process-supplied writer values
+  // live at this outermost root, so every composition receives them as
+  // parameters rather than importing the module-level state.
+  const configWriterRuntime: ConfigWriterRuntime = {
+    sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    platform: process.platform,
+    processId: () => process.pid,
+    newWriteToken: () => randomUUID(),
+    revision: {
+      nextRevision: configWriteState.nextRevision,
+      currentRevision: configWriteState.currentRevision,
+      recordWrittenText: configWriteState.recordWrittenText
+    }
+  };
+  plugins.configurePluginRuntime({configFilePath: cfgPath, fileSystem, writerRuntime: configWriterRuntime});
+  // Persist the runtime plugin defaults here, at start-up, rather than from a
+  // query getter: a decorated-config read must not write to disk.
+  plugins.ensureRuntimeDefaultsPersisted();
+  registerSettingsIpcHandlers(
+    createConfiguredSettingsService({
+      configPath: cfgPath,
+      fileSystem,
+      getConfigDefaults: config.getConfigDefaults,
+      getDefaultProfileName: config.getDefaultProfile,
+      metrics: config.configMetrics,
+      spans: config.configSpans,
+      log: logSettingsLine,
+      writerRuntime: configWriterRuntime
+    })
+  );
+
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
     installDevExtensions(isDev)
@@ -285,14 +286,7 @@ export const startMainProcess = ({markerSink}: StartMainProcessOptions): void =>
             openConfig: () => void config.openConfig(),
             openSettingsWindow: () => {
               const created = createWindow();
-              created.webContents.once('did-finish-load', () => {
-                // This window opens with no terminal yet, and its initial one
-                // arrives after this request. The flag keeps the settings tab
-                // on screen through that one `session add`; without it the user
-                // would be shown a terminal instead of the preferences they
-                // asked for. A later new session still takes the surface back.
-                created.rpc.emit('settings open req', {keepThroughInitialSession: true});
-              });
+              created.webContents.once('did-finish-load', () => requestSettingsSurface(created.rpc));
             },
             openWindow: (profileName) => {
               createWindow(undefined, undefined, profileName);

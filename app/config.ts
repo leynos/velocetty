@@ -26,7 +26,6 @@ import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink';
 import {defaultsConfigOf} from './config/config-defaults';
 import {createConfigImportModule} from './config/import';
 import {asConfigFilePath, sweepTemporaryFiles, type ConfigFileSystemPort} from './config/config-file-writer';
-import {createNodeConfigFileSystem} from './config/node-config-file-port';
 import {hashConfigText, type ConfigWriteState} from './config/config-write-state';
 import {selfWriteVerdict} from './config/self-write-verdict';
 import {_init} from './config/init';
@@ -164,6 +163,8 @@ export type ConfigurationSetupOptions = Readonly<{
   readonly markerSink?: E2EMarkerSink;
   /** The process write state, supplied by the start-up sequence. */
   readonly writeState: ConfigWriteState;
+  /** The one file-system port the watcher and the sweep share. */
+  readonly fileSystem: ConfigFileSystemPort;
 }>;
 
 /**
@@ -182,10 +183,7 @@ export type ConfigurationSetupOptions = Readonly<{
 /** The bundled defaults, as the settings service reports them. */
 export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
 
-export const setup = ({markerSink = silentMarkerSink, writeState}: ConfigurationSetupOptions) => {
-  // One filesystem port serves the watch-time read and the start-up sweep, so
-  // this root reads nothing through an ambient module.
-  const fileSystem = createNodeConfigFileSystem();
+export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: ConfigurationSetupOptions) => {
   const configWatch = createConfigWatchRuntime({
     configTree,
     importConfiguration: _import,

@@ -3,7 +3,7 @@
 This document describes how the settings tab is put together: the layers, the
 one write path, the protocol between the renderer and the main process, and the
 proofs and tests that guard each part. The decisions behind it are recorded in
-[ADR 009](adrs/adr-0009-settings-tab-hosting-and-persistence.md), and the
+[ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md), and the
 delivery plan is
 [the 5.1.1 ExecPlan](execplans/5-1-1-settings-tab-shell-and-navigation.md).
 
@@ -136,15 +136,16 @@ queue.
 
 The writer's state — the monotonic revision and the last written text hash —
 lives in one process-wide module (`app/config/config-write-state.ts`), which
-exports the `ConfigWriteState` port. `app/startup.mts` hands that port to
-`config.setup`, and `app/start.ts` builds the writer's `revision` group from
-it, so no module below the entry point imports the singleton's functions. Its
-outcome vocabulary is its own (`ConfigWriteFailureReason`);
-`app/settings/settings-projection.ts` projects that onto the renderer protocol
-with a total table, and the same module builds the snapshot the renderer reads.
-The file read itself is an adapter (`app/settings/config-document-reader.ts`):
-reads, JSON5 parsing, and the parse-failure diagnostic stay there, and the
-service receives `FileRead` values.
+exports the `ConfigWriteState` port. `app/startup.mts` hands that port, and the
+one file-system adapter, to `config.setup` and `startMainProcess`, so every
+consumer shares one port; `app/start.ts` builds the writer's `revision` group
+from the state port, and no module below the entry point imports the
+singleton's functions. Its outcome vocabulary is its own
+(`ConfigWriteFailureReason`); `app/settings/settings-projection.ts` projects
+that onto the renderer protocol with a total table, and the same module builds
+the snapshot the renderer reads. The file read itself is an adapter
+(`app/settings/config-document-reader.ts`): reads, JSON5 parsing, and the
+parse-failure diagnostic stay there, and the service receives `FileRead` values.
 
 The reload watcher compares the file on disk with the writer's recorded hash
 through `selfWriteVerdict`, which takes the path, the read port, and the hash
@@ -293,7 +294,7 @@ obligations; it verifies both files with the Dafny backend. `make proofs-fresh`
 
 ## Trusted assumptions
 
-The full list is in ADR 009. The ones that matter when changing this code:
+The full list is in ADR 010. The ones that matter when changing this code:
 `rename` is atomic on one file system after `fsync`; Electron preserves IPC
 order; chokidar reports a rename replacement within the debounce; and the
 writer's critical section cannot interleave with other main-process JavaScript.

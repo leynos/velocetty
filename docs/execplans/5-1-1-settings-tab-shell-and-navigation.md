@@ -462,7 +462,7 @@ No new runtime or development dependency was added beyond the pre-approved
   catalogue is one file and is split by category only if it passes 400 lines.
   Rationale: the intermediate model is cheap now and avoids reworking the
   search, field state, and IPC contracts for plugin panels. The schema
-  annotation alternative (`x-ui` JSDoc tags) is recorded in ADR 009 for 5.2.1.
+  annotation alternative (`x-ui` JSDoc tags) is recorded in ADR 010 for 5.2.1.
   Date/Author: 2026-10-29.
 - Decision D6 (revised): search splits the normalized query on spaces, ignores
   empty tokens, treats the exact token `@modified` as a filter rather than a
@@ -562,7 +562,7 @@ No new runtime or development dependency was added beyond the pre-approved
   Renderer and main ship in one build, so the protocol needs no versioning.
   Date/Author: 2026-10-29.
 - Decision D18: record D1 to D4, D12 to D17, and the rejected alternatives in a
-  new ADR, `docs/adrs/adr-0009-settings-tab-hosting-and-persistence.md`,
+  new ADR, `docs/adrs/adr-0010-settings-tab-hosting-and-persistence.md`,
   referenced from the design document. Date/Author: 2026-10-29.
 - Decision D19: the plan is delivered on one branch with frequent commits.
   If the reviewer prefers, it can be split at plateau boundaries into a stack
@@ -582,7 +582,7 @@ No new runtime or development dependency was added beyond the pre-approved
   into a discriminated union to suit the prover is design driven by tooling.
   The version is pinned exactly (D10), so the patch cannot drift under a silent
   upgrade. The upstream fix belongs in LemmaScript and should be offered there;
-  ADR 009 records the patch as a trusted toolchain assumption. EP-M1 extended
+  ADR 010 records the patch as a trusted toolchain assumption. EP-M1 extended
   the same patch with a second, independent fix: the transform looks a union
   declaration up by the name as written, so a generic union
   (`FieldEvent<V, E>`) is reported as "not a declared union". The patch applies
@@ -1064,7 +1064,7 @@ Obligations:
   `test/unit/settings-tab-terminal-preservation.test.tsx`.
 
 Proof hygiene: no `//@ assume` is permitted in the proof files; any
-`//@ extern` must be listed in ADR 009 and the architecture document as a
+`//@ extern` must be listed in ADR 010 and the architecture document as a
 trusted assumption. `lsc check` enforces that each `.dfy` differs from its
 `.dfy.gen` by additions only.
 
@@ -1299,13 +1299,13 @@ notes in `docs/developers-guide.md` (E2E section).
 
 ### EP-M7: documentation, ADR, and roadmap closure
 
-1. `docs/adrs/adr-0009-settings-tab-hosting-and-persistence.md` in the
+1. `docs/adrs/adr-0010-settings-tab-hosting-and-persistence.md` in the
    style-guide ADR format: D1 to D4, D12 to D17, trusted assumptions, and the
    rejected alternatives (settings window, draft-then-save, all editor state in
    Redux, tightening the load schema, and the schema-annotated `x-ui` catalogue
    as the recommended direction for 5.2.1).
 2. `docs/velocetty-design.md` §"Settings tab and plugin settings panels":
-   summarize the implemented shell, link ADR 009, and list deferred work.
+   summarize the implemented shell, link ADR 010, and list deferred work.
 3. `docs/settings-tab-architecture.md`: component architecture (domain ring,
    ports, adapters, IPC contract, snapshot shape, write algorithm, active
    surface and input gating, trusted assumptions, proof inventory).
@@ -1884,7 +1884,7 @@ EP-M6 (2026-11-25):
 
 EP-M7 (2026-11-25):
 
-- `docs/adrs/adr-0009-settings-tab-hosting-and-persistence.md` records the
+- `docs/adrs/adr-0010-settings-tab-hosting-and-persistence.md` records the
   hosting, persistence, validation, and protocol decisions, the rejected
   alternatives, the trusted assumptions, and the residual risks.
 - `docs/settings-tab-architecture.md` describes the layers, the domain ring, the
@@ -1900,7 +1900,7 @@ EP-M7 (2026-11-25):
   search and `@modified`, editing, validation, reset, restart-required
   settings, and the four config-file states.
 - `docs/velocetty-design.md` gains an implementation-status section with the
-  shipped scope, links to ADR 009 and the architecture document, and the
+  shipped scope, links to ADR 010 and the architecture document, and the
   deferred list.
 - `docs/roadmap.md` item 5.1.1 is checked, with corrected links to the actual
   design and PRD headings.
@@ -2100,7 +2100,7 @@ layering and gate (D25), the field store (D26), and the textual numeric control
 2026-11-25: rebased onto `main` at `6078e4ee`, which had restructured the
 configuration composition root, moved ADRs to `docs/adrs/` with four-digit
 numbers, and refreshed the documentation style guide. The settings ADR is now
-[ADR 009](../adrs/adr-0009-settings-tab-hosting-and-persistence.md); the users'
+[ADR 010](../adrs/adr-0010-settings-tab-hosting-and-persistence.md); the users'
 guide adds a settings section to the existing guide rather than replacing it;
 the chokidar adapter moved into `app/config/chokidar-handle.ts` so the real
 adapter can be exercised without Electron; and `getConfigDefaults` reads the
@@ -2465,7 +2465,7 @@ two warnings.
    scanner primitives and `parseObjectKey`: every line terminator, unterminated
    comments, quoted and escaped keys, four-hex-digit and braced Unicode
    escapes, surrogate-pair lengths, and line positions.
-4. **Developer Documentation.** ADR 009 gains a dated addendum recording that
+4. **Developer Documentation.** ADR 010 gains a dated addendum recording that
    the Proofs workflow is advisory, its promotion exit criteria, and the local
    gates that cover the gap meanwhile.
 
@@ -2503,7 +2503,7 @@ proof summaries verify 1, 8, 9 and 11 programs with zero errors.
    lines, so the retry policy, its counters, and its bounded lines moved to
    `app/config/config-write-retry.ts`; the writer is 384 lines and keeps the
    critical section and the loop.
-2. **Proof promotion accounts for the path filter.** ADR 009's exit criteria
+2. **Proof promotion accounts for the path filter.** ADR 010's exit criteria
    now require an always-running check before `dafny` can be required, because
    the workflow otherwise leaves unrelated pull requests without it.
 3. **The ADR describes the hook that exists.** The repository's tracked
@@ -2715,7 +2715,7 @@ developer-documentation and domain warnings.
    `SETTINGS_WRITE_POLICY` into `shared/src/settings/` contradicts the
    packaging rule. `scripts/check-package-boundaries.mjs` rejects a runtime
    `@shared/*` import from `app/` because `dist/app` has no alias resolution,
-   and `app/tsconfig.build.json` compiles only `app/`. The dated ADR 009
+   and `app/tsconfig.build.json` compiles only `app/`. The dated ADR 010
    addendum records the exception and the parity suite as the control; the
    disposition is recorded on the PR rather than silently skipped.
 7. **Developer Documentation.** The guide now names
@@ -2756,7 +2756,7 @@ the only failed row.
    `color-string` grammar rather than a settings rule, with
    `test/unit/settings-write-policy-colour.test.ts` covering the accepted and
    refused forms. Moving the policy into `shared/` remains blocked by the
-   packaging rule, as ADR 009 records.
+   packaging rule, as ADR 010 records.
 
 Recorded count: 207 non-Plan files and 18,695 net non-generated lines at
 `6f8b7bff`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
@@ -2813,7 +2813,7 @@ stale documentation statements.
    dispatcher's admission and execution gate instead of `execCommand`, the
    `CommandDependencies` list names `openSettingsWindow`, and the dispatcher
    practice names `SettingsSurfaceController`, the two adapters, and the
-   `settingsSurface` option. ADR 009 gains a dated addendum narrowing its
+   `settingsSurface` option. ADR 010 gains a dated addendum narrowing its
    package-boundary rationale to the runtime alias the checker enforces.
 
 Recorded count: 212 non-Plan files and 18,929 net non-generated lines against

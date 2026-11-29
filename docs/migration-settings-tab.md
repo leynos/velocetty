@@ -9,7 +9,7 @@
 - Cross-links:
   - [Users' guide](users-guide.md)
   - [Settings tab architecture](settings-tab-architecture.md)
-  - [ADR 009](adrs/adr-0009-settings-tab-hosting-and-persistence.md)
+  - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
 
 ## What changed
 

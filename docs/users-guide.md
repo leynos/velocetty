@@ -14,7 +14,7 @@
   - [Developers' guide](developers-guide.md)
   - [ADR 007](adrs/adr-0007-keybindings-json5-storage.md)
   - [ADR 008](adrs/adr-0008-velocetty-configuration-directory.md)
-  - [ADR 009](adrs/adr-0009-settings-tab-hosting-and-persistence.md)
+  - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
   - [Settings tab architecture](settings-tab-architecture.md)
 
 ## Where configuration lives

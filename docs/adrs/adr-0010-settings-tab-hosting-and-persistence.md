@@ -1,4 +1,6 @@
-# Architectural decision record (ADR) 009: Settings tab hosting and persistence
+# Architectural decision record (ADR) 010: Settings tab hosting and persistence
+
+Renumbered from 0009 on 2026-11-29 (duplicate number).
 
 ## Status
 

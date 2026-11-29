@@ -15,6 +15,10 @@ import {waitFor} from '../testUtils/wait-for';
 
 const {transportMock, resetTransportMock} = createTransportMock();
 
+/** The terminal actions the container's hooks reach. */
+let selectAllMock = mock(() => {});
+let focusMock = mock(() => {});
+
 type HyperComponent = React.ComponentType<HyperProps>;
 
 /**
@@ -27,11 +31,13 @@ const registerHyperModuleMocks = () => {
   registerPluginsModuleMocks({}, {defaultExportMode: 'self'});
   registerModuleMock('../../lib/containers/header', () => ({HeaderContainer: () => null}));
   registerModuleMock('../../lib/containers/notifications', () => ({default: () => null}));
+  selectAllMock = mock(() => {});
+  focusMock = mock(() => {});
   registerModuleMock('../../lib/containers/terms', () => ({
     default: (props: {ref_: (terms: unknown) => void}) => {
       props.ref_({
-        getTermByUid: () => null,
-        getActiveTerm: () => null
+        getTermByUid: () => ({focus: focusMock}),
+        getActiveTerm: () => ({selectAll: selectAllMock})
       });
       return null;
     }
@@ -157,5 +163,56 @@ describe('Hyper transport subscription lifecycle', () => {
     const offListener = offCall?.[1];
 
     expect(onListener).toBe(offListener);
+  });
+
+  test.serial('Select All is not subscribed while settings owns input', async () => {
+    const root = setupHyperContainer();
+    await mountHyper(root, {isSettingsSurfaceActive: true});
+
+    expect(transportMock.on.mock.calls.some(([event]) => event === 'term selectAll')).toBe(false);
+
+    await act(async () => {
+      flushSync(() => {
+        root.render(React.createElement(Hyper, buildHyperProps({isSettingsSurfaceActive: false})));
+      });
+      await waitFor(0);
+    });
+
+    const onCall = transportMock.on.mock.calls.find(([event]) => event === 'term selectAll');
+    expect(onCall).toBeDefined();
+    onCall?.[1]();
+    expect(selectAllMock).toHaveBeenCalledTimes(1);
+
+    await unmountHyper(root);
+  });
+
+  test.serial('returning from settings focuses the active session', async () => {
+    const root = setupHyperContainer();
+    await mountHyper(root, {activeSession: 'session-1'});
+    // The mount effect and the return-focus effect both run on the first
+    // render; the assertions count the increments after that.
+    const focusedOnMount = focusMock.mock.calls.length;
+
+    await act(async () => {
+      flushSync(() => {
+        root.render(
+          React.createElement(Hyper, buildHyperProps({activeSession: 'session-1', isSettingsSurfaceActive: true}))
+        );
+      });
+      await waitFor(0);
+    });
+    expect(focusMock.mock.calls.length).toBe(focusedOnMount);
+
+    await act(async () => {
+      flushSync(() => {
+        root.render(
+          React.createElement(Hyper, buildHyperProps({activeSession: 'session-1', isSettingsSurfaceActive: false}))
+        );
+      });
+      await waitFor(0);
+    });
+    expect(focusMock.mock.calls.length).toBe(focusedOnMount + 1);
+
+    await unmountHyper(root);
   });
 });

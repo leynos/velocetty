@@ -893,16 +893,26 @@ refused write still releases the queue for the next one, and each caller
 receives its own outcome. A new settings write path must go through this queue
 rather than calling the writer directly.
 
+`createPluginSettingsPersistence`
+(`app/runtime/plugin-settings-persistence.ts`) is the write-once step behind
+the plugin runtime: `app/start.ts` configures it with the shared port and calls
+`plugins.ensureRuntimeDefaultsPersisted()` at start-up, and the
+decorated-config getters never write. A call before configuration, or a thrown
+attempt, logs a bounded line and leaves the step un-run so a later call retries.
+
 `createConfiguredSettingsService` in `app/settings/settings-composition.ts` is
 the settings service's composition root. It receives the resolved path, the
 file port, the defaults query, the default profile name, the metrics and spans,
 the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
-production caller. It builds the service's reader with
-`createConfigDocumentReader` (`app/settings/config-document-reader.ts`), which
-owns the file reads, the JSON5 parse, the parse-failure diagnostic, and the
-file-kind classification. The service receives only `FileRead` values, so it
-never parses text; its snapshot read is `readSnapshot()`, named for the disk
-work it does, and the renderer's gateway exposes the same name.
+production caller. The file-system port is created once in `app/startup.mts`
+and passed to both `config.setup` and `startMainProcess`, so the watcher, the
+sweep, the settings service and the plugin runtime share one adapter. It builds
+the service's reader with `createConfigDocumentReader`
+(`app/settings/config-document-reader.ts`), which owns the file reads, the
+JSON5 parse, the parse-failure diagnostic, and the file-kind classification.
+The service receives only `FileRead` values, so it never parses text; its
+snapshot read is `readSnapshot()`, named for the disk work it does, and the
+renderer's gateway exposes the same name.
 
 `concernsKeyPath` in `app/config/key-concerns.ts` is the one rule for whether a
 diagnostic concerns a key or one of its descendants. The settings precheck and
@@ -1982,7 +1992,7 @@ pattern has two layers:
 The settings tab is described in
 [settings-tab-architecture.md](settings-tab-architecture.md), and the decisions
 behind it are in
-[ADR 009](adrs/adr-0009-settings-tab-hosting-and-persistence.md). Three rules
+[ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md). Three rules
 matter when changing it.
 
 ### One writer, one activation path

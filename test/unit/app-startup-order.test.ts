@@ -33,7 +33,10 @@ test('the start-up sequence initializes the configuration before loading the app
   // statement in that file runs after its own imports have been evaluated. Both
   // entry points run this sequence, so the ordering is pinned where it lives.
   const startupSource = await readSource('app/startup.mts');
-  const setupIndex = indexOfOrThrow(startupSource, 'config.setup({markerSink, writeState: configWriteState});');
+  const setupIndex = indexOfOrThrow(
+    startupSource,
+    'config.setup({markerSink, writeState: configWriteState, fileSystem});'
+  );
   const startImportIndex = indexOfOrThrow(startupSource, "await import('./start.js')");
 
   expect(setupIndex).toBeLessThan(startImportIndex);

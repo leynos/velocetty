@@ -1105,7 +1105,7 @@ The settings UI should surface which settings require restart.
 ### Implementation status
 
 The settings shell described in this section is implemented, with the decisions
-recorded in [ADR 009](adrs/adr-0009-settings-tab-hosting-and-persistence.md)
+recorded in [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
 and the component layout in
 [settings-tab-architecture.md](settings-tab-architecture.md).
 

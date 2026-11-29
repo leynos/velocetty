@@ -40,19 +40,21 @@ const createReadWritePair = (initialContent: string) => {
 };
 
 const assertParseErrorBehaviour = <T>(
-  invoke: (deps: {fileSystem: MemoryConfigFileSystem}) => T,
+  invoke: (deps: {fileSystem: MemoryConfigFileSystem; log: (message: string) => void}) => T,
   expectedResult: T,
   expectedErrorMessage: string
 ): void => {
   const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+  const logged: string[] = [];
   try {
     const {fileSystem, getWrites} = createReadWritePair('{config:');
 
-    const persisted = invoke({fileSystem});
+    const persisted = invoke({fileSystem, log: (message) => logged.push(message)});
 
     expect(persisted).toEqual(expectedResult);
     expect(getWrites()).toHaveLength(0);
-    expect(errorSpy).toHaveBeenCalledWith(expectedErrorMessage);
+    expect(logged).toEqual([expectedErrorMessage]);
+    expect(errorSpy).not.toHaveBeenCalled();
   } finally {
     errorSpy.mockRestore();
   }
@@ -60,11 +62,12 @@ const assertParseErrorBehaviour = <T>(
 
 test('ensureRuntimePluginSettingsPersisted does not write on parse errors', () => {
   assertParseErrorBehaviour(
-    ({fileSystem}) =>
+    ({fileSystem, log}) =>
       ensureRuntimePluginSettingsPersisted({
         configFilePath: CONFIG_PATH,
         fileSystem,
-        writerRuntime: createTestWriterRuntime()
+        writerRuntime: createTestWriterRuntime(),
+        log
       }),
     {},
     '[runtime-plugins] Failed to parse the configuration. Returning empty namespace.'
@@ -73,11 +76,12 @@ test('ensureRuntimePluginSettingsPersisted does not write on parse errors', () =
 
 test('setRuntimePluginEnabledPersisted returns fallback settings on parse errors', () => {
   assertParseErrorBehaviour(
-    ({fileSystem}) =>
+    ({fileSystem, log}) =>
       setRuntimePluginEnabledPersisted(GOLDEN_PATH_PLUGIN_ID, false, {
         configFilePath: CONFIG_PATH,
         fileSystem,
-        writerRuntime: createTestWriterRuntime()
+        writerRuntime: createTestWriterRuntime(),
+        log
       }),
     {...goldenPathSettingsDefaults, enabled: false},
     '[runtime-plugins] Failed to parse the configuration. Returning fallback settings.'

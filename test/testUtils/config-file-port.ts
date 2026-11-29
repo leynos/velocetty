@@ -20,6 +20,8 @@ export type MemoryConfigFileSystem = ConfigFileSystemPort & {
   readonly setFile: (filePath: string, text: string, mode?: number) => void;
   readonly readFile: (filePath: string) => string | undefined;
   readonly setSymlink: (linkPath: string, targetPath: string) => void;
+  /** Every path this port was asked to read, in call order. */
+  readonly reads: readonly string[];
   readonly queueFault: (operation: keyof ConfigFileSystemPort, code: string) => void;
   readonly clearWrites: () => void;
 };
@@ -43,6 +45,7 @@ export const createMemoryConfigFileSystem = (): MemoryConfigFileSystem => {
   const files = new Map<string, StoredFile>();
   const symlinks = new Map<string, string>();
   const writes: {path: string; text: string; mode: number}[] = [];
+  const reads: string[] = [];
   const faults: Fault[] = [];
 
   const consumeFault = (operation: keyof ConfigFileSystemPort): void => {
@@ -67,6 +70,7 @@ export const createMemoryConfigFileSystem = (): MemoryConfigFileSystem => {
     setSymlink: (linkPath, targetPath) => {
       symlinks.set(linkPath, targetPath);
     },
+    reads,
     queueFault: (operation, code) => {
       faults.push({operation, code});
     },
@@ -83,6 +87,7 @@ export const createMemoryConfigFileSystem = (): MemoryConfigFileSystem => {
     },
     readText: (filePath) => {
       consumeFault('readText');
+      reads.push(filePath);
       const stored = files.get(resolve(filePath));
       if (!stored) {
         return fail('ENOENT');

@@ -209,11 +209,12 @@ runs before `setup()` fails loudly. `config-queries.ts` is the read surface —
 the profile, keymap, plugin, and deprecation queries plus the decoration
 helpers — and reads the applied state directly, so a window that opens after a
 reload sees the configuration in effect. `config-watch.ts` owns the subscriber
-list, the reload command, the chokidar adapter, and the readiness
-reconciliation; the importer and the recorder, span, metric, notification, and
-marker sinks arrive as explicit parameters. `app/config.ts` keeps only the
-composition: it builds the adapters and the start-up command and re-exports the
-query surface.
+list, the reload command, and the readiness reconciliation, and drives the
+chokidar adapter that `app/config/chokidar-handle.ts` alone constructs; the
+importer and the recorder, span, metric, notification, and marker sinks arrive
+as explicit parameters. `app/config.ts` keeps only the composition: it receives
+the one file-system adapter from `app/startup.mts`, builds the start-up
+command, and re-exports the query surface.
 
 ### Command dispatch boundary
 

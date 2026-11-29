@@ -9,6 +9,11 @@ import type {JsonObject} from '@shared/types/json';
 import {describeError} from '../utils/error-code';
 import {isBoolean, isJsonObject} from '../utils/runtime-guards';
 import {
+  mergePluginEnabledSettings,
+  mergePluginSettingsDefaults,
+  type RuntimePluginSettingsNamespace
+} from './plugin-settings-merge';
+import {
   json5Document,
   pluginId as toPluginId,
   parseConfigJson5Strict,
@@ -19,7 +24,6 @@ import type {CommandDefinition} from '@shared/types/commands';
 import type {configOptions, rawConfig} from '@shared/types/config';
 import {runtimePluginManifests, type RuntimePluginManifest} from './golden-path-demo';
 
-type RuntimePluginSettingsNamespace = Record<string, JsonObject>;
 export type KeybindingConflict = {
   readonly keys: string;
   readonly commands: readonly string[];
@@ -36,7 +40,7 @@ type PersistenceOptions = {
   fileSystem: ConfigFileSystemPort;
   writerRuntime: ConfigWriterRuntime;
   /** The bounded line sink; the plugin runtime's own console by default. */
-  log?: (message: string) => void;
+  log?: (message: string, details?: JsonObject) => void;
 };
 
 const cloneValue = <T>(value: T): T => structuredClone(value);
@@ -87,7 +91,15 @@ const resolvePersistenceOptions = (options: PersistenceOptions) => ({
   configFilePath: options.configFilePath ?? getDefaultConfigPath(),
   fileSystem: options.fileSystem,
   writerRuntime: options.writerRuntime,
-  log: options.log ?? ((message: string) => console.error(message))
+  log:
+    options.log ??
+    ((message: string, details?: JsonObject) => {
+      if (details === undefined) {
+        console.error(message);
+      } else {
+        console.error(message, details);
+      }
+    })
 });
 
 /** One plugin settings write, named by the persistence path a refusal reports. */
@@ -95,7 +107,7 @@ type PluginSettingsPersistenceRequest = {
   readonly fileSystem: ConfigFileSystemPort;
   readonly configFilePath: string;
   readonly writerRuntime: ConfigWriterRuntime;
-  readonly log: (message: string) => void;
+  readonly log: (message: string, details?: JsonObject) => void;
   readonly pluginId: string;
   readonly settings: JsonObject;
   /** Names this persistence path in a refusal; it never carries a file path. */
@@ -240,22 +252,12 @@ export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions
     const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
     const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
     if (!rawConfig) {
-      console.error('[runtime-plugins] Failed to parse the configuration. Returning empty namespace.');
+      log('[runtime-plugins] Failed to parse the configuration. Returning empty namespace.');
       return {};
     }
     const namespace = getOrInitPluginsNamespace(rawConfig);
 
-    const patches: PluginPersistencePatch[] = [];
-
-    runtimePluginManifests.forEach((manifest) => {
-      const existingSettings = namespace[manifest.id];
-      const existing = isJsonObject(existingSettings) ? existingSettings : {};
-      const merged = merge({}, manifest.settingsDefaults, existing) satisfies JsonObject;
-      if (!isEqual(existing, merged)) {
-        namespace[manifest.id] = merged;
-        patches.push({pluginId: toPluginId(manifest.id), settings: merged});
-      }
-    });
+    const {patches} = mergePluginSettingsDefaults(namespace, runtimePluginManifests);
 
     for (const patch of patches) {
       persistPluginSettings({
@@ -263,7 +265,7 @@ export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions
         configFilePath,
         writerRuntime,
         log,
-        pluginId: patch.pluginId.value,
+        pluginId: toPluginId(patch.pluginId).value,
         settings: patch.settings,
         label: 'The runtime plugin settings patch'
       });
@@ -271,7 +273,7 @@ export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions
 
     return namespace;
   } catch (error) {
-    console.error(
+    log(
       '[runtime-plugins] Failed to persist the plugin settings defaults. Returning empty namespace.',
       describeError(error)
     );
@@ -296,14 +298,14 @@ export const setRuntimePluginEnabledPersisted = (
     const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
     const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
     if (!rawConfig) {
-      console.error('[runtime-plugins] Failed to parse the configuration. Returning fallback settings.');
+      log('[runtime-plugins] Failed to parse the configuration. Returning fallback settings.');
       return fallbackSettings;
     }
 
     const namespace = getOrInitPluginsNamespace(rawConfig);
     const existingSettings = namespace[pluginId];
     const existing = isJsonObject(existingSettings) ? existingSettings : {};
-    const merged = merge({}, manifestDefaults, existing, {enabled}) satisfies JsonObject;
+    const merged = mergePluginEnabledSettings(manifestDefaults, existing, enabled);
 
     if (!isEqual(existing, merged)) {
       namespace[pluginId] = merged;
@@ -320,7 +322,7 @@ export const setRuntimePluginEnabledPersisted = (
 
     return merged;
   } catch (error) {
-    console.error(
+    log(
       '[runtime-plugins] Failed to persist the plugin enabled state. Returning fallback settings.',
       describeError(error)
     );
