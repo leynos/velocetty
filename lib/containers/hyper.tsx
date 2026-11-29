@@ -14,7 +14,8 @@ import type {HyperState, HyperProps} from '../../typings/hyper';
 import type Terms from '../components/terms';
 import {useDispatcherBundle} from '../command-dispatch/inbound/command-dispatcher-provider';
 import {useDispatcherKeybindings} from './use-dispatcher-keybindings';
-import {transport} from '../transport';
+import {useSettingsReturnFocus} from './use-settings-return-focus';
+import {useTermSelectAll} from './use-term-select-all';
 import {connect} from '../utils/plugins';
 
 import {HeaderContainer} from './header';
@@ -46,6 +47,8 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
       term.selectAll();
     }
   };
+  useSettingsReturnFocus(props.isSettingsSurfaceActive, props.activeSession, handleFocusActive);
+  useTermSelectAll(props.isSettingsSurfaceActive, handleSelectAll);
 
   const onTermsRef = (_terms: Terms | null) => {
     terms.current = _terms;
@@ -58,28 +61,8 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     };
   };
 
-  useEffect(() => {
-    // Returning from settings restores focus explicitly: the terminal keeps
-    // its session, and the browser does not focus it for us.
-    if (!props.isSettingsSurfaceActive) {
-      handleFocusActive(props.activeSession);
-    }
-  }, [props.isSettingsSurfaceActive]);
-
   const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
 
-  useEffect(() => {
-    // Edit → Select All must not reach the retained terminal while the
-    // settings tab owns input; the field's own select-all is native.
-    if (props.isSettingsSurfaceActive) {
-      return;
-    }
-    const onSelectAll = handleSelectAll;
-    transport.on('term selectAll', onSelectAll);
-    return () => {
-      transport.off('term selectAll', onSelectAll);
-    };
-  }, [props.isSettingsSurfaceActive]);
   const borderWidth = isMac_ ? '' : `${maximized ? '0' : '1'}px`;
   stylis.set({prefix: false});
   return (
