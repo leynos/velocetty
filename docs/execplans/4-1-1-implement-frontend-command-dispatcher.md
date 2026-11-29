@@ -564,9 +564,120 @@ be confirmed by a scheduled or post-merge run.
   `closeSearch` and `focusActiveTerm` injectable for tests. Date/Author:
   2026-11-25, implementation.
 
+- D-20 (new). Decision: `getCommandHandler` is retained, and the host-emit call
+  lives in the composition root (`lib/index.tsx`) rather than inside
+  `renderer-executor.ts`. Rationale: the `CommandExecutor` port needs a handler
+  resolver, so deleting `getCommandHandler` would mean re-adding an identical
+  accessor under a new name. The property the plan wants still holds: a ripgrep
+  for `emit('command'` matches only the composition root where the port is
+  wired, and no source bypasses `dispatcher.invoke`. Date/Author: 2026-11-25,
+  implementation.
+- D-21 (new). Decision: EP-M5 landed as one commit rather than the four the
+  plan sequenced. Rationale: the composition root references both the plugin
+  facade and the keybinding binder, so no earlier subset type-checks; since
+  every commit must pass the gate line, a four-way split would have produced
+  three red commits. The concerns stay separable by file for a revert.
+  Date/Author: 2026-11-25, implementation.
+- D-22 (new). Decision: the dispatcher ADR is renumbered to 0009 and lives at
+  `docs/adrs/adr-0009-frontend-command-dispatcher-contract.md`. Rationale:
+  `main` reorganized ADRs into `docs/adrs/` with zero-padded numbers and took
+  0007 and 0008, so the plan's `adr-007` filename would have collided. Every
+  reference in the dispatcher documents follows the new number. Date/Author:
+  2026-11-25, implementation.
+- D-23 (new). Decision: command schemas are validated by an interpreter,
+  `lib/command-schema-validator.ts`, not by Ajv. Rationale: Ajv implements JSON
+  Schema through `new Function`, which the packaged renderer's CSP forbids, so
+  argument validation never worked in the shipped application and
+  `editor:search-close` would have been refused there. Two alternatives were
+  rejected: precompiling standalone validators adds a generated artefact to
+  keep in step, and allowing `unsafe-eval` weakens every script in the
+  renderer. Ajv remains the oracle the property test compares against, which
+  also keeps a development dependency out of the renderer bundle. Evidence for
+  the Ajv limitation: `ajv-validator/ajv#551` and `eslint/eslint#19635`.
+  Date/Author: 2026-11-26, implementation.
+- D-24 (new). Decision: three CI changes were needed before the deep lane could
+  run at all. The packaging action takes an `electron_builder_args` input and
+  the deep lane passes `--dir`, because the E2E launches
+  `dist/linux-unpacked/hyper` and the RPM step invokes an `fpm` whose Ruby
+  cannot load `libcrypt.so.1`. The deep-lane job pins `ubuntu-24.04`, because
+  `ubuntu-latest` moved to 26.04, which this Playwright has no Chromium for.
+  `test:e2e:deep:run` invokes the Playwright CLI with `bun`, because under
+  `node` every scenario fails to load with
+  `ReferenceError: exports is not defined in ES module scope`. Rationale: all
+  three are prerequisites for the acceptance gate, and the first two were
+  broken repository-wide — every scheduled run for the previous five weeks
+  failed the same way. Date/Author: 2026-11-26, implementation.
+- D-25 (new). Decision: `closeSearchBox` no longer calls
+  `searchAddon.clearActiveDecoration()`. Rationale: the published typings for
+  `xterm-addon-search` 0.13 declare the method but the shipped runtime does not
+  implement it, so the teardown threw before the search results were reset.
+  `clearDecorations()` already clears the active decoration. Found by the
+  deep-lane scenario, and not reachable from unit tests: Bun has no CSP and the
+  addon's typings misdescribe its runtime. Date/Author: 2026-11-26,
+  implementation.
+
 ## Outcomes & retrospective
 
-Not started. Complete at each milestone boundary and at closure.
+Delivered. Roadmap 4.1.1 is complete and its acceptance gate passes in CI.
+
+### What shipped
+
+One renderer dispatcher in `lib/command-dispatch/`: a proved state machine, a
+thin interpreter over it, five driven ports with four adapters, three inbound
+adapters, and one composition root. Keybindings, the search box close button,
+and plugins all reach a command through `dispatcher.invoke`. Arguments are
+validated before any handler runs; `AbortSignal` cancellation settles an
+invocation exactly once; a refused shortcut passes its key through to the
+terminal.
+
+### Evidence
+
+- `make prove`: 33 verified, 0 errors for the invocation machine.
+- 1098 unit and behavioural tests, 0 failures, including property tests that
+  compare the interpreter against a folded machine trace and the schema
+  interpreter against Ajv.
+- Deep-lane E2E run 45733926731: both scenarios pass, including
+  `command-dispatch.e2e.ts`, which asserts the shortcut, the close button, and
+  Escape reaching the terminal as `^[`.
+- CI: all four build jobs pass on `ff8f834a` (Ubuntu, macOS, Windows, Linux
+  aarch64). CodeScene reports an advisory failure, which is expected for a
+  branch of this size and is not a required check.
+
+### What the work cost, and where the plan was wrong
+
+Four of the plan's predictions did not survive contact:
+
+- The machine could not be written with local helper factories (`none` collides
+  with Dafny, and literal-union helpers are not lifted) — D-17.
+- `make proofs` and the proofs workflow already existed as `make prove` and
+  `bin/prove.sh` on `main`; the duplicate was dropped in the merge.
+- The plan assumed Ajv was usable in the renderer. It is not, under CSP — D-23.
+  The eager compilation from EP-M1 turned a silent first-use failure into two
+  start-up console errors, which is what the E2E gate caught.
+- The plan's EP-M5 commit sequencing was not achievable while keeping every
+  commit green — D-21.
+
+Two latent application bugs were found by tests written for this work and would
+otherwise have shipped: the registry catalogue refused every keymap-bound
+built-in shortcut, and the search box teardown called a method the shipped
+xterm addon does not implement.
+
+The largest surprise was outside the item entirely: the deep lane had been
+failing on every scheduled run for five weeks because of a packaging-toolchain
+fault. Getting the acceptance gate to run at all required fixing that and the
+runner image, which is why EP-M6 took longer than the scenario itself.
+
+### Carried forward
+
+- Roadmap 4.1.2: the backend registry, server-side re-validation, and a
+  permission gate in the machine's admission phase.
+- Roadmap 4.2.1: populating context keys, which is what makes `defaultWhen`
+  meaningful for the affordance sources.
+- Roadmap 4.3.2: routing the remaining menus and buttons through commands.
+- The `e2e-deep-linux` job now runs, but only on `schedule`,
+  `workflow_dispatch`, and pushes to `master`/`canary`. Running it on pull
+  requests would need a deliberate workflow change and a decision about the
+  extra cost.
 
 ## Context and orientation
 

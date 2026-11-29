@@ -264,9 +264,9 @@ Scope notes:
 ### 4.1. Command dispatcher and execution paths
 
 - [x] 4.1.1. Implement the command dispatcher in the frontend. Requires 1.2.1.
-      See
-  [velocetty-design.md](velocetty-design.md) §Command registry and dispatcher,
-  and [command-dispatch-architecture.md](command-dispatch-architecture.md).
+  See [velocetty-design.md](velocetty-design.md) §Command registry and
+  dispatcher, and
+  [command-dispatch-architecture.md](command-dispatch-architecture.md).
   - [x] Validate arguments against schemas before invocation.
   - [x] Support cancellation via `AbortSignal`.
   - [x] Success criteria: commands invoked from UI, keybindings, and plugins all
