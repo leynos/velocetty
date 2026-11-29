@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **201 non-Plan files** and **18,477 net
-non-generated lines** at `f5f09efc`. Each revision entry in the revision note
+current candidate delivers **207 non-Plan files** and **18,695 net
+non-generated lines** at `6f8b7bff`. Each revision entry in the revision note
 records the count at the head it names, so those earlier figures are historical
 rather than current. The excess is recorded here as the escalation the
 tolerance requires, and the maintainer's acceptance of the raised counts is
@@ -2733,3 +2733,33 @@ nixie clean; 1,359 unit tests across 155 files with zero failures; the four
 proof summaries verify 1, 8, 9 and 11 programs with zero errors;
 `make build-fast` clean; packaged settings deep E2E passing;
 `cs delta origin/main` reports no new issue.
+
+2026-11-29: thirty-first round, the refreshed table's Domain Architecture
+warning. The pre-merge table is otherwise clear: 13 checks passed and this was
+the only failed row.
+
+1. **The JSON5 read is an adapter.** `app/settings/config-document-reader.ts`
+   owns the file reads, the JSON5 parse, the parse-failure diagnostic, and the
+   file-kind classification. `createSettingsService` receives `readDocument`
+   and only maps a `FileRead` onto a command's outcome; it imports no parser
+   and no file port. `test/unit/settings-service-reader-seam.test.ts` drives
+   the service with a supplied read and no text, and the two test harnesses
+   build the same adapter.
+2. **The write state is an explicit port.** `app/config/config-write-state.ts`
+   exports `ConfigWriteState` and the `configWriteState` singleton.
+   `app/startup.mts` hands it to `config.setup`, and `app/start.ts` builds the
+   writer runtime from it; `app/config.ts` no longer imports the state
+   functions, and the watch harness supplies the port for its own fixtures.
+   `resetConfigWriteState` remains test-only.
+3. **The colour grammar has a name.** The write policy's check is now
+   `isTerminalColourValue`, documented as a copy of the terminal's
+   `color-string` grammar rather than a settings rule, with
+   `test/unit/settings-write-policy-colour.test.ts` covering the accepted and
+   refused forms. Moving the policy into `shared/` remains blocked by the
+   packaging rule, as ADR 009 records.
+
+Recorded count: 207 non-Plan files and 18,695 net non-generated lines at
+`6f8b7bff`. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
+nixie clean; 1,370 unit tests across 158 files with zero failures; the four
+proof summaries verify 1, 8, 9 and 11 programs with zero errors;
+`make build-fast` clean; `cs delta origin/main` reports no new issue.
