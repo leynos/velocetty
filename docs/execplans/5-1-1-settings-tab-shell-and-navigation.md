@@ -147,12 +147,12 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **207 non-Plan files** and **18,695 net
-non-generated lines** at `6f8b7bff`. Each revision entry in the revision note
-records the count at the head it names, so those earlier figures are historical
-rather than current. The excess is recorded here as the escalation the
-tolerance requires, and the maintainer's acceptance of the raised counts is
-requested before merge.
+current candidate delivers **208 non-Plan files** and **18,615 net
+non-generated lines** against base `c3eb94a9` at `d08f2547`. Each revision
+entry in the revision note records the count at the head it names, so those
+earlier figures are historical rather than current. The excess is recorded here
+as the escalation the tolerance requires, and the maintainer's acceptance of
+the raised counts is requested before merge.
 
 Reasons for the excess:
 
@@ -2763,3 +2763,34 @@ Recorded count: 207 non-Plan files and 18,695 net non-generated lines at
 nixie clean; 1,370 unit tests across 158 files with zero failures; the four
 proof summaries verify 1, 8, 9 and 11 programs with zero errors;
 `make build-fast` clean; `cs delta origin/main` reports no new issue.
+
+2026-11-29: thirty-second round, the rebase onto the live target and its
+dispatcher integration.
+
+1. **Rebase.** The branch was replayed from `6078e4ee` onto `c3eb94a9`
+   (`main`, which landed the 4.1.1 frontend command dispatcher). Four conflicts
+   were resolved: the proof list keeps main's invocation machine and this
+   branch's two settings proofs; the container takes the dispatcher's
+   keybinding binder instead of the branch's mousetrap attachment; and
+   `lib/actions/ui.ts` keeps the branch's tab-strip navigation with main's
+   dispatcher wiring, dropping the branch's `execCommand`.
+2. **Gating re-homed.** `lib/command-dispatch/adapters/settings-surface.ts`
+   supplies the admission and execution policy the dispatcher now owns: gated
+   commands report `defaultWhen: 'false'` while settings is active, so the
+   binder leaves the key alone; `pane:close` closes the tab; any other gated
+   command that reaches execution through a non-affordance source is refused as
+   a structured failure. `compose.ts` wraps the catalogue and executor, and
+   `lib/index.tsx` supplies the controller from the store.
+3. **Tests.** The input-gating suite drives the new wrappers over every
+   keymap command with the inactive surface as its control. The mousetrap race
+   suite and the `execCommand` prop were removed with the code they described.
+   The deep settings E2E passes on the rebased tree; the dispatcher deep suite
+   has no headless launch flag on this host (the same limitation as
+   `terminal-input-path`) and crashes before a window.
+
+Recorded count: 208 non-Plan files and 18,615 net non-generated lines against
+`c3eb94a9` at `d08f2547`. Gate evidence: fmt, check-fmt, typecheck, lint,
+markdownlint, and nixie clean; 1,488 unit tests across 168 files with zero
+failures; the proof summaries verify every listed source with zero errors;
+`make build-fast` clean; packaged settings deep E2E passing;
+`cs delta origin/main` reports no new issue.
