@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **215 non-Plan files** and **19,058 net
-non-generated lines** against base `c3eb94a9` at `9e6b6ad8`. Each revision
+current candidate delivers **222 non-Plan files** and **19,420 net
+non-generated lines** against base `c3eb94a9` at `d0b7dc27`. Each revision
 entry in the revision note records the count at the head it names, so those
 earlier figures are historical rather than current. The excess is recorded here
 as the escalation the tolerance requires, and the maintainer's acceptance of
@@ -2853,5 +2853,33 @@ failures; the proof summaries verify every listed source with zero errors;
 Recorded count: 215 non-Plan files and 19,058 net non-generated lines against
 `c3eb94a9` at `9e6b6ad8`. Gate evidence: fmt, check-fmt, typecheck, lint,
 markdownlint, and nixie clean; 1,500 unit tests across 171 files with zero
+failures; the proof summaries verify every listed source with zero errors;
+`make build-fast` clean; `cs delta origin/main` reports no new issue.
+
+2026-11-29: thirty-fifth round, the approval-table architecture and testing
+rows.
+
+1. **One file-system port.** `app/startup.mts` creates the only
+   `ConfigFileSystemPort` and passes it to `config.setup` and
+   `startMainProcess`; the watcher, the start-up sweep, the settings service
+   and the plugin runtime share it. `test/unit/config-root-port.test.ts` drives
+   the sweep and the self-write read through an in-memory port.
+2. **Query paths do not write.** The decorated-config getters no longer call
+   the persistence step; `app/start.ts` persists the runtime plugin defaults at
+   start-up. A source test proves the getters contain no persistence call.
+3. **One log and a pure merge.** Every diagnostic in `plugin-runtime.ts`
+   goes through its injected `log`, and `plugin-settings-merge.ts` holds the
+   defaults and enabled merges as pure functions with their own suite.
+4. **Renderer coverage.** The settings-open request is
+   `requestSettingsSurface` with a test, the Select All guard is covered for
+   both surface states, and the return-focus hook is covered by incrementing
+   focus counts.
+5. **Documentation.** The settings ADR is renumbered to 0010 with every
+   reference updated, and `docs/configuration-architecture.md` names
+   `app/config/chokidar-handle.ts` as the only chokidar owner.
+
+Recorded count: 222 non-Plan files and 19,420 net non-generated lines against
+`c3eb94a9` at `d0b7dc27`. Gate evidence: fmt, check-fmt, typecheck, lint,
+markdownlint, and nixie clean; 1,509 unit tests across 175 files with zero
 failures; the proof summaries verify every listed source with zero errors;
 `make build-fast` clean; `cs delta origin/main` reports no new issue.
