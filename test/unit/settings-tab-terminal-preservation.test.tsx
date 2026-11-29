@@ -84,8 +84,7 @@ const baseProps: HyperProps = {
   isSettingsOpen: true,
   maximized: false,
   fullScreen: false,
-  lastConfigUpdate: null,
-  execCommand: () => {}
+  lastConfigUpdate: null
 };
 
 const render = async (overrides: Partial<HyperProps>): Promise<void> => {

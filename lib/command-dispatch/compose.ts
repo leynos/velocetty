@@ -29,6 +29,12 @@ import {createContextKeyEnablement} from './adapters/context-key-enablement';
 import {createReduxExecutionGate} from './adapters/redux-execution-gate';
 import {createRegistryCatalogue} from './adapters/registry-catalogue';
 import {createRendererExecutor, type RendererExecutionContext} from './adapters/renderer-executor';
+import {
+  createSettingsSurfaceCatalogue,
+  createSettingsSurfaceExecutor,
+  NO_SETTINGS_SURFACE,
+  type SettingsSurfaceController
+} from './adapters/settings-surface';
 import {createCommandDispatcher, type InterpretingDispatcher} from './dispatcher';
 import {createKeybindingBinder, type KeybindingBinder, type MousetrapLike} from './inbound/keybinding';
 import {createPluginCommandApi, type PluginCommandApi} from './inbound/plugin-api';
@@ -45,6 +51,8 @@ export interface RendererDispatcherDependencies {
   readonly logger?: DispatcherLogger;
   /** Overridable for tests; defaults to reading `?debug=1` from the URL. */
   readonly isDebugEnabled?: () => boolean;
+  /** The settings surface the dispatcher must respect; absent means none. */
+  readonly settingsSurface?: SettingsSurfaceController;
 }
 
 /** What the composition exposes to the application. */
@@ -86,18 +94,25 @@ export const composeRendererDispatcher = (dependencies: RendererDispatcherDepend
   // an anonymous object type.
   const snapshot: KeymapSnapshot = {boundCommandIds: new Set()};
 
-  const catalogue = createRegistryCatalogue({
-    registry: {get, validateArgs, validateResult},
-    getBoundKeymapCommandIds: () => snapshot.boundCommandIds
-  });
+  const settingsSurface = dependencies.settingsSurface ?? NO_SETTINGS_SURFACE;
+  const catalogue = createSettingsSurfaceCatalogue(
+    createRegistryCatalogue({
+      registry: {get, validateArgs, validateResult},
+      getBoundKeymapCommandIds: () => snapshot.boundCommandIds
+    }),
+    settingsSurface
+  );
 
   const enablement = createContextKeyEnablement(createContextKeyService());
   const gate = createReduxExecutionGate(dependencies.dispatch);
-  const executor = createRendererExecutor({
-    getHandler: getCommandHandler,
-    dispatch: dependencies.dispatch,
-    emitHostCommand: dependencies.emitHostCommand
-  });
+  const executor = createSettingsSurfaceExecutor(
+    createRendererExecutor({
+      getHandler: getCommandHandler,
+      dispatch: dependencies.dispatch,
+      emitHostCommand: dependencies.emitHostCommand
+    }),
+    settingsSurface
+  );
 
   const dispatcher = createCommandDispatcher<RendererExecutionContext>({
     catalogue,

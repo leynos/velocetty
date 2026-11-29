@@ -78,7 +78,13 @@ startRendererApplication({
     const bundle = composeRendererDispatcher({
       dispatch: store.dispatch,
       emitHostCommand: (id) => transport.emit('command', id),
-      getMousetrap: memoiseMousetrap
+      getMousetrap: memoiseMousetrap,
+      settingsSurface: {
+        isActive: () => store.getState().settingsTab.isActive === true,
+        closeTab: () => {
+          store.dispatch(settingsTabActions.closeSettingsTab());
+        }
+      }
     });
 
     const root = createRoot(mountElement);

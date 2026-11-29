@@ -1,81 +1,79 @@
 /**
- * @file Verifies that terminal commands cannot reach a hidden session while
- * the settings surface owns input.
+ * @file The settings surface's command gate.
  *
- * The table is driven by the platform keymaps, so a command added to a keymap
- * without being classified fails here rather than leaking keystrokes. The same
- * table with a terminal surface active proves the gate is not vacuous.
+ * The table is driven by the platform keymaps, so a command added without a
+ * classification fails here rather than leaking a keystroke to the hidden
+ * terminal. The same table with the surface inactive proves the gate is not
+ * vacuous.
  */
-import {beforeAll, describe, expect, test} from 'bun:test';
-import {applyMiddleware, legacy_createStore as createStore, type Store} from 'redux';
-import {thunk} from 'redux-thunk';
+import {describe, expect, test} from 'bun:test';
 
 import darwinKeymap from '../../app/keymaps/darwin.json';
 import linuxKeymap from '../../app/keymaps/linux.json';
 import win32Keymap from '../../app/keymaps/win32.json';
-import {asCommandId, type CommandId} from '@shared/types/commands';
-
-import rootReducer from '../../lib/reducers/index';
+import {asCommandId, type CommandDefinition, type CommandId} from '@shared/types/commands';
+import type {JsonValue} from '@shared/types/json';
 import {isAllowedOnSettingsSurface, isSettingsSurfaceGated} from '../../lib/settings/surface-command-gate';
-import effects from '../../lib/utils/effects';
-import {registerModuleMock} from '../testUtils/mock-module';
-import {createTransportMock} from '../testUtils/transport-mock';
+import {
+  createSettingsSurfaceCatalogue,
+  createSettingsSurfaceExecutor,
+  type SettingsSurfaceController
+} from '../../lib/command-dispatch/adapters/settings-surface';
 
-import type {HyperActions, HyperState} from '../../typings/hyper';
+import type {CommandCatalogue, CommandExecutor, ExecutionStart} from '../../lib/command-dispatch/ports';
 
-const {transportMock} = createTransportMock();
-
-// Registered at module scope: the actions reach for the transport while their
-// module graph is evaluated.
-registerModuleMock('../../lib/transport', () => ({transport: transportMock}));
-registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
-
-type ExecCommand = typeof import('../../lib/actions/ui').execCommand;
-type OpenSettingsTab = typeof import('../../lib/actions/tab-strip').openSettingsTab;
-type TestStore = Store<HyperState, HyperActions>;
-
-let execCommand: ExecCommand;
-let openSettingsTab: OpenSettingsTab;
-
-beforeAll(async () => {
-  ({execCommand} = await import('../../lib/actions/ui'));
-  ({openSettingsTab} = await import('../../lib/actions/tab-strip'));
+const definitionOf = (id: CommandId): CommandDefinition => ({
+  id,
+  metadata: {title: id},
+  kind: 'frontend'
 });
 
-const keymapCommands = (): readonly string[] => {
+/** A catalogue that knows every keymap command and nothing else. */
+const fakeCatalogue = (commands: readonly CommandId[]): CommandCatalogue => {
+  const known = new Set<string>(commands);
+  return {
+    get: (id) => (known.has(id) ? definitionOf(id) : undefined),
+    validateArgs: () => ({ok: true}),
+    validateResult: () => ({ok: true})
+  };
+};
+
+/** A controller whose state a test sets directly. */
+const surfaceOf = (isActive: boolean): SettingsSurfaceController & {closed: () => number} => {
+  let closes = 0;
+  return {
+    isActive: () => isActive,
+    closeTab: () => {
+      closes += 1;
+    },
+    closed: () => closes
+  };
+};
+
+/** Records what reached the inner executor. */
+const recordingExecutor = () => {
+  const started: CommandId[] = [];
+  const executor: CommandExecutor<null> = {
+    routeOf: () => 'renderer',
+    start: (invocation): ExecutionStart => {
+      started.push(invocation.id);
+      return {kind: 'rendererStarted', completion: Promise.resolve<JsonValue | undefined>(null)};
+    }
+  };
+  return {executor, started};
+};
+
+const keymapCommands = (): readonly CommandId[] => {
   const commands = new Set<string>();
   for (const keymap of [darwinKeymap, linuxKeymap, win32Keymap]) {
     for (const command of Object.keys(keymap)) {
       commands.add(command);
     }
   }
-  return [...commands].toSorted();
+  return [...commands].toSorted().map((command) => asCommandId(command));
 };
 
-const createStoreWithSurface = (isSettingsActive: boolean): TestStore => {
-  const store = createStore(rootReducer, applyMiddleware(thunk, effects));
-  if (isSettingsActive) {
-    store.dispatch(openSettingsTab());
-  }
-  return store;
-};
-
-type RunResult = {readonly calls: number; readonly settingsOpen: boolean};
-
-const runCommand = (command: CommandId, isSettingsActive: boolean): RunResult => {
-  const store = createStoreWithSurface(isSettingsActive);
-  let calls = 0;
-  store.dispatch(
-    execCommand(
-      command,
-      () => {
-        calls += 1;
-      },
-      {}
-    )
-  );
-  return {calls, settingsOpen: store.getState().settingsTab.isOpen};
-};
+const invocationOf = (id: CommandId) => ({id, args: null, source: 'keybinding' as const});
 
 describe('settings surface input gating', () => {
   test('every keymap command is classified', () => {
@@ -85,28 +83,71 @@ describe('settings surface input gating', () => {
     expect(unclassified).toEqual([]);
   });
 
-  test('no terminal command reaches a handler while settings is active', () => {
-    const leaking = keymapCommands()
-      .filter((command) => command !== 'pane:close' && !isAllowedOnSettingsSurface(command))
-      .filter((command) => runCommand(asCommandId(command), true).calls !== 0);
+  test('every gated keymap command is disabled while settings is active', () => {
+    const commands = keymapCommands();
+    const catalogue = createSettingsSurfaceCatalogue(fakeCatalogue(commands), surfaceOf(true));
+
+    const leaking = commands.filter(
+      (command) => isSettingsSurfaceGated(command) && catalogue.get(command)?.defaultWhen !== 'false'
+    );
     expect(leaking).toEqual([]);
-    expect(transportMock.emit).not.toHaveBeenCalled();
+  });
+
+  test('no gated command executes while settings is active', () => {
+    const surface = surfaceOf(true);
+    const inner = recordingExecutor();
+    const executor = createSettingsSurfaceExecutor(inner.executor, surface);
+
+    const leaking = keymapCommands()
+      .filter((command) => isSettingsSurfaceGated(command))
+      .filter((command) => {
+        try {
+          executor.start(invocationOf(command), null, new AbortController().signal, null);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+
+    expect(leaking).toEqual([]);
+    expect(inner.started).toEqual([]);
   });
 
   test('pane:close closes the settings tab instead of a pane', () => {
-    const result = runCommand(asCommandId('pane:close'), true);
-    expect(result.settingsOpen).toBe(false);
-    expect(result.calls).toBe(0);
+    const surface = surfaceOf(true);
+    const inner = recordingExecutor();
+    const executor = createSettingsSurfaceExecutor(inner.executor, surface);
+
+    const started = executor.start(invocationOf(asCommandId('pane:close')), null, new AbortController().signal, null);
+
+    expect(started).toMatchObject({kind: 'rendererStarted'});
+    expect(surface.closed()).toBe(1);
+    expect(inner.started).toEqual([]);
   });
 
-  test('allowed window and tab commands still run', () => {
-    const allowed = ['tab:next', 'tab:new', 'window:preferences', 'zoom:in'];
-    expect(allowed.map((command) => runCommand(asCommandId(command), true).calls)).toEqual([1, 1, 1, 1]);
+  test('allowed commands still reach the inner executor', () => {
+    const surface = surfaceOf(true);
+    const inner = recordingExecutor();
+    const executor = createSettingsSurfaceExecutor(inner.executor, surface);
+    const allowed = ['tab:next', 'tab:new', 'window:preferences', 'zoom:in'].map((id) => asCommandId(id));
+
+    for (const command of allowed) {
+      executor.start(invocationOf(command), null, new AbortController().signal, null);
+    }
+
+    expect(inner.started).toEqual(allowed);
   });
 
-  test('the same commands do reach the terminal surface', () => {
+  test('the same commands reach the terminal surface when settings is inactive', () => {
+    const surface = surfaceOf(false);
+    const inner = recordingExecutor();
+    const executor = createSettingsSurfaceExecutor(inner.executor, surface);
     const gated = keymapCommands().filter((command) => isSettingsSurfaceGated(command));
-    const reached = gated.filter((command) => runCommand(asCommandId(command), false).calls === 1);
-    expect(reached).toEqual(gated);
+
+    for (const command of gated) {
+      executor.start(invocationOf(command), null, new AbortController().signal, null);
+    }
+
+    expect(inner.started).toEqual(gated);
   });
 });

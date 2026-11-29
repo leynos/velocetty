@@ -71,7 +71,6 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     }
   }, [props.isSettingsSurfaceActive]);
 
-
   const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
 
   useEffect(() => {

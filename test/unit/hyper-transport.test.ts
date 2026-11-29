@@ -24,10 +24,6 @@ const registerHyperModuleMocks = () => {
   // Re-register before importing Hyper to keep this suite stable if another
   // file calls mock.restore() earlier in the same Bun process.
   registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
-  registerModuleMock('../../lib/actions/ui', () => ({
-    execCommand: () => ({type: 'exec'}),
-    setFontSmoothing: () => ({type: 'UI_SET_FONT_SMOOTHING'})
-  }));
   registerPluginsModuleMocks({}, {defaultExportMode: 'self'});
   registerModuleMock('../../lib/containers/header', () => ({HeaderContainer: () => null}));
   registerModuleMock('../../lib/containers/notifications', () => ({default: () => null}));

@@ -28,7 +28,7 @@ import {
   UI_ENTER_FULLSCREEN,
   UI_LEAVE_FULLSCREEN,
   UI_OPEN_SSH_URL,
-  UI_CONTEXTMENU_OPEN,
+  UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
 import {isExecutable} from '../utils/file';
@@ -41,8 +41,6 @@ import {requestSession, sendSessionData, setActiveSession} from './sessions';
 import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 import {selectTabStrip} from '../selectors/tab-strip';
 import {activateTab} from './tab-strip';
-
-
 
 export function openContextMenu(uid: string, selection: string) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
