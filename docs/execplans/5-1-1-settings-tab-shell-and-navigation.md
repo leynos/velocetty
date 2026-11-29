@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **213 non-Plan files** and **19,019 net
-non-generated lines** against base `c3eb94a9` at `e9aec94d`. Each revision
+current candidate delivers **215 non-Plan files** and **19,058 net
+non-generated lines** against base `c3eb94a9` at `9e6b6ad8`. Each revision
 entry in the revision note records the count at the head it names, so those
 earlier figures are historical rather than current. The excess is recorded here
 as the escalation the tolerance requires, and the maintainer's acceptance of
@@ -2844,9 +2844,14 @@ failures; the proof summaries verify every listed source with zero errors;
 5. **Documentation.** The architecture document's protocol union and file
    states include `unreadable`, and the missing-file banner says the file must
    be created before a setting is submitted.
+6. **Hotspot.** CodeScene kept the window container over its threshold after
+   the Select All guard, so the Select All subscription and the settings
+   return-focus effect moved to `useTermSelectAll` and
+   `useSettingsReturnFocus`; the container is back to rendering and event
+   wiring.
 
-Recorded count: 213 non-Plan files and 19,019 net non-generated lines against
-`c3eb94a9` at `e9aec94d`. Gate evidence: fmt, check-fmt, typecheck, lint,
+Recorded count: 215 non-Plan files and 19,058 net non-generated lines against
+`c3eb94a9` at `9e6b6ad8`. Gate evidence: fmt, check-fmt, typecheck, lint,
 markdownlint, and nixie clean; 1,500 unit tests across 171 files with zero
 failures; the proof summaries verify every listed source with zero errors;
 `make build-fast` clean; `cs delta origin/main` reports no new issue.
