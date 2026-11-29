@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **212 non-Plan files** and **18,929 net
-non-generated lines** against base `c3eb94a9` at `a6c04074`. Each revision
+current candidate delivers **213 non-Plan files** and **19,019 net
+non-generated lines** against base `c3eb94a9` at `e9aec94d`. Each revision
 entry in the revision note records the count at the head it names, so those
 earlier figures are historical rather than current. The excess is recorded here
 as the escalation the tolerance requires, and the maintainer's acceptance of
@@ -2819,5 +2819,34 @@ stale documentation statements.
 Recorded count: 212 non-Plan files and 18,929 net non-generated lines against
 `c3eb94a9` at `a6c04074`. Gate evidence: fmt, check-fmt, typecheck, lint,
 markdownlint, and nixie clean; 1,496 unit tests across 170 files with zero
+failures; the proof summaries verify every listed source with zero errors;
+`make build-fast` clean; `cs delta origin/main` reports no new issue.
+
+2026-11-29: thirty-fourth round, the approval round's eight inline findings.
+
+1. **Terminal limits.** The write policy and the catalogue both raise the
+   `lineHeight` minimum to 1 and require a whole-number `scrollback`. xterm
+   5.3.0 throws for a line height below 1, and a fractional scrollback reaches a
+   `CircularList` array length. The load schema is unchanged, and the parity
+   rule now allows a stricter integer control under a `number` schema.
+   `test/unit/settings-write-bounds.test.ts` covers both layers.
+2. **Plugin settlement.** A gated command from a non-affordance source returns
+   a rejected `rendererStarted` completion rather than throwing after the
+   machine enters `executing`, so the caller's promise settles through the
+   handler-rejection path. A dispatcher-level regression invokes
+   `editor:search-close` from a plugin while settings is active.
+3. **Select All.** The `term selectAll` listener is not subscribed while the
+   settings tab owns input, so the main-menu request cannot change the hidden
+   terminal's selection.
+4. **Test hygiene.** Each `check-proof-freshness` case removes its own
+   temporary root in `finally`, and the nested key-order assertion compares
+   exact serialized text rather than an order-insensitive object.
+5. **Documentation.** The architecture document's protocol union and file
+   states include `unreadable`, and the missing-file banner says the file must
+   be created before a setting is submitted.
+
+Recorded count: 213 non-Plan files and 19,019 net non-generated lines against
+`c3eb94a9` at `e9aec94d`. Gate evidence: fmt, check-fmt, typecheck, lint,
+markdownlint, and nixie clean; 1,500 unit tests across 171 files with zero
 failures; the proof summaries verify every listed source with zero errors;
 `make build-fast` clean; `cs delta origin/main` reports no new issue.
