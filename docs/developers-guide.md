@@ -889,8 +889,12 @@ rather than calling the writer directly.
 the settings service's composition root. It receives the resolved path, the
 file port, the defaults query, the default profile name, the metrics and spans,
 the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
-production caller. The service's snapshot read is `readSnapshot()`, named for
-the disk work it does, and the renderer's gateway exposes the same name.
+production caller. It builds the service's reader with
+`createConfigDocumentReader` (`app/settings/config-document-reader.ts`), which
+owns the file reads, the JSON5 parse, the parse-failure diagnostic, and the
+file-kind classification. The service receives only `FileRead` values, so it
+never parses text; its snapshot read is `readSnapshot()`, named for the disk
+work it does, and the renderer's gateway exposes the same name.
 
 `concernsKeyPath` in `app/config/key-concerns.ts` is the one rule for whether a
 diagnostic concerns a key or one of its descendants. The settings precheck and
@@ -950,9 +954,12 @@ owns the `ConfigEditRequest`, `ConfigWriteGuard`, and
 
 `app/config/config-write-state.ts` owns the one process-wide write state: the
 monotonic config revision and the hash of the text the writer last recorded.
-The writer allocates a revision and records the hash; the watcher's self-write
-comparison reads them, so both sides agree on one record per process. The
-module is deliberately a singleton, with direct tests in
+The module exports the `configWriteState` port (`ConfigWriteState`), and
+nothing below the entry point imports its functions directly: `app/startup.mts`
+hands the port to `config.setup`, and `app/start.ts` builds the writer runtime
+from it. The writer allocates a revision and records the hash; the watcher's
+self-write comparison reads them, so both sides agree on one record per
+process. The module is deliberately a singleton, with direct tests in
 `test/unit/config-write-state.test.ts` and
 `test/unit/config-watch-selfwrite.test.ts`.
 
@@ -984,7 +991,9 @@ The settings seams and the double each test uses:
 - `createSettingsService` (`app/settings/settings-service.ts`) — the
   behavioural suite runs it over `createMemoryConfigFileSystem` and a quiet
   `ConfigWriterDependencies`; the convergence property uses the same port
-  through `test/testUtils/settings-convergence-model.ts`. Its composition suite
+  through `test/testUtils/settings-convergence-model.ts`.
+  `test/unit/settings-service-reader-seam.test.ts` drives the service with a
+  supplied `FileRead` and no file text. Its composition suite
   (`test/unit/settings-composition.test.ts`) asserts the writer uses the
   supplied token, process ID, and revision port, and that a read leaves the
   file unchanged.

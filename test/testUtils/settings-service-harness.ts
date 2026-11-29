@@ -12,6 +12,7 @@ import {z} from 'zod';
 import {createConfigMetrics, type ConfigCounters} from '../../app/config/config-metrics';
 import {createConfigSpanRecorder} from '../../app/config/config-spans';
 import type {ConfigWriterDependencies} from '../../app/config/config-file-writer';
+import {createConfigDocumentReader} from '../../app/settings/config-document-reader';
 import {createSettingsService, type SettingsService} from '../../app/settings/settings-service';
 import {fileKindFor} from '../../app/settings/settings-file-kind';
 import {createMemoryConfigFileSystem} from './config-file-port';
@@ -77,7 +78,8 @@ export const createHarness = (filePath = CONFIG_PATH): Harness => {
   };
   const service = createSettingsService({
     filePath,
-    fileKind: fileKindFor(filePath),
+    readDocument: createConfigDocumentReader({filePath: filePath, fileKind: fileKindFor(filePath), fileSystem: port})
+      .read,
     writer,
     defaults: DEFAULTS,
     getDefaultProfileName: () => 'default',

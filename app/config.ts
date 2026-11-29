@@ -27,7 +27,7 @@ import {defaultsConfigOf} from './config/config-defaults';
 import {createConfigImportModule} from './config/import';
 import {asConfigFilePath, sweepTemporaryFiles, type ConfigFileSystemPort} from './config/config-file-writer';
 import {createNodeConfigFileSystem} from './config/node-config-file-port';
-import {getLastWrittenTextHash, hashConfigText, nextConfigRevision} from './config/config-write-state';
+import {hashConfigText, type ConfigWriteState} from './config/config-write-state';
 import {selfWriteVerdict} from './config/self-write-verdict';
 import {_init} from './config/init';
 import {createKeybindingsService} from './config/keybindings';
@@ -162,6 +162,8 @@ export const subscribe = (fn: Function): (() => void) => {
 export type ConfigurationSetupOptions = Readonly<{
   /** Receives every marker the composition root reports; defaults to silence. */
   readonly markerSink?: E2EMarkerSink;
+  /** The process write state, supplied by the start-up sequence. */
+  readonly writeState: ConfigWriteState;
 }>;
 
 /**
@@ -180,7 +182,7 @@ export type ConfigurationSetupOptions = Readonly<{
 /** The bundled defaults, as the settings service reports them. */
 export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
 
-export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions = {}) => {
+export const setup = ({markerSink = silentMarkerSink, writeState}: ConfigurationSetupOptions) => {
   // One filesystem port serves the watch-time read and the start-up sweep, so
   // this root reads nothing through an ambient module.
   const fileSystem = createNodeConfigFileSystem();
@@ -197,11 +199,11 @@ export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions
       selfWriteVerdict({
         filePath: asConfigFilePath(cfgPath),
         reader: fileSystem,
-        recordedHash: getLastWrittenTextHash(),
+        recordedHash: writeState.lastWrittenTextHash(),
         hashText: hashConfigText
       }),
     log: (line) => console.warn(line),
-    onReloaded: nextConfigRevision
+    onReloaded: writeState.nextRevision
   });
   // The span and the record belong to the start-up session, which takes its
   // sinks as dependencies; this root only supplies the adapters and applies

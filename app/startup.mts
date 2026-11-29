@@ -2,6 +2,7 @@
 import {app} from 'electron';
 
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink.js';
+import {configWriteState} from './config/config-write-state.js';
 import {describeError} from './utils/error-code.js';
 
 /** What an entry point supplies to the shared start-up sequence. */
@@ -47,7 +48,7 @@ export const startApplication = async ({
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
     const config = await import('./config.js');
-    config.setup({markerSink});
+    config.setup({markerSink, writeState: configWriteState});
     afterConfigurationSetup?.();
 
     // The main process takes the sink as an explicit argument, so the command

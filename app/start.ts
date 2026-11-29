@@ -35,7 +35,7 @@ import {randomUUID} from 'node:crypto';
 import {registerClipboardIpcHandlers} from './clipboard';
 import {createNodeConfigFileSystem} from './config/node-config-file-port';
 import {cfgPath} from './config/paths';
-import {currentConfigRevision, nextConfigRevision, recordWrittenText} from './config/config-write-state';
+import {configWriteState} from './config/config-write-state';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
 
@@ -65,7 +65,11 @@ const configWriterRuntime: ConfigWriterRuntime = {
   platform: process.platform,
   processId: () => process.pid,
   newWriteToken: () => randomUUID(),
-  revision: {nextRevision: nextConfigRevision, currentRevision: currentConfigRevision, recordWrittenText}
+  revision: {
+    nextRevision: configWriteState.nextRevision,
+    currentRevision: configWriteState.currentRevision,
+    recordWrittenText: configWriteState.recordWrittenText
+  }
 };
 plugins.configurePluginRuntime({fileSystem: configFileSystem, writerRuntime: configWriterRuntime});
 registerSettingsIpcHandlers(

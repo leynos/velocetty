@@ -11,6 +11,7 @@ import JSON5 from 'json5';
 import type {ConfigWriterDependencies} from '../../app/config/config-file-writer';
 import {coerceInput} from '../../lib/settings/coerce';
 import {fileKindFor} from '../../app/settings/settings-file-kind';
+import {createConfigDocumentReader} from '../../app/settings/config-document-reader';
 import {createSettingsService} from '../../app/settings/settings-service';
 import {createFieldStore, type FieldDefinition, type FieldStore} from '../../lib/settings/field-store';
 import {createMemoryConfigFileSystem} from './config-file-port';
@@ -100,7 +101,11 @@ export const createHarness = () => {
   };
   const service = createSettingsService({
     filePath: CONFIG_PATH,
-    fileKind: fileKindFor(CONFIG_PATH),
+    readDocument: createConfigDocumentReader({
+      filePath: CONFIG_PATH,
+      fileKind: fileKindFor(CONFIG_PATH),
+      fileSystem: port
+    }).read,
     writer,
     defaults: {fontSize: 12, shell: '/bin/bash'},
     getDefaultProfileName: () => 'default'

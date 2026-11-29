@@ -86,3 +86,25 @@ export const resetConfigWriteState = (): void => {
   revision = 0;
   lastWrittenTextHash = null;
 };
+
+/** The write-state surface one process shares between writer, watcher, and roots. */
+export type ConfigWriteState = {
+  readonly nextRevision: () => number;
+  readonly currentRevision: () => number;
+  readonly recordWrittenText: (text: string) => void;
+  readonly lastWrittenTextHash: () => string | null;
+};
+
+/**
+ * The process singleton, passed explicitly by the entry point.
+ *
+ * Nothing below the entry point imports these functions directly: the start-up
+ * sequence hands this object to the config root, and the process root builds
+ * the writer runtime from it.
+ */
+export const configWriteState: ConfigWriteState = {
+  nextRevision: nextConfigRevision,
+  currentRevision: currentConfigRevision,
+  recordWrittenText,
+  lastWrittenTextHash: getLastWrittenTextHash
+};

@@ -6,6 +6,7 @@
  * spans, and the path, and returns the service the IPC handlers expose.
  */
 import {createConfigWriterDependencies, type ConfigWriterRuntime} from '../config/config-writer-composition';
+import {createConfigDocumentReader} from './config-document-reader';
 import {createSettingsService, type SettingsService} from './settings-service';
 import {fileKindFor} from './settings-file-kind';
 
@@ -46,7 +47,11 @@ export type SettingsCompositionDependencies = {
 export const createConfiguredSettingsService = (dependencies: SettingsCompositionDependencies): SettingsService =>
   createSettingsService({
     filePath: dependencies.configPath,
-    fileKind: fileKindFor(dependencies.configPath),
+    readDocument: createConfigDocumentReader({
+      filePath: dependencies.configPath,
+      fileKind: fileKindFor(dependencies.configPath),
+      fileSystem: dependencies.fileSystem
+    }).read,
     writer: createConfigWriterDependencies({
       fileSystem: dependencies.fileSystem,
       log: dependencies.log,

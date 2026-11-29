@@ -17,8 +17,11 @@ import type {configValidationDiagnostic} from '@shared/types/config';
 import type {JsonValue} from '@shared/types/json';
 
 // The main process is compiled to CommonJS without the `@shared` alias, so it
-// may import only types from `shared/`. This mirrors `isColourValue` in
-// `lib/settings/coerce.ts`; the parity suite cross-checks the two.
+// may import only types from `shared/`. The colour check below is therefore an
+// adapter constant rather than a settings rule: it copies the grammar of
+// `color-string`, the terminal library `getTermOptions` parses colours with.
+// `lib/settings/coerce.ts` keeps the renderer's copy, and the parity suite
+// compares all three, so a value accepted here cannot later throw there.
 const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 // The terminal parses a colour with `color-string`, which accepts a lowercase
 // `rgb`/`rgba` function whose three channels share one unit: all integers or
@@ -36,7 +39,21 @@ const FUNCTIONAL_COLOUR = new RegExp(
   String.raw`^rgba?\(\s*(?:${COMMA_CHANNELS}|${SPACE_CHANNELS})(?:\s*[,/]\s*${COLOUR_ALPHA})?\s*\)$`
 );
 
-const isColourValue = (text: string): boolean => HEX_COLOUR.test(text) || FUNCTIONAL_COLOUR.test(text);
+/**
+ * Whether the terminal's `color-string` parser accepts this colour.
+ *
+ * Exported so the policy's adapter boundary has a name and a direct test.
+ *
+ * @param text - The candidate colour value.
+ * @returns True when the terminal can parse it.
+ *
+ * @example
+ * ```ts
+ * isTerminalColourValue('rgb(1, 2, 3)'); // true
+ * isTerminalColourValue('rgb(1, 20%, 30%)'); // false: mixed units
+ * ```
+ */
+export const isTerminalColourValue = (text: string): boolean => HEX_COLOUR.test(text) || FUNCTIONAL_COLOUR.test(text);
 
 /** The bounds a numeric write must satisfy. */
 export type NumericWriteRule = {
@@ -186,7 +203,7 @@ const checkNumber = (check: WriteCheck<NumericWriteRule>): configValidationDiagn
 
 const checkColour = (check: WriteCheck<SimpleWriteRule>): configValidationDiagnostic[] => {
   const {key, value} = check;
-  return isString(value) && isColourValue(value)
+  return isString(value) && isTerminalColourValue(value)
     ? []
     : refuse(check, {message: 'Expected a colour value.', suggestedFix: `Set \`${key}\` to a colour such as #1a2b3c.`});
 };

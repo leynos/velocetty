@@ -12,6 +12,7 @@ import type {KeybindingsLoadOutcome} from '../../app/config/keybindings';
 import type {WrittenWatchedFile} from '../../app/config/watched-file-stamp';
 import type {parsedConfig, rawConfig} from '@shared/types/config';
 import {_init} from '../../app/config/init';
+import {configWriteState} from '../../app/config/config-write-state';
 import {getElectronMock, registerElectronMock, resetElectronMock} from './electron-path';
 import {registerModuleMock} from './mock-module';
 import {createPathsModuleStub} from './paths-module-stub';
@@ -79,9 +80,14 @@ export type EmitRequest = Readonly<{
   readonly eventPath: string;
 }>;
 
+/** The config root as callers see it here: `setup` supplies its own state. */
+type HarnessConfigModule = Omit<typeof import('../../app/config.ts'), 'setup'> & {
+  readonly setup: (options?: Parameters<typeof import('../../app/config.ts').setup>[0]) => void;
+};
+
 export type WatchHarness = {
   readonly appOnMock: ReturnType<typeof mock>;
-  readonly configModule: typeof import('../../app/config.ts');
+  readonly configModule: HarnessConfigModule;
   readonly importMock: ReturnType<typeof mock>;
   readonly callOrder: string[];
   /** The config file the composition root watches and stamps. */
@@ -248,7 +254,13 @@ export const createWatchHarness = async (options: WatchHarnessOptions = {}): Pro
   // application performs.
 
   moduleInstanceCounter += 1;
-  const configModule = await import(`../../app/config.ts?config_keybindings_watch_${moduleInstanceCounter}`);
+  const realConfigModule = await import(`../../app/config.ts?config_keybindings_watch_${moduleInstanceCounter}`);
+  /** Supplies the process write state the root now takes explicitly. */
+  const configModule = {
+    ...realConfigModule,
+    setup: (options?: Parameters<typeof realConfigModule.setup>[0]) =>
+      realConfigModule.setup(options ?? {writeState: configWriteState})
+  };
 
   /** Dispatches an event to every handler chokidar registered for it. */
   const emit = ({event, eventPath}: EmitRequest) => {

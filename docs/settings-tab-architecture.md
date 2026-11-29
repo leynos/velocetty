@@ -133,11 +133,16 @@ starts after the previous one settles, and a refused write still releases the
 queue.
 
 The writer's state — the monotonic revision and the last written text hash —
-lives in one process-wide module (`app/config/config-write-state.ts`), owned by
-`app/start.ts` and passed down as the `revision` group. Its outcome vocabulary
-is its own (`ConfigWriteFailureReason`); `app/settings/settings-projection.ts`
-projects that onto the renderer protocol with a total table, and the same
-module builds the snapshot the renderer reads.
+lives in one process-wide module (`app/config/config-write-state.ts`), which
+exports the `ConfigWriteState` port. `app/startup.mts` hands that port to
+`config.setup`, and `app/start.ts` builds the writer's `revision` group from
+it, so no module below the entry point imports the singleton's functions. Its
+outcome vocabulary is its own (`ConfigWriteFailureReason`);
+`app/settings/settings-projection.ts` projects that onto the renderer protocol
+with a total table, and the same module builds the snapshot the renderer reads.
+The file read itself is an adapter (`app/settings/config-document-reader.ts`):
+reads, JSON5 parsing, and the parse-failure diagnostic stay there, and the
+service receives `FileRead` values.
 
 The reload watcher compares the file on disk with the writer's recorded hash
 through `selfWriteVerdict`, which takes the path, the read port, and the hash
