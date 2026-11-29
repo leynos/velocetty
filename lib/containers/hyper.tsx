@@ -13,6 +13,7 @@ import stylis from 'stylis';
 import type {HyperState, HyperProps} from '../../typings/hyper';
 import type Terms from '../components/terms';
 import {useDispatcherBundle} from '../command-dispatch/inbound/command-dispatcher-provider';
+import {useDispatcherKeybindings} from './use-dispatcher-keybindings';
 import {transport} from '../transport';
 import {connect} from '../utils/plugins';
 
@@ -27,6 +28,7 @@ const isMac = /Mac/.test(navigator.userAgent);
 const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedRef<HTMLDivElement>) {
   const terms = useRef<Terms | null>(null);
   const bundle = useDispatcherBundle();
+  useDispatcherKeybindings(bundle, props.lastConfigUpdate);
 
   const handleFocusActive = (uid?: string | null) => {
     const term = uid && terms.current?.getTermByUid(uid);
@@ -34,13 +36,6 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
       term.focus();
     }
   };
-  useEffect(() => {
-    if (!bundle) {
-      return;
-    }
-    void bundle.keybindings.reload();
-  }, [bundle, props.lastConfigUpdate]);
-
   useEffect(() => {
     handleFocusActive(props.activeSession);
   }, [props.activeSession]);
@@ -72,12 +67,6 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
   }, [props.isSettingsSurfaceActive]);
 
   const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
-
-  useEffect(() => {
-    return () => {
-      bundle?.keybindings.reset();
-    };
-  }, [bundle]);
 
   useEffect(() => {
     const onSelectAll = handleSelectAll;

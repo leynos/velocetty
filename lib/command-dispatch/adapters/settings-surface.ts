@@ -25,7 +25,7 @@
  */
 import {isSettingsSurfaceGated} from '../../settings/surface-command-gate';
 
-import type {CommandInvocation} from '@shared/types/commands';
+import type {CommandId, CommandInvocation} from '@shared/types/commands';
 import type {JsonValue} from '@shared/types/json';
 import type {CommandCatalogue, CommandExecutor, ExecutionRoute, ExecutionStart} from '../ports';
 
@@ -43,6 +43,10 @@ export const NO_SETTINGS_SURFACE: SettingsSurfaceController = {
   closeTab: () => {}
 };
 
+/** Whether a command must be disabled while the settings surface owns input. */
+const isGatedWhileActive = (id: CommandId, surface: SettingsSurfaceController): boolean =>
+  surface.isActive() && isSettingsSurfaceGated(id);
+
 /**
  * Wraps the command catalogue so gated commands are disabled while active.
  *
@@ -56,7 +60,7 @@ export const createSettingsSurfaceCatalogue = (
 ): CommandCatalogue => ({
   get: (id) => {
     const definition = inner.get(id);
-    if (!definition || !surface.isActive() || !isSettingsSurfaceGated(id)) {
+    if (!definition || !isGatedWhileActive(id, surface)) {
       return definition;
     }
     // The dispatcher consults `defaultWhen` only for affordance sources, which
@@ -78,6 +82,20 @@ export const createSettingsSurfaceCatalogue = (
  * @param surface - The settings surface controller.
  * @returns An executor with the same routing.
  */
+/** What the surface requires of one command at execution time. */
+type SurfaceVerdict = 'run' | 'close-tab' | 'refuse';
+
+/** Classifies an invocation against the surface, without side effects. */
+const surfaceVerdictOf = (id: CommandId, surface: SettingsSurfaceController): SurfaceVerdict => {
+  if (!surface.isActive()) {
+    return 'run';
+  }
+  if (id === 'pane:close') {
+    return 'close-tab';
+  }
+  return isSettingsSurfaceGated(id) ? 'refuse' : 'run';
+};
+
 export const createSettingsSurfaceExecutor = <TContext>(
   inner: CommandExecutor<TContext>,
   surface: SettingsSurfaceController
@@ -89,15 +107,14 @@ export const createSettingsSurfaceExecutor = <TContext>(
     signal: AbortSignal,
     context: TContext | undefined
   ): ExecutionStart => {
-    if (surface.isActive()) {
-      if (invocation.id === 'pane:close') {
-        surface.closeTab();
-        // The tab close is the effect; a null result is the machine's "done".
-        return {kind: 'rendererStarted', completion: Promise.resolve<JsonValue | undefined>(null)};
-      }
-      if (isSettingsSurfaceGated(invocation.id)) {
-        throw new Error(`Command ${invocation.id} is not available while settings owns input`);
-      }
+    const verdict = surfaceVerdictOf(invocation.id, surface);
+    if (verdict === 'close-tab') {
+      surface.closeTab();
+      // The tab close is the effect; a null result is the machine's "done".
+      return {kind: 'rendererStarted', completion: Promise.resolve<JsonValue | undefined>(null)};
+    }
+    if (verdict === 'refuse') {
+      throw new Error(`Command ${invocation.id} is not available while settings owns input`);
     }
     return inner.start(invocation, args, signal, context);
   }
