@@ -10,7 +10,9 @@ import {expect, test} from 'bun:test';
 import {sortKeys, stringifyJson5} from '../../app/config/json5/stringify';
 
 test('sortKeys sorts object keys at every depth', () => {
-  expect(sortKeys({b: 1, a: {d: 2, c: 3}})).toEqual({a: {c: 3, d: 2}, b: 1});
+  // An exact string, not `toEqual`: property comparison ignores key order, so
+  // only the serialized form proves the nested keys were sorted.
+  expect(stringifyJson5({b: 1, a: {d: 2, c: 3}})).toBe('{\n  a: {\n    c: 3,\n    d: 2,\n  },\n  b: 1,\n}\n');
 });
 
 test('sortKeys keeps array order, so a reordered array is still different', () => {

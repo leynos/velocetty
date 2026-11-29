@@ -218,6 +218,7 @@ type SettingsSnapshot = {
   fileStatus:
     | {kind: 'ok'}
     | {kind: 'missing'}
+    | {kind: 'unreadable'; diagnostics: configValidationDiagnostic[]}
     | {kind: 'unparseable'; diagnostics: configValidationDiagnostic[]}
     | {kind: 'invalid'; diagnostics: configValidationDiagnostic[]}
     | {kind: 'legacy-json'};
@@ -243,9 +244,12 @@ has seen, which is what makes an out-of-order outcome harmless.
 
 ## File states
 
-- **Missing** — values are empty; the first write reports `config-file-missing`
-  rather than creating a file. The banner explains that a change will be
-  written once a file exists.
+- **Missing** — values are empty; a write reports `config-file-missing` rather
+  than creating a file. The banner explains that the file must be created
+  first, after which a setting can be edited and submitted.
+- **Unreadable** — the file exists but `stat` or the read failed, such as
+  `EACCES`. The tab is read-only and the banner explains the permission
+  recovery; this state stays distinct from a syntax error.
 - **Unparsable** — the tab is read-only with a banner naming the problem.
 - **Invalid** — every diagnostic is shown; only the diagnosed keys are
   editable, so the file can be repaired one key at a time.

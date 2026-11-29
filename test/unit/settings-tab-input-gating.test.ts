@@ -20,7 +20,9 @@ import {
   type SettingsSurfaceController
 } from '../../lib/command-dispatch/adapters/settings-surface';
 
+import {createCommandDispatcher} from '../../lib/command-dispatch/dispatcher';
 import type {CommandCatalogue, CommandExecutor, ExecutionStart} from '../../lib/command-dispatch/ports';
+import {createDispatcherFakes} from '../testUtils/command-dispatcher-fakes';
 
 const definitionOf = (id: CommandId): CommandDefinition => ({
   id,
@@ -93,24 +95,39 @@ describe('settings surface input gating', () => {
     expect(leaking).toEqual([]);
   });
 
-  test('no gated command executes while settings is active', () => {
+  test('no gated command executes while settings is active', async () => {
     const surface = surfaceOf(true);
     const inner = recordingExecutor();
     const executor = createSettingsSurfaceExecutor(inner.executor, surface);
 
-    const leaking = keymapCommands()
+    const results = keymapCommands()
       .filter((command) => isSettingsSurfaceGated(command))
-      .filter((command) => {
-        try {
-          executor.start(invocationOf(command), null, new AbortController().signal, null);
-          return true;
-        } catch {
-          return false;
-        }
-      });
+      .map((command) => executor.start(invocationOf(command), null, new AbortController().signal, null));
 
-    expect(leaking).toEqual([]);
+    await Promise.allSettled(
+      results.map((started) => (started.kind === 'rendererStarted' ? started.completion : null))
+    );
+
+    expect(results.every((started) => started.kind === 'rendererStarted')).toBe(true);
     expect(inner.started).toEqual([]);
+  });
+
+  test('a plugin invocation of a gated command settles through the dispatcher', async () => {
+    const command = asCommandId('editor:search-close');
+    const fakes = createDispatcherFakes({
+      commands: {[command]: {definition: definitionOf(command), handlerValue: null}}
+    });
+    const surface = surfaceOf(true);
+    const dispatcher = createCommandDispatcher({
+      ...fakes.ports,
+      catalogue: createSettingsSurfaceCatalogue(fakes.ports.catalogue, surface),
+      executor: createSettingsSurfaceExecutor(fakes.ports.executor, surface)
+    });
+
+    const result = await dispatcher.invoke({id: command, args: null, source: 'plugin'});
+
+    expect(result).toMatchObject({status: 'error', error: {code: 'COMMAND_EXECUTION_FAILED'}});
+    expect(fakes.handlerCalls).toHaveLength(0);
   });
 
   test('pane:close closes the settings tab instead of a pane', () => {

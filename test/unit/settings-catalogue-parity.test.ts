@@ -99,7 +99,10 @@ const matchesEnumControl = (control: ControlDescriptor, enumOptions: readonly st
   return hasSameOptions(new Set(enumOptions), new Set(control.options));
 };
 
-const matchesNumberControl = (control: ControlDescriptor): boolean => isNumberControl(control) && !control.isInteger;
+// A stricter integer control is still a numeric control for a `number` schema:
+// the schema must keep accepting every file that loads today, while the tab may
+// refuse a value the terminal cannot use. The reverse is not allowed.
+const matchesNumberControl = (control: ControlDescriptor): boolean => isNumberControl(control);
 
 const matchesIntegerControl = (control: ControlDescriptor): boolean => isNumberControl(control) && control.isInteger;
 

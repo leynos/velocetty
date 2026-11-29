@@ -75,8 +75,10 @@ export const createSettingsSurfaceCatalogue = (
  * Wraps the executor so execution honours the settings surface.
  *
  * `pane:close` closes the tab; any other gated command that reached execution
- * through a source the admission gate does not cover is refused. The
- * dispatcher turns the throw into a settled failure, so no invocation hangs.
+ * through a source the admission gate does not cover settles as a rejected
+ * completion. Rejecting rather than throwing matters: the machine is already
+ * executing, so a throw from the executor would leave the caller's promise
+ * unsettled, while a rejected completion follows the handler-rejection path.
  *
  * @param inner - The real executor.
  * @param surface - The settings surface controller.
@@ -114,7 +116,10 @@ export const createSettingsSurfaceExecutor = <TContext>(
       return {kind: 'rendererStarted', completion: Promise.resolve<JsonValue | undefined>(null)};
     }
     if (verdict === 'refuse') {
-      throw new Error(`Command ${invocation.id} is not available while settings owns input`);
+      return {
+        kind: 'rendererStarted',
+        completion: Promise.reject(new Error(`Command ${invocation.id} is not available while settings owns input`))
+      };
     }
     return inner.start(invocation, args, signal, context);
   }

@@ -93,6 +93,9 @@ const select = (options: readonly string[]): SelectWriteRule => ({kind: 'select'
  * Every executable write rule, keyed by the core setting it governs.
  *
  * The numbers mirror the catalogue's controls; the parity suite compares them.
+ * Two bounds are stricter than the load schema because the terminal rejects
+ * the values: xterm 5.3.0 throws when `lineHeight` is below 1, and a
+ * fractional `scrollback` reaches a `CircularList` array length.
  */
 export const SETTINGS_WRITE_POLICY: Readonly<Record<CoreSettingKey, WriteRule>> = {
   backgroundColor: {kind: 'colour'},
@@ -110,13 +113,13 @@ export const SETTINGS_WRITE_POLICY: Readonly<Record<CoreSettingKey, WriteRule>> 
   foregroundColor: {kind: 'colour'},
   imageSupport: {kind: 'boolean'},
   letterSpacing: number({minimum: -20, maximum: 50, isInteger: false}),
-  lineHeight: number({minimum: 0.5, maximum: 5, isInteger: false}),
+  lineHeight: number({minimum: 1, maximum: 5, isInteger: false}),
   macOptionSelectionMode: {kind: 'text'},
   padding: {kind: 'text'},
   preserveCWD: {kind: 'boolean'},
   quickEdit: {kind: 'boolean'},
   screenReaderMode: {kind: 'boolean'},
-  scrollback: number({minimum: 0, maximum: 100_000, isInteger: false}),
+  scrollback: number({minimum: 0, maximum: 100_000, isInteger: true}),
   selectionColor: {kind: 'colour'},
   shell: {kind: 'text'},
   uiFontFamily: {kind: 'text'},

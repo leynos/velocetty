@@ -69,12 +69,17 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
   const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
 
   useEffect(() => {
+    // Edit → Select All must not reach the retained terminal while the
+    // settings tab owns input; the field's own select-all is native.
+    if (props.isSettingsSurfaceActive) {
+      return;
+    }
     const onSelectAll = handleSelectAll;
     transport.on('term selectAll', onSelectAll);
     return () => {
       transport.off('term selectAll', onSelectAll);
     };
-  }, []);
+  }, [props.isSettingsSurfaceActive]);
   const borderWidth = isMac_ ? '' : `${maximized ? '0' : '1'}px`;
   stylis.set({prefix: false});
   return (
