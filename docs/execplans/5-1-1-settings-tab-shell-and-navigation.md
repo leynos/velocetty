@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **208 non-Plan files** and **18,615 net
-non-generated lines** against base `c3eb94a9` at `d08f2547`. Each revision
+current candidate delivers **212 non-Plan files** and **18,929 net
+non-generated lines** against base `c3eb94a9` at `a6c04074`. Each revision
 entry in the revision note records the count at the head it names, so those
 earlier figures are historical rather than current. The excess is recorded here
 as the escalation the tolerance requires, and the maintainer's acceptance of
@@ -2794,3 +2794,30 @@ markdownlint, and nixie clean; 1,488 unit tests across 168 files with zero
 failures; the proof summaries verify every listed source with zero errors;
 `make build-fast` clean; packaged settings deep E2E passing;
 `cs delta origin/main` reports no new issue.
+
+2026-11-29: thirty-third round, the rebased head's two testing gaps and two
+stale documentation statements.
+
+1. **Plugin persistence.** The write-once step behind `configurePluginRuntime`
+   is `createPluginSettingsPersistence`
+   (`app/runtime/plugin-settings-persistence.ts`). Its suite covers the
+   unconfigured warning, a configured write through the real runtime and an
+   in-memory port, the write-once rule, and a thrown attempt that logs bounded
+   fields and retries. `PluginRuntimeOptions` now names the config path, so the
+   root and the test supply the same file.
+2. **Key predicate.** `test/unit/key-concerns.test.ts` pins equality, a
+   descendant, a sibling prefix, and an unrelated key, and the reader-seam
+   suite proves a `/config/fontSizeX` diagnostic is not `fontSize`'s own. Both
+   fail under a prefix-only match.
+3. **Documentation.** The guide and the architecture document describe the
+   dispatcher's admission and execution gate instead of `execCommand`, the
+   `CommandDependencies` list names `openSettingsWindow`, and the dispatcher
+   practice names `SettingsSurfaceController`, the two adapters, and the
+   `settingsSurface` option. ADR 009 gains a dated addendum narrowing its
+   package-boundary rationale to the runtime alias the checker enforces.
+
+Recorded count: 212 non-Plan files and 18,929 net non-generated lines against
+`c3eb94a9` at `a6c04074`. Gate evidence: fmt, check-fmt, typecheck, lint,
+markdownlint, and nixie clean; 1,496 unit tests across 170 files with zero
+failures; the proof summaries verify every listed source with zero errors;
+`make build-fast` clean; `cs delta origin/main` reports no new issue.
