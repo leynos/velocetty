@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **200 non-Plan files** and **18,413 net
-non-generated lines** at `1334ff7a`. Each revision entry in the revision note
+current candidate delivers **201 non-Plan files** and **18,477 net
+non-generated lines** at `f5f09efc`. Each revision entry in the revision note
 records the count at the head it names, so those earlier figures are historical
 rather than current. The excess is recorded here as the escalation the
 tolerance requires, and the maintainer's acceptance of the raised counts is
@@ -2725,10 +2725,11 @@ developer-documentation and domain warnings.
    with `validateConfigOptions` as the schema entry point; the architecture
    document describes the queue and the composition root.
 
-Recorded count: 200 non-Plan files and 18,413 net non-generated lines at
-`1334ff7a`; the portability fix for the freshness fixture landed there after
-the round's gate run, and the figures above include it. Gate evidence: fmt,
-check-fmt, typecheck, lint, markdownlint, and nixie clean; 1,359 unit tests
-across 155 files with zero failures; the four proof summaries verify 1, 8, 9
-and 11 programs with zero errors; `make build-fast` clean; packaged settings
-deep E2E passing; `cs delta origin/main` reports no new issue.
+Recorded count: 201 non-Plan files and 18,477 net non-generated lines at
+`f5f09efc`; the portability fix for the freshness fixture and the canonical
+write comparison landed after the round's first gate run, and the figures above
+include both. Gate evidence: fmt, check-fmt, typecheck, lint, markdownlint, and
+nixie clean; 1,359 unit tests across 155 files with zero failures; the four
+proof summaries verify 1, 8, 9 and 11 programs with zero errors;
+`make build-fast` clean; packaged settings deep E2E passing;
+`cs delta origin/main` reports no new issue.
