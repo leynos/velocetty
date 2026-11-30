@@ -147,8 +147,8 @@ terminal's column and row count did not change.
 ### Tolerance deviation (2026-11-26)
 
 The approved tolerances are 95 non-ExecPlan files and 8,000 net lines. The
-current candidate delivers **222 non-Plan files** and **19,420 net
-non-generated lines** against base `c3eb94a9` at `d0b7dc27`. Each revision
+current candidate delivers **222 non-Plan files** and **19,451 net
+non-generated lines** against base `c3eb94a9` at `9d871f24`. Each revision
 entry in the revision note records the count at the head it names, so those
 earlier figures are historical rather than current. The excess is recorded here
 as the escalation the tolerance requires, and the maintainer's acceptance of
@@ -2881,9 +2881,9 @@ rows.
    reference updated, and `docs/configuration-architecture.md` names
    `app/config/chokidar-handle.ts` as the only chokidar owner.
 
-Recorded count: 222 non-Plan files and 19,420 net non-generated lines against
-`c3eb94a9` at `d0b7dc27`. Gate evidence: fmt, check-fmt, typecheck, lint,
-markdownlint, and nixie clean; 1,509 unit tests across 175 files with zero
+Recorded count: 222 non-Plan files and 19,451 net non-generated lines against
+`c3eb94a9` at `9d871f24`. Gate evidence: fmt, check-fmt, typecheck, lint,
+markdownlint, and nixie clean; 1,510 unit tests across 175 files with zero
 failures; the proof summaries verify every listed source with zero errors;
 `make build-fast` clean; `cs delta origin/main` reports no new issue.
 
