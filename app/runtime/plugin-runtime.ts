@@ -255,9 +255,9 @@ export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions
       log('[runtime-plugins] Failed to parse the configuration. Returning empty namespace.');
       return {};
     }
-    const namespace = getOrInitPluginsNamespace(rawConfig);
+    const storedNamespace = getOrInitPluginsNamespace(rawConfig);
 
-    const {patches} = mergePluginSettingsDefaults(namespace, runtimePluginManifests);
+    const {namespace, patches} = mergePluginSettingsDefaults(storedNamespace, runtimePluginManifests);
 
     for (const patch of patches) {
       persistPluginSettings({

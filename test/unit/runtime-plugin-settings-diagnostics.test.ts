@@ -5,7 +5,7 @@
  * the file, so each diagnostic here must carry only a closed reason code or a
  * bounded error description.
  */
-import {beforeAll, expect, spyOn, test} from 'bun:test';
+import {beforeAll, expect, test} from 'bun:test';
 
 import {GOLDEN_PATH_PLUGIN_ID, goldenPathSettingsDefaults} from '@shared/runtime/golden-path-demo';
 import type {
@@ -44,20 +44,14 @@ const assertParseErrorBehaviour = <T>(
   expectedResult: T,
   expectedErrorMessage: string
 ): void => {
-  const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+  const {fileSystem, getWrites} = createReadWritePair('{config:');
   const logged: string[] = [];
-  try {
-    const {fileSystem, getWrites} = createReadWritePair('{config:');
 
-    const persisted = invoke({fileSystem, log: (message) => logged.push(message)});
+  const persisted = invoke({fileSystem, log: (message) => logged.push(message)});
 
-    expect(persisted).toEqual(expectedResult);
-    expect(getWrites()).toHaveLength(0);
-    expect(logged).toEqual([expectedErrorMessage]);
-    expect(errorSpy).not.toHaveBeenCalled();
-  } finally {
-    errorSpy.mockRestore();
-  }
+  expect(persisted).toEqual(expectedResult);
+  expect(getWrites()).toHaveLength(0);
+  expect(logged).toEqual([expectedErrorMessage]);
 };
 
 test('ensureRuntimePluginSettingsPersisted does not write on parse errors', () => {
@@ -89,53 +83,46 @@ test('setRuntimePluginEnabledPersisted returns fallback settings on parse errors
 });
 
 test('a refused plugin write logs its bounded reason and not the config path', () => {
-  const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const {fileSystem} = createReadWritePair('{config: {}}');
-    // A non-retryable fault ends the write on its first attempt, so the
-    // plugin runtime reports the writer's closed reason code.
-    fileSystem.queueFault('rename', 'EIO');
+  const {fileSystem} = createReadWritePair('{config: {}}');
+  // A non-retryable fault ends the write on its first attempt, so the plugin
+  // runtime reports the writer's closed reason code.
+  fileSystem.queueFault('rename', 'EIO');
+  const logged: string[] = [];
 
-    ensureRuntimePluginSettingsPersisted({
-      configFilePath: CONFIG_PATH,
-      fileSystem,
-      writerRuntime: createTestWriterRuntime()
-    });
+  ensureRuntimePluginSettingsPersisted({
+    configFilePath: CONFIG_PATH,
+    fileSystem,
+    writerRuntime: createTestWriterRuntime(),
+    log: (message) => logged.push(message)
+  });
 
-    const logged = errorSpy.mock.calls.flat().map(String);
-    expect(logged).toContain('config writer failed: {"code":"EIO","name":"Error"}');
-    expect(logged).toContain('[runtime-plugins] The runtime plugin settings patch was refused (reason=io-error).');
-    expect(logged.join('\n')).not.toContain(CONFIG_PATH);
-  } finally {
-    errorSpy.mockRestore();
-  }
+  expect(logged).toContain('config writer failed: {"code":"EIO","name":"Error"}');
+  expect(logged).toContain('[runtime-plugins] The runtime plugin settings patch was refused (reason=io-error).');
+  expect(logged.join('\n')).not.toContain(CONFIG_PATH);
 });
 
 test('a thrown persistence failure logs bounded fields instead of the raw error', () => {
-  const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const fileSystem = createMemoryConfigFileSystem();
-    const failure = Object.assign(new Error(`EACCES: permission denied, open '${CONFIG_PATH}'`), {code: 'EACCES'});
-    const failingSystem = {
-      ...fileSystem,
-      readText: (): string => {
-        throw failure;
-      }
-    };
+  const fileSystem = createMemoryConfigFileSystem();
+  const failure = Object.assign(new Error(`EACCES: permission denied, open '${CONFIG_PATH}'`), {code: 'EACCES'});
+  const failingSystem = {
+    ...fileSystem,
+    readText: (): string => {
+      throw failure;
+    }
+  };
+  const logged: unknown[][] = [];
 
-    const namespace = ensureRuntimePluginSettingsPersisted({
-      configFilePath: CONFIG_PATH,
-      fileSystem: failingSystem,
-      writerRuntime: createTestWriterRuntime()
-    });
+  const namespace = ensureRuntimePluginSettingsPersisted({
+    configFilePath: CONFIG_PATH,
+    fileSystem: failingSystem,
+    writerRuntime: createTestWriterRuntime(),
+    log: (...line) => logged.push(line)
+  });
 
-    expect(namespace).toEqual({});
-    expect(errorSpy).toHaveBeenCalledWith(
-      '[runtime-plugins] Failed to persist the plugin settings defaults. Returning empty namespace.',
-      {code: 'EACCES', name: 'Error'}
-    );
-    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(CONFIG_PATH);
-  } finally {
-    errorSpy.mockRestore();
-  }
+  expect(namespace).toEqual({});
+  expect(logged).toContainEqual([
+    '[runtime-plugins] Failed to persist the plugin settings defaults. Returning empty namespace.',
+    {code: 'EACCES', name: 'Error'}
+  ]);
+  expect(JSON.stringify(logged)).not.toContain(CONFIG_PATH);
 });

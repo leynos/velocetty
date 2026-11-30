@@ -1,9 +1,11 @@
 /**
- * @file The pure merge rules for runtime plugin settings.
+ * @file The merge rules for runtime plugin settings.
  *
  * The runtime merges each manifest's defaults under the user's stored values,
- * then writes only the plugins whose resolved settings changed. Both rules are
- * pure over plain objects, so a test can drive them with no file system.
+ * then writes only the plugins whose resolved settings changed.
+ * `mergePluginSettingsDefaults` returns a new namespace and leaves its
+ * argument untouched; `mergePluginEnabledSettings` is pure. A test can drive
+ * both with no file system.
  */
 import isEqual from 'lodash/isEqual';
 import merge from 'lodash/merge';
@@ -36,12 +38,13 @@ export type PluginSettingsMerge = {
 /**
  * Merges each manifest's defaults under the stored values.
  *
- * The namespace is updated in place, matching the import path's document
- * model; only a plugin whose resolved value differs is reported as a patch.
+ * Returns a new namespace and does not write into the argument, so a caller
+ * can keep the previous value while the patches are written. Only a plugin
+ * whose resolved value differs is reported as a patch.
  *
- * @param namespace - The plugin namespaces, updated in place.
+ * @param namespace - The stored plugin namespaces, read but never modified.
  * @param manifests - The manifests whose defaults must be present.
- * @returns The same namespace and the patches to persist.
+ * @returns The merged namespace and the patches to persist.
  *
  * @example
  * ```ts
@@ -52,17 +55,16 @@ export const mergePluginSettingsDefaults = (
   namespace: RuntimePluginSettingsNamespace,
   manifests: readonly PluginSettingsDefault[]
 ): PluginSettingsMerge => {
-  const patches: PluginSettingsPatch[] = [];
-  for (const manifest of manifests) {
+  const patches = manifests.flatMap((manifest): PluginSettingsPatch[] => {
     const existingSettings = namespace[manifest.id];
     const existing = isJsonObject(existingSettings) ? existingSettings : {};
     const merged = merge({}, manifest.settingsDefaults, existing) satisfies JsonObject;
-    if (!isEqual(existing, merged)) {
-      namespace[manifest.id] = merged;
-      patches.push({pluginId: manifest.id, settings: merged});
-    }
-  }
-  return {namespace, patches};
+    return isEqual(existing, merged) ? [] : [{pluginId: manifest.id, settings: merged}];
+  });
+  // The namespace is rebuilt in one step, so a plugin with no patch keeps the
+  // stored object and the caller's argument is never assigned into.
+  const replaced = Object.fromEntries(patches.map((patch): [string, JsonObject] => [patch.pluginId, patch.settings]));
+  return {namespace: {...namespace, ...replaced}, patches};
 };
 
 /**

@@ -900,6 +900,18 @@ the plugin runtime: `app/start.ts` configures it with the shared port and calls
 decorated-config getters never write. A call before configuration, or a thrown
 attempt, logs a bounded line and leaves the step un-run so a later call retries.
 
+`app/runtime/plugin-settings-merge.ts` holds the two rules the runtime applies
+before it writes plugin settings.
+`mergePluginSettingsDefaults(namespace, manifests)` returns a new namespace,
+built with object spread, in which each manifest's settings defaults sit under
+the values already stored, together with a patch for every plugin whose
+resolved settings changed; it reads its argument but never assigns into it.
+`mergePluginEnabledSettings(manifestDefaults, existing, enabled)` returns one
+plugin's stored settings with `enabled` applied over them and mutates neither
+input. The only caller of the first is `ensureRuntimePluginSettingsPersisted` in
+`app/runtime/plugin-runtime.ts`, which persists each patch and returns the
+returned namespace.
+
 `createConfiguredSettingsService` in `app/settings/settings-composition.ts` is
 the settings service's composition root. It receives the resolved path, the
 file port, the defaults query, the default profile name, the metrics and spans,
@@ -992,6 +1004,22 @@ the unreadable case, and treats an absent file as external without a line.
 bounded line for a transport rejection: the category always, and a name only
 from the built-in error names, so caller-supplied text cannot forge a line or
 leak a path. It is the only approved logging path for a transport rejection.
+
+Three hooks in `lib/containers/` own the window container's effects.
+`useDispatcherKeybindings(bundle, lastConfigUpdate)` reloads the dispatcher's
+keymap whenever the bundle arrives or the configuration revision changes, and
+its cleanup resets the keymap when the bundle is replaced or the window
+unmounts. Unlike the other two it is not gated while settings is active,
+because the settings surface still resolves commands through the same keymap
+and the dispatcher's own gate decides which ones run.
+`useSettingsReturnFocus( isSettingsSurfaceActive, activeSession, focusActive)`
+focuses the active terminal session whenever settings becomes inactive, so
+returning from the tab puts focus back on the terminal the browser does not
+focus for us; it has nothing to clean up.
+`useTermSelectAll(isSettingsSurfaceActive, onSelectAll)` subscribes the
+terminal to the transport's `term selectAll` request only while settings is
+inactive, and its cleanup unsubscribes the same listener, so Edit → Select All
+cannot change the hidden terminal's selection while the settings tab owns input.
 `lib/settings/file-state-messages.ts` derives the banner and the per-row
 disabled reason from the file status, including the distinct `unreadable`
 state, so the container only wires them to the view.

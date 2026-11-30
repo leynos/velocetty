@@ -2867,9 +2867,12 @@ rows.
 2. **Query paths do not write.** The decorated-config getters no longer call
    the persistence step; `app/start.ts` persists the runtime plugin defaults at
    start-up. A source test proves the getters contain no persistence call.
-3. **One log and a pure merge.** Every diagnostic in `plugin-runtime.ts`
-   goes through its injected `log`, and `plugin-settings-merge.ts` holds the
-   defaults and enabled merges as pure functions with their own suite.
+3. **One log and a non-mutating merge.** Every diagnostic in
+   `plugin-runtime.ts` goes through its injected `log`, and
+   `plugin-settings-merge.ts` holds the defaults and enabled merges with their
+   own suite. `mergePluginSettingsDefaults` returns a new namespace built with
+   object spread and does not assign into its argument;
+   `mergePluginEnabledSettings` mutates neither input.
 4. **Renderer coverage.** The settings-open request is
    `requestSettingsSurface` with a test, the Select All guard is covered for
    both surface states, and the return-focus hook is covered by incrementing
@@ -2883,3 +2886,22 @@ Recorded count: 222 non-Plan files and 19,420 net non-generated lines against
 markdownlint, and nixie clean; 1,509 unit tests across 175 files with zero
 failures; the proof summaries verify every listed source with zero errors;
 `make build-fast` clean; `cs delta origin/main` reports no new issue.
+
+2026-11-30: thirty-sixth round, the `db94c37c` table's architecture, unit
+architecture, and developer-documentation rows.
+
+1. **Non-mutating merge.** `mergePluginSettingsDefaults` now spreads into a new
+   namespace instead of assigning into its argument, its module header no
+   longer claims a pure in-place rule, and
+   `ensureRuntimePluginSettingsPersisted` uses the returned namespace. The
+   merge suite gains a case asserting the input namespace is unchanged, which
+   fails under the previous in-place assignment.
+2. **Injected logger in tests.** The runtime plugin diagnostics suite records
+   through each call's `log` option; the three `console.error` spies are gone.
+3. **Documentation.** The developer guide documents the merge module and the
+   three container hooks (`useDispatcherKeybindings`, `useSettingsReturnFocus`,
+   `useTermSelectAll`) with trigger, gating, and cleanup.
+
+Recorded decision: the preferred option, a new namespace, was chosen over
+renaming to an in-place `apply…` contract, so the name and the "pure"
+description both match the code.
