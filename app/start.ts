@@ -30,7 +30,17 @@ remoteInitialize();
 // reads the plugin lists from the configuration. `remoteInitialize()` stays
 // ahead of it because it registers the remote module before any window loads.
 
+import {randomUUID} from 'node:crypto';
+
 import {registerClipboardIpcHandlers} from './clipboard';
+import {cfgPath} from './config/paths';
+import {configWriteState} from './config/config-write-state';
+import {requestSettingsSurface} from './settings/open-request';
+import {registerSettingsIpcHandlers} from './settings/settings-ipc';
+import {createConfiguredSettingsService} from './settings/settings-composition';
+
+import type {ConfigWriterRuntime} from './config/config-writer-composition';
+import type {ConfigFileSystemPort} from './config/config-file-writer';
 
 const windowSet = new Set<BrowserWindow>();
 type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
@@ -42,6 +52,9 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
+
+/** The one log adapter for the settings service, so every bounded line reaches the same sink. */
+const logSettingsLine = (message: string): void => console.error(message);
 
 // expose to plugins
 app.config = config;
@@ -141,6 +154,8 @@ export type StartMainProcessOptions = Readonly<{
    * discards every line.
    */
   readonly markerSink: E2EMarkerSink;
+  /** The one file-system port the process shares; start-up created it. */
+  readonly fileSystem: ConfigFileSystemPort;
 }>;
 
 /**
@@ -159,7 +174,39 @@ export type StartMainProcessOptions = Readonly<{
  * startMainProcess({markerSink: silentMarkerSink}); // an ordinary launch
  * ```
  */
-export const startMainProcess = ({markerSink}: StartMainProcessOptions): void => {
+export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
+  // The settings tab and the plugin runtime share the port the config root
+  // already watches and sweeps through. The process-supplied writer values
+  // live at this outermost root, so every composition receives them as
+  // parameters rather than importing the module-level state.
+  const configWriterRuntime: ConfigWriterRuntime = {
+    sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    platform: process.platform,
+    processId: () => process.pid,
+    newWriteToken: () => randomUUID(),
+    revision: {
+      nextRevision: configWriteState.nextRevision,
+      currentRevision: configWriteState.currentRevision,
+      recordWrittenText: configWriteState.recordWrittenText
+    }
+  };
+  plugins.configurePluginRuntime({configFilePath: cfgPath, fileSystem, writerRuntime: configWriterRuntime});
+  // Persist the runtime plugin defaults here, at start-up, rather than from a
+  // query getter: a decorated-config read must not write to disk.
+  plugins.ensureRuntimeDefaultsPersisted();
+  registerSettingsIpcHandlers(
+    createConfiguredSettingsService({
+      configPath: cfgPath,
+      fileSystem,
+      getConfigDefaults: config.getConfigDefaults,
+      getDefaultProfileName: config.getDefaultProfile,
+      metrics: config.configMetrics,
+      spans: config.configSpans,
+      log: logSettingsLine,
+      writerRuntime: configWriterRuntime
+    })
+  );
+
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
     installDevExtensions(isDev)
@@ -237,6 +284,10 @@ export const startMainProcess = ({markerSink}: StartMainProcessOptions): void =>
               process.platform !== 'darwin' && ['', true].includes(config.getConfig().showHamburgerMenu),
             markerSink,
             openConfig: () => void config.openConfig(),
+            openSettingsWindow: () => {
+              const created = createWindow();
+              created.webContents.once('did-finish-load', () => requestSettingsSurface(created.rpc));
+            },
             openWindow: (profileName) => {
               createWindow(undefined, undefined, profileName);
             },

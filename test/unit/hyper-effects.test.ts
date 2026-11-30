@@ -35,13 +35,18 @@ type TermsRef = {
 };
 
 let reloadCalls = 0;
+
 let resetCalls = 0;
+
 let termsRef: TermsRef = {
   getTermByUid: () => null,
   getActiveTerm: () => null
 };
+
 let Hyper: React.ComponentType<HyperProps>;
+
 let cleanupHappyDom: (() => void) | null = null;
+
 let moduleInstanceCounter = 0;
 
 /**
@@ -67,6 +72,8 @@ const createRecordingBundle = (): RendererDispatcherBundle => ({
 });
 
 const buildHyperProps = (overrides: Partial<HyperProps> = {}): HyperProps => ({
+  isSettingsOpen: false,
+  isSettingsSurfaceActive: false,
   isMac: false,
   customCSS: '',
   uiFontFamily: 'sans-serif',
@@ -93,6 +100,7 @@ const renderHyper = (root: ReturnType<typeof createRoot>, overrides: Partial<Hyp
 
 /** Transport mock that captures on/off calls for select-all wiring. */
 const {transportMock, state: transportMockState, resetTransportMock} = createTransportMock();
+
 const transportRemovedListeners = transportMockState.removedEvents;
 
 const registerHyperModuleMocks = () => {

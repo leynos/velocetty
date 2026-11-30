@@ -10,7 +10,7 @@ import {z} from 'zod';
 import type {configValidationDiagnostic, rawConfig} from '@shared/types/config';
 import type {JsonObject} from '@shared/types/json';
 import {isObject, isString} from '../utils/runtime-guards';
-import {stringifyJson5} from './json5-config';
+import {stringifyJson5} from './json5/stringify';
 import type {KeybindingsTextCodec} from './keybindings-ports';
 import type {UserKeymaps} from './keybindings-policy';
 

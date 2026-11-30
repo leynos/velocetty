@@ -1,3 +1,10 @@
+/**
+ * @file Renderer entry point.
+ *
+ * Mounts the Redux store and the application container, then starts the
+ * renderer bootstrap with the action groups it dispatches. Start-up order is
+ * load-config, then transport and plugin wiring, then first render.
+ */
 import './v8-snapshot-util';
 import './tailwind.css';
 import {webFrame} from 'electron';
@@ -20,6 +27,7 @@ import HyperContainer from './containers/hyper';
 import rpc from './rpc';
 import {transport} from './transport';
 import configureStore from './store/configure-store';
+import * as settingsTabActions from './actions/tab-strip';
 import * as config from './utils/config';
 import {getBase64FileData} from './utils/file';
 import * as plugins from './utils/plugins';
@@ -32,6 +40,7 @@ import * as plugins from './utils/plugins';
  * leave the previous instance's handlers bound and fire every shortcut twice.
  */
 let mousetrapInstance: ReturnType<typeof Mousetrap> | null = null;
+
 const memoiseMousetrap = () => {
   if (!mousetrapInstance) {
     mousetrapInstance = Mousetrap(document.body);
@@ -55,6 +64,7 @@ startRendererApplication({
     loadConfig,
     reloadConfig,
     sessionActions,
+    settingsTabActions,
     termGroupActions,
     uiActions,
     updaterActions
@@ -68,7 +78,13 @@ startRendererApplication({
     const bundle = composeRendererDispatcher({
       dispatch: store.dispatch,
       emitHostCommand: (id) => transport.emit('command', id),
-      getMousetrap: memoiseMousetrap
+      getMousetrap: memoiseMousetrap,
+      settingsSurface: {
+        isActive: () => store.getState().settingsTab.isActive === true,
+        closeTab: () => {
+          store.dispatch(settingsTabActions.closeSettingsTab());
+        }
+      }
     });
 
     const root = createRoot(mountElement);
