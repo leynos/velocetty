@@ -5,9 +5,11 @@ import type {RendererCommandTransport} from '@shared/types/transport';
 import {z} from 'zod';
 import type {HyperDispatch} from '../../typings/hyper';
 
+import {findTerminalOutput, closeTerminalOutput, terminalOutput} from '../utils/terminal-output';
+
 const noop = () => {};
 
-export type AddSessionDataParams = {uid: string; data: string};
+export type AddSessionDataParams = {uid: string; data: string; outputBytes?: number};
 export type SendSessionDataParams = {uid: string | null; data: string; escaped?: boolean};
 export type AddNotificationParams = {text: string; url?: string | null; dismissable?: boolean};
 export type UpdateAvailableParams = {
@@ -180,6 +182,9 @@ const rendererEventSchemas: RendererEventSchemaMap = {
       profile: profileIdSchema
     })
   ),
+  'session output barrier': asRendererEventSchema<'session output barrier'>(
+    z.object({uid: sessionIdSchema, token: z.number().int().nonnegative(), bytes: z.number().int().nonnegative()})
+  ),
   'session data': z.string().min(36, {error: 'Expected session data to include a 36-character uid prefix.'}),
   'session exit': z.object({uid: sessionIdSchema}),
   'windowGeometry change': z.object({isMaximized: z.boolean()}),
@@ -268,12 +273,18 @@ const registerRendererTransportEventHandlers = (
   });
   register('session data', (data) => {
     const uid = data.slice(0, 36);
-    store.dispatch(actions.sessionActions.addSessionData({uid, data: data.slice(36)}));
+    const content = data.slice(36);
+    const outputBytes = terminalOutput(uid).receive(content);
+    store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
   });
   register('session data send', ({uid, data, escaped}) => {
     store.dispatch(actions.sessionActions.sendSessionData({uid, data, escaped}));
   });
+  register('session output barrier', ({uid, token, bytes}) => {
+    findTerminalOutput(uid)?.barrier(token, bytes);
+  });
   register('session exit', ({uid}) => {
+    closeTerminalOutput(uid);
     store.dispatch(actions.termGroupActions.ptyExitTermGroup(uid));
   });
   register('termgroup close req', () => {

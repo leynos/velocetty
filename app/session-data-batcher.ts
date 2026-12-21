@@ -1,0 +1,65 @@
+/** @file Decodes and batches ordered PTY output for IPC delivery. */
+import {StringDecoder} from 'node:string_decoder';
+
+import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';
+
+/** Batches decoded PTY bytes for ordered delivery to the renderer.
+ *
+ * @example
+ * ```ts
+ * const batcher = new DataBatcher(uid, (data) => send(data));
+ * batcher.write(Buffer.from('terminal output'));
+ * batcher.flush();
+ * ```
+ */
+export default class DataBatcher {
+  uid: string;
+  onFlush: (data: string) => void;
+  decoder: StringDecoder;
+  data!: string;
+  dataBytes!: number;
+  hasData = false;
+  timeout!: NodeJS.Timeout | null;
+  constructor(uid: string, onFlush: (data: string) => void) {
+    this.uid = uid;
+    this.onFlush = onFlush;
+    this.decoder = new StringDecoder('utf8');
+
+    this.reset();
+  }
+
+  reset() {
+    this.data = this.uid;
+    this.dataBytes = Buffer.byteLength(this.uid, 'utf8');
+    this.timeout = null;
+    this.hasData = false;
+  }
+
+  write(chunk: Buffer | string) {
+    const chunkBytes = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk, 'utf8');
+    if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
+      // We've reached the max batch size. Flush it and start another one
+      this.flush();
+    }
+
+    const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
+    this.data += decoded;
+    this.dataBytes += chunkBytes;
+    this.hasData ||= decoded.length > 0;
+
+    if (!this.timeout) {
+      this.timeout = setTimeout(() => this.flush(), PTY_BATCH_DURATION_MS);
+    }
+  }
+
+  flush() {
+    if (this.timeout) clearTimeout(this.timeout);
+    this.timeout = null;
+    if (!this.hasData) return;
+    // Reset before emitting to allow for potential reentrancy
+    const data = this.data;
+    this.reset();
+
+    this.onFlush(data);
+  }
+}

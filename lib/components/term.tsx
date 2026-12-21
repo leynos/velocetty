@@ -31,6 +31,7 @@ import {CommandDispatcherContext} from '../command-dispatch/inbound/command-disp
 import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
+import {terminalOutput, findTerminalOutput} from '../utils/terminal-output';
 import {useTranslation} from '../hooks/use-translation';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
@@ -498,6 +499,9 @@ export default class Term extends React.PureComponent<
     this.finalizeTerminalMount();
 
     terms[this.props.uid] = this;
+    if (this.termRef) terminalOutput(this.props.uid).attach(this.term, this.termRef);
+    this.syncOutputVisibility();
+    document.addEventListener('visibilitychange', this.syncOutputVisibility);
   }
 
   getTermDocument() {
@@ -1082,6 +1086,12 @@ export default class Term extends React.PureComponent<
     }
   }
 
+  syncOutputVisibility = () => {
+    terminalOutput(this.props.uid).setVisible(!document.hidden && this.props.isActiveRootGroup, (token) => {
+      transport.emit('session output restore', {uid: asSessionId(this.props.uid), token});
+    });
+  };
+
   syncRendererForVisibility() {
     if (!this.termRef) {
       return;
@@ -1185,6 +1195,7 @@ export default class Term extends React.PureComponent<
   }
 
   componentDidUpdate(prevProps: TermProps) {
+    this.syncOutputVisibility();
     this.handleClearedStateChange(prevProps);
     this.handleBellSoundUpdate(prevProps);
     this.handleSearchBoxUpdate(prevProps);
@@ -1217,6 +1228,8 @@ export default class Term extends React.PureComponent<
   };
 
   componentWillUnmount() {
+    document.removeEventListener('visibilitychange', this.syncOutputVisibility);
+    findTerminalOutput(this.props.uid)?.detach();
     terms[this.props.uid] = null;
     const termElement = this.termRef;
     if (termElement) {

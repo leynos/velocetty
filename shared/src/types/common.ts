@@ -112,6 +112,8 @@ export type MainEvents = {
   'open hamburger menu': {x: number; y: number};
   'quit and install': never;
   resize: {uid: SessionId; cols: number; rows: number};
+  'session output ack': {uid: SessionId; bytes: number};
+  'session output restore': {uid: SessionId; token: number};
   unmaximize: never;
 };
 
@@ -163,6 +165,7 @@ export type RendererEvents = {
   'settings open req': {keepThroughInitialSession: boolean};
   'session add': Session;
   'session data': string;
+  'session output barrier': {uid: SessionId; token: number; bytes: number};
   'session exit': {uid: SessionId};
   'windowGeometry change': {isMaximized: boolean};
   move: {bounds: {x: number; y: number}};

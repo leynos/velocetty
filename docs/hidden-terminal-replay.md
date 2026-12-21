@@ -5,9 +5,13 @@ Hyper. The reporting Hyper build, platform, and load are unknown. This
 investigation tests the inherited path in Velocetty. It does not establish a
 first affected or fixed release.
 
-Ordinary fixture runs did not replay a sequence of historical counters. Forcing
-an asynchronous parser stall did reproduce the sweep. The reason for the
-original Hyper observation remains open.
+Ordinary fixture runs did not replay a sequence of historical counters. A long
+forced parser stall reproduced the sweep on the original code. A shorter one
+did not. The reason for the original Hyper observation remains open.
+
+See [Repeating the hidden terminal measurements](hidden-terminal-probes.md) for
+the controller, observation hooks, selected batch records, and additional
+split-pane and Codex runs.
 
 ## What was measured
 
@@ -43,7 +47,7 @@ fault-injection probes the packaged application archive was also unpacked to
 edit the renderer bundle. These probes are absent from the shipped code. No
 terminal transcripts, keystrokes, or model responses are needed.
 
-## Following one batch
+## Following one batch before the fix
 
 1. In `app/session.ts`, `DataBatcher` decodes buffer chunks with a streaming
    UTF-8 decoder and starts a 16 ms timer. It flushes before adding a chunk
@@ -58,8 +62,8 @@ terminal transcripts, keystrokes, or model responses are needed.
    equal-length messages.
 3. `lib/actions/sessions.ts` dispatches `SESSION_PTY_DATA` from the add-data
    effect. In `lib/store/write-middleware.ts`, capture the receipt index and
-   timestamp the completion callback supplied to `term.term.write`. Production
-   writes have no acknowledgement. A callback measures parser progress.
+   timestamp the completion callback supplied to `term.term.write`. The
+   original writes had no acknowledgement. A callback measures parser progress.
 4. Subscribe once per terminal to `onRender`. Sample the active buffer at
    `baseY + cursorY` for the synthetic counter and record active-tab state.
    Record focus, blur, document visibility changes, and window minimize and
@@ -138,7 +142,7 @@ with open("clock.json", "x", encoding="utf-8") as trace:
 time.sleep(30)
 ```
 
-## Trace results
+## Trace results before the fix
 
 Each row is a single run. Instances ran concurrently on a busy shared host. The
 repeated ten-minute Codex group used staggered starts and lower process
@@ -324,11 +328,30 @@ def check_restore(writes, restore, renders, key_received, final, control):
     return timestamp - restore
 ```
 
-**The forced run fails the no-sweep check.** With a one-minute minimize,
-receipt lag peaked at 359 ms, receipt-to-completion at 59,603 ms, and
-outstanding payload at 18,050 bytes. The first render was 1,746 ticks behind
-the producer. The child received input 426 ms after the restore request. The
-following samples show why a final screenshot alone misses the symptom.
+### Short stall across restore
+
+For a passing regression case, move the OSC insertion from tick 125 to tick
+1,875. Keep the one-minute minimize. This starts the pause 60 seconds after the
+producer starts, roughly two seconds before the scheduled restore. Send the key
+50 ms after issuing the return command and timestamp it immediately before
+invoking `xdotool`. Check the first current render and the input time with
+`check_restore` and compare against the ordinary one-minute foreground control.
+
+In this run, receipt-to-completion peaked at 3,174 ms and outstanding data at
+1,031 bytes. The first active render, 269 ms after the request, showed 1,967
+against a target of 1,966. The next showed 1,974 at +279 ms. The child read the
+key at +270 ms, 183 ms after the key command began, while output continued. The
+final tuple matched the foreground control. The check passed. This observed
+input latency is not a guaranteed response time.
+
+### Long stall across restore
+
+**The early insertion at tick 125 failed the original no-sweep check.** With a
+one-minute minimize, receipt lag peaked at 359 ms, receipt-to-completion at
+59,603 ms, and outstanding payload at 18,050 bytes. The first render was 1,746
+ticks behind the producer. The child received input 426 ms after the restore
+request. The following samples show why a final screenshot alone misses the
+symptom.
 
 | Milliseconds from restore | 389 | 430 | 483 | 534 | 579  | 606  |
 | ------------------------- | --- | --- | --- | --- | ---- | ---- |
@@ -339,13 +362,56 @@ foreground control. The handler deliberately creates a dependency on visibility
 that normal output lacks. This establishes that delayed parsing can cause a
 sweep. It does not identify a natural source of such a delay.
 
+## Recovery after the fix
+
+Repeat the early stall with the
+[modified observation hooks](hidden-terminal-probes.md#measuring-recovery-with-the-fix).
+Minimize after 1.5 seconds to leave time for the window manager before tick
+125. Start the key command 50 ms after issuing the return command and collect
+seven seconds later. The table uses the earlier CPU and RSS definitions. Bytes
+and age now cover the whole run, including recovery. Key is the delay from the
+start of the key command to the child's read. Restore, age, and key use
+milliseconds.
+
+| Case      | CPU % | RSS | Bytes  | Age    | Restore | Key | Target | First visible |
+| --------- | ----- | --- | ------ | ------ | ------- | --- | ------ | ------------- |
+| Front 60  | 11.2  | 411 | 162    | 541    | 17      | 36  | 1944   | 1944          |
+| Min 60    | 3.0   | 464 | 17880  | 59019  | 250     | 126 | 1967   | 1973          |
+| Front 600 | 11.6  | 270 | 132    | 363    | 24      | 120 | 18826  | 18826         |
+| Min 600   | 2.7   | 283 | 198844 | 599553 | 597     | 214 | 18854  | 18872         |
+
+All four cases passed. The first visible sample is the first eligible xterm
+render after the request. The document became visible at +68 and +89 ms in the
+two minimized runs. In the first, the terminal surface remained transparent for
+counters 469 and 1,078. Main had captured offset 18,907 at +86 ms. In the
+second, main captured offset 199,849 at +122 ms. Counters 305, 474, 828, 4,023,
+and 8,064 were among the intermediate samples hidden before the first eligible
+frame. Both children read the key before that frame. Both final cell arrays,
+wrap flags, cursors, and scrollback matched the corresponding foreground
+controls. The renderer completed all 1,868 and 17,877 batches respectively.
+
+An earlier build sent a separate acknowledgement for each callback. One
+ten-minute recovery showed 16,544 completions in the first second and a 2,703
+ms gap between successive PTY flushes. Another showed a gap of only 139 ms. The
+fix sends the latest cumulative acknowledgement per synchronous parser slice.
+The ten-minute run above recorded 17,722 completions and 20 acknowledgements in
+the first second. The longest gap between post-return flushes was 133 ms. These
+observations establish a reduction in message count. They do not isolate the
+cause of the long gap on a shared host.
+
+See the
+[developer guide](developers-guide.md#terminal-output-during-hide-and-restore)
+for the two-second recovery timeout and the limits of PTY backpressure. The
+[split and tab measurements](hidden-terminal-probes.md#backpressure-under-a-forced-stall)
+include child write stalls and peer input timings.
+
 ## Decision
 
-Keep the current scheduler. Disabling background throttling changed page
-visibility and allowed rendering to continue in minimized windows. The
-measurements do not justify that CPU cost. Reproduce on the reporting platform
-and obtain its exact Hyper, Electron, and xterm versions before attributing the
-original report to a specific release.
+Keep Electron’s default throttling and xterm’s parser scheduler. Disabling
+background throttling changed page visibility and allowed rendering to continue
+in minimized windows. The measurements do not justify that CPU cost. Reproduce
+on the reporting platform and obtain its exact Hyper, Electron, and xterm
+versions before attributing the original report to a specific release.
 
 If receipt falls behind flush, inspect IPC delivery. If receipt remains current
 but completions fall behind, inspect parser scheduling and slow escape
@@ -353,13 +419,11 @@ handlers. If completions stay current, check invalidation and presentation
 first. A growing producer gap instead calls for checking child scheduling and
 PTY backpressure.
 
-If a natural backlog is confirmed, preserve ordered parsing and suppress
-intermediate painting through a fixed per-session restore sequence. Bound the
-wait, release it on closure, and refresh once. Never discard historical bytes.
-Cursor movement, split UTF-8, escape sequences, scrollback, and terminal
-queries depend on them. Test high and low watermarks against parser
-acknowledgements, measure child stalls separately, and check other panes under
-sustained load. Observed queue peaks do not establish a hard memory bound.
+The controlled failure justifies protecting restore even though the trigger in
+Hyper remains unknown. Preserve ordered parsing, hide intermediate frames
+through a fixed per-session restore target, and apply backpressure to each
+producer separately. Dropping historical bytes can alter cursor movement, split
+UTF-8, escape sequences, scrollback, and terminal queries.
 
 [1]:
   https://github.com/leynos/velocetty/issues/316

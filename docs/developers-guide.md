@@ -1135,6 +1135,30 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## Terminal output during hide and restore
+
+Each session tracks the cumulative UTF-8 bytes sent to the renderer, excluding
+the UID prefix. Capture the offset before plugins decorate a write. Preserve its
+`outputBytes` field through middleware. Synthetic writes omit this field. Send
+the latest parser acknowledgement once per synchronous slice with a microtask.
+Keep that acknowledgement separate from rendering. A hidden terminal can parse
+without producing frames. Keep keyboard input and terminal replies independent
+of the output backlog.
+
+When a pane becomes active in a visible document, the main process flushes the
+batcher and replies with a fixed byte offset. The renderer waits for that
+offset, requests a full refresh, and shows the pane on render. Later writes
+cannot extend the wait. The two-second timeout restores visibility even if a
+callback never arrives. In that case the displayed buffer can still be stale.
+Changing tabs or closing a session cancels the wait. WebGL allocation still
+follows the separate pane visibility policy.
+
+Pause the session's PTY at 512 KiB outstanding and resume at or below 128 KiB.
+A batch that crosses the threshold and data already in flight can raise the
+peak above 512 KiB. A blocked child may stop writing or reading input. Include
+child timestamps and a second active pane when testing changes to these
+thresholds.
+
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 
 See the [hidden terminal replay investigation](hidden-terminal-replay.md) for
@@ -1153,7 +1177,7 @@ evidence capture.
 - The benchmark verifies the current runtime batching contract from
   `shared/src/constants/runtime-telemetry.ts` mirrored in
   `app/constants/runtime-telemetry.ts` (`PTY_BATCH_DURATION_MS = 16` and
-  `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session.ts`.
+  `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session-data-batcher.ts`.
 - Treat benchmark output as valid only when all checks are `true` and `passed`
   is `true`.
 - Runtime telemetry for this milestone is emitted through

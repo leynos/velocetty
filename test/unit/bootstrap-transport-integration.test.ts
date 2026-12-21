@@ -13,6 +13,7 @@
  *
  * @see lib/bootstrap/renderer-bootstrap.ts
  */
+import {closeTerminalOutput} from '../../lib/utils/terminal-output';
 import {beforeEach, describe, expect, spyOn, test} from 'bun:test';
 
 import {asProfileId, asSessionId, type Session} from '@shared/types/common';
@@ -51,6 +52,7 @@ const TransportEvent = {
   Reload: 'reload',
   SessionAdd: 'session add',
   SessionData: 'session data',
+  SessionOutputBarrier: 'session output barrier',
   SessionDataSend: 'session data send',
   SessionExit: 'session exit',
   SessionClearReq: 'session clear req',
@@ -108,6 +110,7 @@ const clearDispatch = () => {
 
 describe('bootstrap transport event wiring', () => {
   beforeEach(() => {
+    closeTerminalOutput('01234567-89ab-cdef-0123-456789abcdef');
     registerBootstrapTransportListeners();
   });
 
@@ -116,6 +119,7 @@ describe('bootstrap transport event wiring', () => {
       TransportEvent.Ready,
       TransportEvent.SessionAdd,
       TransportEvent.SessionData,
+      TransportEvent.SessionOutputBarrier,
       TransportEvent.SessionDataSend,
       TransportEvent.SessionExit,
       TransportEvent.SessionClearReq,
@@ -298,7 +302,10 @@ describe('bootstrap transport event wiring', () => {
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
     getListener(TransportEvent.SessionData)(`${uid}hello world`);
 
-    expect(recordedCalls).toContainEqual({creator: 'addSessionData', args: [{uid, data: 'hello world'}]});
+    expect(recordedCalls).toContainEqual({
+      creator: 'addSessionData',
+      args: [{uid, data: 'hello world', outputBytes: 11}]
+    });
   });
 
   test('settings open req forwards whether the open survives the initial session', () => {
@@ -553,8 +560,10 @@ describe('bootstrap transport event wiring', () => {
 
     expect(dataCalls).toHaveLength(count);
 
+    let outputBytes = 0;
     for (let index = 0; index < count; index += 1) {
-      expect(dataCalls[index].args).toEqual([{uid, data: `chunk-${index}`}]);
+      outputBytes += Buffer.byteLength(`chunk-${index}`);
+      expect(dataCalls[index].args).toEqual([{uid, data: `chunk-${index}`, outputBytes}]);
     }
   });
 
@@ -576,7 +585,10 @@ describe('bootstrap transport event wiring', () => {
       creator: 'addSession',
       args: [{uid: 'prereq-1', shell: '/bin/zsh', pid: 300, profile: 'default'}]
     });
-    expect(recordedCalls).toContainEqual({creator: 'addSessionData', args: [{uid, data: 'post-ready output'}]});
+    expect(recordedCalls).toContainEqual({
+      creator: 'addSessionData',
+      args: [{uid, data: 'post-ready output', outputBytes: 17}]
+    });
 
     const creators = recordedCalls.map((recorded) => recorded.creator);
     const initIdx = creators.indexOf('init');

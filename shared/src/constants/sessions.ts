@@ -51,6 +51,7 @@ export interface SessionAddDataAction {
 
 /** Appends PTY data for a session. */
 export interface SessionPtyDataAction {
+  readonly outputBytes?: number;
   readonly type: typeof SESSION_PTY_DATA;
   readonly data: string;
   readonly uid: SessionId;
