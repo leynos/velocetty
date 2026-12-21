@@ -1,3 +1,8 @@
+/** @file Owns the main-process lifecycle for one terminal PTY session.
+ *
+ * Session creates the PTY, batches its output, handles startup fallback shells,
+ * and delivers exit after the final batch is flushed.
+ */
 import {EventEmitter} from 'node:events';
 import {createRequire} from 'node:module';
 import path from 'node:path';
@@ -10,6 +15,7 @@ import * as config from './config';
 import DataBatcher from './session-data-batcher';
 import {createSessionEnvironment} from './session-environment';
 import {resolveSessionExit} from './session-exit';
+import {formatSessionExitMessage} from './session-exit-message';
 
 const createNodePtyError = () =>
   new Error(
@@ -96,14 +102,18 @@ export default class Session extends EventEmitter {
   private handlePtyExit(event: {exitCode: number}, options: PtyExitOptions) {
     if (this.ended) return;
 
-    const outcome = resolveSessionExit(event.exitCode, Date.now() - this.initTimestamp, options);
+    const outcome = resolveSessionExit(event.exitCode, Date.now() - this.initTimestamp, options, {
+      shell: defaultShell,
+      shellArgs: ['--login']
+    });
     if (outcome.kind === 'finished') {
       this.finishPtyOutput();
       return;
     }
 
-    console.warn(outcome.message);
-    this.batcher?.write(outcome.message.replaceAll('\n', '\r\n'));
+    const message = formatSessionExitMessage(outcome, options);
+    console.warn(message);
+    this.batcher?.write(message.replaceAll('\n', '\r\n'));
     this.batcher?.flush();
     if (outcome.kind === 'fallback') {
       this.init({...options, shell: outcome.shell, shellArgs: outcome.shellArgs});

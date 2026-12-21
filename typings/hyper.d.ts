@@ -370,6 +370,7 @@ export type SearchBoxProps = {
 import type {FitAddon} from 'xterm-addon-fit';
 import type {SearchAddon} from 'xterm-addon-search';
 export type TermProps = {
+  output?: import('../lib/utils/terminal-output').TerminalOutput;
   backgroundColor: string;
   bell: 'SOUND' | false;
   bellSound: string | null;

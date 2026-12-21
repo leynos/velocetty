@@ -13,7 +13,10 @@
  *
  * @see lib/bootstrap/renderer-bootstrap.ts
  */
-import {closeTerminalOutput} from '../../lib/utils/terminal-output';
+import type {OutputTerminal} from '../../lib/utils/terminal-output';
+import {OutputRegistry} from '../../lib/utils/output-registry';
+const outputs = new OutputRegistry();
+const noPaint = () => {};
 import {beforeEach, describe, expect, spyOn, test} from 'bun:test';
 
 import {asProfileId, asSessionId, type Session} from '@shared/types/common';
@@ -95,6 +98,7 @@ const registerBootstrapTransportListeners = () => {
   resetFixture();
 
   return registerTransportListeners({
+    outputs,
     actions: createBootstrapActions(),
     plugins,
     store,
@@ -110,8 +114,46 @@ const clearDispatch = () => {
 
 describe('bootstrap transport event wiring', () => {
   beforeEach(() => {
-    closeTerminalOutput('01234567-89ab-cdef-0123-456789abcdef');
+    outputs.close('01234567-89ab-cdef-0123-456789abcdef');
     registerBootstrapTransportListeners();
+  });
+
+  test('routes barriers to the registered output and rejects stale restore tokens', () => {
+    const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    const output = outputs.ensureSession(uid);
+    let paint = noPaint;
+    const terminal: OutputTerminal = {
+      rows: 24,
+      write(_data, done) {
+        done();
+      },
+      refresh() {},
+      onRender(listener) {
+        paint = listener;
+        return {
+          dispose() {
+            paint = () => {};
+          }
+        };
+      }
+    };
+    // SAFETY: TerminalOutput only uses style.opacity on this presentation double.
+    const element = {style: {opacity: ''}} as HTMLElement;
+    output.attach(terminal, element);
+    output.updateVisibility(false, () => {});
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    getListener(TransportEvent.SessionOutputBarrier)({uid, token: token - 1, bytes: 0});
+    paint();
+    expect(element.style.opacity).toBe('0');
+    getListener(TransportEvent.SessionOutputBarrier)({uid, token, bytes: 0});
+    paint();
+    expect(element.style.opacity).toBe('');
+    getListener(TransportEvent.SessionOutputBarrier)({uid: 'unknown', token, bytes: 0});
+    expect(outputs.lookup('unknown')).toBeUndefined();
+    output.close();
   });
 
   test('registers all expected transport listeners', () => {
@@ -175,6 +217,7 @@ describe('bootstrap transport event wiring', () => {
     resetFixture();
 
     const cleanup = registerTransportListeners({
+      outputs,
       actions: createBootstrapActions(),
       plugins,
       store,
@@ -214,6 +257,7 @@ describe('bootstrap transport event wiring', () => {
 
     expect(() =>
       registerTransportListeners({
+        outputs,
         actions: createBootstrapActions(),
         plugins,
         store,
@@ -255,6 +299,7 @@ describe('bootstrap transport event wiring', () => {
 
       expect(() =>
         registerTransportListeners({
+          outputs,
           actions: createBootstrapActions(),
           plugins,
           store,

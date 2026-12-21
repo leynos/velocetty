@@ -24,19 +24,13 @@ import notify from '../notify';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
-import {SessionOutputFlow} from '../session-output-flow';
+import {SessionOutputRouter} from '../session-output-router';
 import updater from '../updater';
 import {clock} from '../utils/clock';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
-
-const createOutputFlow = (session: Session) =>
-  new SessionOutputFlow((paused) => {
-    if (paused) session.pty?.pause();
-    else session.pty?.resume();
-  });
 
 class InvalidSessionExtraOptionsError extends Error {
   readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
@@ -46,9 +40,6 @@ class InvalidSessionExtraOptionsError extends Error {
     this.name = 'InvalidSessionExtraOptionsError';
   }
 }
-
-const outputAckSchema = z.object({uid: z.uuid(), bytes: z.number().int().nonnegative()});
-const outputRestoreSchema = z.object({uid: z.uuid(), token: z.number().int().nonnegative()});
 
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   .object({
@@ -152,7 +143,13 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const outputFlows = new Map<string, SessionOutputFlow>();
+  const outputFlowDebugEnabled = process.env.VELOCETTY_OUTPUT_DEBUG === '1';
+  const outputRouter = new SessionOutputRouter(
+    (data) => rpc.emit('session data', data),
+    ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
+    outputFlowDebugEnabled ? (transition) => console.debug('[terminal-output]', transition) : undefined
+  );
+  outputRouter.register(rpc);
 
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);
@@ -266,9 +263,7 @@ export function newWindow(
       const {session, options} = createSession(extraOptions);
 
       sessions.set(options.uid, session);
-      const outputFlow = createOutputFlow(session);
-      session.on('pty ready', () => outputFlow.reapplyPause());
-      outputFlows.set(options.uid, outputFlow);
+      outputRouter.attach(options.uid, session);
       rpc.emit('session add', {
         rows: options.rows,
         cols: options.cols,
@@ -280,15 +275,7 @@ export function newWindow(
         profile: asProfileId(options.profile)
       });
 
-      session.on('data', (data: string) => {
-        const bytes = Buffer.byteLength(data.slice(options.uid.length), 'utf8');
-        outputFlow.recordProduced(bytes);
-        rpc.emit('session data', data);
-      });
-
       session.on('exit', () => {
-        outputFlow.close();
-        outputFlows.delete(options.uid);
         rpc.emit('session exit', {uid: asSessionId(options.uid)});
         unsetRendererType(asRendererUid(options.uid));
         sessions.delete(options.uid);
@@ -312,21 +299,6 @@ export function newWindow(
     if (session) {
       session.exit();
     }
-  });
-  rpc.on('session output ack', (payload) => {
-    const parsed = outputAckSchema.safeParse(payload);
-    if (!parsed.success) return;
-    outputFlows.get(parsed.data.uid)?.acknowledge(parsed.data.bytes);
-  });
-  rpc.on('session output restore', (payload) => {
-    const parsed = outputRestoreSchema.safeParse(payload);
-    if (!parsed.success) return;
-    const {uid, token} = parsed.data;
-    const session = sessions.get(uid);
-    const outputFlow = outputFlows.get(uid);
-    if (!session || !outputFlow) return;
-    session.batcher?.flush();
-    rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes: outputFlow.produced});
   });
   rpc.on('unmaximize', () => {
     window.unmaximize();
@@ -381,6 +353,7 @@ export function newWindow(
   // is maximized on Windows results in unmaximize, without hitting any
   // app buttons
   const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
+  window.on('closed', () => outputRouter.closeAll());
   window.on('maximize', onGeometryChange);
   window.on('unmaximize', onGeometryChange);
   window.on('minimize', onGeometryChange);
@@ -405,9 +378,8 @@ export function newWindow(
     rpc.emit('leave full screen');
   });
   const deleteSessions = () => {
+    outputRouter.closeAll();
     sessions.forEach((session, key) => {
-      outputFlows.get(key)?.close();
-      outputFlows.delete(key);
       session.removeAllListeners();
       session.destroy();
       sessions.delete(key);

@@ -53,9 +53,11 @@ export function runPluginMiddleware(
   middlewares: Middleware[]
 ): PluginResult {
   const forward = preserveOutputMetadata(action, next);
-  const remainingMiddleware =
-    (remaining: Middleware[]) =>
-    (value: unknown): PluginResult =>
-      remaining.length > 0 ? remaining[0](store)(remainingMiddleware(remaining.slice(1)))(value) : forward(value);
-  return remainingMiddleware(middlewares)(action);
+  const invoke =
+    (index: number) =>
+    (value: unknown): PluginResult => {
+      const middleware = middlewares.at(index);
+      return middleware ? middleware(store)(invoke(index + 1))(value) : forward(value);
+    };
+  return invoke(0)(action);
 }

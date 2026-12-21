@@ -36,7 +36,10 @@ test('rebuilt plugin output acknowledges all 540000 UTF-8 bytes and resumes the 
     store.dispatch({type: 'SESSION_PTY_DATA', uid: action.uid, data: 'synthetic', now: action.now});
     return next({type: action.type, uid: action.uid, data: `${action.data}!`, now: action.now});
   };
-  const plugins: Middleware = (store) => (next) => (action) => runPluginMiddleware(store, next, action, [plugin]);
+  const decorate: Middleware = () => (next) => (action) =>
+    isOutput(action) ? next({...action, data: `${action.data}?`}) : next(action);
+  const plugins: Middleware = (store) => (next) => (action) =>
+    runPluginMiddleware(store, next, action, [plugin, decorate]);
   const writer: Middleware = () => (next) => (action) => {
     forwarded.push(action);
     if (isOutput(action)) {
@@ -54,7 +57,7 @@ test('rebuilt plugin output acknowledges all 540000 UTF-8 bytes and resumes the 
   };
   const store = createStore((state = 0) => state, applyMiddleware(plugins, writer));
   const data = '€'.repeat(180_000);
-  const bytes = output.receive(data);
+  const bytes = output.recordReceivedBytes(data);
   expect(bytes).toBe(540_000);
   expect(bytes).toBe(utf8ByteLength(data));
   flow.recordProduced(bytes);
@@ -63,6 +66,7 @@ test('rebuilt plugin output acknowledges all 540000 UTF-8 bytes and resumes the 
   expect(forwarded).toHaveLength(2);
   expect(forwarded[0]).not.toHaveProperty('outputBytes');
   expect(forwarded[1]).toHaveProperty('outputBytes', 540_000);
+  expect(forwarded[1]).toHaveProperty('data', `${data}!?`);
   parse[0]();
   await Promise.resolve();
   expect(acknowledgements).toEqual([]);

@@ -308,15 +308,11 @@ const pressLine = async (line: string, marker: E2EMarkerSink): Promise<void> => 
  * @returns The offset the next read should start from.
  */
 const pressAppendedLines = async (
-  file: string,
+  contents: string,
   offset: number,
   marker: E2EMarkerSink,
   signal: AbortSignal
 ): Promise<number> => {
-  const contents = await fs.promises.readFile(file, {encoding: 'utf8', signal}).catch((error: unknown) => {
-    if (!signal.aborted) marker(`[e2e] shortcut-probe read failed: ${String(error)}`);
-    return '';
-  });
   const fresh = contents.slice(offset);
   const lastBreak = fresh.lastIndexOf('\n');
   if (lastBreak === -1) return offset;
@@ -366,9 +362,7 @@ export const startShortcutProbe = ({
   marker,
   requestFile
 }: ShortcutProbeDependencies): (() => void) | undefined => {
-  if (!isLaneRunning || requestFile === undefined) {
-    return;
-  }
+  if (!isLaneRunning || requestFile === undefined) return;
 
   ipcMain.on(E2E_COMPLETION_BARRIER_CHANNEL, acknowledge);
 
@@ -377,17 +371,23 @@ export const startShortcutProbe = ({
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let offset = 0;
+  let reported = false;
   const drain = async () => {
-    try {
-      offset = await pressAppendedLines(requestFile, offset, marker, controller.signal);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      marker(`[e2e] shortcut-probe drain failed: ${String(error)}`);
-      return;
+    const {signal} = controller;
+    const contents = await fs.promises.readFile(requestFile, {encoding: 'utf8', signal}).catch((error: unknown) => {
+      if (!signal.aborted && !reported) marker(`[e2e] shortcut-probe read failed: ${String(error)}`);
+      reported = true;
+    });
+    if (isString(contents)) {
+      reported = false;
+      try {
+        offset = await pressAppendedLines(contents, offset, marker, signal);
+      } catch (error) {
+        if (!signal.aborted) marker(`[e2e] shortcut-probe drain failed: ${String(error)}`);
+        return;
+      }
     }
-    if (!controller.signal.aborted) {
-      timer = setTimeout(() => void drain(), pollIntervalMs);
-    }
+    if (!signal.aborted) timer = setTimeout(() => void drain(), pollIntervalMs);
   };
   void drain();
   return () => {

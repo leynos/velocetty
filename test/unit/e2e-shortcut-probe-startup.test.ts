@@ -84,18 +84,25 @@ describe('starting the probe', () => {
 test('resumes polling when the request file appears after the initial read', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-late-file-'));
   const requestFile = path.join(directory, 'requests.txt');
+  let failures = 0;
   const missing = Promise.withResolvers<void>();
   const reply = Promise.withResolvers<string>();
   const stop = startShortcutProbe({
     isLaneRunning: true,
     requestFile,
     marker: (line) => {
-      if (line.includes('read failed')) missing.resolve();
+      if (line.includes('read failed')) {
+        failures++;
+        missing.resolve();
+      }
       if (line.includes('rejected')) reply.resolve(line);
     }
   });
   try {
     await withTimeout(missing.promise, 2000);
+    // Leave the file missing across several 50 ms polls.
+    await Bun.sleep(175);
+    expect(failures).toBe(1);
     writeFileSync(requestFile, '#1\tctrl+n\n');
     expect(await withTimeout(reply.promise, 2000)).toContain('rejected #1 ctrl+n');
   } finally {

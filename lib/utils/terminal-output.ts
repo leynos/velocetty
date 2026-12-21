@@ -1,4 +1,8 @@
-/** @file Ordered parser completion and bounded restore visibility for terminals. */
+/** @file Orders parsed terminal output and coordinates hidden-pane restoration. */
+import {OutputParserProgress} from './output-parser-progress';
+import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
+import {OutputRestoreBarrier} from './output-restore-barrier';
+
 export interface OutputTerminal {
   write(data: string, callback: () => void): void;
   refresh(start: number, end: number): void;
@@ -6,175 +10,139 @@ export interface OutputTerminal {
   onRender(listener: () => void): {dispose(): void};
 }
 
-/** Keeps parsing active while withholding historical frames during restoration.
- * Example: attach a terminal, write output, then setVisible(true) after hiding.
+const defaultScheduler: RestoreScheduler = (callback) => {
+  const timer = setTimeout(callback, 2000);
+  return () => clearTimeout(timer);
+};
+
+/** A privacy-safe event from output restoration. It contains no session or terminal content. */
+export type TerminalOutputReport = Parameters<NonNullable<OutputReport>>[0] & {
+  sequence: number;
+  restoreCount: number;
+  revealCount: number;
+  timeoutCount: number;
+};
+export type TerminalOutputReporter = (event: TerminalOutputReport) => void;
+export type TerminalOutputOptions = {report?: TerminalOutputReporter; now?: OutputClock};
+
+/** Preserves parser order and hides a terminal until its restore barrier renders.
+ * Example: construct a TerminalOutput, attach its xterm element, then write(data, acknowledge).
  */
 export class TerminalOutput {
-  private closed = false;
-  private terminal: OutputTerminal | undefined;
-  private element: HTMLElement | undefined;
+  private readonly progress = new OutputParserProgress();
+  private readonly presentation: OutputPresentation;
+  private readonly restoreBarrier: OutputRestoreBarrier;
+  private readonly reporter?: TerminalOutputReporter;
+  private sequence = 0;
+  private restoreCount = 0;
+  private revealCount = 0;
+  private timeoutCount = 0;
   private queue: {data: string; done: (bytes: number) => void; bytes: number | null}[] = [];
-  private pendingAck: {bytes: number; done: (bytes: number) => void} | undefined;
-  private ackScheduled = false;
-  private received = 0;
-  private completed = 0;
-  private token = 0;
-  private target: number | undefined;
-  private visible = true;
-  private waiting = false;
-  private timer: (() => void) | undefined;
-  private render: {dispose(): void} | undefined;
+  private closed = false;
 
-  constructor(
-    private readonly schedule: (callback: () => void) => () => void = (callback) => {
-      const timer = setTimeout(callback, 2000);
-      return () => clearTimeout(timer);
-    }
-  ) {}
-
-  /** Connects an xterm instance and drains startup output in order.
-   * Example: attach(term, term.element) after mounting xterm.
-   */
-  attach(terminal: OutputTerminal, element: HTMLElement) {
-    if (this.closed) return;
-    this.terminal = terminal;
-    this.element = element;
-    element.style.opacity = this.visible && !this.waiting ? '' : '0';
-    const queue = this.queue;
-    this.queue = [];
-    for (const entry of queue) this.submit(entry);
-    this.checkTarget();
+  constructor(schedule: RestoreScheduler = defaultScheduler, options: TerminalOutputOptions = {}) {
+    this.reporter = options.report;
+    this.restoreBarrier = new OutputRestoreBarrier();
+    const report: OutputReport = (event) => this.report(event);
+    this.presentation = new OutputPresentation(
+      this.restoreBarrier,
+      schedule,
+      options.now ?? performance.now.bind(performance),
+      report
+    );
   }
 
-  /** Queues bytes until parsing completes. Example: write(data, acknowledge).
-   */
-  write(data: string, done: (bytes: number) => void, sourceBytes?: number | null) {
+  /** Connects xterm and drains output written before mount. Example: attach(term, term.element). */
+  attach(terminal: OutputTerminal, element: HTMLElement): void {
     if (this.closed) return;
-    const bytes = sourceBytes === undefined ? this.receive(data) : sourceBytes;
-    const entry = {data, done, bytes};
-    if (this.terminal) this.submit(entry);
+    this.terminalReference = terminal;
+    this.presentation.attach(terminal, element);
+    const pending = this.queue;
+    this.queue = [];
+    for (const entry of pending) this.submit(terminal, entry);
+    this.presentation.checkParserProgress(this.progress.completed);
+  }
+
+  /** Queues one ordered terminal write and acknowledges source bytes after parsing.
+   * Example: write(data, acknowledge, sourceOffset) preserves the upstream byte offset.
+   */
+  write(data: string, acknowledge: (bytes: number) => void, sourceBytes?: number | null): void {
+    if (this.closed) return;
+    const bytes = sourceBytes === undefined ? this.recordReceivedBytes(data) : sourceBytes;
+    const entry = {data, done: acknowledge, bytes};
+    const terminal = this.getTerminal();
+    if (terminal) this.submit(terminal, entry);
     else this.queue.push(entry);
   }
 
-  /** Reserves original transport bytes before plugin decoration.
-   * Example: receive('é') returns the cumulative source byte offset.
-   */
-  receive(data: string): number {
-    this.received += utf8ByteLength(data);
-    return this.received;
+  /** Reserves UTF-8 bytes before plugin decoration. Example: recordReceivedBytes('é') returns 2. */
+  recordReceivedBytes(data: string): number {
+    return this.progress.recordReceivedBytes(utf8ByteLength(data));
   }
 
-  private submit(entry: {data: string; done: (bytes: number) => void; bytes: number | null}) {
-    this.terminal?.write(entry.data, () => {
+  private submit(terminal: OutputTerminal, entry: {data: string; done: (bytes: number) => void; bytes: number | null}) {
+    terminal.write(entry.data, () => {
       if (this.closed) return;
-      if (entry.bytes !== null) {
-        this.completed = entry.bytes;
-        this.pendingAck = {bytes: entry.bytes, done: entry.done};
-        if (!this.ackScheduled) {
-          this.ackScheduled = true;
-          // xterm may finish thousands of writes in one parser slice.
-          // Only the latest cumulative offset needs to cross IPC.
-          queueMicrotask(() => {
-            this.ackScheduled = false;
-            const acknowledgement = this.pendingAck;
-            this.pendingAck = undefined;
-            if (!this.closed && acknowledgement) acknowledgement.done(acknowledgement.bytes);
-          });
-        }
-      }
-      this.checkTarget();
+      this.progress.complete(entry.bytes, entry.done);
+      this.presentation.checkParserProgress(this.progress.completed);
     });
   }
 
-  /** Changes painting eligibility and requests a fixed producer watermark.
-   * Example: setVisible(!document.hidden, token => requestBarrier(token)).
+  /** Applies a visibility change and requests a producer watermark on restore.
+   * Example: updateVisibility(false, request) hides this terminal's paint surface.
    */
-  setVisible(visible: boolean, request: (token: number) => void) {
-    if (this.closed || visible === this.visible) return;
-    this.visible = visible;
-    this.cancelWait();
-    if (this.element) this.element.style.opacity = '0';
-    if (!visible) return;
-    this.waiting = true;
-    this.target = undefined;
-    const token = ++this.token;
-    // A disconnected main process or parser must never leave the pane hidden.
-    this.timer = this.schedule(() => {
-      this.terminal?.refresh(0, this.terminal.rows - 1);
-      this.reveal();
+  updateVisibility(visible: boolean, request: (token: number) => void): void {
+    if (this.closed) return;
+    if (visible && !this.restoreBarrier.isVisible) this.restoreCount++;
+    this.presentation.updateVisibility(visible, this.progress.received, this.progress.completed, request);
+  }
+
+  /** Accepts a main-process output fence. Example: barrier(token, producedBytes). */
+  barrier(token: number, bytes: number): void {
+    if (this.closed) return;
+    this.presentation.acceptBarrier(token, bytes, this.progress.completed);
+  }
+
+  private report(event: Parameters<NonNullable<OutputReport>>[0]): void {
+    if (event.kind === 'revealed') this.revealCount++;
+    if (event.kind === 'timeout') this.timeoutCount++;
+    this.sequence++;
+    this.reporter?.({
+      ...event,
+      sequence: this.sequence,
+      restoreCount: this.restoreCount,
+      revealCount: this.revealCount,
+      timeoutCount: this.timeoutCount
     });
-    request(token);
   }
 
-  /** Accepts the main-process flush watermark. Example: barrier(token, bytes).
-   */
-  barrier(token: number, bytes: number) {
-    if (!this.waiting || token !== this.token) return;
-    this.target = bytes;
-    this.checkTarget();
+  /** Detaches DOM ownership while retaining parser state for cached xterm remounts. */
+  detach(): void {
+    this.presentation.detach();
   }
 
-  private checkTarget() {
-    if (!this.waiting) return;
-    if (!this.terminal || this.render) return;
-    if (!this.hasReachedTarget()) return;
-    this.render = this.terminal.onRender(() => this.reveal());
-    this.terminal.refresh(0, this.terminal.rows - 1);
-  }
-
-  private hasReachedTarget(): boolean {
-    return this.target !== undefined && this.completed >= this.target;
-  }
-
-  private cancelWait() {
-    this.timer?.();
-    this.timer = undefined;
-    this.render?.dispose();
-    this.render = undefined;
-    this.waiting = false;
-  }
-
-  private reveal() {
-    this.cancelWait();
-    if (this.visible && this.element) this.element.style.opacity = '';
-  }
-
-  /** Removes DOM ownership during a pane remount. Example: detach(). */
-  detach() {
-    this.render?.dispose();
-    this.render = undefined;
-    this.terminal = undefined;
-    this.element = undefined;
-  }
-  /** Cancels a closed session and its callbacks. Example: close(). */
-  close() {
+  /** Cancels pending callbacks and reports closed state. Example: close(). */
+  close(): void {
+    if (this.closed) return;
     this.closed = true;
-    this.pendingAck = undefined;
-    this.cancelWait();
+    this.progress.close();
+    this.presentation.close();
     this.queue = [];
-    this.detach();
+    this.terminalReference = undefined;
+    const snapshot = this.restoreBarrier.snapshot();
+    this.report({
+      kind: 'closed',
+      token: snapshot.token,
+      target: snapshot.target,
+      completed: this.progress.completed
+    });
   }
-}
 
-const outputs = new Map<string, TerminalOutput>();
-/** Returns one ordered writer per session. Example: terminalOutput(uid).write(data, ack). */
-export function terminalOutput(uid: string): TerminalOutput {
-  let output = outputs.get(uid);
-  if (!output) {
-    output = new TerminalOutput();
-    outputs.set(uid, output);
+  private getTerminal(): OutputTerminal | undefined {
+    return this.terminalReference;
   }
-  return output;
-}
-/** Releases closed session state. Example: closeTerminalOutput(uid). */
-export function closeTerminalOutput(uid: string) {
-  outputs.get(uid)?.close();
-  outputs.delete(uid);
-}
 
-/** Looks up live state without creating it. Example: findTerminalOutput(uid)?.detach(). */
-export function findTerminalOutput(uid: string): TerminalOutput | undefined {
-  return outputs.get(uid);
+  private terminalReference: OutputTerminal | undefined;
 }
 
 /** Counts UTF-8 bytes without allocating an encoded copy.
@@ -185,7 +153,7 @@ export function utf8ByteLength(data: string): number {
   for (const character of data) {
     const code = character.codePointAt(0) ?? 0;
     if (code < 0x80) bytes++;
-    else if (code < 0x8_00) bytes += 2;
+    else if (code < 2048) bytes += 2;
     else bytes += character.length === 2 ? 4 : 3;
   }
   return bytes;

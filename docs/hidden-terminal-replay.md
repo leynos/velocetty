@@ -13,12 +13,11 @@ See [Repeating the hidden terminal measurements](hidden-terminal-probes.md) for
 the controller, observation hooks, selected batch records, and additional
 split-pane and Codex runs.
 
-In a separate ten-minute repeat with
-[numbered Codex messages](hidden-terminal-probes.md#numbered-messages-through-the-real-codex-interface),
-the first active frame reached the latest marker in every case. The live
-status clock could not be identified reliably over the full interval. With the
-restore fix, both forced minimize durations and the inactive-tab test passed
-the no-sweep check.
+In a separate ten-minute repeat with [numbered Codex messages][4], the first
+active frame reached the latest marker in every case. The live status clock
+could not be identified reliably over the full interval. With the restore fix,
+both forced minimize durations and the inactive-tab test passed the no-sweep
+check.
 
 ## What was measured
 
@@ -371,9 +370,8 @@ sweep. It does not identify a natural source of such a delay.
 
 ## Recovery after the fix
 
-Repeat the early stall with the
-[modified observation hooks](hidden-terminal-probes.md#measuring-recovery-with-the-fix).
-Minimize after 1.5 seconds to leave time for the window manager before tick
+Repeat the early stall with the [modified observation hooks][5]. Minimize after
+1.5 seconds to leave time for the window manager before tick
 125. Start the key command 50 ms after issuing the return command and collect
 seven seconds later. The table uses the earlier CPU and RSS definitions. Bytes
 and age now cover the whole run, including recovery. Key is the delay from the
@@ -409,13 +407,22 @@ cause of the long gap on a shared host.
 See the
 [developer guide](developers-guide.md#terminal-output-during-hide-and-restore)
 for the two-second recovery timeout and the limits of PTY backpressure. The
-[split and tab measurements](hidden-terminal-probes.md#backpressure-under-a-forced-stall)
-include child write stalls and peer input timings.
+[split and tab measurements][6] include child write stalls and peer input
+timings.
 
 After the session refactor, the one-minute minimized check passed again. The
 first eligible frame showed 1,950 at +109 ms against a target of 1,947. The key
 reached the child 47 ms after the command. The 1,997 batches covered all 19,850
 payload bytes including the sentinel.
+
+A further packaged run during the output router refactor repeated both
+minimized cases. After one minute the first eligible counter was 1,937 against
+a target of 1,934 at +129 ms. The child read the key in 38 ms. After ten
+minutes the hidden counters included 1,073, 6,344 and 14,459. The first
+eligible counter was 18,827 against a target of 18,817 at +358 ms. The child
+read the key in 237 ms. Hidden CPU and peak RSS were 2.0% and 354 MiB for one
+minute and 1.8% and 263 MiB for ten minutes. Both final buffers and cursors
+matched the respective foreground controls.
 
 ## Decision
 
@@ -445,3 +452,12 @@ UTF-8, escape sequences, scrollback, and terminal queries.
 
 [3]:
   https://github.com/xtermjs/xterm.js/blob/5.3.0/src/common/input/WriteBuffer.ts
+
+[4]:
+  hidden-terminal-probes.md#numbered-messages-through-the-real-codex-interface
+
+[5]:
+  hidden-terminal-probes.md#measuring-recovery-with-the-fix
+
+[6]:
+  hidden-terminal-probes.md#backpressure-under-a-forced-stall

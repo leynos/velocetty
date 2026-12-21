@@ -1137,6 +1137,35 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ## Terminal output during hide and restore
 
+[ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy. In
+the main process, `DataBatcher` in `app/session-data-batcher.ts` decodes and
+batches PTY output. `SessionOutputFlow` in `app/session-output-flow.ts` tracks
+progress against `OUTPUT_HIGH_WATER_BYTES` and `OUTPUT_LOW_WATER_BYTES`.
+`SessionOutputRouter` in `app/session-output-router.ts` binds those flows to
+the window's inter-process communication (IPC) handlers and PTYs.
+
+The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
+`lib/index.tsx` and shares it with bootstrap, middleware and terminal panes.
+Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
+until mount. `OutputParserProgress` tracks completion, `OutputRestoreBarrier`
+checks the restore token and offset, and `OutputPresentation` controls the
+xterm refresh and pane opacity. In `lib/store/plugin-output-metadata.ts`,
+`runPluginMiddleware` and `preserveOutputMetadata` carry the original offsets
+across plugin action replacements.
+
+Bootstrap calls `ensureSession(uid)` on session creation. Use `lookup(uid)` for
+late callbacks so they cannot recreate a closed session. Session exit calls
+`close(uid)` and renderer teardown calls `closeAll()`. A pane remount only
+detaches the view, preserving parser progress for the cached terminal.
+
+The contract in `shared/src/types/common.ts` uses three output control messages
+per session.
+
+- The renderer sends `session output ack` with `{uid, bytes}` after parsing.
+- The renderer sends `session output restore` with `{uid, token}` on return.
+- The main process replies with `session output barrier` carrying
+  `{uid, token, bytes}`. Ignore replies for superseded restores.
+
 Each session tracks the cumulative UTF-8 bytes sent to the renderer, excluding
 the UID prefix. Capture the offset before plugins decorate a write. Preserve its
 `outputBytes` field through middleware. Synthetic writes omit this field. Send
@@ -1148,9 +1177,12 @@ of the output backlog.
 Plugin middleware must forward each source action in order. The first
 `SESSION_PTY_DATA` forwarded through its `next` callback for the same UID gets
 the original offset, even when the plugin rebuilds the action. Dispatch
-synthetic output separately without a source offset. Swallowing source actions
-can prevent acknowledgement and leave the producer paused. A fallback shell
-inherits the session's pause until parsing catches up.
+synthetic output separately without a source offset. Passing a same-session
+prefix through `next` consumes the source offset. Delaying one write while
+forwarding a later one breaks cumulative accounting. To defer output, hold
+later writes for that session until the earlier write has been forwarded.
+Swallowing source actions can prevent acknowledgement and leave the producer
+paused. A fallback shell inherits the session's pause until parsing catches up.
 
 When a pane becomes active in a visible document, the main process flushes the
 batcher and replies with a fixed byte offset. The renderer waits for that
@@ -1165,6 +1197,15 @@ A batch that crosses the threshold and data already in flight can raise the
 peak above 512 KiB. A blocked child may stop writing or reading input. Include
 child timestamps and a second active pane when testing changes to these
 thresholds.
+
+Launch with `VELOCETTY_OUTPUT_DEBUG=1` to inspect `[terminal-output]` events.
+The main process reports pause, resume and pause reapplication with byte
+counts. The renderer reports restore requests, targets and completion or
+timeout with elapsed milliseconds. Match events by session UID. Compare the
+completed offset with the target before interpreting a slow redraw. These
+diagnostics omit terminal content and keyboard input. See the
+[probe procedure](hidden-terminal-probes.md) for correlated measurements in an
+isolated test session.
 
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 

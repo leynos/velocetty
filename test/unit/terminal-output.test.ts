@@ -3,10 +3,11 @@ import {describe, expect, test} from 'bun:test';
 import {
   TerminalOutput,
   type OutputTerminal,
+  type TerminalOutputReport,
   utf8ByteLength,
-  isOutputByteOffset,
-  findTerminalOutput
+  isOutputByteOffset
 } from '../../lib/utils/terminal-output';
+import {shouldRestoreOutput} from '../../lib/utils/output-restore-barrier';
 
 const noop = () => {};
 
@@ -14,6 +15,7 @@ function fixture() {
   const writes: {data: string; done: () => void}[] = [];
   let render = noop;
   let content = '';
+  let refreshes = 0;
   // SAFETY: TerminalOutput only reads and writes this double's style.opacity.
   const element = {style: {opacity: ''}} as HTMLElement;
   const terminal: OutputTerminal = {
@@ -27,7 +29,9 @@ function fixture() {
         }
       });
     },
-    refresh() {},
+    refresh() {
+      refreshes++;
+    },
     onRender(listener) {
       render = listener;
       return {
@@ -37,7 +41,7 @@ function fixture() {
       };
     }
   };
-  return {writes, element, terminal, paint: () => render(), content: () => content};
+  return {writes, element, terminal, paint: () => render(), content: () => content, refreshes: () => refreshes};
 }
 
 describe('terminal restore', () => {
@@ -46,10 +50,10 @@ describe('terminal restore', () => {
     const f = fixture();
     const acknowledgements: number[] = [];
     output.attach(f.terminal, f.element);
-    output.setVisible(false, () => {});
+    output.updateVisibility(false, () => {});
     for (let i = 0; i < 10; i++) output.write(`${i}`, (n) => acknowledgements.push(n));
     let token = 0;
-    output.setVisible(true, (value) => {
+    output.updateVisibility(true, (value) => {
       token = value;
     });
     output.barrier(token, 10);
@@ -90,14 +94,14 @@ describe('terminal restore', () => {
     const y = fixture();
     a.attach(x.terminal, x.element);
     b.attach(y.terminal, y.element);
-    a.setVisible(false, () => {});
+    a.updateVisibility(false, () => {});
     let old = 0;
-    a.setVisible(true, (n) => {
+    a.updateVisibility(true, (n) => {
       old = n;
     });
-    a.setVisible(false, () => {});
+    a.updateVisibility(false, () => {});
     let current = 0;
-    a.setVisible(true, (n) => {
+    a.updateVisibility(true, (n) => {
       current = n;
     });
     a.barrier(old, 0);
@@ -121,10 +125,10 @@ describe('terminal restore', () => {
     const output = new TerminalOutput();
     const f = fixture();
     output.attach(f.terminal, f.element);
-    output.setVisible(false, () => {});
+    output.updateVisibility(false, () => {});
     output.write('pending', () => {});
     let token = 0;
-    output.setVisible(true, (n) => {
+    output.updateVisibility(true, (n) => {
       token = n;
     });
     output.detach();
@@ -134,12 +138,32 @@ describe('terminal restore', () => {
     expect(second.element.style.opacity).toBe('0');
     f.writes[0].done();
     expect(f.content()).toBe('pending');
+    expect(f.writes[0].data).toBe('pending');
     f.paint();
     expect(second.element.style.opacity).toBe('');
     output.close();
   });
 
-  test('closure cancels pending acknowledgements and restore timers', () => {
+  test('keeps the first barrier target and requires a fresh render before reveal', () => {
+    const output = new TerminalOutput();
+    const f = fixture();
+    output.attach(f.terminal, f.element);
+    output.updateVisibility(false, () => {});
+    output.write('x', () => {});
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    output.barrier(token, 1);
+    output.barrier(token, 100);
+    f.writes[0].done();
+    expect(f.element.style.opacity).toBe('0');
+    f.paint();
+    expect(f.element.style.opacity).toBe('');
+    output.close();
+  });
+
+  test('closure cancels pending acknowledgements and restore timers', async () => {
     const output = new TerminalOutput();
     const f = fixture();
     output.attach(f.terminal, f.element);
@@ -147,10 +171,11 @@ describe('terminal restore', () => {
     output.write('pending', () => {
       acknowledged = true;
     });
-    output.setVisible(false, () => {});
-    output.setVisible(true, () => {});
+    output.updateVisibility(false, () => {});
+    output.updateVisibility(true, () => {});
     output.close();
     f.writes[0].done();
+    await Promise.resolve();
     expect(acknowledged).toBe(false);
   });
 
@@ -162,12 +187,40 @@ describe('terminal restore', () => {
     });
     const f = fixture();
     output.attach(f.terminal, f.element);
-    output.setVisible(false, () => {});
-    output.setVisible(true, () => {});
+    output.updateVisibility(false, () => {});
+    output.updateVisibility(true, () => {});
     expect(f.element.style.opacity).toBe('0');
     expire();
     expect(f.element.style.opacity).toBe('');
     output.close();
+  });
+  test('timeout refreshes the current grid and reports current parser progress', () => {
+    let expire = noop;
+    const reports: TerminalOutputReport[] = [];
+    const output = new TerminalOutput(
+      (callback) => {
+        expire = callback;
+        return noop;
+      },
+      {report: (event) => reports.push(event)}
+    );
+    const f = fixture();
+    output.attach(f.terminal, f.element);
+    output.updateVisibility(false, () => {});
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    output.write('a', () => {});
+    output.write('b', () => {});
+    output.barrier(token, 2);
+    f.writes[0].done();
+    expire();
+    expect(f.refreshes()).toBe(1);
+    expect(f.element.style.opacity).toBe('');
+    expect(reports.at(-1)).toMatchObject({kind: 'timeout', target: 2, completed: 1});
+    output.close();
+    expect(reports.filter(({kind}) => kind === 'closed')).toHaveLength(1);
   });
   test('byte counts agree with the transport for UTF-8 and lone surrogates', () => {
     for (const text of ['', 'ascii', 'é', '漢字', '😀', '\uD83D', '\uDE00', 'é😀\x1B[0m']) {
@@ -179,10 +232,10 @@ describe('terminal restore', () => {
     const f = fixture();
     output.attach(f.terminal, f.element);
     const acknowledgements: number[] = [];
-    const first = output.receive('source');
+    const first = output.recordReceivedBytes('source');
     output.write('decorated longer text', (n) => acknowledgements.push(n), first);
     output.write('local plugin output', (n) => acknowledgements.push(n), null);
-    const second = output.receive('é');
+    const second = output.recordReceivedBytes('é');
     output.write('x', (n) => acknowledgements.push(n), second);
     f.writes.forEach((w) => w.done());
     await Promise.resolve();
@@ -194,7 +247,6 @@ describe('terminal restore', () => {
       expect(isOutputByteOffset(value)).toBe(false);
     }
     for (const value of [0, 12, Number.MAX_SAFE_INTEGER]) expect(isOutputByteOffset(value)).toBe(true);
-    expect(findTerminalOutput('unknown-synthetic-session')).toBeUndefined();
   });
   test('coalesces each parser slice independently per session and cancels closed acknowledgements', async () => {
     const a = new TerminalOutput();
@@ -229,5 +281,60 @@ describe('terminal restore', () => {
     await Promise.resolve();
     expect(ackA).toEqual([100, 110]);
     a.close();
+  });
+  test('reports restore progress without terminal content or session identity', () => {
+    const reports: TerminalOutputReport[] = [];
+    let now = 10;
+    let expire = noop;
+    const output = new TerminalOutput(
+      (callback) => {
+        expire = callback;
+        return noop;
+      },
+      {now: () => now, report: (event) => reports.push(event)}
+    );
+    const f = fixture();
+    output.attach(f.terminal, f.element);
+    output.updateVisibility(false, () => {});
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    output.barrier(token, 0);
+    now = 15;
+    f.paint();
+    expect(reports.map(({kind}) => kind)).toEqual(['requested', 'barrier', 'revealed']);
+    expect(reports.map(({sequence}) => sequence)).toEqual([1, 2, 3]);
+    expect(reports[2]).toMatchObject({latencyMs: 5, restoreCount: 1, revealCount: 1, timeoutCount: 0});
+    output.updateVisibility(false, noop);
+    output.updateVisibility(true, noop);
+    expire();
+    expect(reports.at(-1)?.kind).toBe('timeout');
+    output.close();
+    expect(reports.at(-1)?.kind).toBe('closed');
+    const beforeExpiry = reports.length;
+    expire();
+    expect(reports).toHaveLength(beforeExpiry);
+    const allowed = new Set([
+      'kind',
+      'token',
+      'target',
+      'received',
+      'completed',
+      'latencyMs',
+      'sequence',
+      'restoreCount',
+      'revealCount',
+      'timeoutCount'
+    ]);
+    for (const report of reports) {
+      expect(Object.keys(report).filter((key) => !allowed.has(key))).toEqual([]);
+    }
+  });
+
+  test('restore eligibility is the conjunction of visible document and active root', () => {
+    expect(shouldRestoreOutput({documentHidden: false, isActiveRootGroup: true})).toBe(true);
+    expect(shouldRestoreOutput({documentHidden: true, isActiveRootGroup: true})).toBe(false);
+    expect(shouldRestoreOutput({documentHidden: false, isActiveRootGroup: false})).toBe(false);
   });
 });

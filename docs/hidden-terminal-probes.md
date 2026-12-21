@@ -367,13 +367,29 @@ reads. The producer and terminal can each contribute to delay.
 
 ## Measuring recovery with the fix
 
+Switch from the baseline to a clean checkout of the revision containing this
+guide and `app/session-output-router.ts`. Record `git rev-parse HEAD`, run
+`bun install --frozen-lockfile` and rebuild. Keep the original display, fixture
+and controller settings for comparison.
+
+For the automated tab check, run `make build-fast` followed by
+`bun run test:e2e:fast` on Linux or macOS with a display. The test in
+`test/e2e/terminal-restore.e2e.test.ts` holds an xterm parser callback across a
+tab switch. It checks hidden producer progress, input before release and the
+first visible counter. Playwright emulates focus, so the test uses real tab
+shortcuts. Use the independent window manager procedure above to measure
+document visibility changes.
+
 Use the same isolated controller with the following changes. Preserve all
-production callbacks. Register the diagnostic OSC handler and render probe on
-the terminal before attaching the output writer in `lib/components/term.tsx`.
-Wrap the instance's `write` to capture completion time and then call its
-original callback. Match ordinals within each session. At the end of each
-render dispatch use a microtask to sample the terminal's eligibility for
-display, including ancestor opacity.
+production callbacks. In `app/session-output-router.ts` record the flush before
+emitting `session data` and record the token and byte target before emitting
+`session output barrier`. Capture validated offsets at `session output ack`.
+Register the diagnostic OSC handler and render probe on the terminal before
+attaching the output writer in `lib/components/term.tsx`. Wrap the instance's
+`write` to capture completion time and then call its original callback. Match
+ordinals within each session. At the end of each render dispatch use a
+microtask to sample the terminal's eligibility for display, including ancestor
+opacity.
 
 ```js
 queueMicrotask(() => {
@@ -396,14 +412,14 @@ Run the split test for 30 seconds with a 12-second minimize. In the first pane
 only, insert the OSC at tick 250 and write 1 MiB of NUL bytes before tick 275.
 Repeat partial writes until all bytes have been accepted. Measure the write
 duration separately. The control runs both producers in the foreground with
-identical output.
+identical output. Gap is the longest pause between parser completions.
 
-| Run        | Pane  | Peak bytes | Completion gap (ms) | Write (ms) | Key delays (ms) |
-| ---------- | ----- | ---------- | ------------------- | ---------- | --------------- |
-| Foreground | Burst | 692217     | 198                 | 155        | 35, 68, 37      |
-| Foreground | Peer  | 56         | 231                 | —          | 95, 12, 35      |
-| Restored   | Burst | 616699     | 8511                | 7845       | 11, 33, 33      |
-| Restored   | Peer  | 87         | 231                 | —          | 17, 38, 14      |
+| Run        | Pane  | Peak bytes | Gap (ms) | Write (ms) | Key delays (ms) |
+| ---------- | ----- | ---------- | -------- | ---------- | --------------- |
+| Foreground | Burst | 692217     | 198      | 155        | 35, 68, 37      |
+| Foreground | Peer  | 56         | 231      | —          | 95, 12, 35      |
+| Restored   | Burst | 616699     | 8511     | 7845       | 11, 33, 33      |
+| Restored   | Peer  | 87         | 231      | —          | 17, 38, 14      |
 
 The burst session paused 7,384 ms before the restore command. Main captured
 offset 618,944 at +45 ms and resumed reading at +150 ms. Its first eligible

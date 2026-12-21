@@ -5,7 +5,7 @@ import type {RendererCommandTransport} from '@shared/types/transport';
 import {z} from 'zod';
 import type {HyperDispatch} from '../../typings/hyper';
 
-import {findTerminalOutput, closeTerminalOutput, terminalOutput} from '../utils/terminal-output';
+import type {OutputRegistry} from '../utils/output-registry';
 
 const noop = () => {};
 
@@ -98,6 +98,7 @@ type WindowLike = WindowGlobalsLike &
   };
 
 export type RendererBootstrapDependencies<Store extends StoreLike = StoreLike> = {
+  outputs: OutputRegistry;
   actions: BootstrapActionModules;
   config: ConfigModuleLike;
   configureStore: () => Store;
@@ -227,9 +228,12 @@ const cleanupTransportListenerRemovers = (
   return cleanupErrors;
 };
 
-type RendererTransportRegistrationDependencies = Pick<RendererBootstrapDependencies, 'actions' | 'plugins'> & {
-  store: StoreLike;
-};
+type RendererTransportRegistrationDependencies = {outputs: OutputRegistry} & Pick<
+  RendererBootstrapDependencies,
+  'actions' | 'plugins'
+> & {
+    store: StoreLike;
+  };
 
 type RendererTransportRegister = <Event extends keyof RendererEvents>(
   event: Event,
@@ -238,7 +242,7 @@ type RendererTransportRegister = <Event extends keyof RendererEvents>(
 
 const registerRendererTransportEventHandlers = (
   register: RendererTransportRegister,
-  {actions, plugins, store}: RendererTransportRegistrationDependencies
+  {actions, plugins, store, outputs}: RendererTransportRegistrationDependencies
 ): void => {
   /** Whether the settings tab, not a terminal, owns input right now. */
   const isSettingsSurfaceActive = (): boolean => store.getState().settingsTab.isActive;
@@ -269,22 +273,23 @@ const registerRendererTransportEventHandlers = (
     store.dispatch(actions.uiActions.setFontSmoothing());
   });
   register('session add', (data) => {
+    outputs.ensureSession(data.uid);
     store.dispatch(actions.sessionActions.addSession(data));
   });
   register('session data', (data) => {
     const uid = data.slice(0, 36);
     const content = data.slice(36);
-    const outputBytes = terminalOutput(uid).receive(content);
+    const outputBytes = outputs.ensureSession(uid).recordReceivedBytes(content);
     store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
   });
   register('session data send', ({uid, data, escaped}) => {
     store.dispatch(actions.sessionActions.sendSessionData({uid, data, escaped}));
   });
   register('session output barrier', ({uid, token, bytes}) => {
-    findTerminalOutput(uid)?.barrier(token, bytes);
+    outputs.lookup(uid)?.barrier(token, bytes);
   });
   register('session exit', ({uid}) => {
-    closeTerminalOutput(uid);
+    outputs.close(uid);
     store.dispatch(actions.termGroupActions.ptyExitTermGroup(uid));
   });
   register('termgroup close req', () => {
@@ -554,8 +559,9 @@ export const registerRendererTransportListeners = ({
   actions,
   plugins,
   store,
-  transport
-}: Pick<RendererBootstrapDependencies, 'actions' | 'plugins' | 'transport'> & {
+  transport,
+  outputs
+}: Pick<RendererBootstrapDependencies, 'actions' | 'plugins' | 'transport' | 'outputs'> & {
   store: StoreLike;
 }): (() => void) => {
   const removers: Array<() => void> = [];
@@ -590,8 +596,9 @@ export const registerRendererTransportListeners = ({
   };
 
   try {
-    registerRendererTransportEventHandlers(register, {actions, plugins, store});
+    registerRendererTransportEventHandlers(register, {actions, plugins, store, outputs});
   } catch (error) {
+    outputs.closeAll();
     const rollbackErrors = cleanupTransportListenerRemovers(removers, 'transport listener removal (rollback)');
     if (rollbackErrors.length > 0) {
       console.error(
@@ -602,6 +609,7 @@ export const registerRendererTransportListeners = ({
   }
 
   return () => {
+    outputs.closeAll();
     const cleanupErrors = cleanupTransportListenerRemovers(removers, 'transport listener removal');
     if (cleanupErrors.length === 1) {
       throw cleanupErrors[0];
@@ -648,7 +656,8 @@ export const startRendererApplication = <Store extends StoreLike>(
       actions: dependencies.actions,
       plugins: dependencies.plugins,
       store,
-      transport: dependencies.transport
+      transport: dependencies.transport,
+      outputs: dependencies.outputs
     });
     mountedApp = dependencies.mountApp(store);
   } catch (error) {

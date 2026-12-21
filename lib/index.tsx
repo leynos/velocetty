@@ -9,6 +9,9 @@ import './v8-snapshot-util';
 import './tailwind.css';
 import {webFrame} from 'electron';
 
+import {OutputRegistry} from './utils/output-registry';
+import {TerminalOutput} from './utils/terminal-output';
+import {OutputRegistryContext} from './components/output-registry-context';
 import Mousetrap from 'mousetrap';
 import {createRoot} from 'react-dom/client';
 import {Provider} from 'react-redux';
@@ -57,7 +60,16 @@ if (!mountElement) {
   throw new Error('Expected renderer mount element with id "mount".');
 }
 
+const debugOutput = process.env.VELOCETTY_OUTPUT_DEBUG === '1';
+const outputs = new OutputRegistry((uid) => {
+  return new TerminalOutput(undefined, {
+    report: (event) => {
+      if (debugOutput) console.debug('[terminal-output]', {uid, ...event});
+    }
+  });
+});
 startRendererApplication({
+  outputs,
   actions: {
     addNotificationMessage,
     init,
@@ -70,7 +82,7 @@ startRendererApplication({
     updaterActions
   },
   config,
-  configureStore,
+  configureStore: () => configureStore(outputs),
   getBase64FileData,
   mountApp: (store) => {
     // One dispatcher for the whole renderer: keybindings, UI controls, and
@@ -90,9 +102,11 @@ startRendererApplication({
     const root = createRoot(mountElement);
     root.render(
       <Provider store={store}>
-        <CommandDispatcherProvider bundle={bundle}>
-          <HyperContainer />
-        </CommandDispatcherProvider>
+        <OutputRegistryContext.Provider value={outputs}>
+          <CommandDispatcherProvider bundle={bundle}>
+            <HyperContainer />
+          </CommandDispatcherProvider>
+        </OutputRegistryContext.Provider>
       </Provider>
     );
 

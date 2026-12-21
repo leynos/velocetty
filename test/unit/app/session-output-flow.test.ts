@@ -1,11 +1,66 @@
 /** @file Per-session parser backpressure invariants. */
 import {describe, expect, test} from 'bun:test';
+import fc from 'fast-check';
 
 import DataBatcher from '../../../app/session-data-batcher';
 import type {FlushScheduler} from '../../../app/session-data-batcher';
 import {OUTPUT_HIGH_WATER_BYTES, OUTPUT_LOW_WATER_BYTES, SessionOutputFlow} from '../../../app/session-output-flow';
+import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 
 const noOpScheduler: FlushScheduler = () => () => {};
+
+type FlowEvent =
+  | {kind: 'produce'; bytes: number}
+  | {kind: 'acknowledge'; advance: number}
+  | {kind: 'reapply'}
+  | {kind: 'close'};
+
+type FlowModel = {produced: number; acknowledged: number; paused: boolean; closed: boolean};
+
+const applyProducedBytes = (bytes: number, model: FlowModel, flow: SessionOutputFlow): boolean[] => {
+  if (model.closed) {
+    flow.recordProduced(bytes);
+    return [];
+  }
+  model.produced += bytes;
+  const shouldPause = !model.paused && model.produced - model.acknowledged >= OUTPUT_HIGH_WATER_BYTES;
+  model.paused ||= shouldPause;
+  flow.recordProduced(bytes);
+  return shouldPause ? [true] : [];
+};
+
+const applyAcknowledgementAdvance = (advance: number, model: FlowModel, flow: SessionOutputFlow): boolean[] => {
+  const next = Math.min(model.produced, model.acknowledged + advance);
+  if (model.closed) {
+    expect(flow.acknowledge(next)).toBe(false);
+    return [];
+  }
+  model.acknowledged = next;
+  const shouldResume = model.paused && model.produced - model.acknowledged <= OUTPUT_LOW_WATER_BYTES;
+  model.paused = shouldResume ? false : model.paused;
+  expect(flow.acknowledge(next)).toBe(true);
+  return shouldResume ? [false] : [];
+};
+
+const applyFlowEvent = (event: FlowEvent, model: FlowModel, flow: SessionOutputFlow): boolean[] => {
+  switch (event.kind) {
+    case 'produce': {
+      return applyProducedBytes(event.bytes, model, flow);
+    }
+    case 'acknowledge': {
+      return applyAcknowledgementAdvance(event.advance, model, flow);
+    }
+    case 'reapply': {
+      flow.reapplyPause();
+      return !model.closed && model.paused ? [true] : [];
+    }
+    case 'close': {
+      model.closed = true;
+      flow.close();
+      return [];
+    }
+  }
+};
 
 describe('SessionOutputFlow', () => {
   test('pauses above the high watermark and resumes below the low watermark', () => {
@@ -67,33 +122,58 @@ describe('SessionOutputFlow', () => {
     expect(states).toEqual([true, true, false]);
   });
 
-  test('varied production and acknowledgements preserve hysteresis invariants', () => {
-    for (let seed = 1; seed <= 20; seed++) {
-      const status = {paused: false};
-      let produced = 0;
-      let acknowledged = 0;
-      let state = seed;
-      const flow = new SessionOutputFlow((value) => {
-        status.paused = value;
-      });
-      for (let step = 0; step < 100; step++) {
-        state = (state * 16_807) % 2_147_483_647;
-        if (state % 3 && !status.paused) {
-          const bytes = 1 + (state % 65_536);
-          produced += bytes;
-          flow.recordProduced(bytes);
-        } else {
-          acknowledged += Math.floor((produced - acknowledged) / 2);
-          expect(flow.acknowledge(acknowledged)).toBe(true);
+  test('generated transition sequences preserve hysteresis boundary invariants', () => {
+    const produceSizeArbitrary = fc.oneof(
+      fc.constantFrom(
+        1,
+        OUTPUT_LOW_WATER_BYTES - 1,
+        OUTPUT_LOW_WATER_BYTES,
+        OUTPUT_LOW_WATER_BYTES + 1,
+        OUTPUT_HIGH_WATER_BYTES - 1,
+        OUTPUT_HIGH_WATER_BYTES,
+        OUTPUT_HIGH_WATER_BYTES + 1,
+        600 * 1024
+      ),
+      fc.integer({min: 1, max: 600 * 1024})
+    );
+    const acknowledgeAdvanceArbitrary = fc.oneof(
+      fc.constantFrom(0, 1, OUTPUT_LOW_WATER_BYTES - 1, OUTPUT_LOW_WATER_BYTES, OUTPUT_LOW_WATER_BYTES + 1),
+      fc.integer({min: 0, max: 600 * 1024})
+    );
+    const eventArbitrary: fc.Arbitrary<FlowEvent> = fc.oneof(
+      produceSizeArbitrary.map((bytes) => ({kind: 'produce', bytes}) as const),
+      acknowledgeAdvanceArbitrary.map((advance) => ({kind: 'acknowledge', advance}) as const),
+      fc.constant({kind: 'reapply'} as const),
+      fc.constant({kind: 'close'} as const)
+    );
+    const boundarySequence: FlowEvent[] = [
+      {kind: 'produce', bytes: OUTPUT_HIGH_WATER_BYTES - 1},
+      {kind: 'produce', bytes: 1},
+      {kind: 'produce', bytes: 1},
+      {kind: 'acknowledge', advance: OUTPUT_HIGH_WATER_BYTES - OUTPUT_LOW_WATER_BYTES - 1},
+      {kind: 'acknowledge', advance: 1},
+      {kind: 'acknowledge', advance: 1}
+    ];
+
+    fc.assert(
+      fc.property(fc.array(eventArbitrary, {minLength: 1, maxLength: 100}), (generatedEvents) => {
+        const model: FlowModel = {produced: 0, acknowledged: 0, paused: false, closed: false};
+        const transitions: boolean[] = [];
+        const flow = new SessionOutputFlow((isPaused) => transitions.push(isPaused));
+        for (const event of [...boundarySequence, ...generatedEvents]) {
+          const transitionCount = transitions.length;
+          const expectedTransitions = applyFlowEvent(event, model, flow);
+          expect(transitions.slice(transitionCount)).toEqual(expectedTransitions);
+          expect(flow.produced).toBe(model.produced);
+          if (model.paused && !model.closed) {
+            expect(model.produced - model.acknowledged).toBeGreaterThan(OUTPUT_LOW_WATER_BYTES);
+          }
+          if (!model.paused && !model.closed) {
+            expect(model.produced - model.acknowledged).toBeLessThan(OUTPUT_HIGH_WATER_BYTES);
+          }
         }
-        expect(flow.produced).toBe(produced);
-        if (produced - acknowledged >= OUTPUT_HIGH_WATER_BYTES) expect(status.paused).toBe(true);
-        if (produced - acknowledged <= OUTPUT_LOW_WATER_BYTES) expect(status.paused).toBe(false);
-        expect(produced - acknowledged).toBeLessThan(OUTPUT_HIGH_WATER_BYTES + 65_536);
-      }
-      expect(flow.acknowledge(produced)).toBe(true);
-      expect(status.paused).toBe(false);
-      flow.close();
-    }
+      }),
+      {numRuns: fastCheckRunCount(), seed: 20_261_221}
+    );
   });
 });

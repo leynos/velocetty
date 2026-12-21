@@ -1,5 +1,6 @@
 /** @file Renders terminal groups and split panes for sessions. */
 import React from 'react';
+import {OutputRegistryContext} from './output-registry-context';
 
 import {connect} from 'react-redux';
 
@@ -136,7 +137,11 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
     // This will create a new ref_ function for every render,
     // which is inefficient. Should maybe do something similar
     // to this.bind.
-    return <Term ref_={this.onTermRef} key={uid} {...props} />;
+    return (
+      <OutputRegistryContext.Consumer>
+        {(outputs) => <Term ref_={this.onTermRef} key={uid} {...props} output={outputs?.lookup(uid)} />}
+      </OutputRegistryContext.Consumer>
+    );
   }
 
   render() {
