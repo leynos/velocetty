@@ -1137,6 +1137,9 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 
+See the [hidden terminal replay investigation](hidden-terminal-replay.md) for
+packaged PTY, parsing, and rendering measurements across visibility changes.
+
 Roadmap item `2.2.2` adds a synthetic-load benchmark command for validation and
 evidence capture.
 
