@@ -54,6 +54,10 @@ export class SessionOutputFlow {
     return bytes >= this.acknowledgedBytes && bytes <= this.producedBytes;
   }
 
+  reapplyPause(): void {
+    if (!this.isClosed && this.isPaused) this.setPaused(true);
+  }
+
   close(): void {
     this.isClosed = true;
   }

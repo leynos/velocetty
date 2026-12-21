@@ -13,6 +13,13 @@ See [Repeating the hidden terminal measurements](hidden-terminal-probes.md) for
 the controller, observation hooks, selected batch records, and additional
 split-pane and Codex runs.
 
+In a separate ten-minute repeat with
+[numbered Codex messages](hidden-terminal-probes.md#numbered-messages-through-the-real-codex-interface),
+the first active frame reached the latest marker in every case. The live
+status clock could not be identified reliably over the full interval. With the
+restore fix, both forced minimize durations and the inactive-tab test passed
+the no-sweep check.
+
 ## What was measured
 
 The Linux x64 package built with `make build-fast` at
@@ -404,6 +411,11 @@ See the
 for the two-second recovery timeout and the limits of PTY backpressure. The
 [split and tab measurements](hidden-terminal-probes.md#backpressure-under-a-forced-stall)
 include child write stalls and peer input timings.
+
+After the session refactor, the one-minute minimized check passed again. The
+first eligible frame showed 1,950 at +109 ms against a target of 1,947. The key
+reached the child 47 ms after the command. The 1,997 batches covered all 19,850
+payload bytes including the sentinel.
 
 ## Decision
 

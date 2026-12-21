@@ -267,6 +267,7 @@ export function newWindow(
 
       sessions.set(options.uid, session);
       const outputFlow = createOutputFlow(session);
+      session.on('pty ready', () => outputFlow.reapplyPause());
       outputFlows.set(options.uid, outputFlow);
       rpc.emit('session add', {
         rows: options.rows,

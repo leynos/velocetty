@@ -3,6 +3,14 @@ import {StringDecoder} from 'node:string_decoder';
 
 import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';
 
+/** Schedules a single flush and returns its cancellation function. */
+export type FlushScheduler = (callback: () => void) => () => void;
+
+const scheduleFlush: FlushScheduler = (callback) => {
+  const timer = setTimeout(callback, PTY_BATCH_DURATION_MS);
+  return () => clearTimeout(timer);
+};
+
 /** Batches decoded PTY bytes for ordered delivery to the renderer.
  *
  * @example
@@ -19,8 +27,12 @@ export default class DataBatcher {
   data!: string;
   dataBytes!: number;
   hasData = false;
-  timeout!: NodeJS.Timeout | null;
-  constructor(uid: string, onFlush: (data: string) => void) {
+  cancelScheduledFlush: (() => void) | null = null;
+  constructor(
+    uid: string,
+    onFlush: (data: string) => void,
+    private readonly schedule: FlushScheduler = scheduleFlush
+  ) {
     this.uid = uid;
     this.onFlush = onFlush;
     this.decoder = new StringDecoder('utf8');
@@ -31,7 +43,8 @@ export default class DataBatcher {
   reset() {
     this.data = this.uid;
     this.dataBytes = Buffer.byteLength(this.uid, 'utf8');
-    this.timeout = null;
+    this.cancelScheduledFlush?.();
+    this.cancelScheduledFlush = null;
     this.hasData = false;
   }
 
@@ -47,14 +60,17 @@ export default class DataBatcher {
     this.dataBytes += chunkBytes;
     this.hasData ||= decoded.length > 0;
 
-    if (!this.timeout) {
-      this.timeout = setTimeout(() => this.flush(), PTY_BATCH_DURATION_MS);
+    if (!this.cancelScheduledFlush) {
+      this.cancelScheduledFlush = this.schedule(() => {
+        this.cancelScheduledFlush = null;
+        this.flush();
+      });
     }
   }
 
   flush() {
-    if (this.timeout) clearTimeout(this.timeout);
-    this.timeout = null;
+    this.cancelScheduledFlush?.();
+    this.cancelScheduledFlush = null;
     if (!this.hasData) return;
     // Reset before emitting to allow for potential reentrancy
     const data = this.data;

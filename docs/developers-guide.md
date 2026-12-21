@@ -1145,6 +1145,13 @@ Keep that acknowledgement separate from rendering. A hidden terminal can parse
 without producing frames. Keep keyboard input and terminal replies independent
 of the output backlog.
 
+Plugin middleware must forward each source action in order. The first
+`SESSION_PTY_DATA` forwarded through its `next` callback for the same UID gets
+the original offset, even when the plugin rebuilds the action. Dispatch
+synthetic output separately without a source offset. Swallowing source actions
+can prevent acknowledgement and leave the producer paused. A fallback shell
+inherits the session's pause until parsing catches up.
+
 When a pane becomes active in a visible document, the main process flushes the
 batcher and replies with a fixed byte offset. The renderer waits for that
 offset, requests a full refresh, and shows the pane on render. Later writes

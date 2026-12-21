@@ -320,6 +320,51 @@ shorter foreground check showed the match advancing from 6 through 31 and then
 staying at 31 through 101 seconds. Even the control could not establish a live
 ten-minute status clock with this workload.
 
+### Numbered messages through the real Codex interface
+
+To obtain an unambiguous counter, use the same local server and relay on the
+original build, with throttling enabled and the longer idle timeout. Resize to
+1450 × 900, wait eight seconds, and run each case for ten minutes. Replace the
+heartbeat with the following events on each connection. In `emit`, send the
+event name on the `event:` line and a JSON object with `type` set to that name
+and the remaining keyword arguments as fields on the `data:` line. End each
+event with a blank line and flush.
+
+```python
+emit("response.created", response={"id": "r1", "status": "in_progress", "output": []})
+item = {"type": "message", "id": "msg1", "role": "assistant", "status": "in_progress", "content": []}
+emit("response.output_item.added", output_index=0, item=item)
+for i in range(700):
+    emit("response.output_text.delta", item_id="msg1", output_index=0,
+         content_index=0, delta=f"Marker{i:04d} end\n\n")
+    record(time.time_ns() // 1_000_000, i)
+    time.sleep(1)
+```
+
+Record only time and ordinal. Use the maximum ordinal emitted by either
+connection before the return command as the target. In the render probe retain
+the last visible match of `/Marker(\d{4}) end/g` as a number. Collect ten
+seconds after return. The working-clock matcher gave no reading during this
+streaming workload. The counter measures delivery of synthetic assistant
+messages through the Codex TUI independently of that clock.
+
+Each range below gives every distinct reading, in order, without skips or
+reversals. First is the delay in milliseconds to the first active render. Read
+and flush are the longest gaps in milliseconds as defined above.
+
+| Case       | Target | Readings | First | Read | Flush |
+| ---------- | ------ | -------- | ----- | ---- | ----- |
+| Foreground | 607    | 607–618  | 25    | 545  | 589   |
+| Minimized  | 606    | 606–617  | 125   | 418  | 760   |
+| Covered    | 608    | 608–619  | 158   | 714  | 1230  |
+| Desktop    | 606    | 606–616  | 34    | 696  | 875   |
+| Tab        | 607    | 607–617  | 239   | 559  | 617   |
+
+For example, the minimized case showed 606 at +125 ms, 607 at +311 ms, 608 at
++1,310 ms, and 609 at +2,307 ms. All five first readings met their targets.
+During the 1,230 ms gap between flushes under cover the relay recorded two
+reads. The producer and terminal can each contribute to delay.
+
 ## Measuring recovery with the fix
 
 Use the same isolated controller with the following changes. Preserve all

@@ -90,6 +90,7 @@ export default class Session extends EventEmitter {
     this.pty.onExit((event) => this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile}));
 
     this.shell = shell;
+    this.emit('pty ready');
   }
 
   private handlePtyExit(event: {exitCode: number}, options: PtyExitOptions) {

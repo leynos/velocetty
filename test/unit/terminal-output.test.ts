@@ -13,12 +13,19 @@ const noop = () => {};
 function fixture() {
   const writes: {data: string; done: () => void}[] = [];
   let render = noop;
+  let content = '';
   // SAFETY: TerminalOutput only reads and writes this double's style.opacity.
   const element = {style: {opacity: ''}} as HTMLElement;
   const terminal: OutputTerminal = {
     rows: 24,
     write(data, done) {
-      writes.push({data, done});
+      writes.push({
+        data,
+        done: () => {
+          content += data;
+          done();
+        }
+      });
     },
     refresh() {},
     onRender(listener) {
@@ -30,7 +37,7 @@ function fixture() {
       };
     }
   };
-  return {writes, element, terminal, paint: () => render()};
+  return {writes, element, terminal, paint: () => render(), content: () => content};
 }
 
 describe('terminal restore', () => {
@@ -123,10 +130,11 @@ describe('terminal restore', () => {
     output.detach();
     output.barrier(token, 7);
     const second = fixture();
-    output.attach(second.terminal, second.element);
+    output.attach(f.terminal, second.element);
     expect(second.element.style.opacity).toBe('0');
     f.writes[0].done();
-    second.paint();
+    expect(f.content()).toBe('pending');
+    f.paint();
     expect(second.element.style.opacity).toBe('');
     output.close();
   });

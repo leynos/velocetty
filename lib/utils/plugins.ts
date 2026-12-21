@@ -10,6 +10,7 @@
  */
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable @typescript-eslint/no-unsafe-return */
+import {runPluginMiddleware} from '../store/plugin-output-metadata';
 import ChildProcess from 'node:child_process';
 import nodeModule, {createRequire} from 'node:module';
 import pathModule from 'node:path';
@@ -888,7 +889,5 @@ export function decorateSessionsReducer(fn: ISessionReducer) {
 
 // redux middleware generator
 export const middleware: Middleware<{}, HyperState, Dispatch<HyperActions>> = (store) => (next) => (action) => {
-  const nextMiddleware = (remaining: Middleware[]) => (action_: any) =>
-    remaining.length > 0 ? remaining[0](store)(nextMiddleware(remaining.slice(1)))(action_) : next(action_);
-  return nextMiddleware(middlewares)(action);
+  return runPluginMiddleware(store, next, action, middlewares);
 };
