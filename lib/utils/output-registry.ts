@@ -2,7 +2,7 @@
 import {TerminalOutput} from './terminal-output';
 
 /** Owns output handles for one renderer.
- * Example: const outputs = new OutputRegistry(); outputs.ensureSession(uid).write(data, ack).
+ * Example: const outputs = new OutputRegistry(); outputs.ensureSession(uid).write(data, ack, sourceBytes).
  */
 export class OutputRegistry {
   private readonly outputs = new Map<string, TerminalOutput>();
@@ -15,6 +15,12 @@ export class OutputRegistry {
       this.outputs.set(uid, output);
     }
     return output;
+  }
+  /** Reserves transport bytes once before plugins transform a source batch.
+   * Example: outputs.reserveSourceBytes(uid, data) returns its cumulative offset.
+   */
+  reserveSourceBytes(uid: string, data: string): number {
+    return this.ensureSession(uid).recordReceivedBytes(data);
   }
   /** Finds an existing handle. Example: outputs.lookup(uid)?.barrier(token, bytes). */
   lookup(uid: string): TerminalOutput | undefined {

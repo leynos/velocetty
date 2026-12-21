@@ -195,7 +195,8 @@ use the tab shortcuts:
 _Table 2: Settings tab navigation._
 
 Clicking a terminal tab returns input to that terminal and restores its focus.
-The settings tab stays open.
+The settings tab stays open. A busy terminal can briefly stay blank
+[while its output catches up](#returning-to-a-busy-terminal).
 
 ### Browsing by category
 

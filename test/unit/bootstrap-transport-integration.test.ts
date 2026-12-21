@@ -13,6 +13,11 @@
  *
  * @see lib/bootstrap/renderer-bootstrap.ts
  */
+import {legacy_createStore as createStore, applyMiddleware, type UnknownAction} from 'redux';
+import {isObject, isFunction, isString} from '@shared/types/guards';
+import {registerModuleMock} from '../testUtils/mock-module';
+import {createTransportMock} from '../testUtils/transport-mock';
+import {createWriteMiddleware} from '../../lib/store/write-middleware';
 import type {OutputTerminal} from '../../lib/utils/terminal-output';
 import {OutputRegistry} from '../../lib/utils/output-registry';
 const outputs = new OutputRegistry();
@@ -116,6 +121,50 @@ describe('bootstrap transport event wiring', () => {
   beforeEach(() => {
     outputs.close('01234567-89ab-cdef-0123-456789abcdef');
     registerBootstrapTransportListeners();
+  });
+
+  test('IPC source bytes reach the real action creator and parser acknowledgement', async () => {
+    const {transportMock} = createTransportMock();
+    registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
+    const {addSessionData} = await import('../../lib/actions/sessions');
+    resetFixture();
+    const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    const originalActions = createBootstrapActions();
+    const actions = {...originalActions, sessionActions: {...originalActions.sessionActions, addSessionData}};
+    registerTransportListeners({actions, outputs, plugins, store, transport});
+    const acknowledgements: number[] = [];
+    const writer = createStore(
+      (state = 0) => state,
+      applyMiddleware(createWriteMiddleware(outputs, (_uid, bytes) => acknowledgements.push(bytes)))
+    );
+    dispatchMock.mockImplementation((action) => {
+      if (!isObject(action) || !('type' in action)) return;
+      if (!isString(action.type)) return;
+      // SAFETY: Redux only requires a string action type; middleware validates its payload.
+      writer.dispatch(action as UnknownAction);
+      if ('effect' in action && isFunction(action.effect)) action.effect();
+    });
+    try {
+      const output = outputs.ensureSession(uid);
+      const terminal: OutputTerminal = {
+        rows: 24,
+        write(_data, done) {
+          done();
+        },
+        refresh() {},
+        onRender() {
+          return {dispose() {}};
+        }
+      };
+      // SAFETY: The presentation adapter only accesses style.opacity.
+      output.attach(terminal, {style: {opacity: ''}} as HTMLElement);
+      getListener(TransportEvent.SessionData)(`${uid}é😀`);
+      await Promise.resolve();
+      expect(acknowledgements).toEqual([6]);
+    } finally {
+      dispatchMock.mockImplementation(() => {});
+      outputs.close(uid);
+    }
   });
 
   test('routes barriers to the registered output and rejects stale restore tokens', () => {

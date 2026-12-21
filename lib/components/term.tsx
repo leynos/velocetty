@@ -31,6 +31,7 @@ import {CommandDispatcherContext} from '../command-dispatch/inbound/command-disp
 import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
+import {observeOutputVisibility, VISIBLE_OUTPUT_SOURCE} from '../utils/output-visibility';
 import {shouldRestoreOutput} from '../utils/output-restore-barrier';
 import {useTranslation} from '../hooks/use-translation';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
@@ -501,7 +502,10 @@ export default class Term extends React.PureComponent<
     terms[this.props.uid] = this;
     if (this.termRef) this.props.output?.attach(this.term, this.termRef);
     this.syncOutputVisibility();
-    document.addEventListener('visibilitychange', this.syncOutputVisibility);
+    this.unsubscribeOutputVisibility = observeOutputVisibility(
+      this.props.outputVisibility ?? VISIBLE_OUTPUT_SOURCE,
+      this.syncOutputVisibility
+    );
   }
 
   getTermDocument() {
@@ -1088,9 +1092,15 @@ export default class Term extends React.PureComponent<
 
   // Every component update synchronizes eligibility. The output handle only
   // requests a barrier when visibility actually changes from hidden to visible.
+  private unsubscribeOutputVisibility: (() => void) | undefined;
+
   syncOutputVisibility = () => {
     this.props.output?.updateVisibility(
-      shouldRestoreOutput({documentHidden: document.hidden, isActiveRootGroup: this.props.isActiveRootGroup}),
+      shouldRestoreOutput({
+        documentHidden: (this.props.outputVisibility ?? VISIBLE_OUTPUT_SOURCE).isDocumentHidden(),
+        isActiveRootGroup: this.props.isActiveRootGroup,
+        isSettingsSurfaceActive: this.props.isSettingsSurfaceActive
+      }),
       (token) => {
         transport.emit('session output restore', {uid: asSessionId(this.props.uid), token});
       }
@@ -1233,7 +1243,7 @@ export default class Term extends React.PureComponent<
   };
 
   componentWillUnmount() {
-    document.removeEventListener('visibilitychange', this.syncOutputVisibility);
+    this.unsubscribeOutputVisibility?.();
     this.props.output?.detach();
     terms[this.props.uid] = null;
     const termElement = this.termRef;

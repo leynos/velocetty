@@ -22,10 +22,12 @@ Only parser completion advances the acknowledgement. Pause the pseudo-terminal
 (PTY) at 512 KiB outstanding and resume at or below 128 KiB. The gap lets the
 parser drain several batches before admitting another burst.
 
-When a pane returns, flush the producer's batch and capture its offset once.
-Keep the surface hidden until xterm reaches that offset and renders a refresh.
-Later output cannot move the target. Restore visibility after two seconds even
-if the parser or renderer stalls. Cancel the wait on hide or close.
+Treat a pane behind Settings as hidden even when its terminal tab remains
+selected. When a pane returns, flush the producer's batch and capture its
+offset once. Keep the surface hidden until xterm reaches that offset and
+renders a refresh. Later output cannot move the target. Restore visibility
+after two seconds even if the parser or renderer stalls. Cancel the wait on
+hide or close.
 
 ## Consequences
 

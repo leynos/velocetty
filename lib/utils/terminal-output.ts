@@ -2,6 +2,7 @@
 import {OutputParserProgress} from './output-parser-progress';
 import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
 import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS} from './output-restore-barrier';
+import {PreAttachOutputQueue, type PendingTerminalWrite} from './preattach-output-queue';
 export type {RestoreReportEvent as TerminalOutputReport} from './output-restore-barrier';
 
 export interface OutputTerminal {
@@ -11,7 +12,7 @@ export interface OutputTerminal {
   onRender(listener: () => void): {dispose(): void};
 }
 
-const defaultScheduler: RestoreScheduler = (callback) => {
+export const defaultRestoreScheduler: RestoreScheduler = (callback) => {
   const timer = setTimeout(callback, RESTORE_TIMEOUT_MS);
   return () => clearTimeout(timer);
 };
@@ -20,17 +21,17 @@ export type TerminalOutputReporter = NonNullable<OutputReport>;
 export type TerminalOutputOptions = {report?: TerminalOutputReporter; now?: OutputClock};
 
 /** Preserves parser order and hides a terminal until its restore barrier renders.
- * Example: construct a TerminalOutput, attach its xterm element, then write(data, acknowledge).
+ * Example: construct a TerminalOutput, attach its xterm element, then write(data, acknowledge, sourceBytes).
  */
 export class TerminalOutput {
   private readonly progress = new OutputParserProgress();
   private readonly presentation: OutputPresentation;
   private readonly restoreBarrier: OutputRestoreBarrier;
   private readonly reporter?: TerminalOutputReporter;
-  private queue: {data: string; done: (bytes: number) => void; bytes: number | null}[] = [];
+  private readonly unattachedWrites = new PreAttachOutputQueue();
   private closed = false;
 
-  constructor(schedule: RestoreScheduler = defaultScheduler, options: TerminalOutputOptions = {}) {
+  constructor(schedule: RestoreScheduler = defaultRestoreScheduler, options: TerminalOutputOptions = {}) {
     this.reporter = options.report;
     this.restoreBarrier = new OutputRestoreBarrier();
     this.presentation = new OutputPresentation(
@@ -46,22 +47,19 @@ export class TerminalOutput {
     if (this.closed) return;
     this.terminalReference = terminal;
     this.presentation.attach(terminal, element);
-    const pending = this.queue;
-    this.queue = [];
-    for (const entry of pending) this.submit(terminal, entry);
+    for (const entry of this.unattachedWrites.drain()) this.submit(terminal, entry);
     this.presentation.checkParserProgress(this.progress.completed);
   }
 
   /** Queues one ordered terminal write and acknowledges source bytes after parsing.
    * Example: write(data, acknowledge, sourceOffset) preserves the upstream byte offset.
    */
-  write(data: string, acknowledge: (bytes: number) => void, sourceBytes?: number | null): void {
+  write(data: string, acknowledge: (bytes: number) => void, sourceBytes: number | null): void {
     if (this.closed) return;
-    const bytes = sourceBytes === undefined ? this.recordReceivedBytes(data) : sourceBytes;
-    const entry = {data, done: acknowledge, bytes};
+    const entry = {data, done: acknowledge, bytes: sourceBytes};
     const terminal = this.getTerminal();
     if (terminal) this.submit(terminal, entry);
-    else this.queue.push(entry);
+    else this.unattachedWrites.enqueue(entry);
   }
 
   /** Reserves UTF-8 bytes before plugin decoration. Example: recordReceivedBytes('é') returns 2. */
@@ -69,7 +67,7 @@ export class TerminalOutput {
     return this.progress.recordReceivedBytes(utf8ByteLength(data));
   }
 
-  private submit(terminal: OutputTerminal, entry: {data: string; done: (bytes: number) => void; bytes: number | null}) {
+  private submit(terminal: OutputTerminal, entry: PendingTerminalWrite): void {
     terminal.write(entry.data, () => {
       if (this.closed) return;
       this.progress.complete(entry.bytes, entry.done);
@@ -102,7 +100,7 @@ export class TerminalOutput {
     this.closed = true;
     this.progress.close();
     this.presentation.close();
-    this.queue = [];
+    this.unattachedWrites.clear();
     this.terminalReference = undefined;
     const snapshot = this.restoreBarrier.snapshot();
     this.reporter?.({

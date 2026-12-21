@@ -25,7 +25,7 @@ import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
-import type {OutputDiagnostics} from '../runtime/output-diagnostics';
+import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import {clock} from '../utils/clock';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
@@ -41,6 +41,14 @@ class InvalidSessionExtraOptionsError extends Error {
     this.name = 'InvalidSessionExtraOptionsError';
   }
 }
+
+/** Supplies output services for a window without coupling the window to their owner. */
+export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
+
+/** Keeps existing window callers independent from backpressure diagnostics. */
+export const NOOP_OUTPUT_DEPENDENCIES: WindowOutputDependencies = {
+  diagnostics: {recordBackpressure: () => {}}
+};
 
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   .object({
@@ -93,6 +101,7 @@ const handleDroppedURL = (url: string) => {
  *   the lane and writes them when the lane started this process.
  * @param fn - Runs once the window exists, before it is returned.
  * @param profileName - The profile whose configuration the window uses.
+ * @param outputDependencies - The output services supplied by the process root.
  * @returns The window, ready to load its page.
  *
  * @example
@@ -107,7 +116,7 @@ export function newWindow(
   markerSink: E2EMarkerSink,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile(),
-  outputDiagnostics?: OutputDiagnostics
+  outputDependencies: WindowOutputDependencies = NOOP_OUTPUT_DEPENDENCIES
 ): BrowserWindow {
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
@@ -148,7 +157,7 @@ export function newWindow(
   const outputRouter = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
-    (transition) => outputDiagnostics?.recordBackpressure(transition)
+    (transition) => outputDependencies.diagnostics.recordBackpressure(transition)
   );
   outputRouter.register(rpc);
 

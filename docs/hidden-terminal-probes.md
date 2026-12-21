@@ -375,11 +375,12 @@ and controller settings for comparison.
 For the automated tab check, run `make build-fast` followed by
 `bun run test:e2e:fast` on Linux or macOS with a display. The test in
 `test/e2e/terminal-restore.e2e.test.ts` holds an xterm parser callback across a
-tab switch. It checks hidden producer progress, input before release and the
-first visible counter. Playwright emulates focus, so the test uses real tab
-shortcuts. On macOS, the launcher selects `dist/mac-arm64` on Apple silicon and
-`dist/mac` on Intel processors. Use the independent window manager procedure
-above to measure document visibility changes.
+terminal tab switch and, separately, a visit to Settings. It checks hidden
+producer progress, input before release and the first visible counter.
+Playwright emulates focus, so the test uses real tab shortcuts. On macOS, the
+launcher selects `dist/mac-arm64` on Apple silicon and `dist/mac` on Intel
+processors. Use the independent window manager procedure above to measure
+document visibility changes.
 
 Use the same isolated controller with the following changes. Preserve all
 production callbacks. In `app/session-output-router.ts` record the flush before

@@ -25,7 +25,12 @@ export type RestoreDecision =
 /** Restore visibility policy independent of browser and xterm objects.
  * Example: shouldRestoreOutput({documentHidden: false, isActiveRootGroup: true}).
  */
-export function shouldRestoreOutput(input: {documentHidden: boolean; isActiveRootGroup: boolean}): boolean {
+export function shouldRestoreOutput(input: {
+  documentHidden: boolean;
+  isActiveRootGroup: boolean;
+  isSettingsSurfaceActive?: boolean;
+}): boolean {
+  if (input.isSettingsSurfaceActive) return false;
   return !input.documentHidden && input.isActiveRootGroup;
 }
 

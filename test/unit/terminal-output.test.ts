@@ -45,6 +45,12 @@ function fixture() {
   return {writes, element, terminal, paint: () => render(), content: () => content, refreshes: () => refreshes};
 }
 
+function writeSource(output: TerminalOutput, data: string, acknowledge: (bytes: number) => void): number {
+  const sourceBytes = output.recordReceivedBytes(data);
+  output.write(data, acknowledge, sourceBytes);
+  return sourceBytes;
+}
+
 describe('terminal restore', () => {
   test('withholds old frames until the restore watermark while output continues', async () => {
     const output = new TerminalOutput();
@@ -52,13 +58,13 @@ describe('terminal restore', () => {
     const acknowledgements: number[] = [];
     output.attach(f.terminal, f.element);
     output.updateVisibility(false, () => {});
-    for (let i = 0; i < 10; i++) output.write(`${i}`, (n) => acknowledgements.push(n));
+    for (let i = 0; i < 10; i++) writeSource(output, `${i}`, (n) => acknowledgements.push(n));
     let token = 0;
     output.updateVisibility(true, (value) => {
       token = value;
     });
     output.barrier(token, 10);
-    output.write('continued', () => {});
+    writeSource(output, 'continued', () => {});
     for (const entry of f.writes.slice(0, 9)) {
       entry.done();
       f.paint();
@@ -78,13 +84,14 @@ describe('terminal restore', () => {
     const output = new TerminalOutput();
     const f = fixture();
     const acknowledgements: number[] = [];
-    output.write('é\x1B[', (n) => acknowledgements.push(n));
-    output.write('31mready', (n) => acknowledgements.push(n));
+    writeSource(output, 'é\x1B[', (n) => acknowledgements.push(n));
+    writeSource(output, '31mready', (n) => acknowledgements.push(n));
     output.attach(f.terminal, f.element);
-    expect(f.writes.map((w) => w.data).join('')).toBe('é\x1B[31mready');
+    writeSource(output, '!', (n) => acknowledgements.push(n));
+    expect(f.writes.map((w) => w.data).join('')).toBe('é\x1B[31mready!');
     f.writes.forEach((w) => w.done());
     await Promise.resolve();
-    expect(acknowledgements).toEqual([12]);
+    expect(acknowledgements).toEqual([13]);
     output.detach();
   });
 
@@ -109,7 +116,7 @@ describe('terminal restore', () => {
     x.paint();
     expect(x.element.style.opacity).toBe('0');
     let parsed = false;
-    b.write('live', () => {
+    writeSource(b, 'live', () => {
       parsed = true;
     });
     y.writes[0].done();
@@ -127,7 +134,7 @@ describe('terminal restore', () => {
     const f = fixture();
     output.attach(f.terminal, f.element);
     output.updateVisibility(false, () => {});
-    output.write('pending', () => {});
+    writeSource(output, 'pending', () => {});
     let token = 0;
     output.updateVisibility(true, (n) => {
       token = n;
@@ -150,7 +157,7 @@ describe('terminal restore', () => {
     const f = fixture();
     output.attach(f.terminal, f.element);
     output.updateVisibility(false, () => {});
-    output.write('x', () => {});
+    writeSource(output, 'x', () => {});
     let token = 0;
     output.updateVisibility(true, (value) => {
       token = value;
@@ -169,7 +176,7 @@ describe('terminal restore', () => {
     const f = fixture();
     output.attach(f.terminal, f.element);
     let acknowledged = false;
-    output.write('pending', () => {
+    writeSource(output, 'pending', () => {
       acknowledged = true;
     });
     output.updateVisibility(false, () => {});
@@ -212,8 +219,8 @@ describe('terminal restore', () => {
     output.updateVisibility(true, (value) => {
       token = value;
     });
-    output.write('a', () => {});
-    output.write('b', () => {});
+    writeSource(output, 'a', () => {});
+    writeSource(output, 'b', () => {});
     output.barrier(token, 2);
     f.writes[0].done();
     expire();
@@ -259,8 +266,8 @@ describe('terminal restore', () => {
     const ackA: number[] = [];
     const ackB: number[] = [];
     for (let i = 0; i < 100; i++) {
-      a.write('a', (n) => ackA.push(n));
-      b.write('bb', (n) => ackB.push(n));
+      writeSource(a, 'a', (n) => ackA.push(n));
+      writeSource(b, 'bb', (n) => ackB.push(n));
     }
     x.writes.forEach((w) => w.done());
     y.writes.forEach((w) => w.done());
@@ -269,9 +276,9 @@ describe('terminal restore', () => {
     await Promise.resolve();
     expect(ackA).toEqual([100]);
     expect(ackB).toEqual([200]);
-    a.write('next slice', (n) => ackA.push(n));
+    writeSource(a, 'next slice', (n) => ackA.push(n));
     x.writes[100].done();
-    b.write('closed', (n) => ackB.push(n));
+    writeSource(b, 'closed', (n) => ackB.push(n));
     y.writes[100].done();
     b.close();
     await Promise.resolve();

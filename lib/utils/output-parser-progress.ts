@@ -1,5 +1,8 @@
 /** @file Tracks bytes accepted by xterm and coalesces parser acknowledgements. */
 export type OutputAcknowledgement = (bytes: number) => void;
+export type OutputAcknowledgementScheduler = (callback: () => void) => void;
+
+export const scheduleOutputAcknowledgement: OutputAcknowledgementScheduler = (callback) => queueMicrotask(callback);
 
 /** Maintains cumulative source offsets while terminal chunks are parsed.
  * Example: recordReceivedBytes(2) reserves two UTF-8 bytes.
@@ -10,6 +13,8 @@ export class OutputParserProgress {
   private pendingAcknowledgement: {bytes: number; acknowledge: OutputAcknowledgement} | undefined;
   private acknowledgementScheduled = false;
   private isClosed = false;
+
+  constructor(private readonly scheduleAcknowledgement = scheduleOutputAcknowledgement) {}
 
   /** Reserves transport bytes before plugin decoration. Example: recordReceivedBytes(2) returns 2. */
   recordReceivedBytes(bytes: number): number {
@@ -24,7 +29,7 @@ export class OutputParserProgress {
     this.pendingAcknowledgement = {bytes, acknowledge};
     if (this.acknowledgementScheduled) return;
     this.acknowledgementScheduled = true;
-    queueMicrotask(() => {
+    this.scheduleAcknowledgement(() => {
       this.acknowledgementScheduled = false;
       const pending = this.pendingAcknowledgement;
       this.pendingAcknowledgement = undefined;

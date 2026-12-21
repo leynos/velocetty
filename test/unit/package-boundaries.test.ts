@@ -112,10 +112,10 @@ for (const {content, expectedOutput, fixtureName, isRejected, title} of CHECKER_
 }
 
 test(
-  'only the renderer composition root can import the packaged diagnostics adapter',
+  'renderer code cannot import backend runtime diagnostics',
   async () => {
     for (const [file, specifier, status] of [
-      ['lib/index.tsx', '../app/runtime/output-diagnostics', 0],
+      ['lib/index.tsx', '../app/runtime/output-diagnostics', 1],
       ['lib/components/other.tsx', '../../app/runtime/output-diagnostics', 1]
     ] as const) {
       const rootDir = await createFixtureRoot();

@@ -12,13 +12,13 @@ import {webFrame} from 'electron';
 import {OutputRegistry} from './utils/output-registry';
 import {TerminalOutput} from './utils/terminal-output';
 import {createTerminalOutputReporter} from './utils/output-reporter';
-import {RESTORE_TIMEOUT_MS} from './utils/output-restore-barrier';
+import {defaultRestoreScheduler} from './utils/terminal-output';
+import {createDocumentVisibilitySource} from './utils/output-visibility';
 import {
-  OutputDiagnostics,
-  readOutputDiagnosticsConfig,
+  RestoreDiagnostics,
   type OutputDiagnosticsEnvironment,
   type OutputDiagnosticsConfig
-} from '../app/runtime/output-diagnostics';
+} from './utils/restore-diagnostics';
 import {OutputRegistryContext} from './components/output-registry-context';
 import Mousetrap from 'mousetrap';
 import {createRoot} from 'react-dom/client';
@@ -64,27 +64,23 @@ const memoiseMousetrap = () => {
 };
 
 const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
-  const diagnostics = new OutputDiagnostics({
+  const diagnostics = new RestoreDiagnostics({
     config,
     now: () => performance.now(),
-    info: (event) => console.info('[terminal-output]', event),
     warn: (event) => console.warn('[terminal-output]', event),
     debug: (event) => console.debug('[terminal-output]', event)
   });
   return new OutputRegistry(
     (uid) =>
-      new TerminalOutput(
-        (callback) => {
-          const timer = setTimeout(callback, RESTORE_TIMEOUT_MS);
-          return () => clearTimeout(timer);
-        },
-        {report: createTerminalOutputReporter((event) => diagnostics.recordRestore(uid, event))}
-      )
+      new TerminalOutput(defaultRestoreScheduler, {
+        report: createTerminalOutputReporter((event) => diagnostics.recordRestore(uid, event))
+      })
   );
 };
 
 const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
-  const outputs = createOutputRegistry(readOutputDiagnosticsConfig(environment));
+  const outputs = createOutputRegistry({debugEnabled: environment.VELOCETTY_OUTPUT_DEBUG === '1'});
+  const outputServices = {outputs, visibility: createDocumentVisibilitySource(document)};
   const mountElement = document.querySelector('#mount');
   if (!mountElement) {
     throw new Error('Expected renderer mount element with id "mount".');
@@ -124,7 +120,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
       const root = createRoot(mountElement);
       root.render(
         <Provider store={store}>
-          <OutputRegistryContext.Provider value={outputs}>
+          <OutputRegistryContext.Provider value={outputServices}>
             <CommandDispatcherProvider bundle={bundle}>
               <HyperContainer />
             </CommandDispatcherProvider>

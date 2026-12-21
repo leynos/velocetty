@@ -28,10 +28,7 @@ const layerRules = {
   }
 };
 
-const allowedImportExceptions = new Set([
-  'lib/components/term.tsx|../../app/utils/renderer-utils',
-  'lib/index.tsx|../app/runtime/output-diagnostics'
-]);
+const allowedImportExceptions = new Set(['lib/components/term.tsx|../../app/utils/renderer-utils']);
 
 /**
  * Extra rules inside the frontend layer for the command dispatcher.

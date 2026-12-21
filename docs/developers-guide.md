@@ -96,16 +96,12 @@ Dependency direction must remain one-way:
 
 `frontend` must not import `backend`, and `backend` must not import `frontend`.
 
-The boundary checker accepts two specific imports.
+The boundary checker accepts one specific import.
 
 - `lib/components/term.tsx` may import
   `../../app/utils/renderer-utils` to reuse `createRuntimeLatencyMetrics` as
   the single latency-metrics factory. This exception is explicitly allow-listed
   in `scripts/check-package-boundaries.mjs`.
-- `lib/index.tsx` may import `../app/runtime/output-diagnostics` to share
-  the same host-independent metrics implementation with the packaged main
-  process. Only this renderer entry point may use that path. The diagnostics
-  module receives its clock and log sinks from the caller.
 
 Use shared imports via TypeScript path aliases:
 
@@ -1167,7 +1163,10 @@ the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
 across plugin action replacements.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
-until mount. Three units coordinate the return to a visible pane.
+until mount using `PreAttachOutputQueue` in
+`lib/utils/preattach-output-queue.ts`. Pass the reserved offset to `write` or
+pass `null` for synthetic output. Three units coordinate the return to a
+visible pane.
 
 - `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
   completion and coalesces acknowledgements.
@@ -1193,12 +1192,12 @@ per session.
   `{uid, token, bytes}`. Ignore replies for superseded restores.
 
 Each session tracks the cumulative UTF-8 bytes sent to the renderer, excluding
-the UID prefix. Capture the offset before plugins decorate a write. Preserve its
-`outputBytes` field through middleware. Synthetic writes omit this field. Send
-the latest parser acknowledgement once per synchronous slice with a microtask.
-Keep that acknowledgement separate from rendering. A hidden terminal can parse
-without producing frames. Keep keyboard input and terminal replies independent
-of the output backlog.
+the UID prefix. Call `OutputRegistry.reserveSourceBytes(uid, data)` once before
+plugins decorate a write. Preserve its `outputBytes` field through middleware.
+Synthetic writes omit this field. Send the latest parser acknowledgement once
+per synchronous slice with a microtask. Keep that acknowledgement separate from
+rendering. A hidden terminal can parse without producing frames. Keep keyboard
+input and terminal replies independent of the output backlog.
 
 Plugin middleware must forward each source action in order. The first
 `SESSION_PTY_DATA` forwarded through its `next` callback for the same UID gets
@@ -1209,6 +1208,14 @@ forwarding a later one breaks cumulative accounting. To defer output, hold
 later writes for that session until the earlier write has been forwarded.
 Swallowing source actions can prevent acknowledgement and leave the producer
 paused. A fallback shell inherits the session's pause until parsing catches up.
+
+`createDocumentVisibilitySource` in `lib/utils/output-visibility.ts` supplies
+the document state and visibility subscription to the terminal component. A
+pane can show output when the document is visible, the pane belongs to the
+active root group and the terminal surface is active. Opening Settings moves
+the terminal surface off-screen while leaving the active root mounted.
+Returning from Settings therefore needs the same protection as a tab switch.
+Updates that leave visibility unchanged do not start a new restore.
 
 When a pane becomes active in a visible document, the main process flushes the
 batcher and replies with a fixed byte offset. The renderer waits for that
@@ -1226,11 +1233,19 @@ thresholds.
 
 ### Output diagnostics
 
-`OutputDiagnostics` in `app/runtime/output-diagnostics.ts` collects fixed-size
-local metrics. Its `snapshot()` reports pause, resume and reapplication counts,
-the last and peak pending byte counts sampled at transitions, restore outcome
-counts, latency count, total and maximum, and suppressed log counts. These
-aggregates have no session labels. Each process observes its own transitions.
+Only configuration types cross the process boundary through
+`shared/src/types/output-diagnostics.ts`. Each process keeps fixed-size local
+metrics without session labels. Call `snapshot()` on the relevant diagnostics
+instance to inspect the aggregates and suppressed log counts.
+
+- In `app/runtime/output-diagnostics.ts`, `BackpressureDiagnostics` pairs
+  `BackpressureMetrics` with `BackpressureLogger`. It counts pauses, resumes
+  and pause reapplications. It records the last and peak pending byte counts
+  sampled at transitions.
+- In `lib/utils/restore-diagnostics.ts`, `RestoreDiagnostics` pairs
+  `RestoreMetrics` in `lib/utils/restore-metrics.ts` with `RestoreLogger` in
+  `lib/utils/restore-logger.ts`. It counts restore outcomes and records the
+  count, total and maximum of latency samples.
 
 By default, the main process logs PTY pauses and resumes at info level. The
 renderer warns when a restore times out. Each diagnostics instance limits these

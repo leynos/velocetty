@@ -82,6 +82,7 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
     }
     const termRef = this.props.terms[uid];
     const props = getTermProps(uid, this.props, {
+      isSettingsSurfaceActive: this.props.isSettingsSurfaceActive,
       isTermActive: uid === this.props.activeSession,
       term: termRef ? termRef.term : null,
       fitAddon: termRef ? termRef.fitAddon : null,
@@ -139,7 +140,15 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
     // to this.bind.
     return (
       <OutputRegistryContext.Consumer>
-        {(outputs) => <Term ref_={this.onTermRef} key={uid} {...props} output={outputs?.lookup(uid)} />}
+        {(outputs) => (
+          <Term
+            ref_={this.onTermRef}
+            key={uid}
+            {...props}
+            output={outputs?.outputs.lookup(uid)}
+            outputVisibility={outputs?.visibility}
+          />
+        )}
       </OutputRegistryContext.Consumer>
     );
   }

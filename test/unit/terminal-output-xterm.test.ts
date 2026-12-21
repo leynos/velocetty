@@ -32,7 +32,10 @@ test('matches foreground cells, attributes, cursor, scrollback and terminal repl
     await new Promise<void>((resolve) => control.write(data, resolve));
     const output = new TerminalOutput();
     // Queue before attachment and split both escape sequences and UTF-16 pairs.
-    for (let index = 0; index < data.length; index++) output.write(data[index], noop);
+    for (let index = 0; index < data.length; index++) {
+      const chunk = data.slice(index, index + 1);
+      output.write(chunk, noop, output.recordReceivedBytes(chunk));
+    }
     let released = false;
     let entered: (release: () => void) => void = noop;
     const parserEntered = new Promise<() => void>((resolve) => {

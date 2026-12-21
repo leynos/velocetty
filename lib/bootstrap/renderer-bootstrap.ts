@@ -279,7 +279,7 @@ const registerRendererTransportEventHandlers = (
   register('session data', (data) => {
     const uid = data.slice(0, 36);
     const content = data.slice(36);
-    const outputBytes = outputs.ensureSession(uid).recordReceivedBytes(content);
+    const outputBytes = outputs.reserveSourceBytes(uid, content);
     store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
   });
   register('session data send', ({uid, data, escaped}) => {
