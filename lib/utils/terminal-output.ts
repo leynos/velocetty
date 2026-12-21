@@ -1,7 +1,8 @@
 /** @file Orders parsed terminal output and coordinates hidden-pane restoration. */
 import {OutputParserProgress} from './output-parser-progress';
 import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
-import {OutputRestoreBarrier} from './output-restore-barrier';
+import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS} from './output-restore-barrier';
+export type {RestoreReportEvent as TerminalOutputReport} from './output-restore-barrier';
 
 export interface OutputTerminal {
   write(data: string, callback: () => void): void;
@@ -11,18 +12,11 @@ export interface OutputTerminal {
 }
 
 const defaultScheduler: RestoreScheduler = (callback) => {
-  const timer = setTimeout(callback, 2000);
+  const timer = setTimeout(callback, RESTORE_TIMEOUT_MS);
   return () => clearTimeout(timer);
 };
 
-/** A privacy-safe event from output restoration. It contains no session or terminal content. */
-export type TerminalOutputReport = Parameters<NonNullable<OutputReport>>[0] & {
-  sequence: number;
-  restoreCount: number;
-  revealCount: number;
-  timeoutCount: number;
-};
-export type TerminalOutputReporter = (event: TerminalOutputReport) => void;
+export type TerminalOutputReporter = NonNullable<OutputReport>;
 export type TerminalOutputOptions = {report?: TerminalOutputReporter; now?: OutputClock};
 
 /** Preserves parser order and hides a terminal until its restore barrier renders.
@@ -33,22 +27,17 @@ export class TerminalOutput {
   private readonly presentation: OutputPresentation;
   private readonly restoreBarrier: OutputRestoreBarrier;
   private readonly reporter?: TerminalOutputReporter;
-  private sequence = 0;
-  private restoreCount = 0;
-  private revealCount = 0;
-  private timeoutCount = 0;
   private queue: {data: string; done: (bytes: number) => void; bytes: number | null}[] = [];
   private closed = false;
 
   constructor(schedule: RestoreScheduler = defaultScheduler, options: TerminalOutputOptions = {}) {
     this.reporter = options.report;
     this.restoreBarrier = new OutputRestoreBarrier();
-    const report: OutputReport = (event) => this.report(event);
     this.presentation = new OutputPresentation(
       this.restoreBarrier,
       schedule,
       options.now ?? performance.now.bind(performance),
-      report
+      options.report
     );
   }
 
@@ -93,7 +82,6 @@ export class TerminalOutput {
    */
   updateVisibility(visible: boolean, request: (token: number) => void): void {
     if (this.closed) return;
-    if (visible && !this.restoreBarrier.isVisible) this.restoreCount++;
     this.presentation.updateVisibility(visible, this.progress.received, this.progress.completed, request);
   }
 
@@ -101,19 +89,6 @@ export class TerminalOutput {
   barrier(token: number, bytes: number): void {
     if (this.closed) return;
     this.presentation.acceptBarrier(token, bytes, this.progress.completed);
-  }
-
-  private report(event: Parameters<NonNullable<OutputReport>>[0]): void {
-    if (event.kind === 'revealed') this.revealCount++;
-    if (event.kind === 'timeout') this.timeoutCount++;
-    this.sequence++;
-    this.reporter?.({
-      ...event,
-      sequence: this.sequence,
-      restoreCount: this.restoreCount,
-      revealCount: this.revealCount,
-      timeoutCount: this.timeoutCount
-    });
   }
 
   /** Detaches DOM ownership while retaining parser state for cached xterm remounts. */
@@ -130,7 +105,7 @@ export class TerminalOutput {
     this.queue = [];
     this.terminalReference = undefined;
     const snapshot = this.restoreBarrier.snapshot();
-    this.report({
+    this.reporter?.({
       kind: 'closed',
       token: snapshot.token,
       target: snapshot.target,

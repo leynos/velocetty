@@ -8,6 +8,7 @@ import {removeDirectoryWithRetry} from './cleanup-retry';
 
 type ResolveLaunchConfigOptions = Readonly<{
   platform?: NodeJS.Platform;
+  arch?: NodeJS.Architecture;
   ci?: string;
   electronDisableSandbox?: string;
   baseDir?: string;
@@ -311,6 +312,10 @@ export const startRendererConsoleMonitor = (
   };
 };
 
+// Electron Builder emits both bundles. Select native Electron for the
+// Playwright inspector handshake on Apple silicon CI workers.
+const macBundle = (arch = process.arch) => (arch === 'arm64' ? 'mac-arm64' : 'mac');
+
 /**
  * Resolves the packaged Electron binary path and platform-specific arguments.
  */
@@ -331,7 +336,7 @@ export const resolveLaunchConfig = (options: ResolveLaunchConfigOptions = {}) =>
       break;
     }
     case 'darwin': {
-      pathToBinary = path.join(baseDir, '../../dist/mac/Hyper.app/Contents/MacOS/Hyper');
+      pathToBinary = path.join(baseDir, '../../dist', macBundle(options.arch), 'Hyper.app/Contents/MacOS/Hyper');
       break;
     }
     case 'win32': {

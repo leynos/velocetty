@@ -11,6 +11,14 @@ import {webFrame} from 'electron';
 
 import {OutputRegistry} from './utils/output-registry';
 import {TerminalOutput} from './utils/terminal-output';
+import {createTerminalOutputReporter} from './utils/output-reporter';
+import {RESTORE_TIMEOUT_MS} from './utils/output-restore-barrier';
+import {
+  OutputDiagnostics,
+  readOutputDiagnosticsConfig,
+  type OutputDiagnosticsEnvironment,
+  type OutputDiagnosticsConfig
+} from '../app/runtime/output-diagnostics';
 import {OutputRegistryContext} from './components/output-registry-context';
 import Mousetrap from 'mousetrap';
 import {createRoot} from 'react-dom/client';
@@ -55,67 +63,83 @@ const memoiseMousetrap = () => {
   return mousetrapInstance;
 };
 
-const mountElement = document.querySelector('#mount');
-if (!mountElement) {
-  throw new Error('Expected renderer mount element with id "mount".');
-}
-
-const debugOutput = process.env.VELOCETTY_OUTPUT_DEBUG === '1';
-const outputs = new OutputRegistry((uid) => {
-  return new TerminalOutput(undefined, {
-    report: (event) => {
-      if (debugOutput) console.debug('[terminal-output]', {uid, ...event});
-    }
+const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
+  const diagnostics = new OutputDiagnostics({
+    config,
+    now: () => performance.now(),
+    info: (event) => console.info('[terminal-output]', event),
+    warn: (event) => console.warn('[terminal-output]', event),
+    debug: (event) => console.debug('[terminal-output]', event)
   });
-});
-startRendererApplication({
-  outputs,
-  actions: {
-    addNotificationMessage,
-    init,
-    loadConfig,
-    reloadConfig,
-    sessionActions,
-    settingsTabActions,
-    termGroupActions,
-    uiActions,
-    updaterActions
-  },
-  config,
-  configureStore: () => configureStore(outputs),
-  getBase64FileData,
-  mountApp: (store) => {
-    // One dispatcher for the whole renderer: keybindings, UI controls, and
-    // plugins all reach commands through this bundle.
-    const bundle = composeRendererDispatcher({
-      dispatch: store.dispatch,
-      emitHostCommand: (id) => transport.emit('command', id),
-      getMousetrap: memoiseMousetrap,
-      settingsSurface: {
-        isActive: () => store.getState().settingsTab.isActive === true,
-        closeTab: () => {
-          store.dispatch(settingsTabActions.closeSettingsTab());
+  return new OutputRegistry(
+    (uid) =>
+      new TerminalOutput(
+        (callback) => {
+          const timer = setTimeout(callback, RESTORE_TIMEOUT_MS);
+          return () => clearTimeout(timer);
+        },
+        {report: createTerminalOutputReporter((event) => diagnostics.recordRestore(uid, event))}
+      )
+  );
+};
+
+const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
+  const outputs = createOutputRegistry(readOutputDiagnosticsConfig(environment));
+  const mountElement = document.querySelector('#mount');
+  if (!mountElement) {
+    throw new Error('Expected renderer mount element with id "mount".');
+  }
+
+  startRendererApplication({
+    outputs,
+    actions: {
+      addNotificationMessage,
+      init,
+      loadConfig,
+      reloadConfig,
+      sessionActions,
+      settingsTabActions,
+      termGroupActions,
+      uiActions,
+      updaterActions
+    },
+    config,
+    configureStore: () => configureStore(outputs),
+    getBase64FileData,
+    mountApp: (store) => {
+      // One dispatcher for the whole renderer: keybindings, UI controls, and
+      // plugins all reach commands through this bundle.
+      const bundle = composeRendererDispatcher({
+        dispatch: store.dispatch,
+        emitHostCommand: (id) => transport.emit('command', id),
+        getMousetrap: memoiseMousetrap,
+        settingsSurface: {
+          isActive: () => store.getState().settingsTab.isActive === true,
+          closeTab: () => {
+            store.dispatch(settingsTabActions.closeSettingsTab());
+          }
         }
-      }
-    });
+      });
 
-    const root = createRoot(mountElement);
-    root.render(
-      <Provider store={store}>
-        <OutputRegistryContext.Provider value={outputs}>
-          <CommandDispatcherProvider bundle={bundle}>
-            <HyperContainer />
-          </CommandDispatcherProvider>
-        </OutputRegistryContext.Provider>
-      </Provider>
-    );
+      const root = createRoot(mountElement);
+      root.render(
+        <Provider store={store}>
+          <OutputRegistryContext.Provider value={outputs}>
+            <CommandDispatcherProvider bundle={bundle}>
+              <HyperContainer />
+            </CommandDispatcherProvider>
+          </OutputRegistryContext.Provider>
+        </Provider>
+      );
 
-    return root;
-  },
-  platform: process.platform,
-  plugins,
-  rpc,
-  transport,
-  webFrame,
-  windowObject: globalThis
-});
+      return root;
+    },
+    platform: process.platform,
+    plugins,
+    rpc,
+    transport,
+    webFrame,
+    windowObject: globalThis
+  });
+};
+startRenderer(process.env);

@@ -2,13 +2,19 @@
  * @file Packaged Electron regression for hidden terminal output recovery.
  * Usage: Prepare a packaged app, then run with RUN_E2E=1.
  */
+import {once} from 'node:events';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 import type {ElectronApplication, Page} from 'playwright';
 import fs from 'fs-extra';
-import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
+import {
+  createIsolatedE2EEnvironment,
+  resolveLaunchConfig,
+  waitForRendererReady,
+  withTimeout
+} from './electron-e2e-helpers';
 
 const shouldRun = process.env.RUN_E2E === '1' && process.platform !== 'win32';
 const restoreTest = shouldRun ? test : test.skip;
@@ -214,12 +220,35 @@ const counterFixtureCommand =
 const launchPackagedApp = async (isolatedEnvironment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) => {
   const {pathToBinary, launchArgs} = resolveLaunchConfig();
   if (!(await fs.pathExists(pathToBinary))) throw new Error(`Missing packaged app at ${pathToBinary}.`);
-  return _electron.launch({
-    executablePath: pathToBinary,
-    args: [...launchArgs],
-    env: {...isolatedEnvironment.env, VELOCETTY_OUTPUT_DEBUG: '1'},
-    timeout: 20_000
-  });
+  const started = performance.now();
+  return _electron
+    .launch({
+      executablePath: pathToBinary,
+      args: [...launchArgs],
+      env: {...isolatedEnvironment.env, VELOCETTY_OUTPUT_DEBUG: '1'},
+      timeout: process.env.CI === 'true' ? 30_000 : 20_000
+    })
+    .catch((error: unknown) => {
+      const elapsed = Math.round(performance.now() - started);
+      throw new Error(`Packaged Electron launch failed on ${process.platform}/${process.arch} after ${elapsed} ms`, {
+        cause: error
+      });
+    });
+};
+
+const closePackagedApp = async (app: ElectronApplication) => {
+  const child = app.process();
+  try {
+    await withTimeout(app.close(), 5000);
+  } catch (error) {
+    // A stalled close must not leave the test process writing into a removed home.
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGKILL');
+      await withTimeout(exited, 5000);
+    }
+    throw error;
+  }
 };
 
 const watchOutputTransitions = (page: Page) => {
@@ -337,12 +366,12 @@ restoreTest(
     let app: ElectronApplication | undefined;
     try {
       app = await launchPackagedApp(isolated);
-      const page = await app.firstWindow();
+      const page = await app.firstWindow({timeout: 10_000});
       const readTransitionCount = watchOutputTransitions(page);
       await runRestoreScenario(page, isolated.tempHome, readTransitionCount);
     } finally {
       try {
-        if (app) await app.close();
+        if (app) await closePackagedApp(app);
       } finally {
         await isolated.cleanup();
       }

@@ -8,6 +8,7 @@ import {
   isOutputByteOffset
 } from '../../lib/utils/terminal-output';
 import {shouldRestoreOutput} from '../../lib/utils/output-restore-barrier';
+import {createTerminalOutputReporter, type EnrichedTerminalOutputReport} from '../../lib/utils/output-reporter';
 
 const noop = () => {};
 
@@ -283,7 +284,7 @@ describe('terminal restore', () => {
     a.close();
   });
   test('reports restore progress without terminal content or session identity', () => {
-    const reports: TerminalOutputReport[] = [];
+    const reports: EnrichedTerminalOutputReport[] = [];
     let now = 10;
     let expire = noop;
     const output = new TerminalOutput(
@@ -291,7 +292,10 @@ describe('terminal restore', () => {
         expire = callback;
         return noop;
       },
-      {now: () => now, report: (event) => reports.push(event)}
+      {
+        now: () => now,
+        report: createTerminalOutputReporter((event) => reports.push(event))
+      }
     );
     const f = fixture();
     output.attach(f.terminal, f.element);

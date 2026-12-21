@@ -377,19 +377,20 @@ For the automated tab check, run `make build-fast` followed by
 `test/e2e/terminal-restore.e2e.test.ts` holds an xterm parser callback across a
 tab switch. It checks hidden producer progress, input before release and the
 first visible counter. Playwright emulates focus, so the test uses real tab
-shortcuts. Use the independent window manager procedure above to measure
-document visibility changes.
+shortcuts. On macOS, the launcher selects `dist/mac-arm64` on Apple silicon and
+`dist/mac` on Intel processors. Use the independent window manager procedure
+above to measure document visibility changes.
 
 Use the same isolated controller with the following changes. Preserve all
 production callbacks. In `app/session-output-router.ts` record the flush before
 emitting `session data` and record the token and byte target before emitting
-`session output barrier`. Capture validated offsets at `session output ack`.
-Register the diagnostic OSC handler and render probe on the terminal before
-attaching the output writer in `lib/components/term.tsx`. Wrap the instance's
-`write` to capture completion time and then call its original callback. Match
-ordinals within each session. At the end of each render dispatch use a
-microtask to sample the terminal's eligibility for display, including ancestor
-opacity.
+`session output barrier`. Capture validated offsets at `session output ack` in
+`app/session-output-router.ts`. Register the diagnostic OSC handler and render
+probe on the terminal before attaching the output writer in
+`lib/components/term.tsx`. Wrap the instance's `write` to capture completion
+time and then call its original callback. Match ordinals within each session.
+At the end of each render dispatch use a microtask to sample the terminal's
+eligibility for display, including ancestor opacity.
 
 ```js
 queueMicrotask(() => {

@@ -76,6 +76,8 @@ test('document and tab visibility drive restore requests through the actual comp
       });
       document.dispatchEvent(new Event('visibilitychange'));
       expect(transportMock.emit).toHaveBeenCalledTimes(1);
+      instance.componentDidUpdate(instance.props);
+      expect(transportMock.emit).toHaveBeenCalledTimes(1);
       let previous = instance.props;
       instance.props = {...previous, isActiveRootGroup: false};
       instance.componentDidUpdate(previous);

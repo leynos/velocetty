@@ -1,6 +1,6 @@
 /** @file Owns the DOM and xterm rendering adapter for output restoration. */
 import type {OutputTerminal} from './terminal-output';
-import {OutputRestoreBarrier, type RestoreReportEvent} from './output-restore-barrier';
+import {OutputRestoreBarrier, type RestoreDecision, type RestoreReportEvent} from './output-restore-barrier';
 
 export type OutputReport = (event: RestoreReportEvent) => void;
 export type OutputClock = () => number;
@@ -31,19 +31,19 @@ export class OutputPresentation {
 
   updateVisibility(visible: boolean, received: number, completed: number, request: (token: number) => void): void {
     this.completed = completed;
-    const change = this.barrier.updateVisibility(visible, this.now());
+    const change = this.barrier.updateVisibility({visible, now: this.now()});
     if (change === 'unchanged') return;
     this.clearPendingPresentation();
     this.paintSuppression();
     if (change === 'hidden') return;
     this.report?.({kind: 'requested', token: change.token, received, completed});
-    this.cancelTimeout = this.schedule(() => this.reveal('timeout', this.completed));
+    this.cancelTimeout = this.schedule(() => this.expire(change.token));
     request(change.token);
   }
 
   acceptBarrier(token: number, target: number, completed: number): void {
     this.completed = completed;
-    if (!this.barrier.acceptBarrier(token, target)) return;
+    if (!this.barrier.acceptBarrier({token, target})) return;
     this.report?.({kind: 'barrier', token, target, completed});
     this.checkParserProgress(completed);
   }
@@ -53,23 +53,25 @@ export class OutputPresentation {
     if (!this.barrier.canReveal(completed)) return;
     const terminal = this.terminal;
     if (terminal === undefined || this.render !== undefined) return;
-    this.render = terminal.onRender(() => this.reveal('revealed', this.completed));
+    this.render = terminal.onRender(() => this.reveal());
     terminal.refresh(0, terminal.rows - 1);
   }
 
-  private reveal(kind: 'revealed' | 'timeout', completed: number): void {
-    const snapshot = this.barrier.finish();
-    if (!snapshot) return;
+  private expire(token: number): void {
+    const decision = this.barrier.expire({token, completed: this.completed, now: this.now()});
+    if (decision) this.applyDecision(decision);
+  }
+
+  private reveal(): void {
+    const decision = this.barrier.reveal({completed: this.completed, now: this.now()});
+    if (decision) this.applyDecision(decision);
+  }
+
+  private applyDecision(decision: RestoreDecision): void {
     this.clearPendingPresentation();
-    if (kind === 'timeout') this.terminal?.refresh(0, this.terminal.rows - 1);
+    if (decision.reason === 'timeout') this.terminal?.refresh(0, this.terminal.rows - 1);
     this.paintSuppression();
-    this.report?.({
-      kind,
-      token: snapshot.token,
-      target: snapshot.target,
-      completed,
-      latencyMs: Math.max(0, this.now() - snapshot.startedAt)
-    });
+    this.report?.(decision.report);
   }
 
   private paintSuppression(): void {

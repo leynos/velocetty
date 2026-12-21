@@ -96,12 +96,16 @@ Dependency direction must remain one-way:
 
 `frontend` must not import `backend`, and `backend` must not import `frontend`.
 
-Approved exception:
+The boundary checker accepts two specific imports.
 
 - `lib/components/term.tsx` may import
   `../../app/utils/renderer-utils` to reuse `createRuntimeLatencyMetrics` as
   the single latency-metrics factory. This exception is explicitly allow-listed
   in `scripts/check-package-boundaries.mjs`.
+- `lib/index.tsx` may import `../app/runtime/output-diagnostics` to share
+  the same host-independent metrics implementation with the packaged main
+  process. Only this renderer entry point may use that path. The diagnostics
+  module receives its clock and log sinks from the caller.
 
 Use shared imports via TypeScript path aliases:
 
@@ -1137,21 +1141,43 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ## Terminal output during hide and restore
 
-[ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy. In
-the main process, `DataBatcher` in `app/session-data-batcher.ts` decodes and
-batches PTY output. `SessionOutputFlow` in `app/session-output-flow.ts` tracks
-progress against `OUTPUT_HIGH_WATER_BYTES` and `OUTPUT_LOW_WATER_BYTES`.
-`SessionOutputRouter` in `app/session-output-router.ts` binds those flows to
-the window's inter-process communication (IPC) handlers and PTYs.
+[ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.
+
+### Session and renderer modules
+
+In the main process, `createSessionEnvironment(profile, shell)` in
+`app/session-environment.ts` builds the profile-aware PTY environment.
+`resolveSessionExit` in `app/session-exit.ts` classifies PTY exits.
+`formatSessionExitMessage` in `app/session-exit-message.ts` formats the startup
+fallback diagnostic.
+
+`DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
+`SessionOutputFlow` in `app/session-output-flow.ts` tracks progress against
+`OUTPUT_HIGH_WATER_BYTES` and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
+`app/session-output-router.ts` validates inter-process communication (IPC)
+messages. It routes them by UID to `SessionOutputChannel` in
+`app/session-output-channel.ts`. Each channel connects one PTY to its flow and
+flushes the batcher before emitting a restore barrier.
 
 The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
-`lib/index.tsx` and shares it with bootstrap, middleware and terminal panes.
-Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
-until mount. `OutputParserProgress` tracks completion, `OutputRestoreBarrier`
-checks the restore token and offset, and `OutputPresentation` controls the
-xterm refresh and pane opacity. In `lib/store/plugin-output-metadata.ts`,
+`lib/index.tsx` and shares it with bootstrap and middleware.
+`OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
+the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
 `runPluginMiddleware` and `preserveOutputMetadata` carry the original offsets
 across plugin action replacements.
+
+Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
+until mount. Three units coordinate the return to a visible pane.
+
+- `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
+  completion and coalesces acknowledgements.
+- `OutputRestoreBarrier` in `lib/utils/output-restore-barrier.ts` checks the
+  restore token and offset. It owns the `RESTORE_TIMEOUT_MS` policy and decides
+  whether a timeout still applies to the current restore.
+- `OutputPresentation` in `lib/utils/output-presentation.ts` controls the
+  xterm refresh and pane opacity.
+
+### Delivery and recovery
 
 Bootstrap calls `ensureSession(uid)` on session creation. Use `lookup(uid)` for
 late callbacks so they cannot recreate a closed session. Session exit calls
@@ -1198,14 +1224,25 @@ peak above 512 KiB. A blocked child may stop writing or reading input. Include
 child timestamps and a second active pane when testing changes to these
 thresholds.
 
-Launch with `VELOCETTY_OUTPUT_DEBUG=1` to inspect `[terminal-output]` events.
-The main process reports pause, resume and pause reapplication with byte
-counts. The renderer reports restore requests, targets and completion or
-timeout with elapsed milliseconds. Match events by session UID. Compare the
-completed offset with the target before interpreting a slow redraw. These
-diagnostics omit terminal content and keyboard input. See the
-[probe procedure](hidden-terminal-probes.md) for correlated measurements in an
-isolated test session.
+### Output diagnostics
+
+`OutputDiagnostics` in `app/runtime/output-diagnostics.ts` collects fixed-size
+local metrics. Its `snapshot()` reports pause, resume and reapplication counts,
+the last and peak pending byte counts sampled at transitions, restore outcome
+counts, latency count, total and maximum, and suppressed log counts. These
+aggregates have no session labels. Each process observes its own transitions.
+
+By default, the main process logs PTY pauses and resumes at info level. The
+renderer warns when a restore times out. Each diagnostics instance limits these
+messages to one per second per category. No terminal content or keyboard input
+enters the logs. Match events by the opaque session UID and compare the
+completed offset with the target to diagnose a slow redraw.
+
+Launch with `VELOCETTY_OUTPUT_DEBUG=1` to see additional `[terminal-output]`
+events for restore requests, targets, reveals, closure and pause reapplication.
+`createTerminalOutputReporter` in `lib/utils/output-reporter.ts` counts restore
+events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
+correlated measurements in an isolated test session.
 
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 

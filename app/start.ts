@@ -17,6 +17,7 @@ import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
+import {OutputDiagnostics, readOutputDiagnosticsConfig} from './runtime/output-diagnostics';
 import {installCLI} from './utils/cli-install';
 import {configureGpuMode} from './utils/configure-gpu';
 import * as systemContextMenu from './utils/system-context-menu';
@@ -175,6 +176,13 @@ export type StartMainProcessOptions = Readonly<{
  * ```
  */
 export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
+  const outputDiagnostics = new OutputDiagnostics({
+    config: readOutputDiagnosticsConfig({VELOCETTY_OUTPUT_DEBUG: process.env.VELOCETTY_OUTPUT_DEBUG}),
+    now: () => performance.now(),
+    info: (event) => console.info('[terminal-output]', event),
+    warn: (event) => console.warn('[terminal-output]', event),
+    debug: (event) => console.debug('[terminal-output]', event)
+  });
   // The settings tab and the plugin runtime share the port the config root
   // already watches and sweeps through. The process-supplied writer values
   // live at this outermost root, so every composition receives them as
@@ -250,7 +258,15 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             [startX, startY] = config.windowDefaults.windowPosition;
           }
 
-          const hwin = newWindow({width, height, x: startX, y: startY}, cfg, execCommand, markerSink, fn, profileName);
+          const hwin = newWindow(
+            {width, height, x: startX, y: startY},
+            cfg,
+            execCommand,
+            markerSink,
+            fn,
+            profileName,
+            outputDiagnostics
+          );
           windowSet.add(hwin);
           void hwin.loadURL(url);
 

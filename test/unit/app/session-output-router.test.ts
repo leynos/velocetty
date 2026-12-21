@@ -124,6 +124,7 @@ describe('SessionOutputRouter', () => {
     session.batcher = {flush: () => session.emitData('€')};
     router.attach(uid, session);
 
+    session.emitData('');
     rpc.dispatch('session output restore', {uid, token: 9});
     expect(rpc.sent).toEqual([
       {event: 'session data', payload: `${uid}€`},

@@ -1,24 +1,27 @@
-/** @file Routes PTY output acknowledgements and restore barriers. */
+/** @file Adapts renderer output IPC to per-session output channels. */
 import {z} from 'zod';
 
+import {SessionOutputChannel} from './session-output-channel';
+import type {SessionId} from '@shared/types/common';
+import type {OutputFlowState, OutputFlowTransition} from './session-output-flow';
 import {asSessionId} from './utils/shared-ids';
-import {SessionOutputFlow} from './session-output-flow';
 
-export type SessionOutputTransition = {
+export type SessionOutputTransition = OutputFlowState & {
   uid: string;
-  transition: 'paused' | 'resumed' | 'reapplied';
-  producedBytes: number;
-  acknowledgedBytes: number;
-  pendingBytes: number;
-  pauseCount: number;
-  resumeCount: number;
-  reapplyCount: number;
+  transition: OutputFlowTransition;
 };
 
-type SessionOutputSession = {
+/** Session events and PTY controls consumed by the output adapter. */
+export type SessionOutputSession = {
   batcher: {flush(): void} | null;
   pty: {pause(): void; resume(): void} | null;
   on(event: 'data' | 'exit' | 'pty ready', listener: (data?: string) => void): void;
+};
+
+type SessionOutputData = {
+  uid: string;
+  channel: SessionOutputChannel;
+  data: string | undefined;
 };
 
 type SessionOutputRpc = {
@@ -29,22 +32,21 @@ type SessionOutputRpc = {
 const outputAckSchema = z.object({uid: z.uuid(), bytes: z.number().int().nonnegative()});
 const outputRestoreSchema = z.object({uid: z.uuid(), token: z.number().int().nonnegative()});
 
-/** Owns per-session output flow state and its main-process IPC handlers.
+/** Owns registered output IPC events and maps them to per-session channels.
  *
  * @example
  * ```ts
- * const router = new SessionOutputRouter((data) => rpc.emit('session data', data), (barrier) => rpc.emit('session output barrier', barrier));
+ * const router = new SessionOutputRouter(sendData, sendBarrier, report);
  * router.register(rpc);
  * router.attach(uid, session);
  * ```
  */
 export class SessionOutputRouter {
-  private readonly sessions = new Map<string, SessionOutputSession>();
-  private readonly flows = new Map<string, SessionOutputFlow>();
+  private readonly channels = new Map<string, SessionOutputChannel>();
 
   constructor(
     private readonly emitData: (data: string) => void,
-    private readonly emitBarrier: (payload: {uid: string; token: number; bytes: number}) => void,
+    private readonly emitBarrier: (payload: {uid: SessionId; token: number; bytes: number}) => void,
     private readonly reportTransition?: (transition: SessionOutputTransition) => void
   ) {}
 
@@ -52,61 +54,69 @@ export class SessionOutputRouter {
     rpc.on('session output ack', (payload) => {
       const parsed = outputAckSchema.safeParse(payload);
       if (!parsed.success) return;
-      this.flows.get(parsed.data.uid)?.acknowledge(parsed.data.bytes);
+      this.channels.get(parsed.data.uid)?.acknowledge(parsed.data.bytes);
     });
     rpc.on('session output restore', (payload) => {
       const parsed = outputRestoreSchema.safeParse(payload);
       if (!parsed.success) return;
-      this.restore(parsed.data.uid, parsed.data.token);
+      this.channels.get(parsed.data.uid)?.restore(parsed.data.token);
     });
   }
 
   attach(uid: string, session: SessionOutputSession): void {
     this.close(uid);
-    this.sessions.set(uid, session);
-    const flow = new SessionOutputFlow(
-      (paused) => {
+    const channel = this.createChannel(uid, session);
+    this.channels.set(uid, channel);
+    this.bindSessionEvents(uid, session, channel);
+  }
+
+  private createChannel(uid: string, session: SessionOutputSession): SessionOutputChannel {
+    return new SessionOutputChannel({
+      setPaused: (paused) => {
         if (paused) session.pty?.pause();
         else session.pty?.resume();
       },
-      (transition, state) => this.reportTransition?.({uid, transition, ...state})
-    );
-    this.flows.set(uid, flow);
-
-    session.on('data', (data) => {
-      if (!this.isCurrent(uid, flow) || data === undefined) return;
-      const payload = data.slice(uid.length);
-      flow.recordProduced(Buffer.byteLength(payload, 'utf8'));
-      this.emitData(data);
+      flush: () => session.batcher?.flush(),
+      emitBarrier: (token, bytes) => this.emitBarrier({uid: asSessionId(uid), token, bytes}),
+      reportTransition: (transition, state) => this.reportTransition?.({uid, transition, ...state})
     });
-    session.on('pty ready', () => {
-      if (this.isCurrent(uid, flow)) flow.reapplyPause();
-    });
-    session.on('exit', () => this.close(uid, flow));
   }
 
-  close(uid: string, expectedFlow?: SessionOutputFlow): void {
-    const flow = this.flows.get(uid);
-    if (!flow) return;
-    if (expectedFlow !== undefined && flow !== expectedFlow) return;
-    flow.close();
-    this.flows.delete(uid);
-    this.sessions.delete(uid);
+  private bindSessionEvents(uid: string, session: SessionOutputSession, channel: SessionOutputChannel): void {
+    session.on('data', (data) => {
+      this.forwardSessionData({uid, channel, data});
+    });
+    session.on('pty ready', () => {
+      if (this.isCurrent(uid, channel)) channel.reapplyPause();
+    });
+    session.on('exit', () => {
+      this.close(uid, channel);
+    });
+  }
+
+  private forwardSessionData({uid, channel, data}: SessionOutputData): void {
+    if (data === undefined) return;
+    if (!this.isCurrent(uid, channel)) return;
+    if (!data.startsWith(uid)) return;
+    const output = data.slice(uid.length);
+    if (output.length === 0) return;
+    channel.recordProduced(Buffer.byteLength(output, 'utf8'));
+    this.emitData(data);
+  }
+
+  close(uid: string, expectedChannel?: SessionOutputChannel): void {
+    const channel = this.channels.get(uid);
+    if (!channel) return;
+    if (expectedChannel !== undefined && channel !== expectedChannel) return;
+    channel.close();
+    this.channels.delete(uid);
   }
 
   closeAll(): void {
-    for (const [uid, flow] of this.flows) this.close(uid, flow);
+    for (const [uid, channel] of this.channels) this.close(uid, channel);
   }
 
-  private restore(uid: string, token: number): void {
-    const session = this.sessions.get(uid);
-    const flow = this.flows.get(uid);
-    if (!session || !flow) return;
-    session.batcher?.flush();
-    this.emitBarrier({uid: asSessionId(uid), token, bytes: flow.produced});
-  }
-
-  private isCurrent(uid: string, flow: SessionOutputFlow): boolean {
-    return this.flows.get(uid) === flow;
+  private isCurrent(uid: string, channel: SessionOutputChannel): boolean {
+    return this.channels.get(uid) === channel;
   }
 }

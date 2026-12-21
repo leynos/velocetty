@@ -25,6 +25,7 @@ import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
+import type {OutputDiagnostics} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import {clock} from '../utils/clock';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
@@ -105,7 +106,8 @@ export function newWindow(
   execCommand: CommandDispatcher,
   markerSink: E2EMarkerSink,
   fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile()
+  profileName: string = getDefaultProfile(),
+  outputDiagnostics?: OutputDiagnostics
 ): BrowserWindow {
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
@@ -143,11 +145,10 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const outputFlowDebugEnabled = process.env.VELOCETTY_OUTPUT_DEBUG === '1';
   const outputRouter = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
-    outputFlowDebugEnabled ? (transition) => console.debug('[terminal-output]', transition) : undefined
+    (transition) => outputDiagnostics?.recordBackpressure(transition)
   );
   outputRouter.register(rpc);
 

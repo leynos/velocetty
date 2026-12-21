@@ -110,3 +110,26 @@ for (const {content, expectedOutput, fixtureName, isRejected, title} of CHECKER_
     CHECKER_TIMEOUT_MS
   );
 }
+
+test(
+  'only the renderer composition root can import the packaged diagnostics adapter',
+  async () => {
+    for (const [file, specifier, status] of [
+      ['lib/index.tsx', '../app/runtime/output-diagnostics', 0],
+      ['lib/components/other.tsx', '../../app/runtime/output-diagnostics', 1]
+    ] as const) {
+      const rootDir = await createFixtureRoot();
+      try {
+        await writeFixture(
+          rootDir,
+          file,
+          `import {OutputDiagnostics} from '${specifier}';\nconsole.log(OutputDiagnostics);\n`
+        );
+        expect(runChecker(rootDir).status).toBe(status);
+      } finally {
+        await rm(rootDir, {recursive: true, force: true});
+      }
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);

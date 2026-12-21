@@ -1086,6 +1086,8 @@ export default class Term extends React.PureComponent<
     }
   }
 
+  // Every component update synchronizes eligibility. The output handle only
+  // requests a barrier when visibility actually changes from hidden to visible.
   syncOutputVisibility = () => {
     this.props.output?.updateVisibility(
       shouldRestoreOutput({documentHidden: document.hidden, isActiveRootGroup: this.props.isActiveRootGroup}),
