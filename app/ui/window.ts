@@ -47,7 +47,11 @@ export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagno
 
 /** Keeps existing window callers independent from backpressure diagnostics. */
 export const NOOP_OUTPUT_DEPENDENCIES: WindowOutputDependencies = {
-  diagnostics: {recordBackpressure: () => {}}
+  diagnostics: {
+    recordBackpressure: () => {},
+    recordRejectedIpc: () => {},
+    beginSessionOutputBarrier: () => () => {}
+  }
 };
 
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
@@ -157,7 +161,8 @@ export function newWindow(
   const outputRouter = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
-    (transition) => outputDependencies.diagnostics.recordBackpressure(transition)
+    (transition) => outputDependencies.diagnostics.recordBackpressure(transition),
+    outputDependencies.diagnostics
   );
   outputRouter.register(rpc);
 

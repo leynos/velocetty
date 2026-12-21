@@ -6,4 +6,5 @@ import type {OutputRegistry} from '../utils/output-registry';
 export const OutputRegistryContext = createContext<{
   outputs: OutputRegistry;
   visibility: OutputVisibilitySource;
+  requestRestore: (uid: string, token: number) => void;
 } | null>(null);

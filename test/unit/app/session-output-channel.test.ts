@@ -19,14 +19,14 @@ describe('SessionOutputChannel', () => {
     expect(actions).toEqual(['pause']);
 
     channel.reapplyPause();
-    channel.restore(7);
+    expect(channel.restore(7)).toBe(true);
     expect(actions).toEqual(['pause', 'pause', 'flush', `barrier:7:${OUTPUT_HIGH_WATER_BYTES}`]);
 
     expect(channel.acknowledge(OUTPUT_HIGH_WATER_BYTES)).toBe(true);
     channel.close();
     channel.recordProduced(100);
     expect(channel.acknowledge(OUTPUT_HIGH_WATER_BYTES + 1)).toBe(false);
-    channel.restore(8);
+    expect(channel.restore(8)).toBe(false);
     expect(actions).toEqual(['pause', 'pause', 'flush', `barrier:7:${OUTPUT_HIGH_WATER_BYTES}`, 'resume']);
     expect(transitions).toEqual(['paused', 'reapplied', 'resumed']);
   });

@@ -5,10 +5,10 @@ import type {RestoreReportEvent} from '../../lib/utils/output-restore-barrier';
 
 const restoreEvents: RestoreReportEvent[] = [
   {kind: 'requested', token: 1, received: 12, completed: 4},
-  {kind: 'barrier', token: 1, target: 12, completed: 4},
+  {kind: 'barrier', token: 1, target: 12, completed: 4, latencyMs: 8},
   {kind: 'revealed', token: 1, target: 12, completed: 12, latencyMs: 8},
   {kind: 'timeout', token: 2, target: undefined, completed: 12, latencyMs: 2000},
-  {kind: 'closed', token: 2, target: undefined, completed: 12}
+  {kind: 'closed', token: 2, target: undefined, completed: 12, latencyMs: 5}
 ];
 
 test('adds ordered counters without adding terminal or session content', () => {
@@ -30,6 +30,6 @@ test('adds ordered counters without adding terminal or session content', () => {
 test('keeps counters local to each reporter', () => {
   const reports: EnrichedTerminalOutputReport[] = [];
   const reporter = createTerminalOutputReporter((event) => reports.push(event));
-  reporter({kind: 'barrier', token: 1, target: 0, completed: 0});
+  reporter({kind: 'barrier', token: 1, target: 0, completed: 0, latencyMs: 0});
   expect(reports[0]).toMatchObject({sequence: 1, restoreCount: 0, revealCount: 0, timeoutCount: 0});
 });

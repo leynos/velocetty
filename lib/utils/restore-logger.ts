@@ -16,11 +16,27 @@ export type RestoreLog = {
   revealCount?: number;
   timeoutCount?: number;
 };
+export type RestoreSpan = {
+  kind: 'span';
+  operation: 'restore' | 'barrier-round-trip';
+  phase: 'begin' | 'finish';
+  uid: string;
+  token: number;
+  outcome?: 'received' | 'revealed' | 'timeout' | 'closed';
+  elapsedMs?: number;
+};
+export type RestoreSummary = {
+  kind: 'summary';
+  outcomes: {revealed: number; timeout: number; closed: number};
+  latency: {count: number; totalMs: number; maxMs: number};
+  suppressedTimeoutLogs: number;
+};
+export type RestoreDebugLog = RestoreLog | RestoreSpan | RestoreSummary;
 export type RestoreLoggerPorts = {
   config: OutputDiagnosticsConfig;
   now: () => number;
   warn: (event: RestoreLog) => void;
-  debug: (event: RestoreLog) => void;
+  debug: (event: RestoreDebugLog) => void;
 };
 
 /** Logs transitions without retaining session data. Example: logger.record(uid, event). */
@@ -38,6 +54,7 @@ export class RestoreLogger {
       latencyMs: 'latencyMs' in event ? event.latencyMs : undefined
     };
     if (event.kind === 'timeout') {
+      if (this.ports.config.debugEnabled) this.recordSpans(uid, event);
       const now = this.ports.now();
       if (now - this.lastWarningAt < RESTORE_LOG_INTERVAL_MS) {
         this.suppressed = boundedMetric(this.suppressed + 1);
@@ -48,6 +65,7 @@ export class RestoreLogger {
       return;
     }
     if (!this.ports.config.debugEnabled) return;
+    this.recordSpans(uid, event);
     this.ports.debug({
       ...record,
       received: 'received' in event ? event.received : undefined,
@@ -56,6 +74,23 @@ export class RestoreLogger {
       revealCount: boundedMetric(event.revealCount),
       timeoutCount: boundedMetric(event.timeoutCount)
     });
+  }
+  private recordSpans(uid: string, event: EnrichedTerminalOutputReport): void {
+    const base = {kind: 'span', uid, token: event.token} as const;
+    if (event.kind === 'requested') {
+      this.ports.debug({...base, operation: 'restore', phase: 'begin'});
+      this.ports.debug({...base, operation: 'barrier-round-trip', phase: 'begin'});
+      return;
+    }
+    const elapsedMs = boundedMetric('latencyMs' in event ? event.latencyMs : 0);
+    if (event.kind === 'barrier') {
+      this.ports.debug({...base, operation: 'barrier-round-trip', phase: 'finish', outcome: 'received', elapsedMs});
+      return;
+    }
+    this.ports.debug({...base, operation: 'restore', phase: 'finish', outcome: event.kind, elapsedMs});
+    if (event.target === undefined) {
+      this.ports.debug({...base, operation: 'barrier-round-trip', phase: 'finish', outcome: event.kind, elapsedMs});
+    }
   }
   get suppressedTimeoutLogs(): number {
     return this.suppressed;

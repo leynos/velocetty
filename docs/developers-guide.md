@@ -1159,7 +1159,7 @@ The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.
 `OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
 the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
-`runPluginMiddleware` and `preserveOutputMetadata` carry the original offsets
+`withOutputMetadata` and `preserveOutputMetadata` carry the original offsets
 across plugin action replacements.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
@@ -1183,8 +1183,10 @@ late callbacks so they cannot recreate a closed session. Session exit calls
 `close(uid)` and renderer teardown calls `closeAll()`. A pane remount only
 detaches the view, preserving parser progress for the cached terminal.
 
-The contract in `shared/src/types/common.ts` uses three output control messages
-per session.
+The renderer entry point in `lib/index.tsx` supplies the acknowledgement sender
+to the store and the restore request sender to the terminal components. The
+contract in `shared/src/types/common.ts` uses three output control messages per
+session.
 
 - The renderer sends `session output ack` with `{uid, bytes}` after parsing.
 - The renderer sends `session output restore` with `{uid, token}` on return.
@@ -1222,8 +1224,11 @@ batcher and replies with a fixed byte offset. The renderer waits for that
 offset, requests a full refresh, and shows the pane on render. Later writes
 cannot extend the wait. The two-second timeout restores visibility even if a
 callback never arrives. In that case the displayed buffer can still be stale.
-Changing tabs or closing a session cancels the wait. WebGL allocation still
-follows the separate pane visibility policy.
+Changing tabs or closing a session cancels the wait.
+
+WebGL allocation follows the separate pane visibility policy. Opening Settings
+releases each covered pane's WebGL context. Returning to the terminal triggers
+a fresh eligibility check. Existing pool limits and failure cooldowns apply.
 
 Pause the session's PTY at 512 KiB outstanding and resume at or below 128 KiB.
 A batch that crosses the threshold and data already in flight can raise the
@@ -1235,8 +1240,10 @@ thresholds.
 
 Only configuration types cross the process boundary through
 `shared/src/types/output-diagnostics.ts`. Each process keeps fixed-size local
-metrics without session labels. Call `snapshot()` on the relevant diagnostics
-instance to inspect the aggregates and suppressed log counts.
+metrics without session labels. Launch with `VELOCETTY_OUTPUT_DEBUG=1` and
+inspect `[terminal-output]` records with `kind` set to `summary` in the main
+process and renderer consoles. Both processes sample the aggregates and
+suppressed log counts at transitions, at most once per second.
 
 - In `app/runtime/output-diagnostics.ts`, `BackpressureDiagnostics` pairs
   `BackpressureMetrics` with `BackpressureLogger`. It counts pauses, resumes
@@ -1247,14 +1254,23 @@ instance to inspect the aggregates and suppressed log counts.
   `lib/utils/restore-logger.ts`. It counts restore outcomes and records the
   count, total and maximum of latency samples.
 
-By default, the main process logs PTY pauses and resumes at info level. The
-renderer warns when a restore times out. Each diagnostics instance limits these
-messages to one per second per category. No terminal content or keyboard input
-enters the logs. Match events by the opaque session UID and compare the
+By default, the main process logs PTY pauses and resumes at info level. It also
+warns on invalid control messages and out-of-range acknowledgements. The
+renderer warns when a restore times out. Info records share a rate limit of one
+per second. Warnings have separate limits by category. No terminal content or
+keyboard input enters the logs. Match events by session UID and compare the
 completed offset with the target to diagnose a slow redraw.
 
-Launch with `VELOCETTY_OUTPUT_DEBUG=1` to see additional `[terminal-output]`
-events for restore requests, targets, reveals, closure and pause reapplication.
+Debug output also records restore requests, targets, reveals, closure and pause
+reapplication. Enable `VELOCETTY_OUTPUT_DEBUG=1` to see
+`session-output-barrier` timings for the synchronous flush and reply in the
+main process. A `closed` outcome means the session ended or the pane became
+hidden again during recovery. Match renderer span records by session UID and
+restore token. The `barrier-round-trip` interval measures the wait for the main
+process to flush and reply. The `restore` interval also includes parsing and
+rendering. Compare their elapsed milliseconds to distinguish a slow reply from
+a slow refresh.
+
 `createTerminalOutputReporter` in `lib/utils/output-reporter.ts` counts restore
 events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
 correlated measurements in an isolated test session.

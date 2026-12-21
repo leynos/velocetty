@@ -1778,7 +1778,7 @@ A pane is “visible” if:
 
 
 
-- Its tab is active, and
+- Its tab is active and Settings is not covering the terminal surface, and
 
 - It is not occluded by a modal overlay that prevents rendering, and
 

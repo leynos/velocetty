@@ -373,6 +373,7 @@ import type {SearchAddon} from 'xterm-addon-search';
 export type TermProps = {
   isSettingsSurfaceActive?: boolean;
   outputVisibility?: import('../lib/utils/output-visibility').OutputVisibilitySource;
+  requestOutputRestore?: (uid: string, token: number) => void;
   output?: import('../lib/utils/terminal-output').TerminalOutput;
   backgroundColor: string;
   bell: 'SOUND' | false;

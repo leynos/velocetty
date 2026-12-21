@@ -1,5 +1,5 @@
 /** @file Preserves source-output offsets through per-action plugin middleware. */
-import type {Middleware, Dispatch, MiddlewareAPI} from 'redux';
+import type {Middleware, Dispatch} from 'redux';
 import {isObject} from '@shared/types/guards';
 import {isOutputByteOffset} from '../utils/terminal-output';
 
@@ -43,21 +43,14 @@ export function preserveOutputMetadata(source: unknown, next: PluginNext) {
   };
 }
 
-/** Runs the installed plugin chain with source metadata attached at its exit.
- * Example: runPluginMiddleware(store, next, action, installedMiddlewares).
+/** Wraps Redux plugin dispatch without changing plugin selection or order.
+ * Example: applyMiddleware(withOutputMetadata(plugins.middleware), writer).
  */
-export function runPluginMiddleware(
-  store: MiddlewareAPI<Dispatch>,
-  next: PluginNext,
-  action: unknown,
-  middlewares: Middleware[]
-): PluginResult {
-  const forward = preserveOutputMetadata(action, next);
-  const invoke =
-    (index: number) =>
-    (value: unknown): PluginResult => {
-      const middleware = middlewares.at(index);
-      return middleware ? middleware(store)(invoke(index + 1))(value) : forward(value);
-    };
-  return invoke(0)(action);
+export function withOutputMetadata<Extension, State, D extends Dispatch>(
+  plugins: Middleware<Extension, State, D>
+): Middleware<Extension, State, D> {
+  return (store) => {
+    const bindNext = plugins(store);
+    return (next) => (action) => bindNext(preserveOutputMetadata(action, next))(action);
+  };
 }

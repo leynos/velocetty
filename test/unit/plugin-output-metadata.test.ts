@@ -1,7 +1,7 @@
 /** @file Source byte acknowledgements across installed plugin middleware. */
 import {expect, test} from 'bun:test';
 import {applyMiddleware, legacy_createStore as createStore, type Middleware} from 'redux';
-import {runPluginMiddleware, preserveOutputMetadata} from '../../lib/store/plugin-output-metadata';
+import {withOutputMetadata, preserveOutputMetadata} from '../../lib/store/plugin-output-metadata';
 import {SessionOutputFlow} from '../../app/session-output-flow';
 import {TerminalOutput, type OutputTerminal, utf8ByteLength, isOutputByteOffset} from '../../lib/utils/terminal-output';
 import {isObject} from '@shared/types/guards';
@@ -38,8 +38,7 @@ test('rebuilt plugin output acknowledges all 540000 UTF-8 bytes and resumes the 
   };
   const decorate: Middleware = () => (next) => (action) =>
     isOutput(action) ? next({...action, data: `${action.data}?`}) : next(action);
-  const plugins: Middleware = (store) => (next) => (action) =>
-    runPluginMiddleware(store, next, action, [plugin, decorate]);
+  const plugins: Middleware = (store) => (next) => plugin(store)(decorate(store)(next));
   const writer: Middleware = () => (next) => (action) => {
     forwarded.push(action);
     if (isOutput(action)) {
@@ -55,7 +54,7 @@ test('rebuilt plugin output acknowledges all 540000 UTF-8 bytes and resumes the 
     }
     return next(action);
   };
-  const store = createStore((state = 0) => state, applyMiddleware(plugins, writer));
+  const store = createStore((state = 0) => state, applyMiddleware(withOutputMetadata(plugins), writer));
   const data = '€'.repeat(180_000);
   const bytes = output.recordReceivedBytes(data);
   expect(bytes).toBe(540_000);
@@ -103,4 +102,17 @@ test('strips duplicate and wrong-session offsets while retaining the original ac
   expect(forwarded[1]).toBe(source);
   next({...source, data: 'duplicate'});
   expect(forwarded[2]).not.toHaveProperty('outputBytes');
+});
+
+test('byte counts agree with the transport for UTF-8 and lone surrogates', () => {
+  for (const text of ['', 'ascii', 'é', '漢字', '😀', '\uD83D', '\uDE00', 'é😀\x1B[0m']) {
+    expect(utf8ByteLength(text)).toBe(Buffer.byteLength(text, 'utf8'));
+  }
+});
+
+test('accepts only safe non-negative plugin byte offsets', () => {
+  for (const value of [-1, 0.1, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '12', null, undefined]) {
+    expect(isOutputByteOffset(value)).toBe(false);
+  }
+  for (const value of [0, 12, Number.MAX_SAFE_INTEGER]) expect(isOutputByteOffset(value)).toBe(true);
 });

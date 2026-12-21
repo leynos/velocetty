@@ -1,9 +1,11 @@
 /** @file Main-process output IPC routing and lifecycle. */
 import {describe, expect, test} from 'bun:test';
+import {asSessionId} from '../../../app/utils/shared-ids';
 
 import {SessionOutputRouter} from '../../../app/session-output-router';
 import {OUTPUT_HIGH_WATER_BYTES} from '../../../app/session-output-flow';
-import type {SessionOutputTransition} from '../../../app/session-output-router';
+import type {SessionOutputRouterDiagnostics, SessionOutputTransition} from '../../../app/session-output-router';
+import type {BackpressureWarning, SessionOutputBarrierOutcome} from '../../../app/runtime/output-diagnostics';
 
 class FakeRpc {
   listeners = new Map<string, (payload: unknown) => void>();
@@ -56,11 +58,16 @@ class FakeSession {
   }
 }
 
-const createRouter = (rpc: FakeRpc, transitions: SessionOutputTransition[]) => {
+const createRouter = (
+  rpc: FakeRpc,
+  transitions: SessionOutputTransition[],
+  diagnostics?: SessionOutputRouterDiagnostics
+) => {
   const router = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     (payload) => rpc.emit('session output barrier', payload),
-    (transition) => transitions.push(transition)
+    (transition) => transitions.push(transition),
+    diagnostics
   );
   router.register(rpc);
   return router;
@@ -143,5 +150,46 @@ describe('SessionOutputRouter', () => {
       {event: 'session data', payload: `${uid}B`},
       {event: 'session output barrier', payload: {uid, token: 11, bytes: 1}}
     ]);
+  });
+
+  test('warns without payloads and finishes bounded barrier spans on every normal or throwing path', () => {
+    const rpc = new FakeRpc();
+    const warnings: BackpressureWarning[] = [];
+    const outcomes: SessionOutputBarrierOutcome[] = [];
+    const diagnostics: SessionOutputRouterDiagnostics = {
+      recordRejectedIpc: (event) => warnings.push(event),
+      beginSessionOutputBarrier: () => (outcome) => outcomes.push(outcome)
+    };
+    const router = createRouter(rpc, [], diagnostics);
+    const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+    const session = new FakeSession(uid);
+    router.attach(uid, session);
+    session.emitData('a');
+
+    rpc.dispatch('session output ack', {uid, bytes: -1, content: 'must not be logged'});
+    rpc.dispatch('session output ack', {uid: 'invalid-uid', bytes: -1, content: 'must not be logged'});
+    rpc.dispatch('session output ack', {uid, bytes: 2});
+    rpc.dispatch('session output restore', {uid, token: -1, content: 'must not be logged'});
+    rpc.dispatch('session output restore', {uid, token: 4});
+    session.exit();
+    rpc.dispatch('session output restore', {uid, token: 5});
+
+    const failingSession = new FakeSession(uid);
+    failingSession.batcher = {
+      flush() {
+        throw new Error('test flush failure');
+      }
+    };
+    router.attach(uid, failingSession);
+    expect(() => rpc.dispatch('session output restore', {uid, token: 6})).toThrow('test flush failure');
+
+    expect(warnings).toEqual([
+      {category: 'invalid-payload', uid: asSessionId(uid)},
+      {category: 'invalid-payload'},
+      {category: 'out-of-range-ack', uid: asSessionId(uid)},
+      {category: 'invalid-payload', uid: asSessionId(uid)}
+    ]);
+    expect(JSON.stringify(warnings)).not.toContain('must not be logged');
+    expect(outcomes).toEqual(['barrier-emitted', 'session-closed', 'failed']);
   });
 });

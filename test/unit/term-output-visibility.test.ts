@@ -24,6 +24,7 @@ const bypass = [
 ] as const;
 type VisibilityProps = {
   isSettingsSurfaceActive?: boolean;
+  requestOutputRestore?: (uid: string, token: number) => void;
   outputVisibility: import('../../lib/utils/output-visibility').OutputVisibilitySource;
   isActiveRootGroup: boolean;
   output: TerminalOutput;
@@ -60,6 +61,7 @@ test('document and tab visibility drive restore requests through the actual comp
     for (const method of bypass) instance[method] = noop;
     instance.hasRendererPropsChanged = () => false;
     instance.props = {...instance.props, output, term: terminal, isActiveRootGroup: true, modifierKeys: {}, colors: {}};
+    instance.props.requestOutputRestore = (uid, token) => transportMock.emit('session output restore', {uid, token});
     instance.termRef = document.createElement('div');
     let hidden = false;
     let subscriber: (() => void) | undefined;

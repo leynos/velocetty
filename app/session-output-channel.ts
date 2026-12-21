@@ -29,26 +29,32 @@ export class SessionOutputChannel {
   }
 
   recordProduced(bytes: number): void {
-    if (!this.isClosed) this.flow.recordProduced(bytes);
+    if (this.isOpen()) this.flow.recordProduced(bytes);
   }
 
   acknowledge(bytes: number): boolean {
     return this.flow.acknowledge(bytes);
   }
 
-  restore(token: number): void {
-    if (this.isClosed) return;
+  restore(token: number): boolean {
+    if (!this.isOpen()) return false;
     this.ports.flush();
+    if (!this.isOpen()) return false;
     this.ports.emitBarrier(token, this.flow.produced);
+    return true;
   }
 
   reapplyPause(): void {
-    if (!this.isClosed) this.flow.reapplyPause();
+    if (this.isOpen()) this.flow.reapplyPause();
   }
 
   close(): void {
     if (this.isClosed) return;
     this.isClosed = true;
     this.flow.close();
+  }
+
+  private isOpen(): boolean {
+    return !this.isClosed;
   }
 }

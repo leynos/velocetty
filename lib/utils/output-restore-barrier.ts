@@ -13,10 +13,10 @@ type RestoreExpiry = RestoreProgress & {now: number};
 
 export type RestoreReportEvent =
   | (RestoreProgress & {kind: 'requested'; received: number})
-  | (RestoreProgress & {kind: 'barrier'; target: number})
+  | (RestoreTimedProgress & {kind: 'barrier'})
   | (RestoreTimedProgress & {kind: 'revealed'})
   | (RestoreTimedProgress & {kind: 'timeout'})
-  | (RestoreProgress & RestoreTarget & {kind: 'closed'});
+  | (RestoreTimedProgress & {kind: 'closed'});
 
 export type RestoreDecision =
   | {reason: 'rendered'; report: Extract<RestoreReportEvent, {kind: 'revealed'}>}

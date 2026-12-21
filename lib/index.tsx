@@ -8,6 +8,7 @@
 import './v8-snapshot-util';
 import './tailwind.css';
 import {webFrame} from 'electron';
+import {asSessionId} from '@shared/types/common';
 
 import {OutputRegistry} from './utils/output-registry';
 import {TerminalOutput} from './utils/terminal-output';
@@ -80,7 +81,12 @@ const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
 
 const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
   const outputs = createOutputRegistry({debugEnabled: environment.VELOCETTY_OUTPUT_DEBUG === '1'});
-  const outputServices = {outputs, visibility: createDocumentVisibilitySource(document)};
+  const outputServices = {
+    outputs,
+    visibility: createDocumentVisibilitySource(document),
+    requestRestore: (uid: string, token: number) =>
+      transport.emit('session output restore', {uid: asSessionId(uid), token})
+  };
   const mountElement = document.querySelector('#mount');
   if (!mountElement) {
     throw new Error('Expected renderer mount element with id "mount".');
@@ -100,7 +106,8 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
       updaterActions
     },
     config,
-    configureStore: () => configureStore(outputs),
+    configureStore: () =>
+      configureStore(outputs, (uid, bytes) => transport.emit('session output ack', {uid: asSessionId(uid), bytes})),
     getBase64FileData,
     mountApp: (store) => {
       // One dispatcher for the whole renderer: keybindings, UI controls, and

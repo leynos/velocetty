@@ -180,6 +180,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
     config: {debugEnabled: process.env.VELOCETTY_OUTPUT_DEBUG === '1'},
     now: () => performance.now(),
     info: (event) => console.info('[terminal-output]', event),
+    warn: (event) => console.warn('[terminal-output]', event),
     debug: (event) => console.debug('[terminal-output]', event)
   });
   // The settings tab and the plugin runtime share the port the config root

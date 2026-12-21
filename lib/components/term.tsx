@@ -1015,7 +1015,7 @@ export default class Term extends React.PureComponent<
 
     const bounds = this.termWrapperRef.getBoundingClientRect();
     return isPaneVisible({
-      isActiveTab: this.props.isActiveRootGroup,
+      isActiveTab: this.props.isActiveRootGroup && !this.props.isSettingsSurfaceActive,
       bounds: {width: bounds.width, height: bounds.height},
       isOccluded: this.isPaneOccluded(bounds)
     });
@@ -1102,7 +1102,7 @@ export default class Term extends React.PureComponent<
         isSettingsSurfaceActive: this.props.isSettingsSurfaceActive
       }),
       (token) => {
-        transport.emit('session output restore', {uid: asSessionId(this.props.uid), token});
+        this.props.requestOutputRestore?.(this.props.uid, token);
       }
     );
   };
@@ -1139,6 +1139,7 @@ export default class Term extends React.PureComponent<
   private hasRendererPropsChanged(prevProps: TermProps): boolean {
     return (
       prevProps.isActiveRootGroup !== this.props.isActiveRootGroup ||
+      prevProps.isSettingsSurfaceActive !== this.props.isSettingsSurfaceActive ||
       prevProps.webGLRenderer !== this.props.webGLRenderer ||
       prevProps.webGLRendererMaxContexts !== this.props.webGLRendererMaxContexts ||
       prevProps.backgroundColor !== this.props.backgroundColor ||

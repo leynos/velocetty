@@ -2,6 +2,7 @@
 import {z} from 'zod';
 
 import {SessionOutputChannel} from './session-output-channel';
+import type {BackpressureDiagnosticsPort, BackpressureWarning} from './runtime/output-diagnostics';
 import type {SessionId} from '@shared/types/common';
 import type {OutputFlowState, OutputFlowTransition} from './session-output-flow';
 import {asSessionId} from './utils/shared-ids';
@@ -29,8 +30,19 @@ type SessionOutputRpc = {
   on(event: 'session output restore', listener: (payload: unknown) => void): void;
 };
 
+export type SessionOutputRouterDiagnostics = Pick<
+  BackpressureDiagnosticsPort,
+  'recordRejectedIpc' | 'beginSessionOutputBarrier'
+>;
+
+const noopDiagnostics: SessionOutputRouterDiagnostics = {
+  recordRejectedIpc: () => {},
+  beginSessionOutputBarrier: () => () => {}
+};
+
 const outputAckSchema = z.object({uid: z.uuid(), bytes: z.number().int().nonnegative()});
 const outputRestoreSchema = z.object({uid: z.uuid(), token: z.number().int().nonnegative()});
+const outputUidSchema = z.object({uid: z.uuid()});
 
 /** Owns registered output IPC events and maps them to per-session channels.
  *
@@ -47,20 +59,51 @@ export class SessionOutputRouter {
   constructor(
     private readonly emitData: (data: string) => void,
     private readonly emitBarrier: (payload: {uid: SessionId; token: number; bytes: number}) => void,
-    private readonly reportTransition?: (transition: SessionOutputTransition) => void
+    private readonly reportTransition?: (transition: SessionOutputTransition) => void,
+    private readonly diagnostics: SessionOutputRouterDiagnostics = noopDiagnostics
   ) {}
 
   register(rpc: SessionOutputRpc): void {
-    rpc.on('session output ack', (payload) => {
-      const parsed = outputAckSchema.safeParse(payload);
-      if (!parsed.success) return;
-      this.channels.get(parsed.data.uid)?.acknowledge(parsed.data.bytes);
-    });
-    rpc.on('session output restore', (payload) => {
-      const parsed = outputRestoreSchema.safeParse(payload);
-      if (!parsed.success) return;
-      this.channels.get(parsed.data.uid)?.restore(parsed.data.token);
-    });
+    rpc.on('session output ack', (payload) => this.handleAcknowledgement(payload));
+    rpc.on('session output restore', (payload) => this.handleRestore(payload));
+  }
+
+  private handleAcknowledgement(payload: unknown): void {
+    const parsed = outputAckSchema.safeParse(payload);
+    if (!parsed.success) {
+      this.recordInvalidPayload(payload);
+      return;
+    }
+    const channel = this.channels.get(parsed.data.uid);
+    if (channel && !channel.acknowledge(parsed.data.bytes)) {
+      this.diagnostics.recordRejectedIpc({category: 'out-of-range-ack', uid: asSessionId(parsed.data.uid)});
+    }
+  }
+
+  private handleRestore(payload: unknown): void {
+    const parsed = outputRestoreSchema.safeParse(payload);
+    if (!parsed.success) {
+      this.recordInvalidPayload(payload);
+      return;
+    }
+    const finish = this.diagnostics.beginSessionOutputBarrier();
+    let outcome: 'barrier-emitted' | 'session-closed' | 'failed' = 'session-closed';
+    try {
+      if (this.channels.get(parsed.data.uid)?.restore(parsed.data.token)) outcome = 'barrier-emitted';
+    } catch (error) {
+      outcome = 'failed';
+      throw error;
+    } finally {
+      finish(outcome);
+    }
+  }
+
+  private recordInvalidPayload(payload: unknown): void {
+    const parsedUid = outputUidSchema.safeParse(payload);
+    const warning: BackpressureWarning = parsedUid.success
+      ? {category: 'invalid-payload', uid: asSessionId(parsedUid.data.uid)}
+      : {category: 'invalid-payload'};
+    this.diagnostics.recordRejectedIpc(warning);
   }
 
   attach(uid: string, session: SessionOutputSession): void {

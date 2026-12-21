@@ -23,11 +23,11 @@ Only parser completion advances the acknowledgement. Pause the pseudo-terminal
 parser drain several batches before admitting another burst.
 
 Treat a pane behind Settings as hidden even when its terminal tab remains
-selected. When a pane returns, flush the producer's batch and capture its
-offset once. Keep the surface hidden until xterm reaches that offset and
-renders a refresh. Later output cannot move the target. Restore visibility
-after two seconds even if the parser or renderer stalls. Cancel the wait on
-hide or close.
+selected. Re-evaluate WebGL eligibility on both Settings transitions. When a
+pane returns, flush the producer's batch and capture its offset once. Keep the
+surface hidden until xterm reaches that offset and renders a refresh. Later
+output cannot move the target. Restore visibility after two seconds even if the
+parser or renderer stalls. Cancel the wait on hide or close.
 
 ## Consequences
 

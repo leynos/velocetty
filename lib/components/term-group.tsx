@@ -147,6 +147,7 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
             {...props}
             output={outputs?.outputs.lookup(uid)}
             outputVisibility={outputs?.visibility}
+            requestOutputRestore={outputs?.requestRestore}
           />
         )}
       </OutputRegistryContext.Consumer>

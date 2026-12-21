@@ -1,7 +1,7 @@
 /** @file Orders parsed terminal output and coordinates hidden-pane restoration. */
 import {OutputParserProgress} from './output-parser-progress';
 import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
-import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS} from './output-restore-barrier';
+import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS, type RestoreReportEvent} from './output-restore-barrier';
 import {PreAttachOutputQueue, type PendingTerminalWrite} from './preattach-output-queue';
 export type {RestoreReportEvent as TerminalOutputReport} from './output-restore-barrier';
 
@@ -21,6 +21,7 @@ export type TerminalOutputReporter = NonNullable<OutputReport>;
 export type TerminalOutputOptions = {report?: TerminalOutputReporter; now?: OutputClock};
 
 /** Preserves parser order and hides a terminal until its restore barrier renders.
+ * TerminalOutput owns the external reporter and forwards presentation transitions.
  * Example: construct a TerminalOutput, attach its xterm element, then write(data, acknowledge, sourceBytes).
  */
 export class TerminalOutput {
@@ -28,17 +29,16 @@ export class TerminalOutput {
   private readonly presentation: OutputPresentation;
   private readonly restoreBarrier: OutputRestoreBarrier;
   private readonly reporter?: TerminalOutputReporter;
+  private readonly now: OutputClock;
   private readonly unattachedWrites = new PreAttachOutputQueue();
   private closed = false;
 
   constructor(schedule: RestoreScheduler = defaultRestoreScheduler, options: TerminalOutputOptions = {}) {
     this.reporter = options.report;
+    this.now = options.now ?? performance.now.bind(performance);
     this.restoreBarrier = new OutputRestoreBarrier();
-    this.presentation = new OutputPresentation(
-      this.restoreBarrier,
-      schedule,
-      options.now ?? performance.now.bind(performance),
-      options.report
+    this.presentation = new OutputPresentation(this.restoreBarrier, schedule, this.now, (event) =>
+      this.onRestoreEvent(event)
     );
   }
 
@@ -48,7 +48,7 @@ export class TerminalOutput {
     this.terminalReference = terminal;
     this.presentation.attach(terminal, element);
     for (const entry of this.unattachedWrites.drain()) this.submit(terminal, entry);
-    this.presentation.checkParserProgress(this.progress.completed);
+    this.presentation.armFreshRender(this.progress.completed);
   }
 
   /** Queues one ordered terminal write and acknowledges source bytes after parsing.
@@ -71,7 +71,7 @@ export class TerminalOutput {
     terminal.write(entry.data, () => {
       if (this.closed) return;
       this.progress.complete(entry.bytes, entry.done);
-      this.presentation.checkParserProgress(this.progress.completed);
+      this.presentation.armFreshRender(this.progress.completed);
     });
   }
 
@@ -99,16 +99,23 @@ export class TerminalOutput {
     if (this.closed) return;
     this.closed = true;
     this.progress.close();
+    const snapshot = this.restoreBarrier.finish();
     this.presentation.close();
     this.unattachedWrites.clear();
     this.terminalReference = undefined;
-    const snapshot = this.restoreBarrier.snapshot();
-    this.reporter?.({
-      kind: 'closed',
-      token: snapshot.token,
-      target: snapshot.target,
-      completed: this.progress.completed
-    });
+    if (snapshot) {
+      this.onRestoreEvent({
+        kind: 'closed',
+        token: snapshot.token,
+        target: snapshot.target,
+        completed: this.progress.completed,
+        latencyMs: Math.max(0, this.now() - snapshot.startedAt)
+      });
+    }
+  }
+
+  private onRestoreEvent(event: RestoreReportEvent): void {
+    this.reporter?.(event);
   }
 
   private getTerminal(): OutputTerminal | undefined {

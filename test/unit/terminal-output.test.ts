@@ -1,12 +1,6 @@
 /** @file Restore visibility regression with delayed parsing and continuous output. */
 import {describe, expect, test} from 'bun:test';
-import {
-  TerminalOutput,
-  type OutputTerminal,
-  type TerminalOutputReport,
-  utf8ByteLength,
-  isOutputByteOffset
-} from '../../lib/utils/terminal-output';
+import {TerminalOutput, type OutputTerminal, type TerminalOutputReport} from '../../lib/utils/terminal-output';
 import {shouldRestoreOutput} from '../../lib/utils/output-restore-barrier';
 import {createTerminalOutputReporter, type EnrichedTerminalOutputReport} from '../../lib/utils/output-reporter';
 
@@ -228,12 +222,67 @@ describe('terminal restore', () => {
     expect(f.element.style.opacity).toBe('');
     expect(reports.at(-1)).toMatchObject({kind: 'timeout', target: 2, completed: 1});
     output.close();
-    expect(reports.filter(({kind}) => kind === 'closed')).toHaveLength(1);
+    expect(reports.filter(({kind}) => kind === 'closed')).toHaveLength(0);
   });
-  test('byte counts agree with the transport for UTF-8 and lone surrogates', () => {
-    for (const text of ['', 'ascii', 'é', '漢字', '😀', '\uD83D', '\uDE00', 'é😀\x1B[0m']) {
-      expect(utf8ByteLength(text)).toBe(Buffer.byteLength(text, 'utf8'));
-    }
+
+  test('reports barrier, hide cancellation and terminal close latency once per restore', () => {
+    let now = 20;
+    const reports: TerminalOutputReport[] = [];
+    const expiries: (() => void)[] = [];
+    const output = new TerminalOutput(
+      (callback) => {
+        expiries.push(callback);
+        return noop;
+      },
+      {now: () => now, report: (event) => reports.push(event)}
+    );
+    const f = fixture();
+    output.attach(f.terminal, f.element);
+
+    output.updateVisibility(false, noop);
+    now = 30;
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    now = 36;
+    output.barrier(token, 4);
+    expect(reports.at(-1)).toMatchObject({kind: 'barrier', target: 4, latencyMs: 6});
+
+    now = 40;
+    output.updateVisibility(false, noop);
+    expect(reports.at(-1)).toMatchObject({kind: 'closed', target: 4, latencyMs: 10});
+    const afterHide = reports.length;
+    expiries[0]();
+    expect(reports).toHaveLength(afterHide);
+
+    now = 50;
+    output.updateVisibility(true, noop);
+    now = 58;
+    output.close();
+    expect(reports.at(-1)).toMatchObject({kind: 'closed', target: undefined, latencyMs: 8});
+    expect(reports.filter(({kind}) => kind === 'closed')).toHaveLength(2);
+  });
+  test('does not report closure after a restore revealed or before any restore', () => {
+    const reports: TerminalOutputReport[] = [];
+    const output = new TerminalOutput(undefined, {report: (event) => reports.push(event)});
+    const f = fixture();
+    output.attach(f.terminal, f.element);
+    output.updateVisibility(false, noop);
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    output.barrier(token, 0);
+    f.paint();
+    expect(reports.at(-1)?.kind).toBe('revealed');
+    output.close();
+    expect(reports.filter(({kind}) => kind === 'closed')).toHaveLength(0);
+
+    const neverRestored: TerminalOutputReport[] = [];
+    const idle = new TerminalOutput(undefined, {report: (event) => neverRestored.push(event)});
+    idle.close();
+    expect(neverRestored).toEqual([]);
   });
   test('acknowledges original source bytes across plugin decoration and synthetic writes', async () => {
     const output = new TerminalOutput();
@@ -249,12 +298,6 @@ describe('terminal restore', () => {
     await Promise.resolve();
     expect(acknowledgements).toEqual([8]);
     output.close();
-  });
-  test('rejects invalid plugin byte offsets and leaves unknown sessions unallocated', () => {
-    for (const value of [-1, 0.1, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '12', null, undefined]) {
-      expect(isOutputByteOffset(value)).toBe(false);
-    }
-    for (const value of [0, 12, Number.MAX_SAFE_INTEGER]) expect(isOutputByteOffset(value)).toBe(true);
   });
   test('coalesces each parser slice independently per session and cancels closed acknowledgements', async () => {
     const a = new TerminalOutput();
@@ -322,7 +365,7 @@ describe('terminal restore', () => {
     expire();
     expect(reports.at(-1)?.kind).toBe('timeout');
     output.close();
-    expect(reports.at(-1)?.kind).toBe('closed');
+    expect(reports.at(-1)?.kind).toBe('timeout');
     const beforeExpiry = reports.length;
     expire();
     expect(reports).toHaveLength(beforeExpiry);
