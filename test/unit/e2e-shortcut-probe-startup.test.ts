@@ -1,0 +1,105 @@
+/** @file Exercises requests written before the E2E shortcut probe starts watching. */
+import {afterEach, describe, expect, test} from 'bun:test';
+import {appendFileSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+
+import {withTimeout} from '../e2e/electron-e2e-helpers';
+import {getElectronMock, registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
+
+registerElectronMock();
+afterEach(() => resetElectronMock());
+const {E2E_COMPLETION_BARRIER_CHANNEL, startShortcutProbe} = await import('../../app/config/e2e-shortcut-probe');
+
+test('answers an existing press before any change and resumes at the first incomplete line', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-early-press-'));
+  const requestFile = path.join(directory, 'requests.txt');
+  const first = Promise.withResolvers<string>();
+  const second = Promise.withResolvers<string>();
+  const replies: string[] = [];
+  let stop: (() => void) | undefined;
+  try {
+    // The configuration marker can reach the harness before the probe is armed.
+    writeFileSync(requestFile, '#1\tctrl+n\n#2\tctrl+');
+    stop = startShortcutProbe({
+      isLaneRunning: true,
+      requestFile,
+      marker: (line) => {
+        if (line.includes('dispatching')) return;
+        replies.push(line);
+        (replies.length === 1 ? first : second).resolve(line);
+      }
+    });
+
+    // No window exists yet, so the harness needs a rejection to retry safely.
+    expect(await withTimeout(first.promise, 2000)).toContain('rejected #1 ctrl+n');
+    appendFileSync(requestFile, 'm\n');
+    expect(await withTimeout(second.promise, 2000)).toContain('rejected #2 ctrl+m');
+    expect(replies).toHaveLength(2);
+  } finally {
+    stop?.();
+    rmSync(directory, {force: true, recursive: true});
+  }
+});
+
+describe('starting the probe', () => {
+  test('start-up arms the completion barrier the page waits on', () => {
+    const registeredChannels: string[] = [];
+    // The probe holds the module's `ipcMain` object, so the suite replaces the
+    // listener slot on it rather than swapping the object.
+    getElectronMock().ipcMain.on = (channel) => {
+      registeredChannels.push(channel);
+    };
+    const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-probe-'));
+    const requestFile = path.join(directory, 'requests.txt');
+    writeFileSync(requestFile, '', 'utf8');
+    let stop: (() => void) | undefined;
+    try {
+      // The composition root resolves these from the environment; the probe
+      // takes them as parameters and never reads the environment itself.
+      stop = startShortcutProbe({isLaneRunning: true, marker: () => {}, requestFile});
+
+      // A press blocks on this channel, and the page has no other way to know
+      // the main process handled it, so it must be armed before any request.
+      expect(registeredChannels).toContain(E2E_COMPLETION_BARRIER_CHANNEL);
+    } finally {
+      stop?.();
+      rmSync(directory, {force: true, recursive: true});
+    }
+  });
+
+  test('a run that is not the end-to-end lane arms nothing', () => {
+    const registeredChannels: string[] = [];
+    getElectronMock().ipcMain.on = (channel) => {
+      registeredChannels.push(channel);
+    };
+
+    startShortcutProbe({isLaneRunning: false, marker: () => {}, requestFile: '/tmp/unused-requests.txt'});
+
+    // The probe is dormant in a shipped build: no channel, no watcher.
+    expect(registeredChannels).toEqual([]);
+  });
+});
+
+test('resumes polling when the request file appears after the initial read', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-late-file-'));
+  const requestFile = path.join(directory, 'requests.txt');
+  const missing = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<string>();
+  const stop = startShortcutProbe({
+    isLaneRunning: true,
+    requestFile,
+    marker: (line) => {
+      if (line.includes('read failed')) missing.resolve();
+      if (line.includes('rejected')) reply.resolve(line);
+    }
+  });
+  try {
+    await withTimeout(missing.promise, 2000);
+    writeFileSync(requestFile, '#1\tctrl+n\n');
+    expect(await withTimeout(reply.promise, 2000)).toContain('rejected #1 ctrl+n');
+  } finally {
+    stop?.();
+    rmSync(directory, {force: true, recursive: true});
+  }
+});

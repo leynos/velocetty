@@ -24,7 +24,7 @@
  */
 import * as fs from 'node:fs';
 
-import {BrowserWindow, ipcMain, type WebContents} from 'electron';
+import {BrowserWindow, ipcMain, type IpcMainEvent, type WebContents} from 'electron';
 
 import {isString} from '../utils/runtime-guards';
 import type {E2EMarkerSink} from './e2e-marker-sink';
@@ -288,6 +288,7 @@ const pressLine = async (line: string, marker: E2EMarkerSink): Promise<void> => 
     // The token travels with the command the press emits, so it is not held
     // here: a command from an earlier press that lands during this one keeps
     // its own token rather than borrowing this press's.
+    marker(`[e2e] shortcut-probe dispatching ${token}`);
     const outcome = await sendShortcut(shortcut, token === '' ? undefined : token);
     // The command travels in the reply so a scenario can require the press to
     // have run the command it expected, not merely some command.
@@ -306,19 +307,31 @@ const pressLine = async (line: string, marker: E2EMarkerSink): Promise<void> => 
  *
  * @returns The offset the next read should start from.
  */
-const pressAppendedLines = async (file: string, offset: number, marker: E2EMarkerSink): Promise<number> => {
-  const contents = await fs.promises.readFile(file, 'utf8').catch(() => '');
+const pressAppendedLines = async (
+  file: string,
+  offset: number,
+  marker: E2EMarkerSink,
+  signal: AbortSignal
+): Promise<number> => {
+  const contents = await fs.promises.readFile(file, {encoding: 'utf8', signal}).catch((error: unknown) => {
+    if (!signal.aborted) marker(`[e2e] shortcut-probe read failed: ${String(error)}`);
+    return '';
+  });
   const fresh = contents.slice(offset);
   const lastBreak = fresh.lastIndexOf('\n');
-  if (lastBreak === -1) {
-    return offset;
-  }
+  if (lastBreak === -1) return offset;
   for (const line of fresh.slice(0, lastBreak).split('\n')) {
+    if (signal.aborted) break;
     if (line.trim().length > 0) {
       await pressLine(line, marker);
     }
   }
   return offset + lastBreak + 1;
+};
+
+/** Complete the page's barrier after main handles preceding command messages. */
+const acknowledge = (event: IpcMainEvent) => {
+  event.returnValue = true;
 };
 
 /** What the composition root supplies so the probe reads no environment itself. */
@@ -340,6 +353,7 @@ export type ShortcutProbeDependencies = {
  *
  * @param dependencies - The lane flag, marker sink, and request file the
  *   composition root resolved from the environment.
+ * @returns A stop function for the lane, or undefined when inactive.
  *
  * @example
  * ```ts
@@ -347,26 +361,38 @@ export type ShortcutProbeDependencies = {
  * // arms nothing when `isLaneRunning` is false
  * ```
  */
-export const startShortcutProbe = ({isLaneRunning, marker, requestFile}: ShortcutProbeDependencies): void => {
-  if (!isLaneRunning) {
-    return;
-  }
-  const file = requestFile;
-  if (file === undefined) {
+export const startShortcutProbe = ({
+  isLaneRunning,
+  marker,
+  requestFile
+}: ShortcutProbeDependencies): (() => void) | undefined => {
+  if (!isLaneRunning || requestFile === undefined) {
     return;
   }
 
-  // The page answers the barrier only after main has handled the messages the
-  // press sent, so this handler is what gives a press its completion ordering.
-  ipcMain.on(E2E_COMPLETION_BARRIER_CHANNEL, (event) => {
-    event.returnValue = true;
-  });
+  ipcMain.on(E2E_COMPLETION_BARRIER_CHANNEL, acknowledge);
 
+  // The harness can write before a watcher takes its baseline. Read now,
+  // then only after each drain so two polls cannot press the same chord.
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let offset = 0;
-  let pending: Promise<void> = Promise.resolve();
-  fs.watchFile(file, {interval: pollIntervalMs}, () => {
-    pending = pending.then(async () => {
-      offset = await pressAppendedLines(file, offset, marker);
-    });
-  });
+  const drain = async () => {
+    try {
+      offset = await pressAppendedLines(requestFile, offset, marker, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      marker(`[e2e] shortcut-probe drain failed: ${String(error)}`);
+      return;
+    }
+    if (!controller.signal.aborted) {
+      timer = setTimeout(() => void drain(), pollIntervalMs);
+    }
+  };
+  void drain();
+  return () => {
+    controller.abort();
+    clearTimeout(timer);
+    ipcMain.removeListener(E2E_COMPLETION_BARRIER_CHANNEL, acknowledge);
+  };
 };
