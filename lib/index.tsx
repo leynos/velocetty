@@ -114,11 +114,11 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
     },
     config,
     configureStore: () =>
-      configureStore(
+      configureStore({
         outputs,
-        (uid, bytes) => transport.emit('session output ack', {uid: asSessionId(uid), bytes}),
-        writeDiagnostics
-      ),
+        acknowledge: (uid, bytes) => transport.emit('session output ack', {uid: asSessionId(uid), bytes}),
+        diagnostics: writeDiagnostics
+      }),
     getBase64FileData,
     mountApp: (store) => {
       // One dispatcher for the whole renderer: keybindings, UI controls, and

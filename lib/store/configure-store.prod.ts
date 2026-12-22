@@ -16,16 +16,10 @@ import effects from '../utils/effects';
 import * as plugins from '../utils/plugins';
 
 import {withOutputMetadata} from './plugin-output-metadata';
-import {createWriteMiddleware} from './write-middleware';
-import type {OutputRegistry} from '../utils/output-registry';
-import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
+import {createWriteMiddleware, type OutputWiring} from './write-middleware';
 
-const configureStoreForProd = (
-  outputs: OutputRegistry,
-  acknowledge: (uid: string, bytes: number) => void,
-  diagnostics: OutputWriteDiagnosticsPort
-) => {
-  const writeMiddleware = createWriteMiddleware(outputs, acknowledge, diagnostics);
+const configureStoreForProd = (wiring: OutputWiring) => {
+  const writeMiddleware = createWriteMiddleware(wiring);
   return createStore(
     rootReducer,
     undefined,

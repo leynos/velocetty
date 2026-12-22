@@ -94,6 +94,8 @@ export type BackpressureDebugEvent = BackpressureObservation | BackpressureSumma
 
 /** Applies bounded logging policy to main-process backpressure transitions. */
 export class BackpressureLogger {
+  // Keep the per-category intervals local. The renderer samples completed
+  // restores independently and shares only configuration types with this process.
   private suppressedInfoLogs = 0;
   private suppressedWarningLogs = 0;
   private suppressedBarrierSpans = 0;

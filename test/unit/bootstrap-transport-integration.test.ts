@@ -136,7 +136,11 @@ describe('bootstrap transport event wiring', () => {
     const writer = createStore(
       (state = 0) => state,
       applyMiddleware(
-        createWriteMiddleware(outputs, (_uid, bytes) => acknowledgements.push(bytes), {rejectOutputOffset: noPaint})
+        createWriteMiddleware({
+          outputs,
+          acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
+          diagnostics: {rejectOutputOffset: noPaint}
+        })
       )
     );
     dispatchMock.mockImplementation((action) => {

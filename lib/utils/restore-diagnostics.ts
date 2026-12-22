@@ -17,6 +17,8 @@ export class RestoreDiagnostics {
     this.logger.record(uid, event);
     if (event.kind !== 'requested' && event.kind !== 'barrier') this.publishSummary();
   }
+  // This interval applies to restore outcomes only. Sharing the main process
+  // logger would couple the renderer to PTY-specific warning categories.
   private publishSummary(): void {
     if (!this.ports.config.debugEnabled) return;
     const now = this.ports.now();

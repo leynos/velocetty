@@ -1,7 +1,7 @@
 /** @file Preserves source-output offsets through per-action plugin middleware. */
 import type {Middleware, Dispatch} from 'redux';
 import {isObject} from '@shared/types/guards';
-import {isOutputByteOffset} from '../utils/terminal-output';
+import {isOutputByteOffset} from '../utils/output-byte-offset';
 
 // Redux plugins own their return values. This bridge passes them through unchanged.
 type PluginResult = ReturnType<ReturnType<ReturnType<Middleware>>>;

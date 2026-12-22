@@ -1,4 +1,4 @@
-/** @file Visibility ports for terminal restore eligibility. */
+/** @file Adapts document visibility for the terminal output visibility controller. */
 export interface OutputVisibilitySource {
   isDocumentHidden(): boolean;
   subscribe(listener: () => void): () => void;

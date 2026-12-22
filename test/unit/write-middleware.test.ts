@@ -39,8 +39,10 @@ test('sends cumulative acknowledgements only after parser completion and ignores
   // SAFETY: The output presentation adapter only reads and writes style.opacity.
   output.attach(terminal, {style: {opacity: ''}} as HTMLElement);
   const acknowledgements: [string, number][] = [];
-  const middleware = createWriteMiddleware(outputs, (uid, bytes) => acknowledgements.push([uid, bytes]), {
-    rejectOutputOffset: noop
+  const middleware = createWriteMiddleware({
+    outputs,
+    acknowledge: (uid, bytes) => acknowledgements.push([uid, bytes]),
+    diagnostics: {rejectOutputOffset: noop}
   });
   const store = createStore((state = 0) => state, applyMiddleware(middleware));
   const bytes = output.recordReceivedBytes('é');
@@ -83,7 +85,11 @@ test('invalid plugin offsets retain ordered writes without acknowledgements and 
     {style: {opacity: ''}} as HTMLElement
   );
   const acknowledgements: number[] = [];
-  const writer = createWriteMiddleware(outputs, (_uid, bytes) => acknowledgements.push(bytes), diagnostics);
+  const writer = createWriteMiddleware({
+    outputs,
+    acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
+    diagnostics
+  });
   const store = createStore((state = 0) => state, applyMiddleware(withOutputMetadata(passthroughPlugin), writer));
   for (const [index, outputBytes] of [
     -1,
@@ -136,8 +142,10 @@ test('source offsets survive plugin rebuilding before the real writer validates 
   const acknowledgements: number[] = [];
   const rejections: boolean[] = [];
 
-  const writer = createWriteMiddleware(outputs, (_uid, bytes) => acknowledgements.push(bytes), {
-    rejectOutputOffset: () => rejections.push(true)
+  const writer = createWriteMiddleware({
+    outputs,
+    acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
+    diagnostics: {rejectOutputOffset: () => rejections.push(true)}
   });
   const store = createStore((state = 0) => state, applyMiddleware(withOutputMetadata(rebuildingPlugin), writer));
   const bytes = outputs.reserveSourceBytes('session', 'é😀');

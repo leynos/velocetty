@@ -1,4 +1,4 @@
-/** @file Decodes and batches ordered PTY output for IPC delivery. */
+/** @file Decodes PTY chunks for Session and batches ordered output until a timer or explicit flush. */
 import {StringDecoder} from 'node:string_decoder';
 
 import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';

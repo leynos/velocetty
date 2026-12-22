@@ -277,16 +277,18 @@ quoting, and line endings elsewhere in the file are preserved.
 
 ## Returning to a busy terminal
 
-After returning from Settings, another tab or a hidden window, the terminal
-pane may stay blank for up to two seconds. Velocetty waits for a fresh view of
-the output available at the time of restore. The terminal accepts keyboard
-input during the wait. If the wait expires, older output may appear briefly
-until the terminal redraws. Switching away or closing the session cancels the
-wait.
+After a tab switch, a visit to Settings or a window restore, Velocetty shows
+the pane as soon as the terminal has processed and drawn the output available
+on return. The pane may stay blank while it catches up. Keyboard input remains
+available during the wait.
+
+If the terminal takes longer than two seconds, Velocetty shows the pane anyway.
+Older output may appear briefly until the terminal redraws. Switching away or
+closing the session cancels the wait.
 
 If a program produces a large burst of output, Velocetty can pause reading from
 that terminal until it catches up. The program may then take longer to respond
-to input. Other panes continue processing their own output.
+to input. Other panes continue processing output.
 
 If a pane repeatedly stops updating with a terminal output plugin enabled, try
 disabling that plugin in a new session. Plugins that suppress or reorder

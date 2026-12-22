@@ -1,5 +1,7 @@
 /** @file Tests restore-generation decisions without DOM or xterm objects. */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS, type VisibilityChange} from '../../lib/utils/output-restore-barrier';
 
 function requestedToken(change: VisibilityChange): number {
@@ -38,4 +40,26 @@ test('expiry reports only for the currently waiting generation', () => {
     report: {kind: 'timeout', token: secondToken, target: undefined, completed: 8, latencyMs: RESTORE_TIMEOUT_MS}
   });
   expect(barrier.expire({token: secondToken, completed: 9, now: 40 + RESTORE_TIMEOUT_MS})).toBeUndefined();
+});
+
+test('late replies and expiries cannot complete a newer restore generation', () => {
+  const restoreTargets = fc.array(fc.nat(), {minLength: 2, maxLength: 25});
+  fc.assert(
+    fc.property(restoreTargets, (targets) => {
+      const barrier = new OutputRestoreBarrier();
+      let previous = 0;
+      for (const [index, target] of targets.entries()) {
+        const now = index * 2;
+        barrier.updateVisibility({visible: false, now});
+        const token = requestedToken(barrier.updateVisibility({visible: true, now: now + 1}));
+        expect(token).toBeGreaterThan(previous);
+        expect(barrier.acceptBarrier({token: previous, target})).toBe(false);
+        expect(barrier.expire({token: previous, completed: target, now: now + 1})).toBeUndefined();
+        expect(barrier.acceptBarrier({token, target})).toBe(true);
+        expect(barrier.canReveal(target)).toBe(true);
+        previous = token;
+      }
+    }),
+    {numRuns: fastCheckRunCount(), seed: 316}
+  );
 });

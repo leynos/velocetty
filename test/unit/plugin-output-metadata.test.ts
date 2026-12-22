@@ -3,7 +3,8 @@ import {expect, test} from 'bun:test';
 import {applyMiddleware, legacy_createStore as createStore, type Middleware} from 'redux';
 import {withOutputMetadata, preserveOutputMetadata} from '../../lib/store/plugin-output-metadata';
 import {SessionOutputFlow} from '../../app/session-output-flow';
-import {TerminalOutput, type OutputTerminal, utf8ByteLength, isOutputByteOffset} from '../../lib/utils/terminal-output';
+import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
+import {utf8ByteLength, isOutputByteOffset} from '../../lib/utils/output-byte-offset';
 import {isObject} from '@shared/types/guards';
 
 const isOutput = (action: unknown): action is {type: string; uid: string; data: string; now: number} => {
@@ -102,17 +103,4 @@ test('strips duplicate and wrong-session offsets while retaining the original ac
   expect(forwarded[1]).toBe(source);
   next({...source, data: 'duplicate'});
   expect(forwarded[2]).not.toHaveProperty('outputBytes');
-});
-
-test('byte counts agree with the transport for UTF-8 and lone surrogates', () => {
-  for (const text of ['', 'ascii', 'é', '漢字', '😀', '\uD83D', '\uDE00', 'é😀\x1B[0m']) {
-    expect(utf8ByteLength(text)).toBe(Buffer.byteLength(text, 'utf8'));
-  }
-});
-
-test('accepts only safe non-negative plugin byte offsets', () => {
-  for (const value of [-1, 0.1, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '12', null, undefined]) {
-    expect(isOutputByteOffset(value)).toBe(false);
-  }
-  for (const value of [0, 12, Number.MAX_SAFE_INTEGER]) expect(isOutputByteOffset(value)).toBe(true);
 });

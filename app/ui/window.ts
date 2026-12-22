@@ -95,6 +95,8 @@ const handleDroppedURL = (url: string) => {
  * @param markerSink - Receives the renderer markers; it discards them outside
  *   the lane and writes them when the lane started this process.
  * @param outputDependencies - The output services supplied by the process root.
+ *   Keep these named services separate from options_ because the window options
+ *   are passed to Electron and plugins. Only the router needs diagnostics.
  * @param fn - Runs once the window exists, before it is returned.
  * @param profileName - The profile whose configuration the window uses.
  * @returns The window, ready to load its page.

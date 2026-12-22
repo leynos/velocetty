@@ -1145,19 +1145,22 @@ In the main process, `createSessionEnvironment(profile, shell, ports)` in
 `app/session-environment.ts` builds the profile-aware PTY environment.
 `app/session.ts` supplies the shell environment, locale, profile and plugin
 adapters through `SessionEnvironmentPorts`. An environment read failure
-propagates before the PTY starts. A fallback shell uses the same adapters.
-`resolveSessionExit` in `app/session-exit.ts` classifies PTY exits.
-`formatSessionExitMessage` in `app/session-exit-message.ts` formats the startup
-fallback diagnostic.
+propagates before the PTY starts. A fallback shell uses the same adapters. The
+`Session` constructor accepts an optional second argument of type
+`SessionRuntimePorts` for PTY creation, time, environment construction,
+warnings and shell defaults. `resolveSessionExit` in `app/session-exit.ts`
+classifies PTY exits. `formatSessionExitMessage` in
+`app/session-exit-message.ts` formats the startup fallback diagnostic.
 
 `DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
 `SessionOutputFlow` in `app/session-output-flow.ts` tracks progress against
 `OUTPUT_HIGH_WATER_BYTES` and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
 `app/session-output-router.ts` delegates inter-process communication (IPC)
 validation and frame sizing to `app/session-output-protocol.ts`. There,
-`parseOutputAcknowledgement` and `parseOutputRestoreRequest` report invalid
-messages. `sessionOutputByteLength` excludes the UID prefix from the count. The
-router sends valid messages by UID to `SessionOutputChannel` in
+`parseOutputAcknowledgement` and `parseOutputRestoreRequest` return either
+validated data or a rejection for the router to report.
+`sessionOutputByteLength` excludes the UID prefix from the count. The router
+sends valid messages by UID to `SessionOutputChannel` in
 `app/session-output-channel.ts`. Each channel connects one PTY to its flow and
 flushes the batcher before emitting a restore barrier. The main process
 supplies the diagnostics port to every window through the required
@@ -1169,6 +1172,14 @@ The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
 `withOutputMetadata` and `preserveOutputMetadata` carry the original offsets
 across plugin action replacements.
+
+Both the development and production variants of `configureStore(wiring)` in
+`lib/store/configure-store.ts` require an `OutputWiring` object containing the
+registry, an acknowledgement callback and an `OutputWriteDiagnosticsPort`. Pass
+the same object to `createWriteMiddleware(wiring)` in
+`lib/store/write-middleware.ts`. This factory replaces the former singleton as
+the default export. The renderer uses `utf8ByteLength` and `isOutputByteOffset`
+in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in
@@ -1910,6 +1921,10 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/terminal-restore.e2e.test.ts` with
+  `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
+  a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
+  [restore probe procedure](hidden-terminal-probes.md).
 - Asserts renderer readiness and fails on critical renderer console errors.
 - Supports `E2E_DRIVER=playwright|spawn` overrides; CI defaults to spawn-mode
   markers, with a macOS packaged-launch fallback that accepts missing

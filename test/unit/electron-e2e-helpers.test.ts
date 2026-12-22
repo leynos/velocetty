@@ -132,7 +132,7 @@ test('resolveLaunchConfig() rejects unsupported platforms', () => {
   ).toThrow('Path to the built binary needs to be defined for this platform');
 });
 
-test('waitForRendererReady() delegates the whole navigation wait to the first mounted terminal locator', async () => {
+test.each([500, 20_000])('waitForRendererReady() gives the first mounted terminal locator %i ms', async (timeout) => {
   const calls: unknown[] = [];
   const mockPage = {
     locator(selector: string) {
@@ -147,8 +147,8 @@ test('waitForRendererReady() delegates the whole navigation wait to the first mo
       };
     }
   };
-  await waitForRendererReady(mockPage, 500);
-  expect(calls).toEqual(['#mount :is(.xterm, .term_term, .tabs_list)', {state: 'attached', timeout: 500}]);
+  await waitForRendererReady(mockPage, timeout);
+  expect(calls).toEqual(['#mount :is(.xterm, .term_term, .tabs_list)', {state: 'attached', timeout}]);
 });
 
 test('waitForRendererReady() propagates a failed navigation wait', async () => {

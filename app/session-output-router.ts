@@ -68,21 +68,27 @@ export class SessionOutputRouter {
   }
 
   private handleAcknowledgement(payload: unknown): void {
-    const parsed = parseOutputAcknowledgement(payload, this.diagnostics);
-    if (!parsed) return;
-    const channel = this.channels.get(parsed.uid);
-    if (channel && !channel.acknowledge(parsed.bytes)) {
-      this.diagnostics.recordRejectedIpc({category: 'out-of-range-ack', uid: parsed.uid});
+    const parsed = parseOutputAcknowledgement(payload);
+    if (parsed.kind === 'rejected') {
+      this.diagnostics.recordRejectedIpc(parsed.warning);
+      return;
+    }
+    const channel = this.channels.get(parsed.payload.uid);
+    if (channel && !channel.acknowledge(parsed.payload.bytes)) {
+      this.diagnostics.recordRejectedIpc({category: 'out-of-range-ack', uid: parsed.payload.uid});
     }
   }
 
   private handleRestore(payload: unknown): void {
-    const parsed = parseOutputRestoreRequest(payload, this.diagnostics);
-    if (!parsed) return;
+    const parsed = parseOutputRestoreRequest(payload);
+    if (parsed.kind === 'rejected') {
+      this.diagnostics.recordRejectedIpc(parsed.warning);
+      return;
+    }
     const finish = this.diagnostics.beginSessionOutputBarrier();
     let outcome: 'barrier-emitted' | 'session-closed' | 'failed' = 'session-closed';
     try {
-      if (this.channels.get(parsed.uid)?.restore(parsed.token)) outcome = 'barrier-emitted';
+      if (this.channels.get(parsed.payload.uid)?.restore(parsed.payload.token)) outcome = 'barrier-emitted';
     } catch (error) {
       outcome = 'failed';
       throw error;

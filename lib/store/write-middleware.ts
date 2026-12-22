@@ -13,8 +13,14 @@ import type {Dispatch, Middleware} from 'redux';
 import type {SessionPtyDataAction} from '@shared/constants/sessions';
 import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {OutputRegistry} from '../utils/output-registry';
-import {isOutputByteOffset} from '../utils/terminal-output';
+import {isOutputByteOffset} from '../utils/output-byte-offset';
 import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
+
+export type OutputWiring = Readonly<{
+  outputs: OutputRegistry;
+  acknowledge: (uid: string, bytes: number) => void;
+  diagnostics: OutputWriteDiagnosticsPort;
+}>;
 
 // Action identity and payload guards establish the PTY shape before the
 // middleware validates optional source metadata added by the transport.
@@ -34,11 +40,7 @@ const isSessionPtyDataAction = (action: unknown): action is SessionPtyDataAction
   isNumber(action.now);
 
 export const createWriteMiddleware =
-  (
-    outputs: OutputRegistry,
-    acknowledge: (uid: string, bytes: number) => void,
-    diagnostics: OutputWriteDiagnosticsPort
-  ): Middleware<{}, unknown, Dispatch> =>
+  ({outputs, acknowledge, diagnostics}: OutputWiring): Middleware<{}, unknown, Dispatch> =>
   () =>
   (next) =>
   (action) => {

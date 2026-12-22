@@ -1,4 +1,4 @@
-/** @file Tracks ordered PTY bytes awaiting renderer parsing. */
+/** @file Tracks unparsed PTY bytes for SessionOutputChannel and requests pause or resume. */
 
 export const OUTPUT_HIGH_WATER_BYTES = 512 * 1024;
 export const OUTPUT_LOW_WATER_BYTES = 128 * 1024;

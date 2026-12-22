@@ -1,18 +1,13 @@
 /** @file Selects the Redux store adapter with explicit renderer output dependencies. */
-import type {OutputRegistry} from '../utils/output-registry';
-import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
+import type {OutputWiring} from './write-middleware';
 import configureStoreForDevelopment from './configure-store.dev';
 import configureStoreForProduction from './configure-store.prod';
 
-const configureStore = (
-  outputs: OutputRegistry,
-  acknowledge: (uid: string, bytes: number) => void,
-  diagnostics: OutputWriteDiagnosticsPort
-) => {
+const configureStore = (wiring: OutputWiring) => {
   if (process.env.NODE_ENV === 'production') {
-    return configureStoreForProduction(outputs, acknowledge, diagnostics);
+    return configureStoreForProduction(wiring);
   }
 
-  return configureStoreForDevelopment(outputs, acknowledge, diagnostics);
+  return configureStoreForDevelopment(wiring);
 };
 export default configureStore;
