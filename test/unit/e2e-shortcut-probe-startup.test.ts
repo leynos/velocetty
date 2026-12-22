@@ -1,5 +1,6 @@
 /** @file Exercises requests written before the E2E shortcut probe starts watching. */
 import {afterEach, describe, expect, test} from 'bun:test';
+import type {IpcMainEvent} from 'electron';
 import {appendFileSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -7,11 +8,13 @@ import path from 'node:path';
 import {withTimeout} from '../e2e/electron-e2e-helpers';
 import {getElectronMock, registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
 
+// Each case shares the Electron mock until its afterEach reset.
 registerElectronMock();
 afterEach(() => resetElectronMock());
 const {E2E_COMPLETION_BARRIER_CHANNEL, startShortcutProbe} = await import('../../app/config/e2e-shortcut-probe');
+const {createShortcutProbePorts} = await import('../../app/config/e2e-shortcut-probe-ports');
 
-test('answers an existing press before any change and resumes at the first incomplete line', async () => {
+test.serial('answers an existing press before any change and resumes at the first incomplete line', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-early-press-'));
   const requestFile = path.join(directory, 'requests.txt');
   const first = Promise.withResolvers<string>();
@@ -22,6 +25,7 @@ test('answers an existing press before any change and resumes at the first incom
     // The configuration marker can reach the harness before the probe is armed.
     writeFileSync(requestFile, '#1\tctrl+n\n#2\tctrl+');
     stop = startShortcutProbe({
+      ports: createShortcutProbePorts(),
       isLaneRunning: true,
       requestFile,
       marker: (line) => {
@@ -43,12 +47,18 @@ test('answers an existing press before any change and resumes at the first incom
 });
 
 describe('starting the probe', () => {
-  test('start-up arms the completion barrier the page waits on', () => {
+  test.serial('start-up arms the completion barrier the page waits on', () => {
     const registeredChannels: string[] = [];
-    // The probe holds the module's `ipcMain` object, so the suite replaces the
-    // listener slot on it rather than swapping the object.
-    getElectronMock().ipcMain.on = (channel) => {
+    let complete: ((event: IpcMainEvent) => void) | undefined;
+    let removed: ((event: IpcMainEvent) => void) | undefined;
+    const removedChannels: string[] = [];
+    getElectronMock().ipcMain.removeListener = (channel, listener) => {
+      removedChannels.push(channel);
+      removed = listener;
+    };
+    getElectronMock().ipcMain.on = (channel, listener) => {
       registeredChannels.push(channel);
+      complete = listener;
     };
     const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-probe-'));
     const requestFile = path.join(directory, 'requests.txt');
@@ -57,37 +67,56 @@ describe('starting the probe', () => {
     try {
       // The composition root resolves these from the environment; the probe
       // takes them as parameters and never reads the environment itself.
-      stop = startShortcutProbe({isLaneRunning: true, marker: () => {}, requestFile});
+      stop = startShortcutProbe({
+        isLaneRunning: true,
+        marker: () => {},
+        requestFile,
+        ports: createShortcutProbePorts()
+      });
 
       // A press blocks on this channel, and the page has no other way to know
       // the main process handled it, so it must be armed before any request.
       expect(registeredChannels).toContain(E2E_COMPLETION_BARRIER_CHANNEL);
+      // SAFETY: The production completion adapter only assigns returnValue.
+      const event = {returnValue: undefined} as IpcMainEvent;
+      complete?.(event);
+      expect(event.returnValue).toBe(true);
+      stop?.();
+      stop?.();
+      expect(removedChannels).toEqual([E2E_COMPLETION_BARRIER_CHANNEL]);
+      expect(removed).toBe(complete);
     } finally {
       stop?.();
       rmSync(directory, {force: true, recursive: true});
     }
   });
 
-  test('a run that is not the end-to-end lane arms nothing', () => {
+  test.serial('a run that is not the end-to-end lane arms nothing', () => {
     const registeredChannels: string[] = [];
     getElectronMock().ipcMain.on = (channel) => {
       registeredChannels.push(channel);
     };
 
-    startShortcutProbe({isLaneRunning: false, marker: () => {}, requestFile: '/tmp/unused-requests.txt'});
+    startShortcutProbe({
+      isLaneRunning: false,
+      marker: () => {},
+      requestFile: '/tmp/unused-requests.txt',
+      ports: createShortcutProbePorts()
+    });
 
     // The probe is dormant in a shipped build: no channel, no watcher.
     expect(registeredChannels).toEqual([]);
   });
 });
 
-test('resumes polling when the request file appears after the initial read', async () => {
+test.serial('resumes polling when the request file appears after the initial read', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-late-file-'));
   const requestFile = path.join(directory, 'requests.txt');
   let failures = 0;
   const missing = Promise.withResolvers<void>();
   const reply = Promise.withResolvers<string>();
   const stop = startShortcutProbe({
+    ports: createShortcutProbePorts(),
     isLaneRunning: true,
     requestFile,
     marker: (line) => {

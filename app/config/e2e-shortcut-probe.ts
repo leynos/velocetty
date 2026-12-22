@@ -22,9 +22,7 @@
  * The composition root arms it only when the end-to-end lane is running, so a
  * shipped build never reads a request file and never synthesizes key events.
  */
-import * as fs from 'node:fs';
-
-import {BrowserWindow, ipcMain, type IpcMainEvent, type WebContents} from 'electron';
+import {BrowserWindow, type WebContents} from 'electron';
 
 import {isString} from '../utils/runtime-guards';
 import type {E2EMarkerSink} from './e2e-marker-sink';
@@ -59,9 +57,6 @@ type EvaluateReply = Readonly<{
     exception?: Readonly<{description?: string}>;
   }>;
 }>;
-
-/** How often the request file is checked for new lines. */
-const pollIntervalMs = 50;
 
 /** What one press established about the chord it dispatched. */
 export type ShortcutOutcome =
@@ -325,9 +320,11 @@ const pressAppendedLines = async (
   return offset + lastBreak + 1;
 };
 
-/** Complete the page's barrier after main handles preceding command messages. */
-const acknowledge = (event: IpcMainEvent) => {
-  event.returnValue = true;
+/** Host operations supplied only by the E2E composition edge; registrations return cancellation. */
+export type ShortcutProbePorts = {
+  readRequestFile(file: string, signal: AbortSignal): Promise<string>;
+  registerCompletionBarrier(): () => void;
+  schedulePoll(callback: () => void): () => void;
 };
 
 /** What the composition root supplies so the probe reads no environment itself. */
@@ -338,6 +335,7 @@ export type ShortcutProbeDependencies = {
   readonly marker: E2EMarkerSink;
   /** The request file the harness named, or `undefined` when it named none. */
   readonly requestFile: string | undefined;
+  readonly ports: ShortcutProbePorts;
 };
 
 /**
@@ -347,52 +345,56 @@ export type ShortcutProbeDependencies = {
  * user interface: a line is a request to press that chord. Lines are pressed
  * in order, so a burst of writes cannot interleave two presses.
  *
- * @param dependencies - The lane flag, marker sink, and request file the
- *   composition root resolved from the environment.
+ * @param dependencies - Lane options and explicit file, barrier and poll ports.
  * @returns A stop function for the lane, or undefined when inactive.
  *
  * @example
  * ```ts
- * startShortcutProbe({isLaneRunning: true, marker, requestFile: '/tmp/requests.txt'});
+ * startShortcutProbe({isLaneRunning: true, marker, requestFile: '/tmp/requests.txt', ports});
  * // arms nothing when `isLaneRunning` is false
  * ```
  */
-export const startShortcutProbe = ({
-  isLaneRunning,
-  marker,
-  requestFile
-}: ShortcutProbeDependencies): (() => void) | undefined => {
+export function startShortcutProbe(dependencies: ShortcutProbeDependencies): (() => void) | undefined {
+  const {isLaneRunning, marker, requestFile, ports} = dependencies;
   if (!isLaneRunning || requestFile === undefined) return;
 
-  ipcMain.on(E2E_COMPLETION_BARRIER_CHANNEL, acknowledge);
-
-  // The harness can write before a watcher takes its baseline. Read now,
-  // then only after each drain so two polls cannot press the same chord.
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const removeBarrier = ports.registerCompletionBarrier();
+  // Read immediately, then after each drain to keep request snapshots serialized.
+  const controller = new AbortController(); // Cancellation can change across awaited reads and presses.
+  const isStopped = () => controller.signal.aborted;
+  let cancelPoll: (() => void) | undefined;
   let offset = 0;
   let reported = false;
-  const drain = async () => {
-    const {signal} = controller;
-    const contents = await fs.promises.readFile(requestFile, {encoding: 'utf8', signal}).catch((error: unknown) => {
-      if (!signal.aborted && !reported) marker(`[e2e] shortcut-probe read failed: ${String(error)}`);
+  let pressing = false; // The renderer still needs sendSync's barrier until this press settles.
+  const readRequests = () =>
+    ports.readRequestFile(requestFile, controller.signal).catch((error: unknown) => {
+      if (!isStopped() && !reported) marker(`[e2e] shortcut-probe read failed: ${String(error)}`);
       reported = true;
     });
-    if (isString(contents)) {
+  const drain = async () => {
+    const {signal} = controller;
+    if (isStopped()) return;
+    const contents = await readRequests();
+    if (isString(contents) && !isStopped()) {
       reported = false;
+      pressing = true;
       try {
         offset = await pressAppendedLines(contents, offset, marker, signal);
       } catch (error) {
-        if (!signal.aborted) marker(`[e2e] shortcut-probe drain failed: ${String(error)}`);
+        if (!isStopped()) marker(`[e2e] shortcut-probe drain failed: ${String(error)}`);
         return;
+      } finally {
+        pressing = false;
+        if (isStopped()) removeBarrier();
       }
     }
-    if (!signal.aborted) timer = setTimeout(() => void drain(), pollIntervalMs);
+    if (!isStopped()) cancelPoll = ports.schedulePoll(() => void drain());
   };
   void drain();
   return () => {
+    if (isStopped()) return;
     controller.abort();
-    clearTimeout(timer);
-    ipcMain.removeListener(E2E_COMPLETION_BARRIER_CHANNEL, acknowledge);
+    cancelPoll?.();
+    if (!pressing) removeBarrier();
   };
-};
+}

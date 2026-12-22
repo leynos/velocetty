@@ -838,9 +838,16 @@ performs more than one.
 
 The dispatcher reaches every surface that runs a command:
 
-- `newWindow(options_, cfg, execCommand, markerSink, fn?, profileName)` in
-  `app/ui/window.ts` wires the window's `command` RPC listener and its context
-  menu to the dispatcher.
+- `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
+  and its context menu to the dispatcher. The required `outputDependencies`
+  argument supplies the diagnostics port described in
+  [the terminal output section](#terminal-output-during-hide-and-restore). The
+  full parameter order is shown below.
+
+  ```text
+  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  ```
+
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -1941,6 +1948,15 @@ a timeout names the marker that never arrived. Existing markers include
 `config-watcher-ready`,
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
+
+The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
+the required `ports` field of `ShortcutProbeDependencies`. The adapters in
+`app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
+`registerCompletionBarrier` and `schedulePoll`. The probe reads immediately and
+schedules the next poll only after it has handled every complete line. Stopping
+the probe aborts the read and cancels any pending poll. If a keypress is
+already in progress, the probe keeps the barrier listener until that press
+finishes so the renderer can complete its synchronous call.
 
 The `command-executed` marker is printed by the command handler itself, so it
 proves a shortcut ran its command rather than merely that the configuration
