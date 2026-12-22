@@ -1,31 +1,33 @@
-/** @file Builds the environment passed to a session shell. */
-import path from 'node:path';
+/** @file Builds shell environments using explicit, synchronous host ports. */
+export type SessionEnvironmentPorts = {
+  sourceEnv: Readonly<NodeJS.ProcessEnv>;
+  readShellEnv(shell: string): NodeJS.ProcessEnv;
+  readLocale(): string;
+  readProfileEnv(profile: string): NodeJS.ProcessEnv | undefined;
+  decorateEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+  cliDirectory: string;
+  productName: string;
+  version: string;
+};
 
-import osLocale from 'os-locale';
-import shellEnv from 'shell-env';
-
-import * as config from './config';
-import {cliScriptPath} from './config/paths';
-import {productName, version} from './package.json';
-import {getDecoratedEnv} from './plugins';
-
-/** Creates the profile-aware environment used when spawning a PTY.
- *
- * @example
- * ```ts
- * const env = createSessionEnvironment('default', '/bin/bash');
- * ```
+/** Creates a profile-aware PTY environment without mutating its source.
+ * Host read and decorator errors propagate unchanged; no partial environment is returned.
+ * Example: createSessionEnvironment('default', '/bin/bash', ports).
  */
-export const createSessionEnvironment = (profile: string, shell: string): NodeJS.ProcessEnv => {
-  const envFromConfig = config.getProfileConfig(profile).env;
-  const cleanEnv = process.env.APPIMAGE && process.env.APPDIR ? shellEnv.sync(shell) : process.env;
+export const createSessionEnvironment = (
+  profile: string,
+  shell: string,
+  ports: SessionEnvironmentPorts
+): NodeJS.ProcessEnv => {
+  const envFromConfig = ports.readProfileEnv(profile);
+  const cleanEnv = ports.sourceEnv.APPIMAGE && ports.sourceEnv.APPDIR ? ports.readShellEnv(shell) : ports.sourceEnv;
   const baseEnv: NodeJS.ProcessEnv = {
     ...cleanEnv,
-    LANG: `${osLocale.sync().replace(/-/, '_')}.UTF-8`,
+    LANG: `${ports.readLocale().replace(/-/, '_')}.UTF-8`,
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
-    TERM_PROGRAM: productName,
-    TERM_PROGRAM_VERSION: version,
+    TERM_PROGRAM: ports.productName,
+    TERM_PROGRAM_VERSION: ports.version,
     ...envFromConfig
   };
 
@@ -33,13 +35,13 @@ export const createSessionEnvironment = (profile: string, shell: string): NodeJS
   if (baseEnv.APPIMAGE && baseEnv.APPDIR) {
     const appDir = baseEnv.APPDIR;
     baseEnv.PATH = [
-      path.dirname(cliScriptPath),
+      ports.cliDirectory,
       ...(baseEnv.PATH || '').split(':').filter((value) => !value.startsWith(appDir))
     ].join(':');
   }
   // Electron's default GOOGLE_API_KEY should not be inherited by the shell.
-  if (baseEnv.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY === baseEnv.GOOGLE_API_KEY) {
+  if (baseEnv.GOOGLE_API_KEY && ports.sourceEnv.GOOGLE_API_KEY === baseEnv.GOOGLE_API_KEY) {
     delete baseEnv.GOOGLE_API_KEY;
   }
-  return getDecoratedEnv(baseEnv);
+  return ports.decorateEnv(baseEnv);
 };

@@ -9,9 +9,14 @@ import path from 'node:path';
 
 import {app} from 'electron';
 import defaultShell from 'default-shell';
+import osLocale from 'os-locale';
+import shellEnv from 'shell-env';
 import type {IPty, IWindowsPtyForkOptions, spawn as npSpawn} from 'node-pty';
 
 import * as config from './config';
+import {cliScriptPath} from './config/paths';
+import {productName, version} from './package.json';
+import {getDecoratedEnv} from './plugins';
 import DataBatcher from './session-data-batcher';
 import {createSessionEnvironment} from './session-environment';
 import {resolveSessionExit} from './session-exit';
@@ -30,6 +35,36 @@ try {
 }
 
 const useConpty = config.getConfig().useConpty;
+
+export type SessionRuntimePorts = {
+  spawn: typeof npSpawn;
+  now(): number;
+  environment(profile: string, shell: string): NodeJS.ProcessEnv;
+  warn(message: string): void;
+  defaultShell: string;
+  useConpty?: boolean;
+};
+
+const readSessionEnvironment = ({profile, shell}: {profile: string; shell: string}) =>
+  createSessionEnvironment(profile, shell, {
+    sourceEnv: process.env,
+    readShellEnv: (resolvedShell) => shellEnv.sync(resolvedShell),
+    readLocale: () => osLocale.sync(),
+    readProfileEnv: (name) => config.getProfileConfig(name).env,
+    decorateEnv: getDecoratedEnv,
+    cliDirectory: path.dirname(cliScriptPath),
+    productName,
+    version
+  });
+
+const sessionRuntime: SessionRuntimePorts = {
+  spawn: (...args) => spawn(...args),
+  now: () => Date.now(),
+  environment: (profile, shell) => readSessionEnvironment({profile, shell}),
+  warn: (message) => console.warn(message),
+  defaultShell,
+  useConpty
+};
 
 interface SessionOptions {
   uid: string;
@@ -52,34 +87,37 @@ export default class Session extends EventEmitter {
   ended: boolean;
   initTimestamp: number;
   profile!: string;
-  constructor(options: SessionOptions) {
+  constructor(
+    options: SessionOptions,
+    private readonly runtime: SessionRuntimePorts = sessionRuntime
+  ) {
     super();
     this.pty = null;
     this.batcher = null;
     this.shell = null;
     this.ended = false;
-    this.initTimestamp = Date.now();
+    this.initTimestamp = this.runtime.now();
     this.init(options);
   }
 
   init({uid, rows, cols, cwd, shell: _shell, shellArgs: _shellArgs, profile}: SessionOptions) {
     this.profile = profile;
-    const shell = _shell || defaultShell;
+    const shell = _shell || this.runtime.defaultShell;
     const shellArgs = _shellArgs || ['--login'];
     const options: IWindowsPtyForkOptions = {
       cols,
       rows,
       cwd,
-      env: createSessionEnvironment(profile, shell)
+      env: this.runtime.environment(profile, shell)
     };
 
     // if config do not set the useConpty, it will be judged by the node-pty
-    if (useConpty !== undefined) {
-      options.useConpty = useConpty;
+    if (this.runtime.useConpty !== undefined) {
+      options.useConpty = this.runtime.useConpty;
     }
 
     try {
-      this.pty = spawn(shell, shellArgs, options);
+      this.pty = this.runtime.spawn(shell, shellArgs, options);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw /is not a function/.test(message) ? createNodePtyError() : error;
@@ -102,8 +140,8 @@ export default class Session extends EventEmitter {
   private handlePtyExit(event: {exitCode: number}, options: PtyExitOptions) {
     if (this.ended) return;
 
-    const outcome = resolveSessionExit(event.exitCode, Date.now() - this.initTimestamp, options, {
-      shell: defaultShell,
+    const outcome = resolveSessionExit(event.exitCode, this.runtime.now() - this.initTimestamp, options, {
+      shell: this.runtime.defaultShell,
       shellArgs: ['--login']
     });
     if (outcome.kind === 'finished') {
@@ -112,7 +150,7 @@ export default class Session extends EventEmitter {
     }
 
     const message = formatSessionExitMessage(outcome, options);
-    console.warn(message);
+    this.runtime.warn(message);
     this.batcher?.write(message.replaceAll('\n', '\r\n'));
     this.batcher?.flush();
     if (outcome.kind === 'fallback') {

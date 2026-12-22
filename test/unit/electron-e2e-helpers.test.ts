@@ -132,22 +132,29 @@ test('resolveLaunchConfig() rejects unsupported platforms', () => {
   ).toThrow('Path to the built binary needs to be defined for this platform');
 });
 
-test('waitForRendererReady() waits for mount and terminal selectors', async () => {
-  const capturedSelectors: string[][] = [];
-  let checkCount = 0;
+test('waitForRendererReady() delegates the whole navigation wait to the first mounted terminal locator', async () => {
+  const calls: unknown[] = [];
   const mockPage = {
-    evaluate: (_pageFunction: unknown, selectors: string[]) => {
-      capturedSelectors.push(selectors);
-      checkCount += 1;
-      return Promise.resolve(checkCount > 1);
+    locator(selector: string) {
+      calls.push(selector);
+      return {
+        first: () => ({
+          waitFor: (options: unknown) => {
+            calls.push(options);
+            return Promise.resolve();
+          }
+        })
+      };
     }
   };
+  await waitForRendererReady(mockPage, 500);
+  expect(calls).toEqual(['#mount :is(.xterm, .term_term, .tabs_list)', {state: 'attached', timeout: 500}]);
+});
 
-  await expect(waitForRendererReady(mockPage, 500)).resolves.toBeUndefined();
-  expect(capturedSelectors).toEqual([
-    ['.xterm', '.term_term', '.tabs_list'],
-    ['.xterm', '.term_term', '.tabs_list']
-  ]);
+test('waitForRendererReady() propagates a failed navigation wait', async () => {
+  const failure = new Error('page closed during navigation');
+  const mockPage = {locator: () => ({first: () => ({waitFor: () => Promise.reject(failure)})})};
+  await expect(waitForRendererReady(mockPage, 500)).rejects.toBe(failure);
 });
 
 test('startRendererConsoleMonitor() captures only critical renderer errors', () => {

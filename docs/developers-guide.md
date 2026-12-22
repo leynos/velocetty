@@ -1141,8 +1141,11 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ### Session and renderer modules
 
-In the main process, `createSessionEnvironment(profile, shell)` in
+In the main process, `createSessionEnvironment(profile, shell, ports)` in
 `app/session-environment.ts` builds the profile-aware PTY environment.
+`app/session.ts` supplies the shell environment, locale, profile and plugin
+adapters through `SessionEnvironmentPorts`. An environment read failure
+propagates before the PTY starts. A fallback shell uses the same adapters.
 `resolveSessionExit` in `app/session-exit.ts` classifies PTY exits.
 `formatSessionExitMessage` in `app/session-exit-message.ts` formats the startup
 fallback diagnostic.

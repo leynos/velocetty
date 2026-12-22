@@ -56,7 +56,9 @@ type ActiveTerminalBufferPage = {
   evaluate: (callback: (lineLimit: number) => string[], lineLimit: number) => Promise<string[]>;
 };
 type RendererReadyPage = {
-  evaluate: (callback: (selectors: string[]) => boolean, selectors: string[]) => Promise<boolean>;
+  locator(selector: string): {
+    first(): {waitFor(options: {state: 'attached'; timeout: number}): Promise<void>};
+  };
 };
 type RendererConsolePage = {
   on: (event: 'console', listener: (message: Pick<ConsoleMessage, 'type' | 'text'>) => void) => void;
@@ -259,22 +261,12 @@ export const readActiveTerminalBuffer = async (
  * element is present in the document.
  */
 export const waitForRendererReady = async (page: RendererReadyPage, timeoutMs: number) => {
-  const terminalSelectors = ['.xterm', '.term_term', '.tabs_list'];
-  const startTime = Date.now();
-  while (Date.now() - startTime <= timeoutMs) {
-    const isReady = await page.evaluate((selectors) => {
-      const mountNode = document.querySelector('#mount');
-      if (!mountNode || mountNode.childElementCount === 0) {
-        return false;
-      }
-      return selectors.some((selector) => document.querySelector(selector) !== null);
-    }, terminalSelectors);
-    if (isReady) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for renderer readiness`);
+  // The first window can still be navigating away from its blank document.
+  // Playwright re-resolves locators across that navigation, unlike evaluate.
+  await page
+    .locator('#mount :is(.xterm, .term_term, .tabs_list)')
+    .first()
+    .waitFor({state: 'attached', timeout: timeoutMs});
 };
 
 type RendererConsoleMonitor = Readonly<{
