@@ -153,8 +153,7 @@ const switchAwayAndProduceWhileInactive = async (page: Page, isolatedHome: strin
 const switchBackToOriginal = async (page: Page, surface: RestoreSurface, readTransitionCount: () => number) => {
   const transitionsBeforeRestore = readTransitionCount();
   await surface.restore(page);
-  // Check suppression on return, before input or console delivery can
-  // consume the restore timeout. The final assertions check the transition.
+  expect(await capture.isExpiryPending(page)).toBe(true);
   expect(await capture.opacity(page)).toBe('0');
   expect(await capture.latestCounter(page)).toBe(39);
   return transitionsBeforeRestore;
@@ -192,6 +191,7 @@ const assertRestoredOutput = async (
     10_000,
     'The continuing PTY producer or queued keyboard input did not finish.'
   );
+  expect(await capture.isExpiryPending(page)).toBe(false);
   const visibleCounters: number[] = await capture.samples(page);
   expect(visibleCounters.length).toBeGreaterThan(0);
   expect(visibleCounters[0]).toBeGreaterThanOrEqual(49);

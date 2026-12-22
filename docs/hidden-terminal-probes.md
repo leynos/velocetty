@@ -376,11 +376,15 @@ For the automated tab check, run `make build-fast` followed by
 `bun run test:e2e:fast` on Linux or macOS with a display. The test in
 `test/e2e/terminal-restore.e2e.test.ts` holds an xterm parser callback across a
 terminal tab switch and, separately, a visit to Settings. It checks hidden
-producer progress, input before release and the first visible counter.
-Playwright emulates focus, so the test uses real tab shortcuts. On macOS, the
-launcher selects `dist/mac-arm64` on Apple silicon and `dist/mac` on Intel
-processors. Use the independent window manager procedure above to measure
-document visibility changes.
+producer progress, input before release and the first visible counter. The
+probe holds the next restore timer for that pane so slow test automation cannot
+trigger a timeout reveal. It verifies cancellation on recovery.
+`test/unit/terminal-output.test.ts` exercises the timeout path separately. The
+timing measurements below use the production scheduler. Playwright emulates
+focus, so the test uses real tab shortcuts. On macOS, the launcher selects
+`dist/mac-arm64` on Apple silicon and `dist/mac` on Intel processors. Use the
+independent window manager procedure above to measure document visibility
+changes.
 
 Use the same isolated controller with the following changes. Preserve all
 production callbacks. In `app/session-output-router.ts` record the flush before

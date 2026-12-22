@@ -14,7 +14,12 @@ interface CapturedTerminal {
   onData: (listener: (data: string) => void) => {dispose: () => void};
 }
 
+interface CapturedPresentation {
+  schedule: (expire: () => void) => () => void;
+}
+
 interface RestoreCapture {
+  expiryPending: boolean;
   stalled: boolean;
   release: (() => void) | null;
   samples: number[];
@@ -30,6 +35,7 @@ declare global {
 
 interface RestoreProbe {
   install(page: Page): Promise<void>;
+  isExpiryPending(page: Page): Promise<boolean>;
   isStalled(page: Page): Promise<boolean>;
   isActive(page: Page): Promise<boolean>;
   release(page: Page): Promise<void>;
@@ -50,6 +56,7 @@ export const capture = {
       if (!fiberKey) throw new Error('Terminal wrapper has no React fiber.');
       let fiber: unknown = Object.getOwnPropertyDescriptor(root, fiberKey)?.value;
       let terminal: CapturedTerminal | undefined;
+      let presentation: CapturedPresentation | undefined;
       for (let depth = 0; depth < 80 && fiber; depth += 1) {
         if (!(fiber instanceof Object)) break;
         // SAFETY: React fiber values expose a `return` and optional state node.
@@ -59,6 +66,9 @@ export const capture = {
           // SAFETY: The terminal component stores its xterm instance on the mounted state node.
           const candidate = stateNode.term as CapturedTerminal | undefined;
           if (candidate) {
+            // SAFETY: This is the same mounted Term whose xterm was captured above.
+            const component = stateNode as {props?: {output?: {presentation?: CapturedPresentation}}};
+            presentation = component.props?.output?.presentation;
             terminal = candidate;
             break;
           }
@@ -71,6 +81,7 @@ export const capture = {
       capturedTerminal.element.dataset.e2eRestoreTerminal = 'original';
 
       const state: RestoreCapture = {
+        expiryPending: false,
         stalled: false,
         release: null,
         samples: [],
@@ -80,6 +91,18 @@ export const capture = {
         terminal: capturedTerminal
       };
       globalThis.__velocettyRestoreCapture = state;
+      // Hold only this pane's next restore expiry. A slow CI host must not turn
+      // the no-sweep scenario into the separately tested timeout scenario.
+      if (!presentation?.schedule) throw new Error('Missing restore scheduler.');
+      const adapter = presentation;
+      const schedule = adapter.schedule;
+      adapter.schedule = () => {
+        adapter.schedule = schedule;
+        state.expiryPending = true;
+        return () => {
+          state.expiryPending = false;
+        };
+      };
       const readCounter = () => {
         const active = capturedTerminal.buffer.active;
         for (let index = active.length - 1; index >= 0; index -= 1) {
@@ -138,6 +161,7 @@ export const capture = {
           })
       );
     }),
+  isExpiryPending: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.expiryPending === true),
   isStalled: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.stalled === true),
   isActive: (page) =>
     page.evaluate(() => {
