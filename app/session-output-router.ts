@@ -1,8 +1,11 @@
 /** @file Adapts renderer output IPC to per-session output channels. */
-import {z} from 'zod';
-
 import {SessionOutputChannel} from './session-output-channel';
-import type {BackpressureDiagnosticsPort, BackpressureWarning} from './runtime/output-diagnostics';
+import {
+  parseOutputAcknowledgement,
+  parseOutputRestoreRequest,
+  sessionOutputByteLength
+} from './session-output-protocol';
+import type {BackpressureDiagnosticsPort} from './runtime/output-diagnostics';
 import type {SessionId} from '@shared/types/common';
 import type {OutputFlowState, OutputFlowTransition} from './session-output-flow';
 import {asSessionId} from './utils/shared-ids';
@@ -40,10 +43,6 @@ const noopDiagnostics: SessionOutputRouterDiagnostics = {
   beginSessionOutputBarrier: () => () => {}
 };
 
-const outputAckSchema = z.object({uid: z.uuid(), bytes: z.number().int().nonnegative()});
-const outputRestoreSchema = z.object({uid: z.uuid(), token: z.number().int().nonnegative()});
-const outputUidSchema = z.object({uid: z.uuid()});
-
 /** Owns registered output IPC events and maps them to per-session channels.
  *
  * @example
@@ -69,41 +68,27 @@ export class SessionOutputRouter {
   }
 
   private handleAcknowledgement(payload: unknown): void {
-    const parsed = outputAckSchema.safeParse(payload);
-    if (!parsed.success) {
-      this.recordInvalidPayload(payload);
-      return;
-    }
-    const channel = this.channels.get(parsed.data.uid);
-    if (channel && !channel.acknowledge(parsed.data.bytes)) {
-      this.diagnostics.recordRejectedIpc({category: 'out-of-range-ack', uid: asSessionId(parsed.data.uid)});
+    const parsed = parseOutputAcknowledgement(payload, this.diagnostics);
+    if (!parsed) return;
+    const channel = this.channels.get(parsed.uid);
+    if (channel && !channel.acknowledge(parsed.bytes)) {
+      this.diagnostics.recordRejectedIpc({category: 'out-of-range-ack', uid: parsed.uid});
     }
   }
 
   private handleRestore(payload: unknown): void {
-    const parsed = outputRestoreSchema.safeParse(payload);
-    if (!parsed.success) {
-      this.recordInvalidPayload(payload);
-      return;
-    }
+    const parsed = parseOutputRestoreRequest(payload, this.diagnostics);
+    if (!parsed) return;
     const finish = this.diagnostics.beginSessionOutputBarrier();
     let outcome: 'barrier-emitted' | 'session-closed' | 'failed' = 'session-closed';
     try {
-      if (this.channels.get(parsed.data.uid)?.restore(parsed.data.token)) outcome = 'barrier-emitted';
+      if (this.channels.get(parsed.uid)?.restore(parsed.token)) outcome = 'barrier-emitted';
     } catch (error) {
       outcome = 'failed';
       throw error;
     } finally {
       finish(outcome);
     }
-  }
-
-  private recordInvalidPayload(payload: unknown): void {
-    const parsedUid = outputUidSchema.safeParse(payload);
-    const warning: BackpressureWarning = parsedUid.success
-      ? {category: 'invalid-payload', uid: asSessionId(parsedUid.data.uid)}
-      : {category: 'invalid-payload'};
-    this.diagnostics.recordRejectedIpc(warning);
   }
 
   attach(uid: string, session: SessionOutputSession): void {
@@ -138,12 +123,10 @@ export class SessionOutputRouter {
   }
 
   private forwardSessionData({uid, channel, data}: SessionOutputData): void {
-    if (data === undefined) return;
     if (!this.isCurrent(uid, channel)) return;
-    if (!data.startsWith(uid)) return;
-    const output = data.slice(uid.length);
-    if (output.length === 0) return;
-    channel.recordProduced(Buffer.byteLength(output, 'utf8'));
+    const bytes = sessionOutputByteLength({uid, data});
+    if (bytes === undefined || data === undefined) return;
+    channel.recordProduced(bytes);
     this.emitData(data);
   }
 

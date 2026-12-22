@@ -1,6 +1,6 @@
 /** @file Owns the DOM and xterm rendering adapter for output restoration. */
 import type {OutputTerminal} from './terminal-output';
-import {OutputRestoreBarrier, type RestoreDecision, type RestoreReportEvent} from './output-restore-barrier';
+import type {OutputRestoreBarrier, RestoreDecision, RestoreReportEvent} from './output-restore-barrier';
 
 export type OutputReport = (event: RestoreReportEvent) => void;
 export type OutputClock = () => number;
@@ -42,7 +42,7 @@ export class OutputPresentation {
   private completed = 0;
 
   constructor(
-    private readonly barrier = new OutputRestoreBarrier(),
+    private readonly barrier: OutputRestoreBarrier,
     private readonly schedule: RestoreScheduler,
     private readonly now: OutputClock,
     /** TerminalOutput owns external reporting and forwards these transitions. */

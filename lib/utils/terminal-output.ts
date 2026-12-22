@@ -1,5 +1,5 @@
 /** @file Orders parsed terminal output and coordinates hidden-pane restoration. */
-import {OutputParserProgress} from './output-parser-progress';
+import {OutputParserProgress, type OutputAcknowledgementScheduler} from './output-parser-progress';
 import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
 import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS, type RestoreReportEvent} from './output-restore-barrier';
 import {PreAttachOutputQueue, type PendingTerminalWrite} from './preattach-output-queue';
@@ -18,14 +18,18 @@ export const defaultRestoreScheduler: RestoreScheduler = (callback) => {
 };
 
 export type TerminalOutputReporter = NonNullable<OutputReport>;
-export type TerminalOutputOptions = {report?: TerminalOutputReporter; now?: OutputClock};
+export type TerminalOutputOptions = {
+  report?: TerminalOutputReporter;
+  now?: OutputClock;
+  scheduleAcknowledgement?: OutputAcknowledgementScheduler;
+};
 
 /** Preserves parser order and hides a terminal until its restore barrier renders.
  * TerminalOutput owns the external reporter and forwards presentation transitions.
  * Example: construct a TerminalOutput, attach its xterm element, then write(data, acknowledge, sourceBytes).
  */
 export class TerminalOutput {
-  private readonly progress = new OutputParserProgress();
+  private readonly progress: OutputParserProgress;
   private readonly presentation: OutputPresentation;
   private readonly restoreBarrier: OutputRestoreBarrier;
   private readonly reporter?: TerminalOutputReporter;
@@ -34,6 +38,7 @@ export class TerminalOutput {
   private closed = false;
 
   constructor(schedule: RestoreScheduler = defaultRestoreScheduler, options: TerminalOutputOptions = {}) {
+    this.progress = new OutputParserProgress(options.scheduleAcknowledgement);
     this.reporter = options.report;
     this.now = options.now ?? performance.now.bind(performance);
     this.restoreBarrier = new OutputRestoreBarrier();

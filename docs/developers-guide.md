@@ -1153,8 +1153,11 @@ fallback diagnostic.
 `DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
 `SessionOutputFlow` in `app/session-output-flow.ts` tracks progress against
 `OUTPUT_HIGH_WATER_BYTES` and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
-`app/session-output-router.ts` validates inter-process communication (IPC)
-messages. It routes them by UID to `SessionOutputChannel` in
+`app/session-output-router.ts` delegates inter-process communication (IPC)
+validation and frame sizing to `app/session-output-protocol.ts`. There,
+`parseOutputAcknowledgement` and `parseOutputRestoreRequest` report invalid
+messages. `sessionOutputByteLength` excludes the UID prefix from the count. The
+router sends valid messages by UID to `SessionOutputChannel` in
 `app/session-output-channel.ts`. Each channel connects one PTY to its flow and
 flushes the batcher before emitting a restore barrier. The main process
 supplies the diagnostics port to every window through the required
@@ -1174,7 +1177,10 @@ pass `null` for synthetic output. Three units coordinate the return to a
 visible pane.
 
 - `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
-  completion and coalesces acknowledgements.
+  completion and coalesces acknowledgements. The default `queueMicrotask`
+  scheduler combines callbacks from one parser slice without waiting for
+  another timer. Tests can pass `TerminalOutputOptions.scheduleAcknowledgement`
+  to control that boundary.
 - `OutputRestoreBarrier` in `lib/utils/output-restore-barrier.ts` checks the
   restore token and offset. It owns the `RESTORE_TIMEOUT_MS` policy and decides
   whether a timeout still applies to the current restore.
