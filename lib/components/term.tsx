@@ -31,8 +31,6 @@ import {CommandDispatcherContext} from '../command-dispatch/inbound/command-disp
 import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
-import {observeOutputVisibility, VISIBLE_OUTPUT_SOURCE} from '../utils/output-visibility';
-import {shouldRestoreOutput} from '../utils/output-restore-barrier';
 import {useTranslation} from '../hooks/use-translation';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
@@ -502,10 +500,7 @@ export default class Term extends React.PureComponent<
     terms[this.props.uid] = this;
     if (this.termRef) this.props.output?.attach(this.term, this.termRef);
     this.syncOutputVisibility();
-    this.unsubscribeOutputVisibility = observeOutputVisibility(
-      this.props.outputVisibility ?? VISIBLE_OUTPUT_SOURCE,
-      this.syncOutputVisibility
-    );
+    this.unsubscribeOutputVisibility = this.props.outputVisibilityController?.observe(this.syncOutputVisibility);
   }
 
   getTermDocument() {
@@ -1095,16 +1090,12 @@ export default class Term extends React.PureComponent<
   private unsubscribeOutputVisibility: (() => void) | undefined;
 
   syncOutputVisibility = () => {
-    this.props.output?.updateVisibility(
-      shouldRestoreOutput({
-        documentHidden: (this.props.outputVisibility ?? VISIBLE_OUTPUT_SOURCE).isDocumentHidden(),
-        isActiveRootGroup: this.props.isActiveRootGroup,
-        isSettingsSurfaceActive: this.props.isSettingsSurfaceActive
-      }),
-      (token) => {
-        this.props.requestOutputRestore?.(this.props.uid, token);
-      }
-    );
+    this.props.outputVisibilityController?.sync({
+      uid: this.props.uid,
+      output: this.props.output,
+      isActiveRootGroup: this.props.isActiveRootGroup,
+      isSettingsSurfaceActive: this.props.isSettingsSurfaceActive
+    });
   };
 
   syncRendererForVisibility() {

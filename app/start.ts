@@ -258,9 +258,17 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             [startX, startY] = config.windowDefaults.windowPosition;
           }
 
-          const hwin = newWindow({width, height, x: startX, y: startY}, cfg, execCommand, markerSink, fn, profileName, {
-            diagnostics: backpressureDiagnostics
-          });
+          const hwin = newWindow(
+            {width, height, x: startX, y: startY},
+            cfg,
+            execCommand,
+            markerSink,
+            {
+              diagnostics: backpressureDiagnostics
+            },
+            fn,
+            profileName
+          );
           windowSet.add(hwin);
           void hwin.loadURL(url);
 

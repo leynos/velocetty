@@ -11,10 +11,12 @@ import {webFrame} from 'electron';
 import {asSessionId} from '@shared/types/common';
 
 import {OutputRegistry} from './utils/output-registry';
+import {OutputWriteDiagnostics} from './utils/output-write-diagnostics';
 import {TerminalOutput} from './utils/terminal-output';
 import {createTerminalOutputReporter} from './utils/output-reporter';
 import {defaultRestoreScheduler} from './utils/terminal-output';
 import {createDocumentVisibilitySource} from './utils/output-visibility';
+import {createOutputVisibilityController} from './utils/output-visibility-controller';
 import {
   RestoreDiagnostics,
   type OutputDiagnosticsEnvironment,
@@ -80,12 +82,17 @@ const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
 };
 
 const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
+  const writeDiagnostics = new OutputWriteDiagnostics({
+    now: () => performance.now(),
+    warn: (event) => console.warn('[terminal-output]', event)
+  });
   const outputs = createOutputRegistry({debugEnabled: environment.VELOCETTY_OUTPUT_DEBUG === '1'});
   const outputServices = {
     outputs,
-    visibility: createDocumentVisibilitySource(document),
-    requestRestore: (uid: string, token: number) =>
-      transport.emit('session output restore', {uid: asSessionId(uid), token})
+    controller: createOutputVisibilityController({
+      source: createDocumentVisibilitySource(document),
+      requestRestore: (uid, token) => transport.emit('session output restore', {uid: asSessionId(uid), token})
+    })
   };
   const mountElement = document.querySelector('#mount');
   if (!mountElement) {
@@ -107,7 +114,11 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
     },
     config,
     configureStore: () =>
-      configureStore(outputs, (uid, bytes) => transport.emit('session output ack', {uid: asSessionId(uid), bytes})),
+      configureStore(
+        outputs,
+        (uid, bytes) => transport.emit('session output ack', {uid: asSessionId(uid), bytes}),
+        writeDiagnostics
+      ),
     getBase64FileData,
     mountApp: (store) => {
       // One dispatcher for the whole renderer: keybindings, UI controls, and

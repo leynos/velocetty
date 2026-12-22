@@ -45,15 +45,6 @@ class InvalidSessionExtraOptionsError extends Error {
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
 
-/** Keeps existing window callers independent from backpressure diagnostics. */
-export const NOOP_OUTPUT_DEPENDENCIES: WindowOutputDependencies = {
-  diagnostics: {
-    recordBackpressure: () => {},
-    recordRejectedIpc: () => {},
-    beginSessionOutputBarrier: () => () => {}
-  }
-};
-
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   .object({
     cwd: z.string().optional(),
@@ -103,14 +94,14 @@ const handleDroppedURL = (url: string) => {
  * @param execCommand - The dispatcher the window and its menus send commands to.
  * @param markerSink - Receives the renderer markers; it discards them outside
  *   the lane and writes them when the lane started this process.
+ * @param outputDependencies - The output services supplied by the process root.
  * @param fn - Runs once the window exists, before it is returned.
  * @param profileName - The profile whose configuration the window uses.
- * @param outputDependencies - The output services supplied by the process root.
  * @returns The window, ready to load its page.
  *
  * @example
  * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink);
+ * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics});
  * ```
  */
 export function newWindow(
@@ -118,9 +109,9 @@ export function newWindow(
   cfg: configOptions,
   execCommand: CommandDispatcher,
   markerSink: E2EMarkerSink,
+  outputDependencies: WindowOutputDependencies,
   fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile(),
-  outputDependencies: WindowOutputDependencies = NOOP_OUTPUT_DEPENDENCIES
+  profileName: string = getDefaultProfile()
 ): BrowserWindow {
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);

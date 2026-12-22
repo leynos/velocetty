@@ -1153,7 +1153,9 @@ fallback diagnostic.
 `app/session-output-router.ts` validates inter-process communication (IPC)
 messages. It routes them by UID to `SessionOutputChannel` in
 `app/session-output-channel.ts`. Each channel connects one PTY to its flow and
-flushes the batcher before emitting a restore barrier.
+flushes the batcher before emitting a restore barrier. The main process
+supplies the diagnostics port to every window through the required
+`outputDependencies` argument to `newWindow`.
 
 The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.
@@ -1212,12 +1214,15 @@ Swallowing source actions can prevent acknowledgement and leave the producer
 paused. A fallback shell inherits the session's pause until parsing catches up.
 
 `createDocumentVisibilitySource` in `lib/utils/output-visibility.ts` supplies
-the document state and visibility subscription to the terminal component. A
-pane can show output when the document is visible, the pane belongs to the
-active root group and the terminal surface is active. Opening Settings moves
-the terminal surface off-screen while leaving the active root mounted.
-Returning from Settings therefore needs the same protection as a tab switch.
-Updates that leave visibility unchanged do not start a new restore.
+the document state and visibility subscription to the controller created by
+`createOutputVisibilityController` in
+`lib/utils/output-visibility-controller.ts`. Terminal panes forward their props
+to the controller, which requests a restore on a transition to visible. A pane
+can show output when the document is visible, the pane belongs to the active
+root group and the terminal surface is active. Opening Settings moves the
+terminal surface off-screen while leaving the active root mounted. Returning
+from Settings therefore needs the same protection as a tab switch. Updates that
+leave visibility unchanged do not start a new restore.
 
 When a pane becomes active in a visible document, the main process flushes the
 batcher and replies with a fixed byte offset. The renderer waits for that
@@ -1253,6 +1258,10 @@ suppressed log counts at transitions, at most once per second.
   `RestoreMetrics` in `lib/utils/restore-metrics.ts` with `RestoreLogger` in
   `lib/utils/restore-logger.ts`. It counts restore outcomes and records the
   count, total and maximum of latency samples.
+- In `lib/utils/output-write-diagnostics.ts`, `OutputWriteDiagnostics`
+  warns about an invalid `outputBytes` value at most once per second. The
+  renderer writes the data in order but never acknowledges the invalid offset.
+  The warning contains only the category `invalid-output-offset`.
 
 By default, the main process logs PTY pauses and resumes at info level. It also
 warns on invalid control messages and out-of-range acknowledgements. The

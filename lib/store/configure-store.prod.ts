@@ -18,9 +18,14 @@ import * as plugins from '../utils/plugins';
 import {withOutputMetadata} from './plugin-output-metadata';
 import {createWriteMiddleware} from './write-middleware';
 import type {OutputRegistry} from '../utils/output-registry';
+import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
 
-const configureStoreForProd = (outputs: OutputRegistry, acknowledge: (uid: string, bytes: number) => void) => {
-  const writeMiddleware = createWriteMiddleware(outputs, acknowledge);
+const configureStoreForProd = (
+  outputs: OutputRegistry,
+  acknowledge: (uid: string, bytes: number) => void,
+  diagnostics: OutputWriteDiagnosticsPort
+) => {
+  const writeMiddleware = createWriteMiddleware(outputs, acknowledge, diagnostics);
   return createStore(
     rootReducer,
     undefined,

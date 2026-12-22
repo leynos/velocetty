@@ -135,7 +135,9 @@ describe('bootstrap transport event wiring', () => {
     const acknowledgements: number[] = [];
     const writer = createStore(
       (state = 0) => state,
-      applyMiddleware(createWriteMiddleware(outputs, (_uid, bytes) => acknowledgements.push(bytes)))
+      applyMiddleware(
+        createWriteMiddleware(outputs, (_uid, bytes) => acknowledgements.push(bytes), {rejectOutputOffset: noPaint})
+      )
     );
     dispatchMock.mockImplementation((action) => {
       if (!isObject(action) || !('type' in action)) return;

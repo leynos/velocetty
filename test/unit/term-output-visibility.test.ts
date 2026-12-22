@@ -2,6 +2,7 @@
 import {expect, test} from 'bun:test';
 import {withTermTestHarness} from '../testUtils/term-harness';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
+import {createOutputVisibilityController} from '../../lib/utils/output-visibility-controller';
 
 const noop = () => {};
 const bypass = [
@@ -24,8 +25,7 @@ const bypass = [
 ] as const;
 type VisibilityProps = {
   isSettingsSurfaceActive?: boolean;
-  requestOutputRestore?: (uid: string, token: number) => void;
-  outputVisibility: import('../../lib/utils/output-visibility').OutputVisibilitySource;
+  outputVisibilityController?: import('../../lib/utils/output-visibility-controller').OutputVisibilityController;
   isActiveRootGroup: boolean;
   output: TerminalOutput;
   term: OutputTerminal;
@@ -61,21 +61,24 @@ test('document and tab visibility drive restore requests through the actual comp
     for (const method of bypass) instance[method] = noop;
     instance.hasRendererPropsChanged = () => false;
     instance.props = {...instance.props, output, term: terminal, isActiveRootGroup: true, modifierKeys: {}, colors: {}};
-    instance.props.requestOutputRestore = (uid, token) => transportMock.emit('session output restore', {uid, token});
     instance.termRef = document.createElement('div');
+    expect(() => instance.syncOutputVisibility()).not.toThrow();
     let hidden = false;
     let subscriber: (() => void) | undefined;
     let unsubscribed = false;
-    instance.props.outputVisibility = {
-      isDocumentHidden: () => hidden,
-      subscribe(listener) {
-        subscriber = listener;
-        return () => {
-          subscriber = undefined;
-          unsubscribed = true;
-        };
+    instance.props.outputVisibilityController = createOutputVisibilityController({
+      requestRestore: (uid, token) => transportMock.emit('session output restore', {uid, token}),
+      source: {
+        isDocumentHidden: () => hidden,
+        subscribe(listener) {
+          subscriber = listener;
+          return () => {
+            subscriber = undefined;
+            unsubscribed = true;
+          };
+        }
       }
-    };
+    });
     try {
       instance.componentDidMount();
       transportMock.emit.mockClear();

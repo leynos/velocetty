@@ -20,9 +20,14 @@ import * as plugins from '../utils/plugins';
 import {withOutputMetadata} from './plugin-output-metadata';
 import {createWriteMiddleware} from './write-middleware';
 import type {OutputRegistry} from '../utils/output-registry';
+import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
 
-const configureStoreForDevelopment = (outputs: OutputRegistry, acknowledge: (uid: string, bytes: number) => void) => {
-  const writeMiddleware = createWriteMiddleware(outputs, acknowledge);
+const configureStoreForDevelopment = (
+  outputs: OutputRegistry,
+  acknowledge: (uid: string, bytes: number) => void,
+  diagnostics: OutputWriteDiagnosticsPort
+) => {
+  const writeMiddleware = createWriteMiddleware(outputs, acknowledge, diagnostics);
   const enhancer = composeWithDevTools(
     applyMiddleware(thunk, withOutputMetadata(plugins.middleware), writeMiddleware, effects)
   );

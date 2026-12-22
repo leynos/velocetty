@@ -14,6 +14,7 @@ import type {SessionPtyDataAction} from '@shared/constants/sessions';
 import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {OutputRegistry} from '../utils/output-registry';
 import {isOutputByteOffset} from '../utils/terminal-output';
+import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
 
 // Action identity and payload guards establish the PTY shape before the
 // middleware validates optional source metadata added by the transport.
@@ -33,17 +34,23 @@ const isSessionPtyDataAction = (action: unknown): action is SessionPtyDataAction
   isNumber(action.now);
 
 export const createWriteMiddleware =
-  (outputs: OutputRegistry, acknowledge: (uid: string, bytes: number) => void): Middleware<{}, unknown, Dispatch> =>
+  (
+    outputs: OutputRegistry,
+    acknowledge: (uid: string, bytes: number) => void,
+    diagnostics: OutputWriteDiagnosticsPort
+  ): Middleware<{}, unknown, Dispatch> =>
   () =>
   (next) =>
   (action) => {
-    if (isSessionPtyDataAction(action) && hasValidOutputBytes(action)) {
+    if (isSessionPtyDataAction(action)) {
+      const validOffset = hasValidOutputBytes(action);
+      if (!validOffset) diagnostics.rejectOutputOffset();
       outputs.lookup(action.uid)?.write(
         action.data,
         (bytes) => {
           acknowledge(action.uid, bytes);
         },
-        action.outputBytes ?? null
+        validOffset ? (action.outputBytes ?? null) : null
       );
     }
     return next(action);
