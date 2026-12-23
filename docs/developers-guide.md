@@ -1199,13 +1199,17 @@ in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in
-`lib/utils/preattach-output-queue.ts`. The writer reads the private group with
-`outputs.sourceGroupFor(action)` during dispatch. The registry scopes this
-association to `routePluginWrite` and clears it on return, even on failure. The
-`write(request)` method accepts a `TerminalWriteRequest` with `data`,
-`acknowledge` and `source`. Use `{kind: 'group', group}` for plugin output or
-`{kind: 'offset', bytes}` for direct writes. Synthetic output uses a null byte
-offset. Check `TerminalWriteResult.kind` for `accepted`, `closed` or
+`lib/utils/preattach-output-queue.ts`. After plugins run, the forwarding
+callback sends the action and its source group together in a
+`PluginOutputEnvelope` from `lib/store/plugin-output-envelope.ts`.
+`pluginOutputEnvelope(action, source)` creates this private hand-off.
+`readPluginOutputEnvelope` checks the module's unique symbol on the envelope.
+The writer unwraps it before forwarding the plain action to reducers. A
+deferred callback carries its original group even if other sessions dispatch in
+between. The `write(request)` method accepts a `TerminalWriteRequest` with
+`data`, `acknowledge` and `source`. Use `{kind: 'group', group}` for plugin
+output or `{kind: 'offset', bytes}` for direct writes. Synthetic output uses a
+null byte offset. Check `TerminalWriteResult.kind` for `accepted`, `closed` or
 `stale-group`. The last two outcomes prevent late output from reaching a
 replacement session.
 
@@ -1223,6 +1227,13 @@ Three units coordinate the return to a visible pane.
   the restore timer, render subscription and reporting for one generation. On
   each mount, `createOutputSurface` in `lib/utils/output-surface.ts` binds
   xterm refresh, render events and pane opacity to that view.
+
+The presentation coordinator keeps the timer and render subscription together
+because they race to finish the same generation. Whichever finishes first must
+cancel both resources and report the decision once. The injected scheduler
+controls timing and the reporter owns logging policy. Keeping parser progress in
+`TerminalOutput` lets the cached xterm instance complete writes during a view
+remount. A detached view cannot reveal a stale frame.
 
 ### Delivery and recovery
 
@@ -1249,7 +1260,8 @@ per synchronous slice with a microtask. Keep that acknowledgement separate from
 rendering. A hidden terminal can parse without producing frames. Keep keyboard
 input and terminal replies independent of the output backlog.
 
-Plugin middleware must forward source actions in order. A single source action
+Plugin middleware must forward source actions in order. Use `store.dispatch`
+for thunks. Only plain actions reach the writer through `next`. A source action
 can produce a prefix or several fragments through `next`. The source group owns
 the cumulative offset. Its individual writes carry no offset. The group
 completes once the plugin finishes forwarding and the final write has parsed.

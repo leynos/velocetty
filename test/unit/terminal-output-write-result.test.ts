@@ -1,6 +1,6 @@
 /** @file Verifies explicit write outcomes and action ownership without action mutation. */
 import {expect, test} from 'bun:test';
-import {OutputRegistry} from '../../lib/utils/output-registry';
+import {pluginOutputEnvelope, readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {fixture} from '../testUtils/plugin-output-fixture';
 
@@ -23,30 +23,19 @@ test('writes distinguish acceptance, a stale source owner and a closed terminal'
   current.close();
 });
 
-test('registry scope never mutates frozen actions and masks nested synthetic forwarding', () => {
-  const outputs = new OutputRegistry();
-  const output = outputs.ensureSession('session');
-  const group = output.beginSourceOutput(output.recordReceivedBytes('source'));
-  if (!group) throw new Error('Expected reserved source group');
+test('explicit envelopes leave frozen actions unchanged and reject lookalike discriminants', () => {
+  const output = new TerminalOutput();
+  const source = output.beginSourceOutput(output.recordReceivedBytes('source'));
+  if (!source) throw new Error('Expected reserved source group');
   const action = Object.freeze({type: 'SESSION_PTY_DATA', uid: 'session'});
   const before = Reflect.ownKeys(action);
-  expect(
-    outputs.routePluginWrite(action, group, () => {
-      expect(outputs.sourceGroupFor(action)).toBe(group);
-      outputs.routePluginWrite(action, undefined, () => expect(outputs.sourceGroupFor(action)).toBeUndefined());
-      expect(outputs.sourceGroupFor(action)).toBe(group);
-      return 'result';
-    })
-  ).toBe('result');
-  expect(outputs.sourceGroupFor(action)).toBeUndefined();
+  const envelope = pluginOutputEnvelope(action, source);
+  expect(readPluginOutputEnvelope(envelope)?.source).toBe(source);
+  expect(readPluginOutputEnvelope(envelope)?.action).toBe(action);
   expect(Reflect.ownKeys(action)).toEqual(before);
-  expect(() =>
-    outputs.routePluginWrite(action, group, () => {
-      throw new Error('failure');
-    })
-  ).toThrow('failure');
-  expect(outputs.sourceGroupFor(action)).toBeUndefined();
-  outputs.closeAll();
+  expect(readPluginOutputEnvelope({kind: Symbol('plugin-output'), action, source})).toBeUndefined();
+  expect(readPluginOutputEnvelope(action)).toBeUndefined();
+  output.close();
 });
 
 test('a frozen original source action remains unchanged through the full real writer', () => {

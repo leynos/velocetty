@@ -196,6 +196,54 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
   );
 }
 
+/** Preserves dock activation and platform-specific application closure. Example: registerWindowLifecycle(createWindow). */
+function registerWindowLifecycle(createWindow: () => BrowserWindow): void {
+  // mac only. when the dock icon is clicked
+  // and we don't have any active windows open,
+  // we open one
+  app.on('activate', () => {
+    if (windowSet.size === 0) {
+      createWindow();
+    }
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}
+
+/** Installs the macOS dock action when supported. Example: installDockMenu(createWindow). */
+function installDockMenu(createWindow: () => BrowserWindow): void {
+  // If we're on Mac make a Dock Menu
+  if (process.platform === 'darwin' && app.dock) {
+    const dockMenu = Menu.buildFromTemplate([
+      {
+        label: 'New Window',
+        click() {
+          createWindow();
+        }
+      }
+    ]);
+    app.dock.setMenu(dockMenu);
+  }
+}
+
+/** Reconciles the production SSH handler and CLI install. Example: configureProtocolClient(). */
+function configureProtocolClient(): void {
+  if (isDev) return;
+  // check if should be set/removed as default ssh protocol client
+  if (config.getConfig().defaultSSHApp && !app.isDefaultProtocolClient('ssh')) {
+    console.log('Setting Hyper as default client for ssh:// protocol');
+    app.setAsDefaultProtocolClient('ssh');
+  } else if (!config.getConfig().defaultSSHApp && app.isDefaultProtocolClient('ssh')) {
+    console.log('Removing Hyper from default client for ssh:// protocol');
+    app.removeAsDefaultProtocolClient('ssh');
+  }
+  void installCLI(false);
+}
+
 /** What the shared start-up sequence supplies once the configuration is ready. */
 export type StartMainProcessOptions = Readonly<{
   /**
@@ -341,20 +389,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         // expose to plugins
         app.createWindow = createWindow;
 
-        // mac only. when the dock icon is clicked
-        // and we don't have any active windows open,
-        // we open one
-        app.on('activate', () => {
-          if (windowSet.size === 0) {
-            createWindow();
-          }
-        });
-
-        app.on('window-all-closed', () => {
-          if (process.platform !== 'darwin') {
-            app.quit();
-          }
-        });
+        registerWindowLifecycle(createWindow);
 
         const makeMenu = () => {
           // Rebuild the table first: the menu below is built from the current
@@ -363,18 +398,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           commands.refresh(buildCommandTable());
           const menu = plugins.decorateMenu(AppMenu.createMenu(plugins.getLoadedPluginVersions, execCommand));
 
-          // If we're on Mac make a Dock Menu
-          if (process.platform === 'darwin' && app.dock) {
-            const dockMenu = Menu.buildFromTemplate([
-              {
-                label: 'New Window',
-                click() {
-                  createWindow();
-                }
-              }
-            ]);
-            app.dock.setMenu(dockMenu);
-          }
+          installDockMenu(createWindow);
 
           Menu.setApplicationMenu(AppMenu.buildMenu(menu));
         };
@@ -383,17 +407,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         makeMenu();
         plugins.subscribe(plugins.onApp.bind(undefined, app));
         config.subscribe(makeMenu);
-        if (!isDev) {
-          // check if should be set/removed as default ssh protocol client
-          if (config.getConfig().defaultSSHApp && !app.isDefaultProtocolClient('ssh')) {
-            console.log('Setting Hyper as default client for ssh:// protocol');
-            app.setAsDefaultProtocolClient('ssh');
-          } else if (!config.getConfig().defaultSSHApp && app.isDefaultProtocolClient('ssh')) {
-            console.log('Removing Hyper from default client for ssh:// protocol');
-            app.removeAsDefaultProtocolClient('ssh');
-          }
-          void installCLI(false);
-        }
+        configureProtocolClient();
       })
       .catch((error) => {
         console.error('Error while loading devtools extensions', error);

@@ -9,6 +9,7 @@ import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {OutputRegistry} from '../utils/output-registry';
 import {isOutputByteOffset} from '../utils/output-byte-offset';
 import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
+import {readPluginOutputEnvelope} from './plugin-output-envelope';
 
 export type OutputWiring = Readonly<{
   outputs: OutputRegistry;
@@ -37,12 +38,14 @@ export const createWriteMiddleware =
   ({outputs, acknowledge, diagnostics}: OutputWiring): Middleware<{}, unknown, Dispatch> =>
   () =>
   (next) =>
-  (action) => {
+  (forwarded) => {
+    const envelope = readPluginOutputEnvelope(forwarded);
+    const action = envelope ? envelope.action : forwarded;
     if (isSessionPtyDataAction(action)) {
       const validOffset = hasValidOutputBytes(action);
       if (!validOffset) diagnostics.rejectOutputOffset();
       const {uid, data} = action;
-      const group = outputs.sourceGroupFor(action);
+      const group = envelope?.source;
       const bytes = validOffset ? (action.outputBytes ?? null) : null;
       outputs.lookup(uid)?.write({
         data,

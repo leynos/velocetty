@@ -1,9 +1,11 @@
 /** @file Main-process output IPC routing and lifecycle. */
 import {describe, expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 import {asSessionId} from '../../../app/utils/shared-ids';
 
 import {SessionOutputRouter} from '../../../app/session-output-router';
-import {OUTPUT_HIGH_WATER_BYTES} from '../../../app/session-output-flow';
+import {OUTPUT_HIGH_WATER_BYTES, OUTPUT_LOW_WATER_BYTES} from '../../../app/session-output-flow';
 import type {SessionOutputRouterDiagnostics, SessionOutputTransition} from '../../../app/session-output-router';
 import type {BackpressureWarning, SessionOutputBarrierOutcome} from '../../../app/runtime/output-diagnostics';
 
@@ -193,3 +195,108 @@ describe('SessionOutputRouter', () => {
     expect(outcomes).toEqual(['barrier-emitted', 'session-closed', 'failed']);
   });
 });
+
+const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+const event = fc.constantFrom(
+  ...(['produce', 'parse', 'ack', 'restore', 'replace', 'exit', 'close', 'attach'] as const)
+);
+type RouterEvent = typeof event extends fc.Arbitrary<infer Value> ? Value : never;
+
+class RouterModel {
+  private readonly rpc = new FakeRpc();
+  private readonly transitions: SessionOutputTransition[] = [];
+  private readonly router = createRouter(this.rpc, this.transitions);
+  private readonly expected: SessionOutputTransition['transition'][] = [];
+  private session = new FakeSession(uid);
+  private produced = 0;
+  private parsed = 0;
+  private acknowledged = 0;
+  private paused = false;
+  private active = false;
+  private token = 0;
+
+  private attach(): void {
+    this.session = new FakeSession(uid);
+    this.router.attach(uid, this.session);
+    this.produced = this.parsed = this.acknowledged = 0;
+    this.active = true;
+    this.paused = false;
+  }
+
+  private produce(): void {
+    this.session.emitData('x'.repeat(OUTPUT_LOW_WATER_BYTES));
+    const sent = this.rpc.sent.splice(0);
+    expect(sent.map((item) => item.event)).toEqual(this.active ? ['session data'] : []);
+    if (!this.active) return;
+    this.produced += OUTPUT_LOW_WATER_BYTES;
+    if (!this.paused && this.produced - this.acknowledged >= OUTPUT_HIGH_WATER_BYTES) {
+      this.expected.push('paused');
+      this.paused = true;
+    }
+  }
+
+  private ack(): void {
+    this.rpc.dispatch('session output ack', {uid, bytes: this.parsed});
+    if (!this.active) return;
+    this.acknowledged = this.parsed;
+    if (this.paused && this.produced - this.acknowledged <= OUTPUT_LOW_WATER_BYTES) {
+      this.expected.push('resumed');
+      this.paused = false;
+    }
+  }
+
+  private restore(): void {
+    const token = ++this.token;
+    this.rpc.dispatch('session output restore', {uid, token});
+    const barrier = {event: 'session output barrier', payload: {uid, token, bytes: this.produced}};
+    expect(this.rpc.sent.splice(0)).toEqual(this.active ? [barrier] : []);
+  }
+
+  private replace(): void {
+    this.session.pty = new FakeSession(uid).pty;
+    this.session.notifyPtyReady();
+    if (this.active && this.paused) this.expected.push('reapplied');
+    expect(this.session.pty.pauseCount).toBe(Number(this.active && this.paused));
+  }
+
+  private retire(exit: boolean): void {
+    if (exit) this.session.exit();
+    else this.router.closeAll();
+    this.active = false;
+  }
+
+  private readonly actions = {
+    attach: () => this.attach(),
+    produce: () => this.produce(),
+    parse: () => {
+      this.parsed = this.produced;
+    },
+    ack: () => this.ack(),
+    restore: () => this.restore(),
+    replace: () => this.replace(),
+    exit: () => this.retire(true),
+    close: () => this.retire(false)
+  };
+
+  step(action: RouterEvent): void {
+    this.actions[action]();
+    expect(this.transitions.map((item) => item.transition)).toEqual(this.expected);
+    for (const transition of this.transitions) {
+      expect(transition.pendingBytes).toBe(transition.producedBytes - transition.acknowledgedBytes);
+    }
+    expect(this.rpc.sent).toHaveLength(0);
+  }
+}
+
+test('router transitions match parser progress, restore offsets and live PTY ownership', () => {
+  const events = fc.array(event, {minLength: 1, maxLength: 60});
+  fc.assert(
+    fc.property(events, (steps) => {
+      const model = new RouterModel();
+      model.step('attach');
+      for (let index = 0; index < 4; index++) model.step('produce');
+      for (const step of steps) model.step(step);
+    }),
+    {numRuns: fastCheckRunCount(), seed: 316_058}
+  );
+}, 30_000);

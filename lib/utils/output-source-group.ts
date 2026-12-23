@@ -28,13 +28,14 @@ export class OutputSourceGroup {
     return !this.closed && this.owner === owner;
   }
   addWrite(acknowledge: OutputAcknowledgement): (() => void) | undefined {
-    if (this.closed || this.committed || this.failed) return;
+    if (!this.acceptsWrites) return;
     this.pending++;
     this.hasWrites = true;
     this.acknowledge = acknowledge;
     let parsed = false;
     return () => {
-      if (parsed || this.closed) return;
+      if (parsed) return;
+      if (this.closed) return;
       parsed = true;
       this.pending--;
       if (this.ready) this.changed?.();
@@ -49,12 +50,15 @@ export class OutputSourceGroup {
     this.changed = undefined;
     this.acknowledge = undefined;
   }
+  private get acceptsWrites(): boolean {
+    if (this.closed) return false;
+    if (this.committed) return false;
+    return !this.failed;
+  }
   get ready(): boolean {
     if (!this.settled) return false;
     if (!this.hasWrites) return false;
-    if (this.failed) return false;
-    if (this.closed) return false;
-    if (this.committed) return false;
+    if (!this.acceptsWrites) return false;
     return this.pending === 0;
   }
   commit(): SourceCompletion | undefined {
@@ -86,7 +90,8 @@ export class OutputSourceQueue {
     private readonly schedule: OutputAcknowledgementScheduler = scheduleOutputAcknowledgement
   ) {}
   begin(bytes: number): OutputSourceGroup | undefined {
-    if (this.closed || bytes <= this.lastOffset) return;
+    if (this.closed) return;
+    if (bytes <= this.lastOffset) return;
     this.lastOffset = bytes;
     const group = new OutputSourceGroup(this.owner, bytes, () => this.requestDrain());
     this.groups.push(group);
@@ -96,7 +101,8 @@ export class OutputSourceQueue {
     return !this.closed && group.belongsTo(this.owner);
   }
   private requestDrain(): void {
-    if (this.closed || this.scheduled) return;
+    if (this.closed) return;
+    if (this.scheduled) return;
     this.scheduled = true;
     this.schedule(() => this.drain());
   }
@@ -107,11 +113,15 @@ export class OutputSourceQueue {
     while (this.groups[this.head]?.ready) {
       completion = this.groups[this.head++].commit();
     }
-    if (this.head === this.groups.length || this.head >= 1024) {
+    if (this.shouldCompact) {
       this.groups = this.groups.slice(this.head);
       this.head = 0;
     }
     if (completion) this.complete(completion);
+  }
+  private get shouldCompact(): boolean {
+    if (this.head >= 1024) return true;
+    return this.head === this.groups.length;
   }
   close(): void {
     this.closed = true;

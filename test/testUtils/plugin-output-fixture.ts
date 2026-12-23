@@ -1,5 +1,6 @@
 /** @file Controls parser and render completion for the plugin output tests. */
 import {applyMiddleware, legacy_createStore as createStore, type Middleware} from 'redux';
+import {readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {trackPluginOutputGroups} from '../../lib/store/plugin-output-metadata';
 import {createWriteMiddleware} from '../../lib/store/write-middleware';
 import {SessionOutputFlow} from '../../app/session-output-flow';
@@ -83,7 +84,8 @@ function createPluginStore(
   });
   const sourceOffsets: Array<number | undefined> = [];
   const observe: Middleware = () => (next) => (action) => {
-    if (isOutput(action)) sourceOffsets.push(outputs.sourceGroupFor(action)?.bytes);
+    const envelope = readPluginOutputEnvelope(action);
+    if (isOutput(envelope ? envelope.action : action)) sourceOffsets.push(envelope?.source.bytes);
     return next(action);
   };
   const store = createStore(

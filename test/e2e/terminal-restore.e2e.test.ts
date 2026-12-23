@@ -194,6 +194,16 @@ const assertRestoredOutput = async (
   expect(await capture.isExpiryPending(page)).toBe(false);
   const visibleCounters: number[] = await capture.samples(page);
   expect(visibleCounters.length).toBeGreaterThan(0);
+  // No render can interleave with these synchronous visibility checks.
+  const polledSamples = await page.evaluate(() => {
+    const state = globalThis.__velocettyRestoreCapture;
+    if (!state) throw new Error('Missing restore probe.');
+    const before = state.samples.length;
+    state.syncSurface();
+    state.syncSurface();
+    return state.samples.length - before;
+  });
+  expect(polledSamples).toBe(0);
   expect(visibleCounters[0]).toBeGreaterThanOrEqual(49);
   expect(visibleCounters.every((value, index) => value >= (visibleCounters[index - 1] ?? 0))).toBe(true);
   expect(Date.now() - inputStartedAt).toBeLessThan(5000);

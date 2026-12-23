@@ -3347,11 +3347,10 @@ flowchart TB
     end
     
     subgraph MiddlewarePipeline["Middleware Pipeline (Ordered)"]
-        Thunk1["1. thunk<br/>(First Pass)"]
-        PluginMiddleware["2. plugins.middleware<br/>(Plugin-Provided)"]
-        Thunk2["3. thunk<br/>(Second Pass)"]
-        WriteMiddleware["4. writeMiddleware<br/>(Terminal Data)"]
-        Effects["5. effects<br/>(Action Callbacks)"]
+        Thunk1["1. thunk"]
+        PluginMiddleware["2. trackPluginOutputGroups<br/>(Plugin-Provided)"]
+        WriteMiddleware["3. writeMiddleware<br/>(Terminal Data)"]
+        Effects["4. effects<br/>(Action Callbacks)"]
     end
     
     subgraph WriteBypass["Terminal Output Routing"]
@@ -3386,8 +3385,7 @@ flowchart TB
     PluginAction --> ActionReceived
     ActionReceived --> Thunk1
     Thunk1 --> PluginMiddleware
-    PluginMiddleware --> Thunk2
-    Thunk2 --> WriteMiddleware
+    PluginMiddleware --> WriteMiddleware
     WriteMiddleware --> CheckAction
     CheckAction -->|"Yes"| LookupTerm
     LookupTerm --> TermFound
@@ -4120,7 +4118,7 @@ designed to minimize latency while managing IPC overhead:
 
    plugin middleware and `createWriteMiddleware(OutputWiring)`.
 
-5. **Ordered Parsing**: `OutputRegistry` associates plugin writes with their
+5. **Ordered Parsing**: The writer receives each plugin write with its
 
    source group. `TerminalOutput` queues writes until mount and acknowledges
 
@@ -4423,15 +4421,13 @@ sequenceDiagram
 flowchart LR
     subgraph MiddlewarePipeline["Middleware Pipeline (Order Matters)"]
         T1["1. thunk"]
-        PM["2. plugins.middleware"]
-        T2["3. thunk"]
-        WM["4. writeMiddleware"]
-        EF["5. effects"]
+        PM["2. trackPluginOutputGroups"]
+        WM["3. writeMiddleware"]
+        EF["4. effects"]
     end
     
     T1 --> PM
-    PM --> T2
-    T2 --> WM
+    PM --> WM
     WM --> EF
 ```
 
@@ -4448,7 +4444,7 @@ flowchart LR
 `createWriteMiddleware` receives `OutputWiring`, routes terminal actions through
 `OutputRegistry` and `TerminalOutput`, and forwards actions through the
 reducer pipeline. Parser completion acknowledges cumulative source-byte
-offsets. The registry tracks plugin source groups without adding metadata to
+offsets. An internal envelope carries source groups without adding metadata to
 Redux actions.
 
 ```mermaid
@@ -6521,16 +6517,14 @@ acknowledges bytes after xterm parsing.
 flowchart LR
     subgraph Pipeline["Middleware Pipeline (Order Critical)"]
         T1["1. thunk<br/>(async dispatch)"]
-        PM["2. plugins.middleware<br/>(plugin hooks)"]
-        T2["3. thunk<br/>(second pass)"]
-        WM["4. writeMiddleware<br/>(ordered output routing)"]
-        EF["5. effects<br/>(side effects)"]
+        PM["2. trackPluginOutputGroups<br/>(plugin hooks)"]
+        WM["3. writeMiddleware<br/>(ordered output routing)"]
+        EF["4. effects<br/>(side effects)"]
     end
     
     Action["Dispatched<br/>Action"] --> T1
     T1 --> PM
-    PM --> T2
-    T2 --> WM
+    PM --> WM
     WM --> EF
     EF --> Reducer["Reducers"]
 ```
@@ -6539,9 +6533,8 @@ flowchart LR
 | -------------------- | -------- | ---------------------------------- |
 | `thunk`              | 1st      | Enable async action creators       |
 | `plugins.middleware` | 2nd      | Plugin middleware hook integration |
-| `thunk`              | 3rd      | Handle plugin-created thunks       |
-| `writeMiddleware`    | 4th      | Ordered terminal output routing    |
-| `effects`            | 5th      | Execute action side effects        |
+| `writeMiddleware`    | 3rd      | Ordered terminal output routing    |
+| `effects`            | 4th      | Execute action side effects        |
 
 ##### 6.3.3.3 Write middleware output routing
 
@@ -10140,14 +10133,13 @@ integration:
 ```mermaid
 flowchart LR
     subgraph Pipeline["Middleware Pipeline (Ordered)"]
-        Thunk1["1. thunk<br/>(First Pass)"]
-        Plugins["2. plugins.middleware<br/>(Plugin-Provided)"]
-        Thunk2["3. thunk<br/>(Second Pass)"]
-        Write["4. writeMiddleware<br/>(Terminal Data)"]
-        Effects["5. effects<br/>(Action Callbacks)"]
+        Thunk1["1. thunk"]
+        Plugins["2. trackPluginOutputGroups<br/>(Plugin-Provided)"]
+        Write["3. writeMiddleware<br/>(Terminal Data)"]
+        Effects["4. effects<br/>(Action Callbacks)"]
     end
     
-    Thunk1 --> Plugins --> Thunk2 --> Write --> Effects
+    Thunk1 --> Plugins --> Write --> Effects
 ```
 
 #### 7.4.6 Write middleware output routing
@@ -10177,7 +10169,7 @@ flowchart TB
     TypeCheck -->|"No"| Forward
 ```
 
-The output registry tracks plugin source groups without adding properties to
+An internal envelope carries plugin source groups without adding properties to
 Redux actions. The terminal writer preserves source order and acknowledges
 parser completion independently from rendering.
 
@@ -11672,25 +11664,22 @@ The middleware execution order is critical for proper operation:
 flowchart LR
     subgraph Pipeline["Middleware Pipeline (Execution Order)"]
         M1["1. thunk<br/>(async dispatch)"]
-        M2["2. plugins.middleware<br/>(plugin-provided)"]
-        M3["3. thunk<br/>(second pass)"]
-        M4["4. writeMiddleware<br/>(terminal output routing)"]
-        M5["5. effects<br/>(action callbacks)"]
+        M2["2. trackPluginOutputGroups<br/>(plugin-provided)"]
+        M4["3. writeMiddleware<br/>(terminal output routing)"]
+        M5["4. effects<br/>(action callbacks)"]
     end
     
     M1 --> M2
-    M2 --> M3
-    M3 --> M4
+    M2 --> M4
     M4 --> M5
 ```
 
 | Position | Middleware           | Purpose                                               |
 | -------- | -------------------- | ----------------------------------------------------- |
-| 1        | `thunk` (first)      | Enable async action creators                          |
+| 1        | `thunk`              | Enable async action creators                          |
 | 2        | `plugins.middleware` | Plugin-provided middleware chain                      |
-| 3        | `thunk` (second)     | Handle plugin-dispatched thunks                       |
-| 4        | `writeMiddleware`    | Route terminal output and acknowledge parser progress |
-| 5        | `effects`            | Execute action callbacks                              |
+| 3        | `writeMiddleware`    | Route terminal output and acknowledge parser progress |
+| 4        | `effects`            | Execute action callbacks                              |
 
 ______________________________________________________________________
 

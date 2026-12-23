@@ -11,7 +11,9 @@ import {trackPluginOutputGroups} from '../../lib/store/plugin-output-metadata';
 const noop = () => {};
 const passthroughPlugin: Middleware = () => (next) => (action) => next(action);
 const rebuildingPlugin: Middleware = () => (next) => (action) => {
-  if (!isObject(action) || !('type' in action) || action.type !== 'SESSION_PTY_DATA') return next(action);
+  if (!isObject(action)) return next(action);
+  if (!('type' in action)) return next(action);
+  if (action.type !== 'SESSION_PTY_DATA') return next(action);
   return next({type: action.type, uid: 'session', data: 'decorated', now: 1, outputBytes: -1});
 };
 
@@ -32,10 +34,14 @@ function attachWriterTerminal(output: TerminalOutput, immediate = false) {
   output.attach(terminal, {style: {opacity: ''}} as HTMLElement);
   return {writes, parse: () => parsed()};
 }
-function writerStore(wiring: OutputWiring, plugin: Middleware = passthroughPlugin) {
+function writerStore(
+  wiring: OutputWiring,
+  plugin: Middleware = passthroughPlugin,
+  forward: Middleware = passthroughPlugin
+) {
   return createStore(
     (state = 0) => state,
-    applyMiddleware(trackPluginOutputGroups(plugin, wiring.outputs), createWriteMiddleware(wiring))
+    applyMiddleware(trackPluginOutputGroups(plugin, wiring.outputs), forward, createWriteMiddleware(wiring))
   );
 }
 function dispatchInvalidOffsets(store: ReturnType<typeof writerStore>) {
@@ -136,5 +142,44 @@ test('source offsets survive plugin rebuilding before the real writer validates 
   expect(writes).toEqual(['decorated']);
   expect(acknowledgements).toEqual([6]);
   expect(rejections).toEqual([]);
+  outputs.closeAll();
+});
+
+test('a deferred post-plugin envelope retains source ownership outside the original forwarding stack', async () => {
+  let release = noop;
+  const deferred: Middleware = () => (next) => (action) => {
+    release = () => {
+      next(action);
+    };
+    return 'held';
+  };
+  const output = new TerminalOutput();
+  const outputs = new OutputRegistry(() => output);
+  outputs.ensureSession('session');
+  const terminal = attachWriterTerminal(output);
+  const acknowledgements: number[] = [];
+  const store = writerStore(
+    {outputs, acknowledge: (_uid, bytes) => acknowledgements.push(bytes), diagnostics: {rejectOutputOffset: noop}},
+    passthroughPlugin,
+    deferred
+  );
+  const offset = outputs.reserveSourceBytes('session', 'é😀');
+  const result: unknown = store.dispatch({
+    type: 'SESSION_PTY_DATA',
+    uid: 'session',
+    data: 'é😀',
+    now: 1,
+    outputBytes: offset
+  });
+  expect(result).toBe('held');
+  await Promise.resolve();
+  expect(terminal.writes).toEqual([]);
+  release();
+  expect(terminal.writes).toEqual(['é😀']);
+  expect(acknowledgements).toEqual([]);
+  terminal.parse();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(acknowledgements).toEqual([offset]);
   outputs.closeAll();
 });

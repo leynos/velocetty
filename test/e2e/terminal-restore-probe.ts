@@ -25,10 +25,10 @@ interface RestoreCapture {
   samples: number[];
   inputCount: number;
   hasBeenInactive: boolean;
-  syncSurface: (() => void) | null;
+  syncSurface: () => void;
   terminal: CapturedTerminal;
   readCounter: () => number;
-  recordFrame: (surface: HTMLElement) => void;
+  recordFrame: (surface: HTMLElement, counter: number) => void;
 }
 
 declare global {
@@ -54,15 +54,19 @@ type MountedPane = {terminal: CapturedTerminal; presentation: CapturedPresentati
 // that xterm and the presentation scheduler stay in the same JavaScript realm.
 type MountedComponent = {term: CapturedTerminal; props: {output?: {presentation?: CapturedPresentation}}};
 
-function findComponent(root: Element): MountedComponent {
-  type Component = Partial<MountedComponent>;
-  type Fiber = {stateNode?: Component; return?: Fiber | null};
+type Fiber = {stateNode?: Partial<MountedComponent>; return?: Fiber | null};
+
+function findFiber(root: Element): Fiber {
   const descriptors = Object.getOwnPropertyDescriptors(root);
   const fiberKey = Object.keys(descriptors).find((key) => key.startsWith('__reactFiber$'));
   if (!fiberKey) throw new Error('Terminal wrapper has no React fiber.');
 
   // SAFETY: The React-owned key identifies the mounted host fibre.
-  let node = descriptors[fiberKey].value as Fiber | undefined | null;
+  return descriptors[fiberKey].value as Fiber;
+}
+
+function findComponent(root: Fiber): MountedComponent {
+  let node: Fiber | undefined | null = root;
   for (let depth = 0; depth < 80 && node; depth += 1) {
     const component = node.stateNode;
     node = node.return;
@@ -100,16 +104,15 @@ function createCapture({terminal}: MountedPane): RestoreCapture {
     samples: [],
     inputCount: 0,
     hasBeenInactive: false,
-    syncSurface: null,
+    syncSurface() {},
     terminal,
     readCounter,
-    recordFrame(surface) {
+    recordFrame(surface, counter) {
       if (!surface.closest('.term_active') || surface.style.opacity === '0') {
         state.hasBeenInactive = true;
         return;
       }
       if (!state.hasBeenInactive) return;
-      const counter = readCounter();
       if (counter >= 0) state.samples.push(counter);
     }
   };
@@ -145,28 +148,39 @@ function observeRender(state: RestoreCapture) {
   const capturedTerminal = state.terminal;
   let observedSurface: HTMLElement | null = null;
   let observer: MutationObserver | undefined;
+  let rendered = -1;
+  function sampleFrame() {
+    const surface = syncSurface();
+    if (surface?.isConnected) state.recordFrame(surface, rendered);
+  }
   const observeSurface = (surface: HTMLElement | null) => {
     if (surface === observedSurface) return;
     observer?.disconnect();
     observedSurface = surface;
     if (!surface) return;
-    observer = new MutationObserver(syncSurface);
+    observer = new MutationObserver(sampleFrame);
     observer.observe(surface, {attributes: true, attributeFilter: ['style']});
   };
   function syncSurface() {
     const surface = capturedTerminal.element?.parentElement ?? null;
     observeSurface(surface);
     if (!surface) state.hasBeenInactive = true;
-    else if (surface.isConnected) state.recordFrame(surface);
+    return surface;
   }
   state.syncSurface = syncSurface;
-  capturedTerminal.onRender(syncSurface);
+  // Only a render can advance the sampled counter. Revealing an opaque
+  // pane exposes the last rendered frame even if parsing has moved on.
+  capturedTerminal.onRender(() => {
+    rendered = state.readCounter();
+    sampleFrame();
+  });
   syncSurface();
 }
 
 async function install(page: Page): Promise<void> {
   const wrapper = page.locator('.term_wrapper').first();
-  const component = await wrapper.evaluateHandle(findComponent);
+  const fiber = await wrapper.evaluateHandle(findFiber);
+  const component = await fiber.evaluateHandle(findComponent).finally(() => fiber.dispose());
   const pane = await component.evaluateHandle(findMountedPane).finally(() => component.dispose());
   try {
     const state = await pane.evaluateHandle(createCapture);
@@ -181,41 +195,65 @@ async function install(page: Page): Promise<void> {
   }
 }
 
+// Installation and every query run in the same page. Treat a reload as
+// a missing probe immediately, so it cannot masquerade as an empty sample.
+async function readState(page: Page) {
+  return page.evaluate(() => {
+    const state = globalThis.__velocettyRestoreCapture;
+    if (!state) throw new Error('Restore probe is not installed.');
+    state.syncSurface();
+    const surface = state.terminal.element?.parentElement;
+    return {
+      expiryPending: state.expiryPending,
+      stalled: state.stalled,
+      active: Boolean(surface?.closest('.term_active')),
+      opacity: surface?.style.opacity ?? '',
+      inputCount: state.inputCount
+    };
+  });
+}
+
+function hasSentinel(sentinel: string): boolean {
+  const state = globalThis.__velocettyRestoreCapture;
+  if (!state) throw new Error('Restore probe is not installed.');
+  const active = state.terminal.buffer.active;
+  for (let index = active.length - 1; index >= 0; index -= 1) {
+    if (active.getLine(index)?.translateToString(true).trim() === sentinel) return true;
+  }
+  return false;
+}
+
 export const capture = {
   install,
-  isExpiryPending: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.expiryPending === true),
-  isStalled: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.stalled === true),
-  isActive: (page) =>
-    page.evaluate(() => {
-      const state = globalThis.__velocettyRestoreCapture;
-      state?.syncSurface?.();
-      const surface = state?.terminal.element?.parentElement;
-      return surface ? surface.closest('.term_active') !== null : false;
-    }),
+  isExpiryPending: async (page) => {
+    const {expiryPending} = await readState(page);
+    return expiryPending;
+  },
+  isStalled: async (page) => {
+    const {stalled} = await readState(page);
+    return stalled;
+  },
+  isActive: async (page) => {
+    const {active} = await readState(page);
+    return active;
+  },
   release: (page) =>
     page.evaluate(() => {
-      globalThis.__velocettyRestoreCapture?.release?.();
+      const release = globalThis.__velocettyRestoreCapture?.release;
+      if (!release) throw new Error('No parser stall to release.');
+      release();
     }),
   samples: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.samples ?? []),
-  inputCount: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.inputCount ?? 0),
-  opacity: (page) =>
-    page.evaluate(() => {
-      const state = globalThis.__velocettyRestoreCapture;
-      state?.syncSurface?.();
-      return state?.terminal.element?.parentElement?.style.opacity ?? '';
-    }),
-
+  inputCount: async (page) => {
+    const {inputCount} = await readState(page);
+    return inputCount;
+  },
+  opacity: async (page) => {
+    const {opacity} = await readState(page);
+    return opacity;
+  },
   latestCounter: (page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.readCounter() ?? -1),
-  hasLine: (page, expected) =>
-    page.evaluate((sentinel) => {
-      const terminal = globalThis.__velocettyRestoreCapture?.terminal;
-      const active = terminal?.buffer.active;
-      if (!active) return false;
-      for (let index = active.length - 1; index >= 0; index -= 1) {
-        if (active.getLine(index)?.translateToString(true).trim() === sentinel) return true;
-      }
-      return false;
-    }, expected)
+  hasLine: (page, expected) => page.evaluate(hasSentinel, expected)
 } satisfies RestoreProbe;
 
 export const waitForCondition = async (condition: () => Promise<boolean>, timeout: number, message: string) => {

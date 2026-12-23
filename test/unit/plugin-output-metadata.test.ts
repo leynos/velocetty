@@ -1,6 +1,7 @@
 /** @file Real writer acknowledgement, backpressure and restore behaviour across plugin transforms. */
 import {expect, test} from 'bun:test';
 import type {Middleware} from 'redux';
+import {readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {fixture, isOutput, passthrough} from '../testUtils/plugin-output-fixture';
 
@@ -125,7 +126,7 @@ test('nested and returned-action synthetic dispatches never acquire source bytes
   const source = f.source('source');
   const returned = f.store.dispatch(source.action);
   expect(returned).not.toHaveProperty('outputBytes');
-  expect(f.outputs.sourceGroupFor(returned)).toBeUndefined();
+  expect(readPluginOutputEnvelope(returned)).toBeUndefined();
   expect(f.sourceOffsets).toEqual([undefined, source.offset]);
   expect(f.writes.map((write) => write.data)).toEqual(['synthetic', 'rebuilt source']);
   f.writes[0].parsed();
@@ -234,7 +235,7 @@ test('wrong-session next writes cannot carry the source offset or allocate a han
   const source = f.source('source');
   f.store.dispatch(source.action);
   expect(returned[0]).not.toHaveProperty('outputBytes');
-  expect(f.outputs.sourceGroupFor(returned[0])).toBeUndefined();
+  expect(readPluginOutputEnvelope(returned[0])).toBeUndefined();
   expect(f.sourceOffsets).toEqual([undefined, source.offset]);
   expect(f.outputs.lookup('other')).toBeUndefined();
   expect(f.writes.map((write) => write.data)).toEqual(['right pane']);
@@ -268,7 +269,7 @@ test('frozen returned actions cannot retain a reusable group on synthetic redisp
   const f = fixture(passthrough, {freezeWrites: true});
   const returned = f.store.dispatch(f.source('source').action);
   expect(Object.isFrozen(returned)).toBe(true);
-  expect(f.outputs.sourceGroupFor(returned)).toBeUndefined();
+  expect(readPluginOutputEnvelope(returned)).toBeUndefined();
   f.store.dispatch(returned);
   expect(f.sourceOffsets).toEqual([6, undefined]);
   f.writes[0].parsed();
@@ -316,7 +317,7 @@ for (const attach of [false, true]) {
   });
 }
 
-test('a returned promise holds the source while a later fragment is still to be forwarded', async () => {
+test('a deferred plugin forward retains explicit envelope ownership until the last parse', async () => {
   const release = Promise.withResolvers<void>();
   const plugin: Middleware = () => (next) => async (action) => {
     if (!isOutput(action)) return next(action);
@@ -334,6 +335,7 @@ test('a returned promise holds the source while a later fragment is still to be 
   await Promise.resolve(pending);
   f.flush();
   expect(f.acknowledgements).toEqual([]);
+  expect(f.sourceOffsets).toEqual([offset, offset]);
   f.writes[1].parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([offset]);

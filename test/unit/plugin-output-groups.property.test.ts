@@ -7,9 +7,8 @@ import {fixture, isOutput} from '../testUtils/plugin-output-fixture';
 
 const sourceStep = fc.record({
   kind: fc.constant('source' as const),
-  bytes: fc.integer({min: 1, max: 20}),
-  prefixes: fc.integer({min: 0, max: 3}),
-  fragments: fc.integer({min: 1, max: 5})
+  prefixes: fc.array(fc.string({maxLength: 10}), {maxLength: 3}),
+  fragments: fc.array(fc.integer({min: 1, max: 32}), {minLength: 1, maxLength: 5})
 });
 const parseStep = fc.record({kind: fc.constant('parse' as const), count: fc.integer({min: 0, max: 12})});
 const syntheticStep = fc.record({kind: fc.constant('synthetic' as const), count: fc.integer({min: 1, max: 3})});
@@ -18,7 +17,7 @@ const stepsArbitrary = fc.array(stepArbitrary, {minLength: 1, maxLength: 100});
 type Step = typeof stepArbitrary extends fc.Arbitrary<infer Value> ? Value : never;
 
 class ProgressModel {
-  private parts: number | undefined;
+  private parts: string[] | undefined;
   private readonly f;
   private readonly groups: Array<{offset: number; pending: number}> = [];
   private readonly owners: Array<number | undefined> = [];
@@ -28,8 +27,7 @@ class ProgressModel {
   constructor() {
     const plugin: Middleware = () => (next) => (action) => {
       if (!isOutput(action) || this.parts === undefined) return next(action);
-      for (let index = 0; index < this.parts; index++)
-        next({type: action.type, uid: action.uid, data: `fragment${index}`, now: action.now});
+      for (const data of this.parts) next({type: action.type, uid: action.uid, data, now: action.now});
       return action;
     };
     this.f = fixture(plugin);
@@ -54,9 +52,10 @@ class ProgressModel {
     }
   }
   private source(step: Extract<Step, {kind: 'source'}>): void {
-    const count = step.prefixes + step.fragments;
-    this.parts = count;
-    const source = this.f.source('é'.repeat(step.bytes));
+    const fragments = step.fragments.map((size) => '€'.repeat(size));
+    this.parts = [...step.prefixes.map((text) => '+' + text), ...fragments];
+    const count = this.parts.length;
+    const source = this.f.source(fragments.join(''));
     const owner = this.groups.length;
     this.groups.push({offset: source.offset, pending: count});
     for (let index = 0; index < count; index++) this.owners.push(owner);

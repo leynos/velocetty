@@ -4,6 +4,7 @@ import {isObject, isFunction} from '@shared/types/guards';
 import {isOutputByteOffset} from '../utils/output-byte-offset';
 import type {OutputSourceGroup} from '../utils/output-source-group';
 import type {OutputRegistry} from '../utils/output-registry';
+import {pluginOutputEnvelope} from './plugin-output-envelope';
 
 type PluginResult = ReturnType<ReturnType<ReturnType<Middleware>>>;
 type PluginNext = (action: unknown) => PluginResult;
@@ -17,14 +18,9 @@ const isPtyOutput = (value: unknown): value is OutputAction =>
 const hasSourceOffset = (value: unknown): value is OutputAction & {outputBytes: number} =>
   isPtyOutput(value) && isOutputByteOffset(value.outputBytes);
 
-function forwardOutput(
-  action: OutputAction,
-  next: PluginNext,
-  outputs: OutputRegistry,
-  group?: OutputSourceGroup
-): PluginResult {
+function forwardOutput(action: OutputAction, next: PluginNext, group?: OutputSourceGroup): PluginResult {
   const {outputBytes: _bytes, ...write} = action;
-  return outputs.routePluginWrite(write, group, () => next(write));
+  return next(group ? pluginOutputEnvelope(write, group) : write);
 }
 const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   isObject(value) && 'then' in value && isFunction(value.then);
@@ -61,14 +57,14 @@ export function trackPluginOutputGroups<Extension, State, D extends Dispatch>(
     const bindNext = plugins(store);
     return (next) => (action) => {
       if (!hasSourceOffset(action)) {
-        return bindNext((write) => outputs.routePluginWrite(write, undefined, () => next(write)))(action);
+        return bindNext(next)(action);
       }
       const uid = action.uid;
       const bytes = action.outputBytes;
       const group = outputs.lookup(uid)?.beginSourceOutput(bytes);
       const forward: PluginNext = (write) => {
-        if (!isPtyOutput(write)) return outputs.routePluginWrite(write, undefined, () => next(write));
-        return forwardOutput(write, next, outputs, write.uid === uid ? group : undefined);
+        if (!isPtyOutput(write)) return next(write);
+        return forwardOutput(write, next, write.uid === uid ? group : undefined);
       };
       return invokePlugin(() => bindNext(forward)(action), group);
     };
