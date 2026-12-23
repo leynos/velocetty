@@ -6,32 +6,26 @@ import {SessionOutputFlow} from '../../app/session-output-flow';
 import {OutputRegistry} from '../../lib/utils/output-registry';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
 import {utf8ByteLength} from '../../lib/utils/output-byte-offset';
-
 import {isObject} from '@shared/types/guards';
 
 const noop = () => {};
-export const isOutput = (action: unknown): action is {type: string; uid: string; data: string; now: number} =>
+type FixtureOutputAction = {type: string; uid: string; data: string; now: number};
+const hasOutputIdentity = (action: unknown): action is {type: 'SESSION_PTY_DATA'; uid: string} =>
   isObject(action) &&
   'type' in action &&
   action.type === 'SESSION_PTY_DATA' &&
   'uid' in action &&
-  typeof action.uid === 'string' &&
+  typeof action.uid === 'string';
+export const isOutput = (action: unknown): action is FixtureOutputAction =>
+  hasOutputIdentity(action) &&
   'data' in action &&
   typeof action.data === 'string' &&
   'now' in action &&
   typeof action.now === 'number';
-
 export const passthrough: Middleware = () => (next) => (action) => next(action);
 type FixtureOptions = {freezeWrites?: boolean; attach?: boolean};
-/** Drives output through real Redux middleware and controls each xterm callback.
- * Example: fixture(plugin, {attach: false}) starts with no terminal mount.
- */
-export function fixture(plugin: Middleware = passthrough, options: FixtureOptions = {}) {
-  const tasks: Array<() => void> = [];
-  const output = new TerminalOutput(() => noop, {scheduleAcknowledgement: (task) => tasks.push(task)});
-  let handle = output;
-  const outputs = new OutputRegistry(() => handle);
-  outputs.ensureSession('session');
+
+function createSurface(output: TerminalOutput, attached: boolean) {
   const writes: Array<{data: string; parsed(): void}> = [];
   let paint = noop;
   const terminal: OutputTerminal = {
@@ -51,15 +45,39 @@ export function fixture(plugin: Middleware = passthrough, options: FixtureOption
   };
   // SAFETY: The output surface adapter only accesses opacity on this DOM fixture.
   const element = {style: {opacity: ''}} as HTMLElement;
-  if (options.attach !== false) output.attach(terminal, element);
+  const attach = () => output.attach(terminal, element);
+  if (attached) attach();
+  return {writes, element, paint: () => paint(), attach};
+}
+function createRegistry(output: TerminalOutput) {
+  let handle = output;
+  const outputs = new OutputRegistry(() => handle);
+  outputs.ensureSession('session');
+  return {
+    outputs,
+    replace(replacement: TerminalOutput) {
+      handle = replacement;
+      outputs.ensureSession('session');
+    }
+  };
+}
+function createFlowTracker() {
   const pauses: boolean[] = [];
   const flow = new SessionOutputFlow((paused) => pauses.push(paused));
   const acknowledgements: number[] = [];
+  return {flow, pauses, acknowledgements};
+}
+function createPluginStore(
+  plugin: Middleware,
+  outputs: OutputRegistry,
+  tracker: ReturnType<typeof createFlowTracker>,
+  freeze: boolean
+) {
   const writer = createWriteMiddleware({
     outputs,
     acknowledge: (_uid, bytes) => {
-      acknowledgements.push(bytes);
-      flow.acknowledge(bytes);
+      tracker.acknowledgements.push(bytes);
+      tracker.flow.acknowledge(bytes);
     },
     diagnostics: {rejectOutputOffset: noop}
   });
@@ -70,47 +88,46 @@ export function fixture(plugin: Middleware = passthrough, options: FixtureOption
   };
   const store = createStore(
     (state = 0, action) => {
-      if (options.freezeWrites && isOutput(action)) Object.freeze(action);
+      if (freeze && isOutput(action)) Object.freeze(action);
       return state;
     },
     applyMiddleware(trackPluginOutputGroups(plugin, outputs), observe, writer)
   );
-  const source = (data: string) => {
-    const offset = output.recordReceivedBytes(data);
-    flow.recordProduced(utf8ByteLength(data));
-    const action = {type: 'SESSION_PTY_DATA', uid: 'session', data, now: 1, outputBytes: offset};
-    return {action, offset};
-  };
-  const flush = () => {
-    while (tasks.length > 0) tasks.shift()?.();
-  };
-  const hideAndRestore = (target: number) => {
-    output.updateVisibility(false, noop);
-    output.updateVisibility(true, (token) => output.barrier(token, target));
-  };
+  return {store, sourceOffsets};
+}
+function sourceRequest(output: TerminalOutput, flow: SessionOutputFlow, data: string) {
+  const offset = output.recordReceivedBytes(data);
+  flow.recordProduced(utf8ByteLength(data));
+  const action = {type: 'SESSION_PTY_DATA', uid: 'session', data, now: 1, outputBytes: offset};
+  return {action, offset};
+}
+/** Drives output through real Redux middleware and controls each xterm callback.
+ * Example: fixture(plugin, {attach: false}) starts with no terminal mount.
+ */
+export function fixture(plugin: Middleware = passthrough, options: FixtureOptions = {}) {
+  const tasks: Array<() => void> = [];
+  const output = new TerminalOutput(() => noop, {scheduleAcknowledgement: (task) => tasks.push(task)});
+  const registry = createRegistry(output);
+  const tracker = createFlowTracker();
   return {
     output,
-    outputs,
-    writes,
-    sourceOffsets,
-    element,
-    pauses,
-    acknowledgements,
-    flow,
-    store,
-    source,
-    flush,
-    tasks,
-    paint: () => paint(),
-    hideAndRestore,
-    attach: () => output.attach(terminal, element),
-    replace(replacement: TerminalOutput) {
-      handle = replacement;
-      outputs.ensureSession('session');
+    outputs: registry.outputs,
+    ...createSurface(output, options.attach !== false),
+    ...tracker,
+    ...createPluginStore(plugin, registry.outputs, tracker, options.freezeWrites === true),
+    source: (data: string) => sourceRequest(output, tracker.flow, data),
+    flush() {
+      while (tasks.length > 0) tasks.shift()?.();
     },
+    tasks,
+    hideAndRestore(target: number) {
+      output.updateVisibility(false, noop);
+      output.updateVisibility(true, (token) => output.barrier(token, target));
+    },
+    replace: registry.replace,
     close() {
-      outputs.closeAll();
-      flow.close();
+      registry.outputs.closeAll();
+      tracker.flow.close();
     }
   };
 }

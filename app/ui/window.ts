@@ -86,6 +86,80 @@ const handleDroppedURL = (url: string) => {
   }
 };
 
+/** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
+function createWindowOptions(
+  cfg: configOptions,
+  options: BrowserWindowConstructorOptions
+): BrowserWindowConstructorOptions {
+  return {
+    minWidth: 370,
+    minHeight: 190,
+    backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
+    titleBarStyle: 'hiddenInset',
+    title: 'Hyper.app',
+    // we want to go frameless on Windows and Linux
+    frame: process.platform === 'darwin',
+    transparent: process.platform === 'darwin',
+    icon,
+    show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
+    acceptFirstMouse: true,
+    webPreferences: {
+      nodeIntegration: true,
+      navigateOnDragDrop: true,
+      contextIsolation: false
+    },
+    ...options
+  };
+}
+
+/** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
+function createOutputRouter(
+  rpc: ReturnType<typeof createRPC>,
+  {diagnostics}: WindowOutputDependencies
+): SessionOutputRouter {
+  const router = new SessionOutputRouter(
+    (data) => rpc.emit('session data', data),
+    ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
+    (transition) => diagnostics.recordBackpressure(transition),
+    diagnostics
+  );
+  router.register(rpc);
+  return router;
+}
+
+/** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
+function launchWorkingDirectory(configuredDirectory: string | undefined): string {
+  let argPath = process.argv[1];
+  if (argPath && process.platform === 'win32') {
+    if (/[a-zA-Z]:"/.test(argPath)) argPath = argPath.replace('"', path.sep);
+    argPath = path.normalize(argPath + path.sep);
+  }
+  if (argPath && path.isAbsolute(argPath)) return argPath;
+  if (configuredDirectory && path.isAbsolute(configuredDirectory)) return configuredDirectory;
+  return homeDirectory;
+}
+
+/** Carries a matching pane's valid directory into a new session. Example: preservedWorkingDirectory(cfg, active, profile). */
+function preservedWorkingDirectory(cfg: configOptions, active: Session | undefined, profile: string): string {
+  if (cfg.preserveCWD === false) return '';
+  if (!active || active.profile !== profile) return '';
+  const pid = active.pty?.pid;
+  if (pid === undefined) return '';
+  return existingWorkingDirectory(pid);
+}
+
+/** Ignores unavailable or invalid child directories. Example: existingWorkingDirectory(activePID). */
+function existingWorkingDirectory(pid: number): string {
+  let cwd = '';
+  try {
+    cwd = getWorkingDirectoryFromPID(pid) || '';
+  } catch (error) {
+    console.error(error);
+  }
+  if (!cwd || !path.isAbsolute(cwd)) return '';
+  return existsSync(cwd) ? cwd : '';
+}
+
 /**
  * Creates a window and the RPC server that serves it.
  *
@@ -118,26 +192,7 @@ export function newWindow(
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
 
-  const winOpts: BrowserWindowConstructorOptions = {
-    minWidth: 370,
-    minHeight: 190,
-    backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
-    titleBarStyle: 'hiddenInset',
-    title: 'Hyper.app',
-    // we want to go frameless on Windows and Linux
-    frame: process.platform === 'darwin',
-    transparent: process.platform === 'darwin',
-    icon,
-    show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
-    acceptFirstMouse: true,
-    webPreferences: {
-      nodeIntegration: true,
-      navigateOnDragDrop: true,
-      contextIsolation: false
-    },
-    ...options_
-  };
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(winOpts));
+  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
 
   window.profileName = profileName;
 
@@ -151,13 +206,7 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const outputRouter = new SessionOutputRouter(
-    (data) => rpc.emit('session data', data),
-    ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
-    (transition) => outputDependencies.diagnostics.recordBackpressure(transition),
-    outputDependencies.diagnostics
-  );
-  outputRouter.register(rpc);
+  const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);
@@ -215,35 +264,9 @@ export function newWindow(
 
     const profile = extraOptionsFiltered.profile || profileName;
     const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
-    let cwd = '';
-    if (cfg.preserveCWD !== false && activeSession && activeSession.profile === profile) {
-      const activePID = activeSession.pty?.pid;
-      if (activePID !== undefined) {
-        try {
-          cwd = getWorkingDirectoryFromPID(activePID) || '';
-        } catch (error) {
-          console.error(error);
-        }
-      }
-      cwd = cwd && path.isAbsolute(cwd) && existsSync(cwd) ? cwd : '';
-    }
-
+    const cwd = preservedWorkingDirectory(cfg, activeSession, profile);
     const profileCfg = app.plugins.getDecoratedConfig(profile);
-
-    // set working directory
-    let argPath = process.argv[1];
-    if (argPath && process.platform === 'win32') {
-      if (/[a-zA-Z]:"/.test(argPath)) {
-        argPath = argPath.replace('"', path.sep);
-      }
-      argPath = path.normalize(argPath + path.sep);
-    }
-    let workingDirectory = homeDirectory;
-    if (argPath && path.isAbsolute(argPath)) {
-      workingDirectory = argPath;
-    } else if (profileCfg.workingDirectory && path.isAbsolute(profileCfg.workingDirectory)) {
-      workingDirectory = profileCfg.workingDirectory;
-    }
+    const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory);
 
     // remove the rows and cols, the wrong value of them will break layout when init create
     const defaultOptions = Object.assign(

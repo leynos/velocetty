@@ -50,7 +50,12 @@ export class OutputSourceGroup {
     this.acknowledge = undefined;
   }
   get ready(): boolean {
-    return this.settled && this.hasWrites && this.pending === 0 && !this.failed && !this.closed && !this.committed;
+    if (!this.settled) return false;
+    if (!this.hasWrites) return false;
+    if (this.failed) return false;
+    if (this.closed) return false;
+    if (this.committed) return false;
+    return this.pending === 0;
   }
   commit(): SourceCompletion | undefined {
     this.committed = true;

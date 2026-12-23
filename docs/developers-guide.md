@@ -1183,9 +1183,11 @@ the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
 `trackPluginOutputGroups(plugins.middleware, outputs)` receives the same
 registry as the writer. It calls `TerminalOutput.beginSourceOutput(bytes)`
 before invoking plugins. In `lib/utils/output-source-group.ts`,
-`OutputSourceGroup` tracks one invocation and `OutputSourceQueue` releases
-completed groups in source order. Closing the session invalidates outstanding
-callbacks.
+`OutputSourceGroup` tracks one invocation and `OutputSourceQueue` releases only
+the longest contiguous prefix of settled, successful invocations with at least
+one write and every fragment parsed. Each drain acknowledges only the last
+offset of that prefix. Repeated offsets cannot advance progress. A failed group
+blocks later groups. Closing the session invalidates outstanding callbacks.
 
 Both the development and production variants of `configureStore(wiring)` in
 `lib/store/configure-store.ts` require an `OutputWiring` object containing the

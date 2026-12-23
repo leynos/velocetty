@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import {OutputPresentation} from '../../lib/utils/output-presentation';
 import {OutputRestoreBarrier, type RestoreReportEvent} from '../../lib/utils/output-restore-barrier';
-import type {OutputSurface} from '../../lib/utils/output-surface';
+import {createOutputSurface, type OutputSurface} from '../../lib/utils/output-surface';
 
 const noop = () => {};
 
@@ -76,4 +76,39 @@ test('the surface subscribes before refresh and releases the timer after a fresh
   expect(events).toEqual(['show', 'hide', 'hide', 'requested', 'barrier']);
   presentation.armFreshRender(12);
   expect(events.slice(5)).toEqual(['refresh', 'cancel', 'dispose', 'show', 'revealed']);
+});
+
+test('the mounted surface controls opacity and render subscriptions independently of restore policy', () => {
+  // SAFETY: The adapter only uses style.opacity on this element double.
+  const element = {style: {opacity: ''}} as HTMLElement;
+  let paint = noop;
+  const ranges: number[][] = [];
+  const terminal = {
+    rows: 24,
+    write: noop,
+    refresh: (start: number, end: number) => ranges.push([start, end]),
+    onRender(listener: () => void) {
+      paint = listener;
+      return {
+        dispose() {
+          paint = noop;
+        }
+      };
+    }
+  };
+  const surface = createOutputSurface(terminal, element);
+  let frames = 0;
+  surface.setVisible(false);
+  expect(element.style.opacity).toBe('0');
+  const subscription = surface.onRender(() => {
+    frames++;
+  });
+  surface.refresh();
+  expect(ranges).toEqual([[0, 23]]);
+  paint();
+  subscription.dispose();
+  paint();
+  expect(frames).toBe(1);
+  surface.setVisible(true);
+  expect(element.style.opacity).toBe('');
 });

@@ -1,6 +1,6 @@
 /** @file Injected parser acknowledgements at the Redux write boundary. */
 import {expect, test} from 'bun:test';
-import {createWriteMiddleware} from '../../lib/store/write-middleware';
+import {createWriteMiddleware, type OutputWiring} from '../../lib/store/write-middleware';
 import {OutputRegistry} from '../../lib/utils/output-registry';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
 import {legacy_createStore as createStore, applyMiddleware, type Middleware} from 'redux';
@@ -15,85 +15,30 @@ const rebuildingPlugin: Middleware = () => (next) => (action) => {
   return next({type: action.type, uid: 'session', data: 'decorated', now: 1, outputBytes: -1});
 };
 
-test('sends cumulative acknowledgements only after parser completion and ignores unknown synthetic sessions', async () => {
-  const allocated: string[] = [];
-  const outputs = new OutputRegistry((uid) => {
-    allocated.push(uid);
-    return new TerminalOutput();
-  });
-  const output = outputs.ensureSession('session');
-  expect(allocated).toEqual(['session']);
-  let parsed = noop;
+function attachWriterTerminal(output: TerminalOutput, immediate = false) {
   const writes: string[] = [];
+  let parsed = noop;
   const terminal: OutputTerminal = {
     rows: 24,
     write(data, done) {
       writes.push(data);
       parsed = done;
+      if (immediate) done();
     },
-    refresh() {},
-    onRender() {
-      return {dispose() {}};
-    }
+    refresh: noop,
+    onRender: () => ({dispose: noop})
   };
   // SAFETY: The output presentation adapter only reads and writes style.opacity.
   output.attach(terminal, {style: {opacity: ''}} as HTMLElement);
-  const acknowledgements: [string, number][] = [];
-  const middleware = createWriteMiddleware({
-    outputs,
-    acknowledge: (uid, bytes) => acknowledgements.push([uid, bytes]),
-    diagnostics: {rejectOutputOffset: noop}
-  });
-  const store = createStore((state = 0) => state, applyMiddleware(middleware));
-  const bytes = output.recordReceivedBytes('é');
-  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'decorated', now: 1, outputBytes: bytes});
-  expect(writes).toEqual(['decorated']);
-  expect(acknowledgements).toEqual([]);
-  parsed();
-  await Promise.resolve();
-  expect(acknowledgements).toEqual([['session', 2]]);
-  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'invalid', now: 1, outputBytes: -1});
-  expect(writes).toEqual(['decorated', 'invalid']);
-  parsed();
-  await Promise.resolve();
-  expect(acknowledgements).toEqual([['session', 2]]);
-  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'unknown', data: 'synthetic', now: 1});
-  expect(outputs.lookup('unknown')).toBeUndefined();
-  outputs.closeAll();
-});
-
-test('invalid plugin offsets retain ordered writes without acknowledgements and warn without content', async () => {
-  let now = 0;
-  const warnings: unknown[] = [];
-  const diagnostics = new OutputWriteDiagnostics({now: () => now, warn: (event) => warnings.push(event)});
-  const outputs = new OutputRegistry();
-  const output = outputs.ensureSession('untrusted-plugin-label');
-  const writes: string[] = [];
-  // SAFETY: The presentation adapter only accesses opacity on this DOM fixture.
-  output.attach(
-    {
-      rows: 1,
-      write(data, done) {
-        writes.push(data);
-        done();
-      },
-      refresh: noop,
-      onRender() {
-        return {dispose: noop};
-      }
-    },
-    {style: {opacity: ''}} as HTMLElement
-  );
-  const acknowledgements: number[] = [];
-  const writer = createWriteMiddleware({
-    outputs,
-    acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-    diagnostics
-  });
-  const store = createStore(
+  return {writes, parse: () => parsed()};
+}
+function writerStore(wiring: OutputWiring, plugin: Middleware = passthroughPlugin) {
+  return createStore(
     (state = 0) => state,
-    applyMiddleware(trackPluginOutputGroups(passthroughPlugin, outputs), writer)
+    applyMiddleware(trackPluginOutputGroups(plugin, wiring.outputs), createWriteMiddleware(wiring))
   );
+}
+function dispatchInvalidOffsets(store: ReturnType<typeof writerStore>) {
   for (const [index, outputBytes] of [
     -1,
     Number.NaN,
@@ -109,6 +54,51 @@ test('invalid plugin offsets retain ordered writes without acknowledgements and 
       outputBytes
     });
   }
+}
+
+test('sends cumulative acknowledgements only after parser completion and ignores unknown synthetic sessions', async () => {
+  const allocated: string[] = [];
+  const outputs = new OutputRegistry((uid) => {
+    allocated.push(uid);
+    return new TerminalOutput();
+  });
+  const output = outputs.ensureSession('session');
+  expect(allocated).toEqual(['session']);
+  const {writes, parse} = attachWriterTerminal(output);
+  const acknowledgements: [string, number][] = [];
+  const middleware = createWriteMiddleware({
+    outputs,
+    acknowledge: (uid, bytes) => acknowledgements.push([uid, bytes]),
+    diagnostics: {rejectOutputOffset: noop}
+  });
+  const store = createStore((state = 0) => state, applyMiddleware(middleware));
+  const bytes = output.recordReceivedBytes('é');
+  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'decorated', now: 1, outputBytes: bytes});
+  expect(writes).toEqual(['decorated']);
+  expect(acknowledgements).toEqual([]);
+  parse();
+  await Promise.resolve();
+  expect(acknowledgements).toEqual([['session', 2]]);
+  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'invalid', now: 1, outputBytes: -1});
+  expect(writes).toEqual(['decorated', 'invalid']);
+  parse();
+  await Promise.resolve();
+  expect(acknowledgements).toEqual([['session', 2]]);
+  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'unknown', data: 'synthetic', now: 1});
+  expect(outputs.lookup('unknown')).toBeUndefined();
+  outputs.closeAll();
+});
+
+test('invalid plugin offsets retain ordered writes without acknowledgements and warn without content', async () => {
+  let now = 0;
+  const warnings: unknown[] = [];
+  const diagnostics = new OutputWriteDiagnostics({now: () => now, warn: (event) => warnings.push(event)});
+  const outputs = new OutputRegistry();
+  const output = outputs.ensureSession('untrusted-plugin-label');
+  const {writes} = attachWriterTerminal(output, true);
+  const acknowledgements: number[] = [];
+  const store = writerStore({outputs, acknowledge: (_uid, bytes) => acknowledgements.push(bytes), diagnostics});
+  dispatchInvalidOffsets(store);
   await Promise.resolve();
   expect(writes).toEqual(['durable-0', 'durable-1', 'durable-2', 'durable-3', 'durable-4']);
   expect(acknowledgements).toEqual([]);
@@ -128,33 +118,17 @@ test('source offsets survive plugin rebuilding before the real writer validates 
   const output = new TerminalOutput(undefined, {scheduleAcknowledgement: (task) => tasks.push(task)});
   const outputs = new OutputRegistry(() => output);
   outputs.ensureSession('session');
-  const writes: string[] = [];
-  // SAFETY: The presentation adapter only accesses opacity on this DOM fixture.
-  output.attach(
-    {
-      rows: 1,
-      write(data, done) {
-        writes.push(data);
-        done();
-      },
-      refresh: noop,
-      onRender() {
-        return {dispose: noop};
-      }
-    },
-    {style: {opacity: ''}} as HTMLElement
-  );
+  const {writes} = attachWriterTerminal(output, true);
   const acknowledgements: number[] = [];
   const rejections: boolean[] = [];
 
-  const writer = createWriteMiddleware({
-    outputs,
-    acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-    diagnostics: {rejectOutputOffset: () => rejections.push(true)}
-  });
-  const store = createStore(
-    (state = 0) => state,
-    applyMiddleware(trackPluginOutputGroups(rebuildingPlugin, outputs), writer)
+  const store = writerStore(
+    {
+      outputs,
+      acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
+      diagnostics: {rejectOutputOffset: () => rejections.push(true)}
+    },
+    rebuildingPlugin
   );
   const bytes = outputs.reserveSourceBytes('session', 'é😀');
   store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'é😀', now: 1, outputBytes: bytes});

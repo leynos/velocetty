@@ -109,3 +109,29 @@ test('one final byte completing a four-byte character flushes a nearly full batc
   batcher.flush();
   expect(batches).toEqual([`${uid}${padding}`, `${uid}🧭`]);
 });
+
+test('cancelled flushes cannot publish a later batch or disarm its timer', () => {
+  const patterns = fc.array(fc.boolean(), {minLength: 1, maxLength: 24});
+  fc.assert(
+    fc.property(patterns, (flushes) => {
+      const {schedule, scheduled} = createFlushScheduler();
+      const batches: string[] = [];
+      const batcher = new DataBatcher('uid', (data) => batches.push(data), schedule);
+      for (const [index, empty] of flushes.entries()) {
+        batcher.write(empty ? '' : 'first');
+        const stale = scheduled.at(-1);
+        batcher.flush();
+        expect(stale?.cancelled).toBe(true);
+        const count = batches.length;
+        batcher.write(String(index));
+        const active = scheduled.at(-1);
+        stale?.callback();
+        expect(batches).toHaveLength(count);
+        batcher.flush();
+        expect(active?.cancelled).toBe(true);
+        expect(batches.at(-1)).toBe('uid' + index);
+      }
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+}, 30_000);

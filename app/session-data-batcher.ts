@@ -63,10 +63,18 @@ export default class DataBatcher {
     this.hasData ||= decoded.length > 0;
 
     if (!this.cancelScheduledFlush) {
-      this.cancelScheduledFlush = this.schedule(() => {
+      // A late callback must never clear a newer batch's cancellation handle.
+      let active = true;
+      const cancel = this.schedule(() => {
+        if (!active) return;
+        active = false;
         this.cancelScheduledFlush = null;
         this.flush();
       });
+      this.cancelScheduledFlush = () => {
+        active = false;
+        cancel();
+      };
     }
   }
 

@@ -1,6 +1,6 @@
 /** @file Component lifecycle and host visibility routing for terminal output. */
 import {expect, test} from 'bun:test';
-import {withTermTestHarness} from '../testUtils/term-harness';
+import {withTermTestHarness, type TermTestHarness} from '../testUtils/term-harness';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
 import {createOutputVisibilityController} from '../../lib/utils/output-visibility-controller';
 
@@ -42,93 +42,113 @@ type VisibilityTerm = Record<(typeof bypass)[number], (...args: unknown[]) => vo
   componentWillUnmount: () => void;
 };
 
+function createVisibilitySource() {
+  let hidden = false;
+  let subscriber: (() => void) | undefined;
+  let unsubscribed = false;
+  return {
+    source: {
+      isDocumentHidden: () => hidden,
+      subscribe(listener: () => void) {
+        subscriber = listener;
+        return () => {
+          subscriber = undefined;
+          unsubscribed = true;
+        };
+      }
+    },
+    setHidden(value: boolean) {
+      hidden = value;
+    },
+    notify() {
+      subscriber?.();
+    },
+    subscriber: () => subscriber,
+    unsubscribed: () => unsubscribed
+  };
+}
+function createVisibilityInstance(harness: TermTestHarness, output: TerminalOutput) {
+  const terminal: OutputTerminal = {
+    rows: 24,
+    write(_data, done) {
+      done();
+    },
+    refresh: noop,
+    onRender: () => ({dispose: noop})
+  };
+  const instance = harness.createTermInstance<VisibilityTerm>('visibility-session');
+  for (const method of bypass) instance[method] = noop;
+  instance.hasRendererPropsChanged = () => false;
+  instance.props = {...instance.props, output, term: terminal, isActiveRootGroup: true, modifierKeys: {}, colors: {}};
+  instance.termRef = document.createElement('div');
+  expect(() => instance.syncOutputVisibility()).not.toThrow();
+  return instance;
+}
+function createVisibilityFixture(harness: TermTestHarness) {
+  const output = new TerminalOutput();
+  const instance = createVisibilityInstance(harness, output);
+  const visibility = createVisibilitySource();
+  instance.props.outputVisibilityController = createOutputVisibilityController({
+    requestRestore: (uid, token) => harness.transportMock.emit('session output restore', {uid, token}),
+    source: visibility.source
+  });
+  return {output, instance, ...visibility, transport: harness.transportMock};
+}
+type VisibilityFixture = ReturnType<typeof createVisibilityFixture>;
+
+function checkDocumentRestore(f: VisibilityFixture) {
+  f.instance.componentDidMount();
+  f.transport.emit.mockClear();
+  f.setHidden(true);
+  f.notify();
+  expect(f.instance.termRef.style.opacity).toBe('0');
+  expect(f.transport.emit).not.toHaveBeenCalled();
+  f.setHidden(false);
+  f.notify();
+  expect(f.transport.emit).toHaveBeenLastCalledWith('session output restore', {uid: 'visibility-session', token: 1});
+  f.notify();
+  expect(f.transport.emit).toHaveBeenCalledTimes(1);
+  f.instance.componentDidUpdate(f.instance.props);
+  expect(f.transport.emit).toHaveBeenCalledTimes(1);
+}
+function updateVisibilityProps(instance: VisibilityTerm, update: Partial<VisibilityProps>) {
+  const previous = instance.props;
+  instance.props = {...previous, ...update};
+  instance.componentDidUpdate(previous);
+}
+function checkTabAndSettingsRestore(f: VisibilityFixture) {
+  updateVisibilityProps(f.instance, {isActiveRootGroup: false});
+  updateVisibilityProps(f.instance, {isActiveRootGroup: true});
+  expect(f.transport.emit).toHaveBeenLastCalledWith('session output restore', {uid: 'visibility-session', token: 2});
+  updateVisibilityProps(f.instance, {isSettingsSurfaceActive: true});
+  expect(f.instance.termRef.style.opacity).toBe('0');
+  updateVisibilityProps(f.instance, {isSettingsSurfaceActive: false});
+  expect(f.transport.emit).toHaveBeenLastCalledWith('session output restore', {uid: 'visibility-session', token: 3});
+}
+function checkUnmount(f: VisibilityFixture) {
+  const lateCallback = f.subscriber();
+  if (!lateCallback) throw new Error('Expected a visibility subscription');
+  f.setHidden(true);
+  lateCallback();
+  f.instance.componentWillUnmount();
+  expect(f.unsubscribed()).toBe(true);
+  f.transport.emit.mockClear();
+  f.setHidden(false);
+  lateCallback();
+  expect(f.transport.emit).not.toHaveBeenCalled();
+}
+
 test('document and tab visibility drive restore requests through the actual component lifecycle', () =>
-  withTermTestHarness(({createTermInstance, transportMock}) => {
+  withTermTestHarness((harness) => {
     const audio = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
     Object.defineProperty(globalThis, 'Audio', {configurable: true, value: class {}});
-    const output = new TerminalOutput();
-    const terminal: OutputTerminal = {
-      rows: 24,
-      write(_data, done) {
-        done();
-      },
-      refresh() {},
-      onRender() {
-        return {dispose() {}};
-      }
-    };
-    const instance = createTermInstance<VisibilityTerm>('visibility-session');
-    for (const method of bypass) instance[method] = noop;
-    instance.hasRendererPropsChanged = () => false;
-    instance.props = {...instance.props, output, term: terminal, isActiveRootGroup: true, modifierKeys: {}, colors: {}};
-    instance.termRef = document.createElement('div');
-    expect(() => instance.syncOutputVisibility()).not.toThrow();
-    let hidden = false;
-    let subscriber: (() => void) | undefined;
-    let unsubscribed = false;
-    instance.props.outputVisibilityController = createOutputVisibilityController({
-      requestRestore: (uid, token) => transportMock.emit('session output restore', {uid, token}),
-      source: {
-        isDocumentHidden: () => hidden,
-        subscribe(listener) {
-          subscriber = listener;
-          return () => {
-            subscriber = undefined;
-            unsubscribed = true;
-          };
-        }
-      }
-    });
+    const f = createVisibilityFixture(harness);
     try {
-      instance.componentDidMount();
-      transportMock.emit.mockClear();
-      hidden = true;
-      subscriber?.();
-      expect(instance.termRef.style.opacity).toBe('0');
-      expect(transportMock.emit).not.toHaveBeenCalled();
-      hidden = false;
-      subscriber?.();
-      expect(transportMock.emit).toHaveBeenLastCalledWith('session output restore', {
-        uid: 'visibility-session',
-        token: 1
-      });
-      subscriber?.();
-      expect(transportMock.emit).toHaveBeenCalledTimes(1);
-      instance.componentDidUpdate(instance.props);
-      expect(transportMock.emit).toHaveBeenCalledTimes(1);
-      let previous = instance.props;
-      instance.props = {...previous, isActiveRootGroup: false};
-      instance.componentDidUpdate(previous);
-      previous = instance.props;
-      instance.props = {...previous, isActiveRootGroup: true};
-      instance.componentDidUpdate(previous);
-      expect(transportMock.emit).toHaveBeenLastCalledWith('session output restore', {
-        uid: 'visibility-session',
-        token: 2
-      });
-      previous = instance.props;
-      instance.props = {...previous, isSettingsSurfaceActive: true};
-      instance.componentDidUpdate(previous);
-      expect(instance.termRef.style.opacity).toBe('0');
-      previous = instance.props;
-      instance.props = {...previous, isSettingsSurfaceActive: false};
-      instance.componentDidUpdate(previous);
-      expect(transportMock.emit).toHaveBeenLastCalledWith('session output restore', {
-        uid: 'visibility-session',
-        token: 3
-      });
-      const lateCallback = subscriber;
-      if (!lateCallback) throw new Error('Expected a visibility subscription');
-      hidden = true;
-      lateCallback();
-      instance.componentWillUnmount();
-      expect(unsubscribed).toBe(true);
-      transportMock.emit.mockClear();
-      hidden = false;
-      lateCallback();
-      expect(transportMock.emit).not.toHaveBeenCalled();
+      checkDocumentRestore(f);
+      checkTabAndSettingsRestore(f);
+      checkUnmount(f);
     } finally {
-      output.close();
+      f.output.close();
       if (audio) Object.defineProperty(globalThis, 'Audio', audio);
       else Reflect.deleteProperty(globalThis, 'Audio');
     }

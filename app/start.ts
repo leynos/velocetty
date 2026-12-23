@@ -145,6 +145,57 @@ async function installDevExtensions(isDev_: boolean) {
   return results;
 }
 
+/** Composes main-process output reporting at startup. Example: createBackpressureDiagnostics(). */
+function createBackpressureDiagnostics(): BackpressureDiagnostics {
+  return new BackpressureDiagnostics({
+    config: {debugEnabled: process.env.VELOCETTY_OUTPUT_DEBUG === '1'},
+    now: () => performance.now(),
+    info: (event) => console.info('[terminal-output]', event),
+    warn: (event) => console.warn('[terminal-output]', event),
+    debug: (event) => console.debug('[terminal-output]', event)
+  });
+}
+
+/** Captures the process adapters used by configuration writes. Example: createConfigWriterRuntime(). */
+function createConfigWriterRuntime(): ConfigWriterRuntime {
+  return {
+    sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    platform: process.platform,
+    processId: () => process.pid,
+    newWriteToken: () => randomUUID(),
+    revision: {
+      nextRevision: configWriteState.nextRevision,
+      currentRevision: configWriteState.currentRevision,
+      recordWrittenText: configWriteState.recordWrittenText
+    }
+  };
+}
+
+/** Shares the startup writer across plugins and settings. Example: configureSettingsRuntime(fileSystem). */
+function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
+  // The settings tab and the plugin runtime share the port the config root
+  // already watches and sweeps through. The process-supplied writer values
+  // live at this outermost root, so every composition receives them as
+  // parameters rather than importing the module-level state.
+  const configWriterRuntime = createConfigWriterRuntime();
+  plugins.configurePluginRuntime({configFilePath: cfgPath, fileSystem, writerRuntime: configWriterRuntime});
+  // Persist the runtime plugin defaults here, at start-up, rather than from a
+  // query getter: a decorated-config read must not write to disk.
+  plugins.ensureRuntimeDefaultsPersisted();
+  registerSettingsIpcHandlers(
+    createConfiguredSettingsService({
+      configPath: cfgPath,
+      fileSystem,
+      getConfigDefaults: config.getConfigDefaults,
+      getDefaultProfileName: config.getDefaultProfile,
+      metrics: config.configMetrics,
+      spans: config.configSpans,
+      log: logSettingsLine,
+      writerRuntime: configWriterRuntime
+    })
+  );
+}
+
 /** What the shared start-up sequence supplies once the configuration is ready. */
 export type StartMainProcessOptions = Readonly<{
   /**
@@ -176,44 +227,8 @@ export type StartMainProcessOptions = Readonly<{
  * ```
  */
 export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
-  const backpressureDiagnostics = new BackpressureDiagnostics({
-    config: {debugEnabled: process.env.VELOCETTY_OUTPUT_DEBUG === '1'},
-    now: () => performance.now(),
-    info: (event) => console.info('[terminal-output]', event),
-    warn: (event) => console.warn('[terminal-output]', event),
-    debug: (event) => console.debug('[terminal-output]', event)
-  });
-  // The settings tab and the plugin runtime share the port the config root
-  // already watches and sweeps through. The process-supplied writer values
-  // live at this outermost root, so every composition receives them as
-  // parameters rather than importing the module-level state.
-  const configWriterRuntime: ConfigWriterRuntime = {
-    sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-    platform: process.platform,
-    processId: () => process.pid,
-    newWriteToken: () => randomUUID(),
-    revision: {
-      nextRevision: configWriteState.nextRevision,
-      currentRevision: configWriteState.currentRevision,
-      recordWrittenText: configWriteState.recordWrittenText
-    }
-  };
-  plugins.configurePluginRuntime({configFilePath: cfgPath, fileSystem, writerRuntime: configWriterRuntime});
-  // Persist the runtime plugin defaults here, at start-up, rather than from a
-  // query getter: a decorated-config read must not write to disk.
-  plugins.ensureRuntimeDefaultsPersisted();
-  registerSettingsIpcHandlers(
-    createConfiguredSettingsService({
-      configPath: cfgPath,
-      fileSystem,
-      getConfigDefaults: config.getConfigDefaults,
-      getDefaultProfileName: config.getDefaultProfile,
-      metrics: config.configMetrics,
-      spans: config.configSpans,
-      log: logSettingsLine,
-      writerRuntime: configWriterRuntime
-    })
-  );
+  const backpressureDiagnostics = createBackpressureDiagnostics();
+  configureSettingsRuntime(fileSystem);
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
