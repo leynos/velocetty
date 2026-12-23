@@ -393,7 +393,12 @@ emitting `session data` and record the token and byte target before emitting
 `app/session-output-router.ts`. Register the diagnostic OSC handler and render
 probe on the terminal before attaching the output writer in
 `lib/components/term.tsx`. Wrap the instance's `write` to capture completion
-time and then call its original callback. Match ordinals within each session.
+time and then call its original callback. Match ordinals within each session
+with output plugins disabled. A plugin can turn one batch into several writes,
+so in that case correlate parser callbacks by source group instead. The tests in
+`test/unit/plugin-output-metadata.test.ts` exercise prefix and fragment
+handling with controlled parser callbacks.
+
 At the end of each render dispatch use a microtask to sample the terminal's
 eligibility for display, including ancestor opacity.
 

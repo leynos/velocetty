@@ -41,7 +41,7 @@ function fixture() {
 
 function writeSource(output: TerminalOutput, data: string, acknowledge: (bytes: number) => void): number {
   const sourceBytes = output.recordReceivedBytes(data);
-  output.write(data, acknowledge, sourceBytes);
+  output.write({data, acknowledge, source: {kind: 'offset', bytes: sourceBytes}});
   return sourceBytes;
 }
 
@@ -289,11 +289,12 @@ describe('terminal restore', () => {
     const f = fixture();
     output.attach(f.terminal, f.element);
     const acknowledgements: number[] = [];
+    const acknowledge = (n: number) => acknowledgements.push(n);
     const first = output.recordReceivedBytes('source');
-    output.write('decorated longer text', (n) => acknowledgements.push(n), first);
-    output.write('local plugin output', (n) => acknowledgements.push(n), null);
+    output.write({data: 'decorated longer text', acknowledge, source: {kind: 'offset', bytes: first}});
+    output.write({data: 'local plugin output', acknowledge, source: {kind: 'offset', bytes: null}});
     const second = output.recordReceivedBytes('é');
-    output.write('x', (n) => acknowledgements.push(n), second);
+    output.write({data: 'x', acknowledge, source: {kind: 'offset', bytes: second}});
     f.writes.forEach((w) => w.done());
     await Promise.resolve();
     expect(acknowledgements).toEqual([8]);
@@ -327,7 +328,7 @@ describe('terminal restore', () => {
     await Promise.resolve();
     expect(ackA).toEqual([100, 110]);
     expect(ackB).toEqual([200]);
-    a.write('synthetic', (n) => ackA.push(n), null);
+    a.write({data: 'synthetic', acknowledge: (n) => ackA.push(n), source: {kind: 'offset', bytes: null}});
     x.writes[101].done();
     await Promise.resolve();
     expect(ackA).toEqual([100, 110]);

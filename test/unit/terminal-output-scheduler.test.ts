@@ -23,7 +23,11 @@ function fixture() {
     element
   );
   const write = (data: string) =>
-    output.write(data, (bytes) => acknowledgements.push(bytes), output.recordReceivedBytes(data));
+    output.write({
+      data,
+      acknowledge: (bytes) => acknowledgements.push(bytes),
+      source: {kind: 'offset', bytes: output.recordReceivedBytes(data)}
+    });
   return {output, tasks, acknowledgements, write};
 }
 
@@ -39,7 +43,7 @@ test('injected schedulers coalesce facade acknowledgements independently and res
   expect(second.acknowledgements).toEqual([]);
   first.tasks.shift()?.();
   expect(first.acknowledgements).toEqual([6]);
-  first.output.write('synthetic', noop, null);
+  first.output.write({data: 'synthetic', acknowledge: noop, source: {kind: 'offset', bytes: null}});
   expect(first.tasks).toEqual([]);
   second.output.close();
   second.tasks.shift()?.();

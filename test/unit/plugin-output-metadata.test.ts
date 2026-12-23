@@ -1,106 +1,339 @@
-/** @file Source byte acknowledgements across installed plugin middleware. */
+/** @file Real writer acknowledgement, backpressure and restore behaviour across plugin transforms. */
 import {expect, test} from 'bun:test';
-import {applyMiddleware, legacy_createStore as createStore, type Middleware} from 'redux';
-import {withOutputMetadata, preserveOutputMetadata} from '../../lib/store/plugin-output-metadata';
-import {SessionOutputFlow} from '../../app/session-output-flow';
-import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
-import {utf8ByteLength, isOutputByteOffset} from '../../lib/utils/output-byte-offset';
-import {isObject} from '@shared/types/guards';
+import type {Middleware} from 'redux';
+import {getOutputSourceGroup} from '../../lib/store/plugin-output-metadata';
+import {TerminalOutput} from '../../lib/utils/terminal-output';
+import {fixture, isOutput, passthrough} from '../testUtils/plugin-output-fixture';
 
-const isOutput = (action: unknown): action is {type: string; uid: string; data: string; now: number} => {
-  if (!isObject(action)) return false;
-  return 'type' in action && action.type === 'SESSION_PTY_DATA' && 'data' in action && typeof action.data === 'string';
+const noop = () => {};
+type DispatchSentinel = {readonly kind: 'dispatch-result'};
+const partsPlugin =
+  (parts: string[], result: DispatchSentinel): Middleware =>
+  () =>
+  (next) =>
+  (action) => {
+    if (!isOutput(action)) return next(action);
+    for (const data of parts) next({type: action.type, uid: action.uid, data, now: action.now});
+    return result;
+  };
+
+for (const parts of [
+  ['synthetic prefix', 'transformed source'],
+  ['first fragment', 'middle fragment', 'last fragment']
+]) {
+  test(`source progress waits for all ${parts.length} same-session writes`, () => {
+    const sentinel = {kind: 'dispatch-result'} as const;
+    const f = fixture(partsPlugin(parts, sentinel));
+    const {action, offset} = f.source('€'.repeat(180_000));
+    f.hideAndRestore(offset);
+    expect(Object.is(f.store.dispatch(action), sentinel)).toBe(true);
+    expect(f.writes.map((write) => write.data)).toEqual(parts);
+    expect(f.tasks).toEqual([]);
+    expect(f.pauses).toEqual([true]);
+    for (const write of f.writes.slice(0, -1)) {
+      write.parsed();
+      f.flush();
+      f.paint();
+      expect(f.acknowledgements).toEqual([]);
+      expect(f.pauses).toEqual([true]);
+      expect(f.element.style.opacity).toBe('0');
+    }
+    f.writes.at(-1)?.parsed();
+    f.flush();
+    expect(f.acknowledgements).toEqual([540_000]);
+    expect(f.pauses).toEqual([true, false]);
+    expect(f.element.style.opacity).toBe('0');
+    f.paint();
+    expect(f.element.style.opacity).toBe('');
+    f.close();
+  });
+}
+
+test('Promise settlement and the last parse are both required without changing the returned Promise', async () => {
+  const completion = Promise.withResolvers<string>();
+  const plugin: Middleware = () => (next) => (action) => {
+    if (!isOutput(action)) return next(action);
+    next({...action, data: 'first'});
+    next({...action, data: 'last'});
+    return completion.promise;
+  };
+  const f = fixture(plugin);
+  const {action, offset} = f.source('€'.repeat(180_000));
+  f.hideAndRestore(offset);
+  expect(Object.is(f.store.dispatch(action), completion.promise)).toBe(true);
+  for (const write of f.writes) write.parsed();
+  f.flush();
+  f.paint();
+  expect(f.tasks).toEqual([]);
+  expect(f.acknowledgements).toEqual([]);
+  expect(f.pauses).toEqual([true]);
+  expect(f.element.style.opacity).toBe('0');
+  completion.resolve('plugin result');
+  expect(await completion.promise).toBe('plugin result');
+  f.flush();
+  expect(f.acknowledgements).toEqual([offset]);
+  expect(f.pauses).toEqual([true, false]);
+  f.paint();
+  expect(f.element.style.opacity).toBe('');
+  f.close();
+});
+
+test('a delayed rebuilt burst blocks later source groups until every earlier write parses', async () => {
+  let delayed = noop;
+  let first = true;
+  const plugin: Middleware = () => (next) => (action) => {
+    if (!isOutput(action)) return next(action);
+    if (!first) return next({...action, data: 'later batch'});
+    first = false;
+    delayed = () => {
+      next({type: action.type, uid: action.uid, data: 'delayed prefix', now: action.now});
+      next({type: action.type, uid: action.uid, data: 'delayed end', now: action.now});
+    };
+    return 'deferred';
+  };
+  const f = fixture(plugin);
+  f.store.dispatch(f.source('first').action);
+  const second = f.source('second');
+  f.store.dispatch(second.action);
+  f.hideAndRestore(second.offset);
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([]);
+  await Promise.resolve();
+  delayed();
+  expect(f.writes.map((write) => write.data)).toEqual(['later batch', 'delayed prefix', 'delayed end']);
+  f.writes[1].parsed();
+  f.flush();
+  f.paint();
+  expect(f.acknowledgements).toEqual([]);
+  expect(f.element.style.opacity).toBe('0');
+  f.writes[2].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([second.offset]);
+  f.paint();
+  expect(f.element.style.opacity).toBe('');
+  f.close();
+});
+
+const nestedDispatch: Middleware = (store) => (next) => (action) => {
+  if (!isOutput(action) || action.data === 'synthetic') return next(action);
+  store.dispatch({type: action.type, uid: action.uid, data: 'synthetic', now: action.now});
+  return next({...action, data: 'rebuilt source'});
 };
 
-test('rebuilt plugin output acknowledges all 540000 UTF-8 bytes and resumes the PTY', async () => {
-  const pauses: boolean[] = [];
-  const flow = new SessionOutputFlow((paused) => pauses.push(paused));
-  const output = new TerminalOutput();
-  const parse: (() => void)[] = [];
-  const terminal: OutputTerminal = {
-    rows: 24,
-    write(_data, done) {
-      parse.push(done);
+test('nested and returned-action synthetic dispatches never acquire source bytes or retained group metadata', () => {
+  const f = fixture(nestedDispatch);
+  const source = f.source('source');
+  const returned = f.store.dispatch(source.action);
+  expect(returned).not.toHaveProperty('outputBytes');
+  expect(getOutputSourceGroup(returned)).toBeUndefined();
+  expect(f.writes.map((write) => write.data)).toEqual(['synthetic', 'rebuilt source']);
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([]);
+  f.writes[1].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([source.offset]);
+  f.store.dispatch({...returned, data: 'synthetic'});
+  f.writes[2].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([source.offset]);
+  f.close();
+});
+
+const mutateMetadata: Middleware = () => (next) => (action) => {
+  if (!isOutput(action)) return next(action);
+  Object.assign(action, {uid: 'other', outputBytes: 999_999});
+  return next({...action, uid: 'session', data: 'rebuilt'});
+};
+
+test('mutating a source action cannot change its captured session or byte offset', () => {
+  const f = fixture(mutateMetadata);
+  const source = f.source('é😀');
+  f.store.dispatch(source.action);
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([6]);
+  f.close();
+});
+
+for (const failure of ['throw', 'reject'] as const) {
+  test(`a plugin ${failure} cannot acknowledge parsed output or let a newer group bypass it`, async () => {
+    const rejection = Promise.withResolvers<void>();
+    let first = true;
+    const plugin: Middleware = () => (next) => (action) => {
+      const result = next(action);
+      if (!first) return result;
+      first = false;
+      if (failure === 'throw') throw new Error('plugin failed');
+      return rejection.promise;
+    };
+    const f = fixture(plugin);
+    const source = f.source('failed source');
+    if (failure === 'throw') expect(() => f.store.dispatch(source.action)).toThrow('plugin failed');
+    else f.store.dispatch(source.action);
+    f.writes[0].parsed();
+    if (failure === 'reject') {
+      rejection.reject(new Error('plugin failed'));
+      await rejection.promise.catch(noop);
+    }
+    f.store.dispatch(f.source('newer source').action);
+    f.writes[1].parsed();
+    f.flush();
+    expect(f.acknowledgements).toEqual([]);
+    f.close();
+    f.flush();
+    expect(f.acknowledgements).toEqual([]);
+  });
+}
+
+test('late forwarding after session closure cannot write to or acknowledge a reused UID', () => {
+  let delayed = noop;
+  const plugin: Middleware = () => (next) => (action) => {
+    delayed = () => next(action);
+    return 'deferred';
+  };
+  const f = fixture(plugin);
+  f.store.dispatch(f.source('old session').action);
+  f.outputs.close('session');
+  const replacement = new TerminalOutput();
+  const writes: string[] = [];
+  // SAFETY: The surface adapter only accesses style.opacity on this DOM fixture.
+  replacement.attach(
+    {
+      rows: 1,
+      write(data, done) {
+        writes.push(data);
+        done();
+      },
+      refresh: noop,
+      onRender() {
+        return {dispose: noop};
+      }
     },
-    refresh() {},
-    onRender() {
-      return {dispose() {}};
-    }
+    {style: {opacity: ''}} as HTMLElement
+  );
+  f.replace(replacement);
+  replacement.recordReceivedBytes('new session has more reserved data');
+  delayed();
+  f.flush();
+  expect(writes).toEqual([]);
+  expect(f.acknowledgements).toEqual([]);
+  replacement.close();
+  f.close();
+});
+
+test('wrong-session next writes cannot carry the source offset or allocate a handle', () => {
+  const returned: unknown[] = [];
+  const plugin: Middleware = () => (next) => (action) => {
+    if (!isOutput(action)) return next(action);
+    returned.push(next({...action, uid: 'other', data: 'wrong pane'}));
+    return next({...action, data: 'right pane'});
   };
-  // SAFETY: TerminalOutput only uses the style.opacity property on this double.
-  output.attach(terminal, {style: {opacity: ''}} as HTMLElement);
-  const acknowledgements: number[] = [];
-  const forwarded: unknown[] = [];
-  const plugin: Middleware = (store) => (next) => (action) => {
-    if (!isOutput(action) || action.data === 'synthetic') return next(action);
-    // Nested dispatch owns a separate plugin-chain invocation and no source bytes.
-    store.dispatch({type: 'SESSION_PTY_DATA', uid: action.uid, data: 'synthetic', now: action.now});
-    return next({type: action.type, uid: action.uid, data: `${action.data}!`, now: action.now});
-  };
-  const decorate: Middleware = () => (next) => (action) =>
-    isOutput(action) ? next({...action, data: `${action.data}?`}) : next(action);
-  const plugins: Middleware = (store) => (next) => plugin(store)(decorate(store)(next));
-  const writer: Middleware = () => (next) => (action) => {
-    forwarded.push(action);
-    if (isOutput(action)) {
-      const bytes = 'outputBytes' in action && isOutputByteOffset(action.outputBytes) ? action.outputBytes : null;
-      output.write(
-        action.data,
-        (value) => {
-          acknowledgements.push(value);
-          flow.acknowledge(value);
-        },
-        bytes
-      );
+  const f = fixture(plugin);
+  const source = f.source('source');
+  f.store.dispatch(source.action);
+  expect(returned[0]).not.toHaveProperty('outputBytes');
+  expect(getOutputSourceGroup(returned[0])).toBeUndefined();
+  expect(f.outputs.lookup('other')).toBeUndefined();
+  expect(f.writes.map((write) => write.data)).toEqual(['right pane']);
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([source.offset]);
+  f.close();
+});
+
+test('many small writes schedule no drain before parsing and one ACK per parser slice', () => {
+  const f = fixture();
+  for (let index = 0; index < 2048; index++) f.store.dispatch(f.source('x').action);
+  f.hideAndRestore(2048);
+  expect(f.tasks).toEqual([]);
+  for (const write of f.writes.slice(0, 1024)) write.parsed();
+  expect(f.tasks).toHaveLength(1);
+  f.flush();
+  expect(f.acknowledgements).toEqual([1024]);
+  f.paint();
+  expect(f.element.style.opacity).toBe('0');
+  for (const write of f.writes.slice(1024)) write.parsed();
+  expect(f.tasks).toHaveLength(1);
+  f.flush();
+  expect(f.acknowledgements).toEqual([1024, 2048]);
+  f.paint();
+  expect(f.element.style.opacity).toBe('');
+  f.close();
+});
+
+test('frozen returned actions cannot retain a reusable group on synthetic redispatch', () => {
+  const f = fixture(passthrough, {freezeWrites: true});
+  const returned = f.store.dispatch(f.source('source').action);
+  expect(Object.isFrozen(returned)).toBe(true);
+  expect(getOutputSourceGroup(returned)).toBeUndefined();
+  f.store.dispatch(returned);
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([6]);
+  f.writes[1].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([6]);
+  f.close();
+});
+
+test('grouped startup writes retain parser completion while waiting for attachment', () => {
+  const f = fixture(partsPlugin(['first', 'last'], {kind: 'dispatch-result'}), {attach: false});
+  const source = f.source('startup');
+  f.store.dispatch(source.action);
+  expect(f.writes).toEqual([]);
+  f.attach();
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([]);
+  f.writes[1].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([source.offset]);
+  f.close();
+});
+
+for (const attach of [false, true]) {
+  test(`an unchanged 600,000-byte source waits for parsing with initial attachment ${attach}`, () => {
+    const f = fixture(passthrough, {attach});
+    f.store.dispatch(f.source('€'.repeat(200_000)).action);
+    f.flush();
+    expect(f.acknowledgements).toEqual([]);
+    if (!attach) {
+      expect(f.writes).toEqual([]);
+      f.attach();
     }
+    f.flush();
+    expect(f.acknowledgements).toEqual([]);
+    expect(f.pauses).toEqual([true]);
+    f.writes[0].parsed();
+    f.flush();
+    expect(f.acknowledgements).toEqual([600_000]);
+    expect(f.pauses).toEqual([true, false]);
+    f.close();
+  });
+}
+
+test('a returned promise holds the source while a later fragment is still to be forwarded', async () => {
+  const release = Promise.withResolvers<void>();
+  const plugin: Middleware = () => (next) => async (action) => {
+    if (!isOutput(action)) return next(action);
+    next({...action, data: 'prefix'});
+    await release.promise;
     return next(action);
   };
-  const store = createStore((state = 0) => state, applyMiddleware(withOutputMetadata(plugins), writer));
-  const data = '€'.repeat(180_000);
-  const bytes = output.recordReceivedBytes(data);
-  expect(bytes).toBe(540_000);
-  expect(bytes).toBe(utf8ByteLength(data));
-  flow.recordProduced(bytes);
-  expect(pauses).toEqual([true]);
-  store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data, now: 1, outputBytes: bytes});
-  expect(forwarded).toHaveLength(2);
-  expect(forwarded[0]).not.toHaveProperty('outputBytes');
-  expect(forwarded[1]).toHaveProperty('outputBytes', 540_000);
-  expect(forwarded[1]).toHaveProperty('data', `${data}!?`);
-  parse[0]();
-  await Promise.resolve();
-  expect(acknowledgements).toEqual([]);
-  expect(pauses).toEqual([true]);
-  parse[1]();
-  await Promise.resolve();
-  expect(acknowledgements).toEqual([540_000]);
-  expect(pauses).toEqual([true, false]);
-  output.close();
-  flow.close();
-});
-
-test('delayed forwarding retains each invocation offset independently', async () => {
-  const forwarded: unknown[] = [];
-  const next = (action: unknown) => forwarded.push(action);
-  const first = preserveOutputMetadata({type: 'SESSION_PTY_DATA', uid: 'session', outputBytes: 12}, next);
-  const second = preserveOutputMetadata({type: 'SESSION_PTY_DATA', uid: 'session', outputBytes: 24}, next);
-  await Promise.resolve();
-  first({type: 'SESSION_PTY_DATA', uid: 'session', data: 'first', now: 1});
-  second({type: 'SESSION_PTY_DATA', uid: 'session', data: 'second', now: 2});
-  expect(forwarded[0]).toHaveProperty('outputBytes', 12);
-  expect(forwarded[1]).toHaveProperty('outputBytes', 24);
-  first({type: 'SESSION_PTY_DATA', uid: 'session', data: 'additional synthetic write', now: 3});
-  expect(forwarded[2]).not.toHaveProperty('outputBytes');
-});
-
-test('strips duplicate and wrong-session offsets while retaining the original action identity', () => {
-  const source = {type: 'SESSION_PTY_DATA', uid: 'session', data: 'source', now: 1, outputBytes: 12};
-  const forwarded: unknown[] = [];
-  const next = preserveOutputMetadata(source, (action) => forwarded.push(action));
-  next({...source, uid: 'other'});
-  expect(forwarded[0]).not.toHaveProperty('outputBytes');
-  next(source);
-  expect(forwarded[1]).toBe(source);
-  next({...source, data: 'duplicate'});
-  expect(forwarded[2]).not.toHaveProperty('outputBytes');
+  const f = fixture(plugin);
+  const {action, offset} = f.source('rest');
+  const pending = f.store.dispatch(action);
+  f.writes[0].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([]);
+  release.resolve();
+  await Promise.resolve(pending);
+  f.flush();
+  expect(f.acknowledgements).toEqual([]);
+  f.writes[1].parsed();
+  f.flush();
+  expect(f.acknowledgements).toEqual([offset]);
+  f.close();
 });

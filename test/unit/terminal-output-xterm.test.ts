@@ -34,7 +34,11 @@ test('matches foreground cells, attributes, cursor, scrollback and terminal repl
     // Queue before attachment and split both escape sequences and UTF-16 pairs.
     for (let index = 0; index < data.length; index++) {
       const chunk = data.slice(index, index + 1);
-      output.write(chunk, noop, output.recordReceivedBytes(chunk));
+      output.write({
+        data: chunk,
+        acknowledge: noop,
+        source: {kind: 'offset', bytes: output.recordReceivedBytes(chunk)}
+      });
     }
     let released = false;
     let entered: (release: () => void) => void = noop;

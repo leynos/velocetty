@@ -2,21 +2,19 @@
 import {expect, test} from 'bun:test';
 import {OutputPresentation} from '../../lib/utils/output-presentation';
 import {OutputRestoreBarrier, type RestoreReportEvent} from '../../lib/utils/output-restore-barrier';
-import type {OutputTerminal} from '../../lib/utils/terminal-output';
+import type {OutputSurface} from '../../lib/utils/output-surface';
 
 const noop = () => {};
 
 test('canReveal queries eligibility without arming a render or changing presentation state', () => {
   const reports: RestoreReportEvent[] = [];
   const barrier = new OutputRestoreBarrier();
-  // SAFETY: The presentation adapter only reads and writes this double's opacity.
-  const element = {style: {opacity: ''}} as HTMLElement;
+  const visibility: boolean[] = [];
   let listenerCount = 0;
   let refreshCount = 0;
   let now = 0;
-  const terminal: OutputTerminal = {
-    rows: 24,
-    write: noop,
+  const surface: OutputSurface = {
+    setVisible: (visible) => visibility.push(visible),
     refresh() {
       refreshCount++;
     },
@@ -31,7 +29,7 @@ test('canReveal queries eligibility without arming a render or changing presenta
     () => now,
     (event) => reports.push(event)
   );
-  presentation.attach(terminal, element);
+  presentation.attach(surface);
   presentation.updateVisibility(false, 0, 0, noop);
   now = 10;
   let token = 0;
@@ -40,15 +38,42 @@ test('canReveal queries eligibility without arming a render or changing presenta
   });
   presentation.acceptBarrier(token, 5, 0);
 
-  const opacityBeforeQuery = element.style.opacity;
+  expect(visibility).toEqual([true, false, false]);
   const generationBeforeQuery = barrier.snapshot();
   const reportCountBeforeQuery = reports.length;
   expect(presentation.canReveal(4)).toBe(false);
   expect(presentation.canReveal(5)).toBe(true);
   expect(barrier.isWaiting).toBe(true);
   expect(barrier.snapshot()).toEqual(generationBeforeQuery);
-  expect(element.style.opacity).toBe(opacityBeforeQuery);
+  expect(visibility).toEqual([true, false, false]);
   expect(listenerCount).toBe(0);
   expect(refreshCount).toBe(0);
   expect(reports).toHaveLength(reportCountBeforeQuery);
+});
+
+test('the surface subscribes before refresh and releases the timer after a fresh render', () => {
+  const events: string[] = [];
+  let render = noop;
+  const presentation = new OutputPresentation(
+    new OutputRestoreBarrier(),
+    () => () => events.push('cancel'),
+    () => 10,
+    (event) => events.push(event.kind)
+  );
+  presentation.attach({
+    setVisible: (visible) => events.push(visible ? 'show' : 'hide'),
+    onRender(callback) {
+      render = callback;
+      return {dispose: () => events.push('dispose')};
+    },
+    refresh() {
+      events.push('refresh');
+      render();
+    }
+  });
+  presentation.updateVisibility(false, 0, 0, noop);
+  presentation.updateVisibility(true, 12, 0, (token) => presentation.acceptBarrier(token, 12, 0));
+  expect(events).toEqual(['show', 'hide', 'hide', 'requested', 'barrier']);
+  presentation.armFreshRender(12);
+  expect(events.slice(5)).toEqual(['refresh', 'cancel', 'dispose', 'show', 'revealed']);
 });

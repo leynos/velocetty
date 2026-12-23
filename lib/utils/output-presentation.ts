@@ -1,12 +1,11 @@
-/** @file Owns the DOM and xterm rendering adapter for output restoration. */
-import type {OutputTerminal} from './terminal-output';
+/** @file Coordinates restore decisions with an injected surface, scheduler and reporter. */
+import type {OutputSurface} from './output-surface';
 import type {OutputRestoreBarrier, RestoreDecision, RestoreReportEvent} from './output-restore-barrier';
 
 export type OutputReport = (event: RestoreReportEvent) => void;
 export type OutputClock = () => number;
 export type RestoreScheduler = (callback: () => void) => () => void;
 
-type OutputOpacityUpdate = {element: HTMLElement | undefined; shouldShow: boolean};
 type RestoreExpirySchedule = {
   schedule: RestoreScheduler;
   token: number;
@@ -15,28 +14,15 @@ type RestoreExpirySchedule = {
 type RestoreExpiry = {token: number};
 type RestoreClose = {now: number};
 
-function setOutputOpacity({element, shouldShow}: OutputOpacityUpdate): void {
-  if (element) element.style.opacity = shouldShow ? '' : '0';
-}
-
 function scheduleRestoreExpiry({schedule, token, expire}: RestoreExpirySchedule): () => void {
   return schedule(() => expire(token));
-}
-
-function listenForFreshRender(terminal: OutputTerminal, reveal: () => void): {dispose(): void} {
-  return terminal.onRender(reveal);
-}
-
-function refreshTerminal(terminal: OutputTerminal): void {
-  terminal.refresh(0, terminal.rows - 1);
 }
 
 /** Coordinates paint suppression with parser progress and restore fences.
  * Example: updateVisibility(false, 0, 0, request), then updateVisibility(true, 12, 0, request).
  */
 export class OutputPresentation {
-  private terminal: OutputTerminal | undefined;
-  private element: HTMLElement | undefined;
+  private surface: OutputSurface | undefined;
   private render: {dispose(): void} | undefined;
   private cancelTimeout: (() => void) | undefined;
   private completed = 0;
@@ -49,9 +35,8 @@ export class OutputPresentation {
     private readonly onRestoreEvent?: OutputReport
   ) {}
 
-  attach(terminal: OutputTerminal, element: HTMLElement): void {
-    this.terminal = terminal;
-    this.element = element;
+  attach(surface: OutputSurface): void {
+    this.surface = surface;
     this.paintSuppression();
   }
 
@@ -100,10 +85,10 @@ export class OutputPresentation {
   armFreshRender(completed: number): void {
     this.completed = completed;
     if (!this.canReveal(completed)) return;
-    const terminal = this.terminal;
-    if (terminal === undefined || this.render !== undefined) return;
-    this.render = listenForFreshRender(terminal, () => this.reveal());
-    refreshTerminal(terminal);
+    const surface = this.surface;
+    if (!surface || this.render) return;
+    this.render = surface.onRender(() => this.reveal());
+    surface.refresh();
   }
 
   private expire({token}: RestoreExpiry): void {
@@ -118,13 +103,13 @@ export class OutputPresentation {
 
   private applyDecision(decision: RestoreDecision): void {
     this.clearPendingPresentation();
-    if (decision.reason === 'timeout' && this.terminal) refreshTerminal(this.terminal);
+    if (decision.reason === 'timeout') this.surface?.refresh();
     this.paintSuppression();
     this.onRestoreEvent?.(decision.report);
   }
 
   private paintSuppression(): void {
-    setOutputOpacity({element: this.element, shouldShow: this.barrier.isVisible && !this.barrier.isWaiting});
+    this.surface?.setVisible(this.barrier.isVisible && !this.barrier.isWaiting);
   }
 
   private closeWaitingRestore({now}: RestoreClose): void {
@@ -149,13 +134,11 @@ export class OutputPresentation {
   detach(): void {
     this.render?.dispose();
     this.render = undefined;
-    this.terminal = undefined;
-    this.element = undefined;
+    this.surface = undefined;
   }
 
   close(): void {
     this.clearPendingPresentation();
-    this.terminal = undefined;
-    this.element = undefined;
+    this.surface = undefined;
   }
 }

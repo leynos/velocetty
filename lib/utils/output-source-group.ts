@@ -1,0 +1,116 @@
+/** @file Tracks ordered plugin invocations until their terminal writes have all parsed. */
+import {
+  scheduleOutputAcknowledgement,
+  type OutputAcknowledgement,
+  type OutputAcknowledgementScheduler
+} from './output-parser-progress';
+
+type SourceOwner = {readonly token: symbol};
+type SourceCompletion = {bytes: number; acknowledge: OutputAcknowledgement};
+
+/** One source batch, independent of how plugins split or decorate its output.
+ * Example: group.addWrite(ack)?.(); group.settle() makes parsed writes eligible.
+ */
+export class OutputSourceGroup {
+  private pending = 0;
+  private hasWrites = false;
+  private settled = false;
+  private failed = false;
+  private committed = false;
+  private closed = false;
+  private acknowledge: OutputAcknowledgement | undefined;
+  constructor(
+    private readonly owner: SourceOwner,
+    readonly bytes: number,
+    private changed: (() => void) | undefined
+  ) {}
+  belongsTo(owner: SourceOwner): boolean {
+    return !this.closed && this.owner === owner;
+  }
+  addWrite(acknowledge: OutputAcknowledgement): (() => void) | undefined {
+    if (this.closed || this.committed || this.failed) return;
+    this.pending++;
+    this.hasWrites = true;
+    this.acknowledge = acknowledge;
+    let parsed = false;
+    return () => {
+      if (parsed || this.closed) return;
+      parsed = true;
+      this.pending--;
+      if (this.ready) this.changed?.();
+    };
+  }
+  settle(): void {
+    this.settled = true;
+    if (this.ready) this.changed?.();
+  }
+  fail(): void {
+    this.failed = true;
+    this.changed = undefined;
+    this.acknowledge = undefined;
+  }
+  get ready(): boolean {
+    return this.settled && this.hasWrites && this.pending === 0 && !this.failed && !this.closed && !this.committed;
+  }
+  commit(): SourceCompletion | undefined {
+    this.committed = true;
+    this.changed = undefined;
+    const acknowledge = this.acknowledge;
+    this.acknowledge = undefined;
+    return acknowledge ? {bytes: this.bytes, acknowledge} : undefined;
+  }
+  close(): void {
+    this.closed = true;
+    this.changed = undefined;
+    this.acknowledge = undefined;
+  }
+}
+
+/** Advances cumulative progress only through contiguous, completed source invocations.
+ * Example: queue.begin(offset) creates a group before invoking a plugin.
+ */
+export class OutputSourceQueue {
+  private readonly owner: SourceOwner = {token: Symbol('source-output-owner')};
+  private groups: OutputSourceGroup[] = [];
+  private head = 0;
+  private lastOffset = 0;
+  private scheduled = false;
+  private closed = false;
+  constructor(
+    private readonly complete: (completion: SourceCompletion) => void,
+    private readonly schedule: OutputAcknowledgementScheduler = scheduleOutputAcknowledgement
+  ) {}
+  begin(bytes: number): OutputSourceGroup | undefined {
+    if (this.closed || bytes <= this.lastOffset) return;
+    this.lastOffset = bytes;
+    const group = new OutputSourceGroup(this.owner, bytes, () => this.requestDrain());
+    this.groups.push(group);
+    return group;
+  }
+  owns(group: OutputSourceGroup): boolean {
+    return !this.closed && group.belongsTo(this.owner);
+  }
+  private requestDrain(): void {
+    if (this.closed || this.scheduled) return;
+    this.scheduled = true;
+    this.schedule(() => this.drain());
+  }
+  private drain(): void {
+    this.scheduled = false;
+    if (this.closed) return;
+    let completion: SourceCompletion | undefined;
+    while (this.groups[this.head]?.ready) {
+      completion = this.groups[this.head++].commit();
+    }
+    if (this.head === this.groups.length || this.head >= 1024) {
+      this.groups = this.groups.slice(this.head);
+      this.head = 0;
+    }
+    if (completion) this.complete(completion);
+  }
+  close(): void {
+    this.closed = true;
+    for (const group of this.groups) group.close();
+    this.groups = [];
+  }
+}

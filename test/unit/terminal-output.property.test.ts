@@ -68,7 +68,11 @@ test('random parser completions acknowledge only completed cumulative source off
       for (const chunk of chunks) {
         totalBytes += Buffer.byteLength(chunk, 'utf8');
         const sourceBytes = output.recordReceivedBytes(chunk);
-        output.write(chunk, (bytes) => acknowledged.push(bytes), sourceBytes);
+        output.write({
+          data: chunk,
+          acknowledge: (bytes) => acknowledged.push(bytes),
+          source: {kind: 'offset', bytes: sourceBytes}
+        });
       }
       let completedBytes = 0;
       for (const write of fixture.writes) {
@@ -133,7 +137,11 @@ async function runRestoreSequence(steps: RestoreOperation[]) {
       if (closed) return;
       received = output.recordReceivedBytes(step.data);
       pending.push(received);
-      output.write(step.data, (bytes) => acknowledgements.push(bytes), received);
+      output.write({
+        data: step.data,
+        acknowledge: (bytes) => acknowledgements.push(bytes),
+        source: {kind: 'offset', bytes: received}
+      });
     },
     complete: () => {
       if (pending.length === 0 || parserIndex >= fixture.writes.length) return;

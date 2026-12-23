@@ -1,10 +1,18 @@
-/** @file Orders parsed terminal output and coordinates hidden-pane restoration. */
-import {utf8ByteLength} from './output-byte-offset';
+/** @file Owns one session’s ordered output lifetime across terminal mounts. */
+import {utf8ByteLength, isOutputByteOffset} from './output-byte-offset';
+import {OutputSourceQueue, type OutputSourceGroup} from './output-source-group';
+import {createOutputSurface} from './output-surface';
 import {OutputParserProgress, type OutputAcknowledgementScheduler} from './output-parser-progress';
 import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
 import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS, type RestoreReportEvent} from './output-restore-barrier';
 import {PreAttachOutputQueue, type PendingTerminalWrite} from './preattach-output-queue';
 export type {RestoreReportEvent as TerminalOutputReport} from './output-restore-barrier';
+
+export type TerminalWriteRequest = {
+  readonly data: string;
+  readonly acknowledge: (bytes: number) => void;
+  readonly source: {kind: 'offset'; bytes: number | null} | {kind: 'group'; group: OutputSourceGroup};
+};
 
 export interface OutputTerminal {
   write(data: string, callback: () => void): void;
@@ -27,11 +35,12 @@ export type TerminalOutputOptions = {
 
 /** Preserves parser order and hides a terminal until its restore barrier renders.
  * TerminalOutput owns the external reporter and forwards presentation transitions.
- * Example: construct a TerminalOutput, attach its xterm element, then write(data, acknowledge, sourceBytes).
+ * Example: construct a TerminalOutput, attach its xterm element, then write(request).
  */
 export class TerminalOutput {
   private readonly progress: OutputParserProgress;
   private readonly presentation: OutputPresentation;
+  private readonly sourceGroups: OutputSourceQueue;
   private readonly restoreBarrier: OutputRestoreBarrier;
   private readonly reporter?: TerminalOutputReporter;
   private readonly now: OutputClock;
@@ -40,6 +49,10 @@ export class TerminalOutput {
 
   constructor(schedule: RestoreScheduler = defaultRestoreScheduler, options: TerminalOutputOptions = {}) {
     this.progress = new OutputParserProgress(options.scheduleAcknowledgement);
+    this.sourceGroups = new OutputSourceQueue(
+      ({bytes, acknowledge}) => this.completeSource(bytes, acknowledge),
+      options.scheduleAcknowledgement
+    );
     this.reporter = options.report;
     this.now = options.now ?? performance.now.bind(performance);
     this.restoreBarrier = new OutputRestoreBarrier();
@@ -52,20 +65,35 @@ export class TerminalOutput {
   attach(terminal: OutputTerminal, element: HTMLElement): void {
     if (this.closed) return;
     this.terminalReference = terminal;
-    this.presentation.attach(terminal, element);
+    this.presentation.attach(createOutputSurface(terminal, element));
     for (const entry of this.unattachedWrites.drain()) this.submit(terminal, entry);
     this.presentation.armFreshRender(this.progress.completed);
   }
 
   /** Queues one ordered terminal write and acknowledges source bytes after parsing.
-   * Example: write(data, acknowledge, sourceOffset) preserves the upstream byte offset.
+   * Example: write({data, acknowledge, source: {kind: 'offset', bytes: 42}}).
    */
-  write(data: string, acknowledge: (bytes: number) => void, sourceBytes: number | null): void {
+  write({data, acknowledge, source}: TerminalWriteRequest): void {
     if (this.closed) return;
-    const entry = {data, done: acknowledge, bytes: sourceBytes};
+    if (source.kind === 'group' && !this.sourceGroups.owns(source.group)) return;
+    const entry: PendingTerminalWrite =
+      source.kind === 'group'
+        ? {data, done: acknowledge, bytes: null, onParsed: source.group.addWrite(acknowledge)}
+        : {data, done: acknowledge, bytes: source.bytes};
     const terminal = this.getTerminal();
     if (terminal) this.submit(terminal, entry);
     else this.unattachedWrites.enqueue(entry);
+  }
+
+  /** Registers a source invocation before plugins can defer or split its writes.
+   * Example: beginSourceOutput(reservedOffset) keeps later invocations from bypassing it.
+   */
+  beginSourceOutput(bytes: number): OutputSourceGroup | undefined {
+    if (this.closed) return;
+    if (!isOutputByteOffset(bytes)) return;
+    if (bytes > this.progress.received) return;
+    if (bytes <= this.progress.completed) return;
+    return this.sourceGroups.begin(bytes);
   }
 
   /** Reserves UTF-8 bytes before plugin decoration. Example: recordReceivedBytes('é') returns 2. */
@@ -76,9 +104,15 @@ export class TerminalOutput {
   private submit(terminal: OutputTerminal, entry: PendingTerminalWrite): void {
     terminal.write(entry.data, () => {
       if (this.closed) return;
-      this.progress.complete(entry.bytes, entry.done);
-      this.presentation.armFreshRender(this.progress.completed);
+      if (entry.onParsed) entry.onParsed();
+      else this.completeSource(entry.bytes, entry.done);
     });
+  }
+
+  private completeSource(bytes: number | null, acknowledge: (bytes: number) => void): void {
+    if (this.closed) return;
+    this.progress.complete(bytes, acknowledge);
+    this.presentation.armFreshRender(this.progress.completed);
   }
 
   /** Applies a visibility change and requests a producer watermark on restore.
@@ -105,6 +139,7 @@ export class TerminalOutput {
     if (this.closed) return;
     this.closed = true;
     this.progress.close();
+    this.sourceGroups.close();
     const snapshot = this.restoreBarrier.finish();
     this.presentation.close();
     this.unattachedWrites.clear();

@@ -1,12 +1,6 @@
-/**
- * @file Redux middleware that writes PTY data directly to terminal instances.
- *
- * Responsibilities:
- * - Intercept `SESSION_PTY_DATA` actions and write data to the corresponding
- *   terminal instance for performance (bypassing React reconciliation).
- *
- * Usage:
- * - Include in the middleware chain via `applyMiddleware`.
+/** @file Routes PTY actions through live output handles and injected acknowledgement/diagnostic ports.
+ * Ingress reservation creates live handles. Missing handles belong to closed or late sessions,
+ * so routing silently ignores them instead of recreating a session on stale output.
  */
 import type {Dispatch, Middleware} from 'redux';
 
@@ -15,6 +9,7 @@ import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {OutputRegistry} from '../utils/output-registry';
 import {isOutputByteOffset} from '../utils/output-byte-offset';
 import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
+import {getOutputSourceGroup} from './plugin-output-metadata';
 
 export type OutputWiring = Readonly<{
   outputs: OutputRegistry;
@@ -47,13 +42,14 @@ export const createWriteMiddleware =
     if (isSessionPtyDataAction(action)) {
       const validOffset = hasValidOutputBytes(action);
       if (!validOffset) diagnostics.rejectOutputOffset();
-      outputs.lookup(action.uid)?.write(
-        action.data,
-        (bytes) => {
-          acknowledge(action.uid, bytes);
-        },
-        validOffset ? (action.outputBytes ?? null) : null
-      );
+      const {uid, data} = action;
+      const group = getOutputSourceGroup(action);
+      const bytes = validOffset ? (action.outputBytes ?? null) : null;
+      outputs.lookup(uid)?.write({
+        data,
+        acknowledge: (parsed) => acknowledge(uid, parsed),
+        source: group ? {kind: 'group', group} : {kind: 'offset', bytes}
+      });
     }
     return next(action);
   };

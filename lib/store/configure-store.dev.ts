@@ -23,7 +23,7 @@ import {createWriteMiddleware, type OutputWiring} from './write-middleware';
 const configureStoreForDevelopment = (wiring: OutputWiring) => {
   const writeMiddleware = createWriteMiddleware(wiring);
   const enhancer = composeWithDevTools(
-    applyMiddleware(thunk, withOutputMetadata(plugins.middleware), writeMiddleware, effects)
+    applyMiddleware(thunk, withOutputMetadata(plugins.middleware, wiring.outputs), writeMiddleware, effects)
   );
 
   return createStore(rootReducer, undefined, enhancer);

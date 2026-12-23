@@ -1177,8 +1177,11 @@ The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.
 `OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
 the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
-`withOutputMetadata` and `preserveOutputMetadata` carry the original offsets
-across plugin action replacements.
+`withOutputMetadata(plugins.middleware, outputs)` receives the same registry as
+the writer. It calls `TerminalOutput.beginSourceOutput(bytes)` before invoking
+plugins. In `lib/utils/output-source-group.ts`, `OutputSourceGroup` tracks one
+invocation and `OutputSourceQueue` releases completed groups in source order.
+Closing the session invalidates outstanding callbacks.
 
 Both the development and production variants of `configureStore(wiring)` in
 `lib/store/configure-store.ts` require an `OutputWiring` object containing the
@@ -1190,9 +1193,12 @@ in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in
-`lib/utils/preattach-output-queue.ts`. Pass the reserved offset to `write` or
-pass `null` for synthetic output. Three units coordinate the return to a
-visible pane.
+`lib/utils/preattach-output-queue.ts`. The writer reads the private group with
+`getOutputSourceGroup(action)` during dispatch. The `write(request)` method
+accepts a `TerminalWriteRequest` with `data`, `acknowledge` and `source`. Use
+`{kind: 'group', group}` for plugin output or `{kind: 'offset', bytes}` for
+direct writes. Synthetic output uses a null byte offset. Three units coordinate
+the return to a visible pane.
 
 - `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
   completion and coalesces acknowledgements. The default `queueMicrotask`
@@ -1202,8 +1208,10 @@ visible pane.
 - `OutputRestoreBarrier` in `lib/utils/output-restore-barrier.ts` checks the
   restore token and offset. It owns the `RESTORE_TIMEOUT_MS` policy and decides
   whether a timeout still applies to the current restore.
-- `OutputPresentation` in `lib/utils/output-presentation.ts` controls the
-  xterm refresh and pane opacity.
+- `OutputPresentation` in `lib/utils/output-presentation.ts` coordinates
+  the restore timer, render subscription and reporting for one generation. On
+  each mount, `createOutputSurface` in `lib/utils/output-surface.ts` binds
+  xterm refresh, render events and pane opacity to that view.
 
 ### Delivery and recovery
 
@@ -1224,21 +1232,25 @@ session.
 
 Each session tracks the cumulative UTF-8 bytes sent to the renderer, excluding
 the UID prefix. Call `OutputRegistry.reserveSourceBytes(uid, data)` once before
-plugins decorate a write. Preserve its `outputBytes` field through middleware.
+plugins decorate a write. Pass its `outputBytes` field into the plugin chain.
 Synthetic writes omit this field. Send the latest parser acknowledgement once
 per synchronous slice with a microtask. Keep that acknowledgement separate from
 rendering. A hidden terminal can parse without producing frames. Keep keyboard
 input and terminal replies independent of the output backlog.
 
-Plugin middleware must forward each source action in order. The first
-`SESSION_PTY_DATA` forwarded through its `next` callback for the same UID gets
-the original offset, even when the plugin rebuilds the action. Dispatch
-synthetic output separately without a source offset. Passing a same-session
-prefix through `next` consumes the source offset. Delaying one write while
-forwarding a later one breaks cumulative accounting. To defer output, hold
-later writes for that session until the earlier write has been forwarded.
-Swallowing source actions can prevent acknowledgement and leave the producer
-paused. A fallback shell inherits the session's pause until parsing catches up.
+Plugin middleware must forward source actions in order. A single source action
+can produce a prefix or several fragments through `next`. The source group owns
+the cumulative offset. Its individual writes carry no offset. The group
+completes once the plugin finishes forwarding and the final write has parsed.
+Only then can the offset advance the restore barrier or resume the producer.
+For example, if a plugin forwards a prefix followed by two fragments, parsing
+the prefix and first fragment leaves the entire source batch pending.
+
+Return a promise for asynchronous forwarding and settle it only after the last
+call to `next`. Hold later source writes for the same session until then.
+Dispatch unrelated synthetic output separately without a source offset. A
+failed or swallowed source action can leave the producer paused. A fallback
+shell inherits the session's pause until parsing catches up.
 
 `createDocumentVisibilitySource` in `lib/utils/output-visibility.ts` supplies
 the document state and visibility subscription to the controller created by

@@ -43,7 +43,10 @@ const noopDiagnostics: SessionOutputRouterDiagnostics = {
   beginSessionOutputBarrier: () => () => {}
 };
 
-/** Owns registered output IPC events and maps them to per-session channels.
+/** Routes window IPC and session events through the same live channel map.
+ * Both entry points must reject stale channels after exit or replacement.
+ * Keep the diagnostic span around the synchronous lookup and restore so it
+ * records closure and exceptions too. The injected port owns logging policy.
  *
  * @example
  * ```ts

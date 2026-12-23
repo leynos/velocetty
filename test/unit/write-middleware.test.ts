@@ -90,7 +90,10 @@ test('invalid plugin offsets retain ordered writes without acknowledgements and 
     acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
     diagnostics
   });
-  const store = createStore((state = 0) => state, applyMiddleware(withOutputMetadata(passthroughPlugin), writer));
+  const store = createStore(
+    (state = 0) => state,
+    applyMiddleware(withOutputMetadata(passthroughPlugin, outputs), writer)
+  );
   for (const [index, outputBytes] of [
     -1,
     Number.NaN,
@@ -120,9 +123,11 @@ test('invalid plugin offsets retain ordered writes without acknowledgements and 
   outputs.closeAll();
 });
 
-test('source offsets survive plugin rebuilding before the real writer validates them', async () => {
-  const outputs = new OutputRegistry();
-  const output = outputs.ensureSession('session');
+test('source offsets survive plugin rebuilding before the real writer validates them', () => {
+  const tasks: Array<() => void> = [];
+  const output = new TerminalOutput(undefined, {scheduleAcknowledgement: (task) => tasks.push(task)});
+  const outputs = new OutputRegistry(() => output);
+  outputs.ensureSession('session');
   const writes: string[] = [];
   // SAFETY: The presentation adapter only accesses opacity on this DOM fixture.
   output.attach(
@@ -147,10 +152,13 @@ test('source offsets survive plugin rebuilding before the real writer validates 
     acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
     diagnostics: {rejectOutputOffset: () => rejections.push(true)}
   });
-  const store = createStore((state = 0) => state, applyMiddleware(withOutputMetadata(rebuildingPlugin), writer));
+  const store = createStore(
+    (state = 0) => state,
+    applyMiddleware(withOutputMetadata(rebuildingPlugin, outputs), writer)
+  );
   const bytes = outputs.reserveSourceBytes('session', 'é😀');
   store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'é😀', now: 1, outputBytes: bytes});
-  await Promise.resolve();
+  while (tasks.length > 0) tasks.shift()?.();
   expect(writes).toEqual(['decorated']);
   expect(acknowledgements).toEqual([6]);
   expect(rejections).toEqual([]);

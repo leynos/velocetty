@@ -2,7 +2,7 @@
 import {TerminalOutput} from './terminal-output';
 
 /** Owns output handles for one renderer.
- * Example: const outputs = new OutputRegistry(); outputs.ensureSession(uid).write(data, ack, sourceBytes).
+ * Example: const outputs = new OutputRegistry(); outputs.ensureSession(uid).write(request).
  */
 export class OutputRegistry {
   private readonly outputs = new Map<string, TerminalOutput>();

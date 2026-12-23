@@ -23,7 +23,7 @@ const configureStoreForProd = (wiring: OutputWiring) => {
   return createStore(
     rootReducer,
     undefined,
-    applyMiddleware(thunk, withOutputMetadata(plugins.middleware), writeMiddleware, effects)
+    applyMiddleware(thunk, withOutputMetadata(plugins.middleware, wiring.outputs), writeMiddleware, effects)
   );
 };
 

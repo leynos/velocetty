@@ -3,6 +3,7 @@ export type PendingTerminalWrite = {
   data: string;
   done: (bytes: number) => void;
   bytes: number | null;
+  onParsed?: () => void;
 };
 
 /** Buffers startup output so attachment submits it before any later writes.
