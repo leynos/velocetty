@@ -26,6 +26,8 @@ export const defaultRestoreScheduler: RestoreScheduler = (callback) => {
   return () => clearTimeout(timer);
 };
 
+export type TerminalWriteResult = {readonly kind: 'accepted' | 'closed' | 'stale-group'};
+
 export type TerminalOutputReporter = NonNullable<OutputReport>;
 export type TerminalOutputOptions = {
   report?: TerminalOutputReporter;
@@ -73,9 +75,9 @@ export class TerminalOutput {
   /** Queues one ordered terminal write and acknowledges source bytes after parsing.
    * Example: write({data, acknowledge, source: {kind: 'offset', bytes: 42}}).
    */
-  write({data, acknowledge, source}: TerminalWriteRequest): void {
-    if (this.closed) return;
-    if (source.kind === 'group' && !this.sourceGroups.owns(source.group)) return;
+  write({data, acknowledge, source}: TerminalWriteRequest): TerminalWriteResult {
+    if (this.closed) return {kind: 'closed'};
+    if (source.kind === 'group' && !this.sourceGroups.owns(source.group)) return {kind: 'stale-group'};
     const entry: PendingTerminalWrite =
       source.kind === 'group'
         ? {data, done: acknowledge, bytes: null, onParsed: source.group.addWrite(acknowledge)}
@@ -83,6 +85,7 @@ export class TerminalOutput {
     const terminal = this.getTerminal();
     if (terminal) this.submit(terminal, entry);
     else this.unattachedWrites.enqueue(entry);
+    return {kind: 'accepted'};
   }
 
   /** Registers a source invocation before plugins can defer or split its writes.

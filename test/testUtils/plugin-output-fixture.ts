@@ -1,6 +1,6 @@
 /** @file Controls parser and render completion for the plugin output tests. */
 import {applyMiddleware, legacy_createStore as createStore, type Middleware} from 'redux';
-import {withOutputMetadata} from '../../lib/store/plugin-output-metadata';
+import {trackPluginOutputGroups} from '../../lib/store/plugin-output-metadata';
 import {createWriteMiddleware} from '../../lib/store/write-middleware';
 import {SessionOutputFlow} from '../../app/session-output-flow';
 import {OutputRegistry} from '../../lib/utils/output-registry';
@@ -63,12 +63,17 @@ export function fixture(plugin: Middleware = passthrough, options: FixtureOption
     },
     diagnostics: {rejectOutputOffset: noop}
   });
+  const sourceOffsets: Array<number | undefined> = [];
+  const observe: Middleware = () => (next) => (action) => {
+    if (isOutput(action)) sourceOffsets.push(outputs.sourceGroupFor(action)?.bytes);
+    return next(action);
+  };
   const store = createStore(
     (state = 0, action) => {
       if (options.freezeWrites && isOutput(action)) Object.freeze(action);
       return state;
     },
-    applyMiddleware(withOutputMetadata(plugin, outputs), writer)
+    applyMiddleware(trackPluginOutputGroups(plugin, outputs), observe, writer)
   );
   const source = (data: string) => {
     const offset = output.recordReceivedBytes(data);
@@ -87,6 +92,7 @@ export function fixture(plugin: Middleware = passthrough, options: FixtureOption
     output,
     outputs,
     writes,
+    sourceOffsets,
     element,
     pauses,
     acknowledgements,

@@ -229,3 +229,19 @@ test('a rendered restore finishes each span once and plain closure starts no spa
   untouched.close();
   expect(events.filter((event) => event.kind === 'span')).toHaveLength(4);
 });
+
+test('timeout suppression leaves the interval anchored at the last warning', () => {
+  let now = 0;
+  const times: number[] = [];
+  const logger = new RestoreLogger({
+    config: {debugEnabled: false},
+    now: () => now,
+    warn: () => times.push(now),
+    debug: () => {}
+  });
+  for (now of [0, 1, 999, 1000]) {
+    logger.record('opaque', {...timeout, sequence: 1, restoreCount: 1, revealCount: 0, timeoutCount: 1});
+  }
+  expect(times).toEqual([0, 1000]);
+  expect(logger.suppressedTimeoutLogs).toBe(2);
+});

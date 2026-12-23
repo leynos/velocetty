@@ -39,6 +39,22 @@ const bounded = (value: number): number =>
 const increment = (value: number): number => bounded(value + 1);
 const NOOP_BARRIER_FINISHER: (outcome: SessionOutputBarrierOutcome) => void = () => {};
 
+/** Brackets a synchronous lookup and restore, including closure and exceptions.
+ * Example: traceSessionOutputBarrier(diagnostics, () => channel.restore(token)).
+ */
+export function traceSessionOutputBarrier(
+  diagnostics: Pick<BackpressureDiagnosticsPort, 'beginSessionOutputBarrier'>,
+  restore: () => boolean | undefined
+): void {
+  const finish = diagnostics.beginSessionOutputBarrier();
+  let outcome: SessionOutputBarrierOutcome = 'failed';
+  try {
+    outcome = restore() ? 'barrier-emitted' : 'session-closed';
+  } finally {
+    finish(outcome);
+  }
+}
+
 /** Aggregates transitions without retaining session identifiers. */
 export class BackpressureMetrics {
   private pauses = 0;
@@ -92,6 +108,20 @@ export type BackpressureSummary = ReturnType<BackpressureMetrics['snapshot']> & 
 
 export type BackpressureDebugEvent = BackpressureObservation | BackpressureSummary | SessionOutputBarrierTiming;
 
+type LogCategory = BackpressureWarningCategory | 'info' | 'barrier' | 'summary';
+
+// Only types cross into the renderer. Keep the main process windows keyed by
+// this fixed set so a new session cannot allocate new buckets or reset limits.
+class BackpressureLogWindows {
+  private readonly last = new Map<LogCategory, number>();
+  admit(category: LogCategory, now: number): boolean {
+    const previous = this.last.get(category);
+    if (previous !== undefined && now - previous < OUTPUT_LOG_INTERVAL_MS) return false;
+    this.last.set(category, now);
+    return true;
+  }
+}
+
 /** Applies bounded logging policy to main-process backpressure transitions. */
 export class BackpressureLogger {
   // Keep the per-category intervals local. The renderer samples completed
@@ -99,36 +129,29 @@ export class BackpressureLogger {
   private suppressedInfoLogs = 0;
   private suppressedWarningLogs = 0;
   private suppressedBarrierSpans = 0;
-  private lastInfoAt = Number.NEGATIVE_INFINITY;
-  private lastBarrierSpanAt = Number.NEGATIVE_INFINITY;
-  private lastSummaryAt = Number.NEGATIVE_INFINITY;
-  private readonly lastWarningAt: Record<BackpressureWarningCategory, number> = {
-    'invalid-payload': Number.NEGATIVE_INFINITY,
-    'out-of-range-ack': Number.NEGATIVE_INFINITY
-  };
-
-  constructor(private readonly ports: BackpressureDiagnosticsPorts) {}
+  constructor(
+    private readonly ports: BackpressureDiagnosticsPorts,
+    private readonly windows = new BackpressureLogWindows()
+  ) {}
 
   recordBackpressure(event: BackpressureObservation, metrics: ReturnType<BackpressureMetrics['snapshot']>): void {
     const now = this.ports.now();
     if (event.transition === 'reapplied') {
       if (this.ports.config.debugEnabled) this.ports.debug(event);
-    } else if (now - this.lastInfoAt < OUTPUT_LOG_INTERVAL_MS) {
-      this.suppressedInfoLogs = increment(this.suppressedInfoLogs);
-    } else {
-      this.lastInfoAt = now;
+    } else if (this.windows.admit('info', now)) {
       this.ports.info(event);
+    } else {
+      this.suppressedInfoLogs = increment(this.suppressedInfoLogs);
     }
     this.emitSummary(now, metrics);
   }
 
   recordWarning(event: BackpressureWarning, metrics: ReturnType<BackpressureMetrics['snapshot']>): void {
     const now = this.ports.now();
-    if (now - this.lastWarningAt[event.category] < OUTPUT_LOG_INTERVAL_MS) {
-      this.suppressedWarningLogs = increment(this.suppressedWarningLogs);
-    } else {
-      this.lastWarningAt[event.category] = now;
+    if (this.windows.admit(event.category, now)) {
       this.ports.warn?.(event);
+    } else {
+      this.suppressedWarningLogs = increment(this.suppressedWarningLogs);
     }
     this.emitSummary(now, metrics);
   }
@@ -136,18 +159,16 @@ export class BackpressureLogger {
   recordBarrierTiming(event: SessionOutputBarrierTiming, metrics: ReturnType<BackpressureMetrics['snapshot']>): void {
     const now = this.ports.now();
     if (!this.ports.config.debugEnabled) return;
-    if (now - this.lastBarrierSpanAt < OUTPUT_LOG_INTERVAL_MS) {
-      this.suppressedBarrierSpans = increment(this.suppressedBarrierSpans);
-    } else {
-      this.lastBarrierSpanAt = now;
+    if (this.windows.admit('barrier', now)) {
       this.ports.debug(event);
+    } else {
+      this.suppressedBarrierSpans = increment(this.suppressedBarrierSpans);
     }
     this.emitSummary(now, metrics);
   }
 
   private emitSummary(now: number, metrics: ReturnType<BackpressureMetrics['snapshot']>): void {
-    if (!this.ports.config.debugEnabled || now - this.lastSummaryAt < OUTPUT_LOG_INTERVAL_MS) return;
-    this.lastSummaryAt = now;
+    if (!this.ports.config.debugEnabled || !this.windows.admit('summary', now)) return;
     this.ports.debug({
       kind: 'summary',
       ...metrics,

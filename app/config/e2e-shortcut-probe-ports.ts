@@ -1,7 +1,8 @@
 /** @file File, main-process barrier and timer adapters composed only by the E2E entry point. */
 import {readFile} from 'node:fs/promises';
 import {ipcMain, type IpcMainEvent} from 'electron';
-import {E2E_COMPLETION_BARRIER_CHANNEL, type ShortcutProbePorts} from './e2e-shortcut-probe';
+import {E2E_COMPLETION_BARRIER_CHANNEL, sendShortcut} from './e2e-shortcut-driver';
+import type {ShortcutProbePorts} from './e2e-shortcut-probe';
 
 /** Answers the round trip after main has handled the renderer's preceding commands. */
 const complete = (event: IpcMainEvent) => {
@@ -12,6 +13,7 @@ const complete = (event: IpcMainEvent) => {
  * Example: startShortcutProbe({isLaneRunning, marker, requestFile, ports: createShortcutProbePorts()}).
  */
 export const createShortcutProbePorts = (): ShortcutProbePorts => ({
+  press: sendShortcut,
   readRequestFile: (file, signal) => readFile(file, {encoding: 'utf8', signal}),
   registerCompletionBarrier() {
     ipcMain.on(E2E_COMPLETION_BARRIER_CHANNEL, complete);

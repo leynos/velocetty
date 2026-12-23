@@ -1,7 +1,6 @@
 /** @file Real writer acknowledgement, backpressure and restore behaviour across plugin transforms. */
 import {expect, test} from 'bun:test';
 import type {Middleware} from 'redux';
-import {getOutputSourceGroup} from '../../lib/store/plugin-output-metadata';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {fixture, isOutput, passthrough} from '../testUtils/plugin-output-fixture';
 
@@ -126,7 +125,8 @@ test('nested and returned-action synthetic dispatches never acquire source bytes
   const source = f.source('source');
   const returned = f.store.dispatch(source.action);
   expect(returned).not.toHaveProperty('outputBytes');
-  expect(getOutputSourceGroup(returned)).toBeUndefined();
+  expect(f.outputs.sourceGroupFor(returned)).toBeUndefined();
+  expect(f.sourceOffsets).toEqual([undefined, source.offset]);
   expect(f.writes.map((write) => write.data)).toEqual(['synthetic', 'rebuilt source']);
   f.writes[0].parsed();
   f.flush();
@@ -234,7 +234,8 @@ test('wrong-session next writes cannot carry the source offset or allocate a han
   const source = f.source('source');
   f.store.dispatch(source.action);
   expect(returned[0]).not.toHaveProperty('outputBytes');
-  expect(getOutputSourceGroup(returned[0])).toBeUndefined();
+  expect(f.outputs.sourceGroupFor(returned[0])).toBeUndefined();
+  expect(f.sourceOffsets).toEqual([undefined, source.offset]);
   expect(f.outputs.lookup('other')).toBeUndefined();
   expect(f.writes.map((write) => write.data)).toEqual(['right pane']);
   f.writes[0].parsed();
@@ -267,8 +268,9 @@ test('frozen returned actions cannot retain a reusable group on synthetic redisp
   const f = fixture(passthrough, {freezeWrites: true});
   const returned = f.store.dispatch(f.source('source').action);
   expect(Object.isFrozen(returned)).toBe(true);
-  expect(getOutputSourceGroup(returned)).toBeUndefined();
+  expect(f.outputs.sourceGroupFor(returned)).toBeUndefined();
   f.store.dispatch(returned);
+  expect(f.sourceOffsets).toEqual([6, undefined]);
   f.writes[0].parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([6]);

@@ -1,5 +1,8 @@
 /** @file UTF-8 preservation and scheduled flush cancellation for PTY batches. */
 import {describe, expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
+import {PTY_BATCH_MAX_BYTES} from '../../../app/constants/runtime-telemetry';
 
 import DataBatcher from '../../../app/session-data-batcher';
 import type {FlushScheduler} from '../../../app/session-data-batcher';
@@ -46,4 +49,63 @@ describe('DataBatcher', () => {
     scheduled[0]?.callback();
     expect(batches).toEqual([]);
   });
+});
+
+test('decoded UTF-8 bytes stay ordered across arbitrary cuts and flushes', () => {
+  const part = fc.record({
+    text: fc.string({unit: 'grapheme', maxLength: 32}),
+    cut: fc.nat(),
+    flush: fc.boolean()
+  });
+  fc.assert(
+    fc.property(fc.array(part, {minLength: 1, maxLength: 24}), (parts) => {
+      const batches: string[] = [];
+      const batcher = new DataBatcher('uid', (data) => batches.push(data), createFlushScheduler().schedule);
+      for (const {text, cut, flush} of parts) {
+        const encoded = Buffer.from(`${text}€🧭`);
+        const split = cut % (encoded.length + 1);
+        batcher.write(encoded.subarray(0, split));
+        if (flush) batcher.flush();
+        batcher.write(encoded.subarray(split));
+      }
+      batcher.flush();
+      expect(batches.map((batch) => batch.slice(3)).join('')).toBe(parts.map(({text}) => `${text}€🧭`).join(''));
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+}, 30_000);
+
+test('the byte threshold includes decoder carry across flushes and allows single oversized chunks', () => {
+  const uid = 'uid';
+  const limit = PTY_BATCH_MAX_BYTES - uid.length;
+  fc.assert(
+    fc.property(fc.integer({min: 1, max: 3}), fc.integer({min: -6, max: 6}), (cut, adjustment) => {
+      const batches: string[] = [];
+      const batcher = new DataBatcher(uid, (data) => batches.push(data), createFlushScheduler().schedule);
+      const compass = Buffer.from('🧭');
+      const padding = 'a'.repeat(limit - 4 + adjustment);
+      batcher.write(Buffer.concat([Buffer.from('x'), compass.subarray(0, cut)]));
+      batcher.flush();
+      batcher.write(compass.subarray(cut));
+      batcher.write(Buffer.from(padding));
+      batcher.flush();
+      expect(batches.map((batch) => batch.slice(uid.length)).join('')).toBe(`x🧭${padding}`);
+      for (const batch of batches) {
+        if (Buffer.byteLength(batch) >= PTY_BATCH_MAX_BYTES) expect(batch === uid + padding).toBe(true);
+      }
+    }),
+    {numRuns: fastCheckRunCount(), examples: [[3, 0]]}
+  );
+}, 30_000);
+
+test('one final byte completing a four-byte character flushes a nearly full batch', () => {
+  const batches: string[] = [];
+  const uid = 'uid';
+  const batcher = new DataBatcher(uid, (data) => batches.push(data), createFlushScheduler().schedule);
+  const padding = 'a'.repeat(PTY_BATCH_MAX_BYTES - uid.length - 2);
+  const bytes = Buffer.from(`${padding}🧭`);
+  batcher.write(bytes.subarray(0, -1));
+  batcher.write(bytes.subarray(-1));
+  batcher.flush();
+  expect(batches).toEqual([`${uid}${padding}`, `${uid}🧭`]);
 });

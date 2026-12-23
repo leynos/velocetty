@@ -11,7 +11,8 @@ import {getElectronMock, registerElectronMock, resetElectronMock} from '../testU
 // Each case shares the Electron mock until its afterEach reset.
 registerElectronMock();
 afterEach(() => resetElectronMock());
-const {E2E_COMPLETION_BARRIER_CHANNEL, startShortcutProbe} = await import('../../app/config/e2e-shortcut-probe');
+const {E2E_COMPLETION_BARRIER_CHANNEL} = await import('../../app/config/e2e-shortcut-driver');
+const {startShortcutProbe} = await import('../../app/config/e2e-shortcut-probe');
 const {createShortcutProbePorts} = await import('../../app/config/e2e-shortcut-probe-ports');
 
 test.serial('answers an existing press before any change and resumes at the first incomplete line', async () => {

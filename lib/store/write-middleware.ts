@@ -9,7 +9,6 @@ import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {OutputRegistry} from '../utils/output-registry';
 import {isOutputByteOffset} from '../utils/output-byte-offset';
 import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
-import {getOutputSourceGroup} from './plugin-output-metadata';
 
 export type OutputWiring = Readonly<{
   outputs: OutputRegistry;
@@ -43,7 +42,7 @@ export const createWriteMiddleware =
       const validOffset = hasValidOutputBytes(action);
       if (!validOffset) diagnostics.rejectOutputOffset();
       const {uid, data} = action;
-      const group = getOutputSourceGroup(action);
+      const group = outputs.sourceGroupFor(action);
       const bytes = validOffset ? (action.outputBytes ?? null) : null;
       outputs.lookup(uid)?.write({
         data,

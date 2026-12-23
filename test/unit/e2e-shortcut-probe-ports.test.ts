@@ -11,6 +11,7 @@ import {
 // Each case shares the Electron mock until its afterEach reset.
 registerElectronMock();
 afterEach(() => resetElectronMock());
+const {sendShortcut} = await import('../../app/config/e2e-shortcut-driver');
 const {startShortcutProbe} = await import('../../app/config/e2e-shortcut-probe');
 
 type Poll = {run(): void; cancelled: boolean};
@@ -25,6 +26,7 @@ function fixture() {
   let removals = 0;
   let scheduled = Promise.withResolvers<Poll>();
   const ports: ShortcutProbePorts = {
+    press: sendShortcut,
     readRequestFile(file, signal) {
       reads.push({file, signal});
       order.push('read');

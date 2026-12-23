@@ -1,8 +1,8 @@
 /** @file Privacy-safe, rate-limited terminal restore logging. */
+import {OutputLogWindow} from './output-log-window';
 import type {OutputDiagnosticsConfig} from '@shared/types/output-diagnostics';
 import type {EnrichedTerminalOutputReport} from './output-reporter';
 import {boundedMetric} from './restore-metrics';
-export const RESTORE_LOG_INTERVAL_MS = 1000;
 export type RestoreLog = {
   uid: string;
   kind: EnrichedTerminalOutputReport['kind'];
@@ -41,7 +41,7 @@ export type RestoreLoggerPorts = {
 
 /** Logs transitions without retaining session data. Example: logger.record(uid, event). */
 export class RestoreLogger {
-  private lastWarningAt = Number.NEGATIVE_INFINITY;
+  private readonly warnings = new OutputLogWindow();
   private suppressed = 0;
   constructor(private readonly ports: RestoreLoggerPorts) {}
   record(uid: string, event: EnrichedTerminalOutputReport): void {
@@ -53,19 +53,12 @@ export class RestoreLogger {
       completed: event.completed,
       latencyMs: 'latencyMs' in event ? event.latencyMs : undefined
     };
+    if (this.ports.config.debugEnabled) this.recordSpans(uid, event);
     if (event.kind === 'timeout') {
-      if (this.ports.config.debugEnabled) this.recordSpans(uid, event);
-      const now = this.ports.now();
-      if (now - this.lastWarningAt < RESTORE_LOG_INTERVAL_MS) {
-        this.suppressed = boundedMetric(this.suppressed + 1);
-        return;
-      }
-      this.lastWarningAt = now;
-      this.ports.warn(record);
+      this.warnTimeout(record);
       return;
     }
     if (!this.ports.config.debugEnabled) return;
-    this.recordSpans(uid, event);
     this.ports.debug({
       ...record,
       received: 'received' in event ? event.received : undefined,
@@ -74,6 +67,10 @@ export class RestoreLogger {
       revealCount: boundedMetric(event.revealCount),
       timeoutCount: boundedMetric(event.timeoutCount)
     });
+  }
+  private warnTimeout(record: RestoreLog): void {
+    if (this.warnings.admit(this.ports.now())) this.ports.warn(record);
+    else this.suppressed = boundedMetric(this.suppressed + 1);
   }
   private recordSpans(uid: string, event: EnrichedTerminalOutputReport): void {
     const base = {kind: 'span', uid, token: event.token} as const;

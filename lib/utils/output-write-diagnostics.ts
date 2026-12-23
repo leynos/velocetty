@@ -1,4 +1,5 @@
 /** @file Bounded, content-free warnings for rejected parser acknowledgement offsets. */
+import {OutputLogWindow} from './output-log-window';
 export type OutputWriteRejection = {category: 'invalid-output-offset'};
 export type OutputWriteDiagnosticsPort = {rejectOutputOffset(): void};
 type OutputWriteDiagnosticsPorts = {now(): number; warn(event: OutputWriteRejection): void};
@@ -7,12 +8,10 @@ type OutputWriteDiagnosticsPorts = {now(): number; warn(event: OutputWriteReject
  * Example: diagnostics.rejectOutputOffset() warns at most once per second.
  */
 export class OutputWriteDiagnostics implements OutputWriteDiagnosticsPort {
-  private lastWarningAt = Number.NEGATIVE_INFINITY;
+  private readonly warnings = new OutputLogWindow();
   constructor(private readonly ports: OutputWriteDiagnosticsPorts) {}
   rejectOutputOffset(): void {
-    const now = this.ports.now();
-    if (now - this.lastWarningAt < 1000) return;
-    this.lastWarningAt = now;
+    if (!this.warnings.admit(this.ports.now())) return;
     this.ports.warn({category: 'invalid-output-offset'});
   }
 }

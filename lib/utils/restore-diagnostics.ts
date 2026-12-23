@@ -1,6 +1,7 @@
 /** @file Composes independent restore aggregates and logging adapters. */
+import {OutputLogWindow} from './output-log-window';
 import type {EnrichedTerminalOutputReport} from './output-reporter';
-import {RESTORE_LOG_INTERVAL_MS, RestoreLogger, type RestoreLoggerPorts} from './restore-logger';
+import {RestoreLogger, type RestoreLoggerPorts} from './restore-logger';
 import {RestoreMetrics} from './restore-metrics';
 export type {OutputDiagnosticsConfig, OutputDiagnosticsEnvironment} from '@shared/types/output-diagnostics';
 
@@ -8,7 +9,7 @@ export type {OutputDiagnosticsConfig, OutputDiagnosticsEnvironment} from '@share
 export class RestoreDiagnostics {
   private readonly metrics = new RestoreMetrics();
   private readonly logger: RestoreLogger;
-  private lastSummaryAt = Number.NEGATIVE_INFINITY;
+  private readonly summaries = new OutputLogWindow();
   constructor(private readonly ports: RestoreLoggerPorts) {
     this.logger = new RestoreLogger(ports);
   }
@@ -21,9 +22,7 @@ export class RestoreDiagnostics {
   // logger would couple the renderer to PTY-specific warning categories.
   private publishSummary(): void {
     if (!this.ports.config.debugEnabled) return;
-    const now = this.ports.now();
-    if (now - this.lastSummaryAt < RESTORE_LOG_INTERVAL_MS) return;
-    this.lastSummaryAt = now;
+    if (!this.summaries.admit(this.ports.now())) return;
     this.ports.debug({kind: 'summary', ...this.snapshot()});
   }
   snapshot() {

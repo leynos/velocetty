@@ -49,13 +49,15 @@ export default class DataBatcher {
   }
 
   write(chunk: Buffer | string) {
-    const chunkBytes = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk, 'utf8');
+    // A restore flush can leave a partial code point inside StringDecoder.
+    // Charge all its bytes to the batch where that character actually appears.
+    const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
+    const chunkBytes = Buffer.byteLength(decoded, 'utf8');
     if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
       // We've reached the max batch size. Flush it and start another one
       this.flush();
     }
 
-    const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
     this.data += decoded;
     this.dataBytes += chunkBytes;
     this.hasData ||= decoded.length > 0;

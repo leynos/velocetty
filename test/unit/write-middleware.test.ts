@@ -6,7 +6,7 @@ import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-outp
 import {legacy_createStore as createStore, applyMiddleware, type Middleware} from 'redux';
 import {isObject} from '@shared/types/guards';
 import {OutputWriteDiagnostics} from '../../lib/utils/output-write-diagnostics';
-import {withOutputMetadata} from '../../lib/store/plugin-output-metadata';
+import {trackPluginOutputGroups} from '../../lib/store/plugin-output-metadata';
 
 const noop = () => {};
 const passthroughPlugin: Middleware = () => (next) => (action) => next(action);
@@ -92,7 +92,7 @@ test('invalid plugin offsets retain ordered writes without acknowledgements and 
   });
   const store = createStore(
     (state = 0) => state,
-    applyMiddleware(withOutputMetadata(passthroughPlugin, outputs), writer)
+    applyMiddleware(trackPluginOutputGroups(passthroughPlugin, outputs), writer)
   );
   for (const [index, outputBytes] of [
     -1,
@@ -154,7 +154,7 @@ test('source offsets survive plugin rebuilding before the real writer validates 
   });
   const store = createStore(
     (state = 0) => state,
-    applyMiddleware(withOutputMetadata(rebuildingPlugin, outputs), writer)
+    applyMiddleware(trackPluginOutputGroups(rebuildingPlugin, outputs), writer)
   );
   const bytes = outputs.reserveSourceBytes('session', 'é😀');
   store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'é😀', now: 1, outputBytes: bytes});

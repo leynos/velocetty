@@ -1160,8 +1160,11 @@ classifies PTY exits. `formatSessionExitMessage` in
 `app/session-exit-message.ts` formats the startup fallback diagnostic.
 
 `DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
-`SessionOutputFlow` in `app/session-output-flow.ts` tracks progress against
-`OUTPUT_HIGH_WATER_BYTES` and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
+A flush preserves incomplete UTF-8 characters in the decoder. Count their bytes
+in the batch where they become complete. The 200 KiB threshold includes the UID
+prefix. A single oversized decoded chunk can exceed it. `SessionOutputFlow` in
+`app/session-output-flow.ts` tracks progress against `OUTPUT_HIGH_WATER_BYTES`
+and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
 `app/session-output-router.ts` delegates inter-process communication (IPC)
 validation and frame sizing to `app/session-output-protocol.ts`. There,
 `parseOutputAcknowledgement` and `parseOutputRestoreRequest` return either
@@ -1177,11 +1180,12 @@ The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.
 `OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
 the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
-`withOutputMetadata(plugins.middleware, outputs)` receives the same registry as
-the writer. It calls `TerminalOutput.beginSourceOutput(bytes)` before invoking
-plugins. In `lib/utils/output-source-group.ts`, `OutputSourceGroup` tracks one
-invocation and `OutputSourceQueue` releases completed groups in source order.
-Closing the session invalidates outstanding callbacks.
+`trackPluginOutputGroups(plugins.middleware, outputs)` receives the same
+registry as the writer. It calls `TerminalOutput.beginSourceOutput(bytes)`
+before invoking plugins. In `lib/utils/output-source-group.ts`,
+`OutputSourceGroup` tracks one invocation and `OutputSourceQueue` releases
+completed groups in source order. Closing the session invalidates outstanding
+callbacks.
 
 Both the development and production variants of `configureStore(wiring)` in
 `lib/store/configure-store.ts` require an `OutputWiring` object containing the
@@ -1194,11 +1198,16 @@ in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in
 `lib/utils/preattach-output-queue.ts`. The writer reads the private group with
-`getOutputSourceGroup(action)` during dispatch. The `write(request)` method
-accepts a `TerminalWriteRequest` with `data`, `acknowledge` and `source`. Use
-`{kind: 'group', group}` for plugin output or `{kind: 'offset', bytes}` for
-direct writes. Synthetic output uses a null byte offset. Three units coordinate
-the return to a visible pane.
+`outputs.sourceGroupFor(action)` during dispatch. The registry scopes this
+association to `routePluginWrite` and clears it on return, even on failure. The
+`write(request)` method accepts a `TerminalWriteRequest` with `data`,
+`acknowledge` and `source`. Use `{kind: 'group', group}` for plugin output or
+`{kind: 'offset', bytes}` for direct writes. Synthetic output uses a null byte
+offset. Check `TerminalWriteResult.kind` for `accepted`, `closed` or
+`stale-group`. The last two outcomes prevent late output from reaching a
+replacement session.
+
+Three units coordinate the return to a visible pane.
 
 - `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
   completion and coalesces acknowledgements. The default `queueMicrotask`
@@ -1288,11 +1297,14 @@ metrics without session labels. Launch with `VELOCETTY_OUTPUT_DEBUG=1` and
 inspect `[terminal-output]` records with `kind` set to `summary` in the main
 process and renderer consoles. Both processes sample the aggregates and
 suppressed log counts at transitions, at most once per second.
+`OutputLogWindow` in `lib/utils/output-log-window.ts` gives each renderer
+warning and summary category a separate interval using the injected clock.
 
 - In `app/runtime/output-diagnostics.ts`, `BackpressureDiagnostics` pairs
   `BackpressureMetrics` with `BackpressureLogger`. It counts pauses, resumes
   and pause reapplications. It records the last and peak pending byte counts
-  sampled at transitions.
+  sampled at transitions. `traceSessionOutputBarrier` wraps synchronous
+  dispatch and records whether the channel emitted a barrier, closed or failed.
 - In `lib/utils/restore-diagnostics.ts`, `RestoreDiagnostics` pairs
   `RestoreMetrics` in `lib/utils/restore-metrics.ts` with `RestoreLogger` in
   `lib/utils/restore-logger.ts`. It counts restore outcomes and records the
@@ -1964,11 +1976,15 @@ a timeout names the marker that never arrived. Existing markers include
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
 `app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
-`registerCompletionBarrier` and `schedulePoll`. The probe reads immediately and
-schedules the next poll only after it has handled every complete line. Stopping
-the probe aborts the read and cancels any pending poll. If a keypress is
-already in progress, the probe keeps the barrier listener until that press
-finishes so the renderer can complete its synchronous call.
+`registerCompletionBarrier`, `schedulePoll` and `press`. The press driver
+`sendShortcut` in `app/config/e2e-shortcut-driver.ts` dispatches the page
+script through DevTools. `readRequests` in
+`app/config/e2e-shortcut-requests.ts` returns complete requests and the offset
+of any unfinished line. The probe reads immediately and schedules the next poll
+only after it has handled every complete line. Stopping the probe aborts the
+read and cancels any pending poll. If a keypress is already in progress, the
+probe keeps the barrier listener until that press finishes so the renderer can
+complete its synchronous call.
 
 The `command-executed` marker is printed by the command handler itself, so it
 proves a shortcut ran its command rather than merely that the configuration

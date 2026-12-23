@@ -5,7 +5,7 @@ import {
   parseOutputRestoreRequest,
   sessionOutputByteLength
 } from './session-output-protocol';
-import type {BackpressureDiagnosticsPort} from './runtime/output-diagnostics';
+import {traceSessionOutputBarrier, type BackpressureDiagnosticsPort} from './runtime/output-diagnostics';
 import type {SessionId} from '@shared/types/common';
 import type {OutputFlowState, OutputFlowTransition} from './session-output-flow';
 import {asSessionId} from './utils/shared-ids';
@@ -88,16 +88,8 @@ export class SessionOutputRouter {
       this.diagnostics.recordRejectedIpc(parsed.warning);
       return;
     }
-    const finish = this.diagnostics.beginSessionOutputBarrier();
-    let outcome: 'barrier-emitted' | 'session-closed' | 'failed' = 'session-closed';
-    try {
-      if (this.channels.get(parsed.payload.uid)?.restore(parsed.payload.token)) outcome = 'barrier-emitted';
-    } catch (error) {
-      outcome = 'failed';
-      throw error;
-    } finally {
-      finish(outcome);
-    }
+    const {uid, token} = parsed.payload;
+    traceSessionOutputBarrier(this.diagnostics, () => this.channels.get(uid)?.restore(token));
   }
 
   attach(uid: string, session: SessionOutputSession): void {

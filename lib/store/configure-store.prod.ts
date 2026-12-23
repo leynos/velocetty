@@ -15,7 +15,7 @@ import rootReducer from '../reducers/index';
 import effects from '../utils/effects';
 import * as plugins from '../utils/plugins';
 
-import {withOutputMetadata} from './plugin-output-metadata';
+import {trackPluginOutputGroups} from './plugin-output-metadata';
 import {createWriteMiddleware, type OutputWiring} from './write-middleware';
 
 const configureStoreForProd = (wiring: OutputWiring) => {
@@ -23,7 +23,7 @@ const configureStoreForProd = (wiring: OutputWiring) => {
   return createStore(
     rootReducer,
     undefined,
-    applyMiddleware(thunk, withOutputMetadata(plugins.middleware, wiring.outputs), writeMiddleware, effects)
+    applyMiddleware(thunk, trackPluginOutputGroups(plugins.middleware, wiring.outputs), writeMiddleware, effects)
   );
 };
 

@@ -1,5 +1,7 @@
 /** @file Tests controlled scheduling and cumulative parser acknowledgements. */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {OutputParserProgress} from '../../lib/utils/output-parser-progress';
 
 function controlledScheduler() {
@@ -44,3 +46,38 @@ test('does not acknowledge after close and ignores synthetic output offsets', ()
   scheduler.callbacks.shift()?.();
   expect(acknowledgements).toEqual([]);
 });
+
+test('each parser slice acknowledges its last source offset unless closed', () => {
+  const slice = fc.record({
+    lengths: fc.array(fc.integer({min: 0, max: 4096}), {maxLength: 10}),
+    close: fc.boolean()
+  });
+  fc.assert(
+    fc.property(fc.array(slice, {maxLength: 20}), (slices) => {
+      const {schedule, callbacks} = controlledScheduler();
+      const progress = new OutputParserProgress(schedule);
+      const actual: number[] = [];
+      const expected: number[] = [];
+      let closed = false;
+      let offset = 0;
+      for (const {lengths, close} of slices) {
+        const before = offset;
+        for (const length of lengths) {
+          offset += length;
+          progress.complete(length === 0 ? null : offset, (bytes) => actual.push(bytes));
+        }
+        const scheduled = !closed && before !== offset;
+        expect(callbacks).toHaveLength(Number(scheduled));
+        if (close) {
+          progress.close();
+          closed = true;
+        } else if (scheduled) {
+          expected.push(offset);
+        }
+        callbacks.shift()?.();
+        expect(actual).toEqual(expected);
+      }
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+}, 30_000);

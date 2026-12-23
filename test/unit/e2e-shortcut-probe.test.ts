@@ -10,7 +10,7 @@
  * it.
  *
  * Cross-links:
- * - Source: `app/config/e2e-shortcut-probe.ts`
+ * - Source: `app/config/e2e-shortcut-driver.ts`
  * - Harness: `test/testUtils/electron-path.ts`
  */
 import {afterEach, describe, expect, test} from 'bun:test';
@@ -30,7 +30,7 @@ import {
 // before the dynamic import below resolves it.
 registerElectronMock();
 
-const {E2E_COMPLETION_BARRIER_CHANNEL, sendShortcut} = await import('../../app/config/e2e-shortcut-probe');
+const {E2E_COMPLETION_BARRIER_CHANNEL, sendShortcut} = await import('../../app/config/e2e-shortcut-driver');
 
 /** The expression a `Runtime.evaluate` request carries, validated rather than cast. */
 const expressionOf = (params: unknown): string => {
