@@ -47,7 +47,7 @@ function invokePlugin(
  * Example: applyMiddleware(trackPluginOutputGroups(plugins.middleware, wiring), writer).
  * All same-UID next writes belong to the invocation; none individually owns source bytes.
  * Async plugins must return a Promise covering all forwarding. A void-return delayed burst
- * works within one turn, but later turns after completion are synthetic. A throw or rejection
+ * works within one turn. Writes after credit release are rejected. A throw or rejection
  * ends forwarding. Release its credit in order after all submitted fragments parse.
  * A silent return without writes can still represent deferred forwarding.
  */

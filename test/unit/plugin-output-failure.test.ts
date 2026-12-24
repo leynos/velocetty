@@ -10,10 +10,12 @@ const fault = new Error('plugin failed');
 
 function failingOnce(failure: Failure, forwarded: string[]) {
   const rejection = Promise.withResolvers<void>();
+  let forwardLate: () => void;
   let first = true;
   const plugin: Middleware = () => (next) => (action) => {
     if (!first || !isOutput(action)) return next(action);
     first = false;
+    forwardLate = () => next({...action, data: 'late'});
     for (const data of forwarded) next({...action, data});
     if (failure === 'throw') throw fault;
     return rejection.promise;
@@ -26,6 +28,7 @@ function failingOnce(failure: Failure, forwarded: string[]) {
   else expect(Object.is(dispatch(), rejection.promise)).toBe(true);
   return {
     ...f,
+    forwardLate: () => forwardLate(),
     offset: source.offset,
     async finish() {
       if (failure === 'reject') {
@@ -38,6 +41,22 @@ function failingOnce(failure: Failure, forwarded: string[]) {
 }
 
 for (const failure of ['throw', 'reject'] as const) {
+  test(`retaining next after a ${failure} cannot submit more terminal writes`, async () => {
+    const f = failingOnce(failure, ['prefix']);
+    await f.finish();
+    f.forwardLate();
+    expect(f.writes.map(({data}) => data)).toEqual(['prefix']);
+    expect(f.acknowledgements).toEqual([]);
+    f.writes[0].parsed();
+    f.flush();
+    expect(f.acknowledgements).toEqual([f.offset]);
+    f.forwardLate();
+    f.flush();
+    expect(f.writes.map(({data}) => data)).toEqual(['prefix']);
+    expect(f.acknowledgements).toEqual([f.offset]);
+    f.close();
+  });
+
   test(`a ${failure} after forwarding waits for every write, then releases the PTY in order`, async () => {
     const f = failingOnce(failure, ['prefix', 'body']);
     expect(f.writes.map(({data}) => data)).toEqual(['prefix', 'body']);

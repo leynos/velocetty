@@ -77,11 +77,16 @@ export class TerminalOutput {
    */
   write({data, acknowledge, source}: TerminalWriteRequest): TerminalWriteResult {
     if (this.closed) return {kind: 'closed'};
-    if (source.kind === 'group' && !this.sourceGroups.owns(source.group)) return {kind: 'stale-group'};
-    const entry: PendingTerminalWrite =
-      source.kind === 'group'
-        ? {data, done: acknowledge, bytes: null, onParsed: source.group.addWrite(acknowledge)}
-        : {data, done: acknowledge, bytes: source.bytes};
+    let entry: PendingTerminalWrite;
+    if (source.kind === 'group') {
+      if (!this.sourceGroups.owns(source.group)) return {kind: 'stale-group'};
+      // A retained plugin continuation can outlive its credit, even in a live session.
+      const onParsed = source.group.addWrite(acknowledge);
+      if (!onParsed) return {kind: 'stale-group'};
+      entry = {data, done: acknowledge, bytes: null, onParsed};
+    } else {
+      entry = {data, done: acknowledge, bytes: source.bytes};
+    }
     const terminal = this.getTerminal();
     if (terminal) this.submit(terminal, entry);
     else this.unattachedWrites.enqueue(entry);

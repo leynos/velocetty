@@ -1283,8 +1283,9 @@ call to `next`. Hold later source writes for the same session until then.
 Dispatch unrelated synthetic output separately without a source offset. A
 fallback shell inherits the session's pause until parsing catches up.
 
-A throw or rejection ends forwarding. The queue releases that group's credit in
-order once all previously forwarded fragments have parsed. If the plugin
+A throw or rejection ends forwarding. The terminal rejects retained `next`
+calls after failure or credit release. The queue releases that group's credit
+in order once all previously forwarded fragments have parsed. If the plugin
 forwarded nothing, there is no parser callback to wait for. Never replay the
 original data on failure. Doing so could duplicate a partial write or expose
 content the plugin filtered. The caller still receives the exception or
