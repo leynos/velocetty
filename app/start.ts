@@ -19,6 +19,7 @@ import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
 import {BackpressureDiagnostics} from './runtime/output-diagnostics';
 import {installCLI} from './utils/cli-install';
+import {configureSshProtocolClient} from './utils/ssh-protocol-client';
 import {configureGpuMode} from './utils/configure-gpu';
 import * as systemContextMenu from './utils/system-context-menu';
 import * as windowUtils from './utils/window-utils';
@@ -232,16 +233,15 @@ function installDockMenu(createWindow: () => BrowserWindow): void {
 
 /** Reconciles the production SSH handler and CLI install. Example: configureProtocolClient(). */
 function configureProtocolClient(): void {
-  if (isDev) return;
-  // check if should be set/removed as default ssh protocol client
-  if (config.getConfig().defaultSSHApp && !app.isDefaultProtocolClient('ssh')) {
-    console.log('Setting Hyper as default client for ssh:// protocol');
-    app.setAsDefaultProtocolClient('ssh');
-  } else if (!config.getConfig().defaultSSHApp && app.isDefaultProtocolClient('ssh')) {
-    console.log('Removing Hyper from default client for ssh:// protocol');
-    app.removeAsDefaultProtocolClient('ssh');
-  }
-  void installCLI(false);
+  configureSshProtocolClient({
+    isDev,
+    getDefaultSSHApp: () => config.getConfig().defaultSSHApp,
+    isDefaultProtocolClient: (scheme) => app.isDefaultProtocolClient(scheme),
+    setAsDefaultProtocolClient: (scheme) => app.setAsDefaultProtocolClient(scheme),
+    removeAsDefaultProtocolClient: (scheme) => app.removeAsDefaultProtocolClient(scheme),
+    log: (message) => console.log(message),
+    installCLI: (withNotification) => void installCLI(withNotification)
+  });
 }
 
 /** What the shared start-up sequence supplies once the configuration is ready. */

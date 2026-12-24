@@ -139,7 +139,7 @@ describe('bootstrap transport event wiring', () => {
         createWriteMiddleware({
           outputs,
           acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-          diagnostics: {rejectOutputOffset: noPaint}
+          diagnostics: {reportPluginFailure: noPaint, rejectOutputOffset: noPaint}
         })
       )
     );

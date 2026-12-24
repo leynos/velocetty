@@ -3,7 +3,7 @@ import type {Middleware, Dispatch} from 'redux';
 import {isObject, isFunction} from '@shared/types/guards';
 import {isOutputByteOffset} from '../utils/output-byte-offset';
 import type {OutputSourceGroup} from '../utils/output-source-group';
-import type {OutputRegistry} from '../utils/output-registry';
+import type {OutputWiring} from './write-middleware';
 import {pluginOutputEnvelope} from './plugin-output-envelope';
 
 type PluginResult = ReturnType<ReturnType<ReturnType<Middleware>>>;
@@ -25,33 +25,35 @@ function forwardOutput(action: OutputAction, next: PluginNext, group?: OutputSou
 const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   isObject(value) && 'then' in value && isFunction(value.then);
 
-function invokePlugin(invoke: () => PluginResult, group?: OutputSourceGroup): PluginResult {
+function invokePlugin(
+  invoke: () => PluginResult,
+  group: OutputSourceGroup | undefined,
+  fail: () => void
+): PluginResult {
   try {
     const result = invoke();
     if (!group) return result;
     if (isPromiseLike(result)) {
-      void Promise.resolve(result).then(
-        () => group.settle(),
-        () => group.fail()
-      );
+      void Promise.resolve(result).then(() => group.settle(), fail);
     } else group.settle();
     return result;
   } catch (error) {
-    group?.fail();
+    fail();
     throw error;
   }
 }
 
 /** Preserves synchronous dispatch/return values and observes a returned Promise without replacing it.
- * Example: applyMiddleware(trackPluginOutputGroups(plugins.middleware, outputs), writer).
+ * Example: applyMiddleware(trackPluginOutputGroups(plugins.middleware, wiring), writer).
  * All same-UID next writes belong to the invocation; none individually owns source bytes.
  * Async plugins must return a Promise covering all forwarding. A void-return delayed burst
- * works within one turn, but later turns after completion are synthetic. Swallowed or failed
- * invocations cannot safely acknowledge source data and remain pending until session closure.
+ * works within one turn, but later turns after completion are synthetic. A throw or rejection
+ * ends forwarding. Release its credit in order after all submitted fragments parse.
+ * A silent return without writes can still represent deferred forwarding.
  */
 export function trackPluginOutputGroups<Extension, State, D extends Dispatch>(
   plugins: Middleware<Extension, State, D>,
-  outputs: OutputRegistry
+  {outputs, acknowledge, diagnostics}: OutputWiring
 ): Middleware<Extension, State, D> {
   return (store) => {
     const bindNext = plugins(store);
@@ -66,7 +68,11 @@ export function trackPluginOutputGroups<Extension, State, D extends Dispatch>(
         if (!isPtyOutput(write)) return next(write);
         return forwardOutput(write, next, write.uid === uid ? group : undefined);
       };
-      return invokePlugin(() => bindNext(forward)(action), group);
+      const fail = () => {
+        group?.fail((offset) => acknowledge(uid, offset));
+        diagnostics.reportPluginFailure();
+      };
+      return invokePlugin(() => bindNext(forward)(action), group, fail);
     };
   };
 }

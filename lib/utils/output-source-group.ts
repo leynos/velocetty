@@ -45,10 +45,14 @@ export class OutputSourceGroup {
     this.settled = true;
     if (this.ready) this.changed?.();
   }
-  fail(): void {
+  /** End a failed invocation without replaying or bypassing plugin filtering.
+   * Example: group.fail(ack) releases an empty group or waits for its parser callbacks.
+   */
+  fail(acknowledge: OutputAcknowledgement): void {
+    if (!this.acceptsWrites) return;
     this.failed = true;
-    this.changed = undefined;
-    this.acknowledge = undefined;
+    this.acknowledge ??= acknowledge;
+    this.settle();
   }
   private get acceptsWrites(): boolean {
     if (this.closed) return false;
@@ -57,8 +61,8 @@ export class OutputSourceGroup {
   }
   get ready(): boolean {
     if (!this.settled) return false;
-    if (!this.hasWrites) return false;
-    if (!this.acceptsWrites) return false;
+    if (this.closed || this.committed) return false;
+    if (!this.hasWrites && !this.failed) return false;
     return this.pending === 0;
   }
   commit(): SourceCompletion | undefined {

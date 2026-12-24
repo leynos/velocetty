@@ -158,36 +158,6 @@ test('mutating a source action cannot change its captured session or byte offset
   f.close();
 });
 
-for (const failure of ['throw', 'reject'] as const) {
-  test(`a plugin ${failure} cannot acknowledge parsed output or let a newer group bypass it`, async () => {
-    const rejection = Promise.withResolvers<void>();
-    let first = true;
-    const plugin: Middleware = () => (next) => (action) => {
-      const result = next(action);
-      if (!first) return result;
-      first = false;
-      if (failure === 'throw') throw new Error('plugin failed');
-      return rejection.promise;
-    };
-    const f = fixture(plugin);
-    const source = f.source('failed source');
-    if (failure === 'throw') expect(() => f.store.dispatch(source.action)).toThrow('plugin failed');
-    else f.store.dispatch(source.action);
-    f.writes[0].parsed();
-    if (failure === 'reject') {
-      rejection.reject(new Error('plugin failed'));
-      await rejection.promise.catch(noop);
-    }
-    f.store.dispatch(f.source('newer source').action);
-    f.writes[1].parsed();
-    f.flush();
-    expect(f.acknowledgements).toEqual([]);
-    f.close();
-    f.flush();
-    expect(f.acknowledgements).toEqual([]);
-  });
-}
-
 test('late forwarding after session closure cannot write to or acknowledge a reused UID', () => {
   let delayed = noop;
   const plugin: Middleware = () => (next) => (action) => {

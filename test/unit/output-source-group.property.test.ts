@@ -21,8 +21,9 @@ const operation = fc.record({
 type Operation = typeof operation extends fc.Arbitrary<infer Value> ? Value : never;
 
 function isBlocked(group: Invocation): boolean {
-  if (group.failed || !group.settled) return true;
-  return group.writes.length === 0 || group.writes.some((write) => !write.parsed);
+  if (group.writes.some((write) => !write.parsed)) return true;
+  if (group.failed) return false;
+  return !group.settled || group.writes.length === 0;
 }
 
 function finishFragment(group: Invocation, fragment: number): void {
@@ -73,7 +74,7 @@ class SourceModel {
       group.source.settle();
     } else if (kind === 'fail') {
       group.failed = true;
-      group.source.fail();
+      group.source.fail((bytes) => this.actual.push(bytes));
     }
   }
 
@@ -91,7 +92,7 @@ class SourceModel {
   }
 }
 
-test('drains publish only the last contiguous successful offset and stop at closure', () => {
+test('drains publish only the last contiguous completed offset and stop at closure', () => {
   const turns = fc.array(operation, {minLength: 1, maxLength: 100});
   fc.assert(
     fc.property(turns, fc.nat(), (steps, stop) => {

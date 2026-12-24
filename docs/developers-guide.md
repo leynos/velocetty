@@ -836,6 +836,15 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The output wiring shares the application's existing start-up and window entry
+points. Two helpers keep host policy separate from the restore path.
+`configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
+production SSH registration and CLI setup. In
+`app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
+the active session's profile and directory. `launchWorkingDirectory` prefers an
+absolute launch argument, then the configured absolute directory, then the home
+directory. Neither helper changes the output flow policy.
+
 The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
@@ -1180,14 +1189,14 @@ The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.
 `OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
 the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
-`trackPluginOutputGroups(plugins.middleware, outputs)` receives the same
+`trackPluginOutputGroups(plugins.middleware, wiring)` receives the same
 registry as the writer. It calls `TerminalOutput.beginSourceOutput(bytes)`
 before invoking plugins. In `lib/utils/output-source-group.ts`,
 `OutputSourceGroup` tracks one invocation and `OutputSourceQueue` releases only
-the longest contiguous prefix of settled, successful invocations with at least
-one write and every fragment parsed. Each drain acknowledges only the last
-offset of that prefix. Repeated offsets cannot advance progress. A failed group
-blocks later groups. Closing the session invalidates outstanding callbacks.
+the longest contiguous prefix of settled invocations with every submitted
+fragment parsed. A successful invocation must forward at least one write. Each
+drain acknowledges only the last offset of that prefix. Repeated offsets cannot
+advance progress. Closing the session invalidates outstanding callbacks.
 
 Both the development and production variants of `configureStore(wiring)` in
 `lib/store/configure-store.ts` require an `OutputWiring` object containing the
@@ -1272,8 +1281,15 @@ the prefix and first fragment leaves the entire source batch pending.
 Return a promise for asynchronous forwarding and settle it only after the last
 call to `next`. Hold later source writes for the same session until then.
 Dispatch unrelated synthetic output separately without a source offset. A
-failed or swallowed source action can leave the producer paused. A fallback
-shell inherits the session's pause until parsing catches up.
+fallback shell inherits the session's pause until parsing catches up.
+
+A throw or rejection ends forwarding. The queue releases that group's credit in
+order once all previously forwarded fragments have parsed. If the plugin
+forwarded nothing, there is no parser callback to wait for. Never replay the
+original data on failure. Doing so could duplicate a partial write or expose
+content the plugin filtered. The caller still receives the exception or
+rejected promise. A plugin that silently swallows a source action or never
+settles its promise can still leave the producer paused.
 
 `createDocumentVisibilitySource` in `lib/utils/output-visibility.ts` supplies
 the document state and visibility subscription to the controller created by
@@ -1326,7 +1342,9 @@ warning and summary category a separate interval using the injected clock.
 - In `lib/utils/output-write-diagnostics.ts`, `OutputWriteDiagnostics`
   warns about an invalid `outputBytes` value at most once per second. The
   renderer writes the data in order but never acknowledges the invalid offset.
-  The warning contains only the category `invalid-output-offset`.
+  This warning contains only the category `invalid-output-offset`. A separate
+  one-second limit applies to `plugin-output-failed` warnings. These omit the
+  exception, plugin name and terminal data.
 
 By default, the main process logs PTY pauses and resumes at info level. It also
 warns on invalid control messages and out-of-range acknowledgements. The

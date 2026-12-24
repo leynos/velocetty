@@ -2,7 +2,7 @@
 import {applyMiddleware, legacy_createStore as createStore, type Middleware} from 'redux';
 import {readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {trackPluginOutputGroups} from '../../lib/store/plugin-output-metadata';
-import {createWriteMiddleware} from '../../lib/store/write-middleware';
+import {createWriteMiddleware, type OutputWiring} from '../../lib/store/write-middleware';
 import {SessionOutputFlow} from '../../app/session-output-flow';
 import {OutputRegistry} from '../../lib/utils/output-registry';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
@@ -66,7 +66,8 @@ function createFlowTracker() {
   const pauses: boolean[] = [];
   const flow = new SessionOutputFlow((paused) => pauses.push(paused));
   const acknowledgements: number[] = [];
-  return {flow, pauses, acknowledgements};
+  const failures: string[] = [];
+  return {flow, pauses, acknowledgements, failures};
 }
 function createPluginStore(
   plugin: Middleware,
@@ -74,14 +75,15 @@ function createPluginStore(
   tracker: ReturnType<typeof createFlowTracker>,
   freeze: boolean
 ) {
-  const writer = createWriteMiddleware({
+  const wiring: OutputWiring = {
     outputs,
     acknowledge: (_uid, bytes) => {
       tracker.acknowledgements.push(bytes);
       tracker.flow.acknowledge(bytes);
     },
-    diagnostics: {rejectOutputOffset: noop}
-  });
+    diagnostics: {reportPluginFailure: () => tracker.failures.push('failed'), rejectOutputOffset: noop}
+  };
+  const writer = createWriteMiddleware(wiring);
   const sourceOffsets: Array<number | undefined> = [];
   const observe: Middleware = () => (next) => (action) => {
     const envelope = readPluginOutputEnvelope(action);
@@ -93,7 +95,7 @@ function createPluginStore(
       if (freeze && isOutput(action)) Object.freeze(action);
       return state;
     },
-    applyMiddleware(trackPluginOutputGroups(plugin, outputs), observe, writer)
+    applyMiddleware(trackPluginOutputGroups(plugin, wiring), observe, writer)
   );
   return {store, sourceOffsets};
 }

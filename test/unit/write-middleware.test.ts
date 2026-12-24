@@ -41,7 +41,7 @@ function writerStore(
 ) {
   return createStore(
     (state = 0) => state,
-    applyMiddleware(trackPluginOutputGroups(plugin, wiring.outputs), forward, createWriteMiddleware(wiring))
+    applyMiddleware(trackPluginOutputGroups(plugin, wiring), forward, createWriteMiddleware(wiring))
   );
 }
 function dispatchInvalidOffsets(store: ReturnType<typeof writerStore>) {
@@ -75,7 +75,7 @@ test('sends cumulative acknowledgements only after parser completion and ignores
   const middleware = createWriteMiddleware({
     outputs,
     acknowledge: (uid, bytes) => acknowledgements.push([uid, bytes]),
-    diagnostics: {rejectOutputOffset: noop}
+    diagnostics: {reportPluginFailure: noop, rejectOutputOffset: noop}
   });
   const store = createStore((state = 0) => state, applyMiddleware(middleware));
   const bytes = output.recordReceivedBytes('é');
@@ -132,7 +132,7 @@ test('source offsets survive plugin rebuilding before the real writer validates 
     {
       outputs,
       acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-      diagnostics: {rejectOutputOffset: () => rejections.push(true)}
+      diagnostics: {reportPluginFailure: noop, rejectOutputOffset: () => rejections.push(true)}
     },
     rebuildingPlugin
   );
@@ -159,7 +159,11 @@ test('a deferred post-plugin envelope retains source ownership outside the origi
   const terminal = attachWriterTerminal(output);
   const acknowledgements: number[] = [];
   const store = writerStore(
-    {outputs, acknowledge: (_uid, bytes) => acknowledgements.push(bytes), diagnostics: {rejectOutputOffset: noop}},
+    {
+      outputs,
+      acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
+      diagnostics: {reportPluginFailure: noop, rejectOutputOffset: noop}
+    },
     passthroughPlugin,
     deferred
   );

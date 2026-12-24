@@ -18,9 +18,11 @@ that background timer throttling causes the symptom.
 Keep Electron background throttling and xterm scheduling unchanged. Preserve
 the ordered stream, including cursor movement, escape sequences and terminal
 queries. Track cumulative UTF-8 byte offsets independently for each session.
-Only parser completion advances the acknowledgement. Pause the pseudo-terminal
-(PTY) at 512 KiB outstanding and resume at or below 128 KiB. The gap lets the
-parser drain several batches before admitting another burst.
+Wait for parser completion of every forwarded write before acknowledging its
+source group. If a plugin throws or rejects before forwarding any data, release
+its credit in order without replaying potentially filtered content. Pause the
+pseudo-terminal (PTY) at 512 KiB outstanding and resume at or below 128 KiB.
+The gap lets the parser drain several batches before admitting another burst.
 
 Treat a pane behind Settings as hidden even when its terminal tab remains
 selected. Re-evaluate WebGL eligibility on both Settings transitions. When a

@@ -29,6 +29,10 @@ import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import {clock} from '../utils/clock';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
+import {
+  launchWorkingDirectory as selectLaunchDirectory,
+  preservedWorkingDirectory as selectPreservedDirectory
+} from '../utils/session-working-directory';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
@@ -129,35 +133,23 @@ function createOutputRouter(
 
 /** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
 function launchWorkingDirectory(configuredDirectory: string | undefined): string {
-  let argPath = process.argv[1];
-  if (argPath && process.platform === 'win32') {
-    if (/[a-zA-Z]:"/.test(argPath)) argPath = argPath.replace('"', path.sep);
-    argPath = path.normalize(argPath + path.sep);
-  }
-  if (argPath && path.isAbsolute(argPath)) return argPath;
-  if (configuredDirectory && path.isAbsolute(configuredDirectory)) return configuredDirectory;
-  return homeDirectory;
+  return selectLaunchDirectory(
+    {argument: process.argv[1], platform: process.platform, configuredDirectory, homeDirectory},
+    path
+  );
 }
 
 /** Carries a matching pane's valid directory into a new session. Example: preservedWorkingDirectory(cfg, active, profile). */
 function preservedWorkingDirectory(cfg: configOptions, active: Session | undefined, profile: string): string {
-  if (cfg.preserveCWD === false) return '';
-  if (!active || active.profile !== profile) return '';
-  const pid = active.pty?.pid;
-  if (pid === undefined) return '';
-  return existingWorkingDirectory(pid);
-}
-
-/** Ignores unavailable or invalid child directories. Example: existingWorkingDirectory(activePID). */
-function existingWorkingDirectory(pid: number): string {
-  let cwd = '';
-  try {
-    cwd = getWorkingDirectoryFromPID(pid) || '';
-  } catch (error) {
-    console.error(error);
-  }
-  if (!cwd || !path.isAbsolute(cwd)) return '';
-  return existsSync(cwd) ? cwd : '';
+  return selectPreservedDirectory(
+    {preserveCWD: cfg.preserveCWD, active, profile},
+    {
+      isAbsolute: path.isAbsolute,
+      exists: existsSync,
+      read: getWorkingDirectoryFromPID,
+      reportReadError: (error) => console.error(error)
+    }
+  );
 }
 
 /**
