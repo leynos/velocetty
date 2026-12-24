@@ -17,6 +17,18 @@
 window. They no longer open `config.json5` in your external editor. The
 terminal keeps running, and opening the tab does not resize or restart it.
 
+## Returning to a terminal
+
+After closing Settings, switching tabs or restoring a hidden window, the pane
+can stay blank for up to two seconds while the terminal catches up. Keyboard
+input remains available during this wait. No settings change is required.
+
+Output plugins must forward each `SESSION_PTY_DATA` source write in order.
+Suppressing or reordering writes can stop the pane updating. Review the
+[middleware contract](developers-guide.md#terminal-output-during-hide-and-restore).
+For troubleshooting, see
+[Returning to a busy terminal](users-guide.md#returning-to-a-busy-terminal).
+
 ## What did not change
 
 - The settings tab edits the same `config.json5` file as before. There is no

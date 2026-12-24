@@ -498,6 +498,9 @@ export default class Term extends React.PureComponent<
     this.finalizeTerminalMount();
 
     terms[this.props.uid] = this;
+    if (this.termRef) this.props.output?.attach(this.term, this.termRef);
+    this.syncOutputVisibility();
+    this.unsubscribeOutputVisibility = this.props.outputVisibilityController?.observe(this.syncOutputVisibility);
   }
 
   getTermDocument() {
@@ -1007,7 +1010,7 @@ export default class Term extends React.PureComponent<
 
     const bounds = this.termWrapperRef.getBoundingClientRect();
     return isPaneVisible({
-      isActiveTab: this.props.isActiveRootGroup,
+      isActiveTab: this.props.isActiveRootGroup && !this.props.isSettingsSurfaceActive,
       bounds: {width: bounds.width, height: bounds.height},
       isOccluded: this.isPaneOccluded(bounds)
     });
@@ -1082,6 +1085,19 @@ export default class Term extends React.PureComponent<
     }
   }
 
+  // Every component update synchronizes eligibility. The output handle only
+  // requests a barrier when visibility actually changes from hidden to visible.
+  private unsubscribeOutputVisibility: (() => void) | undefined;
+
+  syncOutputVisibility = () => {
+    this.props.outputVisibilityController?.sync({
+      uid: this.props.uid,
+      output: this.props.output,
+      isActiveRootGroup: this.props.isActiveRootGroup,
+      isSettingsSurfaceActive: this.props.isSettingsSurfaceActive
+    });
+  };
+
   syncRendererForVisibility() {
     if (!this.termRef) {
       return;
@@ -1114,6 +1130,7 @@ export default class Term extends React.PureComponent<
   private hasRendererPropsChanged(prevProps: TermProps): boolean {
     return (
       prevProps.isActiveRootGroup !== this.props.isActiveRootGroup ||
+      prevProps.isSettingsSurfaceActive !== this.props.isSettingsSurfaceActive ||
       prevProps.webGLRenderer !== this.props.webGLRenderer ||
       prevProps.webGLRendererMaxContexts !== this.props.webGLRendererMaxContexts ||
       prevProps.backgroundColor !== this.props.backgroundColor ||
@@ -1185,6 +1202,7 @@ export default class Term extends React.PureComponent<
   }
 
   componentDidUpdate(prevProps: TermProps) {
+    this.syncOutputVisibility();
     this.handleClearedStateChange(prevProps);
     this.handleBellSoundUpdate(prevProps);
     this.handleSearchBoxUpdate(prevProps);
@@ -1217,6 +1235,8 @@ export default class Term extends React.PureComponent<
   };
 
   componentWillUnmount() {
+    this.unsubscribeOutputVisibility?.();
+    this.props.output?.detach();
     terms[this.props.uid] = null;
     const termElement = this.termRef;
     if (termElement) {

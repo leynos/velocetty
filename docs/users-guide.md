@@ -195,7 +195,8 @@ use the tab shortcuts:
 _Table 2: Settings tab navigation._
 
 Clicking a terminal tab returns input to that terminal and restores its focus.
-The settings tab stays open.
+The settings tab stays open. A busy terminal can briefly stay blank
+[while its output catches up](#returning-to-a-busy-terminal).
 
 ### Browsing by category
 
@@ -273,6 +274,27 @@ quoting, and line endings elsewhere in the file are preserved.
 - **No config file.** If no config file exists yet, the tab still shows the
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
+
+## Returning to a busy terminal
+
+After a tab switch, a visit to Settings or a window restore, Velocetty shows
+the pane as soon as the terminal has processed and drawn the output available
+on return. The pane may stay blank while it catches up. Keyboard input remains
+available during the wait.
+
+If the terminal takes longer than two seconds, Velocetty shows the pane anyway.
+Older output may appear briefly until the terminal redraws. Switching away or
+closing the session cancels the wait.
+
+If a program produces a large burst of output, Velocetty can pause reading from
+that terminal until it catches up. The program may then take longer to respond
+to input. Other panes continue processing output.
+
+If a pane repeatedly stops updating with a terminal output plugin enabled, try
+disabling that plugin in a new session. Plugins that suppress or reorder
+terminal writes can prevent Velocetty from tracking progress. See the
+[4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
+instructions for plugin authors.
 
 ## Keyboard shortcuts
 

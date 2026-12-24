@@ -24,9 +24,15 @@ import notify from '../notify';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
+import {SessionOutputRouter} from '../session-output-router';
+import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import {clock} from '../utils/clock';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
+import {
+  launchWorkingDirectory as selectLaunchDirectory,
+  preservedWorkingDirectory as selectPreservedDirectory
+} from '../utils/session-working-directory';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
@@ -39,6 +45,9 @@ class InvalidSessionExtraOptionsError extends Error {
     this.name = 'InvalidSessionExtraOptionsError';
   }
 }
+
+/** Supplies output services for a window without coupling the window to their owner. */
+export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
 
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   .object({
@@ -81,35 +90,12 @@ const handleDroppedURL = (url: string) => {
   }
 };
 
-/**
- * Creates a window and the RPC server that serves it.
- *
- * @param options_ - The window constructor options the caller chose.
- * @param cfg - The decorated configuration for the window's profile.
- * @param execCommand - The dispatcher the window and its menus send commands to.
- * @param markerSink - Receives the renderer markers; it discards them outside
- *   the lane and writes them when the lane started this process.
- * @param fn - Runs once the window exists, before it is returned.
- * @param profileName - The profile whose configuration the window uses.
- * @returns The window, ready to load its page.
- *
- * @example
- * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink);
- * ```
- */
-export function newWindow(
-  options_: BrowserWindowConstructorOptions,
+/** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
+function createWindowOptions(
   cfg: configOptions,
-  execCommand: CommandDispatcher,
-  markerSink: E2EMarkerSink,
-  fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile()
-): BrowserWindow {
-  const classOpts = Object.assign({uid: uuidv4()});
-  app.plugins.decorateWindowClass(classOpts);
-
-  const winOpts: BrowserWindowConstructorOptions = {
+  options: BrowserWindowConstructorOptions
+): BrowserWindowConstructorOptions {
+  return {
     minWidth: 370,
     minHeight: 190,
     backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
@@ -126,9 +112,79 @@ export function newWindow(
       navigateOnDragDrop: true,
       contextIsolation: false
     },
-    ...options_
+    ...options
   };
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(winOpts));
+}
+
+/** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
+function createOutputRouter(
+  rpc: ReturnType<typeof createRPC>,
+  {diagnostics}: WindowOutputDependencies
+): SessionOutputRouter {
+  const router = new SessionOutputRouter(
+    (data) => rpc.emit('session data', data),
+    ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
+    (transition) => diagnostics.recordBackpressure(transition),
+    diagnostics
+  );
+  router.register(rpc);
+  return router;
+}
+
+/** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
+function launchWorkingDirectory(configuredDirectory: string | undefined): string {
+  return selectLaunchDirectory(
+    {argument: process.argv[1], platform: process.platform, configuredDirectory, homeDirectory},
+    path
+  );
+}
+
+/** Carries a matching pane's valid directory into a new session. Example: preservedWorkingDirectory(cfg, active, profile). */
+function preservedWorkingDirectory(cfg: configOptions, active: Session | undefined, profile: string): string {
+  return selectPreservedDirectory(
+    {preserveCWD: cfg.preserveCWD, active, profile},
+    {
+      isAbsolute: path.isAbsolute,
+      exists: existsSync,
+      read: getWorkingDirectoryFromPID,
+      reportReadError: (error) => console.error(error)
+    }
+  );
+}
+
+/**
+ * Creates a window and the RPC server that serves it.
+ *
+ * @param options_ - The window constructor options the caller chose.
+ * @param cfg - The decorated configuration for the window's profile.
+ * @param execCommand - The dispatcher the window and its menus send commands to.
+ * @param markerSink - Receives the renderer markers; it discards them outside
+ *   the lane and writes them when the lane started this process.
+ * @param outputDependencies - The output services supplied by the process root.
+ *   Keep these named services separate from options_ because the window options
+ *   are passed to Electron and plugins. Only the router needs diagnostics.
+ * @param fn - Runs once the window exists, before it is returned.
+ * @param profileName - The profile whose configuration the window uses.
+ * @returns The window, ready to load its page.
+ *
+ * @example
+ * ```ts
+ * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics});
+ * ```
+ */
+export function newWindow(
+  options_: BrowserWindowConstructorOptions,
+  cfg: configOptions,
+  execCommand: CommandDispatcher,
+  markerSink: E2EMarkerSink,
+  outputDependencies: WindowOutputDependencies,
+  fn?: (win: BrowserWindow) => void,
+  profileName: string = getDefaultProfile()
+): BrowserWindow {
+  const classOpts = Object.assign({uid: uuidv4()});
+  app.plugins.decorateWindowClass(classOpts);
+
+  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
 
   window.profileName = profileName;
 
@@ -142,6 +198,7 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
+  const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);
@@ -199,35 +256,9 @@ export function newWindow(
 
     const profile = extraOptionsFiltered.profile || profileName;
     const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
-    let cwd = '';
-    if (cfg.preserveCWD !== false && activeSession && activeSession.profile === profile) {
-      const activePID = activeSession.pty?.pid;
-      if (activePID !== undefined) {
-        try {
-          cwd = getWorkingDirectoryFromPID(activePID) || '';
-        } catch (error) {
-          console.error(error);
-        }
-      }
-      cwd = cwd && path.isAbsolute(cwd) && existsSync(cwd) ? cwd : '';
-    }
-
+    const cwd = preservedWorkingDirectory(cfg, activeSession, profile);
     const profileCfg = app.plugins.getDecoratedConfig(profile);
-
-    // set working directory
-    let argPath = process.argv[1];
-    if (argPath && process.platform === 'win32') {
-      if (/[a-zA-Z]:"/.test(argPath)) {
-        argPath = argPath.replace('"', path.sep);
-      }
-      argPath = path.normalize(argPath + path.sep);
-    }
-    let workingDirectory = homeDirectory;
-    if (argPath && path.isAbsolute(argPath)) {
-      workingDirectory = argPath;
-    } else if (profileCfg.workingDirectory && path.isAbsolute(profileCfg.workingDirectory)) {
-      workingDirectory = profileCfg.workingDirectory;
-    }
+    const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory);
 
     // remove the rows and cols, the wrong value of them will break layout when init create
     const defaultOptions = Object.assign(
@@ -255,6 +286,7 @@ export function newWindow(
       const {session, options} = createSession(extraOptions);
 
       sessions.set(options.uid, session);
+      outputRouter.attach(options.uid, session);
       rpc.emit('session add', {
         rows: options.rows,
         cols: options.cols,
@@ -264,10 +296,6 @@ export function newWindow(
         pid: session.pty ? session.pty.pid : null,
         activeUid: options.activeUid ? asSessionId(options.activeUid) : undefined,
         profile: asProfileId(options.profile)
-      });
-
-      session.on('data', (data: string) => {
-        rpc.emit('session data', data);
       });
 
       session.on('exit', () => {
@@ -348,6 +376,7 @@ export function newWindow(
   // is maximized on Windows results in unmaximize, without hitting any
   // app buttons
   const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
+  window.on('closed', () => outputRouter.closeAll());
   window.on('maximize', onGeometryChange);
   window.on('unmaximize', onGeometryChange);
   window.on('minimize', onGeometryChange);
@@ -372,6 +401,7 @@ export function newWindow(
     rpc.emit('leave full screen');
   });
   const deleteSessions = () => {
+    outputRouter.closeAll();
     sessions.forEach((session, key) => {
       session.removeAllListeners();
       session.destroy();

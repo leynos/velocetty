@@ -90,7 +90,7 @@ test('runPtyFrameTimingSyntheticBenchmark writes deterministic evidence JSON', a
 
     expect(report.benchmark).toBe('pty-output-batching-and-frame-timing-synthetic-load');
     expect(report.runtimeContract).toEqual({
-      sessionSourcePath: 'app/session.ts',
+      sessionSourcePath: 'app/session-data-batcher.ts',
       runtimeTelemetrySourcePath: 'shared/src/constants/runtime-telemetry.ts',
       batchDurationMs: 16,
       batchMaxSizeBytes: 200 * 1024

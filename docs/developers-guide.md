@@ -96,7 +96,7 @@ Dependency direction must remain one-way:
 
 `frontend` must not import `backend`, and `backend` must not import `frontend`.
 
-Approved exception:
+The boundary checker accepts one specific import.
 
 - `lib/components/term.tsx` may import
   `../../app/utils/renderer-utils` to reuse `createRuntimeLatencyMetrics` as
@@ -836,11 +836,27 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The output wiring shares the application's existing start-up and window entry
+points. Two helpers keep host policy separate from the restore path.
+`configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
+production SSH registration and CLI setup. In
+`app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
+the active session's profile and directory. `launchWorkingDirectory` prefers an
+absolute launch argument, then the configured absolute directory, then the home
+directory. Neither helper changes the output flow policy.
+
 The dispatcher reaches every surface that runs a command:
 
-- `newWindow(options_, cfg, execCommand, markerSink, fn?, profileName)` in
-  `app/ui/window.ts` wires the window's `command` RPC listener and its context
-  menu to the dispatcher.
+- `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
+  and its context menu to the dispatcher. The required `outputDependencies`
+  argument supplies the diagnostics port described in
+  [the terminal output section](#terminal-output-during-hide-and-restore). The
+  full parameter order is shown below.
+
+  ```text
+  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  ```
+
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -1135,7 +1151,227 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## Terminal output during hide and restore
+
+[ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.
+
+### Session and renderer modules
+
+In the main process, `createSessionEnvironment(profile, shell, ports)` in
+`app/session-environment.ts` builds the profile-aware PTY environment.
+`app/session.ts` supplies the shell environment, locale, profile and plugin
+adapters through `SessionEnvironmentPorts`. An environment read failure
+propagates before the PTY starts. A fallback shell uses the same adapters. The
+`Session` constructor accepts an optional second argument of type
+`SessionRuntimePorts` for PTY creation, time, environment construction,
+warnings and shell defaults. `resolveSessionExit` in `app/session-exit.ts`
+classifies PTY exits. `formatSessionExitMessage` in
+`app/session-exit-message.ts` formats the startup fallback diagnostic.
+
+`DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
+A flush preserves incomplete UTF-8 characters in the decoder. Count their bytes
+in the batch where they become complete. The 200 KiB threshold includes the UID
+prefix. A single oversized decoded chunk can exceed it. `SessionOutputFlow` in
+`app/session-output-flow.ts` tracks progress against `OUTPUT_HIGH_WATER_BYTES`
+and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
+`app/session-output-router.ts` delegates inter-process communication (IPC)
+validation and frame sizing to `app/session-output-protocol.ts`. There,
+`parseOutputAcknowledgement` and `parseOutputRestoreRequest` return either
+validated data or a rejection for the router to report.
+`sessionOutputByteLength` excludes the UID prefix from the count. The router
+sends valid messages by UID to `SessionOutputChannel` in
+`app/session-output-channel.ts`. Each channel connects one PTY to its flow and
+flushes the batcher before emitting a restore barrier. The main process
+supplies the diagnostics port to every window through the required
+`outputDependencies` argument to `newWindow`.
+
+The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
+`lib/index.tsx` and shares it with bootstrap and middleware.
+`OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
+the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
+`trackPluginOutputGroups(plugins.middleware, wiring)` receives the same
+registry as the writer. It calls `TerminalOutput.beginSourceOutput(bytes)`
+before invoking plugins. In `lib/utils/output-source-group.ts`,
+`OutputSourceGroup` tracks one invocation and `OutputSourceQueue` releases only
+the longest contiguous prefix of settled invocations with every submitted
+fragment parsed. A successful invocation must forward at least one write. Each
+drain acknowledges only the last offset of that prefix. Repeated offsets cannot
+advance progress. Closing the session invalidates outstanding callbacks.
+
+Both the development and production variants of `configureStore(wiring)` in
+`lib/store/configure-store.ts` require an `OutputWiring` object containing the
+registry, an acknowledgement callback and an `OutputWriteDiagnosticsPort`. Pass
+the same object to `createWriteMiddleware(wiring)` in
+`lib/store/write-middleware.ts`. This factory replaces the former singleton as
+the default export. The renderer uses `utf8ByteLength` and `isOutputByteOffset`
+in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
+
+Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
+until mount using `PreAttachOutputQueue` in
+`lib/utils/preattach-output-queue.ts`. After plugins run, the forwarding
+callback sends the action and its source group together in a
+`PluginOutputEnvelope` from `lib/store/plugin-output-envelope.ts`.
+`pluginOutputEnvelope(action, source)` creates this private hand-off.
+`readPluginOutputEnvelope` checks the module's unique symbol on the envelope.
+The writer unwraps it before forwarding the plain action to reducers. A
+deferred callback carries its original group even if other sessions dispatch in
+between. The `write(request)` method accepts a `TerminalWriteRequest` with
+`data`, `acknowledge` and `source`. Use `{kind: 'group', group}` for plugin
+output or `{kind: 'offset', bytes}` for direct writes. Synthetic output uses a
+null byte offset. Check `TerminalWriteResult.kind` for `accepted`, `closed` or
+`stale-group`. The last two outcomes prevent late output from reaching a
+replacement session.
+
+Three units coordinate the return to a visible pane.
+
+- `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
+  completion and coalesces acknowledgements. The default `queueMicrotask`
+  scheduler combines callbacks from one parser slice without waiting for
+  another timer. Tests can pass `TerminalOutputOptions.scheduleAcknowledgement`
+  to control that boundary.
+- `OutputRestoreBarrier` in `lib/utils/output-restore-barrier.ts` checks the
+  restore token and offset. It owns the `RESTORE_TIMEOUT_MS` policy and decides
+  whether a timeout still applies to the current restore.
+- `OutputPresentation` in `lib/utils/output-presentation.ts` coordinates
+  the restore timer, render subscription and reporting for one generation. On
+  each mount, `createOutputSurface` in `lib/utils/output-surface.ts` binds
+  xterm refresh, render events and pane opacity to that view.
+
+The presentation coordinator keeps the timer and render subscription together
+because they race to finish the same generation. Whichever finishes first must
+cancel both resources and report the decision once. The injected scheduler
+controls timing and the reporter owns logging policy. Keeping parser progress in
+`TerminalOutput` lets the cached xterm instance complete writes during a view
+remount. A detached view cannot reveal a stale frame.
+
+### Delivery and recovery
+
+Bootstrap calls `ensureSession(uid)` on session creation. Use `lookup(uid)` for
+late callbacks so they cannot recreate a closed session. Session exit calls
+`close(uid)` and renderer teardown calls `closeAll()`. A pane remount only
+detaches the view, preserving parser progress for the cached terminal.
+
+The renderer entry point in `lib/index.tsx` supplies the acknowledgement sender
+to the store and the restore request sender to the terminal components. The
+contract in `shared/src/types/common.ts` uses three output control messages per
+session.
+
+- The renderer sends `session output ack` with `{uid, bytes}` after parsing.
+- The renderer sends `session output restore` with `{uid, token}` on return.
+- The main process replies with `session output barrier` carrying
+  `{uid, token, bytes}`. Ignore replies for superseded restores.
+
+Each session tracks the cumulative UTF-8 bytes sent to the renderer, excluding
+the UID prefix. Call `OutputRegistry.reserveSourceBytes(uid, data)` once before
+plugins decorate a write. Pass its `outputBytes` field into the plugin chain.
+Synthetic writes omit this field. Send the latest parser acknowledgement once
+per synchronous slice with a microtask. Keep that acknowledgement separate from
+rendering. A hidden terminal can parse without producing frames. Keep keyboard
+input and terminal replies independent of the output backlog.
+
+Plugin middleware must forward source actions in order. Use `store.dispatch`
+for thunks. Only plain actions reach the writer through `next`. A source action
+can produce a prefix or several fragments through `next`. The source group owns
+the cumulative offset. Its individual writes carry no offset. The group
+completes once the plugin finishes forwarding and the final write has parsed.
+Only then can the offset advance the restore barrier or resume the producer.
+For example, if a plugin forwards a prefix followed by two fragments, parsing
+the prefix and first fragment leaves the entire source batch pending.
+
+Return a promise for asynchronous forwarding and settle it only after the last
+call to `next`. Hold later source writes for the same session until then.
+Dispatch unrelated synthetic output separately without a source offset. A
+fallback shell inherits the session's pause until parsing catches up.
+
+A throw or rejection ends forwarding. The terminal rejects retained `next`
+calls after failure or credit release. The queue releases that group's credit
+in order once all previously forwarded fragments have parsed. If the plugin
+forwarded nothing, there is no parser callback to wait for. Never replay the
+original data on failure. Doing so could duplicate a partial write or expose
+content the plugin filtered. The caller still receives the exception or
+rejected promise. A plugin that silently swallows a source action or never
+settles its promise can still leave the producer paused.
+
+`createDocumentVisibilitySource` in `lib/utils/output-visibility.ts` supplies
+the document state and visibility subscription to the controller created by
+`createOutputVisibilityController` in
+`lib/utils/output-visibility-controller.ts`. Terminal panes forward their props
+to the controller, which requests a restore on a transition to visible. A pane
+can show output when the document is visible, the pane belongs to the active
+root group and the terminal surface is active. Opening Settings moves the
+terminal surface off-screen while leaving the active root mounted. Returning
+from Settings therefore needs the same protection as a tab switch. Updates that
+leave visibility unchanged do not start a new restore.
+
+When a pane becomes active in a visible document, the main process flushes the
+batcher and replies with a fixed byte offset. The renderer waits for that
+offset, requests a full refresh, and shows the pane on render. Later writes
+cannot extend the wait. The two-second timeout restores visibility even if a
+callback never arrives. In that case the displayed buffer can still be stale.
+Changing tabs or closing a session cancels the wait.
+
+WebGL allocation follows the separate pane visibility policy. Opening Settings
+releases each covered pane's WebGL context. Returning to the terminal triggers
+a fresh eligibility check. Existing pool limits and failure cooldowns apply.
+
+Pause the session's PTY at 512 KiB outstanding and resume at or below 128 KiB.
+A batch that crosses the threshold and data already in flight can raise the
+peak above 512 KiB. A blocked child may stop writing or reading input. Include
+child timestamps and a second active pane when testing changes to these
+thresholds.
+
+### Output diagnostics
+
+Only configuration types cross the process boundary through
+`shared/src/types/output-diagnostics.ts`. Each process keeps fixed-size local
+metrics without session labels. Launch with `VELOCETTY_OUTPUT_DEBUG=1` and
+inspect `[terminal-output]` records with `kind` set to `summary` in the main
+process and renderer consoles. Both processes sample the aggregates and
+suppressed log counts at transitions, at most once per second.
+`OutputLogWindow` in `lib/utils/output-log-window.ts` gives each renderer
+warning and summary category a separate interval using the injected clock.
+
+- In `app/runtime/output-diagnostics.ts`, `BackpressureDiagnostics` pairs
+  `BackpressureMetrics` with `BackpressureLogger`. It counts pauses, resumes
+  and pause reapplications. It records the last and peak pending byte counts
+  sampled at transitions. `traceSessionOutputBarrier` wraps synchronous
+  dispatch and records whether the channel emitted a barrier, closed or failed.
+- In `lib/utils/restore-diagnostics.ts`, `RestoreDiagnostics` pairs
+  `RestoreMetrics` in `lib/utils/restore-metrics.ts` with `RestoreLogger` in
+  `lib/utils/restore-logger.ts`. It counts restore outcomes and records the
+  count, total and maximum of latency samples.
+- In `lib/utils/output-write-diagnostics.ts`, `OutputWriteDiagnostics`
+  warns about an invalid `outputBytes` value at most once per second. The
+  renderer writes the data in order but never acknowledges the invalid offset.
+  This warning contains only the category `invalid-output-offset`. A separate
+  one-second limit applies to `plugin-output-failed` warnings. These omit the
+  exception, plugin name and terminal data.
+
+By default, the main process logs PTY pauses and resumes at info level. It also
+warns on invalid control messages and out-of-range acknowledgements. The
+renderer warns when a restore times out. Info records share a rate limit of one
+per second. Warnings have separate limits by category. No terminal content or
+keyboard input enters the logs. Match events by session UID and compare the
+completed offset with the target to diagnose a slow redraw.
+
+Debug output also records restore requests, targets, reveals, closure and pause
+reapplication. Enable `VELOCETTY_OUTPUT_DEBUG=1` to see
+`session-output-barrier` timings for the synchronous flush and reply in the
+main process. A `closed` outcome means the session ended or the pane became
+hidden again during recovery. Match renderer span records by session UID and
+restore token. The `barrier-round-trip` interval measures the wait for the main
+process to flush and reply. The `restore` interval also includes parsing and
+rendering. Compare their elapsed milliseconds to distinguish a slow reply from
+a slow refresh.
+
+`createTerminalOutputReporter` in `lib/utils/output-reporter.ts` counts restore
+events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
+correlated measurements in an isolated test session.
+
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
+
+See the [hidden terminal replay investigation](hidden-terminal-replay.md) for
+packaged PTY, parsing, and rendering measurements across visibility changes.
 
 Roadmap item `2.2.2` adds a synthetic-load benchmark command for validation and
 evidence capture.
@@ -1150,7 +1386,7 @@ evidence capture.
 - The benchmark verifies the current runtime batching contract from
   `shared/src/constants/runtime-telemetry.ts` mirrored in
   `app/constants/runtime-telemetry.ts` (`PTY_BATCH_DURATION_MS = 16` and
-  `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session.ts`.
+  `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session-data-batcher.ts`.
 - Treat benchmark output as valid only when all checks are `true` and `passed`
   is `true`.
 - Runtime telemetry for this milestone is emitted through
@@ -1749,6 +1985,10 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/terminal-restore.e2e.test.ts` with
+  `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
+  a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
+  [restore probe procedure](hidden-terminal-probes.md).
 - Asserts renderer readiness and fails on critical renderer console errors.
 - Supports `E2E_DRIVER=playwright|spawn` overrides; CI defaults to spawn-mode
   markers, with a macOS packaged-launch fallback that accepts missing
@@ -1765,6 +2005,19 @@ a timeout names the marker that never arrived. Existing markers include
 `config-watcher-ready`,
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
+
+The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
+the required `ports` field of `ShortcutProbeDependencies`. The adapters in
+`app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
+`registerCompletionBarrier`, `schedulePoll` and `press`. The press driver
+`sendShortcut` in `app/config/e2e-shortcut-driver.ts` dispatches the page
+script through DevTools. `readRequests` in
+`app/config/e2e-shortcut-requests.ts` returns complete requests and the offset
+of any unfinished line. The probe reads immediately and schedules the next poll
+only after it has handled every complete line. Stopping the probe aborts the
+read and cancels any pending poll. If a keypress is already in progress, the
+probe keeps the barrier listener until that press finishes so the renderer can
+complete its synchronous call.
 
 The `command-executed` marker is printed by the command handler itself, so it
 proves a shortcut ran its command rather than merely that the configuration

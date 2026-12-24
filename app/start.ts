@@ -17,7 +17,9 @@ import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
+import {BackpressureDiagnostics} from './runtime/output-diagnostics';
 import {installCLI} from './utils/cli-install';
+import {configureSshProtocolClient} from './utils/ssh-protocol-client';
 import {configureGpuMode} from './utils/configure-gpu';
 import * as systemContextMenu from './utils/system-context-menu';
 import * as windowUtils from './utils/window-utils';
@@ -144,6 +146,104 @@ async function installDevExtensions(isDev_: boolean) {
   return results;
 }
 
+/** Composes main-process output reporting at startup. Example: createBackpressureDiagnostics(). */
+function createBackpressureDiagnostics(): BackpressureDiagnostics {
+  return new BackpressureDiagnostics({
+    config: {debugEnabled: process.env.VELOCETTY_OUTPUT_DEBUG === '1'},
+    now: () => performance.now(),
+    info: (event) => console.info('[terminal-output]', event),
+    warn: (event) => console.warn('[terminal-output]', event),
+    debug: (event) => console.debug('[terminal-output]', event)
+  });
+}
+
+/** Captures the process adapters used by configuration writes. Example: createConfigWriterRuntime(). */
+function createConfigWriterRuntime(): ConfigWriterRuntime {
+  return {
+    sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+    platform: process.platform,
+    processId: () => process.pid,
+    newWriteToken: () => randomUUID(),
+    revision: {
+      nextRevision: configWriteState.nextRevision,
+      currentRevision: configWriteState.currentRevision,
+      recordWrittenText: configWriteState.recordWrittenText
+    }
+  };
+}
+
+/** Shares the startup writer across plugins and settings. Example: configureSettingsRuntime(fileSystem). */
+function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
+  // The settings tab and the plugin runtime share the port the config root
+  // already watches and sweeps through. The process-supplied writer values
+  // live at this outermost root, so every composition receives them as
+  // parameters rather than importing the module-level state.
+  const configWriterRuntime = createConfigWriterRuntime();
+  plugins.configurePluginRuntime({configFilePath: cfgPath, fileSystem, writerRuntime: configWriterRuntime});
+  // Persist the runtime plugin defaults here, at start-up, rather than from a
+  // query getter: a decorated-config read must not write to disk.
+  plugins.ensureRuntimeDefaultsPersisted();
+  registerSettingsIpcHandlers(
+    createConfiguredSettingsService({
+      configPath: cfgPath,
+      fileSystem,
+      getConfigDefaults: config.getConfigDefaults,
+      getDefaultProfileName: config.getDefaultProfile,
+      metrics: config.configMetrics,
+      spans: config.configSpans,
+      log: logSettingsLine,
+      writerRuntime: configWriterRuntime
+    })
+  );
+}
+
+/** Preserves dock activation and platform-specific application closure. Example: registerWindowLifecycle(createWindow). */
+function registerWindowLifecycle(createWindow: () => BrowserWindow): void {
+  // mac only. when the dock icon is clicked
+  // and we don't have any active windows open,
+  // we open one
+  app.on('activate', () => {
+    if (windowSet.size === 0) {
+      createWindow();
+    }
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}
+
+/** Installs the macOS dock action when supported. Example: installDockMenu(createWindow). */
+function installDockMenu(createWindow: () => BrowserWindow): void {
+  // If we're on Mac make a Dock Menu
+  if (process.platform === 'darwin' && app.dock) {
+    const dockMenu = Menu.buildFromTemplate([
+      {
+        label: 'New Window',
+        click() {
+          createWindow();
+        }
+      }
+    ]);
+    app.dock.setMenu(dockMenu);
+  }
+}
+
+/** Reconciles the production SSH handler and CLI install. Example: configureProtocolClient(). */
+function configureProtocolClient(): void {
+  configureSshProtocolClient({
+    isDev,
+    getDefaultSSHApp: () => config.getConfig().defaultSSHApp,
+    isDefaultProtocolClient: (scheme) => app.isDefaultProtocolClient(scheme),
+    setAsDefaultProtocolClient: (scheme) => app.setAsDefaultProtocolClient(scheme),
+    removeAsDefaultProtocolClient: (scheme) => app.removeAsDefaultProtocolClient(scheme),
+    log: (message) => console.log(message),
+    installCLI: (withNotification) => void installCLI(withNotification)
+  });
+}
+
 /** What the shared start-up sequence supplies once the configuration is ready. */
 export type StartMainProcessOptions = Readonly<{
   /**
@@ -175,37 +275,8 @@ export type StartMainProcessOptions = Readonly<{
  * ```
  */
 export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
-  // The settings tab and the plugin runtime share the port the config root
-  // already watches and sweeps through. The process-supplied writer values
-  // live at this outermost root, so every composition receives them as
-  // parameters rather than importing the module-level state.
-  const configWriterRuntime: ConfigWriterRuntime = {
-    sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
-    platform: process.platform,
-    processId: () => process.pid,
-    newWriteToken: () => randomUUID(),
-    revision: {
-      nextRevision: configWriteState.nextRevision,
-      currentRevision: configWriteState.currentRevision,
-      recordWrittenText: configWriteState.recordWrittenText
-    }
-  };
-  plugins.configurePluginRuntime({configFilePath: cfgPath, fileSystem, writerRuntime: configWriterRuntime});
-  // Persist the runtime plugin defaults here, at start-up, rather than from a
-  // query getter: a decorated-config read must not write to disk.
-  plugins.ensureRuntimeDefaultsPersisted();
-  registerSettingsIpcHandlers(
-    createConfiguredSettingsService({
-      configPath: cfgPath,
-      fileSystem,
-      getConfigDefaults: config.getConfigDefaults,
-      getDefaultProfileName: config.getDefaultProfile,
-      metrics: config.configMetrics,
-      spans: config.configSpans,
-      log: logSettingsLine,
-      writerRuntime: configWriterRuntime
-    })
-  );
+  const backpressureDiagnostics = createBackpressureDiagnostics();
+  configureSettingsRuntime(fileSystem);
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
@@ -250,7 +321,17 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             [startX, startY] = config.windowDefaults.windowPosition;
           }
 
-          const hwin = newWindow({width, height, x: startX, y: startY}, cfg, execCommand, markerSink, fn, profileName);
+          const hwin = newWindow(
+            {width, height, x: startX, y: startY},
+            cfg,
+            execCommand,
+            markerSink,
+            {
+              diagnostics: backpressureDiagnostics
+            },
+            fn,
+            profileName
+          );
           windowSet.add(hwin);
           void hwin.loadURL(url);
 
@@ -308,20 +389,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         // expose to plugins
         app.createWindow = createWindow;
 
-        // mac only. when the dock icon is clicked
-        // and we don't have any active windows open,
-        // we open one
-        app.on('activate', () => {
-          if (windowSet.size === 0) {
-            createWindow();
-          }
-        });
-
-        app.on('window-all-closed', () => {
-          if (process.platform !== 'darwin') {
-            app.quit();
-          }
-        });
+        registerWindowLifecycle(createWindow);
 
         const makeMenu = () => {
           // Rebuild the table first: the menu below is built from the current
@@ -330,18 +398,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           commands.refresh(buildCommandTable());
           const menu = plugins.decorateMenu(AppMenu.createMenu(plugins.getLoadedPluginVersions, execCommand));
 
-          // If we're on Mac make a Dock Menu
-          if (process.platform === 'darwin' && app.dock) {
-            const dockMenu = Menu.buildFromTemplate([
-              {
-                label: 'New Window',
-                click() {
-                  createWindow();
-                }
-              }
-            ]);
-            app.dock.setMenu(dockMenu);
-          }
+          installDockMenu(createWindow);
 
           Menu.setApplicationMenu(AppMenu.buildMenu(menu));
         };
@@ -350,17 +407,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         makeMenu();
         plugins.subscribe(plugins.onApp.bind(undefined, app));
         config.subscribe(makeMenu);
-        if (!isDev) {
-          // check if should be set/removed as default ssh protocol client
-          if (config.getConfig().defaultSSHApp && !app.isDefaultProtocolClient('ssh')) {
-            console.log('Setting Hyper as default client for ssh:// protocol');
-            app.setAsDefaultProtocolClient('ssh');
-          } else if (!config.getConfig().defaultSSHApp && app.isDefaultProtocolClient('ssh')) {
-            console.log('Removing Hyper from default client for ssh:// protocol');
-            app.removeAsDefaultProtocolClient('ssh');
-          }
-          void installCLI(false);
-        }
+        configureProtocolClient();
       })
       .catch((error) => {
         console.error('Error while loading devtools extensions', error);

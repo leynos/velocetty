@@ -17,10 +17,14 @@ import rootReducer from '../reducers/index';
 import effects from '../utils/effects';
 import * as plugins from '../utils/plugins';
 
-import writeMiddleware from './write-middleware';
+import {trackPluginOutputGroups} from './plugin-output-metadata';
+import {createWriteMiddleware, type OutputWiring} from './write-middleware';
 
-const configureStoreForDevelopment = () => {
-  const enhancer = composeWithDevTools(applyMiddleware(thunk, plugins.middleware, writeMiddleware, effects));
+const configureStoreForDevelopment = (wiring: OutputWiring) => {
+  const writeMiddleware = createWriteMiddleware(wiring);
+  const enhancer = composeWithDevTools(
+    applyMiddleware(thunk, trackPluginOutputGroups(plugins.middleware, wiring), writeMiddleware, effects)
+  );
 
   return createStore(rootReducer, undefined, enhancer);
 };

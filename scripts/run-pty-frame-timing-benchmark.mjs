@@ -14,7 +14,7 @@ import {
   PTY_BATCH_MAX_BYTES as EXPECTED_BATCH_MAX_SIZE_BYTES
 } from '../shared/src/constants/runtime-telemetry.ts';
 
-const SESSION_SOURCE_RELATIVE_PATH = 'app/session.ts';
+const SESSION_SOURCE_RELATIVE_PATH = 'app/session-data-batcher.ts';
 const RUNTIME_TELEMETRY_SOURCE_RELATIVE_PATH = 'shared/src/constants/runtime-telemetry.ts';
 const MAX_LONG_FRAME_RATIO = 0.05;
 const MAX_P95_INPUT_LATENCY_MS = 24;
@@ -41,7 +41,7 @@ export const sanitizeToken = (value) => {
 };
 
 /**
- * Parses batching constants from `app/session.ts`.
+ * Parses batching constants from `app/session-data-batcher.ts`.
  *
  * Example:
  * `readBatchingContractFromSessionSource(source)` -> `{batchDurationMs: 16, batchMaxSizeBytes: 204800}`
@@ -92,13 +92,13 @@ export const readBatchingContractFromSessionSource = (sessionSource, runtimeTele
   if (usesSharedRuntimeConstants) {
     if (!isString(runtimeTelemetrySource)) {
       throw new TypeError(
-        'app/session.ts references PTY_BATCH_* constants, but shared runtime telemetry source was not provided.'
+        'app/session-data-batcher.ts references PTY_BATCH_* constants, but shared runtime telemetry source was not provided.'
       );
     }
     return readBatchingContractFromRuntimeTelemetrySource(runtimeTelemetrySource);
   }
 
-  throw new Error('Could not parse batching constants from app/session.ts.');
+  throw new Error('Could not parse batching constants from app/session-data-batcher.ts.');
 };
 
 const toPercentile = (values, percentile) => {

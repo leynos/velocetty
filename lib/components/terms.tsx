@@ -151,6 +151,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
             windowsPty: this.props.windowsPty,
             imageSupport: this.props.imageSupport,
             isActiveRootGroup: isActive,
+            isSettingsSurfaceActive: this.props.isSettingsSurfaceActive,
             parentProps: this.props
           });
 

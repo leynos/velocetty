@@ -1778,7 +1778,7 @@ A pane is “visible” if:
 
 
 
-- Its tab is active, and
+- Its tab is active and Settings is not covering the terminal surface, and
 
 - It is not occluded by a modal overlay that prevents rendering, and
 
@@ -1826,11 +1826,15 @@ Context loss recovery:
 
 - Use `requestAnimationFrame` for UI-driven updates.
 
-- For PTY output bursts, continue using batching semantics akin to the TS data
-
-&nbsp; batcher (16 ms / 200 KB thresholds) to avoid overwhelming the UI
-thread.[^techspec]
-
+- Batch PTY output at 16 ms or 200 KiB.[^techspec] The main process tracks
+  cumulative UTF-8 byte offsets per session. Pause that PTY at 512 KiB of
+  unacknowledged output and resume at or below 128 KiB. The renderer
+  acknowledges parsing independently of painting.
+- On restore, flush and capture a fixed offset. Show the terminal after it
+  has parsed through that offset and rendered a refresh, or after a two-second
+  timeout. See [ADR 011](adrs/adr-0011-pty-output-restore.md), the
+  [delivery protocol](developers-guide.md#terminal-output-during-hide-and-restore)
+  and the [replay measurements](hidden-terminal-replay.md).
 - Ensure pane resize operations coalesce via `ResizeObserver`.
 
 

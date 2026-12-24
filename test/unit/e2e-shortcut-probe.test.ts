@@ -10,14 +10,11 @@
  * it.
  *
  * Cross-links:
- * - Source: `app/config/e2e-shortcut-probe.ts`
+ * - Source: `app/config/e2e-shortcut-driver.ts`
  * - Harness: `test/testUtils/electron-path.ts`
  */
 import {afterEach, describe, expect, test} from 'bun:test';
 
-import {mkdtempSync, rmSync, unwatchFile, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
 import vm from 'node:vm';
 
 import {isJsonObject, isString} from '../../app/utils/runtime-guards';
@@ -33,9 +30,7 @@ import {
 // before the dynamic import below resolves it.
 registerElectronMock();
 
-const {E2E_COMPLETION_BARRIER_CHANNEL, sendShortcut, startShortcutProbe} = await import(
-  '../../app/config/e2e-shortcut-probe'
-);
+const {E2E_COMPLETION_BARRIER_CHANNEL, sendShortcut} = await import('../../app/config/e2e-shortcut-driver');
 
 /** The expression a `Runtime.evaluate` request carries, validated rather than cast. */
 const expressionOf = (params: unknown): string => {
@@ -372,43 +367,5 @@ describe('a page that cannot be instrumented', () => {
     expect(await sendShortcut('ctrl+n')).toEqual({kind: 'unbound'});
     // Chromium throws when a second `attach` runs on the same session.
     expect(attaches).toBe(0);
-  });
-});
-
-describe('starting the probe', () => {
-  test('start-up arms the completion barrier the page waits on', () => {
-    const registeredChannels: string[] = [];
-    // The probe holds the module's `ipcMain` object, so the suite replaces the
-    // listener slot on it rather than swapping the object.
-    getElectronMock().ipcMain.on = (channel) => {
-      registeredChannels.push(channel);
-    };
-    const directory = mkdtempSync(path.join(tmpdir(), 'velocetty-probe-'));
-    const requestFile = path.join(directory, 'requests.txt');
-    writeFileSync(requestFile, '', 'utf8');
-    try {
-      // The composition root resolves these from the environment; the probe
-      // takes them as parameters and never reads the environment itself.
-      startShortcutProbe({isLaneRunning: true, marker: () => {}, requestFile});
-
-      // A press blocks on this channel, and the page has no other way to know
-      // the main process handled it, so it must be armed before any request.
-      expect(registeredChannels).toContain(E2E_COMPLETION_BARRIER_CHANNEL);
-    } finally {
-      unwatchFile(requestFile);
-      rmSync(directory, {force: true, recursive: true});
-    }
-  });
-
-  test('a run that is not the end-to-end lane arms nothing', () => {
-    const registeredChannels: string[] = [];
-    getElectronMock().ipcMain.on = (channel) => {
-      registeredChannels.push(channel);
-    };
-
-    startShortcutProbe({isLaneRunning: false, marker: () => {}, requestFile: '/tmp/unused-requests.txt'});
-
-    // The probe is dormant in a shipped build: no channel, no watcher.
-    expect(registeredChannels).toEqual([]);
   });
 });

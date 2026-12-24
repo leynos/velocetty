@@ -18,6 +18,7 @@ const mapStateToProps = (state: HyperState) => {
   const {sessions} = state.sessions;
   return {
     sessions,
+    isSettingsSurfaceActive: state.settingsTab.isActive,
     cols: state.ui.cols,
     rows: state.ui.rows,
     scrollback: state.ui.scrollback,

@@ -8,7 +8,21 @@
 import './v8-snapshot-util';
 import './tailwind.css';
 import {webFrame} from 'electron';
+import {asSessionId} from '@shared/types/common';
 
+import {OutputRegistry} from './utils/output-registry';
+import {OutputWriteDiagnostics} from './utils/output-write-diagnostics';
+import {TerminalOutput} from './utils/terminal-output';
+import {createTerminalOutputReporter} from './utils/output-reporter';
+import {defaultRestoreScheduler} from './utils/terminal-output';
+import {createDocumentVisibilitySource} from './utils/output-visibility';
+import {createOutputVisibilityController} from './utils/output-visibility-controller';
+import {
+  RestoreDiagnostics,
+  type OutputDiagnosticsEnvironment,
+  type OutputDiagnosticsConfig
+} from './utils/restore-diagnostics';
+import {OutputRegistryContext} from './components/output-registry-context';
 import Mousetrap from 'mousetrap';
 import {createRoot} from 'react-dom/client';
 import {Provider} from 'react-redux';
@@ -52,56 +66,94 @@ const memoiseMousetrap = () => {
   return mousetrapInstance;
 };
 
-const mountElement = document.querySelector('#mount');
-if (!mountElement) {
-  throw new Error('Expected renderer mount element with id "mount".');
-}
+const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
+  const diagnostics = new RestoreDiagnostics({
+    config,
+    now: () => performance.now(),
+    warn: (event) => console.warn('[terminal-output]', event),
+    debug: (event) => console.debug('[terminal-output]', event)
+  });
+  return new OutputRegistry(
+    (uid) =>
+      new TerminalOutput(defaultRestoreScheduler, {
+        report: createTerminalOutputReporter((event) => diagnostics.recordRestore(uid, event))
+      })
+  );
+};
 
-startRendererApplication({
-  actions: {
-    addNotificationMessage,
-    init,
-    loadConfig,
-    reloadConfig,
-    sessionActions,
-    settingsTabActions,
-    termGroupActions,
-    uiActions,
-    updaterActions
-  },
-  config,
-  configureStore,
-  getBase64FileData,
-  mountApp: (store) => {
-    // One dispatcher for the whole renderer: keybindings, UI controls, and
-    // plugins all reach commands through this bundle.
-    const bundle = composeRendererDispatcher({
-      dispatch: store.dispatch,
-      emitHostCommand: (id) => transport.emit('command', id),
-      getMousetrap: memoiseMousetrap,
-      settingsSurface: {
-        isActive: () => store.getState().settingsTab.isActive === true,
-        closeTab: () => {
-          store.dispatch(settingsTabActions.closeSettingsTab());
+const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
+  const writeDiagnostics = new OutputWriteDiagnostics({
+    now: () => performance.now(),
+    warn: (event) => console.warn('[terminal-output]', event)
+  });
+  const outputs = createOutputRegistry({debugEnabled: environment.VELOCETTY_OUTPUT_DEBUG === '1'});
+  const outputServices = {
+    outputs,
+    controller: createOutputVisibilityController({
+      source: createDocumentVisibilitySource(document),
+      requestRestore: (uid, token) => transport.emit('session output restore', {uid: asSessionId(uid), token})
+    })
+  };
+  const mountElement = document.querySelector('#mount');
+  if (!mountElement) {
+    throw new Error('Expected renderer mount element with id "mount".');
+  }
+
+  startRendererApplication({
+    outputs,
+    actions: {
+      addNotificationMessage,
+      init,
+      loadConfig,
+      reloadConfig,
+      sessionActions,
+      settingsTabActions,
+      termGroupActions,
+      uiActions,
+      updaterActions
+    },
+    config,
+    configureStore: () =>
+      configureStore({
+        outputs,
+        acknowledge: (uid, bytes) => transport.emit('session output ack', {uid: asSessionId(uid), bytes}),
+        diagnostics: writeDiagnostics
+      }),
+    getBase64FileData,
+    mountApp: (store) => {
+      // One dispatcher for the whole renderer: keybindings, UI controls, and
+      // plugins all reach commands through this bundle.
+      const bundle = composeRendererDispatcher({
+        dispatch: store.dispatch,
+        emitHostCommand: (id) => transport.emit('command', id),
+        getMousetrap: memoiseMousetrap,
+        settingsSurface: {
+          isActive: () => store.getState().settingsTab.isActive === true,
+          closeTab: () => {
+            store.dispatch(settingsTabActions.closeSettingsTab());
+          }
         }
-      }
-    });
+      });
 
-    const root = createRoot(mountElement);
-    root.render(
-      <Provider store={store}>
-        <CommandDispatcherProvider bundle={bundle}>
-          <HyperContainer />
-        </CommandDispatcherProvider>
-      </Provider>
-    );
+      const root = createRoot(mountElement);
+      root.render(
+        <Provider store={store}>
+          <OutputRegistryContext.Provider value={outputServices}>
+            <CommandDispatcherProvider bundle={bundle}>
+              <HyperContainer />
+            </CommandDispatcherProvider>
+          </OutputRegistryContext.Provider>
+        </Provider>
+      );
 
-    return root;
-  },
-  platform: process.platform,
-  plugins,
-  rpc,
-  transport,
-  webFrame,
-  windowObject: globalThis
-});
+      return root;
+    },
+    platform: process.platform,
+    plugins,
+    rpc,
+    transport,
+    webFrame,
+    windowObject: globalThis
+  });
+};
+startRenderer(process.env);

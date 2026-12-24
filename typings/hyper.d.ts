@@ -290,6 +290,7 @@ export type TermGroupOwnProps = {
   cursorAccentColor?: string;
   fontSmoothing?: string;
   isActiveRootGroup: boolean;
+  isSettingsSurfaceActive?: boolean;
   parentProps: TermsProps;
   ref_: (uid: string, term: Term | null) => void;
   termGroup: ITermGroup;
@@ -370,6 +371,9 @@ export type SearchBoxProps = {
 import type {FitAddon} from 'xterm-addon-fit';
 import type {SearchAddon} from 'xterm-addon-search';
 export type TermProps = {
+  isSettingsSurfaceActive?: boolean;
+  outputVisibilityController?: import('../lib/utils/output-visibility-controller').OutputVisibilityController;
+  output?: import('../lib/utils/terminal-output').TerminalOutput;
   backgroundColor: string;
   bell: 'SOUND' | false;
   bellSound: string | null;
