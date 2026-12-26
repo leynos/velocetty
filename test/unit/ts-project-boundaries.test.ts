@@ -44,3 +44,21 @@ test('typecheck project inherits strict compiler flags from the base', async () 
   expect(baseConfig).toHaveProperty('compilerOptions.noUncheckedIndexedAccess', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noUncheckedIndexedAccess');
 });
+
+test('root project inherits strict compiler flags from the base', async () => {
+  const rootSource = await readWorkspaceFile('tsconfig.json');
+  const rootConfig: unknown = JSON.parse(rootSource);
+
+  for (const option of [
+    'strict',
+    'noImplicitAny',
+    'useUnknownInCatchVariables',
+    'noImplicitOverride',
+    'noPropertyAccessFromIndexSignature',
+    'noUncheckedIndexedAccess',
+    'exactOptionalPropertyTypes',
+    'verbatimModuleSyntax'
+  ]) {
+    expect(rootConfig).not.toHaveProperty(`compilerOptions.${option}`);
+  }
+});
