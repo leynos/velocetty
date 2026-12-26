@@ -126,9 +126,12 @@ as `import {type X, y}` keeps a runtime import for `y` and is rejected. A
 `shared` value that `app/` needs at run time belongs in an app-local adapter, as
 `app/utils/runtime-guards.ts` does.
 
+The checker also inspects literal CommonJS calls such as
+`require('../lib/view')` in application code. It rejects the same cross-layer
+dependencies as it does for static and dynamic imports.
+
 Follow-up hardening tracked in `docs/tracking-issues.md`:
 
-- `BOUNDARY-001`: include CommonJS `require(...)` imports in boundary checks.
 - `CONTRACT-001`: make `shared/` schema generation independent of legacy
   `typings/` compatibility re-exports.
 
