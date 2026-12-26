@@ -5,20 +5,15 @@
  * retry rules can be read and tested without the filesystem work around them.
  */
 import {errorCode} from '../utils/error-code';
+import {classifyFileRefusal, decideRetry, type FileRefusal, type RetryPolicy} from './transient-retry-policy';
 import type {RenameFailureCategory, RenameRetryEvent} from './keybindings-store-contract';
 
-/** Four gaps between five attempts, keeping retries within about 200ms. */
-const RENAME_RETRY_DELAY_MS = 40;
-const MAX_RENAME_ATTEMPTS = 5;
-const TRANSIENT_RENAME_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** Four synchronous 40 ms gaps between five rename attempts. */
+const RENAME_RETRY_POLICY: RetryPolicy = {maxAttempts: 5, gapMs: 40, schedule: 'fixed'};
 
-/** Maps an errno code onto the closed category vocabulary. */
-const renameFailureCategory = (code: string | undefined): RenameFailureCategory => {
-  if (code === 'EPERM' || code === 'EACCES') {
-    return 'permission';
-  }
-  return code === 'EBUSY' ? 'busy' : 'other';
-};
+/** The reporter does not expose a separate `missing` category. */
+const renameFailureCategory = (refusal: FileRefusal): RenameFailureCategory =>
+  refusal === 'permission' || refusal === 'busy' ? refusal : 'other';
 
 /** Blocks the calling thread; only used between transient Windows retries. */
 const defaultSleep = (milliseconds: number): void => {
@@ -51,19 +46,20 @@ export const createRenameWithRetry =
   (dependencies: RenameRetryDependencies) =>
   (temporaryPath: string, target: string): void => {
     const sleep = dependencies.sleep ?? defaultSleep;
-    for (let attempt = 1; ; attempt += 1) {
+    for (let attempt = 1; ; ) {
       try {
         dependencies.rename(temporaryPath, target);
         return;
       } catch (error) {
-        const code = errorCode(error);
-        const canRetry = code !== undefined && TRANSIENT_RENAME_CODES.has(code);
-        const exhausted = !canRetry || attempt >= MAX_RENAME_ATTEMPTS;
-        dependencies.onRetry?.({attempt, category: renameFailureCategory(code), exhausted});
+        const refusal = classifyFileRefusal(errorCode(error));
+        const decision = decideRetry(refusal, attempt, RENAME_RETRY_POLICY);
+        const exhausted = decision.kind === 'stop';
+        dependencies.onRetry?.({attempt, category: renameFailureCategory(refusal), exhausted});
         if (exhausted) {
           throw error;
         }
-        sleep(RENAME_RETRY_DELAY_MS);
+        sleep(decision.waitMs);
+        attempt = decision.nextAttempt;
       }
     }
   };

@@ -263,19 +263,20 @@ export const writeConfigEdit = async (
   edit: ConfigEditRequest,
   guard: ConfigWriteGuard
 ): Promise<ConfigWriteOutcome> => {
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; ) {
     try {
       return settleAttempt(dependencies, attemptWrite(dependencies, filePath, edit, guard));
     } catch (error) {
       const kind = classifyWriteFailure(error, attempt);
-      if (kind === 'missing') {
+      if (kind.kind === 'missing') {
         return refused('config-file-missing');
       }
-      if (kind === 'failed') {
+      if (kind.kind === 'failed') {
         recordFailure(dependencies, error);
         return refused('io-error');
       }
-      await recordRetry(dependencies, error, attempt);
+      await recordRetry(dependencies, error, attempt, kind.waitMs);
+      attempt = kind.nextAttempt;
     }
   }
   return refused('io-error');

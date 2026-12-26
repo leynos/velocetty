@@ -106,6 +106,23 @@ exhausted. `keybindings-store-reporting.ts` wraps the adapter to emit the read
 and write spans, count every failed write, and log one bounded warning per
 failure route; `peek()` stays a plain read, so export adds no telemetry.
 
+### Transient file refusals
+
+`transient-retry-policy.ts` is the one pure classifier for `EPERM`, `EACCES`,
+`EBUSY`, `ENOENT`, and other failures, and the one bounded attempt decision for
+both write adapters. The config writer supplies three whole-edit attempts with
+asynchronous 50 ms and 100 ms gaps; the keybindings store supplies five
+rename-only attempts with four synchronous 40 ms gaps. The adapters retain
+their distinct logging, cleanup, and original terminal errors. LemmaScript
+contracts prove that only transient refusals with budget remaining retry, the
+next number advances by one, and waits follow the caller's bounded schedule.
+Generated traces compare both wrappers with an independent raw-errno oracle.
+
+The existing `async-retry` package is used by the updater. Replacing this
+single decision with it would require an asynchronous keybindings rename or a
+second synchronous retry path, and would obscure the whole-edit versus
+rename-only boundary. No new retry dependency is added.
+
 ### Importer
 
 `import.ts` is the only module that knows both configuration files. It
