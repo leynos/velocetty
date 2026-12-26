@@ -361,7 +361,7 @@
                     "type": "boolean"
                 },
                 "webGLRenderer": {
-                    "description": "Whether to use the WebGL renderer. Set it to false to use canvas-based\nrendering (slower, but supports transparent backgrounds).\n\nIn the current architecture, changing this setting requires terminal\nrestart. Track hot-reload support under CONFIG-001 in\ndocs/tracking-issues.md.",
+                    "description": "Whether to use the WebGL renderer. Set it to false to use DOM-based\nrendering (slower, but supports transparent backgrounds).\n\nIn the current architecture, changing this setting requires terminal\nrestart. Track hot-reload support under CONFIG-001 in\ndocs/tracking-issues.md.",
                     "type": "boolean"
                 },
                 "webGLRendererMaxContexts": {
@@ -654,7 +654,7 @@
                     "type": "string"
                 },
                 "webGLRenderer": {
-                    "description": "Whether to use the WebGL renderer. Set it to false to use canvas-based\nrendering (slower, but supports transparent backgrounds).\n\nIn the current architecture, changing this setting requires terminal\nrestart. Track hot-reload support under CONFIG-001 in\ndocs/tracking-issues.md.",
+                    "description": "Whether to use the WebGL renderer. Set it to false to use DOM-based\nrendering (slower, but supports transparent backgrounds).\n\nIn the current architecture, changing this setting requires terminal\nrestart. Track hot-reload support under CONFIG-001 in\ndocs/tracking-issues.md.",
                     "type": "boolean"
                 },
                 "webGLRendererMaxContexts": {

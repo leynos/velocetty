@@ -1120,7 +1120,7 @@ rules when changing context-loss handling and renderer instrumentation:
 - Keep context-loss handling in `lib/components/term.tsx` wired through
   `onWebGLContextLoss`.
 - On context-loss or pool-eviction events, immediately detach the WebGL addon
-  and attach Canvas.
+  and let xterm restore its built-in DOM renderer.
 - Keep retry behaviour bounded via existing failure controls:
   `webglFailureCount`, `webglLastFailureAt`, `webglCooldownMs`,
   `webglFailureThreshold`, and `webglFailureDecayMs`.
@@ -1131,7 +1131,7 @@ rules when changing context-loss handling and renderer instrumentation:
   (`syncRendererForVisibility` and `getWebGLContextPool(...)`) so retries occur
   only when pane visibility and pool capacity allow a safe WebGL reattach.
 - Keep fallback instrumentation observable through:
-  `console.warn('WebGL context lost. Falling back to canvas-based rendering.')`
+  `console.warn('WebGL context lost. Falling back to DOM-based rendering.')`
   and renderer mode events from `Term.reportRenderer(...)` (`info renderer`,
   with optional `reason` values such as `context-loss`, `pool-evicted`, and
   `webgl-init-failed`), which feed renderer summaries in the About dialog.

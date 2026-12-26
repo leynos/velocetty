@@ -6,7 +6,6 @@ import Color from 'color';
 import isEqual from 'lodash/isEqual';
 import {Terminal} from '@xterm/xterm';
 import type {ITerminalOptions, IDisposable} from '@xterm/xterm';
-import {CanvasAddon} from '@xterm/addon-canvas';
 import {FitAddon} from '@xterm/addon-fit';
 import {ImageAddon} from '@xterm/addon-image';
 import {LigaturesAddon} from '@xterm/addon-ligatures';
@@ -252,7 +251,6 @@ export default class Term extends React.PureComponent<
   bellSound: HTMLAudioElement | null;
   fitAddon: FitAddon;
   searchAddon: SearchAddon;
-  canvasAddon: CanvasAddon | null;
   webglAddon: WebglAddon | null;
   ligaturesAddon: LigaturesAddon | null;
   static rendererTypes: Partial<Record<RendererUid, RendererType>> = {};
@@ -298,7 +296,6 @@ export default class Term extends React.PureComponent<
     this.bellSound = null;
     this.fitAddon = new FitAddon();
     this.searchAddon = new SearchAddon();
-    this.canvasAddon = null;
     this.webglAddon = null;
     this.ligaturesAddon = null;
     this.visibilityFrame = null;
@@ -774,7 +771,7 @@ export default class Term extends React.PureComponent<
   }
 
   private getCurrentRendererType(): RendererType {
-    return Term.rendererTypes[asRendererUid(this.props.uid)] ?? 'Canvas';
+    return Term.rendererTypes[asRendererUid(this.props.uid)] ?? 'DOM';
   }
 
   private createRuntimeMetricsSnapshot(): RendererRuntimeMetrics {
@@ -881,10 +878,10 @@ export default class Term extends React.PureComponent<
   }
 
   onWebGLContextLoss = () => {
-    console.warn('WebGL context lost. Falling back to canvas-based rendering.');
+    console.warn('WebGL context lost. Falling back to DOM-based rendering.');
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
-    this.ensureCanvasRenderer('context-loss');
+    this.ensureDOMRenderer('context-loss');
     this.scheduleRendererVisibilitySync();
     this.scheduleDeterministicRendererRetry();
   };
@@ -892,7 +889,7 @@ export default class Term extends React.PureComponent<
   onWebGLEvicted = () => {
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
-    this.ensureCanvasRenderer('pool-evicted');
+    this.ensureDOMRenderer('pool-evicted');
     this.scheduleDeterministicRendererRetry();
   };
 
@@ -922,7 +919,7 @@ export default class Term extends React.PureComponent<
     if (!this.hasWarnedAboutTransparentWebGL) {
       console.warn(
         'WebGL Renderer has been disabled since it does not support transparent backgrounds yet. ' +
-          'Falling back to canvas-based rendering.'
+          'Falling back to DOM-based rendering.'
       );
       this.hasWarnedAboutTransparentWebGL = true;
     }
@@ -930,7 +927,7 @@ export default class Term extends React.PureComponent<
 
   private warnAboutUnsupportedWebGL() {
     if (!this.hasWarnedAboutUnsupportedWebGL) {
-      console.warn('WebGL2 is not supported on your machine. Falling back to canvas-based rendering.');
+      console.warn('WebGL2 is not supported on your machine. Falling back to DOM-based rendering.');
       this.hasWarnedAboutUnsupportedWebGL = true;
     }
   }
@@ -1016,12 +1013,7 @@ export default class Term extends React.PureComponent<
     });
   }
 
-  ensureCanvasRenderer(reason?: RendererFallbackReason) {
-    if (!this.canvasAddon) {
-      this.canvasAddon = new CanvasAddon();
-      this.term.loadAddon(this.canvasAddon);
-    }
-
+  ensureDOMRenderer(reason?: RendererFallbackReason) {
     if (this.props.disableLigatures) {
       this.ligaturesAddon?.dispose();
       this.ligaturesAddon = null;
@@ -1030,7 +1022,7 @@ export default class Term extends React.PureComponent<
       this.term.loadAddon(this.ligaturesAddon);
     }
 
-    Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'Canvas', reason});
+    Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'DOM', reason});
   }
 
   detachWebGLRenderer() {
@@ -1063,11 +1055,6 @@ export default class Term extends React.PureComponent<
         this.webglAddon.onContextLoss(this.onWebGLContextLoss);
       }
 
-      if (this.canvasAddon) {
-        this.canvasAddon.dispose();
-        this.canvasAddon = null;
-      }
-
       if (this.ligaturesAddon) {
         this.ligaturesAddon.dispose();
         this.ligaturesAddon = null;
@@ -1077,10 +1064,10 @@ export default class Term extends React.PureComponent<
       this.clearRendererRetryTimer();
       Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'WebGL'});
     } catch (error) {
-      console.warn('WebGL renderer initialization failed. Falling back to canvas-based rendering.', error);
+      console.warn('WebGL renderer initialization failed. Falling back to DOM-based rendering.', error);
       this.recordWebGLFailure();
       this.detachWebGLRenderer();
-      this.ensureCanvasRenderer('webgl-init-failed');
+      this.ensureDOMRenderer('webgl-init-failed');
       this.scheduleDeterministicRendererRetry();
     }
   }
@@ -1107,7 +1094,7 @@ export default class Term extends React.PureComponent<
     const hasFailureCooldown = this.hasWebGLFailureCooldown();
     if (!paneVisible || !this.canUseWebGLRenderer(hasFailureCooldown)) {
       this.detachWebGLRenderer();
-      this.ensureCanvasRenderer();
+      this.ensureDOMRenderer();
       if (paneVisible && hasFailureCooldown) {
         this.scheduleDeterministicRendererRetry();
       }
@@ -1253,8 +1240,6 @@ export default class Term extends React.PureComponent<
 
     this.maybeReportRuntimeMetrics(true);
     this.detachWebGLRenderer();
-    this.canvasAddon?.dispose();
-    this.canvasAddon = null;
     this.ligaturesAddon?.dispose();
     this.ligaturesAddon = null;
     if (this.visibilityFrame !== null) {

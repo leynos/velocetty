@@ -56,3 +56,30 @@ changing the grid. The harness now lets the initial fit settle, observes a
 render event and saves discrepancies. Eight fresh launches per version passed
 when alternating the matching Electron binaries and application entries. This
 comparison cannot isolate the cause of the earlier stale frame.
+
+## Built-in DOM fallback on scoped 5.5
+
+After the package checkpoint, remove the Canvas add-on. Disposing WebGL
+restores xterm's built-in DOM renderer. Retain the context cap, terminal
+instance and parser across transitions. Transparent backgrounds use DOM. The
+add-on smoke requests transparent WebGL, checks for DOM rows and retains the
+sixel and ligature registration checks. It does not establish font shaping or
+screen reader compatibility.
+
+Run each command with a fresh output directory under an expiring scratch task.
+
+```bash
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/dom" trace dom
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/webgl" trace webgl
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/loss" loss webgl
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/hidden" hidden webgl
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/pool" over-pool webgl
+```
+
+On Linux Xvfb the original four parser signatures remained unchanged. The DOM
+renderer has its own pixel hashes. Two independent repeat launches reproduced
+them. SwiftShader retained the scoped 5.5 WebGL hashes. Three forced context
+losses preserved the selection, cursor and scrollback through DOM fallback and
+automatic WebGL retry. The hidden and over-pool probes recovered the final
+sentinel. Hardware GPU, accessibility and native host coverage remain separate
+qualification work.

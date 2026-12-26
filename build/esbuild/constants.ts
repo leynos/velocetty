@@ -29,7 +29,6 @@ export const rendererExternalRequireMap = {
   '@xterm/addon-search': './node_modules/@xterm/addon-search/lib/addon-search.js',
   '@xterm/addon-web-links': './node_modules/@xterm/addon-web-links/lib/addon-web-links.js',
   '@xterm/addon-webgl': './node_modules/@xterm/addon-webgl/lib/addon-webgl.js',
-  '@xterm/addon-canvas': './node_modules/@xterm/addon-canvas/lib/addon-canvas.js',
   '@xterm/xterm': './node_modules/@xterm/xterm/lib/xterm.js',
   electron: 'electron',
   '@electron/remote': '@electron/remote'

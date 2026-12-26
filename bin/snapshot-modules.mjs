@@ -28,6 +28,5 @@ export const snapshotOptionalModules = [
   '@xterm/addon-search',
   '@xterm/addon-web-links',
   '@xterm/addon-webgl',
-  '@xterm/addon-canvas',
   '@xterm/xterm'
 ];
