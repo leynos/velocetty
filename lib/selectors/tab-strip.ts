@@ -8,13 +8,26 @@
  */
 
 import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
+import {summarizeProgress} from '../progress/progress-state';
 
 import {getRootGroups} from '../selectors';
 
-import type {HyperState, ITab} from '../../typings/hyper';
+import type {HyperState, ITab, ITermGroup} from '../../typings/hyper';
+import type {ProgressReport} from '@shared/types/progress';
 
 /** Which surface currently receives input. */
 export type ActiveSurface = {readonly kind: 'settings'} | {readonly kind: 'terminal'; readonly uid: string | null};
+
+const paneProgress = (state: HyperState, group: ITermGroup): (ProgressReport | null)[] => {
+  if (group.sessionUid) {
+    const session = state.sessions.sessions[group.sessionUid];
+    return session ? [session.progress ?? null] : [];
+  }
+  return group.children.flatMap((uid) => {
+    const child = state.termGroups.termGroups[uid];
+    return child ? paneProgress(state, child) : [];
+  });
+};
 
 const terminalTabs = (state: HyperState): ITab[] => {
   const {sessions} = state.sessions;
@@ -28,6 +41,7 @@ const terminalTabs = (state: HyperState): ITab[] => {
       title: session?.title ?? '',
       isActive: !isSettingsActive && group.uid === activeRootGroup,
       hasActivity: session ? (activityMarkers[session.uid] ?? false) : false,
+      progress: summarizeProgress(paneProgress(state, group)),
       tabType: 'terminal'
     };
   });

@@ -54,6 +54,7 @@ export const createTabsComponent = ({
       borderColor,
       isActive,
       hasActivity,
+      progress: tab.progress,
       onSelect: handleSelect,
       onClose: handleClose
     });

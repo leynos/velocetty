@@ -33,10 +33,15 @@
 }
 
 .tabTextInner {
-  @apply absolute left-6 right-6 overflow-hidden whitespace-nowrap text-center;
+  @apply absolute left-6 right-6 flex items-center justify-center overflow-hidden whitespace-nowrap;
   top: 0;
   bottom: 0;
+}
+
+.tabTitle {
+  overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .tabIcon {

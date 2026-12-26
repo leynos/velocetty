@@ -14,7 +14,15 @@ const headerLabelDefaults = {
   previousMatch: 'Previous Match',
   nextMatch: 'Next Match',
   close: 'Close',
-  settingsTab: 'Settings'
+  settingsTab: 'Settings',
+  progressNormal: 'Progress',
+  progressError: 'Progress error',
+  progressErrorShort: 'Error',
+  progressIndeterminate: 'Working, progress unknown',
+  progressIndeterminateShort: 'Busy',
+  progressPaused: 'Progress paused',
+  progressPausedShort: 'Paused',
+  progressPanes: 'panes reporting'
 } as const;
 
 type TranslationKey = keyof typeof headerLabelDefaults;
@@ -43,7 +51,15 @@ const translationDictionaries = {
     useRegex: 'Expression régulière',
     previousMatch: 'Résultat précédent',
     nextMatch: 'Résultat suivant',
-    close: 'Fermer'
+    close: 'Fermer',
+    progressNormal: 'Progression',
+    progressError: 'Erreur de progression',
+    progressErrorShort: 'Erreur',
+    progressIndeterminate: 'Progression en cours',
+    progressIndeterminateShort: 'En cours',
+    progressPaused: 'Progression en pause',
+    progressPausedShort: 'Pause',
+    progressPanes: 'volets signalés'
   }
 } satisfies Partial<Record<string, Partial<Record<TranslationKey, string>>>>;
 

@@ -296,6 +296,28 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
+## Program-reported progress
+
+Programs can report progress through OSC 9;4. Velocetty shows a text label in
+the reporting pane and its tab: a percentage, Error, Busy, or Paused. A clear
+sequence removes the label. The label does not depend on colour. When several
+panes share a tab, an error takes priority over paused, indeterminate, and
+normal reports; otherwise the tab shows the lowest normal percentage and the
+number of panes reporting. A closed session removes its report.
+
+For example, run these commands in a shell to show 35% and then clear it:
+
+```bash
+printf '\033]9;4;1;35\007'
+sleep 2
+printf '\033]9;4;0\007'
+```
+
+Only a program that sends OSC 9;4 can set this indicator. Its absence says
+nothing about whether a process is busy or idle. Velocetty does not infer
+progress from terminal text, send operating-system notifications, or update the
+taskbar for these reports.
+
 ## Keyboard shortcuts
 
 Keyboard shortcuts are stored in `keybindings.json5`, separately from the rest

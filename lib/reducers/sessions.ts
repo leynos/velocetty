@@ -16,6 +16,7 @@ import type {SessionAddAction, SessionResizeAction} from '@shared/constants/sess
 import type {SessionId} from '@shared/types/common';
 import type {sessionState, session, Mutable, ISessionReducer} from '../../typings/hyper';
 import {decorateSessionsReducer} from '../utils/plugins';
+import {withProgressReducer} from '../progress/progress-reducer';
 
 const initialState: sessionState = Immutable<Mutable<sessionState>>({
   sessions: {},
@@ -32,7 +33,8 @@ function Session(obj: Immutable.DeepPartial<session>) {
     search: false,
     shell: '',
     pid: null,
-    profile: ''
+    profile: '',
+    progress: null
   };
   return Immutable(x).merge(obj);
 }
@@ -173,4 +175,4 @@ const reducer: ISessionReducer = (state = initialState, action) => {
   }
 };
 
-export default decorateSessionsReducer(reducer);
+export default decorateSessionsReducer(withProgressReducer(reducer));
