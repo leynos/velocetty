@@ -43,13 +43,13 @@ export function addSession({uid, shell, pid, cols = null, rows = null, splitDire
 }
 
 /** Request a new session and forward decorated profile context to RPC. */
-export function requestSession(profile?: string) {
+export function requestSession(profile?: string, launch: {cwd?: string | undefined} = {}) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: SESSION_REQUEST,
       effect: () => {
         const {ui} = getState();
-        const {cwd} = ui;
+        const cwd = launch.cwd ?? ui.cwd;
         transport.emit('new', {cwd, profile: profile ? asProfileId(profile) : undefined});
       }
     });
