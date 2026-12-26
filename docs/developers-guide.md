@@ -1207,7 +1207,7 @@ the default export. The renderer validates offsets with `isOutputByteOffset` in
 `lib/utils/output-byte-offset.ts`. Batching, IPC and renderer progress count
 decoded source text with `shared/src/utf8-byte-length.ts`. Run
 `bun bin/sync-output-runtime.ts` after changing that source or its accounting
-helper. The standalone app cannot resolve shared aliases at runtime. Its four
+helper. The standalone app cannot resolve shared aliases at runtime. Its six
 generated files under `app/utils` are compared byte for byte in the tests.
 
 The main output channel and renderer parser keep separate counters. Both use
@@ -1242,6 +1242,18 @@ assumes sequential callbacks, reliable cancellation flags and decoded lengths
 supplied by the adapter. Tests cover the decoder and scheduler. The model
 counts terminal drains, which may flush a preceding batch before publishing the
 final tail.
+
+The main backpressure diagnostics and renderer restore metrics share
+`shared/src/telemetry-policy.ts`. Non-finite observations become zero. Finite
+timings retain fractions up to the safe integer ceiling. Counts saturate there.
+Transport offsets still require exact addition. Renderer timestamp queues and
+clocks remain outside the generated policy.
+
+Run `dafny verify shared/src/metric-range.dfy` for integer bounds,
+monotonicity, idempotence and counter saturation. The adapter property tests
+exercise fractional and non-finite values. The synthetic frame benchmark passed
+with 1200 frames, 1200 input samples and 12.3 ms p95 latency. Changing the
+interval to 17 ms failed the independent renderer threshold test.
 
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed

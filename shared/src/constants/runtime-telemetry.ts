@@ -1,17 +1,7 @@
 /** @file Shared runtime telemetry constants and lightweight metric helpers. */
 import type {RendererUid} from '../types/common';
 
-/** PTY output batching interval in milliseconds. */
-export const PTY_BATCH_DURATION_MS = 16;
-/** PTY output batching ceiling in bytes (200KB). */
-export const PTY_BATCH_MAX_BYTES = 200 * 1024;
-/** Canonical PTY batching interval expected by roadmap 2.2.2. */
-export const PTY_BATCH_EXPECTED_DURATION_MS: number = 16;
-/** Canonical PTY batching ceiling expected by roadmap 2.2.2. */
-export const PTY_BATCH_EXPECTED_MAX_BYTES: number = 200 * 1024;
-
-/** Long-frame threshold used by renderer frame-timing instrumentation. */
-export const LONG_FRAME_THRESHOLD_MS = 16;
+export {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES, LONG_FRAME_THRESHOLD_MS} from '../telemetry-policy';
 /** Runtime metric reporting cadence from renderer to main process. */
 export const RUNTIME_METRICS_REPORT_INTERVAL_MS = 1000;
 
@@ -28,10 +18,6 @@ export const getOrCreateTimestampQueue = (uid: RendererUid) => {
   inputSendTimestampsByUid.set(uid, newQueue);
   return newQueue;
 };
-
-/** Returns true when the configured PTY batching thresholds match canonical values. */
-export const hasPtyBatchThresholdParity = () =>
-  PTY_BATCH_DURATION_MS === PTY_BATCH_EXPECTED_DURATION_MS && PTY_BATCH_MAX_BYTES === PTY_BATCH_EXPECTED_MAX_BYTES;
 
 /** Enqueues renderer-side input send timestamps so actions can forward them to main-process metrics ingestion. */
 export const enqueueInputSendTimestamp = (uid: RendererUid, timestampMs: number) => {

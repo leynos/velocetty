@@ -51,7 +51,14 @@ test('a scalar at a storage boundary is counted exactly once', () => {
   expect(sessionOutputByteLength({uid, data: 'wrong' + value})).toBeUndefined();
 });
 
-for (const name of ['utf8-byte-length', 'output-byte-accounting', 'offset-policy', 'offset-admission']) {
+for (const name of [
+  'metric-range',
+  'telemetry-policy',
+  'utf8-byte-length',
+  'output-byte-accounting',
+  'offset-policy',
+  'offset-admission'
+]) {
   test(`standalone app uses the shared ${name} source`, async () => {
     const source = await readFile(`shared/src/${name}.ts`, 'utf8');
     const generated = await readFile(`app/utils/${name}.ts`, 'utf8');
