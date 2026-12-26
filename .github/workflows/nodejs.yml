@@ -114,7 +114,18 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           bun install --ignore-scripts
-          if [ ! -f node_modules/.bin/node-gyp.cmd ]; then
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            # Visual Studio 18 is newer than the workspace node-gyp 10 detector.
+            gyp_root="$RUNNER_TEMP/windows-arm64-gyp"
+            mkdir -p "$gyp_root"
+            printf '%s\n' '{"private":true,"dependencies":{"node-gyp":"12.2.0"}}' > "$gyp_root/package.json"
+            (cd "$gyp_root" && bun install --ignore-scripts)
+            npm_config_node_gyp="$(cygpath -m "$gyp_root/node_modules/node-gyp/bin/node-gyp.js")"
+            export npm_config_node_gyp
+            echo "npm_config_node_gyp=$npm_config_node_gyp" >> "$GITHUB_ENV"
+            printf '%s\r\n' '@ECHO OFF' 'node "%npm_config_node_gyp%" %*' > node_modules/.bin/node-gyp.cmd
+            node "$npm_config_node_gyp" --version
+          elif [ ! -f node_modules/.bin/node-gyp.cmd ]; then
             printf '%s\r\n' '@ECHO OFF' 'node "%~dp0\..\node-gyp\bin\node-gyp.js" %*' > node_modules/.bin/node-gyp.cmd
           fi
           test -f node_modules/.bin/node-gyp.cmd
