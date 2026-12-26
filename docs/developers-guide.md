@@ -2422,3 +2422,16 @@ return value;
 
 This is why the deep E2E lane runs the packaged app: it is the only gate that
 executes the emitted JavaScript.
+
+## Sixel image limits
+
+With image support enabled, the decoder has a 16,777,216 pixel budget. The
+renderer accepts only positive integer widths and heights up to 4096 pixels
+each. It discards an empty or oversized raster before allocating a canvas or
+advancing the cursor. This intentionally removes blank sixel cursor movement.
+
+The adapter in `lib/utils/sixel-bounds.ts` relies on xterm-addon-image 0.5
+registering its sixel handler by identity. If the registry is missing, it
+disposes the addon. Recheck this private boundary during the #319 and #321
+upgrades. Run the sixel bounds unit tests and the Electron renderer CSP test to
+confirm ordinary images still render.
