@@ -7,7 +7,11 @@ export const quoteShellLiteral = (value: string, shell: string | null): string =
     .basename(shell ?? '')
     .toLowerCase()
     .replace(/\.exe$/, '');
-  if (name === 'cmd') return `"${value}"`;
+  if (name === 'cmd') {
+    // cmd expands variables even inside quotes. Decline ambiguous input.
+    if (/["!]|%[^%]+%/.test(value)) return '';
+    return `"${value}"`;
+  }
   if (name === 'powershell' || name === 'pwsh') {
     // PowerShell also treats typographic single quotes as delimiters.
     return `'${value.replaceAll(/['\u2018-\u201B]/g, '$&$&')}'`;
