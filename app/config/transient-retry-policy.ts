@@ -54,7 +54,8 @@ export function classifyFileRefusal(code: string | undefined): FileRefusal {
 //@ ensures \result.kind === 'retry' && policy.schedule === 'linear' ==> \result.waitMs === policy.gapMs * attempt
 //@ ensures refusal === 'missing' || refusal === 'other' || refusal === 'success' || attempt === policy.maxAttempts ==> \result.kind === 'stop'
 export function decideRetry(refusal: RetryObservation, attempt: number, policy: RetryPolicy): RetryDecision {
-  if ((refusal !== 'permission' && refusal !== 'busy') || attempt >= policy.maxAttempts) {
+  const transient = refusal === 'permission' || refusal === 'busy';
+  if (!transient || attempt >= policy.maxAttempts) {
     return {kind: 'stop'};
   }
   return {

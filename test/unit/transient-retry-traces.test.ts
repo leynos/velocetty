@@ -25,7 +25,7 @@ const interpret = (trace: readonly TraceStep[], maxAttempts: number, gapMs: numb
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const code = trace[attempt - 1] ?? 'OK';
     if (code === 'OK') return {attempts: attempt, errors, succeeded: true, waits};
-    const transient = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+    const transient = ['EPERM', 'EACCES', 'EBUSY'].includes(code);
     const exhausted = !transient || attempt === maxAttempts;
     errors.push({attempt, code, exhausted});
     if (exhausted) return {attempts: attempt, errors, succeeded: false, waits};

@@ -44,7 +44,8 @@ function decideRetry(refusal: RetryObservation, attempt: int, policy: RetryPolic
   requires (1 <= policy.maxAttempts)
   requires (0 <= policy.gapMs)
 {
-  if (((!refusal.permission?) && (!refusal.busy?)) || (attempt >= policy.maxAttempts)) then
+  var transient := (refusal.permission? || refusal.busy?);
+  if (!(transient) || (attempt >= policy.maxAttempts)) then
     RetryDecision.stop
   else
     retry((attempt + 1), (if (policy.schedule == "linear") then (policy.gapMs * attempt) else policy.gapMs))
