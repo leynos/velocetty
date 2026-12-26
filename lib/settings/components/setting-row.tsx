@@ -26,6 +26,18 @@ import type {FieldControlProps} from './controls/types';
 import type {ControlDescriptor} from '../panel-model';
 import type {FieldPhase} from '@shared/settings/field-state';
 
+const {
+  actions: actionsClass,
+  controlBlock: controlBlockClass,
+  description: descriptionClass,
+  error: errorClass,
+  label: labelClass,
+  labelBlock: labelBlockClass,
+  note: noteClass,
+  reset: resetClass,
+  row: rowClass
+} = styles;
+
 /** Everything one editable row needs. */
 export type SettingRowProps = {
   readonly id: string;
@@ -100,17 +112,17 @@ type RowLabelProps = {
 };
 
 const RowLabel = (props: RowLabelProps): ReactElement => (
-  <div className={styles.labelBlock}>
-    <label className={styles.label} htmlFor={props.controlId}>
+  <div className={labelBlockClass}>
+    <label className={labelClass} htmlFor={props.controlId}>
       {props.label}
     </label>
     {props.description !== undefined && (
-      <p className={styles.description} id={props.descriptionId}>
+      <p className={descriptionClass} id={props.descriptionId}>
         {props.description}
       </p>
     )}
     {props.isProfileOverridden && (
-      <p className={styles.note}>
+      <p className={noteClass}>
         The default profile overrides this setting, so a base change may have no visible effect.
       </p>
     )}
@@ -128,12 +140,12 @@ type RowNotesProps = {
 const RowNotes = (props: RowNotesProps): ReactElement => (
   <>
     {props.isDisabled && props.disabledReason !== undefined && (
-      <p className={styles.note} id={props.disabledId}>
+      <p className={noteClass} id={props.disabledId}>
         {props.disabledReason}
       </p>
     )}
     {props.errors.length > 0 && (
-      <p className={styles.error} id={props.errorsId} role="alert">
+      <p className={errorClass} id={props.errorsId} role="alert">
         {props.errors.join(' ')}
       </p>
     )}
@@ -155,11 +167,11 @@ const RowActions = (props: RowActionsProps): ReactElement => {
     document.querySelector<HTMLElement>(`#${props.controlId}`)?.focus();
   };
   return (
-    <div className={styles.actions}>
+    <div className={actionsClass}>
       {props.isModified && (
         <button
           type="button"
-          className={styles.reset}
+          className={resetClass}
           aria-label={`Reset ${props.label} to default`}
           disabled={props.isDisabled}
           onClick={reset}
@@ -185,7 +197,7 @@ type RowControlProps = {
 const RowControl = (props: RowControlProps): ReactElement => {
   const {row} = props;
   return (
-    <div className={styles.controlBlock}>
+    <div className={controlBlockClass}>
       {renderControl(row, {
         controlId: props.ids.control,
         label: row.label,
@@ -228,7 +240,7 @@ const RowControl = (props: RowControlProps): ReactElement => {
 export const SettingRow = (props: SettingRowProps): ReactElement => {
   const ids = idsFor(props.id);
   return (
-    <div className={styles.row} data-phase={props.phase}>
+    <div className={rowClass} data-phase={props.phase}>
       <RowLabel
         label={props.label}
         description={props.description}

@@ -271,10 +271,10 @@ const buildLaunchEnv = (isVerbose: boolean): NodeJS.ProcessEnv => {
     ELECTRON_NO_ATTACH_CONSOLE: '1'
   });
 
-  delete env.ELECTRON_RUN_AS_NODE;
+  delete env['ELECTRON_RUN_AS_NODE'];
 
   if (isVerbose) {
-    env.ELECTRON_ENABLE_LOGGING = '1';
+    env['ELECTRON_ENABLE_LOGGING'] = '1';
   }
   return env;
 };
@@ -350,7 +350,7 @@ const parseLaunchFlags = (argv: string[]): LaunchFlags => {
     mainColor: 'yellow',
     subColor: 'dim'
   });
-  return {verbose: parsed.verbose === true};
+  return {verbose: parsed['verbose'] === true};
 };
 
 const main = (argv: string[]) => {

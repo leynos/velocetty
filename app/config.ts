@@ -95,7 +95,7 @@ const keybindingsService = createKeybindingsService({
 });
 
 /** Whether the opt-in start-up trace is enabled for this process. */
-const isConfigImportDebugEnabled = (): boolean => process.env.DEBUG_CONFIG_IMPORT === '1';
+const isConfigImportDebugEnabled = (): boolean => process.env['DEBUG_CONFIG_IMPORT'] === '1';
 
 const {_import, getDefaultConfig} = createConfigImportModule({
   _init,

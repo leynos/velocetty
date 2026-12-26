@@ -37,7 +37,7 @@ const unreadableFile = (): FileRead => ({
 
 /** The `config` object a parsed document exposes, or an empty object. */
 const userValuesOf = (parsed: JsonValue): JsonObject =>
-  isJsonObject(parsed) && isJsonObject(parsed.config) ? parsed.config : {};
+  isJsonObject(parsed) && isJsonObject(parsed['config']) ? parsed['config'] : {};
 
 /**
  * Builds the one reader for a config file.

@@ -24,8 +24,8 @@ import {
   withTimeout
 } from './electron-e2e-helpers';
 
-const shouldRunE2E = process.env.RUN_E2E === '1';
-const isCiEnvironment = process.env.CI === 'true';
+const shouldRunE2E = process.env['RUN_E2E'] === '1';
+const isCiEnvironment = process.env['CI'] === 'true';
 const e2eTest = shouldRunE2E ? test : test.skip;
 const e2eTimeoutMs = isCiEnvironment ? 45_000 : 30_000;
 const launchTimeoutMs = isCiEnvironment ? 30_000 : 20_000;
@@ -40,12 +40,12 @@ const spawnStabilityTimeoutMs = 1000;
 const macCiFallbackStabilityTimeoutMs = 5000;
 const e2eTimeoutHeadroomMs = 1500;
 const developmentAppLaunchArgs =
-  process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1')
+  process.platform === 'linux' && (process.env['CI'] === 'true' || process.env['ELECTRON_DISABLE_SANDBOX'] === '1')
     ? ['node_modules/electron/cli.js', '--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs']
     : ['node_modules/electron/cli.js', 'dist/app/e2e-entry.mjs'];
-const shouldCapture = process.env.E2E_CAPTURE === '1';
-const debugE2E = process.env.E2E_DEBUG === '1';
-const driverOverride = process.env.E2E_DRIVER;
+const shouldCapture = process.env['E2E_CAPTURE'] === '1';
+const debugE2E = process.env['E2E_DEBUG'] === '1';
+const driverOverride = process.env['E2E_DRIVER'];
 const validDrivers = new Set(['playwright', 'spawn']);
 const unresolvedSharedRuntimeImportPattern = /require\((['"])@shared\//;
 const targetFilesRequiringResolvableRuntimeImports = [
@@ -466,7 +466,7 @@ e2eTest(
       if (!(await fs.pathExists(pathToBinary))) {
         throw new Error(`Expected packaged app binary at ${pathToBinary}. Run bun run dist first.`);
       }
-      context.log(`CI=${process.env.CI ?? 'unset'} driver=${shouldUsePlaywright ? 'playwright' : 'spawn'}`);
+      context.log(`CI=${process.env['CI'] ?? 'unset'} driver=${shouldUsePlaywright ? 'playwright' : 'spawn'}`);
       context.log(`Launching ${pathToBinary} with args: ${launchArgs.join(' ') || '(none)'}`);
 
       if (shouldUsePlaywright) {

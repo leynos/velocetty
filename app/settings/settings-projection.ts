@@ -29,15 +29,15 @@ export const coreDefaults = (defaults: JsonObject): JsonObject => {
 
 /** The keys the default profile overrides, in the order the profile lists them. */
 export const profileOverriddenKeys = (userValues: JsonObject, defaultProfileName: string): readonly string[] => {
-  const profiles = userValues.profiles;
+  const profiles = userValues['profiles'];
   if (!Array.isArray(profiles)) {
     return [];
   }
-  const profile = profiles.find((candidate) => isJsonObject(candidate) && candidate.name === defaultProfileName);
-  if (!isJsonObject(profile) || !isJsonObject(profile.config)) {
+  const profile = profiles.find((candidate) => isJsonObject(candidate) && candidate['name'] === defaultProfileName);
+  if (!isJsonObject(profile) || !isJsonObject(profile['config'])) {
     return [];
   }
-  return Object.keys(profile.config);
+  return Object.keys(profile['config']);
 };
 
 /** A refused write, in the renderer's vocabulary. */

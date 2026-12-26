@@ -154,7 +154,7 @@ const isRuntimePluginManifestEnabled = (
     manifest.settingsDefaults,
     isJsonObject(existing) ? existing : {}
   ) satisfies JsonObject;
-  const enabled = resolvedSettings.enabled;
+  const enabled = resolvedSettings['enabled'];
   return isBoolean(enabled) ? enabled : true;
 };
 

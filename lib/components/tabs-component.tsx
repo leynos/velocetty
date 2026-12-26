@@ -8,6 +8,19 @@ import type DropdownButton from './new-tab';
 import Tab_ from './tab';
 import * as styles from './tabs.module.css';
 
+const {
+  tabsBorderShim: tabsBorderShimClass,
+  tabsBorderShimUndo: tabsBorderShimUndoClass,
+  tabsFullScreen: tabsFullScreenClass,
+  tabsHiddenNav: tabsHiddenNavClass,
+  tabsList: tabsListClass,
+  tabsListMacOffset: tabsListMacOffsetClass,
+  tabsNav: tabsNavClass,
+  tabsNavMac: tabsNavMacClass,
+  tabsNavNonMac: tabsNavNonMacClass,
+  tabsTitle: tabsTitleClass
+} = styles;
+
 const isMac = /Mac/.test(navigator.userAgent);
 
 type TabItemProps = {
@@ -75,16 +88,16 @@ export const createTabsComponent = ({
 
     return (
       <nav
-        className={`${styles.tabsNav} ${hide ? styles.tabsHiddenNav : ''} ${isMac ? styles.tabsNavMac : styles.tabsNavNonMac}`}
+        className={`${tabsNavClass} ${hide ? tabsHiddenNavClass : ''} ${isMac ? tabsNavMacClass : tabsNavNonMacClass}`}
         ref={ref}
       >
         {props.customChildrenBefore}
-        {tabs.length === 1 && isMac ? <div className={styles.tabsTitle}>{tabs[0].title}</div> : null}
+        {tabs.length === 1 && isMac ? <div className={tabsTitleClass}>{tabs[0].title}</div> : null}
         {tabs.length > 1 ? (
           <>
             <ul
               key="list"
-              className={`${styles.tabsList} ${isMac ? styles.tabsListMacOffset : ''} ${fullScreen && isMac ? styles.tabsFullScreen : ''}`}
+              className={`${tabsListClass} ${isMac ? tabsListMacOffsetClass : ''} ${fullScreen && isMac ? tabsFullScreenClass : ''}`}
             >
               {tabs.map((tab, i) => (
                 <TabItem
@@ -103,7 +116,7 @@ export const createTabsComponent = ({
               <div
                 key="shim"
                 style={{borderColor}}
-                className={`${styles.tabsBorderShim} ${fullScreen ? styles.tabsBorderShimUndo : ''}`}
+                className={`${tabsBorderShimClass} ${fullScreen ? tabsBorderShimUndoClass : ''}`}
               />
             )}
           </>

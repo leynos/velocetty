@@ -82,7 +82,7 @@ function findMountedPane({term: terminal, props}: MountedComponent): MountedPane
   const presentation = props.output?.presentation;
   if (!presentation?.schedule) throw new Error('Missing restore scheduler.');
   if (!terminal.element?.parentElement) throw new Error('Mounted xterm element was not found.');
-  terminal.element.dataset.e2eRestoreTerminal = 'original';
+  terminal.element.dataset['e2eRestoreTerminal'] = 'original';
   return {terminal, presentation};
 }
 

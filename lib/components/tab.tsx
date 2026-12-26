@@ -7,6 +7,18 @@ import clsx from 'clsx';
 import type {TabProps} from '../../typings/hyper';
 import * as styles from './tab.module.css';
 
+const {
+  tabActive: tabActiveClass,
+  tabFirst: tabFirstClass,
+  tabFirstActive: tabFirstActiveClass,
+  tabHasActivity: tabHasActivityClass,
+  tabIcon: tabIconClass,
+  ['tabShape']: tabGlyphClass,
+  tabTab: tabTabClass,
+  tabText: tabTextClass,
+  tabTextInner: tabTextInnerClass
+} = styles;
+
 /**
  * Computes the class name for the tab list item.
  *
@@ -17,11 +29,11 @@ import * as styles from './tab.module.css';
  */
 const tabListItemClass = (isFirst: boolean, isActive: boolean, hasActivity: boolean): string =>
   clsx(
-    styles.tabTab,
-    isFirst && styles.tabFirst,
-    isActive && styles.tabActive,
-    isFirst && isActive && styles.tabFirstActive,
-    hasActivity && styles.tabHasActivity
+    tabTabClass,
+    isFirst && tabFirstClass,
+    isActive && tabActiveClass,
+    isFirst && isActive && tabFirstActiveClass,
+    hasActivity && tabHasActivityClass
   );
 
 /**
@@ -64,21 +76,21 @@ const Tab = forwardRef(function Tab(props: TabProps, ref: React.ForwardedRef<HTM
       ref={ref}
     >
       {props.customChildrenBefore}
-      <span className={styles.tabText} onClick={handleClick} onMouseUp={handleMouseUp}>
-        <span title={props.text} className={styles.tabTextInner}>
+      <span className={tabTextClass} onClick={handleClick} onMouseUp={handleMouseUp}>
+        <span title={props.text} className={tabTextInnerClass}>
           {props.text}
         </span>
       </span>
       <button
         type="button"
-        className={styles.tabIcon}
+        className={tabIconClass}
         aria-label={`Close ${props.text}`}
         onClick={(event) => {
           event.stopPropagation();
           props.onClose();
         }}
       >
-        <svg className={styles.tabShape}>
+        <svg className={tabGlyphClass}>
           <use href="./renderer/assets/icons.svg#close-tab" />
         </svg>
       </button>

@@ -23,7 +23,7 @@ if (requestedArgument && informationalArguments.includes(requestedArgument)) {
   // can collect from a packaged run. Every other launch discards the lines, so
   // an ordinary user's terminal sees nothing.
   const markerSink = createMarkerSink(
-    () => process.env.RUN_E2E === '1',
+    () => process.env['RUN_E2E'] === '1',
     (line) => console.log(line)
   );
   await startApplication({markerSink});

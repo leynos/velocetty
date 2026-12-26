@@ -119,7 +119,7 @@ async function installDevExtensions(isDev_: boolean) {
     ).default;
 
   const extensions = [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS];
-  const forceDownload = Boolean(process.env.UPGRADE_EXTENSIONS);
+  const forceDownload = Boolean(process.env['UPGRADE_EXTENSIONS']);
 
   const results = await Promise.allSettled(
     extensions.map(async (extensionReference) => {
@@ -149,7 +149,7 @@ async function installDevExtensions(isDev_: boolean) {
 /** Composes main-process output reporting at startup. Example: createBackpressureDiagnostics(). */
 function createBackpressureDiagnostics(): BackpressureDiagnostics {
   return new BackpressureDiagnostics({
-    config: {debugEnabled: process.env.VELOCETTY_OUTPUT_DEBUG === '1'},
+    config: {debugEnabled: process.env['VELOCETTY_OUTPUT_DEBUG'] === '1'},
     now: () => performance.now(),
     info: (event) => console.info('[terminal-output]', event),
     warn: (event) => console.warn('[terminal-output]', event),

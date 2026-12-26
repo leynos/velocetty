@@ -59,7 +59,7 @@ export const RestartRequiredIndicator: React.FC<RestartRequiredIndicatorProps> =
 
   return (
     <span
-      className={`${styles.restartRequiredIndicator} ${className}`}
+      className={`${styles['restartRequiredIndicator']} ${className}`}
       title={tooltip}
       aria-label={ariaLabel}
       role="img"
@@ -95,7 +95,7 @@ export const InlineRestartWarning: React.FC<InlineRestartWarningProps> = ({class
   }
 
   return (
-    <div className={styles.inlineRestartWarning} role="alert">
+    <div className={styles['inlineRestartWarning']} role="alert">
       {message}
     </div>
   );
@@ -146,8 +146,8 @@ export const ConfigReloadBadge: React.FC<ConfigReloadBadgeProps> = ({
 
   const content = (
     <>
-      <span className={styles.badgeIcon}>⟳</span>
-      <span className={styles.badgeText}>
+      <span className={styles['badgeIcon']}>⟳</span>
+      <span className={styles['badgeText']}>
         {label}
         {pendingCount !== undefined && pendingCount > 0 && ` (${pendingCount})`}
       </span>
@@ -157,7 +157,7 @@ export const ConfigReloadBadge: React.FC<ConfigReloadBadgeProps> = ({
   // Render as non-interactive element when no onClick handler provided
   if (!onClick) {
     return (
-      <output className={styles.configReloadBadge} aria-label={ariaLabel}>
+      <output className={styles['configReloadBadge']} aria-label={ariaLabel}>
         {content}
       </output>
     );
@@ -166,7 +166,7 @@ export const ConfigReloadBadge: React.FC<ConfigReloadBadgeProps> = ({
   return (
     <button
       type="button"
-      className={styles.configReloadBadgeButton}
+      className={styles['configReloadBadgeButton']}
       onClick={onClick}
       title={title ?? ariaLabel}
       aria-label={ariaLabel}
@@ -228,7 +228,7 @@ export const LiveReloadIndicator: React.FC<LiveReloadIndicatorProps> = ({
   }
 
   return (
-    <span className={styles.liveReloadIndicator} title={tooltip} aria-label={ariaLabel} role="img">
+    <span className={styles['liveReloadIndicator']} title={tooltip} aria-label={ariaLabel} role="img">
       {children ?? '⚡'}
     </span>
   );

@@ -38,18 +38,18 @@ const SCHEMA_PATH = 'shared/schemas/schema.json';
 const readSchemaProperties = (): JsonObject => {
   const raw = fs.readFileSync(path.join(process.cwd(), SCHEMA_PATH), 'utf8');
   const schema: unknown = JSON.parse(raw);
-  if (!isJsonObject(schema) || !isJsonObject(schema.definitions)) {
+  if (!isJsonObject(schema) || !isJsonObject(schema['definitions'])) {
     throw new Error('schema.json has no definitions object');
   }
-  const section = schema.definitions['Partial<configOptions>'];
-  if (!isJsonObject(section) || !isJsonObject(section.properties)) {
+  const section = schema['definitions']['Partial<configOptions>'];
+  if (!isJsonObject(section) || !isJsonObject(section['properties'])) {
     throw new Error('schema.json has no Partial<configOptions> properties');
   }
-  return section.properties;
+  return section['properties'];
 };
 
 const schemaEnumOptions = (property: JsonObject): readonly string[] | undefined => {
-  const members = property.enum;
+  const members = property['enum'];
   if (!Array.isArray(members) || !members.every((member) => isString(member))) {
     return undefined;
   }
@@ -57,8 +57,8 @@ const schemaEnumOptions = (property: JsonObject): readonly string[] | undefined 
 };
 
 const controlKindFor = (property: JsonObject): string => {
-  const type = property.type;
-  if (type === undefined && property.enum !== undefined) {
+  const type = property['type'];
+  if (type === undefined && property['enum'] !== undefined) {
     return schemaEnumOptions(property) === undefined ? 'mixed-enum' : 'enum';
   }
   if (isString(type)) {
@@ -67,7 +67,7 @@ const controlKindFor = (property: JsonObject): string => {
   if (Array.isArray(type)) {
     return 'union';
   }
-  if (property.$ref !== undefined) {
+  if (property['$ref'] !== undefined) {
     return 'ref';
   }
   return 'unknown';

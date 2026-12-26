@@ -68,7 +68,7 @@ type RunLogs = {stdout: string; stderr: string; rendererConsole: string[]};
 const launchPackagedApp = async (isolatedEnvironment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) => {
   const {pathToBinary, launchArgs} = resolveLaunchConfig();
   // A developer can run this lane without a display; CI supplies one.
-  const headlessArgs = process.env.E2E_OZONE_HEADLESS === '1' ? ['--ozone-platform=headless'] : [];
+  const headlessArgs = process.env['E2E_OZONE_HEADLESS'] === '1' ? ['--ozone-platform=headless'] : [];
   await fs.access(pathToBinary);
   return withTimeout(
     _electron.launch({
@@ -103,7 +103,7 @@ const attachRunArtefacts = async (testInfo: TestInfo, logs: RunLogs): Promise<vo
 };
 
 const configPathFor = (environment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>): string =>
-  path.join(environment.env.XDG_CONFIG_HOME, 'Hyper', 'config.json5');
+  path.join(environment.env['XDG_CONFIG_HOME'], 'Hyper', 'config.json5');
 
 const readConfig = (configPath: string): Promise<string> => fs.readFile(configPath, 'utf8');
 

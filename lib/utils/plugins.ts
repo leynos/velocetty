@@ -172,7 +172,7 @@ const registerRuntimeProvider = (
     priority: provider.priority,
     provideDecoration: (context) => {
       const runtimeSettings = resolveRuntimePluginSettings(manifest);
-      if (runtimeSettings.enabled === false) {
+      if (runtimeSettings['enabled'] === false) {
         return;
       }
 
@@ -284,10 +284,10 @@ function exposeDecorated<P extends Record<string, any>>(
 ): React.ComponentClass<P, unknown> {
   return class DecoratedComponent extends React.Component<P> {
     onRef = (decorated_: any) => {
-      if (this.props.onDecorated) {
+      if (this.props['onDecorated']) {
         try {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-          this.props.onDecorated(decorated_);
+          this.props['onDecorated'](decorated_);
         } catch (error) {
           notify('Plugin error', `Error occurred. Check Developer Tools for details`, {error: error});
         }
