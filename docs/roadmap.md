@@ -134,12 +134,8 @@ Scope notes:
     gates.
   - [x] Stabilize Windows CI on x64 and add a Windows aarch64 lane if runner and
     toolchain support is available.
-  - [x] If Windows aarch64 cannot be enabled, document the blocker and create a
-    tracked follow-up item with explicit ownership. Tracking issue:
-    `WINARM64-001` in `docs/tracking-issues.md`.
-    Upstream blocker:
-    [oven-sh/bun#9824](https://github.com/oven-sh/bun/issues/9824) (Bun on
-    Windows aarch64).
+  - [x] Enable the Windows aarch64 lane with native Bun and Node. Track
+    hosted validation in [#35](https://github.com/leynos/velocetty/issues/35).
   - [x] Success criteria: CI lanes are green for macOS aarch64, Linux aarch64,
     and Windows x64; armv7 lanes are removed; Windows aarch64 is either running
     in CI or explicitly tracked as blocked with a documented mitigation path.

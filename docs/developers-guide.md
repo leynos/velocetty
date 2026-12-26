@@ -1639,14 +1639,10 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   `.mts` file in the repository checked out as CRLF even though its committed
   blob was LF-clean. When adding a file with an extension absent from
   `.gitattributes`, add the rule in the same change.
-- Windows aarch64 CI is currently blocked by upstream Bun distribution support.
-  Evidence (captured 2026-02-25): latest Bun release `bun-v1.3.9` (published
-  2026-02-08) includes `bun-windows-x64*` assets and no Windows arm64 asset.
-- Mitigation and ownership are tracked in `WINARM64-001` in
-  `docs/tracking-issues.md` (issue:
-  [#35](https://github.com/leynos/velocetty/issues/35), owner: `@leynos`).
-  Re-evaluate lane enablement when a Bun release publishes a Windows arm64
-  artefact and `setup-bun` supports it.
+- Node CI runs the same Windows install, lint, test, and build steps on
+  `windows-2022` (x64) and `windows-11-arm` (arm64). The arm64 lane checks that
+  both Node and Bun report `arm64` before installing dependencies. The pinned
+  Bun 1.4.3 includes a native Windows aarch64 build.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
