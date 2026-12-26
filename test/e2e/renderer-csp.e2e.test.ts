@@ -29,6 +29,56 @@ const launchTarget = () => {
   };
 };
 
+/** Exercises the image addon inside Playwright's serialized page callback. */
+const measureSixelImageUsage = async () => {
+  type ImageAddon = {readonly storageUsage: number};
+  type Terminal = {
+    readonly _addonManager?: {readonly _addons?: ReadonlyArray<{readonly instance: unknown}>};
+    write(data: string, callback: () => void): void;
+  };
+  type Fiber = {readonly stateNode?: {readonly term?: Terminal}; readonly return?: Fiber};
+
+  const readInitialFiber = (): Fiber => {
+    const wrapper = document.querySelector('.term_wrapper');
+    if (!wrapper) throw new Error('The active terminal wrapper is missing.');
+    const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$'));
+    if (!key) throw new Error('The terminal React fibre is missing.');
+
+    // SAFETY: React stores its fibre on this property; every field is
+    // checked before use and traversal stops at the first missing link.
+    return Object.getOwnPropertyDescriptor(wrapper, key)?.value as Fiber;
+  };
+
+  const findTerminal = (): Terminal => {
+    let fiber: Fiber | undefined = readInitialFiber();
+    for (let depth = 0; depth < 80 && fiber; depth += 1) {
+      const term = fiber.stateNode?.term;
+      if (term?.write) return term;
+      fiber = fiber.return;
+    }
+    throw new Error('The active xterm instance is missing.');
+  };
+
+  const findImageAddon = (term: Terminal): ImageAddon => {
+    const addon = term._addonManager?._addons
+      ?.map(({instance}) => instance)
+      .find(
+        (instance): instance is ImageAddon =>
+          typeof instance === 'object' && instance !== null && 'storageUsage' in instance
+      );
+    if (!addon) throw new Error('The image addon is not active.');
+    return addon;
+  };
+
+  const term = findTerminal();
+  const addon = findImageAddon(term);
+  const before = addon.storageUsage;
+  // The sequence defines a small red sixel tile and exercises the addon's
+  // WebAssembly decode path under the renderer policy.
+  await new Promise<void>((resolve) => term.write('\x1BPq#0;2;100;0;0#0!10~\x1B\\', resolve));
+  return {before, after: addon.storageUsage};
+};
+
 e2eTest(
   'renders a sixel image without a CSP error',
   async () => {
@@ -50,43 +100,7 @@ e2eTest(
       const monitor = startRendererConsoleMonitor(page);
       try {
         await waitForRendererReady(page, timeoutMs);
-        const imageUsage = await page.evaluate(async () => {
-          type ImageAddon = {readonly storageUsage: number};
-          type Terminal = {
-            readonly _addonManager?: {readonly _addons?: ReadonlyArray<{readonly instance: unknown}>};
-            write(data: string, callback: () => void): void;
-          };
-          type Fiber = {readonly stateNode?: {readonly term?: Terminal}; readonly return?: Fiber};
-
-          const wrapper = document.querySelector('.term_wrapper');
-          if (!wrapper) throw new Error('The active terminal wrapper is missing.');
-          const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$'));
-          if (!key) throw new Error('The terminal React fibre is missing.');
-
-          // SAFETY: React stores its fibre on this property; every field is
-          // checked before use and traversal stops at the first missing link.
-          let fiber = Object.getOwnPropertyDescriptor(wrapper, key)?.value as Fiber | undefined;
-          for (let depth = 0; depth < 80 && fiber; depth += 1) {
-            const term = fiber.stateNode?.term;
-            if (term?.write) {
-              const addon = term._addonManager?._addons
-                ?.map(({instance}) => instance)
-                .find(
-                  (instance): instance is ImageAddon =>
-                    typeof instance === 'object' && instance !== null && 'storageUsage' in instance
-                );
-              if (!addon) throw new Error('The image addon is not active.');
-
-              const before = addon.storageUsage;
-              // The sequence defines a small red sixel tile and exercises the
-              // addon's WebAssembly decode path under the renderer policy.
-              await new Promise<void>((resolve) => term.write('\x1BPq#0;2;100;0;0#0!10~\x1B\\', resolve));
-              return {before, after: addon.storageUsage};
-            }
-            fiber = fiber.return;
-          }
-          throw new Error('The active xterm instance is missing.');
-        });
+        const imageUsage = await page.evaluate(measureSixelImageUsage);
 
         expect(imageUsage.after).toBeGreaterThan(imageUsage.before);
         expect(monitor.criticalErrors).toEqual([]);
