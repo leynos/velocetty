@@ -263,10 +263,7 @@ export const readActiveTerminalBuffer = async (
 export const waitForRendererReady = async (page: RendererReadyPage, timeoutMs: number) => {
   // The first window can still be navigating away from its blank document.
   // Playwright re-resolves locators across that navigation, unlike evaluate.
-  await page
-    .locator('#mount :is(.xterm, .term_term, .tabs_list)')
-    .first()
-    .waitFor({state: 'attached', timeout: timeoutMs});
+  await page.locator('#mount :is(.xterm, .term_term)').first().waitFor({state: 'attached', timeout: timeoutMs});
 };
 
 type RendererConsoleMonitor = Readonly<{

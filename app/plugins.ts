@@ -22,6 +22,7 @@ import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runt
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
+import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
 import {install} from './plugins/install';
@@ -511,8 +512,10 @@ function decorateClass(base: any, key: string) {
   return decorateEntity(base, key, 'function');
 }
 
+const pluginAdvice = createCustomCssAdvisoryReporter({notify});
+
 export const getDeprecatedConfig = () => {
-  const deprecated: Record<string, {css: string[]}> = {};
+  const deprecated: Record<string, {css: string[]; retiredHooks: string[]}> = {};
   const baseConfig = config.getConfig();
   modules.forEach((plugin) => {
     if (!plugin.decorateConfig) {
@@ -531,10 +534,11 @@ export const getDeprecatedConfig = () => {
       return;
     }
     const pluginCSSDeprecated = config.getDeprecatedCSS(configTmp);
-    if (pluginCSSDeprecated.length === 0) {
+    const retiredHooks = pluginAdvice.reportPlugin(plugin._name, baseConfig.css, configTmp.css);
+    if (pluginCSSDeprecated.length === 0 && retiredHooks.length === 0) {
       return;
     }
-    deprecated[plugin._name] = {css: pluginCSSDeprecated};
+    deprecated[plugin._name] = {css: pluginCSSDeprecated, retiredHooks};
   });
   return deprecated;
 };

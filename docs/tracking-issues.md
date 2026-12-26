@@ -390,3 +390,14 @@ Issue: [#35](https://github.com/leynos/velocetty/issues/35)
   documented.
 - `docs/developers-guide.md` and roadmap item `1.4.15` are updated to reflect
   the unblocked state.
+
+## CSSCOMPAT-001 Retired Hyper selectors
+
+- Status: Open
+- Owner: Velocetty maintainers
+- Review by: 26 March 2027 or roadmap 6.1.1, whichever comes first
+- Issue: [#290](https://github.com/leynos/velocetty/issues/290)
+
+Warn configuration and plug-in authors about retired names and document the
+supported surface. At review, decide which groups need additional stable hooks
+using reported breakages. New entries must specify a date and an event trigger.
