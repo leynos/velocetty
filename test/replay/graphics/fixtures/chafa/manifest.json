@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "chafaVersion": "1.18.3",
+  "geometry": {
+    "pixels": [120, 54],
+    "cells": [40, 18]
+  },
+  "frames": [
+    {
+      "span": 2.8,
+      "image": "zoom-0.png",
+      "imageSha256": "e34714807265c1f27992774c42efc0c3328c0bd98a52e63e6d8851dfecd4c402",
+      "traces": [
+        {
+          "symbol": "quad",
+          "path": "zoom-0-quad.ansi",
+          "sha256": "64e24ed1ba3082ecfab5fcc7fe40f004fff2490210218f0564e77eb84274a7e9"
+        },
+        {
+          "symbol": "sextant",
+          "path": "zoom-0-sextant.ansi",
+          "sha256": "0d93f41723db386ef51c7a7613045bfa8f2f18685dff6e4ac2040cef70566a07"
+        },
+        {
+          "symbol": "braille",
+          "path": "zoom-0-braille.ansi",
+          "sha256": "494e98ba8c93574f382145e40447d68c9e3ddc181c111d36d3887d2e94a3c62f"
+        },
+        {
+          "symbol": "legacy",
+          "path": "zoom-0-legacy.ansi",
+          "sha256": "28114a8da94523442bd39d36a884e4193d19954e69227bdf89ce49e757c0dfcf"
+        }
+      ]
+    },
+    {
+      "span": 1.4,
+      "image": "zoom-1.png",
+      "imageSha256": "b0602b60e30762178551137c90faa6a545bc27b4cd37084ab8304ce9680b7243",
+      "traces": [
+        {
+          "symbol": "quad",
+          "path": "zoom-1-quad.ansi",
+          "sha256": "fb4b232e4a7883f3ca537fefa0382f032c77453d1e44aa3bb52942ea77733163"
+        },
+        {
+          "symbol": "sextant",
+          "path": "zoom-1-sextant.ansi",
+          "sha256": "ba0e8929533ddfd61fa9460bf0ee3824d547a9fd62f2a99c02790d4efb17d09d"
+        },
+        {
+          "symbol": "braille",
+          "path": "zoom-1-braille.ansi",
+          "sha256": "fa3b0fdeaaaa460000320e90fe82c63fcd671936f7c329161451a2252a17206f"
+        },
+        {
+          "symbol": "legacy",
+          "path": "zoom-1-legacy.ansi",
+          "sha256": "718042ce62e8f95a73a2b4bfec292baaa17201de36841c04fb977e39f19e1286"
+        }
+      ]
+    },
+    {
+      "span": 0.7,
+      "image": "zoom-2.png",
+      "imageSha256": "26e6a692dc8071824c64c81a860e9e4991abe3ce519820e684c2628643753238",
+      "traces": [
+        {
+          "symbol": "quad",
+          "path": "zoom-2-quad.ansi",
+          "sha256": "70ab7e0e2264b50ed7982072a6bfd31c4d819bbe085fbaf76f6da6c040ebb2dc"
+        },
+        {
+          "symbol": "sextant",
+          "path": "zoom-2-sextant.ansi",
+          "sha256": "a0c26e7459ff85e17f3271f32fb8c0b672877263048125702af2efc4d87576c1"
+        },
+        {
+          "symbol": "braille",
+          "path": "zoom-2-braille.ansi",
+          "sha256": "d7070b84292a7471f9614a465a931742ef43b6541de108322029279d1b9f2717"
+        },
+        {
+          "symbol": "legacy",
+          "path": "zoom-2-legacy.ansi",
+          "sha256": "7221b73067d2a257a0d3cd1fdc5dccc3dd80fb86cab0dda3c269fb8db29ea033"
+        }
+      ]
+    },
+    {
+      "span": 0.35,
+      "image": "zoom-3.png",
+      "imageSha256": "3bc2bc2036a95ab8faf3049a3c488a3f9772d62a542d927d0153e109ec9f3ae8",
+      "traces": [
+        {
+          "symbol": "quad",
+          "path": "zoom-3-quad.ansi",
+          "sha256": "5aa87740e41906557e0450b63c3875b8c1f461f4932aa237d58c3ad646aa19e9"
+        },
+        {
+          "symbol": "sextant",
+          "path": "zoom-3-sextant.ansi",
+          "sha256": "2358340e91a7d6aa106721bae10f68769b7a46265968c9f0f5e202caeff7250f"
+        },
+        {
+          "symbol": "braille",
+          "path": "zoom-3-braille.ansi",
+          "sha256": "1493892c263c92a4a0fb0be8f30112c69a1c6e8e8598d5339edfbf2bd6657688"
+        },
+        {
+          "symbol": "legacy",
+          "path": "zoom-3-legacy.ansi",
+          "sha256": "5122eaf9722cb406f980a4ec3013013c1888fd1aa90cc417b7e6903aa7899246"
+        }
+      ]
+    }
+  ]
+}
