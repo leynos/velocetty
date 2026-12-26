@@ -1,4 +1,4 @@
-/** @file Verifies the package-boundary checker rejects runtime `@shared/*` in `app/`. */
+/** @file Verifies the package-boundary checker enforces application and renderer import rules. */
 import {spawnSync} from 'node:child_process';
 import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -62,6 +62,27 @@ type CheckerCase = {
 };
 
 const CHECKER_CASES: readonly CheckerCase[] = [
+  {
+    content: "require('@frontend/view');\n",
+    expectedOutput: '[backend] app/alias.cts: @frontend/view',
+    fixtureName: 'alias.cts',
+    isRejected: true,
+    title: 'CommonJS cannot load the frontend through an alias'
+  },
+  {
+    content: "require('../lib/view');\n",
+    expectedOutput: '[backend] app/relative.ts: ../lib/view',
+    fixtureName: 'relative.ts',
+    isRejected: true,
+    title: 'CommonJS cannot load the renderer through a relative path'
+  },
+  {
+    content: "require('./local');\n// require('@frontend/view');\n",
+    expectedOutput: 'Package boundary check passed.',
+    fixtureName: 'local.cts',
+    isRejected: false,
+    title: 'local CommonJS imports pass and comments do not create dependencies'
+  },
   {
     content:
       "import type {A} from '@shared/types/config';\nimport {type B} from '@shared/types/other';\nexport type Both = A | B;\n",
