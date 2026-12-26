@@ -34,15 +34,7 @@ test('typecheck project inherits noImplicitOverride from the strict base', async
   ]);
   const baseConfig: unknown = JSON.parse(baseSource);
   const typecheckConfig: unknown = JSON.parse(typecheckSource);
-  if (
-    !isJsonObject(baseConfig) ||
-    !isJsonObject(baseConfig.compilerOptions) ||
-    !isJsonObject(typecheckConfig) ||
-    !isJsonObject(typecheckConfig.compilerOptions)
-  ) {
-    throw new Error('Expected both TypeScript configurations to contain compiler options.');
-  }
 
-  expect(baseConfig.compilerOptions.noImplicitOverride).toBe(true);
-  expect(typecheckConfig.compilerOptions.noImplicitOverride).toBeUndefined();
+  expect(baseConfig).toHaveProperty('compilerOptions.noImplicitOverride', true);
+  expect(typecheckConfig).not.toHaveProperty('compilerOptions.noImplicitOverride');
 });
