@@ -6,7 +6,7 @@
  * movement includes the settings tab while the terminal keeps its session.
  */
 import {stat} from 'node:fs';
-import type {Stats} from 'node:fs';
+import {openPath} from './open-path';
 
 import type parseUrl from 'parse-url';
 import {php_escapeshellcmd as escapeShellCmd} from 'php-escape-shell';
@@ -272,23 +272,22 @@ export function openFile(path: string) {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        stat(path, (err: any, stats: Stats) => {
+        stat(path, (err, stats) => {
           if (err) {
             notify('Unable to open path', `"${path}" doesn't exist.`, {error: err});
-          } else {
-            let command = escapeShellCmd(path).replaceAll(' ', String.raw`\ `);
-            if (stats.isDirectory()) {
-              command = `cd ${command}\n`;
-            } else if (stats.isFile() && isExecutable(stats)) {
-              command += '\n';
-            }
-            transport.once('session add', ({uid}) => {
-              transport.once('session data', () => {
-                dispatch(sendSessionData({uid, data: command}));
-              });
-            });
+            dispatch(requestSession());
+            return;
           }
-          dispatch(requestSession());
+          openPath(path, stats.isDirectory(), {
+            start: (cwd) => dispatch(requestSession(undefined, {cwd})),
+            queueFile: (file) => {
+              const command = escapeShellCmd(file).replaceAll(' ', String.raw`\ `);
+              const data = stats.isFile() && isExecutable(stats) ? command + '\n' : command;
+              transport.once('session add', ({uid}) => {
+                transport.once('session data', () => dispatch(sendSessionData({uid, data})));
+              });
+            }
+          });
         });
       }
     });
