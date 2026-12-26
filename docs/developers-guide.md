@@ -67,8 +67,9 @@ build leg without changing the product's cross-platform toolchain matrix.
   compose PostCSS transforms before CSS module scoping so shared token imports
   remain stable.
 - Preserve legacy global selectors only when an upstream plugin path depends on
-  them, such as `:global(.tabs_list)` in `tabs.module.css`; document every new
-  compatibility class at usage site.
+  them. Follow
+  [ADR 012](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md) and
+  document every new compatibility class at usage site.
 - Centralize reusable token values in component-level custom properties
   (for example `--search-*`, `--tab-*`, `--header-*`) and avoid magic literals
   in `.module.css` declarations.
