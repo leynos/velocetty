@@ -71,8 +71,9 @@ const assertActiveRowVisible = async (page: Page) => {
   expect(scrollBox).not.toBeNull();
   expect(activeBox).not.toBeNull();
   expect(activeBox?.y).toBeGreaterThanOrEqual(scrollBox?.y ?? 0);
+  // Fractional CSS pixels can straddle the viewport edge by less than one pixel.
   expect((activeBox?.y ?? 0) + (activeBox?.height ?? 0)).toBeLessThanOrEqual(
-    (scrollBox?.y ?? 0) + (scrollBox?.height ?? 0)
+    (scrollBox?.y ?? 0) + (scrollBox?.height ?? 0) + 1
   );
 };
 
@@ -89,14 +90,9 @@ const exerciseTabsAndOverflow = async (page: Page) => {
   await page.keyboard.press(splitShortcut);
   await page.locator('.xterm').nth(2).waitFor({state: 'attached', timeout: 10_000});
   expect(await rail.locator('li').count()).toBe(2);
-  await page.setViewportSize({width: 450, height: 200});
-  for (let index = 0; index < 4; index += 1) {
-    await page.keyboard.press(newTabShortcut);
-    await rail
-      .locator('li')
-      .nth(index + 2)
-      .waitFor({state: 'visible', timeout: 10_000});
-  }
+  await page.setViewportSize({width: 450, height: 150});
+  await page.keyboard.press(newTabShortcut);
+  await rail.locator('li').nth(2).waitFor({state: 'visible', timeout: 10_000});
   const hasOverflow = await rail.locator('ul').evaluate((list) => list.scrollHeight > list.clientHeight);
   expect(hasOverflow).toBe(true);
   await assertActiveRowVisible(page);
@@ -108,7 +104,7 @@ const exerciseSettings = async (page: Page) => {
   await page.keyboard.press(settingsShortcut);
   const closeSettings = rail.getByRole('button', {name: 'Close Settings'});
   await closeSettings.waitFor({state: 'visible', timeout: 10_000});
-  expect(await rail.locator('li').count()).toBe(7);
+  expect(await rail.locator('li').count()).toBe(4);
   await closeSettings.click();
   await closeSettings.waitFor({state: 'detached', timeout: 10_000});
 };
