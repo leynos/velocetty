@@ -1,3 +1,5 @@
+/** @file Fetch and validate notifications for the active renderer. */
+import {notificationLink} from './utils/notification-link';
 import type {BrowserWindow} from 'electron';
 
 import fetch from 'electron-fetch';
@@ -14,7 +16,7 @@ const NEWS_URL = 'https://hyper-news.now.sh';
 const notificationSchema = z
   .object({
     text: z.string(),
-    url: z.string().nullable().default(null),
+    url: notificationLink,
     dismissable: z.boolean().default(true)
   })
   .loose();

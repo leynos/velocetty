@@ -161,10 +161,10 @@ const rendererEventSchemas: RendererEventSchemaMap = {
     releaseUrl: z.string(),
     canInstall: z.boolean()
   }),
-  'open ssh': z.custom<RendererEvents['open ssh']>(
-    (value): value is RendererEvents['open ssh'] => z.record(z.string(), z.json()).safeParse(value).success,
-    'Expected a parsed SSH URL payload object.'
-  ),
+  'open ssh': z
+    .string()
+    .max(2048)
+    .regex(/^ssh:\/\//i),
   'open file': z.object({path: z.string()}),
   'move jump req': z.union([z.number(), z.literal('last')]),
   'split request horizontal': splitRequestParamsSchema,
@@ -389,8 +389,8 @@ const registerRendererTransportEventHandlers = (
   register('open file', ({path}) => {
     store.dispatch(actions.uiActions.openFile(path));
   });
-  register('open ssh', (parsedUrl) => {
-    store.dispatch(actions.uiActions.openSSH(parsedUrl));
+  register('open ssh', (sshUrl) => {
+    store.dispatch(actions.uiActions.openSSH(sshUrl));
   });
   register('update available', ({releaseName, releaseNotes, releaseUrl, canInstall}) => {
     store.dispatch(actions.updaterActions.updateAvailable({releaseName, notes: releaseNotes, releaseUrl, canInstall}));

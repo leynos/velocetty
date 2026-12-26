@@ -3,8 +3,6 @@ import type {ExecFileOptions, ExecOptions} from 'node:child_process';
 
 import type {IpcMain, IpcRenderer} from 'electron';
 
-import type parseUrl from 'parse-url';
-
 import type {CommandDefinition, CommandId} from './commands';
 import type {configOptions} from './config';
 import type {SettingsIpcCommands} from '../settings/protocol';
@@ -122,7 +120,7 @@ export type RendererEvents = {
   ready: never;
   'add notification': {text: string; url: string | null; dismissable: boolean};
   'update available': {releaseNotes: string; releaseName: string; releaseUrl: string; canInstall: boolean};
-  'open ssh': ReturnType<typeof parseUrl>;
+  'open ssh': string;
   'open file': {path: string};
   'move jump req': number | 'last';
   'reset fontSize req': never;
