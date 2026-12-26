@@ -200,6 +200,9 @@ hidden cursor and 43 retained the cursor. Matching final cells cannot establish
 atomic presentation or cursor visibility. The original four-block measurements
 predate the timed writer and should be kept separate.
 
+The [scrolling-region comparison](baud-to-the-bone-scrolling-region.md) adds
+stationary-row checks on Canvas and software WebGL in 5.3 and scoped 5.5 builds.
+
 Block promotion on any other cell, cursor, prefix or settled picture mismatch,
 missing sentinel, or excess live context. Investigate delayed first frames.
 Each checkpoint allows at most twelve captures. A delay means the first capture
