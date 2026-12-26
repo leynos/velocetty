@@ -1,4 +1,5 @@
 /** @file Bounded main-process PTY backpressure metrics and transition logs. */
+import {boundedMetric as bounded, increment} from '../utils/telemetry-policy';
 import type {OutputDiagnosticsConfig} from '@shared/types/output-diagnostics';
 import type {SessionId} from '@shared/types/common';
 
@@ -34,9 +35,6 @@ export type BackpressureDiagnosticsPort = Pick<
   'recordBackpressure' | 'recordRejectedIpc' | 'beginSessionOutputBarrier'
 >;
 
-const bounded = (value: number): number =>
-  Number.isFinite(value) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, value)) : 0;
-const increment = (value: number): number => bounded(value + 1);
 const NOOP_BARRIER_FINISHER: (outcome: SessionOutputBarrierOutcome) => void = () => {};
 
 /** Brackets a synchronous lookup and restore, including closure and exceptions.

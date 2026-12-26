@@ -1,9 +1,16 @@
-/** @file Emit the portable byte counter for the standalone Electron app project.
- * Run `bun bin/sync-output-runtime.ts` after changing either shared source.
+/** @file Emit the portable output policies for the standalone Electron app project.
+ * Run `bun bin/sync-output-runtime.ts` after changing a shared policy.
  */
 import {readFile, writeFile} from 'node:fs/promises';
 
-for (const name of ['utf8-byte-length', 'output-byte-accounting', 'offset-policy', 'offset-admission']) {
+for (const name of [
+  'metric-range',
+  'telemetry-policy',
+  'utf8-byte-length',
+  'output-byte-accounting',
+  'offset-policy',
+  'offset-admission'
+]) {
   const source = await readFile(`shared/src/${name}.ts`, 'utf8');
   await writeFile(
     `app/utils/${name}.ts`,
