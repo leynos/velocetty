@@ -32,7 +32,7 @@ type StepOutcome<T> =
   | {
       readonly kind: 'refused';
       readonly reason: ConfigWriteFailureReason;
-      readonly diagnostics?: readonly configValidationDiagnostic[];
+      readonly diagnostics?: readonly configValidationDiagnostic[] | undefined;
     };
 
 /** One edit and the guard that vets it, applied to a loaded document. */
@@ -121,7 +121,7 @@ export type ConfigDocumentEditResult =
   | {
       readonly kind: 'refused';
       readonly reason: ConfigWriteFailureReason;
-      readonly diagnostics?: readonly configValidationDiagnostic[];
+      readonly diagnostics?: readonly configValidationDiagnostic[] | undefined;
     };
 
 /**

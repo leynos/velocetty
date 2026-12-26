@@ -5,7 +5,7 @@ import React from 'react';
 import Color from 'color';
 import isEqual from 'lodash/isEqual';
 import {Terminal} from 'xterm';
-import type {ITerminalOptions, IDisposable} from 'xterm';
+import type {ITerminalOptions, IDisposable, ITheme} from 'xterm';
 import {CanvasAddon} from 'xterm-addon-canvas';
 import {FitAddon} from 'xterm-addon-fit';
 import {ImageAddon} from 'xterm-addon-image';
@@ -55,8 +55,8 @@ type TimeMs = number & {readonly brand: 'TimeMs'};
 type RendererReportPayload = Readonly<{
   uid: RendererUid;
   type: RendererType;
-  reason?: RendererFallbackReason;
-  runtimeMetrics?: RendererRuntimeMetrics;
+  reason?: RendererFallbackReason | undefined;
+  runtimeMetrics?: RendererRuntimeMetrics | undefined;
 }>;
 
 // SAFETY: This constructor is used only for durations already measured in milliseconds.
@@ -176,6 +176,29 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
   // Set a background colour only if it is opaque
   const needTransparency = Color(props.backgroundColor).alpha() < 1;
   const backgroundColor = needTransparency ? 'rgba(0,0,0,0)' : props.backgroundColor;
+  const theme: ITheme = {
+    foreground: props.foregroundColor,
+    background: backgroundColor,
+    cursor: props.cursorColor,
+    selectionBackground: props.selectionColor,
+    black: props.colors.black,
+    red: props.colors.red,
+    green: props.colors.green,
+    yellow: props.colors.yellow,
+    blue: props.colors.blue,
+    magenta: props.colors.magenta,
+    cyan: props.colors.cyan,
+    white: props.colors.white,
+    brightBlack: props.colors.lightBlack,
+    brightRed: props.colors.lightRed,
+    brightGreen: props.colors.lightGreen,
+    brightYellow: props.colors.lightYellow,
+    brightBlue: props.colors.lightBlue,
+    brightMagenta: props.colors.lightMagenta,
+    brightCyan: props.colors.lightCyan,
+    brightWhite: props.colors.lightWhite
+  };
+  if (props.cursorAccentColor !== undefined) theme.cursorAccent = props.cursorAccentColor;
 
   return {
     macOptionIsMeta: props.modifierKeys.altIsMeta,
@@ -191,29 +214,7 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
     allowTransparency: needTransparency,
     macOptionClickForcesSelection: props.macOptionSelectionMode === 'force',
     ...(isWindows && props.windowsPty && {windowsPty: props.windowsPty}),
-    theme: {
-      foreground: props.foregroundColor,
-      background: backgroundColor,
-      cursor: props.cursorColor,
-      cursorAccent: props.cursorAccentColor,
-      selectionBackground: props.selectionColor,
-      black: props.colors.black,
-      red: props.colors.red,
-      green: props.colors.green,
-      yellow: props.colors.yellow,
-      blue: props.colors.blue,
-      magenta: props.colors.magenta,
-      cyan: props.colors.cyan,
-      white: props.colors.white,
-      brightBlack: props.colors.lightBlack,
-      brightRed: props.colors.lightRed,
-      brightGreen: props.colors.lightGreen,
-      brightYellow: props.colors.lightYellow,
-      brightBlue: props.colors.lightBlue,
-      brightMagenta: props.colors.lightMagenta,
-      brightCyan: props.colors.lightCyan,
-      brightWhite: props.colors.lightWhite
-    },
+    theme,
     screenReaderMode: props.screenReaderMode,
     overviewRulerWidth: 20,
     allowProposedApi: true

@@ -7,7 +7,7 @@ declare global {
       plugins: typeof import('../app/plugins');
       getWindows: () => Set<BrowserWindow>;
       getLastFocusedWindow: () => BrowserWindow | null;
-      windowCallback?: (win: BrowserWindow) => void;
+      windowCallback?: ((win: BrowserWindow) => void) | undefined;
       createWindow: (
         fn?: (win: BrowserWindow) => void,
         options?: {size?: [number, number]; position?: [number, number]},

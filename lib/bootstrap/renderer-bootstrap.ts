@@ -10,7 +10,7 @@ import type {OutputRegistry} from '../utils/output-registry';
 const noop = () => {};
 
 export type AddSessionDataParams = {uid: string; data: string; outputBytes?: number};
-export type SendSessionDataParams = {uid: string | null; data: string; escaped?: boolean};
+export type SendSessionDataParams = {uid: string | null; data: string; escaped?: boolean | undefined};
 export type AddNotificationParams = {text: string; url?: string | null; dismissable?: boolean};
 export type UpdateAvailableParams = {
   releaseName: string;

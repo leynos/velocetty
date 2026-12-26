@@ -55,7 +55,7 @@ const mapStateToProps = (state: HyperState) => {
       ...state_,
       updateShowing: true,
       updateVersion: ui.updateVersion,
-      updateNote: ui.updateNotes?.split('\n')[0],
+      updateNote: ui.updateNotes?.split('\n')[0] ?? null,
       updateReleaseUrl: ui.updateReleaseUrl,
       updateCanInstall: ui.updateCanInstall
     };
