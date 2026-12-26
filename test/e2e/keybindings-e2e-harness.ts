@@ -16,7 +16,7 @@ import {test} from 'bun:test';
 import {isJsonObject, isObject, isString} from '../../app/utils/runtime-guards';
 import {type createIsolatedE2EEnvironment, withTimeout} from './electron-e2e-helpers';
 
-const shouldRunE2E = process.env.RUN_E2E === '1';
+const shouldRunE2E = process.env['RUN_E2E'] === '1';
 
 /** The suite's test function: a real test when `RUN_E2E=1`, otherwise a skip. */
 export const e2eTest = shouldRunE2E ? test : test.skip;
@@ -44,7 +44,7 @@ const configFileNames = new Set([
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const developmentAppLaunchArgs =
-  process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1')
+  process.platform === 'linux' && (process.env['CI'] === 'true' || process.env['ELECTRON_DISABLE_SANDBOX'] === '1')
     ? ['node_modules/electron/cli.js', '--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs']
     : ['node_modules/electron/cli.js', 'dist/app/e2e-entry.mjs'];
 

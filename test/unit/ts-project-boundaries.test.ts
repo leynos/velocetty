@@ -12,10 +12,10 @@ const readWorkspaceFile = async (workspaceRelativePath: string) =>
 test('app/tsconfig includes shared runtime globals typing file', async () => {
   const appTsconfigRaw = await readWorkspaceFile('app/tsconfig.json');
   const parsedTsconfig: unknown = JSON.parse(appTsconfigRaw);
-  if (!isJsonObject(parsedTsconfig) || !Array.isArray(parsedTsconfig.include)) {
+  if (!isJsonObject(parsedTsconfig) || !Array.isArray(parsedTsconfig['include'])) {
     throw new Error('Expected app/tsconfig.json to contain an include array.');
   }
-  const includePaths = parsedTsconfig.include.filter(isString);
+  const includePaths = parsedTsconfig['include'].filter(isString);
 
   expect(includePaths).toContain('../typings/runtime-globals.d.ts');
 });
@@ -37,4 +37,6 @@ test('typecheck project inherits noImplicitOverride from the strict base', async
 
   expect(baseConfig).toHaveProperty('compilerOptions.noImplicitOverride', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noImplicitOverride');
+  expect(baseConfig).toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature', true);
+  expect(typecheckConfig).not.toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature');
 });

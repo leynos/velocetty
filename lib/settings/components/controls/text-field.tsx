@@ -5,6 +5,8 @@ import * as styles from './controls.module.css';
 
 import {keyHandlerFor, type FieldControlProps} from './types';
 
+const {control: controlClass} = styles;
+
 /**
  * Renders a text input. Enter commits, Escape reverts, and blur commits.
  *
@@ -15,7 +17,7 @@ export const TextField = (props: FieldControlProps): ReactElement<ComponentProps
   <input
     id={props.controlId}
     type="text"
-    className={styles.control}
+    className={controlClass}
     value={props.draft}
     disabled={props.isDisabled}
     aria-invalid={props.hasErrors}

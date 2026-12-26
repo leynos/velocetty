@@ -14,6 +14,14 @@ import type Term from './term';
 import TermGroup_ from './term-group';
 import * as styles from './terms.module.css';
 
+const {
+  termsTermGroup: termsTermGroupClass,
+  termsTermGroupActive: termsTermGroupActiveClass,
+  termsTerms: termsTermsClass,
+  termsTermsNotShifted: termsTermsNotShiftedClass,
+  termsTermsShifted: termsTermsShiftedClass
+} = styles;
+
 const TermGroup = decorate(TermGroup_, 'TermGroup');
 
 const isMac = /Mac/.test(navigator.userAgent);
@@ -99,7 +107,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     };
     return (
       <div
-        className={`${styles.termsTerms} ${shift ? styles.termsTermsShifted : styles.termsTermsNotShifted}`}
+        className={`${termsTermsClass} ${shift ? termsTermsShiftedClass : termsTermsNotShiftedClass}`}
         style={scrollbarStyle}
       >
         {this.props.customChildrenBefore}
@@ -156,7 +164,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
           });
 
           return (
-            <div key={`d${uid}`} className={`${styles.termsTermGroup} ${isActive ? styles.termsTermGroupActive : ''}`}>
+            <div key={`d${uid}`} className={`${termsTermGroupClass} ${isActive ? termsTermGroupActiveClass : ''}`}>
               <TermGroup key={uid} ref_={this.onRef} {...props} />
             </div>
           );

@@ -131,7 +131,8 @@ export const goldenPathPluginManifest: RuntimePluginManifest = {
       id: 'title-prefix',
       priority: 100,
       provideDecoration: (context, settings) => {
-        const prefix = isString(settings.tabPrefix) && settings.tabPrefix.trim().length > 0 ? settings.tabPrefix : 'GP';
+        const prefix =
+          isString(settings['tabPrefix']) && settings['tabPrefix'].trim().length > 0 ? settings['tabPrefix'] : 'GP';
         const baseTitle = context.title && context.title.length > 0 ? context.title : 'Shell';
         const activitySuffix = context.hasActivity ? '!' : '';
         return {

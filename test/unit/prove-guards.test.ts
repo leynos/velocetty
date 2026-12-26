@@ -172,7 +172,7 @@ const runProve = (fixture: Fixture) => {
     encoding: 'utf8',
     env: {
       ...withoutGitEnv(process.env),
-      PATH: `${path.join(fixture.root, 'fake-bin')}:${process.env.PATH ?? ''}`
+      PATH: `${path.join(fixture.root, 'fake-bin')}:${process.env['PATH'] ?? ''}`
     }
   });
   return {status: result.status ?? 1, stderr: result.stderr, stdout: result.stdout};

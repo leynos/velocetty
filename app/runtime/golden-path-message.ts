@@ -25,7 +25,7 @@ import {getRuntimePluginSettings} from './plugin-runtime';
  */
 export const getGoldenPathNotificationMessage = (): string => {
   const runtimeSettings = getRuntimePluginSettings(getConfig(), GOLDEN_PATH_PLUGIN_ID);
-  const configuredMessage = runtimeSettings.message;
+  const configuredMessage = runtimeSettings['message'];
   if (isString(configuredMessage) && configuredMessage.trim().length > 0) {
     return configuredMessage;
   }

@@ -24,6 +24,17 @@ import sum from 'lodash/sum';
 import type {SplitPaneProps} from '../../typings/hyper';
 import * as styles from './split-pane.module.css';
 
+const {
+  splitpaneDivider: splitpaneDividerClass,
+  splitpaneDividerHorizontal: splitpaneDividerHorizontalClass,
+  splitpaneDividerVertical: splitpaneDividerVerticalClass,
+  splitpanePane: splitpanePaneClass,
+  splitpanePanes: splitpanePanesClass,
+  splitpanePanesHorizontal: splitpanePanesHorizontalClass,
+  splitpanePanesVertical: splitpanePanesVerticalClass,
+  splitpaneShim: splitpaneShimClass
+} = styles;
+
 const KEYBOARD_RESIZE_STEP = 0.05;
 const KEYBOARD_PAGE_RESIZE_STEP = 0.1;
 
@@ -250,7 +261,7 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
   const sizes = props.sizes || Array.from({length: children.length}, () => 1 / children.length);
   return (
     <div
-      className={`${styles.splitpanePanes} ${direction === 'vertical' ? styles.splitpanePanesVertical : styles.splitpanePanesHorizontal}`}
+      className={`${splitpanePanesClass} ${direction === 'vertical' ? splitpanePanesVerticalClass : splitpanePanesHorizontalClass}`}
       ref={ref}
     >
       {children.map((child, i) => {
@@ -264,7 +275,7 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
 
         return (
           <React.Fragment key={i}>
-            <div className={styles.splitpanePane} style={style}>
+            <div className={splitpanePaneClass} style={style}>
               {child}
             </div>
             {i < children.length - 1 ? (
@@ -279,13 +290,13 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
                 aria-valuemax={Math.round((cumulativeBefore + sizes[i] + sizes[i + 1]) * 100)}
                 aria-valuenow={Math.round((cumulativeBefore + sizes[i]) * 100)}
                 style={{backgroundColor: borderColor}}
-                className={`${styles.splitpaneDivider} ${direction === 'vertical' ? styles.splitpaneDividerVertical : styles.splitpaneDividerHorizontal}`}
+                className={`${splitpaneDividerClass} ${direction === 'vertical' ? splitpaneDividerVerticalClass : splitpaneDividerHorizontalClass}`}
               />
             ) : null}
           </React.Fragment>
         );
       })}
-      <div style={{display: dragging ? 'block' : 'none'}} className={styles.splitpaneShim} />
+      <div style={{display: dragging ? 'block' : 'none'}} className={splitpaneShimClass} />
     </div>
   );
 });

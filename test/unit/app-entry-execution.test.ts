@@ -287,7 +287,7 @@ describe('the startup branch', () => {
     // The packaged build is what the end-to-end lane launches, so this entry
     // point has to produce markers too. Its sink reads the flag per line, which
     // is why the case can set it after the entry point was evaluated.
-    process.env.RUN_E2E = '1';
+    process.env['RUN_E2E'] = '1';
     try {
       await runEntryPoint(['--no-sandbox']);
       const sink = trace.markerSink();
@@ -297,12 +297,12 @@ describe('the startup branch', () => {
       sink('[e2e] renderer-ready');
       expect(output.lines).toEqual(['[e2e] renderer-ready']);
     } finally {
-      delete process.env.RUN_E2E;
+      delete process.env['RUN_E2E'];
     }
   });
 
   test.serial('a launch outside the lane discards the markers its sink receives', async () => {
-    delete process.env.RUN_E2E;
+    delete process.env['RUN_E2E'];
     await runEntryPoint(['--no-sandbox']);
     const sink = trace.markerSink();
     if (!sink) {

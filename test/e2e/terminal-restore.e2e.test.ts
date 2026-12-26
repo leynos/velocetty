@@ -17,9 +17,9 @@ import {
 } from './electron-e2e-helpers';
 import {capture, waitForCondition} from './terminal-restore-probe';
 
-const shouldRun = process.env.RUN_E2E === '1' && process.platform !== 'win32';
+const shouldRun = process.env['RUN_E2E'] === '1' && process.platform !== 'win32';
 const restoreTest = shouldRun ? test : test.skip;
-const timeoutMs = process.env.CI === 'true' ? 45_000 : 30_000;
+const timeoutMs = process.env['CI'] === 'true' ? 45_000 : 30_000;
 
 const counterFixtureCommand =
   `sh -c 'i=0; while [ "$i" -lt 40 ]; do printf "\\r\\033[KCOUNTER-%06d" "$i"; ` +
@@ -40,7 +40,7 @@ const launchPackagedApp = async (isolatedEnvironment: Awaited<ReturnType<typeof 
       executablePath: pathToBinary,
       args: [...launchArgs],
       env: {...isolatedEnvironment.env, VELOCETTY_OUTPUT_DEBUG: '1'},
-      timeout: process.env.CI === 'true' ? 30_000 : 20_000
+      timeout: process.env['CI'] === 'true' ? 30_000 : 20_000
     })
     .catch((error: unknown) => {
       const elapsed = Math.round(performance.now() - started);
@@ -217,7 +217,7 @@ const runRestoreScenario = async (
   readTransitionCount: () => number
 ) => {
   await waitForRendererReady(page, 20_000);
-  expect(await page.evaluate(() => process.env.VELOCETTY_OUTPUT_DEBUG ?? '')).toBe('1');
+  expect(await page.evaluate(() => process.env['VELOCETTY_OUTPUT_DEBUG'] ?? '')).toBe('1');
   await startCounterFixture(page);
   await switchAwayAndProduceWhileInactive(page, isolatedHome, surface);
   const transitionsBeforeRestore = await switchBackToOriginal(page, surface, readTransitionCount);

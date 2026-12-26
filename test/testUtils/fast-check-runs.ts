@@ -44,5 +44,5 @@ export const parseFastCheckRunCount = (raw?: string): number => {
  * @example
  * fc.assert(property, {numRuns: fastCheckRunCount()});
  */
-export const fastCheckRunCount = (raw: string | undefined = process.env.FAST_CHECK_NUM_RUNS): number =>
+export const fastCheckRunCount = (raw: string | undefined = process.env['FAST_CHECK_NUM_RUNS']): number =>
   parseFastCheckRunCount(raw);

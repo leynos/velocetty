@@ -7,6 +7,8 @@ import type {ControlDescriptor} from '../../panel-model';
 
 import {keyHandlerFor, type FieldControlProps} from './types';
 
+const {control: controlClass} = styles;
+
 type NumberControlProps = FieldControlProps & {readonly control: Extract<ControlDescriptor, {kind: 'number'}>};
 
 /**
@@ -22,7 +24,7 @@ export const NumberField = (props: NumberControlProps): ReactElement<ComponentPr
   <input
     id={props.controlId}
     type="text"
-    className={styles.control}
+    className={controlClass}
     inputMode={props.control.isInteger ? 'numeric' : 'decimal'}
     value={props.draft}
     disabled={props.isDisabled}

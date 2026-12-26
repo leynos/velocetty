@@ -217,9 +217,9 @@ const getPlatformPath = (platform: NodeJS.Platform) => (platform === 'win32' ? p
 
 const resolveDependencies = (options: CliApiOptions = {}): CliApiDependencies => ({
   env: options.env ?? {
-    APPDATA: process.env.APPDATA,
+    APPDATA: process.env['APPDATA'],
     NODE_ENV: process.env.NODE_ENV,
-    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME
+    XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME']
   },
   fsModule: options.fsModule ?? fs,
   gotClient: options.gotClient ?? got,
