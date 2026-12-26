@@ -18,6 +18,8 @@ if (process.argv.includes('--canvas')) requestedRenderer = 'canvas';
 if (process.argv.includes('--dom')) requestedRenderer = 'dom';
 const isStress = process.argv.includes('--stress');
 const buildRoot = path.resolve(process.env.BAUD_APP_ROOT ?? process.cwd());
+const gpuFlags =
+  process.env.BAUD_DISABLE_GPU === '1' ? ['--disable-gpu', '--ozone-platform=x11'] : ['--use-angle=swiftshader'];
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const steps = buildScrollingRegionTrace();
 
@@ -111,52 +113,46 @@ function observedFrame(state: TerminalSnapshot): Pick<ExpectedFrame, 'rows' | 'c
 
 async function rendererBackend(page: Page): Promise<'webgl' | 'canvas' | 'dom'> {
   if ((await liveContexts(page)) > 0) return 'webgl';
-  const hasCanvasAddon = await page.evaluate(() => {
-    type Fiber = {stateNode?: {canvasAddon?: object | null}; return?: Fiber};
-    const wrapper = document.querySelector('.term_wrapper');
-    if (!wrapper) throw new Error('Missing terminal wrapper');
-    const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$'));
-    if (!key) throw new Error('Missing terminal fibre');
-    // SAFETY: React owns the discovered fibre property on this mounted wrapper.
-    let fiber = (wrapper as Element & Record<string, Fiber | undefined>)[key];
-    while (fiber) {
-      if (fiber.stateNode?.canvasAddon) return true;
-      fiber = fiber.return;
-    }
-    return false;
-  });
-  return hasCanvasAddon ? 'canvas' : 'dom';
+  return (await page.locator('.term_active .xterm-rows').count()) > 0 ? 'dom' : 'canvas';
 }
 
 type VisualRows = Readonly<{firstTextTop: number; stride: number; textHeight: number}>;
 
-async function measureVisualRows(page: Page, picture: Buffer): Promise<VisualRows> {
-  const groups = await page.evaluate(async (encoded) => {
-    const binary = atob(encoded);
-    const bytes = Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0);
-    const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Cannot decode screenshot pixels');
-    context.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
-    const background = [data[0], data[1], data[2]];
-    const rows: {start: number; end: number}[] = [];
-    for (let y = 0; y < canvas.height; y++) {
-      let hasInk = false;
-      for (let x = 0; x < canvas.width && !hasInk; x++) {
-        const pixel = (y * canvas.width + x) * 4;
-        hasInk = background.some((value, channel) => Math.abs(data[pixel + channel] - value) > 30);
-      }
-      const last = rows.at(-1);
-      if (hasInk && last?.end !== y - 1) rows.push({start: y, end: y});
-      else if (hasInk && last) last.end = y;
+async function decodeInkRows(encoded: string): Promise<boolean[]> {
+  const binary = atob(encoded);
+  const bytes = Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0);
+  const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Cannot decode screenshot pixels');
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
+  const background = [data[0], data[1], data[2]];
+  return Array.from({length: canvas.height}, (_, y) => {
+    for (let x = 0; x < canvas.width; x++) {
+      const pixel = (y * canvas.width + x) * 4;
+      if (background.some((value, channel) => Math.abs(data[pixel + channel] - value) > 30)) return true;
     }
-    return rows;
-  }, picture.toString('base64'));
+    return false;
+  });
+}
+
+function inkGroups(inkRows: readonly boolean[]) {
+  const groups: {start: number; end: number}[] = [];
+  for (let y = 0; y < inkRows.length; y++) {
+    if (!inkRows[y]) continue;
+    const last = groups.at(-1);
+    if (last?.end === y - 1) last.end = y;
+    else groups.push({start: y, end: y});
+  }
+  return groups;
+}
+
+async function measureVisualRows(page: Page, picture: Buffer): Promise<VisualRows> {
+  const groups = inkGroups(await page.evaluate(decodeInkRows, picture.toString('base64')));
   if (groups.length < 4) throw new Error('Cannot measure four text rows in the setup picture');
   const gaps = groups
     .slice(1, 6)
@@ -199,36 +195,48 @@ async function pictureEvidence(page: Page, step: TraceStep, evidenceDir: string,
   };
 }
 
-async function replay(page: Page, home: string, cycle: number, evidenceDir: string, capturePictures: boolean) {
-  await resetTerminal(page);
-  let delivered = Buffer.alloc(0);
-  let guardBaseline: Record<number, string> = {};
-  let visualMetrics: VisualRows | undefined;
-  const checkpoints = [];
-  for (const step of steps) {
-    const chunks = cycle < 0 ? [step.bytes] : stressChunks(step.bytes, cycle);
-    for (const chunk of chunks) {
-      delivered = Buffer.concat([delivered, Buffer.from(chunk)]);
-      await deliver(page, home, chunk, delivered.length);
-    }
-    await twoFrames(page);
-    const state = await snapshot(page);
-    const observedBytes = Buffer.from(state.writes.map((sample) => sample.data).join(''));
-    const actual = observedFrame(state);
-    const differences = compareFrame(step.expected, actual);
-    if (state.columns !== geometry.columns || state.rows !== geometry.rows)
-      differences.push(`terminal geometry changed to ${state.columns}x${state.rows}`);
-    if (!observedBytes.equals(delivered)) differences.push('delivered bytes differ from the fixture prefix');
-    const visual = capturePictures ? await pictureEvidence(page, step, evidenceDir, visualMetrics) : null;
-    if (visual) visualMetrics = visual.metrics;
-    if (visual && step.id.endsWith('setup')) guardBaseline = visual.guards;
-    if (visual && !step.id.endsWith('setup')) {
-      for (const [row, hash] of Object.entries(visual.guards)) {
-        if (hash !== guardBaseline[Number(row)])
-          differences.push(`guard row ${Number(row) + 1} changed in the picture`);
-      }
-    }
-    const checkpoint = {
+type DeliveryOptions = Readonly<{page: Page; home: string; step: TraceStep; cycle: number; prior: Buffer}>;
+
+async function deliverChunks({page, home, step, cycle, prior}: DeliveryOptions) {
+  let delivered = prior;
+  const chunks = cycle < 0 ? [step.bytes] : stressChunks(step.bytes, cycle);
+  for (const chunk of chunks) {
+    delivered = Buffer.concat([delivered, Buffer.from(chunk)]);
+    await deliver(page, home, chunk, delivered.length);
+  }
+  return delivered;
+}
+
+type CheckpointOptions = Readonly<{
+  page: Page;
+  step: TraceStep;
+  evidenceDir: string;
+  delivered: Buffer;
+  capturePictures: boolean;
+  visualMetrics?: VisualRows;
+  guardBaseline: Record<number, string>;
+}>;
+
+function changedGuards(guards: Record<number, string>, baseline: Record<number, string>): string[] {
+  return Object.entries(guards)
+    .filter(([row, hash]) => hash !== baseline[Number(row)])
+    .map(([row]) => `guard row ${Number(row) + 1} changed in the picture`);
+}
+
+async function captureCheckpoint(options: CheckpointOptions) {
+  const {page, step, evidenceDir, delivered, capturePictures, visualMetrics, guardBaseline} = options;
+  await twoFrames(page);
+  const state = await snapshot(page);
+  const observedBytes = Buffer.from(state.writes.map((sample) => sample.data).join(''));
+  const actual = observedFrame(state);
+  const differences = compareFrame(step.expected, actual);
+  if (state.columns !== geometry.columns || state.rows !== geometry.rows)
+    differences.push(`terminal geometry changed to ${state.columns}x${state.rows}`);
+  if (!observedBytes.equals(delivered)) differences.push('delivered bytes differ from the fixture prefix');
+  const visual = capturePictures ? await pictureEvidence(page, step, evidenceDir, visualMetrics) : null;
+  if (visual && !step.id.endsWith('setup')) differences.push(...changedGuards(visual.guards, guardBaseline));
+  return {
+    checkpoint: {
       id: step.id,
       expected: step.expected,
       actual,
@@ -237,12 +245,43 @@ async function replay(page: Page, home: string, cycle: number, evidenceDir: stri
       delivered: sha256(delivered),
       visual,
       differences
-    };
+    },
+    visual
+  };
+}
+
+async function requireMatchingCheckpoint(
+  checkpoint: Awaited<ReturnType<typeof captureCheckpoint>>['checkpoint'],
+  evidenceDir: string
+) {
+  if (checkpoint.differences.length === 0) return;
+  await writeFile(path.join(evidenceDir, 'mismatch.json'), JSON.stringify(checkpoint, null, 2));
+  throw new ReplayMismatch(`${checkpoint.id}: ${checkpoint.differences.join('; ')}`);
+}
+
+type ReplayOptions = Readonly<{page: Page; home: string; cycle: number; evidenceDir: string; capturePictures: boolean}>;
+
+async function replay({page, home, cycle, evidenceDir, capturePictures}: ReplayOptions) {
+  await resetTerminal(page);
+  let delivered: Buffer = Buffer.alloc(0);
+  let guardBaseline: Record<number, string> = {};
+  let visualMetrics: VisualRows | undefined;
+  const checkpoints = [];
+  for (const step of steps) {
+    delivered = await deliverChunks({page, home, step, cycle, prior: delivered});
+    const {checkpoint, visual} = await captureCheckpoint({
+      page,
+      step,
+      evidenceDir,
+      delivered,
+      capturePictures,
+      visualMetrics,
+      guardBaseline
+    });
+    if (visual) visualMetrics = visual.metrics;
+    if (visual && step.id.endsWith('setup')) guardBaseline = visual.guards;
     checkpoints.push(checkpoint);
-    if (differences.length > 0) {
-      await writeFile(path.join(evidenceDir, 'mismatch.json'), JSON.stringify(checkpoint, null, 2));
-      throw new ReplayMismatch(`${step.id}: ${differences.join('; ')}`);
-    }
+    await requireMatchingCheckpoint(checkpoint, evidenceDir);
   }
   return checkpoints;
 }
@@ -281,7 +320,7 @@ try {
     args: [
       '--no-sandbox',
       '--force-device-scale-factor=1',
-      '--use-angle=swiftshader',
+      ...gpuFlags,
       path.join(buildRoot, 'dist/app/e2e-entry.mjs')
     ],
     env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'}
@@ -295,7 +334,15 @@ try {
   for (let cycle = 0; cycle < cycles; cycle++) {
     const evidenceDir = path.join(destination, isStress ? `cycle-${String(cycle).padStart(2, '0')}` : 'short');
     await mkdir(evidenceDir, {recursive: true});
-    samples.push(await replay(page, profile.tempHome, isStress ? cycle : -1, evidenceDir, !isStress));
+    samples.push(
+      await replay({
+        page,
+        home: profile.tempHome,
+        cycle: isStress ? cycle : -1,
+        evidenceDir,
+        capturePictures: !isStress
+      })
+    );
   }
   const versionPath = (await Bun.file(path.join(buildRoot, 'node_modules/@xterm/xterm/package.json')).exists())
     ? 'node_modules/@xterm/xterm/package.json'
