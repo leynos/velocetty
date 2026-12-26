@@ -36,3 +36,23 @@ The 5.3 packaged binary launched with electron-mksnapshot 45.2.1 and node-pty
 and 17 by 76 afterwards. Exiting Bash closed the window. The test selects a
 clean Bash session without profile scripts. An earlier probe using the default
 shell timed out waiting for dimensions.
+
+## Scoped 5.5 checkpoint
+
+The renderer and snapshot now use one scoped package family. Plug-ins which
+import xterm types should use `@xterm/xterm`. Canvas remains the fallback and
+Unicode 11 stays active. Run `xvfb-run -a bun test/runtime-smoke/addons.ts`
+after building the Electron entry. This checks fit, selection, search, link
+detection, ligature registration and sixel storage under the application
+policy. It does not establish font shaping, link activation safety or image
+resource limits.
+
+On Linux with SwiftShader, the 12 by 4 trace retained the 5.3 cell hashes at
+all four checkpoints. Screen height changed from 71 to 68 pixels at 161 pixels
+wide. The scoped fixture therefore records separate picture hashes and still
+uses the original cell assertions. An early run captured the previous frame
+twice after the parser had reached the sentinel. Another observed a late fit
+changing the grid. The harness now lets the initial fit settle, observes a
+render event and saves discrepancies. Eight fresh launches per version passed
+when alternating the matching Electron binaries and application entries. This
+comparison cannot isolate the cause of the earlier stale frame.

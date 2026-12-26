@@ -1,5 +1,5 @@
 /** @file Shared configuration schema and runtime configuration type contracts. */
-import type {FontWeight} from 'xterm';
+import type {FontWeight} from '@xterm/xterm';
 import type {JsonValue} from './json';
 
 export const CURSOR_STYLE_CONFIG_KEY = 'cursorShape' as const;
