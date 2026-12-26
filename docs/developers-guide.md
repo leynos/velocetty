@@ -65,7 +65,13 @@ build leg without changing the product's cross-platform toolchain matrix.
 - In esbuild, keep renderer loaders split between
   `'.module.css': 'local-css'` and `'.css': 'css'`, and ensure `plugins`
   compose PostCSS transforms before CSS module scoping so shared token imports
-  remain stable.
+  remain stable. The renderer build awaits the PostCSS handler and restores
+  `local-css` after it transforms a CSS Module; otherwise the generated class
+  map disappears from JavaScript imports.
+- Tailwind v4 runs through `@tailwindcss/postcss`. A CSS Module using `@apply`
+  must begin with `@reference "tailwindcss";` so Tailwind can resolve utility
+  definitions without emitting a second global stylesheet. Check the emitted
+  `dist/app/renderer/bundle.css` for unresolved at-rules before packaging.
 - Preserve legacy global selectors only when an upstream plugin path depends on
   them, such as `:global(.tabs_list)` in `tabs.module.css`; document every new
   compatibility class at usage site.
