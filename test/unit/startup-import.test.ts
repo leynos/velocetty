@@ -24,7 +24,7 @@ const importedResult = (): ConfigImportResult => ({
   config: makeParsedConfig({'window:new': ['ctrl+n']}),
   keybindings: {keymaps: {}, kind: 'applied', origin: 'file'},
   report: {config: 'applied', keybindings: 'applied'},
-  writtenFiles: [{path: '/tmp/keybindings.json5', text: '{}\n'}]
+  writtenFiles: [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}]
 });
 
 /** Records the order the sequence calls its collaborators in. */

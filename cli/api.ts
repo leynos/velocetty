@@ -23,6 +23,8 @@ import {z} from 'zod';
 import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {JsonValue} from '@shared/types/json';
 import {parseJson5StrictWithSchema, stringifyJson5} from '@shared/config/json5-config';
+import {admitSourceBytes} from '@shared/config/bounded-file-policy';
+import {readBoundedUtf8, type ReadUserFile} from '@shared/config/bounded-utf8-reader';
 import {
   type ConfigInspection,
   type ConfigLocations,
@@ -47,7 +49,6 @@ type PackageName = string & {readonly __brand: 'PackageName'};
 type CliApiFsModule = {
   existsSync(target: string): boolean;
   lstatSync(target: string): CliApiPathEntry;
-  readFileSync(target: string, encoding: 'utf8'): string;
   statSync(target: string): CliApiPathEntry;
   writeFileSync(target: string, contents: string, encoding: 'utf8'): void;
 };
@@ -93,6 +94,7 @@ type CliApiOptions = {
   readonly appData?: string;
   readonly env?: CliApiEnvironment;
   readonly fsModule?: CliApiFsModule;
+  readonly readUserFile?: ReadUserFile;
   readonly gotClient?: CliApiGotClient;
   readonly homeDirectory?: string;
   readonly moduleDirectory?: string;
@@ -487,7 +489,11 @@ export const createCliApi = (options: CliApiOptions = {}): CliApi => {
           'Check that the file and its directory are readable, then retry.'
       );
     }
-    return context.fsModule.readFileSync(configPath, 'utf8');
+    const read = (options.readUserFile ?? readBoundedUtf8)(configPath, 'config');
+    if (read.kind === 'too-large') {
+      throw new Error('Config file exceeds the 1 MiB source byte limit. Reduce its size and retry.');
+    }
+    return read.text;
   };
 
   const normalizeParsedConfig = (config: ParsedCliConfig): NormalizedCliConfig => {
@@ -520,7 +526,11 @@ export const createCliApi = (options: CliApiOptions = {}): CliApi => {
   };
 
   const save = (config: JsonValue) => {
-    return context.fsModule.writeFileSync(configPath, stringifyJson5(config), 'utf8');
+    const text = stringifyJson5(config);
+    if (admitSourceBytes(Buffer.byteLength(text, 'utf8'), 'config') === 'too-large') {
+      throw new Error('Plugin edit would exceed the 1 MiB config source byte limit.');
+    }
+    return context.fsModule.writeFileSync(configPath, text, 'utf8');
   };
 
   const existsOnNpm = (plugin: string, signal?: AbortSignal) => {

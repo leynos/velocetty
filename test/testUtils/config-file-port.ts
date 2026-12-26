@@ -8,6 +8,7 @@
 import path from 'node:path';
 
 import {asConfigFilePath, type ConfigFileSystemPort} from '../../app/config/config-file-writer';
+import {admitSourceBytes} from '@shared/config/bounded-file-policy';
 
 type StoredFile = {text: string; mode: number};
 
@@ -92,7 +93,10 @@ export const createMemoryConfigFileSystem = (): MemoryConfigFileSystem => {
       if (!stored) {
         return fail('ENOENT');
       }
-      return stored.text;
+      const bytes = Buffer.byteLength(stored.text, 'utf8');
+      return admitSourceBytes(bytes, 'config') === 'too-large'
+        ? {kind: 'too-large', observedBytes: bytes}
+        : {kind: 'text', text: stored.text, bytes};
     },
     stat: (filePath) => {
       consumeFault('stat');

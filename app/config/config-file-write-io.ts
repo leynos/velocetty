@@ -12,6 +12,7 @@
 import path from 'node:path';
 
 import {boundedErrorCode} from '../utils/error-code';
+import type {BoundedUtf8Read} from './bounded-utf8-reader';
 
 /** Metadata the writer needs from the file system. */
 export type ConfigFileStat = {readonly mode: number};
@@ -59,7 +60,7 @@ export const asConfigFileText = (value: string): ConfigFileText =>
  */
 export type ConfigFileSystemPort = {
   readonly realpath: (filePath: ConfigFilePath) => ConfigFilePath;
-  readonly readText: (filePath: ConfigFilePath) => string;
+  readonly readText: (filePath: ConfigFilePath) => BoundedUtf8Read;
   readonly stat: (filePath: ConfigFilePath) => ConfigFileStat | null;
   readonly writeFile: (filePath: ConfigFilePath, text: ConfigFileText, mode: number) => void;
   readonly fsyncFile: (filePath: ConfigFilePath) => void;

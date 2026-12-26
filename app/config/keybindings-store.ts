@@ -9,8 +9,8 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-
 import {errorCode} from '../utils/error-code';
+import {readBoundedUtf8} from './bounded-utf8-reader';
 import type {KeybindingsStore} from './keybindings-ports';
 import {createRenameWithRetry} from './keybindings-rename-retry';
 import {type FileKeybindingsStoreOptions, type RawRead, storageFailure} from './keybindings-store-contract';
@@ -20,14 +20,13 @@ import type {
   KeybindingsWriteAttempt
 } from './keybindings-store-reporting';
 import {withReporting} from './keybindings-store-reporting';
-
+import {oversizedWrite} from './keybindings-write-limit';
 export type {
   FileKeybindingsStoreOptions,
   KeybindingsFileSystem,
   RenameFailureCategory,
   RenameRetryEvent
 } from './keybindings-store-contract';
-
 /** Bounds link chasing so a symlink cycle cannot spin the resolver forever. */
 const MAX_SYMLINK_HOPS = 40;
 
@@ -98,6 +97,7 @@ export const createFileKeybindingsStore = (
   options: FileKeybindingsStoreOptions
 ): KeybindingsStore & {readonly removeStaleTemporaryFiles: () => void} => {
   const fileSystem = options.fs ?? fs;
+  const readUserFile = options.readUserFile ?? readBoundedUtf8;
   const fileName = path.basename(options.filePath);
   const temporaryPrefix = `.${fileName}.`;
   let temporaryCounter = 0;
@@ -212,7 +212,10 @@ export const createFileKeybindingsStore = (
   /** Reads the file, keeping the raw error the port deliberately hides. */
   const readRaw = (): RawRead => {
     try {
-      return {outcome: {kind: 'present', text: fileSystem.readFileSync(options.filePath, 'utf8')}};
+      const result = readUserFile(options.filePath, 'keybindings');
+      return result.kind === 'text'
+        ? {outcome: {kind: 'present', text: result.text}}
+        : {outcome: {failure: 'too-large', kind: 'unreadable'}};
     } catch (error) {
       const code = errorCode(error);
       return code === 'ENOENT'
@@ -344,12 +347,15 @@ export const createFileKeybindingsStore = (
 
   /** Writes the document atomically, describing any refusal for the reporter. */
   const write = (text: string): KeybindingsWriteAttempt => {
+    const oversized = oversizedWrite(text);
+    if (oversized) return oversized;
     const prepared = prepareWrite();
     return prepared.kind === 'refused' ? prepared.attempt : commitWrite(prepared.plan, text);
   };
-
   /** Resolves links, then atomically creates without replacing a raced file. */
   const createIfAbsent = (text: string): KeybindingsCreateAttempt => {
+    const oversized = oversizedWrite(text);
+    if (oversized) return oversized;
     const resolution = resolveTarget();
     if (resolution.kind === 'unresolved') {
       const failure = storageFailure(errorCode(resolution.error));
