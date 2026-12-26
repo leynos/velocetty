@@ -22,7 +22,7 @@ export type ConfigSourceKind = 'development' | 'velocetty' | 'hyper';
  * read at all. A record that named only "fallback" could not tell an editor
  * typo from a permissions problem without opening the file again.
  */
-export type ConfigFallbackCause = 'parse' | 'read';
+export type ConfigFallbackCause = 'parse' | 'read' | 'too-large';
 
 /**
  * What a comparison of the file on disk with the writer's record concluded.

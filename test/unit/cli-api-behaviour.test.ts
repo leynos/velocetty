@@ -205,6 +205,12 @@ const createCliHarness = (options: CliHarnessOptions = {}): CliHarness => {
       APPDATA: options.env?.APPDATA
     },
     fsModule: buildFsModule(state),
+    readUserFile: (_target, kind) => {
+      const text = readConfigContents(state);
+      const bytes = Buffer.byteLength(text, 'utf8');
+      const maxBytes = kind === 'config' ? 1_048_576 : 262_144;
+      return bytes > maxBytes ? {kind: 'too-large', observedBytes: maxBytes + 1} : {kind: 'text', text, bytes};
+    },
     gotClient: buildGotClient(state),
     appData: options.appData,
     homeDirectory: options.homeDirectory,
@@ -395,6 +401,15 @@ test('exists(), list(), and isInstalled() handle empty or malformed plugin array
     }
   });
   expect(malformedHarness.api.isInstalled('plugin-x')).toBe(false);
+});
+
+test('plugin commands refuse an oversized config without writing', async () => {
+  const oversized = JSON.stringify({plugins: [], localPlugins: []}) + ' '.repeat(1_048_576);
+  const {api, state} = createCliHarness({hasReadFileSyncOverride: true, fsReadFileSyncValue: oversized});
+
+  expect(() => api.list()).toThrow('source byte limit');
+  await expect(api.install('plugin-alpha')).rejects.toThrow('source byte limit');
+  expect(state.savedConfigs).toHaveLength(0);
 });
 
 test('exists() returns false when config file is missing without reading config contents', () => {

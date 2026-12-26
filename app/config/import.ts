@@ -97,7 +97,7 @@ const bootstrappedConfigFile = (loaded: LoadedSources, paths: ConfigImportPaths)
   if (loaded.appliedConfigText === undefined) {
     return undefined;
   }
-  return {path: path.resolve(paths.cfgPath), text: loaded.appliedConfigText};
+  return {path: path.resolve(paths.cfgPath), text: loaded.appliedConfigText, kind: 'config'};
 };
 
 /** The seeded `keybindings.json5`, when the service's write landed. */
@@ -114,7 +114,7 @@ const seededKeybindingsFile = (
   if (outcome.writtenText === undefined) {
     return undefined;
   }
-  return {path: path.resolve(paths.keybindingsPath), text: outcome.writtenText};
+  return {path: path.resolve(paths.keybindingsPath), text: outcome.writtenText, kind: 'keybindings'};
 };
 
 /**

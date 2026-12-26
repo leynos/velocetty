@@ -44,6 +44,7 @@ export type SettingsWriteFailure =
   | 'user-config-invalid'
   | 'legacy-json-config'
   | 'config-file-missing'
+  | 'source-too-large'
   | 'not-editable'
   | 'duplicate-key'
   | 'config-not-object'

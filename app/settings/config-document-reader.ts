@@ -71,7 +71,14 @@ export const createConfigDocumentReader = ({
     }
     let text: string;
     try {
-      text = fileSystem.readText(resolvedPath);
+      const result = fileSystem.readText(resolvedPath);
+      if (result.kind === 'too-large') {
+        return {
+          kind: 'unreadable',
+          diagnostics: [diagnostic('/', 'The config file exceeds the source byte limit.', 'Reduce the file size.')]
+        };
+      }
+      text = result.text;
     } catch {
       return unreadableFile();
     }

@@ -10,6 +10,7 @@
 import type {rawConfig} from '@shared/types/config';
 import {boundedErrorCode} from '../utils/error-code';
 import {createImportBootstrap, type ConfigImportPhase} from './import-bootstrap';
+import {readBoundedUtf8} from './bounded-utf8-reader';
 import {createImportFaultNotices} from './import-faults';
 import {createImportFaultLogging} from './import-fault-logging';
 import {
@@ -104,6 +105,7 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
   const warnFn = dependencies.warn ?? console.warn;
   const errorFn = dependencies.error ?? console.error;
   const pathDeps = dependencies.paths;
+  let lastAcceptedUserConfig: rawConfig | null = null;
 
   const defaultsQuery = createDefaultConfigQuery({fs: fileSystem, paths: pathDeps});
   const faultLogging = createImportFaultLogging({error: errorFn, warn: warnFn});
@@ -130,12 +132,24 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
       // Retained beyond the parse: a bootstrapped file's content is what the
       // watcher baseline may adopt, so it must be the text actually applied
       // rather than a later read of whatever the file holds by then.
-      const rawContent = fileSystem.readFileSync(pathDeps.cfgPath, 'utf8');
+      const read = readBoundedUtf8(pathDeps.cfgPath, 'config');
+      if (read.kind === 'too-large') {
+        warnFn('[config-import] User config exceeds the source byte limit. Using retained or default configuration.');
+        notifyFn('Config file is too large. Using safe settings.', 'Reduce its size before reloading.');
+        return {
+          config: cloneRawConfig(lastAcceptedUserConfig ?? defaultConfigFallback),
+          diagnostics: [],
+          failure: 'too-large',
+          usedFallback: true
+        };
+      }
+      const rawContent = read.text;
       const userCfgResult = parseRawConfig({filePath, rawContent});
       if (userCfgResult.usedFallback) {
         reportDiagnostics(warnFn, 'User config diagnostics.', userCfgResult.diagnostics);
       }
       if (!userCfgResult.usedFallback && userCfgResult.value !== null) {
+        lastAcceptedUserConfig = cloneRawConfig(userCfgResult.value);
         return {
           appliedText: rawContent,
           config: userCfgResult.value,

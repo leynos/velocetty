@@ -87,7 +87,7 @@ test('seeds keybindings.json5 from legacy keymaps when the new file is missing',
     expect(harness.notifyMock.mock.calls[0]?.[0]).toBe('Shortcuts moved to keybindings.json5');
     // The seeded file is the one start-up wrote, so the watcher baseline may
     // settle it, but only against the text this import actually applied.
-    expect(writtenFiles).toEqual([{path: harness.mockPaths.keybindingsPath, text: seededText}]);
+    expect(writtenFiles).toEqual([{path: harness.mockPaths.keybindingsPath, text: seededText, kind: 'keybindings'}]);
   } finally {
     harness.cleanup();
   }

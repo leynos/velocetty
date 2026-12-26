@@ -29,6 +29,7 @@ export type ConfigWriteFailureReason =
   | 'config-file-missing'
   | 'user-config-unparseable'
   | 'config-not-object'
+  | 'source-too-large'
   | 'duplicate-key'
   | 'edit-failed'
   | 'not-editable'

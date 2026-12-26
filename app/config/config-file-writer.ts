@@ -14,6 +14,7 @@
  */
 
 import JSON5 from 'json5';
+import {admitSourceBytes} from './bounded-file-policy';
 
 import {
   asConfigFilePath,
@@ -145,7 +146,11 @@ export const lastPathSegment = (segments: readonly string[]): string => {
  * @returns The loaded document text, or the refusal that stops the write.
  */
 const loadConfigDocument = (source: ConfigDocumentSource): StepOutcome<Json5Document> => {
-  const text = json5Document(source.fileSystem.readText(source.targetPath));
+  const read = source.fileSystem.readText(source.targetPath);
+  if (read.kind === 'too-large' || admitSourceBytes(Buffer.byteLength(read.text, 'utf8'), 'config') === 'too-large') {
+    return {kind: 'refused', reason: 'source-too-large'};
+  }
+  const text = json5Document(read.text);
   const root = parseDocument(text);
   if (root === null) {
     return {kind: 'refused', reason: 'user-config-unparseable'};
@@ -200,6 +205,9 @@ const attemptWrite = (
   const edited = editConfigDocument(loaded.value, edit, guard);
   if (edited.kind === 'refused') {
     return attemptRefused(edited.reason, edited.diagnostics);
+  }
+  if (admitSourceBytes(Buffer.byteLength(edited.text, 'utf8'), 'config') === 'too-large') {
+    return attemptRefused('source-too-large');
   }
   const durability = writeFileAtomically({
     fileSystem,
