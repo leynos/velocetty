@@ -51,6 +51,8 @@ async function prepare(page: Page, home: string) {
     'PTY handshake timed out'
   );
   await installProbe(page);
+  // Software Xvfb can mount the terminal before its first text paint.
+  await page.waitForTimeout(1500);
   await page.evaluate(({columns, rows}) => {
     const term = globalThis.__baudProbe.term;
     const resize = term.resize.bind(term);
