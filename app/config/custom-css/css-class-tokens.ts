@@ -4,8 +4,12 @@
  * while escaped selectors and selectors assembled at runtime cannot be seen.
  */
 
+/** Source text and coordinates use UTF-16 throughout, including the proof. */
+type CodeUnit = number;
+type Offset = number;
+
 /** One dot-identifier and its UTF-16 start offset. */
-export type ClassToken = {readonly name: string; readonly start: number};
+export type ClassToken = {readonly name: string; readonly start: Offset};
 
 /** Scanner state before reading one UTF-16 code unit. */
 export type LexState =
@@ -21,55 +25,55 @@ export type LexState =
   | 'url-pre'
   | 'url';
 
-function isAsciiLetter(unit: number): boolean {
+function isAsciiLetter(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return (unit >= 65 && unit <= 90) || (unit >= 97 && unit <= 122);
 }
 
-function isDigit(unit: number): boolean {
+function isDigit(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return unit >= 48 && unit <= 57;
 }
 
-function isIdentUnit(unit: number): boolean {
+function isIdentUnit(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return isAsciiLetter(unit) || isDigit(unit) || unit === 95 || unit === 45 || unit >= 128;
 }
 
-function isWhitespace(unit: number): boolean {
+function isWhitespace(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
-  return unit === 32 || unit === 9 || unit === 10 || unit === 12 || unit === 13;
+  return unit === 32 || unit === 9 || isBadStringNewline(unit);
 }
 
-function isQuote(unit: number): boolean {
+function isQuote(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return unit === 34 || unit === 39;
 }
 
-function isBadStringNewline(unit: number): boolean {
+function isBadStringNewline(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return unit === 10 || unit === 12 || unit === 13;
 }
 
-function isAsciiCase(unit: number, lower: number): boolean {
+function isAsciiCase(unit: CodeUnit, lower: CodeUnit): boolean {
   //@ verify
   //@ pure
   return unit === lower || unit === lower - 32;
 }
 
-function allowsUrlPrefix(unit: number): boolean {
+function allowsUrlPrefix(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return !isIdentUnit(unit) && unit !== 92;
 }
 
-function isUrlStartAt(css: string, index: number): boolean {
+function isUrlStartAt(css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   if (index < 0 || index + 3 >= css.length) return false;
@@ -90,13 +94,13 @@ function isUrlStartAt(css: string, index: number): boolean {
   );
 }
 
-function isUrlPrefixUnit(css: string, index: number): boolean {
+function isUrlPrefixUnit(css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   return isUrlStartAt(css, index - 1) || isUrlStartAt(css, index - 2) || isUrlStartAt(css, index - 3);
 }
 
-function stepNormal(css: string, index: number, unit: number): LexState {
+function stepNormal(css: string, index: Offset, unit: CodeUnit): LexState {
   //@ verify
   //@ pure
   if (unit === 92) return 'normal-escape';
@@ -108,7 +112,7 @@ function stepNormal(css: string, index: number, unit: number): LexState {
 }
 
 /** Advances the lexical state by one code unit. Example: a slash starts `slash`. */
-export function stepLexState(state: LexState, css: string, index: number): LexState {
+export function stepLexState(state: LexState, css: string, index: Offset): LexState {
   //@ verify
   //@ pure
   if (index < 0 || index >= css.length) return state;
@@ -120,13 +124,13 @@ export function stepLexState(state: LexState, css: string, index: number): LexSt
   return stepContainer(state, css, index, unit);
 }
 
-function stepSlash(css: string, index: number, unit: number): LexState {
+function stepSlash(css: string, index: Offset, unit: CodeUnit): LexState {
   //@ verify
   //@ pure
   return unit === 42 ? 'comment' : stepNormal(css, index, unit);
 }
 
-function stepContainer(state: LexState, css: string, index: number, unit: number): LexState {
+function stepContainer(state: LexState, css: string, index: Offset, unit: CodeUnit): LexState {
   //@ verify
   //@ pure
   if (state === 'comment' || state === 'comment-star') return stepComment(state, unit);
@@ -134,14 +138,14 @@ function stepContainer(state: LexState, css: string, index: number, unit: number
   return stepString(state, unit);
 }
 
-function stepComment(state: LexState, unit: number): LexState {
+function stepComment(state: LexState, unit: CodeUnit): LexState {
   //@ verify
   //@ pure
   if (state === 'comment-star' && unit === 47) return 'normal';
   return unit === 42 ? 'comment-star' : 'comment';
 }
 
-function stepUrl(state: LexState, css: string, index: number, unit: number): LexState {
+function stepUrl(state: LexState, css: string, index: Offset, unit: CodeUnit): LexState {
   //@ verify
   //@ pure
   if (state === 'url-pre') {
@@ -151,18 +155,24 @@ function stepUrl(state: LexState, css: string, index: number, unit: number): Lex
   return unit === 41 ? 'normal' : 'url';
 }
 
-function stepString(state: LexState, unit: number): LexState {
+function stepString(state: LexState, unit: CodeUnit): LexState {
   //@ verify
   //@ pure
   if (state === 'single-escape') return 'single-string';
   if (state === 'double-escape') return 'double-string';
+  return stepQuotedText(state, unit);
+}
+
+function stepQuotedText(state: LexState, unit: CodeUnit): LexState {
+  //@ verify
+  //@ pure
   if (unit === 92) return state === 'single-string' ? 'single-escape' : 'double-escape';
   const delimiter = state === 'single-string' ? 39 : 34;
   return unit === delimiter || isBadStringNewline(unit) ? 'normal' : state;
 }
 
 /** State before offset `index`. Example: `lexStateAt('/*x', 2)` is `comment`. */
-export function lexStateAt(css: string, index: number): LexState {
+export function lexStateAt(css: string, index: Offset): LexState {
   //@ verify
   //@ pure
   //@ requires 0 <= index && index <= css.length
@@ -172,7 +182,7 @@ export function lexStateAt(css: string, index: number): LexState {
 }
 
 /** Exclusive end of an identifier run. Example: `identRunEnd('abc)', 0)` is 3. */
-export function identRunEnd(css: string, start: number): number {
+export function identRunEnd(css: string, start: Offset): number {
   //@ verify
   //@ pure
   //@ decreases css.length - start
@@ -183,13 +193,13 @@ export function identRunEnd(css: string, start: number): number {
   return identRunEnd(css, start + 1);
 }
 
-function isLeadingUnit(unit: number): boolean {
+function isLeadingUnit(unit: CodeUnit): boolean {
   //@ verify
   //@ pure
   return isAsciiLetter(unit) || unit === 95 || unit >= 128;
 }
 
-function isIdentStartAt(css: string, index: number): boolean {
+function isIdentStartAt(css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   if (index < 0 || index >= css.length) return false;
@@ -202,7 +212,7 @@ function isIdentStartAt(css: string, index: number): boolean {
   return isLeadingUnit(next);
 }
 
-function isNormalAt(state: LexState, css: string, index: number): boolean {
+function isNormalAt(state: LexState, css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   if (state === 'normal') return true;
@@ -213,7 +223,7 @@ function isNormalAt(state: LexState, css: string, index: number): boolean {
   return css.charCodeAt(index) !== 42;
 }
 
-function isTokenStartInState(state: LexState, css: string, index: number): boolean {
+function isTokenStartInState(state: LexState, css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   if (index < 0 || index + 1 >= css.length) return false;
@@ -222,14 +232,14 @@ function isTokenStartInState(state: LexState, css: string, index: number): boole
   return css.charCodeAt(index) === 46 && isIdentStartAt(css, index + 1);
 }
 
-function hasUnescapedEnd(css: string, end: number): boolean {
+function hasUnescapedEnd(css: string, end: Offset): boolean {
   //@ verify
   //@ pure
   // oxlint-disable-next-line unicorn/prefer-code-point -- UTF-16 code units are the proof model.
   return end >= 0 && end <= css.length && (end === css.length || css.charCodeAt(end) !== 92);
 }
 
-function continuesIdentifier(css: string, index: number): boolean {
+function continuesIdentifier(css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   // oxlint-disable-next-line unicorn/prefer-code-point -- UTF-16 code units are the proof model.
@@ -237,7 +247,7 @@ function continuesIdentifier(css: string, index: number): boolean {
 }
 
 /** Whether a token begins at `index`. Example: `.a` begins at offset zero. */
-export function isTokenStartAt(css: string, index: number): boolean {
+export function isTokenStartAt(css: string, index: Offset): boolean {
   //@ verify
   //@ pure
   return (
@@ -249,14 +259,14 @@ export function isTokenStartAt(css: string, index: number): boolean {
 }
 
 /** Constructs a typed token for the scanner and its proof translation. */
-export function makeClassToken(name: string, start: number): ClassToken {
+export function makeClassToken(name: string, start: Offset): ClassToken {
   //@ verify
   //@ pure
   return {name, start};
 }
 
 /** Pure prefix specification. Example: `classTokensSpec('.a', 2)` is `[{name: 'a', start: 0}]`. */
-export function classTokensSpec(css: string, count: number): readonly ClassToken[] {
+export function classTokensSpec(css: string, count: Offset): readonly ClassToken[] {
   //@ verify
   //@ pure
   //@ requires 0 <= count && count <= css.length
