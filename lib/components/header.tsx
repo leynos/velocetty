@@ -34,6 +34,8 @@ type WindowControlButton = {
   className: string;
 };
 
+const windowTitle = (tabs: HeaderProps['tabs']): string => (tabs.length === 1 ? tabs.at(0)?.title || 'Hyper' : 'Hyper');
+
 const Header = forwardRef(function Header(props: HeaderProps, ref: React.ForwardedRef<HTMLElement>) {
   const [headerMouseDownWindowX, setHeaderMouseDownWindowX] = useState<number>(0);
   const [headerMouseDownWindowY, setHeaderMouseDownWindowY] = useState<number>(0);
@@ -105,12 +107,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
 
   const {isMac} = props;
   const {borderColor} = props;
-  let title = 'Hyper';
-  const onlyTab = props.tabs.length === 1 ? props.tabs[0] : undefined;
-  if (onlyTab?.title) {
-    // if there's only one tab we use its title as the window title
-    title = onlyTab.title;
-  }
+  const title = windowTitle(props.tabs);
   const {hambMenu, winCtrls} = getWindowHeaderConfig();
   const left = winCtrls === 'left';
   const maxButtonHref = props.maximized

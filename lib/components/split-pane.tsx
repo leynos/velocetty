@@ -52,6 +52,33 @@ const resizeAdjacentPanes = (sizes: number[], index: number, nextLeadingPaneSize
   return nextSizes;
 };
 
+type DragPaneInput = {
+  sizes: number[];
+  index: number;
+  pointer: number;
+  dragStartPointer: number;
+  containerSize: number;
+};
+
+const dragPaneSizes = ({sizes, index, pointer, dragStartPointer, containerSize}: DragPaneInput): number[] | null => {
+  const leadingSize = sizes.at(index);
+  const trailingSize = sizes.at(index + 1);
+  if (leadingSize === undefined || trailingSize === undefined) return null;
+
+  const nextSizes = [...sizes];
+  const delta = Math.abs(dragStartPointer - pointer) / containerSize;
+  if (pointer > dragStartPointer) {
+    const clampedDelta = Math.min(delta, trailingSize);
+    nextSizes[index] = leadingSize + clampedDelta;
+    nextSizes[index + 1] = trailingSize - clampedDelta;
+  } else {
+    const clampedDelta = Math.min(delta, leadingSize);
+    nextSizes[index] = leadingSize - clampedDelta;
+    nextSizes[index + 1] = trailingSize + clampedDelta;
+  }
+  return nextSizes;
+};
+
 /**
  * Maps each keyboard key to a function that computes the next leading-pane
  * size. Returns `null` when the key does not apply for the current
@@ -95,6 +122,13 @@ function computeKeyResizeTarget(
 
   return KEY_RESIZE_ACTIONS[key](isVertical, currentSize, pairTotal);
 }
+
+const keyResizeTarget = (key: string, isVertical: boolean, sizes: number[], index: number): number | null => {
+  const leadingSize = sizes.at(index);
+  const trailingSize = sizes.at(index + 1);
+  if (leadingSize === undefined || trailingSize === undefined) return null;
+  return computeKeyResizeTarget(key, isVertical, leadingSize, leadingSize + trailingSize);
+};
 
 const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: React.ForwardedRef<HTMLDivElement>) {
   const dragPanePosition = useRef<number>(0);
@@ -191,25 +225,18 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
     if (!panesSize.current || !paneContainerSize.current) {
       return;
     }
-    const sizes_ = [...panesSize.current];
-
     const axis = dragPointerAxisRef.current;
     const i = paneIndex.current;
-    const leadingSize = sizes_.at(i);
-    const trailingSize = sizes_.at(i + 1);
-    if (leadingSize === undefined || trailingSize === undefined) return;
     const pointer = ev[axis];
     const dividerPosition = pointer - dragOffset.current;
-    const d = Math.abs(dragPanePosition.current - pointer) / paneContainerSize.current;
-    if (pointer > dragPanePosition.current) {
-      const clampedDelta = Math.min(d, trailingSize);
-      sizes_[i] = leadingSize + clampedDelta;
-      sizes_[i + 1] = trailingSize - clampedDelta;
-    } else {
-      const clampedDelta = Math.min(d, leadingSize);
-      sizes_[i] = leadingSize - clampedDelta;
-      sizes_[i + 1] = trailingSize + clampedDelta;
-    }
+    const sizes_ = dragPaneSizes({
+      sizes: panesSize.current,
+      index: i,
+      pointer,
+      dragStartPointer: dragPanePosition.current,
+      containerSize: paneContainerSize.current
+    });
+    if (!sizes_) return;
     dragTarget.current?.style.setProperty(dragD2Ref.current, `${dividerPosition}px`);
     if (lastEmittedSizesRef.current && sizes_.every((size, index) => size === lastEmittedSizesRef.current?.[index])) {
       return;
@@ -240,16 +267,11 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
   }, [onDragEnd]);
 
   const handleKeyResize = (event: React.KeyboardEvent<HTMLElement>, index: number) => {
-    const sizes_ = getSizes();
-    const currentLeadingPaneSize = sizes_.at(index);
-    const trailingPaneSize = sizes_.at(index + 1);
-    if (currentLeadingPaneSize === undefined || trailingPaneSize === undefined) return;
-    const pairTotal = currentLeadingPaneSize + trailingPaneSize;
-    const nextLeadingPaneSize = computeKeyResizeTarget(
+    const nextLeadingPaneSize = keyResizeTarget(
       event.key,
       propsRef.current.direction === 'vertical',
-      currentLeadingPaneSize,
-      pairTotal
+      getSizes(),
+      index
     );
 
     if (nextLeadingPaneSize === null) {
