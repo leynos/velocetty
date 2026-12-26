@@ -31,11 +31,11 @@ const capturingWarnings = async (body: (warnings: unknown[][]) => Promise<void>)
 };
 
 describe('readPastePayload', () => {
-  test('formats copied file paths for the given platform', async () => {
-    const payload = await readPastePayload(
-      {readFilePaths: async () => ['/tmp/a b.txt'], readText: async () => 'unused'},
-      'darwin'
-    );
+  test('preserves file arguments quoted for the destination session', async () => {
+    const payload = await readPastePayload({
+      readFileArguments: async () => "'/tmp/a b.txt'",
+      readText: async () => 'unused'
+    });
 
     expect(payload).toBe("'/tmp/a b.txt'");
   });
@@ -43,37 +43,31 @@ describe('readPastePayload', () => {
   test('does not read clipboard text when file paths were found', async () => {
     let textReads = 0;
 
-    await readPastePayload(
-      {
-        readFilePaths: async () => ['/tmp/a.txt'],
-        readText: async () => {
-          textReads += 1;
-          return 'unused';
-        }
-      },
-      'darwin'
-    );
+    await readPastePayload({
+      readFileArguments: async () => "'/tmp/a.txt'",
+      readText: async () => {
+        textReads += 1;
+        return 'unused';
+      }
+    });
 
     expect(textReads).toBe(0);
   });
 
   test('falls back to clipboard text when no file paths were copied', async () => {
-    const payload = await readPastePayload({readFilePaths: async () => [], readText: async () => 'plain'}, 'darwin');
+    const payload = await readPastePayload({readFileArguments: async () => null, readText: async () => 'plain'});
 
     expect(payload).toBe('plain');
   });
 
   test('falls back to clipboard text and warns when the file-list read rejects', async () => {
     await capturingWarnings(async (warnings) => {
-      const payload = await readPastePayload(
-        {
-          readFilePaths: async () => {
-            throw new Error('no clipboard');
-          },
-          readText: async () => 'plain'
+      const payload = await readPastePayload({
+        readFileArguments: async () => {
+          throw new Error('no clipboard');
         },
-        'darwin'
-      );
+        readText: async () => 'plain'
+      });
 
       expect(payload).toBe('plain');
       expect(warnings).toEqual([['Failed to read copied files from the clipboard.', expect.any(Error)]]);
@@ -101,4 +95,8 @@ describe('copyText', () => {
       expect(warnings).toEqual([['Failed to copy the selection to the clipboard.', expect.any(Error)]]);
     });
   });
+});
+
+test('a refused list never falls back to raw clipboard text', async () => {
+  expect(await readPastePayload({readFileArguments: async () => '', readText: async () => 'unused'})).toBe('');
 });

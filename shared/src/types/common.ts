@@ -207,6 +207,7 @@ export type IpcCommands = SettingsIpcCommands & {
   getDecoratedConfig: (profile: string) => configOptions;
   getDecoratedKeymaps: () => Record<string, string[]>;
   getRuntimePluginCommands: () => CommandDefinition[];
+  'clipboard.readFileArguments': (uid: string) => string | null;
   'clipboard.readFilePaths': () => string[];
   'clipboard.readText': () => string;
   'clipboard.writeText': (text: string) => void;
