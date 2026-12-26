@@ -20,10 +20,7 @@ import {fileURLToPath} from 'node:url';
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDirectory, '..');
 const moduleRoot = path.join(repoRoot, 'dist', 'app', 'node_modules', 'node-pty');
-const nodeGypPath =
-  process.platform === 'win32' && process.arch === 'arm64' && process.env.npm_config_node_gyp
-    ? process.env.npm_config_node_gyp
-    : path.join(repoRoot, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js');
+const nodeGypPath = path.join(repoRoot, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js');
 const packageJsonPath = path.join(repoRoot, 'package.json');
 const nodeExecutable = process.env.NODE || 'node';
 

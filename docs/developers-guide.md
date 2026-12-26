@@ -1645,7 +1645,7 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   Bun 1.4.3 includes a native Windows aarch64 build. As on Linux arm64, the
   lane skips optional V8 snapshot generation and copying. The snapshot linker
   loads `leveldown`, which lacks a Windows arm64 binary. The PostCSS build uses
-  The lane uses node-gyp 12.2.0 for native dependencies and the Electron
+  The workspace uses node-gyp 12.4.0 for native dependencies and the Electron
   node-pty rebuild because node-gyp 10 cannot detect Visual Studio 18. Parcel’s
   bundled WebAssembly source maps on Windows arm64 because Parcel does not ship
   a native binding for that platform.
