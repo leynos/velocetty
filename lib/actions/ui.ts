@@ -8,7 +8,7 @@
 import {stat} from 'node:fs';
 import type {Stats} from 'node:fs';
 
-import type parseUrl from 'parse-url';
+import {sshLaunch} from './ssh-launch';
 import {php_escapeshellcmd as escapeShellCmd} from 'php-escape-shell';
 
 import {
@@ -307,24 +307,14 @@ export function leaveFullScreen(): HyperActions {
   };
 }
 
-export function openSSH(parsedUrl: ReturnType<typeof parseUrl>) {
+export function openSSH({sshUrl}: {sshUrl: string}) {
   return (dispatch: HyperDispatch) => {
+    const launch = sshLaunch(sshUrl);
+    if (!launch) return;
     dispatch({
       type: UI_OPEN_SSH_URL,
       effect() {
-        let command = `${parsedUrl.protocol} ${parsedUrl.user ? `${parsedUrl.user}@` : ''}${parsedUrl.resource}`;
-
-        if (parsedUrl.port) command += ` -p ${parsedUrl.port}`;
-
-        command += '\n';
-
-        transport.once('session add', ({uid}) => {
-          transport.once('session data', () => {
-            dispatch(sendSessionData({uid, data: command}));
-          });
-        });
-
-        dispatch(requestSession());
+        transport.emit('new', launch);
       }
     });
   };

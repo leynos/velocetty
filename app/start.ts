@@ -6,7 +6,6 @@ import {initialize as remoteInitialize} from '@electron/remote/main';
 import {app, BrowserWindow, Menu, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
-import parseUrl from 'parse-url';
 import {isString} from './utils/runtime-guards';
 import type {VelocettyRuntimeGlobals} from '../typings/runtime-globals';
 
@@ -439,7 +438,8 @@ app.on('open-file', (_event, path) => {
 });
 
 app.on('open-url', (_event, sshUrl) => {
+  if (!/^ssh:\/\//i.test(sshUrl)) return;
   GetWindow((win: BrowserWindow) => {
-    win.rpc.emit('open ssh', parseUrl(sshUrl));
+    win.rpc.emit('open ssh', sshUrl);
   });
 });
