@@ -47,6 +47,12 @@ import 'xterm/css/xterm.css';
 
 const {shell} = electron;
 
+function getCachedTerminalAddons(props: TermProps) {
+  const {fitAddon, searchAddon} = props;
+  if (!fitAddon || !searchAddon) throw new Error('Cached terminal is missing its addons');
+  return {fitAddon, searchAddon};
+}
+
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
 type TimeMs = number & {readonly brand: 'TimeMs'};
@@ -352,9 +358,9 @@ export default class Term extends React.PureComponent<
 
     if (props.term) {
       // get the cached plugins
-      if (!props.fitAddon || !props.searchAddon) throw new Error('Cached terminal is missing its addons');
-      this.fitAddon = props.fitAddon;
-      this.searchAddon = props.searchAddon;
+      const {fitAddon, searchAddon} = getCachedTerminalAddons(props);
+      this.fitAddon = fitAddon;
+      this.searchAddon = searchAddon;
     } else {
       const shallActivateWebLink = (event: MouseEvent): boolean =>
         props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;

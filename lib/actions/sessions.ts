@@ -171,21 +171,15 @@ export function openSearch(uid?: string) {
 export function closeSearch(uid?: string, keyEvent?: SearchCloseKeyEvent) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     const targetUid = uid || getState().sessions.activeUid;
-    if (!targetUid) {
-      if (keyEvent) keyEvent.catched = false;
-      return;
-    }
-    if (getState().sessions.sessions[targetUid]?.search) {
+    if (targetUid && getState().sessions.sessions[targetUid]?.search) {
       dispatch({
         type: SESSION_SEARCH,
         uid: asSessionId(targetUid),
         value: false
       });
-    } else {
-      if (keyEvent) {
-        keyEvent.catched = false;
-      }
+      return;
     }
+    if (keyEvent) keyEvent.catched = false;
   };
 }
 

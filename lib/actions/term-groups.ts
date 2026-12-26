@@ -186,9 +186,7 @@ export function userExitTermGroup(uid: string) {
           return group.sessionUid ? dispatch(userExitSession(group.sessionUid)) : undefined;
         }
 
-        const activeRootGroup = termGroups.activeRootGroup;
-        const activeSessionUid = activeRootGroup ? termGroups.activeSessions[activeRootGroup] : undefined;
-        if (termGroups.activeRootGroup === uid || activeSessionUid === group.sessionUid) {
+        if (isActiveTermGroup(termGroups, group, uid)) {
           const nextSessionUid = findNextSessionUid(termGroups, group);
           if (nextSessionUid) {
             dispatch(setActiveSession(nextSessionUid));
@@ -205,6 +203,12 @@ export function userExitTermGroup(uid: string) {
       }
     });
   };
+}
+
+function isActiveTermGroup(termGroups: ITermState, group: ITermGroup, uid: string): boolean {
+  const activeRootGroup = termGroups.activeRootGroup;
+  const activeSessionUid = activeRootGroup ? termGroups.activeSessions[activeRootGroup] : undefined;
+  return activeRootGroup === uid || activeSessionUid === group.sessionUid;
 }
 
 export function exitActiveTermGroup() {
