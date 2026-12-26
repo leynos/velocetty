@@ -2,25 +2,8 @@
 import type {ProgressReport} from '@shared/types/progress';
 
 export type {ProgressReport} from '@shared/types/progress';
-
-/** A parser result keeps invalid input distinct from an explicit clear. */
-export type ProgressUpdate =
-  | Readonly<{kind: 'ignore'}>
-  | Readonly<{kind: 'clear'}>
-  | Readonly<{kind: 'report'; report: ProgressReport}>;
-
-/** Example: normalizeProgress({state: 1, value: 35}) reports normal 35%. */
-export function normalizeProgress(input: Readonly<{state: number; value: number}>): ProgressUpdate {
-  if (!Number.isInteger(input.state) || input.state < 0 || input.state > 4) return {kind: 'ignore'};
-  if (input.state === 0) return {kind: 'clear'};
-  if (input.state === 1) {
-    if (!Number.isInteger(input.value) || input.value < 0 || input.value > 100) return {kind: 'ignore'};
-    return {kind: 'report', report: {kind: 'normal', value: input.value}};
-  }
-  if (input.state === 2) return {kind: 'report', report: {kind: 'error'}};
-  if (input.state === 3) return {kind: 'report', report: {kind: 'indeterminate'}};
-  return {kind: 'report', report: {kind: 'paused'}};
-}
+export {normalizeProgress} from './progress-normalize';
+export type {ProgressUpdate} from './progress-normalize';
 
 export type TabProgress = ProgressReport & Readonly<{paneCount: number; reportedCount: number}>;
 
