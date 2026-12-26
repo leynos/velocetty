@@ -10,15 +10,11 @@
  */
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable @typescript-eslint/no-unsafe-return */
-import ChildProcess from 'node:child_process';
-import nodeModule, {createRequire} from 'node:module';
-import pathModule from 'node:path';
 
 import React, {PureComponent} from 'react';
 import type {ComponentType} from 'react';
 
 // TODO: Should be updates to new async API https://medium.com/@nornagon/electrons-remote-module-considered-harmful-70d69500f31
-import ReactDOM from 'react-dom';
 import {connect as reduxConnect} from 'react-redux';
 import type {Dispatch, Middleware} from 'redux';
 
@@ -45,11 +41,9 @@ import type {
 } from '../../typings/hyper';
 import Notification from '../components/notification';
 
-import IPCChildProcess from './ipc-child-process';
 import {getConfig as getRendererConfig, subscribe as subscribeRendererConfig} from './config';
 import notify from './notify';
 import {ObjectTypedKeys} from './object';
-import {loadRemotePluginsModule, type RemotePluginsModule} from './remote-plugins';
 import {
   asTabDecorationProviderId,
   asTabId,
@@ -66,7 +60,6 @@ import {
 } from './tab-decoration-providers';
 
 type ConnectOptions = NonNullable<Parameters<typeof reduxConnect>[3]>;
-type LoadedPluginVersion = ReturnType<RemotePluginsModule['getLoadedPluginVersions']>[number];
 type PluginConnector = {state: any[]; dispatch: any[]};
 type PluginConnectorRegistry = Record<'Terms' | 'Header' | 'Hyper' | 'Notifications' | 'Settings', PluginConnector>;
 type PluginPropsDecoratorRegistry = {
@@ -91,14 +84,7 @@ type PluginHook = ((...args: unknown[]) => PluginHookResult) & {
   _pluginVersion?: string | null;
 };
 
-// remote interface to `../plugins`
-let remotePlugins: RemotePluginsModule | undefined;
-const getRemotePlugins = (): RemotePluginsModule => {
-  remotePlugins ??= loadRemotePluginsModule();
-  return remotePlugins;
-};
-
-// `require`d modules
+import {readWindow, hasBridge} from '../transport/window-bridge';
 let modules: hyperPlugin[] = [];
 
 // cache of decorated components
@@ -371,114 +357,6 @@ export function decorate<P extends Record<string, any>>(
   };
 }
 
-// patching Module._load
-// so plugins can `require` them without needing their own version
-// https://github.com/vercel/hyper/issues/619
-type ModuleLoader = (request: string, parent?: NodeJS.Module | null, isMain?: boolean) => ReturnType<NodeJS.Require>;
-type ModuleWithLoader = typeof nodeModule & {_load: ModuleLoader};
-type RuntimeGlobalScope = Omit<typeof globalThis, 'window'> & {window?: Window};
-
-const isRuntimeRequire = (candidate: unknown): candidate is NodeJS.Require => typeof candidate === 'function';
-// SAFETY: Renderer modules are also imported in Node tests, where `window` is absent.
-const runtimeGlobal = globalThis as RuntimeGlobalScope;
-
-/**
- * Builds the fallback loader used when no renderer `require` is present.
- *
- * Electron always provides `window.require`, so this path exists for Node
- * tooling (tests, SSGs) that imports renderer modules directly. The base is a
- * pathspec rather than `import.meta.url` because the renderer bundle is an
- * IIFE, where `import.meta` is empty and `createRequire` rejects it: reading it
- * at module scope would throw while the bundle loads, before any plugin runs.
- *
- * @returns A `require` rooted at the process working directory.
- */
-const createFallbackRequire = (): NodeJS.Require => createRequire(pathModule.resolve('package.json'));
-
-const moduleRequire = createFallbackRequire();
-
-const getRuntimeRequire = (): NodeJS.Require => {
-  const rendererRequire = runtimeGlobal.window?.require;
-  return isRuntimeRequire(rendererRequire) ? rendererRequire : moduleRequire;
-};
-
-// SAFETY: Node exposes the internal loader on `node:module`; this wrapper preserves its call signature.
-const nodeModuleWithLoader = nodeModule as ModuleWithLoader;
-const originalLoad = nodeModuleWithLoader._load;
-nodeModuleWithLoader._load = function _load(path: string, parent?: NodeJS.Module | null, isMain?: boolean) {
-  // PLEASE NOTE: Code changes here, also need to be changed in
-  // app/plugins.js
-  switch (path) {
-    case 'react': {
-      console.warn('DEPRECATED: If your plugin requires `react`, it must bundle it as a dependency');
-      return React;
-    }
-    case 'react-dom': {
-      console.warn('DEPRECATED: If your plugin requires `react-dom`, it must bundle it as a dependency');
-      return ReactDOM;
-    }
-    case 'hyper/component': {
-      console.warn(
-        'DEPRECATED: If your plugin requires `hyper/component`, it must requires `react.PureComponent` instead and bundle `react` as a dependency'
-      );
-      return PureComponent;
-    }
-    case 'hyper/notify': {
-      return notify;
-    }
-    case 'hyper/Notification': {
-      return Notification;
-    }
-    case 'hyper/decorate': {
-      return decorate;
-    }
-    case 'child_process': {
-      return process.platform === 'darwin' ? IPCChildProcess : ChildProcess;
-    }
-    default: {
-      return originalLoad.call(this, path, parent, isMain);
-    }
-  }
-};
-
-const clearModulesCache = () => {
-  // the fs locations where user plugins are stored
-  const {path, localPath} = getRemotePlugins().getBasePaths();
-
-  // trigger unload hooks
-  modules.forEach((mod) => {
-    if (mod.onRendererUnload) {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-      mod.onRendererUnload(runtimeGlobal.window ?? globalThis);
-    }
-  });
-
-  // clear require cache
-  const pluginRequire = getRuntimeRequire();
-  for (const entry in pluginRequire.cache) {
-    if (entry.indexOf(path) === 0 || entry.indexOf(localPath) === 0) {
-      // `window.require` resolves the Electron runtime module cache.
-      delete pluginRequire.cache[entry];
-    }
-  }
-};
-
-const getPluginName = (path: string) => pathModule.basename(path);
-
-const getPluginVersion = (path: string): string | null => {
-  let version: string | null = null;
-  try {
-    const packageMetadata: unknown = getRuntimeRequire()(pathModule.resolve(path, 'package.json'));
-    version =
-      isObject(packageMetadata) && 'version' in packageMetadata && isString(packageMetadata.version)
-        ? packageMetadata.version
-        : null;
-  } catch {
-    console.warn(`No package.json found in ${path}`);
-  }
-  return version;
-};
-
 const initializePluginCaches = () => {
   connectors = {
     Terms: {state: [], dispatch: []},
@@ -613,75 +491,40 @@ const registerPluginHooks = (mod: hyperPlugin, pluginName: string, pluginVersion
   console.log(`Plugin ${pluginName} (${pluginVersion}) loaded.`);
 };
 
-const loadPluginModule = (pluginPath: string, loadedPlugins: string[]): hyperPlugin | undefined => {
-  if (!loadedPlugins.includes(pathModule.basename(pluginPath))) {
-    return undefined;
-  }
+initializePluginCaches();
+tabDecorationProviders.clear();
+registerRuntimeTabDecorationProviders();
 
-  const pluginName = getPluginName(pluginPath);
-  const pluginVersion = getPluginVersion(pluginPath);
-  let mod: hyperPlugin;
-
-  // window.require allows us to ensure this doesn't get
-  // in the way of our build
-  try {
-    mod = getRuntimeRequire()(pluginPath);
-  } catch (error) {
-    notify(
-      'Plugin load error',
-      `"${pluginName}" failed to load in the renderer process. Check Developer Tools for details.`,
-      {
-        error: error
-      }
-    );
-    return undefined;
-  }
-
-  registerPluginHooks(mod, pluginName, pluginVersion);
-  return mod;
-};
-
-const loadModules = () => {
-  console.log('(re)loading renderer plugins');
-  const paths = getRemotePlugins().getPaths();
-  tabDecorationProviders.clear();
-  registerRuntimeTabDecorationProviders();
-
-  initializePluginCaches();
-
-  const loadedPlugins = getRemotePlugins()
-    .getLoadedPluginVersions()
-    .map((plugin: LoadedPluginVersion) => plugin.name);
-  modules = [...paths.plugins, ...paths.localPlugins].flatMap((pluginPath: string) => {
-    const mod = loadPluginModule(pluginPath, loadedPlugins);
-    return mod ? [mod] : [];
-  });
-
-  const deprecatedPlugins = getRemotePlugins().getDeprecatedConfig();
-  Object.keys(deprecatedPlugins).forEach((name) => {
-    const {css} = deprecatedPlugins[name];
-    if (css.length > 0) {
-      console.warn(`Warning: "${name}" plugin uses some deprecated CSS classes (${css.join(', ')}).`);
+/** Example: an installed renderer.mjs exports a default object of browser-only decorators. */
+export async function loadDecorators() {
+  if (!hasBridge) return;
+  const {entries, deprecated} = readWindow();
+  for (const {url, name, version} of entries) {
+    try {
+      const candidate: unknown = await import(url);
+      if (!isObject(candidate) || !('default' in candidate)) continue;
+      if (!isObject(candidate.default)) continue;
+      // SAFETY: Only installed browser module objects reach the existing per-hook guards.
+      const mod = candidate.default as hyperPlugin;
+      registerPluginHooks(mod, name, version);
+      modules.push(mod);
+    } catch {
+      notify('Plugin load error', name + ' needs a browser-compatible renderer.mjs');
     }
-  });
-};
-
-// Electron exposes `window.require` in the renderer. Keep importing reducers
-// safe in Node tooling that has no renderer plugin runtime.
-if (isFunction(runtimeGlobal.window?.require)) {
-  loadModules();
-} else {
-  initializePluginCaches();
-  tabDecorationProviders.clear();
-  registerRuntimeTabDecorationProviders();
+  }
+  for (const [name, details] of Object.entries(deprecated)) {
+    if (details.css.length > 0) console.warn('Deprecated CSS in plugin', name, details.css);
+  }
 }
 
 export function reload() {
-  clearModulesCache();
-  loadModules();
-  // trigger re-decoration when components
-  // get re-rendered
+  for (const mod of modules) mod.onRendererUnload?.(globalThis);
+  modules = [];
+  initializePluginCaches();
+  tabDecorationProviders.clear();
+  registerRuntimeTabDecorationProviders();
   decorated = {};
+  void loadDecorators();
 }
 
 export const subscribeTabDecorationUpdates = (listener: () => void) => {

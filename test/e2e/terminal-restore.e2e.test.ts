@@ -217,7 +217,7 @@ const runRestoreScenario = async (
   readTransitionCount: () => number
 ) => {
   await waitForRendererReady(page, 20_000);
-  expect(await page.evaluate(() => process.env.VELOCETTY_OUTPUT_DEBUG ?? '')).toBe('1');
+  expect(await page.evaluate(() => globalThis.velocetty?.debugOutput)).toBe(true);
   await startCounterFixture(page);
   await switchAwayAndProduceWhileInactive(page, isolatedHome, surface);
   const transitionsBeforeRestore = await switchBackToOriginal(page, surface, readTransitionCount);

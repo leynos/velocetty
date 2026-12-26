@@ -8,5 +8,6 @@
 const FILE_LIST_PLATFORMS = new Set(['darwin', 'win32']);
 
 /** Whether a paste event should be intercepted to resolve a copied file list. */
-export const shouldInterceptFilePaste = (platform: string = process.platform): boolean =>
-  FILE_LIST_PLATFORMS.has(platform);
+export const shouldInterceptFilePaste = (platform: string = hostPlatform): boolean => FILE_LIST_PLATFORMS.has(platform);
+
+import {platform as hostPlatform} from '../transport/window-bridge';

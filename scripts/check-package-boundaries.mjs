@@ -2,6 +2,7 @@
 /** @file Enforces one-way imports across frontend, backend, and shared layers. */
 import {readdirSync, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
+import {isBuiltin} from 'node:module';
 import ts from 'typescript';
 
 const rootDir = process.cwd();
@@ -325,6 +326,9 @@ const isAppSharedRuntimeImport = (filePath, importSpecifier, isTypeOnly) =>
   !isTypeOnly &&
   isDisallowedAliasSpecifier(importSpecifier, ['@shared/']);
 
+const privileged = /^(?:electron|@electron\/remote|node-pty|native-reg|native-process-working-directory)(?:$|\/)/;
+const requiresMainProcess = (name) => isBuiltin(name) || privileged.test(name) || name.endsWith('.node');
+
 const violations = [];
 
 for (const roots of Object.values(layerDefinitions)) {
@@ -338,6 +342,10 @@ for (const roots of Object.values(layerDefinitions)) {
       const rules = layerRules[layer];
       const relativePath = toNormalizedRelativePath(filePath);
       for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath)) {
+        if (relativePath.startsWith('lib/') && requiresMainProcess(importSpecifier)) {
+          violations.push({file: relativePath, importSpecifier, layer, reason: 'privileged renderer import'});
+          continue;
+        }
         const dispatcherViolation = findDispatcherViolation(relativePath, importSpecifier, isTypeOnly);
         if (dispatcherViolation) {
           violations.push({

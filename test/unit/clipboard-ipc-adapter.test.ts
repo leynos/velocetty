@@ -23,28 +23,9 @@ const uriListType = 'text/uri-list';
 const tempPath = (name: string): string => path.join(tmpdir(), name);
 const tempUri = (name: string): string => pathToFileURL(tempPath(name)).href;
 
-/**
- * The event argument the handlers ignore.
- *
- * None of these commands reads the invoking frame, so a bare object keeps the
- * call site honest about that: if a handler starts using the event, this stub
- * stops type-checking rather than silently supplying a plausible one.
- */
-const unusedIpcEvent = makeUnusedIpcEvent();
+import {rendererEvent} from '../testUtils/renderer-event';
 
-/**
- * Builds the ignored event argument.
- *
- * Kept as a factory so the SAFETY note sits on the assertion rather than on a
- * declaration the assertion merely initialises.
- */
-function makeUnusedIpcEvent(): Electron.IpcMainEvent {
-  // SAFETY: every clipboard handler ignores its event argument, so no member of
-  // `IpcMainEvent` is ever read. If one starts reading it, this cast still
-  // type-checks but `unusedIpcEvent` is no longer unused, and the handler's own
-  // use will fail to compile against the empty object.
-  return {} as Electron.IpcMainEvent;
-}
+const trustedEvent = rendererEvent();
 
 let handlers: Map<string, IpcHandleListener>;
 let writtenText: string[];
@@ -126,14 +107,14 @@ test('reads file paths from a Blob payload', async () => {
   stubClipboardEntries([{types: [uriListType], getType: async () => new Blob([tempUri('a b.txt')])}]);
   registerClipboardIpcHandlers();
 
-  expect(await handlerFor('clipboard.readFilePaths')(unusedIpcEvent)).toEqual([tempPath('a b.txt')]);
+  expect(await handlerFor('clipboard.readFilePaths')(trustedEvent)).toEqual([tempPath('a b.txt')]);
 });
 
 test('reads file paths from a string payload', async () => {
   stubClipboardEntries([{types: [uriListType], getType: async () => tempUri('plain.txt')}]);
   registerClipboardIpcHandlers();
 
-  expect(await handlerFor('clipboard.readFilePaths')(unusedIpcEvent)).toEqual([tempPath('plain.txt')]);
+  expect(await handlerFor('clipboard.readFilePaths')(trustedEvent)).toEqual([tempPath('plain.txt')]);
 });
 
 test('drops an unreadable payload instead of passing it on', async () => {
@@ -152,7 +133,7 @@ test('drops an unreadable payload instead of passing it on', async () => {
   ]);
   registerClipboardIpcHandlers();
 
-  expect(await handlerFor('clipboard.readFilePaths')(unusedIpcEvent)).toEqual([]);
+  expect(await handlerFor('clipboard.readFilePaths')(trustedEvent)).toEqual([]);
   // The adapter asks for the type before rejecting it, so this also proves the
   // empty result came from the rejection branch and not from a skipped read.
   expect(payloadReads).toBe(1);
@@ -166,13 +147,13 @@ test('passes clipboard text through unchanged', () => {
   clipboard.readText = () => 'copied text';
   registerClipboardIpcHandlers();
 
-  expect(handlerFor('clipboard.readText')(unusedIpcEvent)).toBe('copied text');
+  expect(handlerFor('clipboard.readText')(trustedEvent)).toBe('copied text');
 });
 
 test('writes the requested text to the clipboard', () => {
   registerClipboardIpcHandlers();
 
-  handlerFor('clipboard.writeText')(unusedIpcEvent, 'pasted text');
+  handlerFor('clipboard.writeText')(trustedEvent, 'pasted text');
 
   expect(writtenText).toEqual(['pasted text']);
 });
@@ -185,8 +166,8 @@ test('formats only for sessions belonging to the sending window', async () => {
     stubClipboardEntries([{types: [uriListType], getType: async () => tempUri("O'Brien.txt")}]);
     registerClipboardIpcHandlers();
     const read = handlerFor('clipboard.readFileArguments');
-    expect(await read(unusedIpcEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
-    expect(await read(unusedIpcEvent, 'other')).toBe('');
+    expect(await read(trustedEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
+    expect(await read(trustedEvent, 'other')).toBe('');
   } finally {
     registry.fromWebContents = previous;
   }

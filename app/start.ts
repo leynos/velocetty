@@ -1,14 +1,15 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
 import {createRequire} from 'node:module';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {registerWindowBootstrap, permitOpen} from './window-bootstrap';
+import {registerRenderer} from './renderer-requests';
 
-import {initialize as remoteInitialize} from '@electron/remote/main';
 import {app, BrowserWindow, Menu, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
 import parseUrl from 'parse-url';
 import {isString} from './utils/runtime-guards';
-import type {VelocettyRuntimeGlobals} from '../typings/runtime-globals';
 
 import {createCommandTable, createReloadableDispatcher} from './commands';
 import * as config from './config';
@@ -24,13 +25,10 @@ import {configureGpuMode} from './utils/configure-gpu';
 import * as systemContextMenu from './utils/system-context-menu';
 import * as windowUtils from './utils/window-utils';
 
-remoteInitialize();
-
 // Configuration is already initialized by the entry point, `index.mts`, which
 // runs `config.setup()` before importing this module. It cannot be done here:
 // the import above of `./plugins` evaluates that module's body, and its body
-// reads the plugin lists from the configuration. `remoteInitialize()` stays
-// ahead of it because it registers the remote module before any window loads.
+// reads the plugin lists from the configuration.
 
 import {randomUUID} from 'node:crypto';
 
@@ -45,12 +43,8 @@ import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
 
 const windowSet = new Set<BrowserWindow>();
-type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
-// Expose app root so renderer remote module lookups can resolve app-side
-// modules without depending on renderer bundle location.
-// SAFETY: This global is extended by `VelocettyRuntimeGlobals` for the Electron main process.
-(globalThis as VelocettyRuntimeGlobal).__velocettyAppRoot = app.getAppPath();
+registerWindowBootstrap();
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
@@ -97,7 +91,7 @@ if (isDev) {
   console.log('running in prod mode');
 }
 
-const url = `file://${path.resolve(app.getAppPath(), 'index.html')}`;
+const url = pathToFileURL(path.resolve(app.getAppPath(), 'index.html')).href;
 console.log('electron will open', url);
 
 async function installDevExtensions(isDev_: boolean) {
@@ -333,6 +327,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             profileName
           );
           windowSet.add(hwin);
+          registerRenderer(hwin.webContents, url);
           void hwin.loadURL(url);
 
           // the window can be closed by the browser process itself
@@ -434,6 +429,7 @@ function GetWindow(callback: (win: BrowserWindow) => void) {
 
 app.on('open-file', (_event, path) => {
   GetWindow((win: BrowserWindow) => {
+    permitOpen(win.webContents, path);
     win.rpc.emit('open file', {path});
   });
 });

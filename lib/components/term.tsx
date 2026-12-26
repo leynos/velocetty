@@ -1,5 +1,5 @@
 /** @file Terminal renderer component and xterm integration. */
-import * as electron from 'electron';
+import {platform as hostPlatform} from '../transport/window-bridge';
 import React from 'react';
 
 import Color from 'color';
@@ -44,8 +44,6 @@ import _SearchBox from './search-box';
 import * as styles from './term.module.css';
 
 import 'xterm/css/xterm.css';
-
-const {shell} = electron;
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
@@ -95,7 +93,7 @@ const TranslatedSearchBox = (props: TranslatedSearchBoxProps) => {
   );
 };
 
-const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || process.platform === 'win32';
+const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || hostPlatform === 'win32';
 
 // map old hterm constants to xterm.js
 const CURSOR_STYLES = {
@@ -363,7 +361,7 @@ export default class Term extends React.PureComponent<
       this.term.loadAddon(this.searchAddon);
       this.term.loadAddon(
         new WebLinksAddon((event, uri) => {
-          if (shallActivateWebLink(event)) void shell.openExternal(uri);
+          if (shallActivateWebLink(event)) transport.emit('open external', {url: uri});
         })
       );
       this.term.open(this.termRef);

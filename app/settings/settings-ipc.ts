@@ -17,7 +17,7 @@ import type {SettingsService} from './settings-service';
 import type {CoreSettingKey} from '@shared/settings/core-keys';
 import type {SettingTarget, SettingsWriteOutcome} from '@shared/settings/protocol';
 import type {JsonValue} from '@shared/types/json';
-import type {IpcMainWithCommands} from '@shared/types/common';
+import {rendererRequests} from '../renderer-requests';
 
 const keySchema = z.custom<CoreSettingKey>((value) => isString(value) && isWritableSettingKey(value));
 const targetSchema = z.object({scope: z.literal('core'), key: keySchema});
@@ -38,9 +38,7 @@ const invalidRequest = (detail: string): SettingsWriteOutcome => ({
  * registerSettingsIpcHandlers(createSettingsService(dependencies));
  */
 export const registerSettingsIpcHandlers = (service: SettingsService): void => {
-  // SAFETY: Electron's `ipcMain.handle` is the implementation behind this
-  // interface; the cast only applies the shared command contract to it.
-  const typedIpcMain = ipcMain as IpcMainWithCommands;
+  const typedIpcMain = rendererRequests(ipcMain);
 
   typedIpcMain.handle('settings:getSnapshot', () => service.readSnapshot());
 

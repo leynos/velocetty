@@ -2,16 +2,14 @@
 import {BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
-import type {IpcMainWithCommands} from '@shared/types/common';
+import {rendererRequests} from './renderer-requests';
 import {quoteShellPaths} from './utils/clipboard-arguments';
 import {isString} from './utils/runtime-guards';
 
 import {readClipboardFilePaths} from './utils/clipboard-paths';
 import type {ClipboardItemPort, ClipboardPort, ClipboardPayload} from './utils/clipboard-paths';
 
-// SAFETY: `IpcMain` gained the channel-typed `handle` overload used here; the
-// runtime object is Electron's IPC main process handle.
-const ipcMain = _ipcMain as IpcMainWithCommands;
+const ipcMain = rendererRequests(_ipcMain);
 
 /**
  * Narrows an Electron clipboard type payload to the shapes the port can read.

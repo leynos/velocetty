@@ -13,9 +13,16 @@ import {importFresh} from '../testUtils/import-fresh';
 import {registerModuleMock} from '../testUtils/mock-module';
 
 type IpcMainListener = (event: Electron.IpcMainEvent, payload: {ev: string; data?: unknown}) => void;
-// SAFETY: Server.ipcListener ignores the event object in this harness; the test exercises only its payload routing.
-const unusedIpcMainEvent = {} as Electron.IpcMainEvent;
-
+import {registerRenderer} from '../../app/renderer-requests';
+function ownedEvent(source: FakeWebContents) {
+  const senderFrame = {url: 'file:///app/index.html'};
+  // SAFETY: Only identity and the registered top-level URL are consumed.
+  const sender: object = Object.assign(source, {mainFrame: senderFrame});
+  // SAFETY: Registration stores the object as an identity key only.
+  registerRenderer(sender as Electron.WebContents, senderFrame.url);
+  // SAFETY: The listener reads only the sender and its main frame.
+  return {sender, senderFrame} as Electron.IpcMainEvent;
+}
 const ipcMainOnMock = mock((_channel: string, _listener: IpcMainListener) => {});
 const ipcMainRemoveListenerMock = mock((_channel: string, _listener: IpcMainListener) => {});
 
@@ -117,7 +124,7 @@ test('reports a high-severity renderer message to the sink it was given', () => 
   const {lines, sink} = createRecordingSink();
   const server = new Server(win, sink);
 
-  webContents.emit('console-message', {}, 3, 'boom', 42, 'app.js');
+  webContents.emit('console-message', {level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'});
 
   // The line names where the renderer failed, so the lane's log is diagnosable
   // without a second channel.
@@ -130,7 +137,7 @@ test('ignores a renderer message below the error level', () => {
   const {lines, sink} = createRecordingSink();
   const server = new Server(win, sink);
 
-  webContents.emit('console-message', {}, 2, 'just a warning', 7, 'app.js');
+  webContents.emit('console-message', {level: 'warning', message: 'just a warning', lineNumber: 7, sourceId: 'app.js'});
 
   expect(lines).toEqual([]);
   server.destroy();
@@ -144,7 +151,7 @@ test('a silent sink reports nothing, as a shipped build requires', () => {
     const server = new Server(win, silentMarkerSink);
 
     webContents.emit('did-finish-load');
-    webContents.emit('console-message', {}, 3, 'boom', 42, 'app.js');
+    webContents.emit('console-message', {level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'});
 
     // Only the markers are asserted: other suites share the console, so an
     // unrelated line must not be mistaken for the server reporting.
@@ -166,7 +173,7 @@ test('routes renderer-to-main events through typed listeners', () => {
   const commandListener = mock((_command: string) => {});
   server.on('command', commandListener);
 
-  server.ipcListener(unusedIpcMainEvent, {ev: 'command', data: asCommandId('tab:new')});
+  server.ipcListener(ownedEvent(win.webContents), {ev: 'command', data: asCommandId('tab:new')});
 
   expect(commandListener).toHaveBeenCalledWith('tab:new');
 
@@ -182,19 +189,19 @@ test('a command carrying a press token prints that token, and leaves none behind
   // The first press's command lands while the second press is running, and it
   // still prints its own token: attribution comes from the message, not from
   // whichever press happens to be current.
-  server.ipcListener(unusedIpcMainEvent, {
+  server.ipcListener(ownedEvent(win.webContents), {
     ev: 'command',
     data: asCommandId('window:new'),
     pressToken: '#1'
   });
-  server.ipcListener(unusedIpcMainEvent, {
+  server.ipcListener(ownedEvent(win.webContents), {
     ev: 'command',
     data: asCommandId('window:new'),
     pressToken: '#2'
   });
   // A message with no token, which is every message a real renderer sends, is
   // untagged: the previous press's token must not survive its dispatch.
-  server.ipcListener(unusedIpcMainEvent, {ev: 'command', data: asCommandId('window:new')});
+  server.ipcListener(ownedEvent(win.webContents), {ev: 'command', data: asCommandId('window:new')});
 
   expect(markers).toEqual([
     '[e2e] command-executed window:new press=#1',
@@ -212,7 +219,7 @@ test('a press token that is not a string is ignored rather than echoed', () => {
   server.on('command', (command) => markers.push(formatCommandExecutedMarker(command)));
 
   // The token arrives over IPC, so it is parsed rather than trusted.
-  server.ipcListener(unusedIpcMainEvent, {
+  server.ipcListener(ownedEvent(win.webContents), {
     ev: 'command',
     data: asCommandId('window:new'),
     pressToken: 42

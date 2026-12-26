@@ -260,6 +260,12 @@ editor.
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.
 
+The renderer's Content Security Policy blocks inline scripts. Plugins that
+inject an HTML `<script>` without a source URL will no longer run that code.
+Custom CSS remains available; the current policy does not restrict inline
+styles. If a plugin depends on inline scripts, ask its author to bundle them
+with the plugin.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the

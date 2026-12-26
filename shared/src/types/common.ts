@@ -1,5 +1,4 @@
 /** @file Shared process, IPC, and typed event contracts used across packages. */
-import type {ExecFileOptions, ExecOptions} from 'node:child_process';
 
 import type {IpcMain, IpcRenderer} from 'electron';
 
@@ -191,15 +190,6 @@ type OptionalPromise<T> = T | Promise<T>;
 
 /** IPC command signatures available over Electron invoke handlers. */
 export type IpcCommands = SettingsIpcCommands & {
-  'child_process.exec': (command: string, options: ExecOptions) => {stdout: string | Buffer; stderr: string | Buffer};
-  'child_process.execFile': (
-    file: string,
-    args: string[],
-    options: ExecFileOptions
-  ) => {
-    stdout: string | Buffer;
-    stderr: string | Buffer;
-  };
   getLoadedPluginVersions: () => {name: string; version: string}[];
   getPaths: () => {plugins: string[]; localPlugins: string[]};
   getBasePaths: () => {path: string; localPath: string};

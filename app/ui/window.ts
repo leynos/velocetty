@@ -6,7 +6,6 @@ import {droppedInput} from '../utils/dropped-url';
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
-import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
 import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
@@ -17,7 +16,7 @@ import type {configOptions} from '@shared/types/config';
 import {quoteShellLiteral} from '../utils/shell-literal';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
 import type {CommandDispatcher} from '../commands';
-import {getDefaultProfile} from '../config';
+import {getDefaultProfile, getProfiles} from '../config';
 import type {E2EMarkerSink} from '../config/e2e-marker-sink';
 import {icon, homeDirectory} from '../config/paths';
 import fetchNotifications from '../notifications';
@@ -97,11 +96,6 @@ function createWindowOptions(
     icon,
     show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
     acceptFirstMouse: true,
-    webPreferences: {
-      nodeIntegration: true,
-      navigateOnDragDrop: true,
-      contextIsolation: false
-    },
     ...options
   };
 }
@@ -174,12 +168,19 @@ export function newWindow(
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
 
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
+  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
+  const window = new BrowserWindow({
+    ...decorated,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      navigateOnDragDrop: false,
+      preload: path.join(app.getAppPath(), 'preload.cjs')
+    }
+  });
 
   window.profileName = profileName;
-
-  // Enable remote module on this window
-  remoteEnable(window.webContents);
 
   window.uid = classOpts.uid;
 
@@ -245,6 +246,8 @@ export function newWindow(
     const extraOptionsFiltered = parseSessionExtraOptions(extraOptions);
 
     const profile = extraOptionsFiltered.profile || profileName;
+    if (profile !== profileName && !getProfiles().some((entry) => entry.name === profile))
+      throw new Error('Unknown terminal profile');
     const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
     const cwd = preservedWorkingDirectory(cfg, activeSession, profile);
     const profileCfg = app.plugins.getDecoratedConfig(profile);
