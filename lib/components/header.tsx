@@ -5,7 +5,7 @@ import {forwardRef, useState} from 'react';
 import type {HeaderProps, TabsProps} from '../../typings/hyper';
 import {decorate, getTabsProps} from '../utils/plugins';
 
-import {orderWindowControlButtons, stopDoubleClickPropagation} from './header-controls';
+import {HeaderWindowChrome} from './header-window-chrome';
 import Tabs_ from './tabs';
 import {VerticalTabsRail} from '../bundled-plugins/velocetty-vertical-tabs/rail';
 import * as styles from './header.module.css';
@@ -15,14 +15,6 @@ const Tabs = decorate(Tabs_, 'Tabs');
 /** Chooses the one strip mounted for this window. */
 const renderTabStrip = (isVertical: boolean, props: TabsProps) =>
   isVertical ? <VerticalTabsRail {...props} /> : <Tabs {...props} />;
-
-type WindowControlButton = {
-  key: string;
-  ariaLabel: string;
-  href: string;
-  onClick: () => void;
-  className: string;
-};
 
 const Header = forwardRef(function Header(props: HeaderProps, ref: React.ForwardedRef<HTMLElement>) {
   const [headerMouseDownWindowX, setHeaderMouseDownWindowX] = useState<number>(0);
@@ -51,13 +43,6 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
     setHeaderMouseDownWindowY(window.screenY);
   };
 
-  const handleHamburgerMenuClick = (event: React.MouseEvent) => {
-    let {right: x, bottom: y} = event.currentTarget.getBoundingClientRect();
-    x -= 15; // to compensate padding
-    y -= 12; // ^ same
-    props.openHamburgerMenu({x, y});
-  };
-
   const handleMaximizeClick = () => {
     if (props.maximized) {
       props.unmaximize();
@@ -66,70 +51,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
     }
   };
 
-  const handleMinimizeClick = () => {
-    props.minimize();
-  };
-
-  const handleCloseClick = () => {
-    props.close();
-  };
-
-  const getWindowHeaderConfig = () => {
-    const {showHamburgerMenu, showWindowControls} = props;
-
-    const defaults = {
-      hambMenu: !props.isMac, // show by default on windows and linux
-      winCtrls: !props.isMac // show by default on Windows and Linux
-    };
-
-    // don't allow the user to change defaults on macOS
-    if (props.isMac) {
-      return defaults;
-    }
-
-    return {
-      hambMenu: showHamburgerMenu === '' ? defaults.hambMenu : showHamburgerMenu,
-      winCtrls: showWindowControls === '' ? defaults.winCtrls : showWindowControls
-    };
-  };
-
   const {isMac} = props;
-  const {borderColor} = props;
-  let title = 'Hyper';
-  if (props.tabs.length === 1 && props.tabs[0].title) {
-    // if there's only one tab we use its title as the window title
-    title = props.tabs[0].title;
-  }
-  const {hambMenu, winCtrls} = getWindowHeaderConfig();
-  const left = winCtrls === 'left';
-  const maxButtonHref = props.maximized
-    ? './renderer/assets/icons.svg#restore-window'
-    : './renderer/assets/icons.svg#maximize-window';
-  const windowControlButtons = [
-    {
-      key: 'minimize',
-      ariaLabel: props.minimizeWindowAria,
-      href: './renderer/assets/icons.svg#minimize-window',
-      onClick: handleMinimizeClick,
-      className: styles.headerShapeButton
-    },
-    {
-      key: 'maximize',
-      ariaLabel: props.maximized ? props.restoreWindowAria : props.maximizeWindowAria,
-      href: maxButtonHref,
-      onClick: handleMaximizeClick,
-      className: styles.headerShapeButton
-    },
-    {
-      key: 'close',
-      ariaLabel: props.closeWindowAria,
-      href: './renderer/assets/icons.svg#close-window',
-      onClick: handleCloseClick,
-      className: `${styles.headerShapeButton} ${styles.headerCloseWindow}`
-    }
-  ] satisfies [WindowControlButton, WindowControlButton, WindowControlButton];
-  const orderedWindowControlButtons = orderWindowControlButtons(windowControlButtons, left);
-
   const tabsProps = getTabsProps(props, {
     tabs: props.tabs,
     borderColor: props.borderColor,
@@ -150,45 +72,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
       onDoubleClick={handleMaximizeClick}
       ref={ref}
     >
-      {!isMac && (
-        <div
-          className={`${styles.headerWindowHeader} ${props.tabs.length > 1 ? styles.headerWindowHeaderWithBorder : ''}`}
-          style={{borderColor}}
-        >
-          {hambMenu && (
-            <button
-              type="button"
-              className={`${styles.headerShapeButton} ${left ? styles.headerHamburgerMenuRight : styles.headerHamburgerMenuLeft}`}
-              onClick={handleHamburgerMenuClick}
-              onDoubleClick={stopDoubleClickPropagation}
-              aria-label={props.openMenuAria}
-            >
-              <svg className={styles.headerShape}>
-                <use xlinkHref="./renderer/assets/icons.svg#hamburger-menu" />
-              </svg>
-            </button>
-          )}
-          <span className={styles.headerAppTitle}>{title}</span>
-          {winCtrls && (
-            <div className={`${styles.headerWindowControls} ${left ? styles.headerWindowControlsLeft : ''}`}>
-              {orderedWindowControlButtons.map((button) => (
-                <button
-                  key={button.key}
-                  type="button"
-                  className={button.className}
-                  onClick={button.onClick}
-                  onDoubleClick={stopDoubleClickPropagation}
-                  aria-label={button.ariaLabel}
-                >
-                  <svg className={styles.headerShape}>
-                    <use xlinkHref={button.href} />
-                  </svg>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {!isMac && <HeaderWindowChrome props={props} />}
       {props.customChildrenBefore}
       {renderTabStrip(props.verticalTabs, tabsProps)}
       {props.customChildren}
