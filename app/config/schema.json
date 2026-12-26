@@ -230,7 +230,6 @@
                     "description": "colour of the text",
                     "type": "string"
                 },
-                "osc52": {"enum": ["off", "write", "ask"], "type": "string"},
                 "imageSupport": {
                     "description": "Whether to enable Sixel and iTerm2 inline image protocol support or not.",
                     "type": "boolean"
@@ -261,6 +260,15 @@
                         "cmdIsMeta"
                     ],
                     "type": "object"
+                },
+                "osc52": {
+                    "description": "Remote clipboard access is off unless explicitly configured.",
+                    "enum": [
+                        "ask",
+                        "off",
+                        "write"
+                    ],
+                    "type": "string"
                 },
                 "padding": {
                     "description": "custom padding (CSS format, i.e.: `top right bottom left` or `top horizontal bottom` or `vertical horizontal` or `all`)",
@@ -565,7 +573,6 @@
                     "description": "colour of the text",
                     "type": "string"
                 },
-                "osc52": {"enum": ["off", "write", "ask"], "type": "string"},
                 "imageSupport": {
                     "description": "Whether to enable Sixel and iTerm2 inline image protocol support or not.",
                     "type": "boolean"
@@ -596,6 +603,15 @@
                         "cmdIsMeta"
                     ],
                     "type": "object"
+                },
+                "osc52": {
+                    "description": "Remote clipboard access is off unless explicitly configured.",
+                    "enum": [
+                        "ask",
+                        "off",
+                        "write"
+                    ],
+                    "type": "string"
                 },
                 "padding": {
                     "description": "custom padding (CSS format, i.e.: `top right bottom left` or `top horizontal bottom` or `vertical horizontal` or `all`)",
