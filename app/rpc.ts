@@ -100,7 +100,8 @@ export class Server {
   ) => {
     if (!isObject(payload) || !isString(payload.ev)) return false;
     const {ev, data, pressToken} = payload;
-    if (_event.sender !== this.wc || !ownsDocument(_event) || !validEvent(ev, data)) return false;
+    if (_event.sender !== this.wc || !ownsDocument(_event)) return false;
+    if (!validEvent(ev, data)) return false;
     // Only the end-to-end lane's page wrapper tags a command, so the token is
     // absent for every message a real renderer sends. It is parsed here because
     // it arrives over IPC. Binding it around this synchronous dispatch is what
