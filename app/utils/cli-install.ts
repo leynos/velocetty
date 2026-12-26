@@ -9,6 +9,7 @@ import {mkdirpSync} from 'fs-extra';
 import * as Registry from 'native-reg';
 import type {ValueType} from 'native-reg';
 import sudoPrompt from 'sudo-prompt';
+import {cliLinkCommand} from './cli-link-command';
 import {errorCode} from './error-code';
 import {isString} from './runtime-guards';
 
@@ -20,7 +21,7 @@ const symLink = promisify(symlink);
 const sudoExec = promisify(sudoPrompt.exec);
 
 /** The `ln` invocation the elevated fallback runs, without its `sudo` prefix. */
-const lnCommand = `ln -sf "${cliScriptPath}" "${cliLinkPath}"`;
+const lnCommand = cliLinkCommand(cliScriptPath, cliLinkPath);
 
 /**
  * Reports whether the command-line link already points at this CLI script.
