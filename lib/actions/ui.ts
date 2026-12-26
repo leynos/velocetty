@@ -151,8 +151,13 @@ function moveToNeighbourPane(type: typeof UI_MOVE_NEXT_PANE | typeof UI_MOVE_PRE
       type,
       effect() {
         const {sessions, termGroups} = getState();
-        const {uid} = findBySession(termGroups, sessions.activeUid!)!;
-        const childGroups = findChildSessions(termGroups.termGroups, termGroups.activeRootGroup!);
+        const activeUid = sessions.activeUid;
+        const activeRootGroup = termGroups.activeRootGroup;
+        if (!activeUid || !activeRootGroup) return;
+        const group = findBySession(termGroups, activeUid);
+        if (!group) return;
+        const {uid} = group;
+        const childGroups = findChildSessions(termGroups.termGroups, activeRootGroup);
         if (childGroups.length === 1) {
           console.log('ignoring move for single group');
         } else {
@@ -244,7 +249,7 @@ export function moveTo(i: number | 'last') {
   };
 }
 
-export function windowMove(window: any) {
+export function windowMove(window: unknown) {
   return (dispatch: HyperDispatch) => {
     dispatch({
       type: UI_WINDOW_MOVE,
@@ -272,7 +277,7 @@ export function openFile(path: string) {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        stat(path, (err: any, stats: Stats) => {
+        stat(path, (err, stats: Stats) => {
           if (err) {
             notify('Unable to open path', `"${path}" doesn't exist.`, {error: err});
           } else {

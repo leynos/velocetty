@@ -126,10 +126,11 @@ const reducer: ISessionReducer = (state = initialState, action) => {
     }
 
     case SESSION_CLEAR_ACTIVE: {
+      if (!state.activeUid) return state;
       return state.merge(
         {
           sessions: {
-            [state.activeUid!]: {
+            [state.activeUid]: {
               cleared: true
             }
           }

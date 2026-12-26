@@ -129,6 +129,8 @@ const useNotification = (props: NotificationProps, ref: NotificationRef, timer?:
     setDismissTimer();
   }, [clearTimeout, setDismissTimer]);
 
+  // The text changes the notification identity and must restart its timer.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: text intentionally triggers a timer reset without being read in this effect
   useEffect(() => {
     // if we have a timer going and the notification text
     // changed we reset the timer

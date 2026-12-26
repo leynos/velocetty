@@ -17,6 +17,7 @@ import {
 } from '@shared/constants/sessions';
 import type {HyperState, HyperDispatch, HyperActions} from '../../typings/hyper';
 import type {AddSessionDataParams, SendSessionDataParams} from '../bootstrap/renderer-bootstrap';
+import type {SearchCloseKeyEvent} from '../commands/search-close';
 import {transport} from '../transport';
 import findBySession from '../utils/term-groups';
 
@@ -134,7 +135,8 @@ export function setSessionXtermTitle(uid: string, title: string): HyperActions {
 export function resizeSession(uid: string, cols: number, rows: number) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     const {termGroups} = getState();
-    const group = findBySession(termGroups, uid)!;
+    const group = findBySession(termGroups, uid);
+    if (!group) return;
     const isStandaloneTerm = !group.parentUid && group.children.length === 0;
     const now = Date.now();
     const sessionUid = asSessionId(uid);
@@ -155,7 +157,8 @@ export function resizeSession(uid: string, cols: number, rows: number) {
 /** Open the session search overlay for the target or active session. */
 export function openSearch(uid?: string) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
-    const targetUid = uid || getState().sessions.activeUid!;
+    const targetUid = uid || getState().sessions.activeUid;
+    if (!targetUid) return;
     dispatch({
       type: SESSION_SEARCH,
       uid: asSessionId(targetUid),
@@ -165,9 +168,13 @@ export function openSearch(uid?: string) {
 }
 
 /** Close the session search overlay or release key handling when inactive. */
-export function closeSearch(uid?: string, keyEvent?: any) {
+export function closeSearch(uid?: string, keyEvent?: SearchCloseKeyEvent) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
-    const targetUid = uid || getState().sessions.activeUid!;
+    const targetUid = uid || getState().sessions.activeUid;
+    if (!targetUid) {
+      if (keyEvent) keyEvent.catched = false;
+      return;
+    }
     if (getState().sessions.sessions[targetUid]?.search) {
       dispatch({
         type: SESSION_SEARCH,

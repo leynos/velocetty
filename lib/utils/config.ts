@@ -25,7 +25,7 @@ export function getConfig() {
   return getPlugins().getDecoratedConfig(globalThis.profileName);
 }
 
-export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
+export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: unknown[]) => void) {
   ipcRenderer.on('config change', fn);
   ipcRenderer.on('plugins change', fn);
   return () => {

@@ -352,8 +352,9 @@ export default class Term extends React.PureComponent<
 
     if (props.term) {
       // get the cached plugins
-      this.fitAddon = props.fitAddon!;
-      this.searchAddon = props.searchAddon!;
+      if (!props.fitAddon || !props.searchAddon) throw new Error('Cached terminal is missing its addons');
+      this.fitAddon = props.fitAddon;
+      this.searchAddon = props.searchAddon;
     } else {
       const shallActivateWebLink = (event: MouseEvent): boolean =>
         props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
@@ -1277,6 +1278,8 @@ export default class Term extends React.PureComponent<
 
   render() {
     return (
+      // Mouse-up carries the terminal's quick-edit and copy-on-select gestures.
+      // biome-ignore lint/a11y/noStaticElementInteractions: terminal gestures are mouse-specific and have no wrapper keyboard action
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}

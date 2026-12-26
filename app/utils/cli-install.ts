@@ -226,19 +226,25 @@ const resolvePathWrite = (envKey: Registry.HKEY, layout: PathLayout): PathWrite 
 };
 
 /** The directories this install manages, derived from the packaged paths. */
-const resolvePathLayout = (): PathLayout => ({
-  // C:\Users\<user>\AppData\Local\Programs\hyper\resources\bin
-  binPath: path.dirname(cliScriptPath),
-  // C:\Users\<user>\AppData\Local\hyper
-  oldPath: path.resolve(process.env.LOCALAPPDATA!, 'hyper')
-});
+const resolvePathLayout = (): PathLayout => {
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData) throw new Error('LOCALAPPDATA is unavailable');
+  return {
+    // C:\Users\<user>\AppData\Local\Programs\hyper\resources\bin
+    binPath: path.dirname(cliScriptPath),
+    // C:\Users\<user>\AppData\Local\hyper
+    oldPath: path.resolve(localAppData, 'hyper')
+  };
+};
 
 const addBinToUserPath = () => {
   return new Promise<void>((resolve, reject) => {
     try {
-      const envKey = Registry.openKey(Registry.HKCU, 'Environment', Registry.Access.ALL_ACCESS)!;
+      const layout = resolvePathLayout();
+      const envKey = Registry.openKey(Registry.HKCU, 'Environment', Registry.Access.ALL_ACCESS);
+      if (!envKey) throw new Error('Windows user PATH registry key is unavailable');
 
-      const write = resolvePathWrite(envKey, resolvePathLayout());
+      const write = resolvePathWrite(envKey, layout);
       if (write.kind === 'reject') {
         reject(write.message);
         return;

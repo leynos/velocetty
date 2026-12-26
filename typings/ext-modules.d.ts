@@ -3,7 +3,7 @@ declare module 'php-escape-shell' {
 }
 
 declare module 'git-describe' {
-  export function gitDescribe(...args: any[]): void;
+  export function gitDescribe(...args: unknown[]): void;
 }
 
 declare module 'default-shell' {

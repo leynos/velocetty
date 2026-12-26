@@ -153,10 +153,11 @@ export function ptyExitTermGroup(sessionUid: string) {
       type: TERM_GROUP_EXIT,
       uid: asTermGroupId(group.uid),
       effect: () => {
-        const activeSessionUid = termGroups.activeSessions[termGroups.activeRootGroup!];
+        const activeRootGroup = termGroups.activeRootGroup;
+        const activeSessionUid = activeRootGroup ? termGroups.activeSessions[activeRootGroup] : undefined;
         if (Object.keys(termGroups.termGroups).length > 1 && activeSessionUid === sessionUid) {
           const nextSessionUid = findNextSessionUid(termGroups, group);
-          dispatch(setActiveSession(nextSessionUid!));
+          if (nextSessionUid) dispatch(setActiveSession(nextSessionUid));
         }
 
         dispatch(ptyExitSession(sessionUid));
@@ -185,7 +186,8 @@ export function userExitTermGroup(uid: string) {
           return group.sessionUid ? dispatch(userExitSession(group.sessionUid)) : undefined;
         }
 
-        const activeSessionUid = termGroups.activeSessions[termGroups.activeRootGroup!];
+        const activeRootGroup = termGroups.activeRootGroup;
+        const activeSessionUid = activeRootGroup ? termGroups.activeSessions[activeRootGroup] : undefined;
         if (termGroups.activeRootGroup === uid || activeSessionUid === group.sessionUid) {
           const nextSessionUid = findNextSessionUid(termGroups, group);
           if (nextSessionUid) {
@@ -211,8 +213,9 @@ export function exitActiveTermGroup() {
       type: TERM_GROUP_EXIT_ACTIVE,
       effect() {
         const {sessions, termGroups} = getState();
-        const {uid} = findBySession(termGroups, sessions.activeUid!)!;
-        dispatch(userExitTermGroup(uid));
+        const activeUid = sessions.activeUid;
+        const group = activeUid ? findBySession(termGroups, activeUid) : undefined;
+        if (group) dispatch(userExitTermGroup(group.uid));
       }
     });
   };

@@ -1,4 +1,5 @@
 import type {Server} from '../app/rpc';
+import type AppSession from '../app/session';
 
 declare global {
   namespace Electron {
@@ -19,7 +20,7 @@ declare global {
     // type Server = import('./rpc').Server;
     interface BrowserWindow {
       uid: string;
-      sessions: Map<any, any>;
+      sessions: Map<string, AppSession>;
       focusTime: number;
       clean: () => void;
       rpc: Server;

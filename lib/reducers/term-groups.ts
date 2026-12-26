@@ -43,7 +43,8 @@ const setActiveGroup = (state: ITermState, action: {uid: string}) => {
     return state.set('activeRootGroup', null);
   }
 
-  const childGroup = findBySession(state, action.uid)!;
+  const childGroup = findBySession(state, action.uid);
+  if (!childGroup) return state;
   const rootGroup = findRootGroup(state.termGroups, childGroup.uid);
   return state.set('activeRootGroup', rootGroup.uid).setIn(['activeSessions', rootGroup.uid], action.uid);
 };

@@ -96,7 +96,7 @@ Scope notes:
 - [x] 1.4.7. Publish the migration plan for replacing Webpack/Babel with
   esbuild (see ADR-002 and
   `docs/execplans/replace-webpack-babel-with-esbuild.md`).
-- [ ] 1.4.8. Re-enable Biome rules currently disabled for legacy code:
+- [x] 1.4.8. Re-enable Biome rules currently disabled for legacy code:
   `noExplicitAny`, `noNonNullAssertion`, `useNodejsImportProtocol`,
   `useExhaustiveDependencies`, and the accessibility (a11y) rule set. Track
   each rule's enablement date in `docs/velocetty-hyper-codebase.md`. Tracking

@@ -6,7 +6,7 @@
  * Used as the top-level React container in the renderer window.
  */
 import type React from 'react';
-import {forwardRef, useEffect, useRef} from 'react';
+import {forwardRef, useCallback, useEffect, useRef} from 'react';
 
 import stylis from 'stylis';
 
@@ -31,22 +31,22 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
   const bundle = useDispatcherBundle();
   useDispatcherKeybindings(bundle, props.lastConfigUpdate);
 
-  const handleFocusActive = (uid?: string | null) => {
+  const handleFocusActive = useCallback((uid?: string | null) => {
     const term = uid && terms.current?.getTermByUid(uid);
     if (term) {
       term.focus();
     }
-  };
+  }, []);
   useEffect(() => {
     handleFocusActive(props.activeSession);
-  }, [props.activeSession]);
+  }, [props.activeSession, handleFocusActive]);
 
-  const handleSelectAll = () => {
+  const handleSelectAll = useCallback(() => {
     const term = terms.current?.getActiveTerm();
     if (term) {
       term.selectAll();
     }
-  };
+  }, []);
   useSettingsReturnFocus(props.isSettingsSurfaceActive, props.activeSession, handleFocusActive);
   useTermSelectAll(props.isSettingsSurfaceActive, handleSelectAll);
 

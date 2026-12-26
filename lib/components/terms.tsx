@@ -39,7 +39,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     props.ref_(this);
   }
 
-  shouldComponentUpdate(nextProps: TermsProps & {children: any}) {
+  shouldComponentUpdate(nextProps: React.PropsWithChildren<TermsProps>) {
     return (
       ObjectTypedKeys(nextProps).some((i) => i !== 'write' && this.props[i] !== nextProps[i]) ||
       ObjectTypedKeys(this.props).some((i) => i !== 'write' && this.props[i] !== nextProps[i])
