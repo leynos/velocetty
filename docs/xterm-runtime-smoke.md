@@ -83,3 +83,38 @@ losses preserved the selection, cursor and scrollback through DOM fallback and
 automatic WebGL retry. The hidden and over-pool probes recovered the final
 sentinel. Hardware GPU, accessibility and native host coverage remain separate
 qualification work.
+
+## Scoped 6.0 application checkpoint
+
+Pin the [6.0 release](https://github.com/xtermjs/xterm.js/releases/tag/6.0.0)
+and compatible add-ons through the lockfile. The snapshot generator cannot
+parse the new distribution. Bundle the whole terminal family into the renderer
+and regenerate the x64 and arm64 snapshots. Using a 5.5 executable with the new
+entry can otherwise report misleading results.
+
+The overview ruler uses its options object. No application selectors depend on
+the old viewport scrollbar. Preserve the existing keyboard handler, including
+AltGraph handling, and let xterm handle unclaimed navigation. Keep proposed
+APIs for the existing add-ons. Derive cursor hook dimensions from the rendered
+grid and public row and column counts. Skip detached grids. No progress or
+clipboard control sequence provider is installed.
+
+Run the previous trace commands. The DOM pictures and all semantic signatures
+are unchanged. In WebGL the two pictures with a visible cursor differ only
+inside that cell. The configured translucent cursor now appears darker over
+black. Compare against pictures-6.0.json, retaining the 5.5 file for rollback.
+
+On Linux x64 under Xvfb, Electron 45.2.1 passed two launches per backend. The
+packaged Bash probe resized from 55 × 16 to 68 × 17 and exited. Packaging used
+staged native modules with npmRebuild disabled. The add-on probe checked
+search, links and sixel. The zoom tests cover 75%, 100%, 125% and 200%.
+
+The split-frame control exposed partial output. DOM and SwiftShader WebGL held
+the synchronized picture through resize and tab restoration. Both also
+recovered a missing terminator, including the 999 ms and 1,001 ms clock checks.
+All 24 recap frames parsed at each of four rates per backend. The three cursor
+response traces matched 5.5, including the earlier U+0600 difference from 5.3.
+
+Keep this checkpoint in draft for real IME, physical GPU, plug-in and packaged
+platform qualification. See issues #317, #322 and #340 for the remaining
+comparisons. Use the DOM fallback checkpoint before this upgrade for rollback.
