@@ -13,6 +13,7 @@ import {LigaturesAddon} from 'xterm-addon-ligatures';
 import {SearchAddon} from 'xterm-addon-search';
 import type {ISearchDecorationOptions} from 'xterm-addon-search';
 import {Unicode11Addon} from 'xterm-addon-unicode11';
+import {createWebLinkHandler} from '../utils/web-link';
 import {WebLinksAddon} from 'xterm-addon-web-links';
 import {WebglAddon} from 'xterm-addon-webgl';
 
@@ -355,17 +356,12 @@ export default class Term extends React.PureComponent<
       this.fitAddon = props.fitAddon!;
       this.searchAddon = props.searchAddon!;
     } else {
-      const shallActivateWebLink = (event: MouseEvent): boolean =>
-        props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
-
+      const activate = createWebLinkHandler(props.webLinksActivationKey, (url) => shell.openExternal(url));
+      this.term.options.linkHandler = {activate};
       this.term.attachCustomKeyEventHandler(this.keyboardHandler);
       this.term.loadAddon(this.fitAddon);
       this.term.loadAddon(this.searchAddon);
-      this.term.loadAddon(
-        new WebLinksAddon((event, uri) => {
-          if (shallActivateWebLink(event)) void shell.openExternal(uri);
-        })
-      );
+      this.term.loadAddon(new WebLinksAddon(activate));
       this.term.open(this.termRef);
 
       this.term.loadAddon(new Unicode11Addon());
