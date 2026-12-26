@@ -13,6 +13,7 @@ import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {liveContexts} from './contexts';
 import {runBorder} from './border';
+import {runPalette} from './palette';
 import {hide} from './surfaces';
 import {installProbe, snapshot} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
@@ -221,7 +222,9 @@ try {
   const page = await app.firstWindow();
   await prepare(page, profile.tempHome);
   const mode = process.argv[3];
-  if (mode === 'border') {
+  if (mode === 'palette') {
+    await runPalette(page, app, destination, process.argv[5] === 'stress' ? 20 : 1);
+  } else if (mode === 'border') {
     await runBorder(page, destination, process.argv[5] === 'stress' ? 20 : 1, process.argv[4]);
   } else if (mode && mode !== '--soak') {
     await recovery(app, page, profile.tempHome, mode);

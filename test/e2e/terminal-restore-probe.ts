@@ -56,7 +56,7 @@ type MountedComponent = {term: CapturedTerminal; props: {output?: {presentation?
 
 type Fiber = {stateNode?: Partial<MountedComponent>; return?: Fiber | null};
 
-function findFiber(root: Element): Fiber {
+export function findFiber(root: Element): Fiber {
   const descriptors = Object.getOwnPropertyDescriptors(root);
   const fiberKey = Object.keys(descriptors).find((key) => key.startsWith('__reactFiber$'));
   if (!fiberKey) throw new Error('Terminal wrapper has no React fiber.');
@@ -65,7 +65,7 @@ function findFiber(root: Element): Fiber {
   return descriptors[fiberKey].value as Fiber;
 }
 
-function findComponent(root: Fiber): MountedComponent {
+export function findComponent(root: Fiber): MountedComponent {
   let node: Fiber | undefined | null = root;
   for (let depth = 0; depth < 80 && node; depth += 1) {
     const component = node.stateNode;
