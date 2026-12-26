@@ -101,6 +101,8 @@ type profileConfigOptions = {
    * Whether to enable Sixel and iTerm2 inline image protocol support or not.
    */
   imageSupport: boolean;
+  /** Remote clipboard access is off unless explicitly configured. */
+  osc52?: 'off' | 'write' | 'ask';
   /** letter spacing as a relative unit */
   letterSpacing: number;
   /** line height as a relative unit */
