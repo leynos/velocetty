@@ -2,7 +2,7 @@
 import type React from 'react';
 import {forwardRef, useState} from 'react';
 
-import type {HeaderProps} from '../../typings/hyper';
+import type {HeaderProps, TabsProps} from '../../typings/hyper';
 import {decorate, getTabsProps} from '../utils/plugins';
 
 import {orderWindowControlButtons, stopDoubleClickPropagation} from './header-controls';
@@ -11,6 +11,10 @@ import {VerticalTabsRail} from '../bundled-plugins/velocetty-vertical-tabs/rail'
 import * as styles from './header.module.css';
 
 const Tabs = decorate(Tabs_, 'Tabs');
+
+/** Chooses the one strip mounted for this window. */
+const renderTabStrip = (isVertical: boolean, props: TabsProps) =>
+  isVertical ? <VerticalTabsRail {...props} /> : <Tabs {...props} />;
 
 type WindowControlButton = {
   key: string;
@@ -186,7 +190,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
         </div>
       )}
       {props.customChildrenBefore}
-      {props.verticalTabs ? <VerticalTabsRail {...tabsProps} /> : <Tabs {...tabsProps} />}
+      {renderTabStrip(props.verticalTabs, tabsProps)}
       {props.customChildren}
     </header>
   );

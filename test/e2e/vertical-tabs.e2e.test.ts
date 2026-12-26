@@ -9,6 +9,10 @@ import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady}
 
 const smokeTest = process.env.RUN_E2E === '1' ? test : test.skip;
 const timeoutMs = process.env.CI === 'true' ? 90_000 : 60_000;
+const isMac = process.platform === 'darwin';
+const newTabShortcut = isMac ? 'Meta+T' : 'Control+Shift+T';
+const splitShortcut = isMac ? 'Meta+D' : 'Control+Shift+D';
+const settingsShortcut = isMac ? 'Meta+,' : 'Control+,';
 
 const configText = (verticalTabs: boolean, backgroundColor = '#000000') =>
   `{config: {verticalTabs: ${verticalTabs}, backgroundColor: '${backgroundColor}', disableAutoUpdates: true}, plugins: [], localPlugins: []}`;
@@ -26,11 +30,8 @@ const launch = async (environment: Awaited<ReturnType<typeof createIsolatedE2EEn
   return {app, page};
 };
 
-const assertSingleRail = async (page: Page) => {
+const assertNewTabInsideRail = async (page: Page) => {
   const rail = page.locator('nav[data-velocetty-vertical-tabs]');
-  await rail.waitFor({state: 'visible', timeout: 15_000});
-  expect(await page.locator('header nav').count()).toBe(1);
-  expect(await rail.locator('li').count()).toBeGreaterThanOrEqual(1);
   const newTab = rail.getByRole('button', {name: 'New Tab'});
   expect(await newTab.isVisible()).toBe(true);
   const newTabBox = await newTab.boundingBox();
@@ -41,6 +42,9 @@ const assertSingleRail = async (page: Page) => {
   expect((newTabBox?.y ?? 0) + (newTabBox?.height ?? 0)).toBeLessThanOrEqual(
     (railBox?.y ?? 0) + (railBox?.height ?? 0)
   );
+};
+
+const assertSurfaceOutsideRail = async (page: Page) => {
   const geometry = await page.evaluate(() => {
     const rail = document.querySelector('nav[data-velocetty-vertical-tabs]');
     const surface = document.querySelector('[data-velocetty-surface-host]');
@@ -49,83 +53,111 @@ const assertSingleRail = async (page: Page) => {
   });
   expect(geometry).not.toBeNull();
   expect(geometry?.surfaceLeft).toBeGreaterThanOrEqual(geometry?.railRight ?? 0);
+};
+
+const assertSingleRail = async (page: Page) => {
+  const rail = page.locator('nav[data-velocetty-vertical-tabs]');
+  await rail.waitFor({state: 'visible', timeout: 15_000});
+  expect(await page.locator('header nav').count()).toBe(1);
+  expect(await rail.locator('li').count()).toBeGreaterThanOrEqual(1);
+  await assertNewTabInsideRail(page);
+  await assertSurfaceOutsideRail(page);
   return rail;
+};
+
+const assertActiveRowVisible = async (page: Page) => {
+  const scrollBox = await page.locator('nav[data-velocetty-vertical-tabs] ul').boundingBox();
+  const activeBox = await page.locator('nav[data-velocetty-vertical-tabs] [aria-current="page"]').boundingBox();
+  expect(scrollBox).not.toBeNull();
+  expect(activeBox).not.toBeNull();
+  expect(activeBox?.y).toBeGreaterThanOrEqual(scrollBox?.y ?? 0);
+  expect((activeBox?.y ?? 0) + (activeBox?.height ?? 0)).toBeLessThanOrEqual(
+    (scrollBox?.y ?? 0) + (scrollBox?.height ?? 0)
+  );
+};
+
+const exerciseTabsAndOverflow = async (page: Page) => {
+  const rail = await assertSingleRail(page);
+  await page.keyboard.press(newTabShortcut);
+  await rail.locator('li').nth(1).waitFor({state: 'visible', timeout: 10_000});
+  expect(await rail.locator('li').count()).toBe(2);
+  await page.screenshot({path: path.join('dist', 'tmp', `${process.platform}_vertical_tabs.png`)});
+  await rail.getByRole('button', {name: 'New Tab'}).click();
+  await page.getByRole('menu').waitFor({state: 'visible', timeout: 5000});
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press(splitShortcut);
+  await page.locator('.xterm').nth(2).waitFor({state: 'attached', timeout: 10_000});
+  expect(await rail.locator('li').count()).toBe(2);
+  await page.setViewportSize({width: 450, height: 200});
+  for (let index = 0; index < 4; index += 1) {
+    await page.keyboard.press(newTabShortcut);
+    await rail
+      .locator('li')
+      .nth(index + 2)
+      .waitFor({state: 'visible', timeout: 10_000});
+  }
+  const hasOverflow = await rail.locator('ul').evaluate((list) => list.scrollHeight > list.clientHeight);
+  expect(hasOverflow).toBe(true);
+  await assertActiveRowVisible(page);
+  await page.setViewportSize({width: 450, height: 317});
+};
+
+const exerciseSettings = async (page: Page) => {
+  const rail = page.locator('nav[data-velocetty-vertical-tabs]');
+  await page.keyboard.press(settingsShortcut);
+  const closeSettings = rail.getByRole('button', {name: 'Close Settings'});
+  await closeSettings.waitFor({state: 'visible', timeout: 10_000});
+  expect(await rail.locator('li').count()).toBe(7);
+  await closeSettings.click();
+  await closeSettings.waitFor({state: 'detached', timeout: 10_000});
+};
+
+const exerciseLiveToggle = async (page: Page, configPath: string) => {
+  const rail = page.locator('nav[data-velocetty-vertical-tabs]');
+  await Bun.write(configPath, configText(false));
+  await rail.waitFor({state: 'detached', timeout: 10_000});
+  expect(await page.locator('header nav').count()).toBe(1);
+
+  await Bun.write(configPath, configText(true, '#223344'));
+  await assertSingleRail(page);
+  await page.waitForFunction(
+    () => document.querySelector('nav[data-velocetty-vertical-tabs]')?.getAttribute('style')?.includes('34, 51, 68'),
+    null,
+    {timeout: 10_000}
+  );
+};
+
+const runPackagedSmoke = async () => {
+  const environment = await createIsolatedE2EEnvironment();
+  const configPath = await environment.seedFile({
+    configDir: environment.velocettyConfigDir,
+    fileName: 'config.json5',
+    contents: configText(true)
+  });
+  let app: ElectronApplication | null = null;
+  try {
+    let launched = await launch(environment);
+    app = launched.app;
+    await exerciseTabsAndOverflow(launched.page);
+    await exerciseSettings(launched.page);
+    await exerciseLiveToggle(launched.page, configPath);
+    await app.close();
+    app = null;
+    launched = await launch(environment);
+    app = launched.app;
+    await assertSingleRail(launched.page);
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      await environment.cleanup();
+    }
+  }
 };
 
 smokeTest(
   'packaged vertical rail activates offline, toggles cleanly, and survives restart',
-  async () => {
-    const environment = await createIsolatedE2EEnvironment();
-    const configPath = await environment.seedFile({
-      configDir: environment.velocettyConfigDir,
-      fileName: 'config.json5',
-      contents: configText(true)
-    });
-    let app: ElectronApplication | null = null;
-    try {
-      let launched = await launch(environment);
-      app = launched.app;
-      let rail = await assertSingleRail(launched.page);
-      await launched.page.keyboard.press(process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T');
-      await rail.locator('li').nth(1).waitFor({state: 'visible', timeout: 10_000});
-      expect(await rail.locator('li').count()).toBe(2);
-      await launched.page.screenshot({path: path.join('dist', 'tmp', `${process.platform}_vertical_tabs.png`)});
-      await rail.getByRole('button', {name: 'New Tab'}).click();
-      await launched.page.getByRole('menu').waitFor({state: 'visible', timeout: 5000});
-      await launched.page.keyboard.press('Escape');
-
-      await launched.page.keyboard.press(process.platform === 'darwin' ? 'Meta+D' : 'Control+Shift+D');
-      await launched.page.locator('.xterm').nth(2).waitFor({state: 'attached', timeout: 10_000});
-      expect(await rail.locator('li').count()).toBe(2);
-
-      for (let index = 0; index < 8; index += 1) {
-        await launched.page.keyboard.press(process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T');
-        await rail
-          .locator('li')
-          .nth(index + 2)
-          .waitFor({state: 'visible', timeout: 10_000});
-      }
-      const scrollBox = await rail.locator('ul').boundingBox();
-      const activeBox = await rail.locator('[aria-current="page"]').boundingBox();
-      expect(scrollBox).not.toBeNull();
-      expect(activeBox).not.toBeNull();
-      expect(activeBox?.y).toBeGreaterThanOrEqual(scrollBox?.y ?? 0);
-      expect((activeBox?.y ?? 0) + (activeBox?.height ?? 0)).toBeLessThanOrEqual(
-        (scrollBox?.y ?? 0) + (scrollBox?.height ?? 0)
-      );
-
-      await launched.page.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,');
-      const closeSettings = rail.getByRole('button', {name: 'Close Settings'});
-      await closeSettings.waitFor({state: 'visible', timeout: 10_000});
-      expect(await rail.locator('li').count()).toBe(11);
-      await closeSettings.click();
-      await closeSettings.waitFor({state: 'detached', timeout: 10_000});
-
-      await Bun.write(configPath, configText(false));
-      await rail.waitFor({state: 'detached', timeout: 10_000});
-      expect(await launched.page.locator('header nav').count()).toBe(1);
-
-      await Bun.write(configPath, configText(true, '#223344'));
-      rail = await assertSingleRail(launched.page);
-      await launched.page.waitForFunction(
-        () =>
-          document.querySelector('nav[data-velocetty-vertical-tabs]')?.getAttribute('style')?.includes('34, 51, 68'),
-        null,
-        {timeout: 10_000}
-      );
-
-      await app.close();
-      app = null;
-      launched = await launch(environment);
-      app = launched.app;
-      await assertSingleRail(launched.page);
-    } finally {
-      try {
-        await app?.close();
-      } finally {
-        await environment.cleanup();
-      }
-    }
-  },
+  runPackagedSmoke,
   timeoutMs
 );
