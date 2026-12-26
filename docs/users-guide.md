@@ -266,6 +266,14 @@ Custom CSS remains available; the current policy does not restrict inline
 styles. If a plugin depends on inline scripts, ask its author to bundle them
 with the plugin.
 
+### Custom CSS
+
+Put terminal and application styling rules in the `css` configuration key. The
+`termCSS` key has no effect. If it contains anything other than whitespace,
+Velocetty shows one configuration warning; move those rules to `css` and clear
+`termCSS`. A comment-only value also triggers the warning because the key is
+still non-empty.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the
