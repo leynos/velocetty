@@ -8,7 +8,7 @@ import {createIsolatedE2EEnvironment, waitForRendererReady} from '../e2e/electro
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {fingerprint, mismatch} from './compare';
 import original from './baseline.json';
-import webglPictures from './pictures-5.5.json';
+import webglPictures from './pictures-6.0.json';
 import domPictures from './pictures-dom.json';
 import xterm from '../../node_modules/@xterm/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';

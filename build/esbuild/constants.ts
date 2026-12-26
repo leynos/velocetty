@@ -20,16 +20,9 @@ export const rendererExternalRequireMap = {
   reselect: './node_modules/reselect/lib/index.js',
   'seamless-immutable': './node_modules/seamless-immutable/src/seamless-immutable.js',
   stylis: './node_modules/stylis/stylis.js',
-  '@xterm/addon-unicode11': './node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js',
   args: './node_modules/args/lib/index.js',
   mousetrap: './node_modules/mousetrap/mousetrap.js',
   open: './node_modules/open/index.js',
-  '@xterm/addon-fit': './node_modules/@xterm/addon-fit/lib/addon-fit.js',
-  '@xterm/addon-image': './node_modules/@xterm/addon-image/lib/addon-image.js',
-  '@xterm/addon-search': './node_modules/@xterm/addon-search/lib/addon-search.js',
-  '@xterm/addon-web-links': './node_modules/@xterm/addon-web-links/lib/addon-web-links.js',
-  '@xterm/addon-webgl': './node_modules/@xterm/addon-webgl/lib/addon-webgl.js',
-  '@xterm/xterm': './node_modules/@xterm/xterm/lib/xterm.js',
   electron: 'electron',
   '@electron/remote': '@electron/remote'
 } as const;

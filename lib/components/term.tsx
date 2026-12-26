@@ -1,4 +1,5 @@
 /** @file Terminal renderer component and xterm integration. */
+import {cursorFrame} from './cursor-frame';
 import * as electron from 'electron';
 import React from 'react';
 
@@ -58,10 +59,6 @@ type RendererReportPayload = Readonly<{
 
 // SAFETY: This constructor is used only for durations already measured in milliseconds.
 const asTimeMs = (value: number): TimeMs => value as TimeMs;
-type TerminalRenderDimensions = {
-  _core: {_renderService: {dimensions: {actualCellWidth: number; actualCellHeight: number}}};
-};
-
 const SearchBox = decorate(_SearchBox, 'SearchBox');
 
 type TranslatedSearchBoxProps = Omit<
@@ -212,7 +209,7 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
       brightWhite: props.colors.lightWhite
     },
     screenReaderMode: props.screenReaderMode,
-    overviewRulerWidth: 20,
+    overviewRuler: {width: 20},
     allowProposedApi: true
   };
 };
@@ -437,18 +434,8 @@ export default class Term extends React.PureComponent<
     if (props.onCursorMove) {
       this.disposableListeners.push(
         this.term.onCursorMove(() => {
-          // SAFETY: Cursor geometry uses private cell dimensions exposed by the active xterm renderer.
-          const {actualCellWidth, actualCellHeight} = (this.term as typeof this.term & TerminalRenderDimensions)._core
-            ._renderService.dimensions;
-          const cursorFrame = {
-            x: this.term.buffer.active.cursorX * actualCellWidth,
-            y: this.term.buffer.active.cursorY * actualCellHeight,
-            width: actualCellWidth,
-            height: actualCellHeight,
-            col: this.term.buffer.active.cursorX,
-            row: this.term.buffer.active.cursorY
-          };
-          props.onCursorMove?.(cursorFrame);
+          const frame = cursorFrame(this.term);
+          if (frame) props.onCursorMove?.(frame);
         })
       );
     }
