@@ -370,11 +370,17 @@ for (const roots of Object.values(layerDefinitions)) {
   }
 }
 
+/** Keep each diagnostic on one line, including Unicode line separators. */
+const diagnosticField = (value) =>
+  value.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (character) => `\\u{${character.codePointAt(0).toString(16)}}`);
+
 if (violations.length > 0) {
   console.error('Package boundary violations found:');
   for (const violation of violations) {
     const suffix = violation.reason === null ? '' : ` (${violation.reason})`;
-    console.error(`- [${violation.layer}] ${violation.file}: ${violation.importSpecifier}${suffix}`);
+    console.error(
+      `- [${violation.layer}] ${diagnosticField(violation.file)}: ${diagnosticField(violation.importSpecifier)}${suffix}`
+    );
   }
   process.exit(1);
 }
