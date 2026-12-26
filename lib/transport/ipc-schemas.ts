@@ -107,7 +107,9 @@ const profileConfigSchema = z
   })
   .loose();
 
-const deprecatedPluginConfigSchema = z.object({css: z.array(z.string())}).loose();
+const deprecatedPluginConfigSchema = z
+  .object({css: z.array(z.string()), retiredHooks: z.array(z.string()).optional()})
+  .loose();
 
 /** Root-level configuration fields. */
 const rootConfigSchema = z
