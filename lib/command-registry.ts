@@ -181,8 +181,7 @@ export const createCommandRegistryModule = (dependencies: CommandRegistryDepende
     const keymaps = await dependencies.transport.invoke('getDecoratedKeymaps');
 
     const result: Record<string, string> = {};
-    for (const actionName of Object.keys(keymaps)) {
-      const commandKeys = keymaps[actionName];
+    for (const [actionName, commandKeys] of Object.entries(keymaps)) {
       commandKeys.forEach((shortcut) => {
         result[shortcut] = actionName;
       });

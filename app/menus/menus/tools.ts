@@ -1,6 +1,7 @@
 import type {BrowserWindow, MenuItemConstructorOptions} from 'electron';
 import type {CommandId} from '@shared/types/commands';
 import {asCommandId} from '../../utils/shared-ids';
+import {optionalAccelerator} from './utils';
 
 const toolsMenu = (
   commands: Record<string, string>,
@@ -11,7 +12,7 @@ const toolsMenu = (
     submenu: [
       {
         label: 'Update plugins',
-        accelerator: commands['plugins:update'],
+        ...optionalAccelerator(commands['plugins:update']),
         click() {
           execCommand(asCommandId('plugins:update'));
         }

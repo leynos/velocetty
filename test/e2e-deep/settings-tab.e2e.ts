@@ -102,8 +102,11 @@ const attachRunArtefacts = async (testInfo: TestInfo, logs: RunLogs): Promise<vo
   });
 };
 
-const configPathFor = (environment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>): string =>
-  path.join(environment.env['XDG_CONFIG_HOME'], 'Hyper', 'config.json5');
+const configPathFor = (environment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>): string => {
+  const configHome = environment.env['XDG_CONFIG_HOME'];
+  if (!configHome) throw new Error('The isolated E2E environment has no config home.');
+  return path.join(configHome, 'Hyper', 'config.json5');
+};
 
 const readConfig = (configPath: string): Promise<string> => fs.readFile(configPath, 'utf8');
 
@@ -184,7 +187,8 @@ const resizeWindowForSettings = async (window: Page, app: ElectronApplication): 
     window.evaluate(() => `${globalThis.innerWidth}x${globalThis.innerHeight}`);
   const viewportBefore = await readViewport();
   await app.evaluate(({BrowserWindow}) => {
-    const [main] = BrowserWindow.getAllWindows();
+    const main = BrowserWindow.getAllWindows().at(0);
+    if (!main) throw new Error('Settings E2E has no application window.');
     main.setSize(1000, 800);
   });
   await expect.poll(readViewport, {timeout: windowTimeoutMs}).not.toBe(viewportBefore);

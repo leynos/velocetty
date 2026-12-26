@@ -38,8 +38,10 @@ export const createContextKeyService = (initialContext: ContextKeyMap = {}): Con
   const values = new Map<string, ContextKeyValue>();
   const compiledBySource = new Map<string, CompiledWhenExpression>();
 
-  for (const key of Object.keys(initialContext).toSorted(compareLexical)) {
-    values.set(key, initialContext[key]);
+  for (const [key, value] of Object.entries(initialContext).toSorted(([left], [right]) =>
+    compareLexical(left, right)
+  )) {
+    values.set(key, value);
   }
 
   const compile = (expression: string): CompiledWhenExpression => {

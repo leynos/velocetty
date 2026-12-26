@@ -81,7 +81,10 @@ describe('searchFieldIndices', () => {
   test('results are strictly increasing', () => {
     const results = search('e');
     expect(results.length).toBeGreaterThan(1);
-    const isStrictlyIncreasing = results.every((value, index) => index === 0 || results[index - 1] < value);
+    const isStrictlyIncreasing = results.every((value, index) => {
+      const previous = results.at(index - 1);
+      return index === 0 || (previous !== undefined && previous < value);
+    });
     expect(isStrictlyIncreasing).toBe(true);
   });
 

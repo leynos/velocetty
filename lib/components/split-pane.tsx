@@ -40,12 +40,42 @@ const KEYBOARD_PAGE_RESIZE_STEP = 0.1;
 
 const resizeAdjacentPanes = (sizes: number[], index: number, nextLeadingPaneSize: number) => {
   const nextSizes = [...sizes];
-  const pairTotal = sizes[index] + sizes[index + 1];
+  const leadingSize = sizes.at(index);
+  const trailingSize = sizes.at(index + 1);
+  if (leadingSize === undefined || trailingSize === undefined) return nextSizes;
+  const pairTotal = leadingSize + trailingSize;
   const clampedLeadingPaneSize = Math.min(Math.max(nextLeadingPaneSize, 0), pairTotal);
 
   nextSizes[index] = clampedLeadingPaneSize;
   nextSizes[index + 1] = pairTotal - clampedLeadingPaneSize;
 
+  return nextSizes;
+};
+
+type DragPaneInput = {
+  sizes: number[];
+  index: number;
+  pointer: number;
+  dragStartPointer: number;
+  containerSize: number;
+};
+
+const dragPaneSizes = ({sizes, index, pointer, dragStartPointer, containerSize}: DragPaneInput): number[] | null => {
+  const leadingSize = sizes.at(index);
+  const trailingSize = sizes.at(index + 1);
+  if (leadingSize === undefined || trailingSize === undefined) return null;
+
+  const nextSizes = [...sizes];
+  const delta = Math.abs(dragStartPointer - pointer) / containerSize;
+  if (pointer > dragStartPointer) {
+    const clampedDelta = Math.min(delta, trailingSize);
+    nextSizes[index] = leadingSize + clampedDelta;
+    nextSizes[index + 1] = trailingSize - clampedDelta;
+  } else {
+    const clampedDelta = Math.min(delta, leadingSize);
+    nextSizes[index] = leadingSize - clampedDelta;
+    nextSizes[index + 1] = trailingSize + clampedDelta;
+  }
   return nextSizes;
 };
 
@@ -92,6 +122,13 @@ function computeKeyResizeTarget(
 
   return KEY_RESIZE_ACTIONS[key](isVertical, currentSize, pairTotal);
 }
+
+const keyResizeTarget = (key: string, isVertical: boolean, sizes: number[], index: number): number | null => {
+  const leadingSize = sizes.at(index);
+  const trailingSize = sizes.at(index + 1);
+  if (leadingSize === undefined || trailingSize === undefined) return null;
+  return computeKeyResizeTarget(key, isVertical, leadingSize, leadingSize + trailingSize);
+};
 
 const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: React.ForwardedRef<HTMLDivElement>) {
   const dragPanePosition = useRef<number>(0);
@@ -188,22 +225,18 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
     if (!panesSize.current || !paneContainerSize.current) {
       return;
     }
-    const sizes_ = [...panesSize.current];
-
     const axis = dragPointerAxisRef.current;
     const i = paneIndex.current;
     const pointer = ev[axis];
     const dividerPosition = pointer - dragOffset.current;
-    const d = Math.abs(dragPanePosition.current - pointer) / paneContainerSize.current;
-    if (pointer > dragPanePosition.current) {
-      const clampedDelta = Math.min(d, sizes_[i + 1]);
-      sizes_[i] += clampedDelta;
-      sizes_[i + 1] -= clampedDelta;
-    } else {
-      const clampedDelta = Math.min(d, sizes_[i]);
-      sizes_[i] -= clampedDelta;
-      sizes_[i + 1] += clampedDelta;
-    }
+    const sizes_ = dragPaneSizes({
+      sizes: panesSize.current,
+      index: i,
+      pointer,
+      dragStartPointer: dragPanePosition.current,
+      containerSize: paneContainerSize.current
+    });
+    if (!sizes_) return;
     dragTarget.current?.style.setProperty(dragD2Ref.current, `${dividerPosition}px`);
     if (lastEmittedSizesRef.current && sizes_.every((size, index) => size === lastEmittedSizesRef.current?.[index])) {
       return;
@@ -234,14 +267,11 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
   }, [onDragEnd]);
 
   const handleKeyResize = (event: React.KeyboardEvent<HTMLElement>, index: number) => {
-    const sizes_ = getSizes();
-    const currentLeadingPaneSize = sizes_[index];
-    const pairTotal = currentLeadingPaneSize + sizes_[index + 1];
-    const nextLeadingPaneSize = computeKeyResizeTarget(
+    const nextLeadingPaneSize = keyResizeTarget(
       event.key,
       propsRef.current.direction === 'vertical',
-      currentLeadingPaneSize,
-      pairTotal
+      getSizes(),
+      index
     );
 
     if (nextLeadingPaneSize === null) {
@@ -259,6 +289,7 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
   // sizes, sometimes flex fails to calculate the
   // right height for the horizontal panes
   const sizes = props.sizes || Array.from({length: children.length}, () => 1 / children.length);
+  const sizeAt = (index: number) => sizes.at(index) ?? 1 / children.length;
   return (
     <div
       className={`${splitpanePanesClass} ${direction === 'vertical' ? splitpanePanesVerticalClass : splitpanePanesHorizontalClass}`}
@@ -266,10 +297,12 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
     >
       {children.map((child, i) => {
         const cumulativeBefore = sum(sizes.slice(0, i));
+        const leadingSize = sizeAt(i);
+        const trailingSize = sizeAt(i + 1);
         const style = {
           // flexBasis doesn't work for the first horizontal pane, height need to be specified
-          [sizeProperty]: `${sizes[i] * 100}%`,
-          flexBasis: `${sizes[i] * 100}%`,
+          [sizeProperty]: `${leadingSize * 100}%`,
+          flexBasis: `${leadingSize * 100}%`,
           flexGrow: 0
         };
 
@@ -287,8 +320,8 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
                 aria-label="Resize panes"
                 aria-orientation={separatorOrientation}
                 aria-valuemin={Math.round(cumulativeBefore * 100)}
-                aria-valuemax={Math.round((cumulativeBefore + sizes[i] + sizes[i + 1]) * 100)}
-                aria-valuenow={Math.round((cumulativeBefore + sizes[i]) * 100)}
+                aria-valuemax={Math.round((cumulativeBefore + leadingSize + trailingSize) * 100)}
+                aria-valuenow={Math.round((cumulativeBefore + leadingSize) * 100)}
                 style={{backgroundColor: borderColor}}
                 className={`${splitpaneDividerClass} ${direction === 'vertical' ? splitpaneDividerVerticalClass : splitpaneDividerHorizontalClass}`}
               />

@@ -19,9 +19,9 @@ import type {ConfigWriteFailureReason} from '../config/config-file-writer';
 /** The bundled defaults, narrowed to the keys the tab may edit. */
 export const coreDefaults = (defaults: JsonObject): JsonObject => {
   const values: JsonObject = {};
-  for (const key of Object.keys(defaults)) {
+  for (const [key, value] of Object.entries(defaults)) {
     if (isWritableSettingKey(key)) {
-      values[key] = defaults[key];
+      values[key] = value;
     }
   }
   return values;

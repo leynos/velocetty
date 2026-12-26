@@ -6,6 +6,7 @@ import path from 'node:path';
 import * as fsExtra from 'fs-extra';
 import {existsSync, mkdirpSync, readFileSync, writeFileSync} from 'fs-extra';
 import JSON5 from 'json5';
+import {isString} from '@shared/types/guards';
 
 import type {ConfigImportPaths} from '../../app/config/import';
 import type {ConfigImportFileSystem} from '../../app/config/import-sources';
@@ -39,9 +40,8 @@ const runDiagnosticFallbackTest = async (options: DiagnosticFallbackTestOptions)
     harness._import('startup');
 
     expect(harness.notifyMock).toHaveBeenCalledTimes(1);
-    // The call-count assertion above is what establishes the call exists, so
-    // the message is read directly rather than checked for absence twice.
-    const [notificationMessage] = harness.notifyMock.mock.calls[0];
+    const notificationMessage = harness.notifyMock.mock.calls[0]?.[0];
+    if (!isString(notificationMessage)) throw new Error('Expected a text notification.');
     options.assertNotification(notificationMessage, harness.mockPaths);
     expect(notificationMessage).toContain('Suggested fix:');
 

@@ -1,5 +1,6 @@
 /** @file Checks cumulative plugin-source progress against generated ordered parser interleavings. */
 import {expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import fc from 'fast-check';
 import type {Middleware} from 'redux';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -46,8 +47,8 @@ class ProgressModel {
   private parse(count: number): void {
     for (let index = 0; index < count && this.parsed < this.f.writes.length; index++) {
       const owner = this.owners[this.parsed];
-      if (owner !== undefined) this.groups[owner].pending--;
-      this.f.writes[this.parsed++].parsed();
+      if (owner !== undefined) requiredAt(this.groups, owner).pending--;
+      requiredAt(this.f.writes, this.parsed++).parsed();
       this.check();
     }
   }

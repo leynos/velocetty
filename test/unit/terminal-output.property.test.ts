@@ -37,7 +37,10 @@ function createFixture() {
 }
 
 function hasOrderedAcknowledgements(values: number[]): boolean {
-  return values.every((value, index) => index === 0 || values[index - 1] <= value);
+  return values.every((value, index) => {
+    const previous = values.at(index - 1);
+    return index === 0 || (previous !== undefined && previous <= value);
+  });
 }
 
 function areAcknowledgementsWithinProgress(values: number[], completed: number, received: number): boolean {
@@ -79,7 +82,7 @@ test('random parser completions acknowledge only completed cumulative source off
         completedBytes += Buffer.byteLength(write.data, 'utf8');
         write.done();
         await Promise.resolve();
-        expect(acknowledged.every((bytes, index) => index === 0 || acknowledged[index - 1] <= bytes)).toBe(true);
+        expect(hasOrderedAcknowledgements(acknowledged)).toBe(true);
         expect(acknowledged.every((bytes) => bytes <= completedBytes && bytes <= totalBytes)).toBe(true);
       }
       expect(acknowledged.at(-1)).toBe(totalBytes);

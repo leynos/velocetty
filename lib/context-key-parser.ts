@@ -116,11 +116,15 @@ class Parser {
   }
 
   private peek(): Token {
-    return this.tokens[this.cursor];
+    const token = this.tokens.at(this.cursor);
+    if (!token) throw new WhenExpressionSyntaxError('Unexpected end of expression', this.source, this.source.length);
+    return token;
   }
 
   private previous(): Token {
-    return this.tokens[this.cursor - 1];
+    const token = this.tokens.at(this.cursor - 1);
+    if (!token) throw new WhenExpressionSyntaxError('No previous token', this.source, 0);
+    return token;
   }
 }
 

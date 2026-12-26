@@ -1,5 +1,6 @@
 /** @file Restore visibility regression with delayed parsing and continuous output. */
 import {describe, expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import {TerminalOutput, type OutputTerminal, type TerminalOutputReport} from '../../lib/utils/terminal-output';
 import {shouldRestoreOutput} from '../../lib/utils/output-restore-barrier';
 import {createTerminalOutputReporter, type EnrichedTerminalOutputReport} from '../../lib/utils/output-reporter';
@@ -64,7 +65,7 @@ describe('terminal restore', () => {
       f.paint();
       expect(f.element.style.opacity).toBe('0');
     }
-    f.writes[9].done();
+    requiredAt(f.writes, 9).done();
     expect(f.element.style.opacity).toBe('0');
     f.paint();
     expect(f.element.style.opacity).toBe('');
@@ -113,7 +114,7 @@ describe('terminal restore', () => {
     writeSource(b, 'live', () => {
       parsed = true;
     });
-    y.writes[0].done();
+    requiredAt(y.writes, 0).done();
     await Promise.resolve();
     expect(parsed).toBe(true);
     expect(y.element.style.opacity).toBe('');
@@ -138,9 +139,9 @@ describe('terminal restore', () => {
     const second = fixture();
     output.attach(f.terminal, second.element);
     expect(second.element.style.opacity).toBe('0');
-    f.writes[0].done();
+    requiredAt(f.writes, 0).done();
     expect(f.content()).toBe('pending');
-    expect(f.writes[0].data).toBe('pending');
+    expect(requiredAt(f.writes, 0).data).toBe('pending');
     f.paint();
     expect(second.element.style.opacity).toBe('');
     output.close();
@@ -158,7 +159,7 @@ describe('terminal restore', () => {
     });
     output.barrier(token, 1);
     output.barrier(token, 100);
-    f.writes[0].done();
+    requiredAt(f.writes, 0).done();
     expect(f.element.style.opacity).toBe('0');
     f.paint();
     expect(f.element.style.opacity).toBe('');
@@ -176,7 +177,7 @@ describe('terminal restore', () => {
     output.updateVisibility(false, () => {});
     output.updateVisibility(true, () => {});
     output.close();
-    f.writes[0].done();
+    requiredAt(f.writes, 0).done();
     await Promise.resolve();
     expect(acknowledged).toBe(false);
   });
@@ -216,7 +217,7 @@ describe('terminal restore', () => {
     writeSource(output, 'a', () => {});
     writeSource(output, 'b', () => {});
     output.barrier(token, 2);
-    f.writes[0].done();
+    requiredAt(f.writes, 0).done();
     expire();
     expect(f.refreshes()).toBe(1);
     expect(f.element.style.opacity).toBe('');
@@ -253,7 +254,7 @@ describe('terminal restore', () => {
     output.updateVisibility(false, noop);
     expect(reports.at(-1)).toMatchObject({kind: 'closed', target: 4, latencyMs: 10});
     const afterHide = reports.length;
-    expiries[0]();
+    requiredAt(expiries, 0)();
     expect(reports).toHaveLength(afterHide);
 
     now = 50;
@@ -321,15 +322,15 @@ describe('terminal restore', () => {
     expect(ackA).toEqual([100]);
     expect(ackB).toEqual([200]);
     writeSource(a, 'next slice', (n) => ackA.push(n));
-    x.writes[100].done();
+    requiredAt(x.writes, 100).done();
     writeSource(b, 'closed', (n) => ackB.push(n));
-    y.writes[100].done();
+    requiredAt(y.writes, 100).done();
     b.close();
     await Promise.resolve();
     expect(ackA).toEqual([100, 110]);
     expect(ackB).toEqual([200]);
     a.write({data: 'synthetic', acknowledge: (n) => ackA.push(n), source: {kind: 'offset', bytes: null}});
-    x.writes[101].done();
+    requiredAt(x.writes, 101).done();
     await Promise.resolve();
     expect(ackA).toEqual([100, 110]);
     a.close();

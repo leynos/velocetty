@@ -143,7 +143,8 @@ const setUnderPath = (request: SetRequest, offset: number): DocumentEditResult =
   if (isRefusal(parentRange)) {
     return refused(parentRange);
   }
-  const segment = request.path[offset];
+  const segment = request.path.at(offset);
+  if (segment === undefined) return refused('path-not-found');
   const located = locateChild(parser, parentRange, segment);
   if (located.kind === 'refused') {
     return refused(located.reason);

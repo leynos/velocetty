@@ -58,11 +58,10 @@ type Fiber = {stateNode?: Partial<MountedComponent>; return?: Fiber | null};
 
 function findFiber(root: Element): Fiber {
   const descriptors = Object.getOwnPropertyDescriptors(root);
-  const fiberKey = Object.keys(descriptors).find((key) => key.startsWith('__reactFiber$'));
-  if (!fiberKey) throw new Error('Terminal wrapper has no React fiber.');
-
+  const descriptor = Object.entries(descriptors).find(([key]) => key.startsWith('__reactFiber$'))?.[1];
+  if (!descriptor) throw new Error('Terminal wrapper has no React fiber descriptor.');
   // SAFETY: The React-owned key identifies the mounted host fibre.
-  return descriptors[fiberKey].value as Fiber;
+  return descriptor.value as Fiber;
 }
 
 function findComponent(root: Fiber): MountedComponent {

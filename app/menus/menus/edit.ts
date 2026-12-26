@@ -1,7 +1,7 @@
 /** @file Defines the Edit menu template and command bindings. */
 import type {MenuItemConstructorOptions} from 'electron';
 
-import {makeMenuCommandExecutor, type MenuCommandRunner} from './utils';
+import {makeMenuCommandExecutor, optionalAccelerator, type MenuCommandRunner} from './utils';
 import {asCommandId} from '../../utils/shared-ids';
 
 const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandRunner) => {
@@ -10,12 +10,12 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
   const submenu: MenuItemConstructorOptions[] = [
     {
       label: 'Undo',
-      accelerator: commandKeys['editor:undo'],
+      ...optionalAccelerator(commandKeys['editor:undo']),
       enabled: false
     },
     {
       label: 'Redo',
-      accelerator: commandKeys['editor:redo'],
+      ...optionalAccelerator(commandKeys['editor:redo']),
       enabled: false
     },
     {
@@ -23,22 +23,22 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
     },
     {
       label: 'Cut',
-      accelerator: commandKeys['editor:cut'],
+      ...optionalAccelerator(commandKeys['editor:cut']),
       enabled: false
     },
     {
       role: 'copy',
-      accelerator: commandKeys['editor:copy'],
+      ...optionalAccelerator(commandKeys['editor:copy']),
       registerAccelerator: true
     },
     {
       role: 'paste',
-      accelerator: commandKeys['editor:paste'],
+      ...optionalAccelerator(commandKeys['editor:paste']),
       registerAccelerator: true
     },
     {
       label: 'Select All',
-      accelerator: commandKeys['editor:selectAll'],
+      ...optionalAccelerator(commandKeys['editor:selectAll']),
       click(_item, focusedWindow) {
         execWithBrowserWindow(asCommandId('editor:selectAll'), focusedWindow);
       }
@@ -51,28 +51,28 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
       submenu: [
         {
           label: 'Previous word',
-          accelerator: commandKeys['editor:movePreviousWord'],
+          ...optionalAccelerator(commandKeys['editor:movePreviousWord']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:movePreviousWord'), focusedWindow);
           }
         },
         {
           label: 'Next word',
-          accelerator: commandKeys['editor:moveNextWord'],
+          ...optionalAccelerator(commandKeys['editor:moveNextWord']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:moveNextWord'), focusedWindow);
           }
         },
         {
           label: 'Line beginning',
-          accelerator: commandKeys['editor:moveBeginningLine'],
+          ...optionalAccelerator(commandKeys['editor:moveBeginningLine']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:moveBeginningLine'), focusedWindow);
           }
         },
         {
           label: 'Line end',
-          accelerator: commandKeys['editor:moveEndLine'],
+          ...optionalAccelerator(commandKeys['editor:moveEndLine']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:moveEndLine'), focusedWindow);
           }
@@ -84,28 +84,28 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
       submenu: [
         {
           label: 'Previous word',
-          accelerator: commandKeys['editor:deletePreviousWord'],
+          ...optionalAccelerator(commandKeys['editor:deletePreviousWord']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:deletePreviousWord'), focusedWindow);
           }
         },
         {
           label: 'Next word',
-          accelerator: commandKeys['editor:deleteNextWord'],
+          ...optionalAccelerator(commandKeys['editor:deleteNextWord']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:deleteNextWord'), focusedWindow);
           }
         },
         {
           label: 'Line beginning',
-          accelerator: commandKeys['editor:deleteBeginningLine'],
+          ...optionalAccelerator(commandKeys['editor:deleteBeginningLine']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:deleteBeginningLine'), focusedWindow);
           }
         },
         {
           label: 'Line end',
-          accelerator: commandKeys['editor:deleteEndLine'],
+          ...optionalAccelerator(commandKeys['editor:deleteEndLine']),
           click(_item, focusedWindow) {
             execWithBrowserWindow(asCommandId('editor:deleteEndLine'), focusedWindow);
           }
@@ -117,14 +117,14 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
     },
     {
       label: 'Clear Buffer',
-      accelerator: commandKeys['editor:clearBuffer'],
+      ...optionalAccelerator(commandKeys['editor:clearBuffer']),
       click(_item, focusedWindow) {
         execWithBrowserWindow(asCommandId('editor:clearBuffer'), focusedWindow);
       }
     },
     {
       label: 'Search',
-      accelerator: commandKeys['editor:search'],
+      ...optionalAccelerator(commandKeys['editor:search']),
       click(_item, focusedWindow) {
         execWithBrowserWindow(asCommandId('editor:search'), focusedWindow);
       }
@@ -136,7 +136,7 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
       {type: 'separator'},
       {
         label: 'Preferences...',
-        accelerator: commandKeys['window:preferences'],
+        ...optionalAccelerator(commandKeys['window:preferences']),
         click() {
           execWithBrowserWindow(asCommandId('window:preferences'));
         }

@@ -5,11 +5,12 @@ import {describe, expect, test} from 'bun:test';
 import fc from 'fast-check';
 
 import {fastCheckRunCount, parseFastCheckRunCount} from '../testUtils/fast-check-runs';
+import {requiredAt} from '../testUtils/required-at';
 
 const reverse = (values: readonly number[]): number[] => {
   const reversed: number[] = [];
   for (let index = values.length - 1; index >= 0; index -= 1) {
-    reversed.push(values[index]);
+    reversed.push(requiredAt(values, index));
   }
   return reversed;
 };

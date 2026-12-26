@@ -21,10 +21,11 @@ const screenStub = {
 };
 
 let positionIsValid: typeof import('../../app/utils/window-utils').positionIsValid;
+let requireWindowPosition: typeof import('../../app/utils/window-utils').requireWindowPosition;
 
 beforeAll(async () => {
   registerElectronMock();
-  ({positionIsValid} = await import('../../app/utils/window-utils'));
+  ({positionIsValid, requireWindowPosition} = await import('../../app/utils/window-utils'));
 });
 
 beforeEach(() => {
@@ -72,4 +73,12 @@ cases.forEach(({name, position, displays, expected}) => {
     const result = positionIsValid(position);
     expect(result).toBe(expected);
   });
+});
+
+test('requireWindowPosition keeps both coordinates', () => {
+  expect(requireWindowPosition([100, 200])).toEqual([100, 200]);
+});
+
+test('requireWindowPosition rejects an incomplete coordinate pair', () => {
+  expect(() => requireWindowPosition([100])).toThrow('Focused window returned an invalid position.');
 });

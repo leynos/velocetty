@@ -117,7 +117,9 @@ export const buildFieldEntries = (arguments_: SettingsEditorArguments): readonly
       const entry = {field, key, categoryIndex};
       const label = field.label.kind === 'key' ? arguments_.labelFor(key) : field.label.text;
       const description = arguments_.descriptionFor(key);
-      const categoryLabel = arguments_.categoryLabelFor(SETTING_CATEGORY_IDS[categoryIndex]);
+      const category = SETTING_CATEGORY_IDS.at(categoryIndex);
+      if (category === undefined) return [];
+      const categoryLabel = arguments_.categoryLabelFor(category);
       return [{...entry, haystack: haystackFor(entry, label, description, categoryLabel)}];
     })
   );
@@ -207,7 +209,8 @@ const groupSections = ({
     if (!matched.has(index)) {
       return;
     }
-    const category = SETTING_CATEGORY_IDS[entry.categoryIndex];
+    const category = SETTING_CATEGORY_IDS.at(entry.categoryIndex);
+    if (category === undefined) return;
     const rows = rowsByCategory.get(category) ?? [];
     rows.push(rowFor(entry, snapshot, fields, arguments_));
     rowsByCategory.set(category, rows);

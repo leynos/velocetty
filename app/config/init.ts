@@ -13,6 +13,9 @@ import mapKeys from '../utils/map-keys';
 import {readLegacyKeymaps} from './import-keybindings';
 import type {ConfigImportNotify} from './import-report';
 
+const firstProfileName = (profiles: NonNullable<configOptions['profiles']>): string =>
+  profiles.at(0)?.name ?? 'default';
+
 /**
  * Merges the user configuration over the bundled defaults.
  *
@@ -45,7 +48,7 @@ const _init = (userCfg: rawConfig, defaultCfg: rawConfig, notify: ConfigImportNo
           config: p.config
         }));
         if (!conf.profiles.map((p) => p.name).includes(conf.defaultProfile)) {
-          conf.defaultProfile = conf.profiles[0].name;
+          conf.defaultProfile = firstProfileName(conf.profiles);
         }
         // SAFETY: The bundled default config supplies every required option;
         // the user config is a validated partial override of that default.

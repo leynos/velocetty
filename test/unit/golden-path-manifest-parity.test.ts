@@ -51,7 +51,8 @@ test('app and shared golden-path runtime exports remain equivalent', () => {
 
   expect(appProviders.length).toBe(sharedProviders.length);
   appProviders.forEach((appProvider, index) => {
-    const sharedProvider = sharedProviders[index];
+    const sharedProvider = sharedProviders.at(index);
+    if (!sharedProvider) throw new Error(`Missing shared provider at index ${index}`);
     expect(appProvider.id).toBe(sharedProvider.id);
     expect(appProvider.priority).toBe(sharedProvider.priority);
     expect(appProvider.provideDecoration(context, settings)).toEqual(

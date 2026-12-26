@@ -90,7 +90,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
   override componentDidUpdate(prevProps: TermsProps) {
     for (const uid in prevProps.sessions) {
       if (!this.props.sessions[uid]) {
-        this.terms[uid].term.dispose();
+        this.terms[uid]?.term.dispose();
         delete this.terms[uid];
       }
     }

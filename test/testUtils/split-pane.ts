@@ -256,7 +256,7 @@ export const renderControlledSplitPane = async ({
     });
 
     const panes = await waitForRenderedPanes(container);
-    const divider = panes.children[1];
+    const divider = panes.children.item(1);
     if (!isHtmlElementWithTag(divider, 'HR')) {
       throw new Error('Expected split pane divider to be rendered.');
     }

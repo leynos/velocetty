@@ -36,7 +36,7 @@ type SkipResult = {kind: 'advanced'; nextIndex: number} | {kind: 'invalid'} | {k
 /** Skips a line comment and returns the index of its terminating line break. */
 export const skipLineComment = (source: SourceText, range: ParseRange): number => {
   let index = range.startIndex + 2;
-  while (index < range.limitIndex && !isLineTerminator(source[index])) {
+  while (index < range.limitIndex && !isLineTerminator(source.charAt(index))) {
     index += 1;
   }
   return index;
@@ -66,7 +66,7 @@ const advanceBlockComment = (ctx: AdvanceContext): SkipResult => {
 };
 
 const tryAdvanceWhitespaceOrComment = (ctx: AdvanceContext): SkipResult => {
-  const current = ctx.source[ctx.cursor.index];
+  const current = ctx.source.charAt(ctx.cursor.index);
   const next = ctx.source[ctx.cursor.index + 1];
   if (isWhitespaceCharacter(current)) {
     return {kind: 'advanced', nextIndex: ctx.cursor.index + 1};
@@ -113,7 +113,7 @@ const lineStartIndexFor = (source: SourceText, cursor: IndexCursor): number => {
     return 0;
   }
   for (let index = Math.max(0, cursor.index - 1); index >= 0; index -= 1) {
-    if (isLineTerminator(source[index])) {
+    if (isLineTerminator(source.charAt(index))) {
       return index + 1;
     }
   }
@@ -129,7 +129,7 @@ export const getLineIndent = (raw: string, cursor: IndexCursor): string => {
   const source = sourceText(raw);
   const lineStartIndex = lineStartIndexFor(source, cursor);
   let index = lineStartIndex;
-  while (index < source.length && isIndentationWhitespace(source[index])) {
+  while (index < source.length && isIndentationWhitespace(source.charAt(index))) {
     index += 1;
   }
   return source.slice(lineStartIndex, index);
@@ -141,7 +141,7 @@ export const parseQuotedStringEnd = (raw: string, range: ParseRange): number => 
   const quote = source[range.startIndex];
   let index = range.startIndex + 1;
   while (index < range.limitIndex) {
-    const current = source[index];
+    const current = source.charAt(index);
     if (current === '\\') {
       if (index + 1 >= range.limitIndex) {
         return -1;
