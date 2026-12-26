@@ -1,0 +1,116 @@
+/** @file Bundled vertical-tab fork, rendered through the host's Tabs props. */
+import type {KeyboardEvent, MouseEvent, RefObject} from 'react';
+import {useEffect, useRef, useState} from 'react';
+
+import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
+import {getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
+import NewTabButton from '../../components/new-tab';
+import * as styles from './rail.module.css';
+
+type RailRowProps = {
+  tab: ITab;
+  index: number;
+  parentProps: TabsProps;
+  activeRow: RefObject<HTMLButtonElement | null>;
+};
+
+const handleArrowKey = (
+  event: KeyboardEvent,
+  tabs: TabsProps['tabs'],
+  index: number,
+  onChange: TabsProps['onChange']
+) => {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const nextIndex = index + (event.key === 'ArrowUp' ? -1 : 1);
+  if (nextIndex >= 0 && nextIndex < tabs.length) onChange(tabs[nextIndex].uid);
+};
+
+const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {
+  if (event.button !== 1) return;
+  event.preventDefault();
+  onClose();
+};
+
+const RailLabel = ({props}: {props: TabProps}) => (
+  <>
+    <span className={styles.label}>
+      <span className={styles.title}>{props.text}</span>
+      {props.tabDecoration?.subtitle && <span className={styles.subtitle}>{props.tabDecoration.subtitle}</span>}
+    </span>
+    {props.hasActivity && <span className={styles.activity} role="img" aria-label="Activity" />}
+    {props.tabDecoration?.badges?.map((badge, badgeIndex) => (
+      <span key={`${badge.text ?? badge.icon ?? ''}-${badgeIndex}`} className={styles.badge} title={badge.tooltip}>
+        {badge.text ?? badge.icon}
+      </span>
+    ))}
+  </>
+);
+
+const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
+  const {onChange, onClose, tabs} = parentProps;
+  const decorated = getTabProps({...tab, tabIndex: index}, parentProps, {
+    text: tab.title === '' ? 'Shell' : tab.title,
+    isFirst: index === 0,
+    isLast: index === tabs.length - 1,
+    borderColor: parentProps.borderColor,
+    isActive: tab.isActive,
+    hasActivity: tab.hasActivity,
+    onSelect: () => onChange(tab.uid),
+    onClose: () => onClose(tab.uid)
+  });
+
+  return (
+    <li className={`${styles.row} ${decorated.isActive ? styles.active : ''}`}>
+      <button
+        type="button"
+        ref={tab.isActive ? activeRow : undefined}
+        className={styles.select}
+        aria-current={decorated.isActive ? 'page' : undefined}
+        title={decorated.text}
+        onClick={decorated.onSelect}
+        onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
+        onKeyDown={(event) => handleArrowKey(event, tabs, index, onChange)}
+      >
+        <RailLabel props={decorated} />
+      </button>
+      <button type="button" className={styles.close} aria-label={`Close ${decorated.text}`} onClick={decorated.onClose}>
+        ×
+      </button>
+    </li>
+  );
+};
+
+/**
+ * Shows one scrollable tab rail without remounting any terminal surface.
+ *
+ * @example
+ * <VerticalTabsRail {...tabsProps} /> // one rail and no horizontal strip
+ */
+export function VerticalTabsRail(props: TabsProps) {
+  const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
+  const activeRow = useRef<HTMLButtonElement | null>(null);
+  const [, setDecorationVersion] = useState(0);
+
+  useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
+  useEffect(() => activeRow.current?.scrollIntoView({block: 'nearest'}), [activeUid]);
+
+  return (
+    <nav
+      className={styles.rail}
+      aria-label="Tabs"
+      data-velocetty-vertical-tabs=""
+      style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <ul className={styles.rows}>
+        {props.tabs.map((tab, index) => (
+          <RailRow key={tab.uid} tab={tab} index={index} parentProps={props} activeRow={activeRow} />
+        ))}
+      </ul>
+      <div className={styles.newTab}>
+        <NewTabButton {...props} tabsVisible />
+      </div>
+    </nav>
+  );
+}

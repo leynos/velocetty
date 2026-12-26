@@ -84,6 +84,7 @@ const baseProps: HyperProps = {
   isSettingsOpen: true,
   maximized: false,
   fullScreen: false,
+  verticalTabs: false,
   lastConfigUpdate: null
 };
 

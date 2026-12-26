@@ -67,6 +67,7 @@ const makeHeaderProps = (overrides: Partial<HeaderConnectedProps> = {}): HeaderC
   backgroundColor: '#111',
   maximized: false,
   fullScreen: false,
+  verticalTabs: false,
   showHamburgerMenu: '',
   showWindowControls: '',
   defaultProfile: 'default',

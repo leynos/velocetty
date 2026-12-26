@@ -131,6 +131,7 @@ const initial: uiState = Immutable<Mutable<uiState>>({
   },
   showHamburgerMenu: '',
   showWindowControls: '',
+  verticalTabs: false,
   quickEdit: false,
   webGLRenderer: true,
   webGLRendererMaxContexts: 16,
@@ -321,6 +322,10 @@ const processUIControlsConfig = (config: UiConfig): UiStatePartial => {
 
   if (allowedWindowControlsValues.has(config.showWindowControls)) {
     ret.showWindowControls = config.showWindowControls;
+  }
+
+  if (isBoolean(config.verticalTabs)) {
+    ret.verticalTabs = config.verticalTabs;
   }
 
   if (config.webLinksActivationKey !== undefined) {

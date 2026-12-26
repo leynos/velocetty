@@ -26,6 +26,36 @@ import * as styles from './hyper.module.css';
 
 const isMac = /Mac/.test(navigator.userAgent);
 
+/** Keeps chrome layout choices out of terminal focus and lifecycle handling. */
+const hyperMainClass = ({verticalTabs, isMac, fullScreen}: Pick<HyperProps, 'verticalTabs' | 'isMac' | 'fullScreen'>) =>
+  [styles.hyperMain, verticalTabs && styles.verticalTabs, isMac && styles.hyperMainRounded, fullScreen && 'fullScreen']
+    .filter(Boolean)
+    .join(' ');
+
+type HyperSurfacesProps = Pick<HyperProps, 'isSettingsOpen' | 'isSettingsSurfaceActive'> & {
+  onTermsRef: (terms: Terms | null) => void;
+};
+
+/** Holds both surfaces in one stable box as the rail changes its width. */
+const HyperSurfaces = ({isSettingsOpen, isSettingsSurfaceActive, onTermsRef}: HyperSurfacesProps) => (
+  <div className={styles.surfaceHost} data-velocetty-surface-host="">
+    <div
+      className={`${styles.surfaceLayer} ${isSettingsSurfaceActive ? styles.surfaceLayerOffscreen : ''}`}
+      inert={isSettingsSurfaceActive}
+    >
+      <TermsContainer ref_={onTermsRef} />
+    </div>
+    {isSettingsOpen && (
+      <div
+        className={`${styles.surfaceLayer} ${isSettingsSurfaceActive ? '' : styles.surfaceLayerOffscreen}`}
+        inert={!isSettingsSurfaceActive}
+      >
+        <SettingsContainer isActive={isSettingsSurfaceActive} />
+      </div>
+    )}
+  </div>
+);
+
 const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedRef<HTMLDivElement>) {
   const terms = useRef<Terms | null>(null);
   const bundle = useDispatcherBundle();
@@ -61,33 +91,19 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     };
   };
 
-  const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
+  const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized} = props;
 
   const borderWidth = isMac_ ? '' : `${maximized ? '0' : '1'}px`;
   stylis.set({prefix: false});
   return (
     <div id="hyper" ref={ref}>
-      <div
-        style={{fontFamily: uiFontFamily, borderColor, borderWidth}}
-        className={`${styles.hyperMain} ${isMac_ ? styles.hyperMainRounded : ''} ${fullScreen ? 'fullScreen' : ''}`}
-      >
+      <div style={{fontFamily: uiFontFamily, borderColor, borderWidth}} className={hyperMainClass(props)}>
         <HeaderContainer />
-        <div className={styles.surfaceHost}>
-          <div
-            className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? styles.surfaceLayerOffscreen : ''}`}
-            inert={props.isSettingsSurfaceActive}
-          >
-            <TermsContainer ref_={onTermsRef} />
-          </div>
-          {props.isSettingsOpen && (
-            <div
-              className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? '' : styles.surfaceLayerOffscreen}`}
-              inert={!props.isSettingsSurfaceActive}
-            >
-              <SettingsContainer isActive={props.isSettingsSurfaceActive} />
-            </div>
-          )}
-        </div>
+        <HyperSurfaces
+          isSettingsOpen={props.isSettingsOpen}
+          isSettingsSurfaceActive={props.isSettingsSurfaceActive}
+          onTermsRef={onTermsRef}
+        />
         {props.customInnerChildren}
       </div>
 
@@ -118,6 +134,7 @@ const mapStateToProps = (state: HyperState) => {
     backgroundColor: state.ui.backgroundColor,
     maximized: state.ui.maximized,
     fullScreen: state.ui.fullScreen,
+    verticalTabs: state.ui.verticalTabs,
     lastConfigUpdate: state.ui._lastUpdate
   };
 };

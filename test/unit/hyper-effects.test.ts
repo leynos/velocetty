@@ -82,6 +82,7 @@ const buildHyperProps = (overrides: Partial<HyperProps> = {}): HyperProps => ({
   backgroundColor: '#000',
   maximized: false,
   fullScreen: false,
+  verticalTabs: false,
   lastConfigUpdate: 1,
   ...overrides
 });
