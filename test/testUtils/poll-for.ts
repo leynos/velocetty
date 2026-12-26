@@ -65,27 +65,29 @@ const mutationObserverFor = (container: Node & ParentNode): MutationObserverCons
 };
 
 /** Owns every resource acquired during one pending DOM lookup. */
+type ElementWaitRequest<T extends Element> = Readonly<{
+  container: Node & ParentNode;
+  selector: string;
+  timeoutMs: number;
+  signal: AbortSignal | undefined;
+  Observer: MutationObserverConstructor | undefined;
+  resolve: (element: T) => void;
+  reject: (reason: unknown) => void;
+}>;
+
 class ElementWait<T extends Element> {
   private observer: MutationObserver | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private isSettled = false;
 
-  constructor(
-    private readonly container: Node & ParentNode,
-    private readonly selector: string,
-    private readonly timeoutMs: number,
-    private readonly signal: AbortSignal | undefined,
-    private readonly Observer: MutationObserverConstructor | undefined,
-    private readonly resolve: (element: T) => void,
-    private readonly reject: (reason: unknown) => void
-  ) {}
+  constructor(private readonly request: ElementWaitRequest<T>) {}
 
   private cleanup = (): void => {
     if (this.timer !== null) clearTimeout(this.timer);
     if (this.pollTimer !== null) clearTimeout(this.pollTimer);
     this.observer?.disconnect();
-    this.signal?.removeEventListener('abort', this.rejectOnAbort);
+    this.request.signal?.removeEventListener('abort', this.rejectOnAbort);
     this.timer = null;
     this.pollTimer = null;
   };
@@ -98,14 +100,16 @@ class ElementWait<T extends Element> {
   };
 
   private rejectOnAbort = (): void => {
-    this.settle(() => this.reject(new DOMException(`pollForElement: "${this.selector}" aborted`, 'AbortError')));
+    this.settle(() =>
+      this.request.reject(new DOMException(`pollForElement: "${this.request.selector}" aborted`, 'AbortError'))
+    );
   };
 
   private resolveIfPresent = (): boolean => {
     if (this.isSettled) return false;
-    const element = this.container.querySelector<T>(this.selector);
+    const element = this.request.container.querySelector<T>(this.request.selector);
     if (!element) return false;
-    this.settle(() => this.resolve(element));
+    this.settle(() => this.request.resolve(element));
     return true;
   };
 
@@ -118,23 +122,25 @@ class ElementWait<T extends Element> {
   };
 
   start(): void {
-    this.signal?.addEventListener('abort', this.rejectOnAbort, {once: true});
-    if (this.signal?.aborted) {
+    this.request.signal?.addEventListener('abort', this.rejectOnAbort, {once: true});
+    if (this.request.signal?.aborted) {
       this.rejectOnAbort();
       return;
     }
     this.timer = setTimeout(() => {
       this.settle(() =>
-        this.reject(new Error(`pollForElement: "${this.selector}" not found within ${this.timeoutMs} ms`))
+        this.request.reject(
+          new Error(`pollForElement: "${this.request.selector}" not found within ${this.request.timeoutMs} ms`)
+        )
       );
-    }, this.timeoutMs);
+    }, this.request.timeoutMs);
     try {
-      this.observer = this.Observer ? new this.Observer(this.resolveIfPresent) : null;
-      this.observer?.observe(this.container, {childList: true, subtree: true, attributes: true});
+      this.observer = this.request.Observer ? new this.request.Observer(this.resolveIfPresent) : null;
+      this.observer?.observe(this.request.container, {childList: true, subtree: true, attributes: true});
       this.schedulePoll();
       this.resolveIfPresent();
     } catch (error) {
-      this.settle(() => this.reject(error));
+      this.settle(() => this.request.reject(error));
     }
   }
 }
@@ -157,5 +163,13 @@ export const pollForElement = <T extends Element = Element>(
       resolve(existing);
       return;
     }
-    new ElementWait<T>(container, selector, timeoutMs, signal, mutationObserverFor(container), resolve, reject).start();
+    new ElementWait<T>({
+      container,
+      selector,
+      timeoutMs,
+      signal,
+      Observer: mutationObserverFor(container),
+      resolve,
+      reject
+    }).start();
   });
