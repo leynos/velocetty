@@ -178,7 +178,9 @@ Scope notes:
   - [x] Success criteria: `bun install`, `make build`, `make check-fmt`,
     `make lint`, and `make test` pass with no direct styled-jsx bridge path.
 - [ ] 1.4.19. Close post-removal hardening tasks for security and compatibility.
-  Requires 1.4.18 and 9.2.4.
+  Requires 1.4.18. The maintainer waived the 9.2.4 prerequisite on
+  26 December 2026 in [#250](https://github.com/leynos/velocetty/pull/250).
+  Regression coverage remains a separate deliverable in #68.
   - [ ] Reassess Content Security Policy (CSP) constraints that were tied to
     inline style transform behaviour and document any remaining blocker.
   - [ ] Confirm plugin/custom CSS compatibility expectations and open tracking
@@ -263,12 +265,13 @@ Scope notes:
 
 ### 4.1. Command dispatcher and execution paths
 
-- [ ] 4.1.1. Implement the command dispatcher in the frontend. Requires 1.2.1.
+- [x] 4.1.1. Implement the command dispatcher in the frontend. Requires 1.2.1.
   See [velocetty-design.md](velocetty-design.md) §Command registry and
-  dispatcher.
-  - [ ] Validate arguments against schemas before invocation.
-  - [ ] Support cancellation via `AbortSignal`.
-  - [ ] Success criteria: commands invoked from UI, keybindings, and plugins all
+  dispatcher, and
+  [command-dispatch-architecture.md](command-dispatch-architecture.md).
+  - [x] Validate arguments against schemas before invocation.
+  - [x] Support cancellation via `AbortSignal`.
+  - [x] Success criteria: commands invoked from UI, keybindings, and plugins all
     follow the same path.
 - [ ] 4.1.2. Implement backend command registry and permission checks. Requires
   1.1.2 and 1.2.1. See [velocetty-design.md](velocetty-design.md) §Command
@@ -322,13 +325,18 @@ Scope notes:
 
 ### 5.1. Settings shell and core settings
 
-- [ ] 5.1.1. Implement the settings tab shell and navigation. Requires 3.1.1.
-  See [velocetty-design.md](velocetty-design.md) §Settings tab + schema-driven
-  plugin settings and [PRD](velocetty-product-requirements-document.md)
-  §Settings tab + plugin settings panels.
-  - [ ] Add search, categories, and reset-to-default flows.
-  - [ ] Surface validation errors inline.
-  - [ ] Success criteria: core settings are editable and validated in the UI.
+- [x] 5.1.1. Implement the settings tab shell and navigation. Requires 3.1.1.
+  See [velocetty-design.md](velocetty-design.md) §Settings tab and plugin
+  settings panels and [PRD](velocetty-product-requirements-document.md) §4)
+  Settings tab + plugin settings panels. Decisions are recorded in
+  [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md) and the
+  component layout in
+  [settings-tab-architecture.md](settings-tab-architecture.md). Existing users
+  are told what changed in
+  [migration-settings-tab.md](migration-settings-tab.md).
+  - [x] Add search, categories, and reset-to-default flows.
+  - [x] Surface validation errors inline.
+  - [x] Success criteria: core settings are editable and validated in the UI.
 - [ ] 5.1.2. Expose settings commands. Requires 4.1.1. See
   [velocetty-design.md](velocetty-design.md) §Settings-driven commands.
   - [ ] Implement commands for opening settings, opening keybindings, and

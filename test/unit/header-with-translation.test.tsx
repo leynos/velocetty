@@ -21,6 +21,7 @@ import Immutable from 'seamless-immutable';
 
 import {afterEach, beforeEach, expect, mock, test} from 'bun:test';
 
+import {SETTINGS_TAB_UID} from '../../lib/settings/tab-contracts';
 import {setupHappyDom} from '../testUtils/happy-dom';
 import {registerModuleMock} from '../testUtils/mock-module';
 import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
@@ -46,7 +47,12 @@ const translatedLabels = {
  */
 const makeProfiles = () => Immutable([{name: 'default', config: {}}]);
 
-const TabsMock = React.forwardRef<unknown, React.ComponentProps<'div'>>((_props, _ref) => {
+/** The props the header hands its tab strip, captured for the tab-label test. */
+type TabsProps = Readonly<{tabs: readonly Readonly<{uid: string; title: string}>[]}>;
+let lastTabsProps: TabsProps | null = null;
+
+const TabsMock = React.forwardRef<unknown, TabsProps>((props, _ref) => {
+  lastTabsProps = props;
   return null;
 });
 
@@ -152,6 +158,7 @@ const loadHeaderWithTranslation = async () => {
 };
 
 beforeEach(async () => {
+  lastTabsProps = null;
   await loadHeaderWithTranslation();
 });
 
@@ -207,6 +214,21 @@ test.serial('uses restore label when window is maximized', async () => {
   try {
     expect(container.querySelector(`button[aria-label="${translatedLabels.restoreWindowAria}"]`)).toBeTruthy();
     expect(container.querySelector(`button[aria-label="${translatedLabels.maximizeWindowAria}"]`)).toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
+test.serial('the settings tab takes the translated label and a terminal keeps its title', async () => {
+  const {cleanup} = await renderHeaderWithTranslation({
+    tabs: [
+      {uid: 'tab-1', title: 'Shell', isActive: false, hasActivity: false},
+      {uid: SETTINGS_TAB_UID, title: 'A stale title', isActive: true, hasActivity: false}
+    ]
+  });
+
+  try {
+    expect(lastTabsProps?.tabs.map((tab) => tab.title)).toEqual(['Shell', 'Settings']);
   } finally {
     await cleanup();
   }

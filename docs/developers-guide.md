@@ -96,7 +96,7 @@ Dependency direction must remain one-way:
 
 `frontend` must not import `backend`, and `backend` must not import `frontend`.
 
-Approved exception:
+The boundary checker accepts one specific import.
 
 - `lib/components/term.tsx` may import
   `../../app/utils/renderer-utils` to reuse `createRuntimeLatencyMetrics` as
@@ -179,8 +179,11 @@ registry APIs. Follow these rules for command-system changes:
   and return structured `CommandValidationError` objects with `code`,
   `commandId`, and schema `issues`.
 - Preserve compatibility surfaces used by current runtime/plugin paths
-  (`registerCommandHandlers`, `getCommandHandler`, and `getRegisteredKeys`)
-  until dispatcher migration milestones replace those entry points.
+  (`registerCommandHandlers`, `getCommandHandler`, and `getRegisteredKeys`).
+  The dispatcher migration is complete: these remain the registry's storage and
+  lookup surface, and `lib/command-dispatch/` reads them through its adapters,
+  but every keybinding, UI control, and plugin invocation now runs through the
+  dispatcher. Do not add a second execution path.
 - Use `detectKeybindingConflicts(...)` in `app/runtime/plugin-runtime.ts` when
   testing exact shortcut collisions after precedence merges; the helper reports
   deterministic conflicts for remaining duplicate shortcuts.
@@ -192,6 +195,60 @@ registry APIs. Follow these rules for command-system changes:
 - Add or update precedence/conflict coverage in
   `test/unit/runtime-plugin-settings.test.ts` when changing runtime keybinding
   merge or conflict-detection behaviour.
+
+## Command dispatcher practice
+
+Roadmap item `4.1.1` makes `lib/command-dispatch/` the renderer's only path
+from an invocation to a command handler. Follow these rules when adding or
+changing commands:
+
+- Register the command through `register` in `lib/command-registry.ts`, or
+  through a plugin's `registerCommands`, with a stable identifier,
+  `metadata.title`, `kind`, and the argument and result schemas it needs. The
+  dispatcher resolves it through the registry catalogue; do not add a parallel
+  execution path for a new source.
+- Write renderer handlers against `RendererCommandRequest` from
+  `lib/command-registry-handlers.ts`. A handler receives the `invocation`, the
+  normalized `args`, `signal`, `dispatch`, and `triggerEvent`, and returns
+  `JsonValue | undefined` or a promise of one. Legacy `(event, dispatch)`
+  handlers keep working through `toRendererCommandHandler`.
+- Accept `request.signal` in any handler that can be cancelled, and stop
+  cooperatively: check `signal.aborted` between steps, pass the signal to
+  fetches, and return promptly. The dispatcher settles the invocation as soon
+  as the signal aborts; it cannot stop the handler's work for it.
+- Declare optional arguments as nullable. Absent arguments are normalized to
+  `null` before validation, so a command that may run without arguments declares
+  `type: ['object', 'null']`; `SEARCH_CLOSE_ARGS_SCHEMA` in
+  `lib/commands/search-close.ts` is the worked example. A schema that admits
+  only `object` rejects every keybinding that binds the command without
+  arguments, which is why Escape needs the `null` arm.
+- Invoke commands from UI code through `useCommandInvoker()` from
+  `lib/command-dispatch/inbound/command-dispatcher-provider.tsx`. The hook fixes
+  `source` to `ui`, so a component cannot claim another source, and it
+  resolves a structured failure outside the provider rather than throwing.
+- Test through the dispatcher's ports.
+  `test/testUtils/command-dispatcher-fakes.ts` supplies in-memory fakes for the
+  five ports and records the machine trace. Do not use `mock.module` for
+  dispatcher suites: the ports exist so a test can inject a seam, and a
+  process-wide module mock defeats that isolation.
+- Property tests must set an explicit `numRuns` and a per-test timeout, and
+  must not use timers. `cancellation.property.test.ts` uses `RUNS = 200` and a
+  30-second timeout; ordering comes from `fc.scheduler()`, not from sleeping.
+- Run the focused stress suite with
+  `bun test --concurrent test/unit/command-dispatch/` before relying on the
+  default `make test` result.
+- Respect the settings surface through the dispatcher's own gate. A command
+  that must run while settings is active needs an entry in
+  `lib/settings/surface-command-gate.ts`; everything else is disabled at
+  admission by `createSettingsSurfaceCatalogue` and refused at execution by
+  `createSettingsSurfaceExecutor`
+  (`lib/command-dispatch/adapters/settings-surface.ts`), wired through the
+  `settingsSurface` option of `RendererDispatcherDependencies`
+  (`lib/command-dispatch/compose.ts`). Do not add a second check in the handler.
+
+See [Command dispatch architecture](command-dispatch-architecture.md) for the
+component map. [ADR 009](adrs/adr-0009-frontend-command-dispatcher-contract.md)
+records the contract's rationale.
 
 ## Configuration format practice
 
@@ -427,11 +484,18 @@ shortcut can leak into a log.
 [config] import attempt phase=reload
 [config] import decision phase=reload config=applied configSource=velocetty
   keybindings=applied origin=file announced=true
-  attempts:1,applies:1,parseFailures:0,readFailures:0,fallbacks:0,importFailures:0,retries:0,writeFailures:0,watcherFailures:0
+  attempts:1,applies:1,parseFailures:0,readFailures:0,fallbacks:0,
+  importFailures:0,retries:0,writeFailures:0,watcherFailures:0,
+  settingsApplies:0,settingsRejections:0,settingsFailures:0,
+  settingsWriteRetries:0,settingsDurabilityUnconfirmed:0
 [config] span operation=reload outcome=applied ms=2
 [config] span operation=watcher-dispatch outcome=applied ms=2
+[config] span operation=settings-write outcome=applied ms=1
 [config] import failure phase=reload cause=thrown
-  attempts:2,applies:1,parseFailures:0,readFailures:0,fallbacks:0,importFailures:1,retries:0,writeFailures:0,watcherFailures:0
+  attempts:2,applies:1,parseFailures:0,readFailures:0,fallbacks:0,
+  importFailures:1,retries:0,writeFailures:0,watcherFailures:0,
+  settingsApplies:0,settingsRejections:0,settingsFailures:0,
+  settingsWriteRetries:0,settingsDurabilityUnconfirmed:0
 [config] keybindings rename attempt=1 category=busy exhausted=false
 ```
 
@@ -467,16 +531,23 @@ records are shown wrapped here. Its fields mean:
   attempts, `writeFailures` counts every failed `keybindings.json5` write
   including a bootstrap seed and a refused replacement target, and
   `watcherFailures` counts a watcher handle error and a failing watcher close.
-  All counters are cumulative for the process lifetime.
+  The `settings*` counters describe settings-tab writes: `settingsApplies`
+  counts edits the service applied, `settingsRejections` counts edits it
+  refused because the field is not editable, `settingsFailures` counts a
+  refused write or a protocol failure, `settingsWriteRetries` counts retried
+  configuration-file writes, and `settingsDurabilityUnconfirmed` counts writes
+  whose directory entry could not be flushed. All counters are cumulative for
+  the process lifetime.
 - `category` is `permission` for `EPERM` and `EACCES`, `busy` for `EBUSY`, and
   `other` for anything else. `exhausted` marks the attempt that ended the
   write, so a retry that later succeeds emits only `exhausted=false` events.
 - A span's `operation` is `startup`, `reload`, `watcher-dispatch`,
-  `keybindings-read`, or `keybindings-write`; its `outcome` is `applied`,
-  `fallback`, or `thrown` for the import operations and `present`, `missing`,
-  `unreadable`, `written`, or `failed` for the storage operations. `ms` is the
-  elapsed time rounded to a whole millisecond, so a span line is a completion
-  record rather than an in-progress marker.
+  `keybindings-read`, `keybindings-write`, or `settings-write`; its `outcome` is
+  `applied`, `fallback`, or `thrown` for the import operations, `present`,
+  `missing`, `unreadable`, `written`, or `failed` for the storage operations,
+  and `applied` or `failed` for a settings write. `ms` is the elapsed time
+  rounded to a whole millisecond, so a span line is a completion record rather
+  than an in-progress marker.
 
 `createConfigMetrics`, `createImportRecorder`, and `createConfigSpanRecorder`
 live in `app/config/config-metrics.ts`, `app/config/config-observability.ts`,
@@ -752,24 +823,40 @@ handler behind it, while a window opened earlier still reaches the rebuilt
 table through the dispatcher it already holds.
 
 `CommandDependencies` is the complete list of what a handler may reach outside
-itself: `openWindow` (optionally for a profile), `markerSink`, `openConfig`,
-`updatePlugins`, `installCLI`, `addSystemContextMenu`,
-`removeSystemContextMenu`, `popupApplicationMenu`, `getGoldenPathMessage`,
-`profileNames`, and `isHamburgerMenuEnabled`. A handler imports no Electron
-module, no configuration query, and no plugin runtime; the composition root,
-`app/start.ts`, supplies the real adapters instead. That is why the dispatcher
-is injected rather than module-level: a table built over doubles can be
-asserted in a test process with no application around it, and a command that
-reaches around its dependencies fails there rather than in a packaged build.
-`test/unit/command-table.test.ts` builds the table this way and checks each
-command's effect, including the ordered effects of a command that performs more
-than one.
+itself: `openWindow` (optionally for a profile), `openSettingsWindow`,
+`markerSink`, `openConfig`, `updatePlugins`, `installCLI`,
+`addSystemContextMenu`, `removeSystemContextMenu`, `popupApplicationMenu`,
+`getGoldenPathMessage`, `profileNames`, and `isHamburgerMenuEnabled`. A handler
+imports no Electron module, no configuration query, and no plugin runtime; the
+composition root, `app/start.ts`, supplies the real adapters instead. That is
+why the dispatcher is injected rather than module-level: a table built over
+doubles can be asserted in a test process with no application around it, and a
+command that reaches around its dependencies fails there rather than in a
+packaged build. `test/unit/command-table.test.ts` builds the table this way and
+checks each command's effect, including the ordered effects of a command that
+performs more than one.
+
+The output wiring shares the application's existing start-up and window entry
+points. Two helpers keep host policy separate from the restore path.
+`configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
+production SSH registration and CLI setup. In
+`app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
+the active session's profile and directory. `launchWorkingDirectory` prefers an
+absolute launch argument, then the configured absolute directory, then the home
+directory. Neither helper changes the output flow policy.
 
 The dispatcher reaches every surface that runs a command:
 
-- `newWindow(options_, cfg, execCommand, markerSink, fn?, profileName)` in
-  `app/ui/window.ts` wires the window's `command` RPC listener and its context
-  menu to the dispatcher.
+- `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
+  and its context menu to the dispatcher. The required `outputDependencies`
+  argument supplies the diagnostics port described in
+  [the terminal output section](#terminal-output-during-hide-and-restore). The
+  full parameter order is shown below.
+
+  ```text
+  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  ```
+
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -779,6 +866,233 @@ The dispatcher reaches every surface that runs a command:
 `emitKeymapsMarker(report, keymaps, marker)`. The applied keymaps arrive as a
 parameter, so the line names the configuration the import that just finished
 produced rather than whatever state happens to be stored.
+
+### Settings editing and persistence
+
+The full design is in
+[settings-tab-architecture.md](settings-tab-architecture.md); these are the
+seams a test drives directly rather than through the whole application.
+
+`app/config/json5/` is the shared comment-preserving edit boundary. Its
+`index.ts` exports `json5Document`, `propertyKey`, `Json5Parser`,
+`setPropertyAtPath`, and `removePropertyAtPath`, and both the config writer
+(`app/config/config-file-writer.ts`) and the plugin runtime
+(`app/runtime/plugin-runtime-json5-roundtrip.ts`) edit through that surface
+instead of re-serializing the file. `test/unit/json5-document-edit.test.ts` and
+its property suite drive the edits with real documents; the property suite also
+walks the fixtures in `test/fixtures/json5-config/`.
+
+`writeConfigEdit` and `writeConfigEditSync` in
+`app/config/config-file-writer.ts` are the only functions that write the user's
+config file. Both take a `ConfigWriterDependencies` grouped into `ports` (the
+file port, clock, platform, process ID, and write token), `reporting` (the log
+sink and optional counters), and `revision` (the shared revision record).
+`createConfigWriterDependencies` in `app/config/config-writer-composition.ts`
+is the one place that assembles those groups: it takes every process-supplied
+value as a parameter, and `app/start.ts` is the only production caller that
+supplies them. Neither the settings service nor the plugin runtime imports the
+revision module or a process global.
+
+`createNodeConfigFileSystem` supplies the production file port, and
+`createMemoryConfigFileSystem` in `test/testUtils/config-file-port.ts` supplies
+a `MemoryConfigFileSystem` that records every write, so a test can assert that
+a refused edit never reached disk. `writeConfigEdit` retries the whole critical
+section; the policy, its counter, and its bounded lines live in
+`app/config/config-write-retry.ts` (`classifyWriteFailure`, `recordRetry`,
+`recordFailure`). The plugin runtime uses `writeConfigEditSync`, one pass,
+because it persists during module evaluation; it is the writer's second adapter
+path, and its only policy exemption is the plugin namespace.
+
+`createWriteQueue` in `app/settings/write-queue.ts` serializes settings writes.
+Every write submitted to the queue starts after the one before it settles, a
+refused write still releases the queue for the next one, and each caller
+receives its own outcome. A new settings write path must go through this queue
+rather than calling the writer directly.
+
+`createPluginSettingsPersistence`
+(`app/runtime/plugin-settings-persistence.ts`) is the write-once step behind
+the plugin runtime: `app/start.ts` configures it with the shared port and calls
+`plugins.ensureRuntimeDefaultsPersisted()` at start-up, and the
+decorated-config getters never write. A call before configuration, or a thrown
+attempt, logs a bounded line and leaves the step un-run so a later call retries.
+
+`app/runtime/plugin-settings-merge.ts` holds the two rules the runtime applies
+before it writes plugin settings.
+`mergePluginSettingsDefaults(namespace, manifests)` returns a new namespace,
+built with object spread, in which each manifest's settings defaults sit under
+the values already stored, together with a patch for every plugin whose
+resolved settings changed; it reads its argument but never assigns into it.
+`mergePluginEnabledSettings(manifestDefaults, existing, enabled)` returns one
+plugin's stored settings with `enabled` applied over them and mutates neither
+input. The only caller of the first is `ensureRuntimePluginSettingsPersisted` in
+`app/runtime/plugin-runtime.ts`, which persists each patch and returns the
+returned namespace.
+
+`createConfiguredSettingsService` in `app/settings/settings-composition.ts` is
+the settings service's composition root. It receives the resolved path, the
+file port, the defaults query, the default profile name, the metrics and spans,
+the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
+production caller. The file-system port is created once in `app/startup.mts`
+and passed to both `config.setup` and `startMainProcess`, so the watcher, the
+sweep, the settings service and the plugin runtime share one adapter. It builds
+the service's reader with `createConfigDocumentReader`
+(`app/settings/config-document-reader.ts`), which owns the file reads, the
+JSON5 parse, the parse-failure diagnostic, and the file-kind classification.
+The service receives only `FileRead` values, so it never parses text; its
+snapshot read is `readSnapshot()`, named for the disk work it does, and the
+renderer's gateway exposes the same name.
+
+`concernsKeyPath` in `app/config/key-concerns.ts` is the one rule for whether a
+diagnostic concerns a key or one of its descendants. The settings precheck and
+the writer's per-edit diagnostics both use it, and a new key-scoped check must
+use it too rather than testing a path prefix itself.
+
+`defaultsConfigOf` in `app/config/config-defaults.ts` projects the import
+module's defaults query onto the `config` object the snapshot reports, and
+`getConfigDefaults` in `app/config.ts` is the config root's query that supplies
+it. A non-object default becomes `{}`, so the settings tab never reports a
+default it cannot edit.
+
+`stringifyJson5` and `sortKeys` live in `app/config/json5/stringify.ts`, beside
+the edit core rather than in `app/config/json5-config.ts`.
+`validateConfigOptions` in `app/config/json5-config.ts` remains the schema
+validation entry point the service's pure validation module calls.
+
+The scanner and key parser have their own direct suite.
+`app/config/json5/lexer.ts` owns comment skipping, quoted-string ends,
+identifier characters, Unicode escapes, and line positions, and
+`app/config/json5/keys.ts` parses quoted, unquoted, and escaped object keys.
+`test/unit/json5-lexer.test.ts` exercises those primitives directly; the
+document-edit and property suites exercise the operations built on them.
+
+`app/settings/settings-file-kind.ts` decides whether the resolved config path is
+`json5` or `legacy-json`. The settings service takes that `SettingsFileKind`
+as a dependency and never inspects a path itself; `app/start.ts`, the test
+harness, and the convergence model each classify their own path with
+`fileKindFor`.
+
+`app/config/chokidar-handle.ts` is the only module that touches chokidar, and
+`app/config/config-watch.ts` drives it. It exports
+`createChokidarHandle(directories)`, which returns the `WatcherHandle` from
+`app/config/watcher.ts`: a non-recursive watch (`depth: 0`,
+`ignoreInitial: true`) with `on` for `add`/`change`/`unlink`, `onError`,
+`onReady`, and an async `close`. A test drives the real adapter over a
+temporary directory without constructing the import, notification, and metric
+collaborators a reload needs.
+
+`app/config/config-file-write-io.ts` owns the atomic replacement and the
+start-up sweep: `writeFileAtomically` writes a sibling temporary file with the
+target's exact mode, fsyncs it, renames it over the target, and fsyncs the
+directory on POSIX, returning `confirmed` or `unconfirmed` durability. Its path
+and text arguments are the branded `ConfigFilePath` and `ConfigFileText`, built
+with `asConfigFilePath`/`asConfigFileText`, and the only caller is the writer.
+`sweepTemporaryFiles` removes a crashed write's sibling at start-up and reports
+a real failure as one bounded line.
+
+`app/config/config-document-edit.ts` holds the writer's pure decision:
+`editConfigDocument(text, edit, guard)` returns the edited `Json5Document` or a
+`ConfigWriteFailureReason` with diagnostics, and `parseDocument` answers the
+parsed JSON5 value or null. No file system is involved, so the edit, policy,
+and schema rules are tested directly in
+`test/unit/config-document-edit.test.ts`. `app/config/config-write-types.ts`
+owns the `ConfigEditRequest`, `ConfigWriteGuard`, and
+`ConfigWriteFailureReason` vocabulary shared by those modules.
+
+`app/config/config-write-state.ts` owns the one process-wide write state: the
+monotonic config revision and the hash of the text the writer last recorded.
+The module exports the `configWriteState` port (`ConfigWriteState`), and
+nothing below the entry point imports its functions directly: `app/startup.mts`
+hands the port to `config.setup`, and `app/start.ts` builds the writer runtime
+from it. The writer allocates a revision and records the hash; the watcher's
+self-write comparison reads them, so both sides agree on one record per
+process. The module is deliberately a singleton, with direct tests in
+`test/unit/config-write-state.test.ts` and
+`test/unit/config-watch-selfwrite.test.ts`.
+
+`selfWriteVerdict` in `app/config/self-write-verdict.ts` takes the watched
+path, a read port, the recorded hash, and the hash function explicitly, and
+returns `'self-write'`, `'external'`, or `'unreadable'`. `app/config.ts` only
+wires the port and the recorded hash. The watcher announces anything that is
+not a self-write, logs `[config] self-write check failed reason=unreadable` for
+the unreadable case, and treats an absent file as external without a line.
+
+`settingsRejectionLine` in `lib/settings/rejection-line.ts` builds the one
+bounded line for a transport rejection: the category always, and a name only
+from the built-in error names, so caller-supplied text cannot forge a line or
+leak a path. It is the only approved logging path for a transport rejection.
+
+Three hooks in `lib/containers/` own the window container's effects.
+`useDispatcherKeybindings(bundle, lastConfigUpdate)` reloads the dispatcher's
+keymap whenever the bundle arrives or the configuration revision changes, and
+its cleanup resets the keymap when the bundle is replaced or the window
+unmounts. Unlike the other two it is not gated while settings is active,
+because the settings surface still resolves commands through the same keymap
+and the dispatcher's own gate decides which ones run.
+`useSettingsReturnFocus( isSettingsSurfaceActive, activeSession, focusActive)`
+focuses the active terminal session whenever settings becomes inactive, so
+returning from the tab puts focus back on the terminal the browser does not
+focus for us; it has nothing to clean up.
+`useTermSelectAll(isSettingsSurfaceActive, onSelectAll)` subscribes the
+terminal to the transport's `term selectAll` request only while settings is
+inactive, and its cleanup unsubscribes the same listener, so Edit → Select All
+cannot change the hidden terminal's selection while the settings tab owns input.
+`lib/settings/file-state-messages.ts` derives the banner and the per-row
+disabled reason from the file status, including the distinct `unreadable`
+state, so the container only wires them to the view.
+
+`ConfigWriteOutcome` uses the writer's own `ConfigWriteFailureReason`
+(`app/config/config-file-writer.ts`). `app/settings/settings-projection.ts`
+projects it onto the renderer's `SettingsWriteFailure` with one total table
+behind `settingsFailureOf`, so a reason added on one side without the other is
+a compile error. The same module owns the snapshot projection; the service
+stays an orchestrator of reads, prechecks, policy, and writes, and its pure
+validation lives in `app/settings/settings-validation.ts`.
+
+The settings seams and the double each test uses:
+
+- `createSettingsService` (`app/settings/settings-service.ts`) — the
+  behavioural suite runs it over `createMemoryConfigFileSystem` and a quiet
+  `ConfigWriterDependencies`; the convergence property uses the same port
+  through `test/testUtils/settings-convergence-model.ts`.
+  `test/unit/settings-service-reader-seam.test.ts` drives the service with a
+  supplied `FileRead` and no file text. Its composition suite
+  (`test/unit/settings-composition.test.ts`) asserts the writer uses the
+  supplied token, process ID, and revision port, and that a read leaves the
+  file unchanged.
+- `registerSettingsIpcHandlers` (`app/settings/settings-ipc.ts`) — its suite
+  registers the handlers against a `serviceDouble()` and a stubbed
+  `ipcMain.handle` from `test/testUtils/electron-path.ts`.
+- `createTransportSettingsGateway`
+  (`lib/settings/adapters/transport-settings-gateway.ts`) — its suite passes a
+  `transportOf` fake whose `invoke` answers each channel directly.
+- `createFieldStore` (`lib/settings/field-store.ts`) — its suite drives it
+  with `createFakeGateway()`, whose deferred writes resolve or reject one
+  outcome at a time.
+- `checkWritePolicy` (`app/settings/settings-write-policy.ts`) — a pure
+  predicate over a key and a JSON value, so it needs no double; the parity
+  suite checks it as a table.
+- `stepField` (`shared/src/settings/field-state.ts`) and
+  `searchFieldIndices` (`shared/src/settings/search.ts`) — the verified domain
+  functions behind the field machine and the search box. Their proofs live in
+  the same directory as `field-state.dfy` and `search.dfy` with generated
+  `.dfy.gen` artefacts; the proofs cover the stated transitions and selection
+  relative to `fieldMatchesQuery`, while normalization and the IPC boundary
+  stay outside them and are covered by the property suites.
+- `observeSettingsWrite` (`app/config/config-spans.ts`) — the one wrapper that
+  records a settings write's span, counter, and bounded refusal line; a test
+  passes a write that resolves, refuses, or throws.
+- `transportSafeValues` (`app/settings/transport-values.ts`) — the pure
+  projection of parsed values onto the renderer's JSON-safe payload.
+- `createTranslator` (`lib/i18n/create-translator.ts`) — the dictionary-backed
+  translator the settings hook (`useSettingsTranslation`) is built on; the hook
+  is what the container and panel model read their strings through.
+
+`createConfigWatchRuntime` (`app/config/config-watch.ts`) wires the watcher to
+the importer, and `shouldNotifyReload` (`app/config/import-report.ts`) decides
+whether a reload announces itself. `test/testUtils/config-watch-harness.ts`
+imports the composition root over a mocked chokidar, Electron, and config
+adapters, and `shouldNotifyReload` is tested as a table in
+`test/unit/config-watch-integration.test.ts`.
 
 ## Visible-only WebGL rendering practice
 
@@ -837,7 +1151,227 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## Terminal output during hide and restore
+
+[ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.
+
+### Session and renderer modules
+
+In the main process, `createSessionEnvironment(profile, shell, ports)` in
+`app/session-environment.ts` builds the profile-aware PTY environment.
+`app/session.ts` supplies the shell environment, locale, profile and plugin
+adapters through `SessionEnvironmentPorts`. An environment read failure
+propagates before the PTY starts. A fallback shell uses the same adapters. The
+`Session` constructor accepts an optional second argument of type
+`SessionRuntimePorts` for PTY creation, time, environment construction,
+warnings and shell defaults. `resolveSessionExit` in `app/session-exit.ts`
+classifies PTY exits. `formatSessionExitMessage` in
+`app/session-exit-message.ts` formats the startup fallback diagnostic.
+
+`DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
+A flush preserves incomplete UTF-8 characters in the decoder. Count their bytes
+in the batch where they become complete. The 200 KiB threshold includes the UID
+prefix. A single oversized decoded chunk can exceed it. `SessionOutputFlow` in
+`app/session-output-flow.ts` tracks progress against `OUTPUT_HIGH_WATER_BYTES`
+and `OUTPUT_LOW_WATER_BYTES`. `SessionOutputRouter` in
+`app/session-output-router.ts` delegates inter-process communication (IPC)
+validation and frame sizing to `app/session-output-protocol.ts`. There,
+`parseOutputAcknowledgement` and `parseOutputRestoreRequest` return either
+validated data or a rejection for the router to report.
+`sessionOutputByteLength` excludes the UID prefix from the count. The router
+sends valid messages by UID to `SessionOutputChannel` in
+`app/session-output-channel.ts`. Each channel connects one PTY to its flow and
+flushes the batcher before emitting a restore barrier. The main process
+supplies the diagnostics port to every window through the required
+`outputDependencies` argument to `newWindow`.
+
+The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
+`lib/index.tsx` and shares it with bootstrap and middleware.
+`OutputRegistryContext` in `lib/components/output-registry-context.ts` supplies
+the same registry to terminal panes. In `lib/store/plugin-output-metadata.ts`,
+`trackPluginOutputGroups(plugins.middleware, wiring)` receives the same
+registry as the writer. It calls `TerminalOutput.beginSourceOutput(bytes)`
+before invoking plugins. In `lib/utils/output-source-group.ts`,
+`OutputSourceGroup` tracks one invocation and `OutputSourceQueue` releases only
+the longest contiguous prefix of settled invocations with every submitted
+fragment parsed. A successful invocation must forward at least one write. Each
+drain acknowledges only the last offset of that prefix. Repeated offsets cannot
+advance progress. Closing the session invalidates outstanding callbacks.
+
+Both the development and production variants of `configureStore(wiring)` in
+`lib/store/configure-store.ts` require an `OutputWiring` object containing the
+registry, an acknowledgement callback and an `OutputWriteDiagnosticsPort`. Pass
+the same object to `createWriteMiddleware(wiring)` in
+`lib/store/write-middleware.ts`. This factory replaces the former singleton as
+the default export. The renderer uses `utf8ByteLength` and `isOutputByteOffset`
+in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
+
+Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
+until mount using `PreAttachOutputQueue` in
+`lib/utils/preattach-output-queue.ts`. After plugins run, the forwarding
+callback sends the action and its source group together in a
+`PluginOutputEnvelope` from `lib/store/plugin-output-envelope.ts`.
+`pluginOutputEnvelope(action, source)` creates this private hand-off.
+`readPluginOutputEnvelope` checks the module's unique symbol on the envelope.
+The writer unwraps it before forwarding the plain action to reducers. A
+deferred callback carries its original group even if other sessions dispatch in
+between. The `write(request)` method accepts a `TerminalWriteRequest` with
+`data`, `acknowledge` and `source`. Use `{kind: 'group', group}` for plugin
+output or `{kind: 'offset', bytes}` for direct writes. Synthetic output uses a
+null byte offset. Check `TerminalWriteResult.kind` for `accepted`, `closed` or
+`stale-group`. The last two outcomes prevent late output from reaching a
+replacement session.
+
+Three units coordinate the return to a visible pane.
+
+- `OutputParserProgress` in `lib/utils/output-parser-progress.ts` tracks
+  completion and coalesces acknowledgements. The default `queueMicrotask`
+  scheduler combines callbacks from one parser slice without waiting for
+  another timer. Tests can pass `TerminalOutputOptions.scheduleAcknowledgement`
+  to control that boundary.
+- `OutputRestoreBarrier` in `lib/utils/output-restore-barrier.ts` checks the
+  restore token and offset. It owns the `RESTORE_TIMEOUT_MS` policy and decides
+  whether a timeout still applies to the current restore.
+- `OutputPresentation` in `lib/utils/output-presentation.ts` coordinates
+  the restore timer, render subscription and reporting for one generation. On
+  each mount, `createOutputSurface` in `lib/utils/output-surface.ts` binds
+  xterm refresh, render events and pane opacity to that view.
+
+The presentation coordinator keeps the timer and render subscription together
+because they race to finish the same generation. Whichever finishes first must
+cancel both resources and report the decision once. The injected scheduler
+controls timing and the reporter owns logging policy. Keeping parser progress in
+`TerminalOutput` lets the cached xterm instance complete writes during a view
+remount. A detached view cannot reveal a stale frame.
+
+### Delivery and recovery
+
+Bootstrap calls `ensureSession(uid)` on session creation. Use `lookup(uid)` for
+late callbacks so they cannot recreate a closed session. Session exit calls
+`close(uid)` and renderer teardown calls `closeAll()`. A pane remount only
+detaches the view, preserving parser progress for the cached terminal.
+
+The renderer entry point in `lib/index.tsx` supplies the acknowledgement sender
+to the store and the restore request sender to the terminal components. The
+contract in `shared/src/types/common.ts` uses three output control messages per
+session.
+
+- The renderer sends `session output ack` with `{uid, bytes}` after parsing.
+- The renderer sends `session output restore` with `{uid, token}` on return.
+- The main process replies with `session output barrier` carrying
+  `{uid, token, bytes}`. Ignore replies for superseded restores.
+
+Each session tracks the cumulative UTF-8 bytes sent to the renderer, excluding
+the UID prefix. Call `OutputRegistry.reserveSourceBytes(uid, data)` once before
+plugins decorate a write. Pass its `outputBytes` field into the plugin chain.
+Synthetic writes omit this field. Send the latest parser acknowledgement once
+per synchronous slice with a microtask. Keep that acknowledgement separate from
+rendering. A hidden terminal can parse without producing frames. Keep keyboard
+input and terminal replies independent of the output backlog.
+
+Plugin middleware must forward source actions in order. Use `store.dispatch`
+for thunks. Only plain actions reach the writer through `next`. A source action
+can produce a prefix or several fragments through `next`. The source group owns
+the cumulative offset. Its individual writes carry no offset. The group
+completes once the plugin finishes forwarding and the final write has parsed.
+Only then can the offset advance the restore barrier or resume the producer.
+For example, if a plugin forwards a prefix followed by two fragments, parsing
+the prefix and first fragment leaves the entire source batch pending.
+
+Return a promise for asynchronous forwarding and settle it only after the last
+call to `next`. Hold later source writes for the same session until then.
+Dispatch unrelated synthetic output separately without a source offset. A
+fallback shell inherits the session's pause until parsing catches up.
+
+A throw or rejection ends forwarding. The terminal rejects retained `next`
+calls after failure or credit release. The queue releases that group's credit
+in order once all previously forwarded fragments have parsed. If the plugin
+forwarded nothing, there is no parser callback to wait for. Never replay the
+original data on failure. Doing so could duplicate a partial write or expose
+content the plugin filtered. The caller still receives the exception or
+rejected promise. A plugin that silently swallows a source action or never
+settles its promise can still leave the producer paused.
+
+`createDocumentVisibilitySource` in `lib/utils/output-visibility.ts` supplies
+the document state and visibility subscription to the controller created by
+`createOutputVisibilityController` in
+`lib/utils/output-visibility-controller.ts`. Terminal panes forward their props
+to the controller, which requests a restore on a transition to visible. A pane
+can show output when the document is visible, the pane belongs to the active
+root group and the terminal surface is active. Opening Settings moves the
+terminal surface off-screen while leaving the active root mounted. Returning
+from Settings therefore needs the same protection as a tab switch. Updates that
+leave visibility unchanged do not start a new restore.
+
+When a pane becomes active in a visible document, the main process flushes the
+batcher and replies with a fixed byte offset. The renderer waits for that
+offset, requests a full refresh, and shows the pane on render. Later writes
+cannot extend the wait. The two-second timeout restores visibility even if a
+callback never arrives. In that case the displayed buffer can still be stale.
+Changing tabs or closing a session cancels the wait.
+
+WebGL allocation follows the separate pane visibility policy. Opening Settings
+releases each covered pane's WebGL context. Returning to the terminal triggers
+a fresh eligibility check. Existing pool limits and failure cooldowns apply.
+
+Pause the session's PTY at 512 KiB outstanding and resume at or below 128 KiB.
+A batch that crosses the threshold and data already in flight can raise the
+peak above 512 KiB. A blocked child may stop writing or reading input. Include
+child timestamps and a second active pane when testing changes to these
+thresholds.
+
+### Output diagnostics
+
+Only configuration types cross the process boundary through
+`shared/src/types/output-diagnostics.ts`. Each process keeps fixed-size local
+metrics without session labels. Launch with `VELOCETTY_OUTPUT_DEBUG=1` and
+inspect `[terminal-output]` records with `kind` set to `summary` in the main
+process and renderer consoles. Both processes sample the aggregates and
+suppressed log counts at transitions, at most once per second.
+`OutputLogWindow` in `lib/utils/output-log-window.ts` gives each renderer
+warning and summary category a separate interval using the injected clock.
+
+- In `app/runtime/output-diagnostics.ts`, `BackpressureDiagnostics` pairs
+  `BackpressureMetrics` with `BackpressureLogger`. It counts pauses, resumes
+  and pause reapplications. It records the last and peak pending byte counts
+  sampled at transitions. `traceSessionOutputBarrier` wraps synchronous
+  dispatch and records whether the channel emitted a barrier, closed or failed.
+- In `lib/utils/restore-diagnostics.ts`, `RestoreDiagnostics` pairs
+  `RestoreMetrics` in `lib/utils/restore-metrics.ts` with `RestoreLogger` in
+  `lib/utils/restore-logger.ts`. It counts restore outcomes and records the
+  count, total and maximum of latency samples.
+- In `lib/utils/output-write-diagnostics.ts`, `OutputWriteDiagnostics`
+  warns about an invalid `outputBytes` value at most once per second. The
+  renderer writes the data in order but never acknowledges the invalid offset.
+  This warning contains only the category `invalid-output-offset`. A separate
+  one-second limit applies to `plugin-output-failed` warnings. These omit the
+  exception, plugin name and terminal data.
+
+By default, the main process logs PTY pauses and resumes at info level. It also
+warns on invalid control messages and out-of-range acknowledgements. The
+renderer warns when a restore times out. Info records share a rate limit of one
+per second. Warnings have separate limits by category. No terminal content or
+keyboard input enters the logs. Match events by session UID and compare the
+completed offset with the target to diagnose a slow redraw.
+
+Debug output also records restore requests, targets, reveals, closure and pause
+reapplication. Enable `VELOCETTY_OUTPUT_DEBUG=1` to see
+`session-output-barrier` timings for the synchronous flush and reply in the
+main process. A `closed` outcome means the session ended or the pane became
+hidden again during recovery. Match renderer span records by session UID and
+restore token. The `barrier-round-trip` interval measures the wait for the main
+process to flush and reply. The `restore` interval also includes parsing and
+rendering. Compare their elapsed milliseconds to distinguish a slow reply from
+a slow refresh.
+
+`createTerminalOutputReporter` in `lib/utils/output-reporter.ts` counts restore
+events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
+correlated measurements in an isolated test session.
+
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
+
+See the [hidden terminal replay investigation](hidden-terminal-replay.md) for
+packaged PTY, parsing, and rendering measurements across visibility changes.
 
 Roadmap item `2.2.2` adds a synthetic-load benchmark command for validation and
 evidence capture.
@@ -852,7 +1386,7 @@ evidence capture.
 - The benchmark verifies the current runtime batching contract from
   `shared/src/constants/runtime-telemetry.ts` mirrored in
   `app/constants/runtime-telemetry.ts` (`PTY_BATCH_DURATION_MS = 16` and
-  `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session.ts`.
+  `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session-data-batcher.ts`.
 - Treat benchmark output as valid only when all checks are `true` and `passed`
   is `true`.
 - Runtime telemetry for this milestone is emitted through
@@ -1431,72 +1965,16 @@ Suites that rely on timer or logger seams must not mutate global state during
 test execution; instead, provide test-doubles through the module's public
 interface.
 
-### Property tests (fast-check)
+For the command dispatcher suites, use the focused explicit-concurrency stress
+run:
 
-Property suites use `fast-check` and the `.property.test.ts` suffix, so the
-normal `make test` gate runs them.
+```bash
+bun test --concurrent test/unit/command-dispatch/
+```
 
-- Put shared arbitraries in `test/testUtils/` and export a fixed seed, as
-  `keybindings-arbitraries.ts` does with `KEYBINDINGS_PROPERTY_SEED`. A fixed
-  seed keeps failures reproducible; pass `seed` to `fc.assert` and `fc.sample`.
-- Every arbitrary needs a non-vacuity guard. A `.coverage.test.ts` file samples
-  the arbitrary and asserts that each interesting class occurs in more than
-  five per cent of samples. A law over an arbitrary that never produces the
-  interesting case proves nothing.
-- Keep generators small: bound string lengths, key counts, and event counts, so
-  a shrunk counterexample stays readable.
-- Never let a property depend on a real clock, a real file, or real timers.
-  Inject the scheduler, the handle, or the store, as
-  `config-watcher.property.test.ts` and `keybindings-service.property.test.ts`
-  do.
-- When a property fails, record the printed seed in the commit message or the
-  ExecPlan so the failure can be replayed.
-
-### Proofs (LemmaScript)
-
-`make prove` runs `./bin/prove.sh`, which verifies each source listed in
-`LemmaScript-files.txt` through the pinned `node_modules/.bin/lsc` with
-`check --backend=dafny`. Run `bun install` first: with no `node_modules`, a bare
-`bunx lsc` resolves the unrelated npm package named `lsc` and fails with
-`Command not found!`. The script says so rather than leaving the wrong-tool
-error to be diagnosed. The `dotnet tool` Dafny package ships no solver, so
-install Z3 4.12.1 where Dafny looks for it, as
-`~/.dotnet/tools/z3/bin/z3-4.12.1` beside the tool shim or as `z3` on `PATH`;
-otherwise the first source fails with `Z3 is not found`. The script checks for
-the solver before starting.
-
-- The script refuses a vacuous pass. It fails on an empty file list, on an
-  entry whose timeout exceeds 60 seconds (Dafny 4.11 is expected; `lsc` would
-  otherwise downgrade the entry to a generation check), on `extern` calls except
-  `emptyUserKeymaps`, which is admitted only on its exact declaration line,
-  and when it sees fewer positive verifier summaries than sources listed, so
-  one cached or combined run cannot stand in for the rest. This is a guard
-  against silent weakening, not a proof that Dafny, `lsc`, or the abstraction
-  is sound; those remain the trusted foundation.
-- Hand-authored contracts live in the `.dfy` beside the verified module. The
-  `.dfy.gen` artefact is regenerated deterministically. Keep the `.dfy` and add
-  clauses; review the regenerated diff as additions-only, so a contract that
-  silently weakened would be visible.
-- After editing a verified module, run
-  `bunx lsc regen --backend=dafny <source.ts>`, then `make prove`. Never delete
-  the `.dfy`: `lsc gen` refuses to rewrite a `.dfy` whose generated body no
-  longer matches, and `lsc regen` is the supported way to catch up.
-- The verified module must stay pure. If a decision needs I/O, keep the
-  decision in the verified module and the I/O in an adapter that passes the
-  observed outcome in.
-
-### Dafny generation
-
-`bin/generate-dafny.mjs` is the wrapper that regeneration goes through. It runs
-`lsc gen --backend=dafny` from the local `node_modules/.bin/lsc`, then prepends
-each generated `.dfy.gen` with a header derived from that TypeScript source's
-own `@file` summary and path, because `lsc gen` writes only a one-line
-provenance comment. `bin/prove.sh` runs the wrapper before verification to
-reject stale artefacts, and again afterwards, because `lsc check` rewrites the
-artefacts without the header. Editing a verified module is a two-step catch-up:
-`bunx lsc regen --backend=dafny <source.ts>` is the supported way to bring the
-`.dfy` back in step, and `make prove` regenerates the `.dfy.gen` artefacts
-through this wrapper and verifies them.
+Those suites inject in-memory fakes for the five dispatcher ports instead of
+mocking modules, so the directory is safe under explicit concurrency. Property
+tests set their own run counts and per-test timeouts.
 
 ### End-to-end (E2E) tests (layered strategy)
 
@@ -1507,6 +1985,10 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/terminal-restore.e2e.test.ts` with
+  `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
+  a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
+  [restore probe procedure](hidden-terminal-probes.md).
 - Asserts renderer readiness and fails on critical renderer console errors.
 - Supports `E2E_DRIVER=playwright|spawn` overrides; CI defaults to spawn-mode
   markers, with a macOS packaged-launch fallback that accepts missing
@@ -1523,6 +2005,19 @@ a timeout names the marker that never arrived. Existing markers include
 `config-watcher-ready`,
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
+
+The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
+the required `ports` field of `ShortcutProbeDependencies`. The adapters in
+`app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
+`registerCompletionBarrier`, `schedulePoll` and `press`. The press driver
+`sendShortcut` in `app/config/e2e-shortcut-driver.ts` dispatches the page
+script through DevTools. `readRequests` in
+`app/config/e2e-shortcut-requests.ts` returns complete requests and the offset
+of any unfinished line. The probe reads immediately and schedules the next poll
+only after it has handled every complete line. Stopping the probe aborts the
+read and cancels any pending poll. If a keypress is already in progress, the
+probe keeps the barrier listener until that press finishes so the renderer can
+complete its synchronous call.
 
 The `command-executed` marker is printed by the command handler itself, so it
 proves a shortcut ran its command rather than merely that the configuration
@@ -1656,51 +2151,25 @@ interaction and reporting.
 Before either lane, build packaged artefacts with `bun run dist` if they do not
 already exist.
 
-### End-to-end probe helpers
+### Proofs
 
-The E2E helpers are split so their spelling and attribution rules can be tested
-without a running Electron process. `parseShortcut` in
-`app/config/e2e-shortcut-chord.ts` turns `ctrl+alt+shift+n`-style text into a
-chord, rejecting anything that is not a modifier list plus a final key.
-`sendShortcut` in `app/config/e2e-shortcut-probe.ts` dispatches that chord into
-the focused window's page, or the newest window when none is focused, and
-reports `pressed`, `unbound`, or `rejected`. `withPressToken` in
-`app/config/e2e-keymap-probe.ts` binds the request token around a command
-dispatch, so the marker a handler prints names the press that sent the command
-rather than a later one.
+The dispatcher's contractual logic is one pure state machine,
+`lib/command-dispatch/policy/invocation-machine.ts`, listed in
+`LemmaScript-files.txt` alongside the other verified modules. `make prove`
+verifies it with the rest.
 
-Markers are written through `app/config/e2e-marker-sink.ts`. `createMarkerSink`
-builds a sink that prints only while the lane flag holds, and
-`silentMarkerSink` discards every line for callers with no stream to report to.
-There is no process-wide channel: the entry point builds the sink, passes it to
-`startApplication` in `app/startup.mts`, which hands it to
-`config.setup({markerSink})` and to `startMainProcess({markerSink})` in
-`app/start.ts`. Units take the sink as a parameter — the command table in
-`app/commands.ts`, the `window:new` handler in `app/commands/window-new.ts`,
-the configuration watcher, the RPC server in `app/rpc.ts` (through `createRPC`
-from `app/ui/window.ts`), and every window `newWindow` creates — so none of
-them can report a marker a launch did not ask for. Both entry points select the
-sink from the same lane flag: `app/index.mts` builds one with
-`createMarkerSink` and `RUN_E2E`, because the packaged build is what the lane
-launches, and `app/e2e-entry.mts` adds the shortcut probe. A launch without the
-flag prints nothing. Only `app/e2e-entry.mts` reads `VELOCETTY_E2E_PRESS_FILE`
-and starts `startShortcutProbe`, which takes the lane flag, the sink, and the
-request file as parameters, so it is dormant in a shipped build without reading
-the environment.
+The gate requires `bun install` for the pinned `node_modules/.bin/lsc`, Dafny
+4.11.x, and Z3 4.12.1 where Dafny looks for its solver. `bin/prove.sh` checks
+all three before it starts, and `prove` is part of `make all`.
 
-The RPC server reports `[e2e] renderer-ready` after each load and a
-high-severity renderer message as `[e2e][renderer-error]`, both through the
-sink it was given. A launch outside the lane therefore prints neither, because
-its sink discards every line. Nothing on that path reads the environment or
-writes to the console directly; only the entry points do.
+The machine imports nothing, starts no timers, and reads no clock, which is
+what keeps it a total function LemmaScript can translate. Its obligations are
+annotated with `//@ verify` and `//@ requires` or `//@ ensures` comments, and
+the trace-level lemmas live beside it in `invocation-machine.dfy`.
 
-The probe shortcut `ctrl+alt+shift+n` is bound by no shipped keymap, which
-`test/unit/e2e-keymap-probe.test.ts` enforces; a marker reporting it can
-therefore only have come from the user's file.
-`test/unit/e2e-marker-sink.test.ts` proves the sink is silent while the flag is
-false, that a normal start-up emits no `[e2e]` line at all, and that the
-`window:new` handler writes nothing to a silent sink and writes its command
-marker to the sink it is given.
+`make prove` checks the machine. The fast-check properties in
+`test/unit/command-dispatch/` check that the asynchronous interpreter refines
+it. Run both when changing either.
 
 ## Default test gate
 
@@ -1798,3 +2267,158 @@ pattern has two layers:
    documented wrapper component that calls `useTranslation()` directly. This is
    an intentional exception to the hook-based pattern for historical
    compatibility; new code should prefer the `useSearchBoxLabels` approach.
+
+## Settings tab practice
+
+The settings tab is described in
+[settings-tab-architecture.md](settings-tab-architecture.md), and the decisions
+behind it are in
+[ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md). Three rules
+matter when changing it.
+
+### One writer, one activation path
+
+- The only code that may change the user's config file is
+  `app/config/config-file-writer.ts`. Do not call `writeFile` on the config
+  path anywhere else; route a new writer through the writer module.
+- The only way to change the active tab is `activateTab(uid)` in
+  `lib/actions/tab-strip.ts`. Do not dispatch `setActiveGroup` directly for a
+  user-facing tab change; the settings slice relies on the strip's ordering.
+- The renderer reads settings only through `SettingsGateway`. Do not import
+  `ipcRenderer` in a settings component.
+
+### Adding a core setting
+
+1. Add the key to `CORE_SETTINGS_CATALOGUE` in
+   `lib/settings/core-catalogue.ts` with its category and control. If it
+   presents a key that is not already in `CoreSettingKey`, add it to
+   `shared/src/settings/core-keys.ts` first. If it cannot be edited safely (a
+   structured value, a union, free-form code), add it to `EXCLUDED_CONFIG_KEYS`
+   with a reason instead. A parity test fails until every schema property is
+   decided.
+2. Add the label to `settingLabels` in `lib/settings/i18n/index.ts`. The table
+   is typed `Record<CoreSettingKey, string>`, so a missing label is a compile
+   error. Add a description if the setting needs one.
+3. Add the write rule to `SETTINGS_WRITE_POLICY` in
+   `app/settings/settings-write-policy.ts`. Bounds are write-time and UI-only;
+   never add them to the load schema, which must keep accepting every file that
+   loads today.
+4. Run `make test`. The parity suite compares the catalogue, the controls, the
+   schema types, the enum options, and the policy bounds.
+
+### The active surface
+
+While the settings tab is active, the command dispatcher's admission gate
+disables every command outside the allow-list in
+`lib/settings/surface-command-gate.ts`. `createSettingsSurfaceCatalogue`
+(`lib/command-dispatch/adapters/settings-surface.ts`) reports
+`defaultWhen: 'false'` for a gated command, so the keybinding binder refuses it
+with `COMMAND_DISABLED` and leaves the key alone instead of calling
+`preventDefault`; native editing therefore works in the fields.
+`createSettingsSurfaceExecutor` closes the tab for `pane:close` and refuses a
+gated command that reaches execution from a source the admission gate does not
+cover. Both wrappers are wired in `lib/command-dispatch/compose.ts`, and
+`lib/index.tsx` supplies the controller from the store. A new command that must
+work there needs an entry in that allow-list; a test drives every command in
+the three platform keymaps.
+
+Terminals are never hidden with `display: none`. The terminal and settings
+layers keep an explicit width and height, and the inactive layer is moved
+offscreen by changing `left` only, because a size change would fire the
+terminal's `ResizeObserver` and refit the PTY.
+
+## Property tests and proofs practice
+
+### `fast-check`
+
+Property suites live in `test/unit/*.property.test.ts` and take their run count
+from `test/testUtils/fast-check-runs.ts`:
+
+```ts
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+
+fc.assert(property, {numRuns: fastCheckRunCount()});
+```
+
+`FAST_CHECK_NUM_RUNS` defaults to 200 in the shared gate and is raised to 1,000
+for milestone acceptance runs. Prefer a relation over an example: round trips,
+oracles, metamorphic composition, and model-based sequences. A suite that
+asserts a classification (for example "at least 20 % of runs have a non-empty
+result") must say why in a comment next to the assertion.
+
+### LemmaScript and Dafny
+
+Annotated sources carry `//@` comments and stay the shipped code. Each listed
+file has two artefacts:
+
+- `foo.dfy.gen` is generated; never edit it.
+- `foo.dfy` is the proof: generated code plus handwritten lemmas, witnesses,
+  and assertions. `lsc check` requires the difference to be additions only.
+
+- Add every verified file to `LemmaScript-files.txt` (one path per line; the
+  batch reader does not accept comments).
+- `make proofs` is an alias for `make prove`, which runs `bin/prove.sh`:
+  it regenerates through `bin/generate-dafny.mjs`, refuses a vacuous run, and
+  verifies the list with `lsc check --backend=dafny`.
+- `make proofs-fresh` regenerates each artefact through
+  `bin/generate-dafny.mjs`, compares it with the committed copy, and restores
+  the committed copy. It runs as part of `make lint`.
+- `make prove` needs Dafny 4.11.x on `PATH`
+  (`dotnet tool install --global dafny --version 4.11.0`) with Z3 4.12.1 beside
+  the `dafny` executable or on `PATH`. `make proofs-fresh` is Dafny-free, so
+  the ordinary lint gate does not need the verifier.
+- `bin/prove.sh` rejects every Dafny trust construct except two exact
+  declarations: `emptyUserKeymaps` and LemmaScript's `StringSplit` model of
+  `String.prototype.split`. A proof that needs another axiom must extend that
+  admitted list deliberately, with a stated justification.
+- After editing an annotated `.ts`, run
+  `bunx lsc regen --backend=dafny <file>` — never delete the `.dfy` and run
+  `gen`, which discards every proof.
+- `//@ assume` is never an acceptable fix for a failing obligation. Restructure
+  the code, tighten a `requires`, or prove a helper lemma in the `.dfy`.
+- Mark every helper used in a specification with `//@ verify` as well as
+  `//@ pure`; once a file has one verified function, only marked functions are
+  extracted.
+- LemmaScript 0.6.12 is pinned exactly and patched locally
+  (`patches/lemmascript@0.6.12.patch`) so generic record types and generic
+  union lookups work. Keep the version pin when changing proofs.
+
+### The Proofs workflow
+
+`.github/workflows/proofs.yml` runs on a pull request only when a path it
+covers changes: `shared/src/settings/**`, `app/config/keybindings-policy.ts`,
+`test/proofs/**`, any `*.dfy` or `*.dfy.gen`, `LemmaScript-files.txt`, the
+`Makefile`, `bin/prove.sh`, `bin/generate-dafny.mjs`,
+`scripts/check-proof-freshness.mjs`, the LemmaScript patch, `package.json`,
+`bun.lock`, or the workflow itself. It can also be dispatched by hand.
+
+The job pins `DAFNY_VERSION: 4.11.0` and caches `~/.dotnet/tools` under that
+version. On a cache miss it installs Dafny with `dotnet tool install`, then
+downloads the Z3 4.12.1 release, checks its recorded SHA-256
+(`c5360fd157b0f861ec8780ba3e51e2197e9486798dc93cd878df69a4b0c2b7c5`), and
+installs the binary as `~/.dotnet/tools/z3/bin/z3` with a `z3-4.12.1` symlink,
+because the NuGet tool ships no solver. The job then runs `make proofs` and
+`make proofs-fresh`. It is advisory while the suite settles, as recorded in ADR
+009; treat a red run as a real failure and not as a flake.
+
+### A compiled-output hazard
+
+`tsgo` emits a parenthesized `return` whose first line is a comment as `return`
+with the expression on the next line. Automatic semicolon insertion then makes
+the function return `undefined` and the expression dead code. Unit tests run
+the TypeScript source and cannot see this; a packaged build can.
+
+```ts
+// Avoid: the emitted JavaScript returns undefined.
+return (
+  // comment
+  expression
+);
+
+// Prefer: assign first, then return.
+const value = expression;
+return value;
+```
+
+This is why the deep E2E lane runs the packaged app: it is the only gate that
+executes the emitted JavaScript.

@@ -57,7 +57,7 @@ export function requestSession(profile?: string) {
 }
 
 /** Queue incoming PTY data and stamp it with the current timestamp. */
-export function addSessionData({uid, data}: AddSessionDataParams) {
+export function addSessionData({uid, data, outputBytes}: AddSessionDataParams) {
   return (dispatch: HyperDispatch) => {
     dispatch({
       type: SESSION_ADD_DATA,
@@ -68,6 +68,7 @@ export function addSessionData({uid, data}: AddSessionDataParams) {
           type: SESSION_PTY_DATA,
           uid: asSessionId(uid),
           data,
+          outputBytes,
           now
         });
       }

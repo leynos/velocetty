@@ -332,6 +332,59 @@ proofTest('prove ignores a hand-authored proof outside the policy directory', ()
   });
 });
 
+proofTest('prove refuses a verifier summary that verified nothing', () => {
+  inFixture((fixture) => {
+    writeStub({
+      body: '#!/usr/bin/env bash\necho "Dafny program verifier finished with 0 verified, 0 errors"\n',
+      filePath: path.join(fixture.root, 'node_modules', '.bin', 'lsc')
+    });
+
+    const result = runWithProof(fixture, {dafnySource: '// hand-authored proof\n'});
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('zero verified programs');
+  });
+});
+
+proofTest('prove refuses an early vacuous summary followed by a positive one', () => {
+  // Checking only the last count would pass this run: one source verified
+  // nothing, while a later summary supplies the positive total.
+  inFixture((fixture) => {
+    writeStub({
+      body:
+        '#!/usr/bin/env bash\n' +
+        'echo "Dafny program verifier finished with 0 verified, 0 errors"\n' +
+        'echo "Dafny program verifier finished with 3 verified, 0 errors"\n',
+      filePath: path.join(fixture.root, 'node_modules', '.bin', 'lsc')
+    });
+
+    const result = runWithProof(fixture, {dafnySource: '// hand-authored proof\n'});
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('zero verified programs');
+  });
+});
+
+proofTest('prove admits the StringSplit axiom and then verifies', () => {
+  inFixture((fixture) => {
+    const result = runWithProof(fixture, {
+      dafnySource: 'function {:axiom} StringSplit(s: string, d: string): seq<string>\n'
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
+  });
+});
+
+proofTest('prove refuses an axiom line that is not admitted', () => {
+  inFixture((fixture) => {
+    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} OtherAxiom(): int\n'});
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Forbidden Dafny trust construct found');
+  });
+});
+
 proofTest('prove admits only the emptyUserKeymaps axiom and then verifies', () => {
   inFixture((fixture) => {
     const result = runWithProof(fixture, {dafnySource: 'function {:axiom} emptyUserKeymaps(): UserKeymaps\n'});

@@ -5,12 +5,12 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT
+Status: Approved on 26 December 2026
 
-Implementation must not begin until this plan is explicitly approved. Under the
-recommended answer to decision D-1, the documentation and tracking milestones
-(EP-M1 and EP-M2) may then start at once, while every code milestone (EP-M3
-onwards) also waits for roadmap item `9.2.4` to be complete.
+The
+[maintainer decision](https://github.com/leynos/velocetty/pull/250#issuecomment-8096610547)
+waives the dependency on `9.2.4` and approves the recommendations for D-3,
+D-4, and D-8. The WebAssembly decision still requires the EP-M0 observation.
 
 ## Purpose / big picture
 
@@ -62,12 +62,11 @@ After this change, a user or maintainer can observe the following:
 5. A machine-checked proof shows that the class-token scanner behind the
    warning reports exactly the dot-identifier tokens defined by the lexical
    model in `Verification plan`. That model approximates CSS class selectors;
-   ADR-007 documents where it differs.
+   ADR-012 documents where it differs.
 
 ## Constraints
 
-- Do not start implementation until the plan is approved. Do not start EP-M3
-  or later until `9.2.4` is complete, unless the maintainer waives it (D-1).
+- Treat `9.2.4` as independent regression work in #68 (D-1).
 - Do not add `'unsafe-eval'`, nonces, hashes, or wildcard sources to
   `script-src`. `'wasm-unsafe-eval'` is a separate, narrower keyword and may be
   added only under decision D-8.
@@ -142,10 +141,9 @@ After this change, a user or maintainer can observe the following:
 
 ## Risks
 
-- Risk: roadmap `9.2.4` is not done, so the code milestones are blocked.
-  Severity: high. Likelihood: certain at the time of writing. Mitigation: D-1
-  option (d) lets the decision and tracking work, which is what the success
-  criterion measures, land first.
+- Risk: regression coverage from #68 may land after the hardening changes.
+  Record the baseline before editing the renderer and exercise the supported
+  styling hooks in the hardening tests.
 - Risk: renderer console errors may stop reaching the E2E output, because
   `app/rpc.ts` reads Electron's positional `level` argument through a local
   listener type. Electron deprecated the positional arguments in 35 and removes
@@ -182,7 +180,7 @@ After this change, a user or maintainer can observe the following:
   declaration values) or false negatives (attribute selectors on `class`,
   selectors built at runtime). Severity: low; it only warns. Likelihood:
   medium. Mitigation: the lexical model is specified and proved, and the
-  residual gaps are documented in ADR-007 and the users' guide.
+  residual gaps are documented in ADR-012 and the users' guide.
 - Risk: repeated notifications on every configuration save or window load.
   Severity: low. Likelihood: high without care. Mitigation: the reporter
   notifies only when the set of findings changes.
@@ -209,10 +207,10 @@ After this change, a user or maintainer can observe the following:
   related to #237), and #293 (deprecated `console-message` arguments), all
   sub-issues of tracking issue #294 ("Track prerequisites for roadmap item
   1.4.19"). Re-verified each concern against `main` at `6078e4ee`.
-- [ ] Maintainer approval of the plan and decisions D-1, D-3, D-4, and D-8.
+- [x] Maintainer approval of the plan and decisions D-1, D-3, D-4, and D-8.
 - [ ] EP-M0: baseline evidence, including the seeded CSP visibility check and
   the sixel check.
-- [ ] EP-M1: ADR-007 and design-document decisions.
+- [ ] EP-M1: ADR-012 and design-document decisions.
 - [ ] EP-M2: tracking issues and the tracking register test.
 - [ ] EP-M3: renderer CSP hardening and console forwarding fix.
 - [ ] EP-M4: pure scanner, registry, and advisory policy with unit and
@@ -292,10 +290,8 @@ After this change, a user or maintainer can observe the following:
   Options: (a) wait for `9.2.4`, then implement everything; (b) waive the
   dependency; (c) fold `9.2.4` into this item; (d) let EP-M1 and EP-M2 (ADR,
   design, and tracking) proceed on approval and gate EP-M3 onwards on `9.2.4`.
-  Recommendation: (d). The dependency partly runs the other way: `9.2.4`'s
-  "global selectors" parity checks need D-4's supported-hook list, and ADR-007
-  and the tracking entries need nothing from `9.2.4`. Status: awaiting
-  maintainer decision. Date/Author: 2026-10-29, planning agent.
+  The maintainer chose (b) on 26 December 2026. Keep the regression work in #68
+  independent and leave its completion checkbox to that pull request.
 - D-2 (script policy): remove `'unsafe-inline'` from `script-src` by moving
   the two inline timing scripts into the renderer bundle, not by allowing them
   with hashes or a nonce. A static `file://` page cannot carry a per-load
@@ -326,8 +322,8 @@ After this change, a user or maintainer can observe the following:
   elements and per-cell `style` attributes; and third-party plugins that render
   `<style>` elements or `style="…"` markup. Plugins can also rewrite
   `webPreferences` through `decorateBrowserOptions` (`app/plugins.ts:521`).
-  Track as `CSP-001` and `XTERM-001`. Status: recommended; needs maintainer
-  confirmation. Date/Author: 2026-10-29, planning agent.
+  Track as `CSP-001` and `XTERM-001`. Approved on 26 December 2026.
+  Date/Author: 2026-10-29, planning agent.
 - D-4 (class-name compatibility): ratify, after the fact, the retirement of
   the Hyper class names that `1.4.17` removed without recording it. Do not
   restore them. Publish a small supported styling surface: `#hyper`,
@@ -342,8 +338,8 @@ After this change, a user or maintainer can observe the following:
   internal-detail contract the PRD rejects); rewriting retired selectors to
   generated names like `htermConfigTranslate` does, or quoting generated names
   in guidance (either makes generated names a de facto public contract). EP-M7
-  adds a retrospective note to the `1.4.17` plan. Status: recommended; needs
-  maintainer confirmation. Date/Author: 2026-10-29, planning agent.
+  adds a retrospective note to the `1.4.17` plan. Approved on 26 December 2026.
+  Date/Author: 2026-10-29, planning agent.
 - D-5 (`termCSS`): keep the key for now and warn when it is non-empty that it
   has no effect and its rules belong in `css`. Track removal as
   `CSSCOMPAT-002`. Removal would not break validation (the schema accepts
@@ -370,8 +366,8 @@ After this change, a user or maintainer can observe the following:
   and restores a default-on feature. If the maintainer declines, track it as
   `CSP-003` and note in the users' guide that `imageSupport` does not work. If
   sixel images already render, record why (and the evidence) and change
-  nothing. Status: pending EP-M0 evidence and maintainer confirmation.
-  Date/Author: 2026-10-29, planning agent.
+  nothing. Approved subject to EP-M0 evidence. Date/Author: 2026-10-29,
+  planning agent.
 - D-9 (delivery order): land decisions and tracking first (EP-M1, EP-M2),
   then CSP (EP-M3), then the advisory and proof (EP-M4 to EP-M6), so the
   success criterion does not wait on the riskiest work. The proof stays in
@@ -506,7 +502,7 @@ Trace links:
 RM-1.4.19-a -> ADR2-CSP -> D-2 -> EP-M3 -> test/unit/renderer-csp-contract.test.ts
 RM-1.4.19-a -> ADR5-FAST -> D-2 -> EP-M3 -> test/e2e/post-removal-hardening.e2e.test.ts::CSP
 RM-1.4.19-a -> D-8 -> EP-M0, EP-M3 -> test/e2e/post-removal-hardening.e2e.test.ts::sixel
-RM-1.4.19-a -> D-3 -> EP-M1 -> docs/adr-007-renderer-csp-and-custom-css-compatibility.md
+RM-1.4.19-a -> D-3 -> EP-M1 -> docs/adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md
 RM-1.4.19-a -> D-3 -> EP-M2 -> docs/tracking-issues.md::CSP-001, CSP-002, XTERM-001
 RM-1.4.19-b -> PRD-STANCE, TDD-PLUGIN-GOALS -> D-4 -> EP-M4, EP-M5 -> app/config/custom-css/*
 RM-1.4.19-b -> D-4 -> EP-M6 -> app/config.ts, app/plugins.ts, test/unit/custom-css-advisory-reporter.test.ts
@@ -586,7 +582,7 @@ and `StrEsc(q)` for each quote `q` in `"` and `'`, `NormalEsc`, `UrlPre`, and
    3's preceding-code-unit condition).
 6. Ordinary code units, including `<!--` and `-->`, leave `Normal` unchanged.
 
-Consequences recorded for ADR-007 and the users' guide: dot-identifier tokens
+Consequences recorded for ADR-012 and the users' guide: dot-identifier tokens
 in declaration values are reported (over-approximation); attribute selectors
 such as `[class~="tab_tab"]`, escaped identifiers, and selectors built at
 runtime are not (under-approximation); nesting and `@import` are scanned only
@@ -759,7 +755,7 @@ that a bug in the specification cannot pass unnoticed:
 ## Plan of work
 
 Stage A (no code): EP-M0 records baseline evidence and settles D-8's facts.
-EP-M1 writes ADR-007 and the design updates. EP-M2 opens the issues and writes
+EP-M1 writes ADR-012 and the design updates. EP-M2 opens the issues and writes
 the tracking entries, which already satisfies the success criterion's tracking
 half.
 
@@ -797,9 +793,9 @@ roadmap item.
 - Remaining gaps: everything else.
 - Compatibility decision: none.
 
-### EP-M1: ADR-007 and design decisions
+### EP-M1: ADR-012 and design decisions
 
-- Outcome: `docs/adr-007-renderer-csp-and-custom-css-compatibility.md`,
+- Outcome: `docs/adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md`,
   status `Accepted` once the maintainer confirms D-2 to D-5 and D-8, cited from
   `docs/velocetty-design.md`.
 - Requirements and gaps: RM-1.4.19-a and RM-1.4.19-b (decision parts).
@@ -1036,7 +1032,7 @@ roadmap item.
   `test/unit/electron-e2e-helpers.test.ts`; add a comment at each retained
   `term_*` usage in `lib/components/term.tsx` naming `SUPPORTED_STYLE_HOOKS` as
   the contract; add a dated note to the `1.4.17` plan's
-  `Outcomes & retrospective` linking ADR-007; add
+  `Outcomes & retrospective` linking ADR-012; add
   `test/e2e-deep/supported-style-hooks.e2e.ts` (HOOKS-PRESENT) and run it once
   locally.
 - Acceptance evidence: `rg tabs_list lib test` prints nothing; the fast and
@@ -1065,19 +1061,19 @@ roadmap item.
   - `docs/developers-guide.md`: replace the `tabs_list` bullet in §CSS modules
     conventions; replace §Preserving legacy plugin-targeted class names with
     "Supported styling hooks", whose rule is "add retired names to
-    `RETIRED_STYLE_HOOKS`" and which cites ADR-007; add "Renderer Content
+    `RETIRED_STYLE_HOOKS`" and which cites ADR-012; add "Renderer Content
     Security Policy" (no inline scripts or `eval`, the contract and E2E
     guards, the console-forwarding listener); add "Property tests and proofs"
     under §Tests (`fast-check` conventions, `make proofs`, the `.dfy` editing
     rule, the prototype-gate lesson).
   - `docs/velocetty-hyper-codebase.md`: correct the `'unsafe-inline'`
-    claims around lines 7123-7136, 7643, 7657, 7935, and 9292, citing ADR-007.
+    claims around lines 7123-7136, 7643, 7657, 7935, and 9292, citing ADR-012.
   - `docs/roadmap.md`: mark `1.4.19` and its sub-items done, citing the
     tracking IDs.
 - Acceptance evidence: `make markdownlint`, `make nixie`, `make spelling`,
   the code gates, `make proofs`, and `bun run test:e2e:fast` pass;
   `rg tabs_list docs/developers-guide.md` prints nothing.
-- Conformance check: every RM item maps to evidence; ADR-007 and the design
+- Conformance check: every RM item maps to evidence; ADR-012 and the design
   match what shipped; discoveries reconciled.
 - Recovery: documentation commits revert cleanly.
 - Remaining gaps: the tracked follow-ups.
@@ -1180,7 +1176,7 @@ The item is accepted when all of the following hold:
    `CSSCOMPAT-001`, `CSSCOMPAT-002`, `PLUGINCOMPAT-001` (and `CSP-003` if
    applicable), each with `Owner: @leynos`, `Review by`, `Mitigation:`, and an
    issue in the review milestone; the register test passes.
-7. ADR-007, `docs/users-guide.md`, `docs/developers-guide.md`,
+7. ADR-012, `docs/users-guide.md`, `docs/developers-guide.md`,
    `docs/velocetty-design.md`, and `docs/velocetty-hyper-codebase.md` match the
    shipped behaviour, and `docs/roadmap.md` marks `1.4.19` done.
 

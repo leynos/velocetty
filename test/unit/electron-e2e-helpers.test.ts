@@ -110,12 +110,14 @@ test.each([
 });
 
 test.each([
-  ['darwin', '../../dist/mac/Hyper.app/Contents/MacOS/Hyper'],
-  ['win32', '../../dist/win-unpacked/Hyper.exe']
-] as const)('resolveLaunchConfig() returns packaged paths for %s', (platform, relativeBinaryPath) => {
+  ['darwin', 'arm64', '../../dist/mac-arm64/Hyper.app/Contents/MacOS/Hyper'],
+  ['darwin', 'x64', '../../dist/mac/Hyper.app/Contents/MacOS/Hyper'],
+  ['win32', 'x64', '../../dist/win-unpacked/Hyper.exe']
+] as const)('resolveLaunchConfig() returns packaged paths for %s %s', (platform, arch, relativeBinaryPath) => {
   expect(
     resolveLaunchConfig({
       platform,
+      arch,
       baseDir
     }).pathToBinary
   ).toBe(path.join(baseDir, relativeBinaryPath));
@@ -130,22 +132,29 @@ test('resolveLaunchConfig() rejects unsupported platforms', () => {
   ).toThrow('Path to the built binary needs to be defined for this platform');
 });
 
-test('waitForRendererReady() waits for mount and terminal selectors', async () => {
-  const capturedSelectors: string[][] = [];
-  let checkCount = 0;
+test.each([500, 20_000])('waitForRendererReady() gives the first mounted terminal locator %i ms', async (timeout) => {
+  const calls: unknown[] = [];
   const mockPage = {
-    evaluate: (_pageFunction: unknown, selectors: string[]) => {
-      capturedSelectors.push(selectors);
-      checkCount += 1;
-      return Promise.resolve(checkCount > 1);
+    locator(selector: string) {
+      calls.push(selector);
+      return {
+        first: () => ({
+          waitFor: (options: unknown) => {
+            calls.push(options);
+            return Promise.resolve();
+          }
+        })
+      };
     }
   };
+  await waitForRendererReady(mockPage, timeout);
+  expect(calls).toEqual(['#mount :is(.xterm, .term_term, .tabs_list)', {state: 'attached', timeout}]);
+});
 
-  await expect(waitForRendererReady(mockPage, 500)).resolves.toBeUndefined();
-  expect(capturedSelectors).toEqual([
-    ['.xterm', '.term_term', '.tabs_list'],
-    ['.xterm', '.term_term', '.tabs_list']
-  ]);
+test('waitForRendererReady() propagates a failed navigation wait', async () => {
+  const failure = new Error('page closed during navigation');
+  const mockPage = {locator: () => ({first: () => ({waitFor: () => Promise.reject(failure)})})};
+  await expect(waitForRendererReady(mockPage, 500)).rejects.toBe(failure);
 });
 
 test('startRendererConsoleMonitor() captures only critical renderer errors', () => {

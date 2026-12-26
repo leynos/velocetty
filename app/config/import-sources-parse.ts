@@ -6,7 +6,8 @@
  */
 import type {configValidationDiagnostic, rawConfig} from '@shared/types/config';
 import {isJsonValue} from '../utils/runtime-guards';
-import {parseJson5WithSchemaDiagnostics, safeParseRawConfig, stringifyJson5, type ParseSchema} from './json5-config';
+import {parseJson5WithSchemaDiagnostics, safeParseRawConfig, type ParseSchema} from './json5-config';
+import {stringifyJson5} from './json5/stringify';
 
 /** Bundles the raw text of a config source with the path diagnostics cite. */
 export type ConfigSource = {

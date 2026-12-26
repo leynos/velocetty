@@ -164,7 +164,7 @@ Velocetty integrates with development environments through:
 
 1. **Terminal Emulation Core** - PTY session management with intelligent data
 
-   batching (16ms/200KB thresholds) - Full terminal emulation via xterm.js
+   batching (16ms/200 KiB thresholds) - Full terminal emulation via xterm.js
    v5.3.0 - Hardware-accelerated WebGL rendering with canvas/DOM fallbacks -
    Support for terminal images via xterm-addon-image
 
@@ -231,7 +231,7 @@ flowchart LR
 | Main Process Entry   | `app/index.mts`                          | Electron initialization, window management, auto-updates |
 | Configuration System | `app/config/`                            | JSON config loading, validation, migration, defaults     |
 | Plugin Manager       | `app/plugins.ts`, `lib/utils/plugins.ts` | Extension loading, decoration, lifecycle hooks           |
-| Session Manager      | `app/session.ts`                         | PTY creation, data batching, session lifecycle           |
+| Session Manager      | `app/session.ts`                         | PTY creation and session lifecycle                       |
 | RPC Bridge           | `app/rpc.ts`, `lib/utils/rpc.ts`         | IPC abstraction between processes                        |
 | UI Components        | `lib/components/`                        | React terminal UI (Header, Tabs, Term, SplitPane)        |
 | State Management     | `lib/reducers/`, `lib/actions/`          | Redux store with UI, sessions, term-groups slices        |
@@ -263,18 +263,17 @@ policy boundary.
 1. **IPC Communication Model**: Terminal data crosses the process boundary via
 
    IPC with optimized batching to mitigate JSON encoding/decoding overhead. The
-   `app/session.ts` implements 16ms time-based and 200KB size-based batching
-   thresholds.
+   `app/session-data-batcher.ts` implements 16ms time-based and 200 KiB
+   size-based batching thresholds.
 
 2. **Plugin Decoration Pattern**: Extensions compose with core functionality
 
    through decoration rather than replacement, preserving base behaviour while
    enabling customization.
 
-3. **Write-Middleware Bypass**: Performance-critical `SESSION_PTY_DATA` actions
+3. **Terminal Output Routing**: `SESSION_PTY_DATA` actions route through the
 
-   bypass Redux middleware entirely to minimize latency for high-volume
-   terminal output.
+   output registry and terminal writer to preserve ordered parser progress.
 
 4. **Lazy PTY Creation**: First PTY session is created as early as possible
 
@@ -334,7 +333,7 @@ ______________________________________________________________________
 
 | Category               | Feature                                 | Implementation Evidence                                    |
 | ---------------------- | --------------------------------------- | ---------------------------------------------------------- |
-| **Terminal Emulation** | Full PTY session management             | `app/session.ts` - node-pty integration                    |
+| **Terminal Emulation** | Full PTY session management             | `app/session.ts` and `app/session-data-batcher.ts`         |
 | **Rendering**          | WebGL/Canvas/DOM rendering pipeline     | xterm-addon-webgl, xterm-addon-canvas                      |
 | **Multi-Session**      | Tabs, windows, and split panes          | `lib/components/tabs.tsx`, `lib/components/split-pane.tsx` |
 | **Search**             | In-terminal search with regex support   | xterm-addon-search integration                             |
@@ -573,7 +572,8 @@ ______________________________________________________________________
 | `package.json`                   | Dependencies, scripts, project metadata                 |
 | `PLUGINS.md`                     | Plugin development workflow and API documentation       |
 | `app/index.mts`                  | Main process entry point and window management          |
-| `app/session.ts`                 | PTY session implementation with data batching           |
+| `app/session.ts`                 | PTY session lifecycle                                   |
+| `app/session-data-batcher.ts`    | PTY output decoding and batching                        |
 | `app/plugins.ts`                 | Main process plugin loading and management              |
 | `app/config/config-default.json` | Default configuration values                            |
 | `app/config/paths.ts`            | Configuration file path resolution                      |
@@ -637,12 +637,12 @@ codebase.
 
 ##### Description
 
-| Aspect                | Details                                                                                                                                                                                       |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview**          | Full-featured terminal emulation powered by PTY (pseudo-terminal) sessions via node-pty and rendered through xterm.js with WebGL/Canvas acceleration                                          |
-| **Business Value**    | Provides the foundational terminal capability that all other features depend upon, enabling command-line workflows across all supported platforms                                             |
-| **User Benefits**     | Fast, responsive terminal experience with hardware-accelerated rendering, configurable fonts, colours, and cursor styles                                                                      |
-| **Technical Context** | Implements PTY management in `app/session.ts` with intelligent data batching (16ms time-based, 200KB size-based thresholds) to optimize IPC communication between main and renderer processes |
+| Aspect                | Details                                                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview**          | Full-featured terminal emulation powered by PTY (pseudo-terminal) sessions via node-pty and rendered through xterm.js with WebGL/Canvas acceleration |
+| **Business Value**    | Provides the foundational terminal capability that all other features depend upon, enabling command-line workflows across all supported platforms    |
+| **User Benefits**     | Fast, responsive terminal experience with hardware-accelerated rendering, configurable fonts, colours, and cursor styles                             |
+| **Technical Context** | `app/session.ts` manages PTY lifecycle; `app/session-data-batcher.ts` batches output at 16ms or 200 KiB to optimize IPC                              |
 
 ##### Dependencies
 
@@ -967,12 +967,12 @@ ______________________________________________________________________
 
 ##### Description (2.1.12 Performance optimization)
 
-| Aspect                | Details                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview**          | Suite of performance optimizations including data batching, V8 snapshots, WebGL rendering, and middleware bypass                                  |
-| **Business Value**    | Ensures Velocetty remains competitive with native terminal emulators despite web technology overhead                                              |
-| **User Benefits**     | Fast application startup, responsive terminal output, smooth scrolling                                                                            |
-| **Technical Context** | Data batching in `app/session.ts`, write middleware bypass in `lib/store/write-middleware.ts`, V8 snapshot utilities in `lib/v8-snapshot-util.ts` |
+| Aspect                | Details                                                                                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview**          | Suite of performance optimizations including data batching, V8 snapshots, WebGL rendering, and ordered output routing                                 |
+| **Business Value**    | Ensures Velocetty remains competitive with native terminal emulators despite web technology overhead                                                  |
+| **User Benefits**     | Fast application startup, responsive terminal output, smooth scrolling                                                                                |
+| **Technical Context** | Data batching in `app/session-data-batcher.ts`, output routing in `lib/store/write-middleware.ts`, V8 snapshot utilities in `lib/v8-snapshot-util.ts` |
 
 ##### Dependencies (2.1.12 Performance optimization)
 
@@ -1027,14 +1027,14 @@ ______________________________________________________________________
 | **Complexity**           | High                                                                                                            |
 | **Input Parameters**     | PTY data buffer, terminal dimensions                                                                            |
 | **Output/Response**      | Rendered terminal display in canvas element                                                                     |
-| **Performance Criteria** | Frame time < 16.67ms for 60fps; data batching at 16ms/200KB thresholds                                          |
+| **Performance Criteria** | Frame time < 16.67ms for 60fps; data batching at 16ms/200 KiB thresholds                                        |
 | **Data Requirements**    | Terminal buffer stored in xterm.js instance                                                                     |
 
-| Validation Category       | Rules                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------- |
-| **Business Rules**        | Batch data before IPC transmission; bypass Redux for `SESSION_PTY_DATA` actions |
-| **Data Validation**       | Buffer data UTF-8 encoded                                                       |
-| **Security Requirements** | Terminal escape sequences cannot access local resources                         |
+| Validation Category       | Rules                                                                   |
+| ------------------------- | ----------------------------------------------------------------------- |
+| **Business Rules**        | Batch data before IPC; acknowledge terminal bytes after ordered parsing |
+| **Data Validation**       | Buffer data UTF-8 encoded                                               |
+| **Security Requirements** | Terminal escape sequences cannot access local resources                 |
 
 ##### F-001-RQ-005: WebGL rendering
 
@@ -1422,13 +1422,13 @@ ______________________________________________________________________
 
 #### 2.4.1 Terminal emulation core (F-001)
 
-| Consideration                  | Details                                                                                                                                                           |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Technical Constraints**      | xterm.js canvas rendering means plugins cannot access DOM representation of terminal rows; terminal view is not a rich DOM surface for extensions                 |
-| **Performance Requirements**   | Data batching at 16ms/200KB thresholds essential for IPC optimization; `SESSION_PTY_DATA` must bypass Redux middleware; WebGL limited to 16 simultaneous contexts |
-| **Scalability Considerations** | Memory grows with scrollback buffer size and session count; each session maintains separate PTY process                                                           |
-| **Security Implications**      | PTY sessions execute with user privileges; environment variable passing must be controlled                                                                        |
-| **Maintenance Requirements**   | node-pty requires native module rebuilding for Electron version changes; xterm.js updates may require addon compatibility testing                                 |
+| Consideration                  | Details                                                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Technical Constraints**      | xterm.js canvas rendering means plugins cannot access DOM representation of terminal rows; terminal view is not a rich DOM surface for extensions |
+| **Performance Requirements**   | Batch at 16ms/200 KiB for IPC; acknowledge ordered `SESSION_PTY_DATA` parsing; WebGL limited to 16 simultaneous contexts                          |
+| **Scalability Considerations** | Memory grows with scrollback buffer size and session count; each session maintains separate PTY process                                           |
+| **Security Implications**      | PTY sessions execute with user privileges; environment variable passing must be controlled                                                        |
+| **Maintenance Requirements**   | node-pty requires native module rebuilding for Electron version changes; xterm.js updates may require addon compatibility testing                 |
 
 #### 2.4.2 Multi-session architecture (F-002)
 
@@ -1525,7 +1525,9 @@ ______________________________________________________________________
 
 #### Files examined
 
-- `app/session.ts` - PTY session management, data batching implementation
+- `app/session.ts` - PTY session lifecycle and shell spawning
+
+- `app/session-data-batcher.ts` - PTY output decoding and batching
 
 - `lib/components/term.tsx` - Terminal React component
 
@@ -1812,10 +1814,15 @@ through the `decorate*` hooks defined in the extension API.
 
   structure
 
-**Performance Optimization**: The `SESSION_PTY_DATA` action bypasses Redux
-middleware entirely via the write middleware pattern
-(`lib/store/write- middleware.ts`) to minimize latency for high-volume terminal
-output.
+**Terminal output path**: PTY data is batched in `app/session-data-batcher.ts`,
+sent over IPC, and dispatched through plugin middleware before
+`createWriteMiddleware(OutputWiring)` routes it through `OutputRegistry` to
+`TerminalOutput`. Parser acknowledgements advance per-session output progress
+and apply PTY backpressure. Restore barriers keep the surface hidden until
+parsing reaches the captured offset and a fresh render occurs. See
+[Terminal output during hide and restore](developers-guide.md#terminal-output-during-hide-and-restore)
+and [ADR 011](adrs/adr-0011-pty-output-restore.md). The restore wait is
+bounded by a two-second timeout and is cancelled on hide or close.
 
 #### 3.2.3 Terminal emulation stack
 
@@ -2462,7 +2469,8 @@ ______________________________________________________________________
 | `tsconfig.base.json`             | TypeScript compiler configuration                     |
 | `electron-builder.json`          | Cross-platform packaging configuration                |
 | `lib/components/term.tsx`        | Terminal component with xterm.js addon integration    |
-| `app/session.ts`                 | PTY session management with data batching             |
+| `app/session.ts`                 | PTY session lifecycle                                 |
+| `app/session-data-batcher.ts`    | PTY output decoding and batching                      |
 | `app/updater.ts`                 | Auto-update service integration                       |
 | `app/config/paths.ts`            | Configuration file path resolution                    |
 | `app/config/schema.json`         | Configuration schema validation                       |
@@ -2619,7 +2627,7 @@ flowchart TB
     
     subgraph PTYSpawn["PTY Spawn"]
         SpawnNodePty["Spawn node-pty<br/>with Options"]
-        CreateBatcher["Create DataBatcher<br/>16ms/200KB thresholds"]
+        CreateBatcher["Create DataBatcher<br/>16ms/200 KiB thresholds"]
         RegisterHandlers["Register Data/Exit<br/>Event Handlers"]
         SessionActive([Session Active])
     end
@@ -2629,7 +2637,7 @@ flowchart TB
         BatcherAccumulate["DataBatcher<br/>Accumulates"]
         ThresholdCheck{{"Threshold<br/>Reached?"}}
         FlushBatch["Flush Batch<br/>to Renderer"]
-        WriteMiddleware["Write Middleware<br/>Bypasses Redux"]
+        WriteMiddleware["Write Middleware<br/>routes ordered output"]
         XtermWrite["xterm.js write()"]
     end
     
@@ -2662,7 +2670,7 @@ flowchart TB
     SessionActive --> PTYOutput
     PTYOutput --> BatcherAccumulate
     BatcherAccumulate --> ThresholdCheck
-    ThresholdCheck -->|"16ms OR 200KB"| FlushBatch
+    ThresholdCheck -->|"16ms OR 200 KiB"| FlushBatch
     ThresholdCheck -->|"No"| BatcherAccumulate
     FlushBatch --> WriteMiddleware
     WriteMiddleware --> XtermWrite
@@ -2681,12 +2689,12 @@ flowchart TB
 
 ##### Data batching specification
 
-| Parameter           | Value        | Purpose                                     |
-| ------------------- | ------------ | ------------------------------------------- |
-| `BATCH_DURATION_MS` | 16ms         | Time-based flush threshold (60fps aligned)  |
-| `BATCH_MAX_SIZE`    | 200KB        | Size-based flush threshold for rapid output |
-| String Decoder      | UTF-8        | Character encoding handling                 |
-| Batch Prefix        | 36-char UUID | Session identification for routing          |
+| Parameter               | Value        | Purpose                                     |
+| ----------------------- | ------------ | ------------------------------------------- |
+| `PTY_BATCH_DURATION_MS` | 16ms         | Time-based flush threshold (60fps aligned)  |
+| `PTY_BATCH_MAX_BYTES`   | 200 KiB      | Size-based flush threshold for rapid output |
+| String Decoder          | UTF-8        | Character encoding handling                 |
+| Batch Prefix            | 36-char UUID | Session identification for routing          |
 
 #### 4.1.3 Terminal rendering flow
 
@@ -2735,7 +2743,7 @@ flowchart TB
         ApplyPadding["Apply Terminal Padding"]
         FitToContainer["Fit Terminal to Container"]
         RegisterEvents["Register Event Listeners<br/>title, focus, data, resize,<br/>cursor, search results"]
-        RegisterTermsRegistry["Register in terms Registry<br/>terms[uid] = this"]
+        RegisterTermsRegistry["Register session output handle<br/>with OutputRegistry"]
         TerminalReady([Terminal Ready])
     end
     
@@ -3339,18 +3347,17 @@ flowchart TB
     end
     
     subgraph MiddlewarePipeline["Middleware Pipeline (Ordered)"]
-        Thunk1["1. thunk<br/>(First Pass)"]
-        PluginMiddleware["2. plugins.middleware<br/>(Plugin-Provided)"]
-        Thunk2["3. thunk<br/>(Second Pass)"]
-        WriteMiddleware["4. writeMiddleware<br/>(Terminal Data)"]
-        Effects["5. effects<br/>(Action Callbacks)"]
+        Thunk1["1. thunk"]
+        PluginMiddleware["2. trackPluginOutputGroups<br/>(Plugin-Provided)"]
+        WriteMiddleware["3. writeMiddleware<br/>(Terminal Data)"]
+        Effects["4. effects<br/>(Action Callbacks)"]
     end
     
-    subgraph WriteBypass["Write Middleware Bypass"]
+    subgraph WriteBypass["Terminal Output Routing"]
         CheckAction{{"Action Type =<br/>SESSION_PTY_DATA?"}}
-        LookupTerm["Lookup term by<br/>action.uid in registry"]
-        TermFound{{"Term<br/>Found?"}}
-        DirectWrite["term.term.write()<br/>Direct xterm write"]
+        LookupTerm["Route through<br/>OutputRegistry"]
+        TermFound{{"Output handle<br/>active?"}}
+        DirectWrite["TerminalOutput.write()<br/>ordered write"]
         ForwardAction["Forward to<br/>next(action)"]
     end
     
@@ -3378,8 +3385,7 @@ flowchart TB
     PluginAction --> ActionReceived
     ActionReceived --> Thunk1
     Thunk1 --> PluginMiddleware
-    PluginMiddleware --> Thunk2
-    Thunk2 --> WriteMiddleware
+    PluginMiddleware --> WriteMiddleware
     WriteMiddleware --> CheckAction
     CheckAction -->|"Yes"| LookupTerm
     LookupTerm --> TermFound
@@ -3425,10 +3431,10 @@ flowchart LR
         React1 --> DOM1["DOM Update"]
     end
     
-    subgraph OptimizedPath["Write Middleware Bypass"]
-        Action2["SESSION_PTY_DATA"] --> Registry["Term Registry<br/>Lookup"]
-        Registry --> DirectXterm["Direct xterm.write()"]
-        DirectXterm --> CanvasUpdate["Canvas Update"]
+    subgraph OptimizedPath["Terminal Output Routing"]
+        Action2["SESSION_PTY_DATA"] --> Registry["OutputRegistry"]
+        Registry --> DirectXterm["TerminalOutput.write()"]
+        DirectXterm --> CanvasUpdate["Ordered parser progress"]
     end
     
     Action2 -.->|"Still forwarded"| Reducer1
@@ -3747,7 +3753,7 @@ sequenceDiagram
     Shell->>PTY: Process Output
     PTY->>Batcher: Raw Data
     
-    loop Batching (16ms/200KB)
+    loop Batching (16ms/200 KiB)
         Batcher->>Batcher: Accumulate Data
     end
     
@@ -3756,9 +3762,9 @@ sequenceDiagram
     IPC->>Renderer: Receive via ipcRenderer
     Renderer->>Middleware: SESSION_PTY_DATA Action
     
-    Note over Middleware: Bypass Redux for Performance
+    Note over Middleware: Route output and acknowledge parser progress
     
-    Middleware->>Xterm: Direct write(data)
+    Middleware->>Xterm: TerminalOutput.write() in source order
     Xterm->>Canvas: Render to Canvas
     Canvas->>User: Display Output
     
@@ -3841,7 +3847,7 @@ sequenceDiagram
 | **Session Creation** | Shell Selection | Use default shell from OS if not configured          |
 | **Session Creation** | CWD             | Inherit from parent session if `preserveCWD` enabled |
 | **Session Creation** | Environment     | Sanitize sensitive variables before passing to shell |
-| **Data Batching**    | Threshold       | Flush at 16ms OR 200KB, whichever first              |
+| **Data Batching**    | Threshold       | Flush at 16ms OR 200 KiB, whichever first            |
 | **Data Batching**    | Encoding        | UTF-8 via StringDecoder                              |
 | **Pane Split**       | Minimum Size    | 5% minimum pane dimension                            |
 | **Pane Split**       | Default Ratio   | 50/50 division on new split                          |
@@ -3879,7 +3885,9 @@ sequenceDiagram
 
 - `app/index.mts` - Main process entry point, application initialization
 
-- `app/session.ts` - PTY session management, DataBatcher implementation
+- `app/session.ts` - PTY session lifecycle and shell spawning
+
+- `app/session-data-batcher.ts` - DataBatcher implementation
 
 - `app/rpc.ts` - Main process RPC server implementation
 
@@ -3998,13 +4006,13 @@ bidirectional IPC bridge:
 
 **Rationale for Architecture Selection**:
 
-| Design Goal                | Architectural Response                                                          |
-| -------------------------- | ------------------------------------------------------------------------------- |
-| Cross-platform consistency | Electron provides unified API across macOS, Windows, and Linux                  |
-| Rich UI capabilities       | Chromium rendering enables CSS styling, WebGL, and React component architecture |
-| Native OS integration      | Main process Node.js runtime accesses PTY, file system, and system menus        |
-| Extensibility substrate    | React/Redux composition model enables deep plugin decoration                    |
-| Performance optimization   | Process isolation enables targeted optimizations (batching, middleware bypass)  |
+| Design Goal                | Architectural Response                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| Cross-platform consistency | Electron provides unified API across macOS, Windows, and Linux                      |
+| Rich UI capabilities       | Chromium rendering enables CSS styling, WebGL, and React component architecture     |
+| Native OS integration      | Main process Node.js runtime accesses PTY, file system, and system menus            |
+| Extensibility substrate    | React/Redux composition model enables deep plugin decoration                        |
+| Performance optimization   | Process isolation enables targeted optimizations (batching, ordered output routing) |
 
 The architecture explicitly acknowledges the IPC overhead inherent in Electron
 applications. As documented in Hyper's performance engineering work, terminal
@@ -4021,9 +4029,9 @@ overhead requires careful optimization through data batching strategies.
 
    behaviour while enabling customization
 
-3. **Performance-Critical Path Optimization**: Write middleware bypass and data
+3. **Performance-Critical Path Optimization**: Data batching and ordered output
 
-   batching minimize latency for terminal output
+   routing minimize IPC overhead and track parser progress
 
 4. **Platform Abstraction**: Platform-specific implementations (menus, keymaps,
 
@@ -4077,7 +4085,8 @@ flowchart TB
 | --------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
 | Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing   | `@electron/remote`, config module, plugins module | IPC bridge, OS event handlers             |
 | Configuration System (`app/config/`)                      | JSON config loading, schema validation, hot-reload         | chokidar, electron-store, fs-extra                | Plugin decoration, renderer bridge        |
-| Session Manager (`app/session.ts`)                        | PTY lifecycle, data batching, shell spawning               | node-pty 1.1.0, DataBatcher class                 | RPC to renderer, plugin env hooks         |
+| Session Manager (`app/session.ts`)                        | PTY lifecycle and shell spawning                           | node-pty 1.1.0                                    | RPC to renderer, plugin env hooks         |
+| PTY Data Batcher (`app/session-data-batcher.ts`)          | UTF-8 decoding and IPC batching                            | StringDecoder                                     | Session output channel                    |
 | RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                      | Electron ipcMain/ipcRenderer, uuid                | All cross-process communication           |
 | Plugin Manager (`app/plugins.ts`, `lib/utils/plugins.ts`) | Extension loading, decoration, lifecycle hooks             | electron-store, Module._load patching             | Both processes, all extensible components |
 | Redux Store (`lib/store/`)                                | Centralized renderer state management                      | Redux 5.0.1, redux-thunk, seamless-immutable      | React containers, plugin middleware       |
@@ -4097,29 +4106,31 @@ designed to minimize latency while managing IPC overhead:
 
    triggering `Session.pty.onData()` callback
 
-2. **Data Batching**: `DataBatcher` accumulates output with UUID prefix,
+2. **Data Batching**: `DataBatcher` in `app/session-data-batcher.ts` accumulates
 
-   implementing 16ms time-based OR 200KB size-based flush thresholds
+   decoded output and flushes at 16ms or 200 KiB thresholds
 
 3. **IPC Transmission**: Batched data transmitted via `rpc.emit('session data',
 
    data)` to renderer process
 
-4. **Redux Dispatch**: `lib/index.tsx` receives data and dispatches
+4. **Renderer Routing**: The renderer dispatches `SESSION_PTY_DATA` through
 
-   `SESSION_PTY_DATA` action
+   plugin middleware and `createWriteMiddleware(OutputWiring)`.
 
-5. **Middleware Bypass**: `writeMiddleware` intercepts action, bypasses Redux
+5. **Ordered Parsing**: The writer receives each plugin write with its
 
-   reducer chain, directly invokes `term.term.write()`
+   source group. `TerminalOutput` queues writes until mount and acknowledges
 
-6. **Terminal Rendering**: xterm.js renders output via WebGL (preferred) or
+   parser completion by cumulative source-byte offset.
 
-   Canvas fallback
+6. **Restore Presentation**: `OutputPresentation` keeps the surface hidden until
 
-This flow explicitly bypasses Redux state management for terminal data to
-eliminate serialization overhead, achieving the < 50ms keystroke-to-echo
-latency target.
+   the restore barrier is reached and xterm produces a fresh render.
+
+See
+[the developer guide](developers-guide.md#terminal-output-during-hide-and-restore)
+and [ADR 011](adrs/adr-0011-pty-output-restore.md) for flow control and limits.
 
 ##### User input flow (renderer → main)
 
@@ -4284,11 +4295,11 @@ ______________________________________________________________________
 
 **Data Batching Configuration**:
 
-| Parameter           | Value             | Rationale                                        |
-| ------------------- | ----------------- | ------------------------------------------------ |
-| `BATCH_DURATION_MS` | 16ms              | Aligned with 60fps frame timing                  |
-| `BATCH_MAX_SIZE`    | 200KB             | Prevents memory accumulation during rapid output |
-| Batch Prefix        | 36-character UUID | Session routing identifier                       |
+| Parameter               | Value             | Rationale                                        |
+| ----------------------- | ----------------- | ------------------------------------------------ |
+| `PTY_BATCH_DURATION_MS` | 16ms              | Aligned with 60fps frame timing                  |
+| `PTY_BATCH_MAX_BYTES`   | 200 KiB           | Prevents memory accumulation during rapid output |
+| Batch Prefix            | 36-character UUID | Session routing identifier                       |
 
 **Error Handling**:
 
@@ -4390,7 +4401,7 @@ sequenceDiagram
 
 - Plugin middleware integration point
 
-- Performance optimization via write middleware bypass
+- Ordered terminal output routing through write middleware
 
 - State slice organization (ui, sessions, termGroups)
 
@@ -4410,15 +4421,13 @@ sequenceDiagram
 flowchart LR
     subgraph MiddlewarePipeline["Middleware Pipeline (Order Matters)"]
         T1["1. thunk"]
-        PM["2. plugins.middleware"]
-        T2["3. thunk"]
-        WM["4. writeMiddleware"]
-        EF["5. effects"]
+        PM["2. trackPluginOutputGroups"]
+        WM["3. writeMiddleware"]
+        EF["4. effects"]
     end
     
     T1 --> PM
-    PM --> T2
-    T2 --> WM
+    PM --> WM
     WM --> EF
 ```
 
@@ -4430,18 +4439,21 @@ flowchart LR
 | `sessions`   | `lib/reducers/sessions.ts`    | Session records, activeUid, search state                     |
 | `termGroups` | `lib/reducers/term-groups.ts` | Term group tree, activeSessions map, activeRootGroup         |
 
-**Write Middleware Performance Bypass**:
+**Write middleware output routing**:
 
-The `writeMiddleware` (`lib/store/write-middleware.ts`) implements a critical
-performance optimization by bypassing Redux entirely for terminal output:
+`createWriteMiddleware` receives `OutputWiring`, routes terminal actions through
+`OutputRegistry` and `TerminalOutput`, and forwards actions through the
+reducer pipeline. Parser completion acknowledges cumulative source-byte
+offsets. An internal envelope carries source groups without adding metadata to
+Redux actions.
 
 ```mermaid
 flowchart TB
     Action["Action Dispatched"]
     Check{{"Type =<br/>SESSION_PTY_DATA?"}}
-    Lookup["Lookup term by uid<br/>in terms registry"]
+    Lookup["Route through<br/>OutputRegistry"]
     Found{{"Term<br/>Found?"}}
-    DirectWrite["term.term.write(data)<br/>Direct xterm call"]
+    DirectWrite["TerminalOutput.write()<br/>ordered write"]
     Forward["next(action)<br/>Continue pipeline"]
     
     Action --> Check
@@ -4465,7 +4477,8 @@ flowchart TB
 
 - Implement context loss recovery
 
-- Register in global terms registry for write middleware
+- Connect the session output handle through OutputRegistry for middleware
+  routing
 
 **Technologies and Frameworks**:
 
@@ -4690,7 +4703,7 @@ flowchart TB
         
         subgraph Selected["Selected: Option 3"]
             S1["16ms time threshold<br/>(60fps aligned)"]
-            S2["200KB size threshold<br/>(memory bound)"]
+            S2["200 KiB size threshold<br/>(memory bound)"]
             S3["UUID prefix routing<br/>(session identification)"]
         end
         
@@ -4944,7 +4957,9 @@ ______________________________________________________________________
 
 - `app/rpc.ts` - RPC server implementation with typed events
 
-- `app/session.ts` - PTY session management with data batching
+- `app/session.ts` - PTY session lifecycle and shell spawning
+
+- `app/session-data-batcher.ts` - PTY output decoding and batching
 
 - `app/plugins.ts` - Main process plugin manager
 
@@ -5161,31 +5176,32 @@ flowchart TB
 The Main Process runs in the Node.js environment and handles operating system
 integration, native APIs, and privileged operations.
 
-| Component                | File Location          | Responsibilities                                                                                      |
-| ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Application Entry**    | `app/index.mts`        | Electron initialization, CLI argument processing, window lifecycle, SSH protocol handler registration |
-| **Session Manager**      | `app/session.ts`       | PTY lifecycle management, data batching (16ms/200KB thresholds), shell spawning with fallback         |
-| **Configuration System** | `app/config/`          | JSON config loading, schema validation, hot-reload via chokidar, XDG path compliance                  |
-| **Plugin Manager**       | `app/plugins.ts`       | Extension loading, decoration orchestration, lifecycle hooks (`onApp`, `onWindow`, `onUnload`)        |
-| **RPC Bridge (Server)**  | `app/rpc.ts`           | UUID-keyed IPC channel management, typed event routing to renderer                                    |
-| **Menu System**          | `app/menus/`           | Application and context menus, platform-specific variants, command dispatch                           |
-| **Auto Updater**         | `app/updater.ts`       | Update channel polling, version checking, manifest retrieval                                          |
-| **Notification Service** | `app/notifications.ts` | News polling, notification dispatch to renderer                                                       |
+| Component                | File Location                 | Responsibilities                                                                                      |
+| ------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Application Entry**    | `app/index.mts`               | Electron initialization, CLI argument processing, window lifecycle, SSH protocol handler registration |
+| **Session Manager**      | `app/session.ts`              | PTY lifecycle and shell spawning with fallback                                                        |
+| **PTY Data Batcher**     | `app/session-data-batcher.ts` | UTF-8 decoding and batching (16ms/200 KiB thresholds)                                                 |
+| **Configuration System** | `app/config/`                 | JSON config loading, schema validation, hot-reload via chokidar, XDG path compliance                  |
+| **Plugin Manager**       | `app/plugins.ts`              | Extension loading, decoration orchestration, lifecycle hooks (`onApp`, `onWindow`, `onUnload`)        |
+| **RPC Bridge (Server)**  | `app/rpc.ts`                  | UUID-keyed IPC channel management, typed event routing to renderer                                    |
+| **Menu System**          | `app/menus/`                  | Application and context menus, platform-specific variants, command dispatch                           |
+| **Auto Updater**         | `app/updater.ts`              | Update channel polling, version checking, manifest retrieval                                          |
+| **Notification Service** | `app/notifications.ts`        | News polling, notification dispatch to renderer                                                       |
 
 ##### Renderer process components
 
 The Renderer Process executes within Chromium and manages the visual interface,
 user interactions, and terminal rendering.
 
-| Component              | File Location             | Responsibilities                                                                     |
-| ---------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| **Renderer Entry**     | `lib/index.tsx`           | React 19 bootstrap, 30+ RPC event handler registration, Redux store initialization   |
-| **Redux Store**        | `lib/store/`              | Centralized state management, plugin middleware integration, write middleware bypass |
-| **Terminal Component** | `lib/components/term.tsx` | xterm.js hosting, WebGL/Canvas addon management, context loss recovery               |
-| **RPC Client**         | `lib/utils/rpc.ts`        | IPC communication with main process, typed event emission                            |
-| **UI Components**      | `lib/components/`         | React component tree (Header, Tabs, Terms, SplitPane, Notifications)                 |
-| **Command Registry**   | `lib/command-registry.ts` | Keyboard shortcut registration, command dispatch                                     |
-| **Plugin Utilities**   | `lib/utils/plugins.ts`    | Renderer-side plugin orchestration, decoration composition                           |
+| Component              | File Location             | Responsibilities                                                                   |
+| ---------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
+| **Renderer Entry**     | `lib/index.tsx`           | React 19 bootstrap, 30+ RPC event handler registration, Redux store initialization |
+| **Redux Store**        | `lib/store/`              | Centralized state management and ordered terminal output routing                   |
+| **Terminal Component** | `lib/components/term.tsx` | xterm.js hosting, WebGL/Canvas addon management, context loss recovery             |
+| **RPC Client**         | `lib/utils/rpc.ts`        | IPC communication with main process, typed event emission                          |
+| **UI Components**      | `lib/components/`         | React component tree (Header, Tabs, Terms, SplitPane, Notifications)               |
+| **Command Registry**   | `lib/command-registry.ts` | Keyboard shortcut registration, command dispatch                                   |
+| **Plugin Utilities**   | `lib/utils/plugins.ts`    | Renderer-side plugin orchestration, decoration composition                         |
 
 #### 6.1.3 Inter-process communication patterns
 
@@ -5214,8 +5230,8 @@ sequenceDiagram
     Main->>Main: DataBatcher accumulates
     Main->>IPC: emit('session data', batch)
     IPC->>Renderer: Forward batched data
-    Renderer->>Renderer: Write middleware bypass
-    Renderer->>Renderer: xterm.write() directly
+    Renderer->>Renderer: Route through OutputRegistry and TerminalOutput
+    Renderer->>Renderer: Parse writes in source order
     
     Note over Main,Renderer: User Input Flow
     Renderer->>Renderer: Keyboard input captured
@@ -5234,53 +5250,27 @@ sequenceDiagram
 The IPC bridge uses strongly-typed event definitions to ensure communication
 integrity between processes.
 
-| Event Direction     | Event Type      | Payload                                  | Purpose                          |
-| ------------------- | --------------- | ---------------------------------------- | -------------------------------- |
-| **Renderer → Main** | `data`          | `{uid, data, escaped?}`                  | User keyboard input              |
-| **Renderer → Main** | `resize`        | `{uid, cols, rows}`                      | Terminal dimension change        |
-| **Renderer → Main** | `new`           | `{profile?, splitDirection?, cwd?}`      | New session request              |
-| **Renderer → Main** | `exit`          | `{uid}`                                  | Session termination request      |
-| **Renderer → Main** | `close`         | `{}`                                     | Window close request             |
-| **Main → Renderer** | `session add`   | `{uid, shell, pid, cols, rows, profile}` | Session creation notification    |
-| **Main → Renderer** | `session data`  | `string` (UUID-prefixed batch)           | Terminal output data             |
-| **Main → Renderer** | `session exit`  | `{uid}`                                  | Session termination notification |
-| **Main → Renderer** | `config change` | `{}`                                     | Configuration hot-reload trigger |
-| **Main → Renderer** | `move left req` | `{}`                                     | Tab navigation command           |
+| Event Direction     | Event Type               | Payload                                  | Purpose                          |
+| ------------------- | ------------------------ | ---------------------------------------- | -------------------------------- |
+| **Renderer → Main** | `data`                   | `{uid, data, escaped?}`                  | User keyboard input              |
+| **Renderer → Main** | `resize`                 | `{uid, cols, rows}`                      | Terminal dimension change        |
+| **Renderer → Main** | `new`                    | `{profile?, splitDirection?, cwd?}`      | New session request              |
+| **Renderer → Main** | `exit`                   | `{uid}`                                  | Session termination request      |
+| **Renderer → Main** | `close`                  | `{}`                                     | Window close request             |
+| **Main → Renderer** | `session add`            | `{uid, shell, pid, cols, rows, profile}` | Session creation notification    |
+| **Main → Renderer** | `session data`           | `string` (UUID-prefixed batch)           | Terminal output data             |
+| **Main → Renderer** | `session exit`           | `{uid}`                                  | Session termination notification |
+| **Main → Renderer** | `config change`          | `{}`                                     | Configuration hot-reload trigger |
+| **Main → Renderer** | `move left req`          | `{}`                                     | Tab navigation command           |
+| **Renderer → Main** | `session output ack`     | `{uid, bytes}`                           | Cumulative parsed payload bytes  |
+| **Renderer → Main** | `session output restore` | `{uid, token}`                           | Request a restore barrier        |
+| **Main → Renderer** | `session output barrier` | `{uid, token, bytes}`                    | Captured output offset           |
 
 ##### Data batching strategy
 
-To mitigate IPC overhead for high-volume terminal output, the Session Manager
-implements intelligent data batching:
-
-```mermaid
-flowchart TB
-    subgraph DataBatcher["DataBatcher (app/session.ts)"]
-        PTYOutput["PTY Output<br/>Received"]
-        Accumulate["Accumulate in<br/>Buffer"]
-        TimeCheck{{"16ms<br/>Elapsed?"}}
-        SizeCheck{{"200KB<br/>Threshold?"}}
-        AddPrefix["Prepend 36-char<br/>UUID Prefix"]
-        Flush["Flush Batch<br/>via IPC"]
-        Reset["Reset Timer<br/>and Buffer"]
-    end
-    
-    PTYOutput --> Accumulate
-    Accumulate --> TimeCheck
-    TimeCheck -->|"Yes"| AddPrefix
-    TimeCheck -->|"No"| SizeCheck
-    SizeCheck -->|"Yes"| AddPrefix
-    SizeCheck -->|"No"| Accumulate
-    AddPrefix --> Flush
-    Flush --> Reset
-    Reset --> PTYOutput
-```
-
-| Batching Parameter     | Value             | Rationale                                                         |
-| ---------------------- | ----------------- | ----------------------------------------------------------------- |
-| **Time Threshold**     | 16ms              | Aligned with 60fps frame timing for smooth rendering              |
-| **Size Threshold**     | 200KB             | Prevents memory accumulation during rapid output (e.g., `find ~`) |
-| **Batch Prefix**       | 36-character UUID | Session identification for multi-session routing                  |
-| **IPC Call Reduction** | 60-90%            | Empirical reduction vs. unbatched transmission                    |
+The [batching and delivery diagram](#6331-data-batching-strategy) shows when
+the main process flushes buffered output. Acknowledgements exclude the session
+prefix. The restore barrier captures the offset after an explicit flush.
 
 #### 6.1.4 Desktop-appropriate scalability design
 
@@ -5330,13 +5320,13 @@ flowchart LR
 The architecture implements several performance optimizations appropriate for
 desktop terminal applications:
 
-| Technique                   | Implementation                                                    | Impact                                                |
-| --------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------- |
-| **Write Middleware Bypass** | `SESSION_PTY_DATA` actions skip Redux, write directly to xterm.js | Eliminates serialization overhead for terminal output |
-| **Data Batching**           | 16ms/200KB threshold batching in Session Manager                  | 60-90% reduction in IPC calls                         |
-| **V8 Snapshots**            | Precompiled JavaScript for renderer initialization                | ~200ms cold start reduction                           |
-| **Lazy Addon Loading**      | Terminal addons loaded on-demand based on configuration           | Reduced initial memory footprint                      |
-| **WebGL Prioritization**    | GPU-accelerated rendering for visible terminals                   | 60fps scrolling performance                           |
+| Technique                    | Implementation                                                                 | Impact                                               |
+| ---------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| **Write Middleware Routing** | `SESSION_PTY_DATA` actions route through `OutputRegistry` and `TerminalOutput` | Preserves ordered writes and parser acknowledgements |
+| **Data Batching**            | 16ms/200 KiB threshold batching in Session Manager                             | 60-90% reduction in IPC calls                        |
+| **V8 Snapshots**             | Precompiled JavaScript for renderer initialization                             | ~200ms cold start reduction                          |
+| **Lazy Addon Loading**       | Terminal addons loaded on-demand based on configuration                        | Reduced initial memory footprint                     |
+| **WebGL Prioritization**     | GPU-accelerated rendering for visible terminals                                | 60fps scrolling performance                          |
 
 #### 6.1.5 Desktop-appropriate resilience patterns
 
@@ -5486,12 +5476,12 @@ flowchart TB
 
 The application includes internal instrumentation for performance tracking:
 
-| Monitoring Point            | Implementation                        | Location                    |
-| --------------------------- | ------------------------------------- | --------------------------- |
-| **Cold Start Timing**       | Application ready timestamp           | Main process initialization |
-| **Batch Flush Frequency**   | DataBatcher flush count               | `app/session.ts`            |
-| **Frame Render Timing**     | RequestAnimationFrame instrumentation | Terminal component          |
-| **Plugin Load Aggregation** | Per-plugin load time collection       | Plugin manager              |
+| Monitoring Point            | Implementation                        | Location                      |
+| --------------------------- | ------------------------------------- | ----------------------------- |
+| **Cold Start Timing**       | Application ready timestamp           | Main process initialization   |
+| **Batch Flush Frequency**   | DataBatcher flush count               | `app/session-data-batcher.ts` |
+| **Frame Render Timing**     | RequestAnimationFrame instrumentation | Terminal component            |
+| **Plugin Load Aggregation** | Per-plugin load time collection       | Plugin manager                |
 
 #### 6.1.8 Summary: why traditional service patterns don't apply
 
@@ -5528,7 +5518,9 @@ The following sources were examined to compile this architectural documentation:
 
   management
 
-- `app/session.ts` - PTY session management, DataBatcher implementation
+- `app/session.ts` - PTY session lifecycle and shell spawning
+
+- `app/session-data-batcher.ts` - DataBatcher implementation
 
 - `app/rpc.ts` - Main process IPC server implementation
 
@@ -5626,7 +5618,7 @@ flowchart TB
         subgraph StateStorage["Application State Layer"]
             ElectronStore["electron-store<br/>Window geometry persistence"]
             ReduxStore["Redux Store<br/>In-memory session state"]
-            TermRegistry["Terms Registry<br/>In-memory terminal refs"]
+            TermRegistry["OutputRegistry<br/>Session output handles"]
         end
         
         subgraph PluginStorage["Plugin Storage Layer"]
@@ -6067,10 +6059,11 @@ ______________________________________________________________________
 
 #### 6.2.10 Performance optimization
 
-##### 6.2.10.1 Write middleware bypass
+##### 6.2.10.1 Write middleware output routing
 
-The most critical performance optimization bypasses Redux entirely for high-
-volume terminal output:
+High-volume terminal output avoids reducer-driven rendering while still
+forwarding actions through the Redux pipeline. The write middleware routes
+writes through the injected output registry and terminal handle:
 
 ```mermaid
 flowchart LR
@@ -6081,10 +6074,10 @@ flowchart LR
         React1 --> DOM1["DOM Update"]
     end
     
-    subgraph OptimizedPath["Write Middleware Bypass"]
-        Action2["SESSION_PTY_DATA"] --> Registry["Term Registry<br/>Lookup"]
-        Registry --> DirectWrite["Direct xterm.write()"]
-        DirectWrite --> Canvas["Canvas Update"]
+    subgraph OptimizedPath["Terminal Output Routing"]
+        Action2["SESSION_PTY_DATA"] --> Registry["OutputRegistry"]
+        Registry --> DirectWrite["TerminalOutput.write()"]
+        DirectWrite --> Canvas["Ordered parser progress"]
     end
     
     Action2 -.->|"Still forwarded<br/>(no state update)"| Reducer1
@@ -6097,7 +6090,7 @@ Terminal output data is batched before crossing the IPC boundary:
 | Parameter              | Value             | Rationale                                        |
 | ---------------------- | ----------------- | ------------------------------------------------ |
 | **Time Threshold**     | 16ms              | Aligned with 60fps frame timing                  |
-| **Size Threshold**     | 200KB             | Prevents memory accumulation during rapid output |
+| **Size Threshold**     | 200 KiB           | Prevents memory accumulation during rapid output |
 | **Batch Prefix**       | 36-character UUID | Session routing identifier                       |
 | **IPC Call Reduction** | 60-90%            | Empirical reduction vs. unbatched transmission   |
 
@@ -6226,13 +6219,15 @@ ______________________________________________________________________
 
 - `app/plugins.ts` - Plugin storage, caching, and installation mechanisms
 
-- `app/session.ts` - PTY session management, DataBatcher implementation
+- `app/session.ts` - PTY session lifecycle and shell spawning
+
+- `app/session-data-batcher.ts` - DataBatcher implementation
 
 - `app/package.json` - Storage-related dependencies (electron-store, chokidar,
 
   fs-extra)
 
-- `lib/store/write-middleware.ts` - Redux bypass for terminal output performance
+- `lib/store/write-middleware.ts` - Ordered terminal output routing
 
 - `lib/reducers/ui.ts` - UI state slice definition
 
@@ -6483,40 +6478,23 @@ ______________________________________________________________________
 
 ##### 6.3.3.1 Data batching strategy
 
-The Session Manager implements intelligent data batching to mitigate IPC
-overhead for high-volume terminal output.
+The session decodes complete UTF-8 characters before checking the size
+threshold. A single oversized chunk stays intact. A flush resets the batch
+before delivery and preserves any incomplete character in the decoder.
 
 ```mermaid
 flowchart TB
-    subgraph PTYLayer["PTY Layer"]
-        PTYOutput["PTY Output<br/>Received"]
+    subgraph DataBatcher["DataBatcher (app/session-data-batcher.ts)"]
+        Decode["Decode PTY output"] --> Size{"Would the batch reach 200 KiB?"}
+        Size -->|Yes| Previous["Flush previous batch if non-empty"]
+        Size -->|No| Append["Append decoded text to prefixed batch"]
+        Previous --> Append
+        Append --> Timer["Schedule 16 ms timer if absent"]
+        Timer -->|Expiry| Flush["Flush non-empty batch"]
+        Restore["Restore request"] --> Flush
     end
-    
-    subgraph DataBatcher["DataBatcher (app/session.ts)"]
-        Accumulate["Accumulate in<br/>StringDecoder Buffer"]
-        TimeCheck{{"16ms<br/>Elapsed?"}}
-        SizeCheck{{"200KB<br/>Threshold?"}}
-        AddPrefix["Prepend 36-char<br/>UUID Session Prefix"]
-        Flush["Flush Batch<br/>via IPC"]
-        Reset["Reset Timer<br/>and Buffer"]
-    end
-    
-    subgraph IPCTransmit["IPC Transmission"]
-        Emit["rpc.emit('session data', batch)"]
-        Forward["Forward to Renderer"]
-    end
-    
-    PTYOutput --> Accumulate
-    Accumulate --> TimeCheck
-    TimeCheck -->|"Yes"| AddPrefix
-    TimeCheck -->|"No"| SizeCheck
-    SizeCheck -->|"Yes"| AddPrefix
-    SizeCheck -->|"No"| Accumulate
-    AddPrefix --> Flush
-    Flush --> Emit
-    Emit --> Forward
-    Forward --> Reset
-    Reset -.->|"Next Output"| PTYOutput
+    Previous -->|Payload| Emit["Send session data over IPC"]
+    Flush -->|Payload| Emit
 ```
 
 ##### Batching parameters
@@ -6524,55 +6502,54 @@ flowchart TB
 | Parameter              | Value             | Rationale                                                         |
 | ---------------------- | ----------------- | ----------------------------------------------------------------- |
 | **Time Threshold**     | 16ms              | Aligned with 60fps frame timing for smooth rendering              |
-| **Size Threshold**     | 200KB             | Prevents memory accumulation during rapid output (e.g., `find ~`) |
+| **Size Threshold**     | 200 KiB           | Prevents memory accumulation during rapid output (e.g., `find ~`) |
 | **Batch Prefix**       | 36-character UUID | Session identification for multi-session routing                  |
 | **IPC Call Reduction** | 60-90%            | Empirical reduction vs. unbatched transmission                    |
 
 ##### 6.3.3.2 Redux middleware pipeline
 
 The renderer process employs a carefully ordered middleware pipeline for
-message processing:
+message processing. The write middleware routes terminal actions through the
+injected output registry and terminal writer. It preserves action order and
+acknowledges bytes after xterm parsing.
 
 ```mermaid
 flowchart LR
     subgraph Pipeline["Middleware Pipeline (Order Critical)"]
         T1["1. thunk<br/>(async dispatch)"]
-        PM["2. plugins.middleware<br/>(plugin hooks)"]
-        T2["3. thunk<br/>(second pass)"]
-        WM["4. writeMiddleware<br/>(performance bypass)"]
-        EF["5. effects<br/>(side effects)"]
+        PM["2. trackPluginOutputGroups<br/>(plugin hooks)"]
+        WM["3. writeMiddleware<br/>(ordered output routing)"]
+        EF["4. effects<br/>(side effects)"]
     end
     
     Action["Dispatched<br/>Action"] --> T1
     T1 --> PM
-    PM --> T2
-    T2 --> WM
+    PM --> WM
     WM --> EF
     EF --> Reducer["Reducers"]
 ```
 
-| Middleware           | Position | Purpose                              |
-| -------------------- | -------- | ------------------------------------ |
-| `thunk`              | 1st      | Enable async action creators         |
-| `plugins.middleware` | 2nd      | Plugin middleware hook integration   |
-| `thunk`              | 3rd      | Handle plugin-created thunks         |
-| `writeMiddleware`    | 4th      | Performance bypass for terminal data |
-| `effects`            | 5th      | Execute action side effects          |
+| Middleware           | Position | Purpose                            |
+| -------------------- | -------- | ---------------------------------- |
+| `thunk`              | 1st      | Enable async action creators       |
+| `plugins.middleware` | 2nd      | Plugin middleware hook integration |
+| `writeMiddleware`    | 3rd      | Ordered terminal output routing    |
+| `effects`            | 4th      | Execute action side effects        |
 
-##### 6.3.3.3 Write middleware performance bypass
+##### 6.3.3.3 Write middleware output routing
 
-The `writeMiddleware` implements a critical optimization by bypassing Redux
-state management for terminal output:
+The write middleware routes terminal output through the injected registry and
+writer while preserving ordered parser acknowledgement:
 
 ```mermaid
 flowchart TB
     Action["Action Dispatched"]
     TypeCheck{{"action.type ===<br/>'SESSION_PTY_DATA'?"}}
     
-    subgraph PerformanceBypass["Performance Bypass Path"]
-        Lookup["Lookup term by uid<br/>in global terms registry"]
+    subgraph PerformanceBypass["Ordered Output Path"]
+        Lookup["Route through<br/>OutputRegistry"]
         Found{{"Term<br/>Found?"}}
-        DirectWrite["term.term.write(data)<br/>Direct xterm.js call"]
+        DirectWrite["TerminalOutput.write()<br/>ordered write"]
     end
     
     Forward["next(action)<br/>Continue to reducers"]
@@ -6586,8 +6563,9 @@ flowchart TB
     TypeCheck -->|"No"| Forward
 ```
 
-**Performance Impact**: This bypass eliminates Redux state serialization,
-achieving the < 50ms keystroke-to-echo latency target.
+Parser acknowledgements are independent of painting. The restore barrier waits
+for the captured byte offset and a fresh render, with a two-second timeout that
+prevents an indefinitely hidden surface.
 
 ##### 6.3.3.4 Event processing flow (complete data path)
 
@@ -6608,7 +6586,7 @@ sequenceDiagram
     Shell->>PTY: Generate Output
     PTY->>Batcher: Raw Data Chunks
     
-    loop Batching Window (16ms/200KB)
+    loop Batching Window (16ms/200 KiB)
         Batcher->>Batcher: Accumulate Data
     end
     
@@ -6617,9 +6595,9 @@ sequenceDiagram
     IPC->>Renderer: Forward via ipcRenderer
     Renderer->>Middleware: Dispatch SESSION_PTY_DATA
     
-    Note over Middleware: Performance Bypass Active
+    Note over Middleware: Ordered output routing and parser acknowledgements
     
-    Middleware->>Xterm: Direct write(data)
+    Middleware->>Xterm: TerminalOutput.write() in source order
     Xterm->>WebGL: Render to GPU
     WebGL->>User: Display Output
     
@@ -6974,12 +6952,12 @@ ______________________________________________________________________
 
 ##### 6.3.9.2 Integration monitoring points
 
-| Monitoring Point          | Implementation          | Location         |
-| ------------------------- | ----------------------- | ---------------- |
-| **Batch Flush Frequency** | DataBatcher flush count | `app/session.ts` |
-| **IPC Event Throughput**  | Event count per second  | RPC bridge       |
-| **Plugin Load Timing**    | Per-plugin load time    | Plugin manager   |
-| **External API Latency**  | Request duration        | HTTP client      |
+| Monitoring Point          | Implementation          | Location                      |
+| ------------------------- | ----------------------- | ----------------------------- |
+| **Batch Flush Frequency** | DataBatcher flush count | `app/session-data-batcher.ts` |
+| **IPC Event Throughput**  | Event count per second  | RPC bridge                    |
+| **Plugin Load Timing**    | Per-plugin load time    | Plugin manager                |
+| **External API Latency**  | Request duration        | HTTP client                   |
 
 ______________________________________________________________________
 
@@ -6991,9 +6969,11 @@ ______________________________________________________________________
 
   management
 
-- `app/session.ts` - PTY session management, DataBatcher implementation with
+- `app/session.ts` - PTY session lifecycle and shell spawning
 
-  16ms/200KB thresholds
+- `app/session-data-batcher.ts` - DataBatcher implementation with
+
+  16ms/200 KiB thresholds
 
 - `app/plugins.ts` - Main process plugin manager, Module._load patching,
 
@@ -7005,7 +6985,7 @@ ______________________________________________________________________
 
 - `lib/utils/rpc.ts` - Renderer IPC client implementation, typed event emission
 
-- `lib/store/write-middleware.ts` - Performance bypass middleware for terminal
+- `lib/store/write-middleware.ts` - Ordered middleware routing for terminal
 
   data
 
@@ -10153,30 +10133,30 @@ integration:
 ```mermaid
 flowchart LR
     subgraph Pipeline["Middleware Pipeline (Ordered)"]
-        Thunk1["1. thunk<br/>(First Pass)"]
-        Plugins["2. plugins.middleware<br/>(Plugin-Provided)"]
-        Thunk2["3. thunk<br/>(Second Pass)"]
-        Write["4. writeMiddleware<br/>(Terminal Data)"]
-        Effects["5. effects<br/>(Action Callbacks)"]
+        Thunk1["1. thunk"]
+        Plugins["2. trackPluginOutputGroups<br/>(Plugin-Provided)"]
+        Write["3. writeMiddleware<br/>(Terminal Data)"]
+        Effects["4. effects<br/>(Action Callbacks)"]
     end
     
-    Thunk1 --> Plugins --> Thunk2 --> Write --> Effects
+    Thunk1 --> Plugins --> Write --> Effects
 ```
 
-#### 7.4.6 Write middleware performance bypass
+#### 7.4.6 Write middleware output routing
 
-The `writeMiddleware` (`lib/store/write-middleware.ts`) implements a critical
-performance optimization by bypassing Redux state management for terminal
-output data:
+The `createWriteMiddleware` factory (`lib/store/write-middleware.ts`) receives
+`OutputWiring` and routes terminal actions through `OutputRegistry` and
+`TerminalOutput`. It forwards actions through the reducer pipeline while parser
+completion acknowledges ordered source-byte offsets:
 
 ```mermaid
 flowchart TB
     subgraph WriteMiddleware["Write Middleware"]
         ActionReceived["Action Dispatched"]
         TypeCheck{{"Type =<br/>SESSION_PTY_DATA?"}}
-        LookupTerm["Lookup term by uid<br/>in terms registry"]
+        LookupTerm["Route through<br/>OutputRegistry"]
         TermFound{{"Term<br/>Found?"}}
-        DirectWrite["term.term.write(data)<br/>Direct xterm call"]
+        DirectWrite["TerminalOutput.write()<br/>ordered write"]
         Forward["next(action)<br/>Continue pipeline"]
     end
     
@@ -10189,9 +10169,9 @@ flowchart TB
     TypeCheck -->|"No"| Forward
 ```
 
-This bypass eliminates Redux serialization overhead for high-volume terminal
-output, achieving sub-50ms keystroke-to-echo latency even during rapid output
-scenarios (e.g., `find ~`, `cat largefile.log`).
+An internal envelope carries plugin source groups without adding properties to
+Redux actions. The terminal writer preserves source order and acknowledges
+parser completion independently from rendering.
 
 ______________________________________________________________________
 
@@ -10246,10 +10226,10 @@ sequenceDiagram
     
     Shell->>PTY: Output data
     PTY->>Batcher: onData callback
-    Batcher->>Batcher: Accumulate (16ms/200KB)
+    Batcher->>Batcher: Accumulate (16ms/200 KiB)
     Batcher->>RPC: emit('session data')
     RPC->>Middleware: Dispatch SESSION_PTY_DATA
-    Middleware->>XTerm: term.write() (bypass Redux)
+    Middleware->>XTerm: TerminalOutput.write() in source order
     XTerm->>XTerm: WebGL/Canvas render
 ```
 
@@ -10537,7 +10517,7 @@ ______________________________________________________________________
 | `lib/reducers/ui.ts`               | UI state slice definition                                  |
 | `lib/reducers/sessions.ts`         | Sessions state slice definition                            |
 | `lib/reducers/term-groups.ts`      | Term groups state slice definition                         |
-| `lib/store/write-middleware.ts`    | Performance bypass for terminal data                       |
+| `lib/store/write-middleware.ts`    | Ordered routing for terminal data                          |
 | `lib/utils/rpc.ts`                 | Renderer-side RPC client                                   |
 | `app/rpc.ts`                       | Main process RPC server                                    |
 | `app/ui/window.ts`                 | Window factory and configuration                           |
@@ -11591,7 +11571,7 @@ Performance-critical parameters for terminal data transmission:
 | Parameter          | Value             | Rationale                                                  |
 | ------------------ | ----------------- | ---------------------------------------------------------- |
 | Time threshold     | 16ms              | Aligned with 60fps frame timing for smooth rendering       |
-| Size threshold     | 200KB             | Prevents memory accumulation during rapid output scenarios |
+| Size threshold     | 200 KiB           | Prevents memory accumulation during rapid output scenarios |
 | Batch prefix       | 36-character UUID | Session routing identifier for multi-terminal windows      |
 | IPC call reduction | 60-90%            | Empirical improvement versus unbatched transmission        |
 
@@ -11684,25 +11664,22 @@ The middleware execution order is critical for proper operation:
 flowchart LR
     subgraph Pipeline["Middleware Pipeline (Execution Order)"]
         M1["1. thunk<br/>(async dispatch)"]
-        M2["2. plugins.middleware<br/>(plugin-provided)"]
-        M3["3. thunk<br/>(second pass)"]
-        M4["4. writeMiddleware<br/>(terminal data bypass)"]
-        M5["5. effects<br/>(action callbacks)"]
+        M2["2. trackPluginOutputGroups<br/>(plugin-provided)"]
+        M4["3. writeMiddleware<br/>(terminal output routing)"]
+        M5["4. effects<br/>(action callbacks)"]
     end
     
     M1 --> M2
-    M2 --> M3
-    M3 --> M4
+    M2 --> M4
     M4 --> M5
 ```
 
-| Position | Middleware           | Purpose                          |
-| -------- | -------------------- | -------------------------------- |
-| 1        | `thunk` (first)      | Enable async action creators     |
-| 2        | `plugins.middleware` | Plugin-provided middleware chain |
-| 3        | `thunk` (second)     | Handle plugin-dispatched thunks  |
-| 4        | `writeMiddleware`    | Bypass Redux for terminal data   |
-| 5        | `effects`            | Execute action callbacks         |
+| Position | Middleware           | Purpose                                               |
+| -------- | -------------------- | ----------------------------------------------------- |
+| 1        | `thunk`              | Enable async action creators                          |
+| 2        | `plugins.middleware` | Plugin-provided middleware chain                      |
+| 3        | `writeMiddleware`    | Route terminal output and acknowledge parser progress |
+| 4        | `effects`            | Execute action callbacks                              |
 
 ______________________________________________________________________
 
@@ -11742,18 +11719,18 @@ Specification document.
 
 #### 9.2.3 Data and state management terms
 
-| Term                 | Definition                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Redux Store**      | Centralized state container managing application state with predictable updates through actions and reducers     |
-| **State Slice**      | A logical partition of Redux state (ui, sessions, termGroups) managed by dedicated reducers                      |
-| **Write Middleware** | Performance optimization pattern that bypasses Redux for high-volume terminal data, directly writing to xterm.js |
-| **Data Batching**    | Technique accumulating PTY output (16ms time / 200KB size thresholds) before IPC transmission to reduce overhead |
-| **Immutable State**  | State management pattern using `seamless-immutable` to prevent accidental state mutations                        |
-| **Selector**         | Memoized function (via `reselect`) computing derived data from Redux state efficiently                           |
-| **Thunk**            | Redux middleware pattern enabling async actions by returning functions from action creators                      |
-| **Action**           | Plain JavaScript object describing a state change with a `type` property and optional payload                    |
-| **Reducer**          | Pure function that takes current state and an action, returning a new state                                      |
-| **Middleware**       | Function that intercepts Redux actions before they reach reducers, enabling side effects                         |
+| Term                 | Definition                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Redux Store**      | Centralized state container managing application state with predictable updates through actions and reducers              |
+| **State Slice**      | A logical partition of Redux state (ui, sessions, termGroups) managed by dedicated reducers                               |
+| **Write Middleware** | Routes high-volume terminal actions through OutputRegistry and TerminalOutput, preserving ordered parser acknowledgements |
+| **Data Batching**    | Technique accumulating PTY output (16ms time / 200 KiB size thresholds) before IPC transmission to reduce overhead        |
+| **Immutable State**  | State management pattern using `seamless-immutable` to prevent accidental state mutations                                 |
+| **Selector**         | Memoized function (via `reselect`) computing derived data from Redux state efficiently                                    |
+| **Thunk**            | Redux middleware pattern enabling async actions by returning functions from action creators                               |
+| **Action**           | Plain JavaScript object describing a state change with a `type` property and optional payload                             |
+| **Reducer**          | Pure function that takes current state and an action, returning a new state                                               |
+| **Middleware**       | Function that intercepts Redux actions before they reach reducers, enabling side effects                                  |
 
 #### 9.2.4 Plugin system terms
 
@@ -11981,7 +11958,8 @@ referenced in compiling this appendix:
 | ------------------------------- | -------------------------------------------- |
 | `package.json`                  | Root package dependencies, scripts, versions |
 | `app/package.json`              | Runtime dependencies, Electron version       |
-| `app/session.ts`                | PTY management, data batching configuration  |
+| `app/session.ts`                | PTY lifecycle and session configuration      |
+| `app/session-data-batcher.ts`   | PTY output decoding and batching             |
 | `app/rpc.ts`                    | IPC bridge implementation                    |
 | `app/config/paths.ts`           | Platform-specific configuration paths        |
 | `app/plugins/extensions.ts`     | Extension hook definitions                   |

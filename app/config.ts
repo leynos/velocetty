@@ -8,6 +8,8 @@
  * without Electron.
  */
 
+import type {JsonObject} from '@shared/types/json';
+
 import {app} from 'electron';
 
 import {mkdirpSync} from 'fs-extra';
@@ -19,8 +21,13 @@ import {checkDeprecatedConfig} from './config/config-queries';
 import {createConfigSpanRecorder} from './config/config-spans';
 import {createConfigWatchRuntime, emitKeymapsMarker, type ConfigWatchRuntime} from './config/config-watch';
 import {setCurrentConfig} from './config/current-config';
+import type {SelfWriteVerdict} from './config/import-report';
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink';
+import {defaultsConfigOf} from './config/config-defaults';
 import {createConfigImportModule} from './config/import';
+import {asConfigFilePath, sweepTemporaryFiles, type ConfigFileSystemPort} from './config/config-file-writer';
+import {hashConfigText, type ConfigWriteState} from './config/config-write-state';
+import {selfWriteVerdict} from './config/self-write-verdict';
 import {_init} from './config/init';
 import {createKeybindingsService} from './config/keybindings';
 import {keybindingsCodec} from './config/keybindings-codec';
@@ -43,6 +50,7 @@ import {
   velocettyDir
 } from './config/paths';
 import notify from './notify';
+import {isJsonObject} from './utils/runtime-guards';
 import {runStartupSession} from './config/startup-session';
 import {closeWatcherAtShutdown} from './config/watcher';
 import {captureWatchedFileStamps, settleWatchedFileStamps} from './config/watched-file-stamp';
@@ -58,6 +66,18 @@ const spans = createConfigSpanRecorder({
   now: () => performance.now(),
   sink: {info: (line) => console.info(line), warn: (line) => console.warn(line)}
 });
+
+/**
+ * The process-wide counter tally, shared with every module that reports events.
+ *
+ * Exported so the entry point hands the same instance to the settings service
+ * it builds; a second tally would make one session's counters two partial
+ * views of the same process.
+ */
+export const configMetrics = metrics;
+
+/** The process-wide span recorder, exported for the same reason as the tally. */
+export const configSpans = spans;
 
 // The adapters are built once, at module load, exactly as before the ports
 // were split: only the start-up *command* is deferred to `setup()`, so a
@@ -77,7 +97,7 @@ const keybindingsService = createKeybindingsService({
 /** Whether the opt-in start-up trace is enabled for this process. */
 const isConfigImportDebugEnabled = (): boolean => process.env.DEBUG_CONFIG_IMPORT === '1';
 
-const {_import} = createConfigImportModule({
+const {_import, getDefaultConfig} = createConfigImportModule({
   _init,
   // The environment is read here, at the composition root, so the import
   // modules below take the flag as a dependency and stay testable without it.
@@ -141,6 +161,10 @@ export const subscribe = (fn: Function): (() => void) => {
 export type ConfigurationSetupOptions = Readonly<{
   /** Receives every marker the composition root reports; defaults to silence. */
   readonly markerSink?: E2EMarkerSink;
+  /** The process write state, supplied by the start-up sequence. */
+  readonly writeState: ConfigWriteState;
+  /** The one file-system port the watcher and the sweep share. */
+  readonly fileSystem: ConfigFileSystemPort;
 }>;
 
 /**
@@ -156,7 +180,10 @@ export type ConfigurationSetupOptions = Readonly<{
  * setup(); // the application is now reading and watching its configuration
  * ```
  */
-export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions = {}) => {
+/** The bundled defaults, as the settings service reports them. */
+export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
+
+export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: ConfigurationSetupOptions) => {
   const configWatch = createConfigWatchRuntime({
     configTree,
     importConfiguration: _import,
@@ -165,7 +192,16 @@ export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions
     recorder,
     markerSink,
     spans,
-    watchedFiles
+    watchedFiles,
+    isSelfWriteReload: () =>
+      selfWriteVerdict({
+        filePath: asConfigFilePath(cfgPath),
+        reader: fileSystem,
+        recordedHash: writeState.lastWrittenTextHash(),
+        hashText: hashConfigText
+      }),
+    log: (line) => console.warn(line),
+    onReloaded: writeState.nextRevision
   });
   // The span and the record belong to the start-up session, which takes its
   // sinks as dependencies; this root only supplies the adapters and applies
@@ -180,6 +216,11 @@ export const setup = ({markerSink = silentMarkerSink}: ConfigurationSetupOptions
       // The Velocetty tree holds new configuration files, so it must exist
       // before the importer copies schemas or seeds `keybindings.json5`.
       mkdirpSync(velocettyDir);
+      // A crashed write can leave a sibling temporary file beside the config;
+      // start-up is the only phase that removes it. The sweep reports its own
+      // bounded line, so a missing directory stays silent and a real failure
+      // still names its errno.
+      sweepTemporaryFiles(fileSystem, asConfigFilePath(cfgDir), (line) => console.warn(line));
       // A crashed write can leave a temporary file behind. Start-up is the
       // only phase that may remove it, and the edge owns that cleanup
       // immediately before the seed decision reads the file.

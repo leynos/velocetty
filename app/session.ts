@@ -1,20 +1,26 @@
+/** @file Owns the main-process lifecycle for one terminal PTY session.
+ *
+ * Session creates the PTY, batches its output, handles startup fallback shells,
+ * and delivers exit after the final batch is flushed.
+ */
 import {EventEmitter} from 'node:events';
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {StringDecoder} from 'node:string_decoder';
 
 import {app} from 'electron';
 import defaultShell from 'default-shell';
-import type {IPty, IWindowsPtyForkOptions, spawn as npSpawn} from 'node-pty';
 import osLocale from 'os-locale';
 import shellEnv from 'shell-env';
-import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';
+import type {IPty, IWindowsPtyForkOptions, spawn as npSpawn} from 'node-pty';
 
 import * as config from './config';
 import {cliScriptPath} from './config/paths';
 import {productName, version} from './package.json';
 import {getDecoratedEnv} from './plugins';
-import {getFallBackShellConfig} from './utils/shell-fallback';
+import DataBatcher from './session-data-batcher';
+import {createSessionEnvironment} from './session-environment';
+import {resolveSessionExit} from './session-exit';
+import {formatSessionExitMessage} from './session-exit-message';
 
 const createNodePtyError = () =>
   new Error(
@@ -30,59 +36,35 @@ try {
 
 const useConpty = config.getConfig().useConpty;
 
-// Data coming from the pty is sent to the renderer process for further
-// vt parsing and rendering. This class batches data to minimize the number of
-// IPC calls. It also reduces GC pressure and CPU cost: each chunk is prefixed
-// with the window ID which is then stripped on the renderer process and this
-// overhead is reduced with batching.
-class DataBatcher {
-  uid: string;
-  onFlush: (data: string) => void;
-  decoder: StringDecoder;
-  data!: string;
-  dataBytes!: number;
-  timeout!: NodeJS.Timeout | null;
-  constructor(uid: string, onFlush: (data: string) => void) {
-    this.uid = uid;
-    this.onFlush = onFlush;
-    this.decoder = new StringDecoder('utf8');
+export type SessionRuntimePorts = {
+  spawn: typeof npSpawn;
+  now(): number;
+  environment(profile: string, shell: string): NodeJS.ProcessEnv;
+  warn(message: string): void;
+  defaultShell: string;
+  useConpty?: boolean;
+};
 
-    this.reset();
-  }
+const readSessionEnvironment = ({profile, shell}: {profile: string; shell: string}) =>
+  createSessionEnvironment(profile, shell, {
+    sourceEnv: process.env,
+    readShellEnv: (resolvedShell) => shellEnv.sync(resolvedShell),
+    readLocale: () => osLocale.sync(),
+    readProfileEnv: (name) => config.getProfileConfig(name).env,
+    decorateEnv: getDecoratedEnv,
+    cliDirectory: path.dirname(cliScriptPath),
+    productName,
+    version
+  });
 
-  reset() {
-    this.data = this.uid;
-    this.dataBytes = Buffer.byteLength(this.uid, 'utf8');
-    this.timeout = null;
-  }
-
-  write(chunk: Buffer | string) {
-    const chunkBytes = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk, 'utf8');
-    if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
-      // We've reached the max batch size. Flush it and start another one
-      if (this.timeout) {
-        clearTimeout(this.timeout);
-        this.timeout = null;
-      }
-      this.flush();
-    }
-
-    this.data += Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
-    this.dataBytes += chunkBytes;
-
-    if (!this.timeout) {
-      this.timeout = setTimeout(() => this.flush(), PTY_BATCH_DURATION_MS);
-    }
-  }
-
-  flush() {
-    // Reset before emitting to allow for potential reentrancy
-    const data = this.data;
-    this.reset();
-
-    this.onFlush(data);
-  }
-}
+const sessionRuntime: SessionRuntimePorts = {
+  spawn: (...args) => spawn(...args),
+  now: () => Date.now(),
+  environment: (profile, shell) => readSessionEnvironment({profile, shell}),
+  warn: (message) => console.warn(message),
+  defaultShell,
+  useConpty
+};
 
 interface SessionOptions {
   uid: string;
@@ -93,6 +75,10 @@ interface SessionOptions {
   shellArgs?: string[];
   profile: string;
 }
+type PtyExitOptions = Pick<SessionOptions, 'uid' | 'rows' | 'cols' | 'cwd' | 'profile'> & {
+  shell: string;
+  shellArgs: string[];
+};
 // eslint-disable-next-line unicorn/prefer-event-target -- `decorateSessionClass` plugins receive the EventEmitter-compatible session API.
 export default class Session extends EventEmitter {
   pty: IPty | null;
@@ -101,68 +87,37 @@ export default class Session extends EventEmitter {
   ended: boolean;
   initTimestamp: number;
   profile!: string;
-  constructor(options: SessionOptions) {
+  constructor(
+    options: SessionOptions,
+    private readonly runtime: SessionRuntimePorts = sessionRuntime
+  ) {
     super();
     this.pty = null;
     this.batcher = null;
     this.shell = null;
     this.ended = false;
-    this.initTimestamp = Date.now();
+    this.initTimestamp = this.runtime.now();
     this.init(options);
   }
 
   init({uid, rows, cols, cwd, shell: _shell, shellArgs: _shellArgs, profile}: SessionOptions) {
     this.profile = profile;
-    const envFromConfig = config.getProfileConfig(profile).env;
-    const defaultShellArgs = ['--login'];
-
-    const shell = _shell || defaultShell;
-    const shellArgs = _shellArgs || defaultShellArgs;
-
-    const cleanEnv = process.env.APPIMAGE && process.env.APPDIR ? shellEnv.sync(_shell || defaultShell) : process.env;
-    // `NodeJS.ProcessEnv` is the owner contract for a process environment: it
-    // already permits absent variables, so the annotation documents the shape
-    // without asserting that every variable is present.
-    const baseEnv: NodeJS.ProcessEnv = {
-      ...cleanEnv,
-      LANG: `${osLocale.sync().replace(/-/, '_')}.UTF-8`,
-      TERM: 'xterm-256color',
-      COLORTERM: 'truecolor',
-      TERM_PROGRAM: productName,
-      TERM_PROGRAM_VERSION: version,
-      ...envFromConfig
-    };
-    // path to AppImage mount point is added to PATH environment variable automatically
-    // which conflicts with the cli
-    if (baseEnv.APPIMAGE && baseEnv.APPDIR) {
-      const appDir = baseEnv.APPDIR;
-      baseEnv.PATH = [
-        path.dirname(cliScriptPath),
-        ...(baseEnv.PATH || '').split(':').filter((val) => !val.startsWith(appDir))
-      ].join(':');
-    }
-
-    // Electron has a default value for process.env.GOOGLE_API_KEY
-    // We don't want to leak this to the shell
-    // See https://github.com/vercel/hyper/issues/696
-    if (baseEnv.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY === baseEnv.GOOGLE_API_KEY) {
-      delete baseEnv.GOOGLE_API_KEY;
-    }
-
+    const shell = _shell || this.runtime.defaultShell;
+    const shellArgs = _shellArgs || ['--login'];
     const options: IWindowsPtyForkOptions = {
       cols,
       rows,
       cwd,
-      env: getDecoratedEnv(baseEnv)
+      env: this.runtime.environment(profile, shell)
     };
 
     // if config do not set the useConpty, it will be judged by the node-pty
-    if (useConpty !== undefined) {
-      options.useConpty = useConpty;
+    if (this.runtime.useConpty !== undefined) {
+      options.useConpty = this.runtime.useConpty;
     }
 
     try {
-      this.pty = spawn(shell, shellArgs, options);
+      this.pty = this.runtime.spawn(shell, shellArgs, options);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw /is not a function/.test(message) ? createNodePtyError() : error;
@@ -176,46 +131,37 @@ export default class Session extends EventEmitter {
       this.batcher?.write(chunk);
     });
 
-    this.pty.onExit((e) => {
-      if (!this.ended) {
-        // fall back to default shell config if the shell exits within 1 sec with non zero exit code
-        // this will inform users in case there are errors in the config instead of instant exit
-        const runDuration = Date.now() - this.initTimestamp;
-        if (e.exitCode > 0 && runDuration < 1000) {
-          const fallBackShellConfig = getFallBackShellConfig(shell, shellArgs, defaultShell, defaultShellArgs);
-          if (fallBackShellConfig) {
-            const msg = `
-shell exited in ${runDuration} ms with exit code ${e.exitCode}
-please check the shell config: ${JSON.stringify({shell, shellArgs}, undefined, 2)}
-using fallback shell config: ${JSON.stringify(fallBackShellConfig, undefined, 2)}
-`;
-            console.warn(msg);
-            this.batcher?.write(msg.replaceAll('\n', '\r\n'));
-            this.init({
-              uid,
-              rows,
-              cols,
-              cwd,
-              shell: fallBackShellConfig.shell,
-              shellArgs: fallBackShellConfig.shellArgs,
-              profile
-            });
-          } else {
-            const msg = `
-shell exited in ${runDuration} ms with exit code ${e.exitCode}
-No fallback available, please check the shell config.
-`;
-            console.warn(msg);
-            this.batcher?.write(msg.replaceAll('\n', '\r\n'));
-          }
-        } else {
-          this.ended = true;
-          this.emit('exit');
-        }
-      }
-    });
+    this.pty.onExit((event) => this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile}));
 
     this.shell = shell;
+    this.emit('pty ready');
+  }
+
+  private handlePtyExit(event: {exitCode: number}, options: PtyExitOptions) {
+    if (this.ended) return;
+
+    const outcome = resolveSessionExit(event.exitCode, this.runtime.now() - this.initTimestamp, options, {
+      shell: this.runtime.defaultShell,
+      shellArgs: ['--login']
+    });
+    if (outcome.kind === 'finished') {
+      this.finishPtyOutput();
+      return;
+    }
+
+    const message = formatSessionExitMessage(outcome, options);
+    this.runtime.warn(message);
+    this.batcher?.write(message.replaceAll('\n', '\r\n'));
+    this.batcher?.flush();
+    if (outcome.kind === 'fallback') {
+      this.init({...options, shell: outcome.shell, shellArgs: outcome.shellArgs});
+    }
+  }
+
+  private finishPtyOutput() {
+    this.ended = true;
+    this.batcher?.flush();
+    this.emit('exit');
   }
 
   exit() {
@@ -243,6 +189,9 @@ No fallback available, please check the shell config.
   }
 
   destroy() {
+    if (this.ended) return;
+    this.ended = true;
+    this.batcher?.flush();
     if (this.pty) {
       try {
         this.pty.kill();
@@ -253,6 +202,5 @@ No fallback available, please check the shell config.
       console.warn('Warning: Attempted to destroy a session with no pty');
     }
     this.emit('exit');
-    this.ended = true;
   }
 }

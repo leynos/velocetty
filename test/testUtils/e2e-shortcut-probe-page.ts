@@ -7,7 +7,7 @@
  * dispatched and decide when the main-process double handles it.
  *
  * Cross-links:
- * - Source: `app/config/e2e-shortcut-probe.ts`
+ * - Source: `app/config/e2e-shortcut-driver.ts`
  * - Tests: `test/unit/e2e-shortcut-probe.test.ts`
  */
 import vm from 'node:vm';

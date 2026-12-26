@@ -18,6 +18,7 @@ import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
 import {describeError} from './utils/error-code';
+import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
@@ -76,26 +77,37 @@ const localPath = plugs.local;
 
 patchModuleLoad();
 
-let runtimePluginDefaultsPersisted = false;
+export type {PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
 
-const ensureRuntimeDefaultsPersisted = () => {
-  if (runtimePluginDefaultsPersisted) {
-    return;
+/** The write-once persistence step, over the real writer and console. */
+const pluginSettingsPersistence = createPluginSettingsPersistence({
+  persist: (options) => ensureRuntimePluginSettingsPersisted(options),
+  warn: (message, details) => {
+    if (details === undefined) {
+      console.warn(message);
+    } else {
+      console.warn(message, details);
+    }
   }
+});
 
-  try {
-    ensureRuntimePluginSettingsPersisted();
-    runtimePluginDefaultsPersisted = true;
-  } catch (error) {
-    // The raw value may quote a settings path; the bounded description still
-    // says which fixed category of failure occurred.
-    console.warn('Failed to persist runtime plugin settings defaults.', {
-      category: 'thrown',
-      error: describeError(error),
-      operation: 'plugin-settings'
-    });
-  }
-};
+/**
+ * Supplies the ports the plugin runtime persists through.
+ *
+ * `app/start.ts` is the only production caller, and it configures this module
+ * before the first window asks for a decorated config. Until then, plugin
+ * settings are not persisted; a later call retries once the ports arrive.
+ *
+ * @param options - The config path, the file port, and the writer runtime.
+ */
+export const configurePluginRuntime = pluginSettingsPersistence.configure;
+
+/**
+ * Persists the runtime plugin defaults once the root has supplied the ports.
+ *
+ * `app/start.ts` calls this at start-up; the query getters never write.
+ */
+export const ensureRuntimeDefaultsPersisted = pluginSettingsPersistence.ensurePersisted;
 
 /**
  * Loads one configured plugin list, keeping the modules that expose an API.
@@ -552,7 +564,6 @@ export const getDecoratedEnv = (baseEnv: NodeJS.ProcessEnv) => {
  * ```
  */
 export const getDecoratedConfig = (profile: string) => {
-  ensureRuntimeDefaultsPersisted();
   // The composition helper copies the imported palette before decoration, so
   // in-place plugin edits cannot remove the colours decoration falls back to.
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) =>
@@ -562,7 +573,6 @@ export const getDecoratedConfig = (profile: string) => {
 };
 
 export const getDecoratedKeymaps = () => {
-  ensureRuntimeDefaultsPersisted();
   const baseKeymaps = config.getKeymaps();
   const runtimeKeymaps = getRuntimePluginKeybindings(config.getConfig());
   const keymapsWithRuntimeContributions = mergeRuntimePluginKeybindings(baseKeymaps, runtimeKeymaps);
@@ -572,7 +582,6 @@ export const getDecoratedKeymaps = () => {
 };
 
 export const getRuntimePluginCommands = () => {
-  ensureRuntimeDefaultsPersisted();
   return getRuntimePluginCommandDefinitions(config.getConfig());
 };
 

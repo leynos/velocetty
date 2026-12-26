@@ -513,57 +513,37 @@ The dispatcher always follows the same path:
 
 Command invocation API (frontend):
 
-
-
 ```ts
-
-export interface CommandInvocation<TArgs = unknown> {
-
-&nbsp; id: CommandId;
-
-&nbsp; args?: TArgs;
-
-&nbsp; source: "keybinding" | "palette" | "menu" | "ui" | "plugin" | "remote";
-
+export interface CommandInvocation<TArgs = JsonValue> {
+  readonly id: CommandId;
+  readonly args?: TArgs;
+  readonly source: 'keybinding' | 'palette' | 'menu' | 'ui' | 'plugin' | 'remote';
 }
 
-
-
-export interface CommandResult<TResult = unknown> {
-
-&nbsp; ok: boolean;
-
-&nbsp; result?: TResult;
-
-&nbsp; error?: {
-
-&nbsp;   code: string;
-
-&nbsp;   message: string;
-
-&nbsp;   details?: unknown;
-
-&nbsp; };
-
-&nbsp; cancelled?: boolean;
-
-}
-
-
+export type CommandResult<TResult extends JsonValue = JsonValue> =
+  | {readonly status: 'ok'; readonly value?: TResult}
+  | {readonly status: 'error'; readonly error: CommandInvocationError}
+  | {readonly status: 'cancelled'; readonly stage: 'before-execution' | 'during-execution'};
 
 export interface CommandDispatcher {
-
-&nbsp; invoke<TArgs, TResult>(
-
-&nbsp;   invocation: CommandInvocation<TArgs>,
-
-&nbsp;   options?: { signal?: AbortSignal },
-
-&nbsp; ): Promise<CommandResult<TResult>>;
-
+  invoke<TArgs extends JsonValue = JsonValue, TResult extends JsonValue = JsonValue>(
+    invocation: CommandInvocation<TArgs>,
+    options?: {signal?: AbortSignal}
+  ): Promise<CommandResult<TResult>>;
 }
-
 ```
+
+`CommandResult` is a discriminated union on `status`. The `ok`, `error`, and
+`cancelled` arms are mutually exclusive, so an invocation cannot report success
+together with an error, and every call site can switch exhaustively.
+
+The pipeline is implemented in `lib/command-dispatch/`: a proved invocation
+machine, a thin interpreter, and adapters for the registry, context keys,
+Redux, and the renderer executor.
+[Command dispatch architecture](command-dispatch-architecture.md) describes
+those components and the sequence of one invocation.
+[ADR 009](adrs/adr-0009-frontend-command-dispatcher-contract.md) records why
+the contract takes this shape.
 
 
 
@@ -1122,7 +1102,39 @@ The settings UI should surface which settings require restart.
 
 ## Settings tab and plugin settings panels
 
+### Implementation status
 
+The settings shell described in this section is implemented, with the decisions
+recorded in [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
+and the component layout in
+[settings-tab-architecture.md](settings-tab-architecture.md).
+
+What ships today:
+
+- A singleton settings tab with the reserved uid `velocetty:settings`, part of
+  the ordinary tab strip and the ordinary tab navigation.
+- Category navigation, search, and an `@modified` filter over the core
+  catalogue of 31 settings.
+- Per-field editing with inline validation, reset-to-default, and the existing
+  restart-required warning for restart-classified keys.
+- A single main-process writer that preserves comments, formatting, and line
+  endings, validates every write, and refuses rather than damage a file.
+- Explicit handling for a missing, cannot-parse, schema-invalid, or legacy
+  `hyper.json` config file.
+
+Deferred:
+
+- Formal settings commands (`settings.open`, `settings.search`,
+  `settings.resetSetting`, `settings.exportConfig`, and the keybinding editor),
+  which depend on the command dispatcher (roadmap 4.1.1 and 5.1.2). The search
+  query and selection already live in Redux so the commands can drive them.
+- Schema-driven plugin settings panels (roadmap 5.2.1), which reuse the panel
+  model, the field machine, the search core, and the writer.
+- Editors for the excluded structured settings: the colour palette,
+  environment, shell arguments, custom CSS, profiles, and plugin namespaces.
+  They are edited in the config file, which the tab can open.
+- Profile-level editing of settings; the tab edits the base `config.<key>` and
+  notes when the default profile overrides it.
 
 ### Settings surface as a first-class tab
 
@@ -1766,7 +1778,7 @@ A pane is “visible” if:
 
 
 
-- Its tab is active, and
+- Its tab is active and Settings is not covering the terminal surface, and
 
 - It is not occluded by a modal overlay that prevents rendering, and
 
@@ -1814,11 +1826,15 @@ Context loss recovery:
 
 - Use `requestAnimationFrame` for UI-driven updates.
 
-- For PTY output bursts, continue using batching semantics akin to the TS data
-
-&nbsp; batcher (16 ms / 200 KB thresholds) to avoid overwhelming the UI
-thread.[^techspec]
-
+- Batch PTY output at 16 ms or 200 KiB.[^techspec] The main process tracks
+  cumulative UTF-8 byte offsets per session. Pause that PTY at 512 KiB of
+  unacknowledged output and resume at or below 128 KiB. The renderer
+  acknowledges parsing independently of painting.
+- On restore, flush and capture a fixed offset. Show the terminal after it
+  has parsed through that offset and rendered a refresh, or after a two-second
+  timeout. See [ADR 011](adrs/adr-0011-pty-output-restore.md), the
+  [delivery protocol](developers-guide.md#terminal-output-during-hide-and-restore)
+  and the [replay measurements](hidden-terminal-replay.md).
 - Ensure pane resize operations coalesce via `ResizeObserver`.
 
 
@@ -2318,7 +2334,8 @@ section, and
 
 
 
-- \[ ] 4.1. Settings tab shell with search, categories, and reset-to-default.
+- \[x] 4.1. Settings tab shell with search, categories, and
+  reset-to-default (delivered as roadmap 5.1.1).
 
 - \[ ] 4.2. Schema-driven plugin settings panels with namespaced persistence.
 

@@ -1,13 +1,19 @@
 /** @file Runtime plugin manifest evaluation and JSON5-backed settings persistence. */
-import {readFileSync, writeFileSync} from 'node:fs';
-
 import isEqual from 'lodash/isEqual';
 import merge from 'lodash/merge';
+
+import {asConfigFilePath, writeConfigEditSync, type ConfigFileSystemPort} from '../config/config-file-writer';
+import {createConfigWriterDependencies, type ConfigWriterRuntime} from '../config/config-writer-composition';
 import {cfgPath} from '../config/paths';
 import type {JsonObject} from '@shared/types/json';
+import {describeError} from '../utils/error-code';
 import {isBoolean, isJsonObject} from '../utils/runtime-guards';
 import {
-  applyPluginSettingsPatches,
+  mergePluginEnabledSettings,
+  mergePluginSettingsDefaults,
+  type RuntimePluginSettingsNamespace
+} from './plugin-settings-merge';
+import {
   json5Document,
   pluginId as toPluginId,
   parseConfigJson5Strict,
@@ -18,17 +24,23 @@ import type {CommandDefinition} from '@shared/types/commands';
 import type {configOptions, rawConfig} from '@shared/types/config';
 import {runtimePluginManifests, type RuntimePluginManifest} from './golden-path-demo';
 
-type RuntimePluginSettingsNamespace = Record<string, JsonObject>;
 export type KeybindingConflict = {
   readonly keys: string;
   readonly commands: readonly string[];
 };
-type ReadTextFile = (path: string, encoding: BufferEncoding) => string;
-type WriteTextFile = (path: string, content: string, encoding: BufferEncoding) => void;
+/**
+ * What a caller must supply to persist plugin settings.
+ *
+ * The file port and the process-supplied writer values arrive from the
+ * composition root (`app/start.ts` through `app/plugins.ts`); this module
+ * binds neither a Node adapter nor a clock of its own.
+ */
 type PersistenceOptions = {
   configFilePath?: string;
-  readFile?: ReadTextFile;
-  writeFile?: WriteTextFile;
+  fileSystem: ConfigFileSystemPort;
+  writerRuntime: ConfigWriterRuntime;
+  /** The bounded line sink; the plugin runtime's own console by default. */
+  log?: (message: string, details?: JsonObject) => void;
 };
 
 const cloneValue = <T>(value: T): T => structuredClone(value);
@@ -75,9 +87,60 @@ const getOrInitPluginsNamespace = (cfg: rawConfig): RuntimePluginSettingsNamespa
   return pluginsNamespace;
 };
 
-const resolvePersistenceOptions = (options: PersistenceOptions = {}) => {
-  const {configFilePath = getDefaultConfigPath(), readFile = readFileSync, writeFile = writeFileSync} = options;
-  return {configFilePath, readFile, writeFile};
+const resolvePersistenceOptions = (options: PersistenceOptions) => ({
+  configFilePath: options.configFilePath ?? getDefaultConfigPath(),
+  fileSystem: options.fileSystem,
+  writerRuntime: options.writerRuntime,
+  log:
+    options.log ??
+    ((message: string, details?: JsonObject) => {
+      if (details === undefined) {
+        console.error(message);
+      } else {
+        console.error(message, details);
+      }
+    })
+});
+
+/** One plugin settings write, named by the persistence path a refusal reports. */
+type PluginSettingsPersistenceRequest = {
+  readonly fileSystem: ConfigFileSystemPort;
+  readonly configFilePath: string;
+  readonly writerRuntime: ConfigWriterRuntime;
+  readonly log: (message: string, details?: JsonObject) => void;
+  readonly pluginId: string;
+  readonly settings: JsonObject;
+  /** Names this persistence path in a refusal; it never carries a file path. */
+  readonly label: string;
+};
+
+/**
+ * Persists one plugin's settings through the single config writer.
+ *
+ * The plugin keys are not part of the core write policy: the plugin runtime
+ * owns that namespace, and the writer still re-parses and validates the
+ * result, so a malformed document is refused rather than overwritten.
+ *
+ * A refusal is reported by the writer's own closed reason code rather than the
+ * file path, because the path names the user's home directory.
+ */
+const persistPluginSettings = (request: PluginSettingsPersistenceRequest): void => {
+  const outcome = writeConfigEditSync(
+    createConfigWriterDependencies({
+      fileSystem: request.fileSystem,
+      log: request.log,
+      runtime: request.writerRuntime
+    }),
+    request.configFilePath,
+    {kind: 'set', path: ['config', 'plugins', request.pluginId], value: request.settings},
+    // The plugin namespace is the writer's one admitted policy exemption: the
+    // plugin runtime owns those keys, and the writer still re-parses and
+    // validates the whole document, so a malformed result is refused.
+    {checkPolicy: () => []}
+  );
+  if (outcome.kind !== 'written') {
+    request.log(`[runtime-plugins] ${request.label} was refused (reason=${outcome.reason}).`);
+  }
 };
 
 const isRuntimePluginManifestEnabled = (
@@ -183,47 +246,36 @@ export const detectKeybindingConflicts = (keymaps: Record<string, string[]>): re
  * Returns the persisted runtime plugin namespace after defaults have been
  * merged.
  */
-export const ensureRuntimePluginSettingsPersisted = (
-  options: PersistenceOptions = {}
-): RuntimePluginSettingsNamespace => {
-  const {configFilePath, readFile, writeFile} = resolvePersistenceOptions(options);
+export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions): RuntimePluginSettingsNamespace => {
+  const {configFilePath, fileSystem, writerRuntime, log} = resolvePersistenceOptions(options);
   try {
-    const rawConfigText = readFile(configFilePath, 'utf8');
+    const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
     const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
     if (!rawConfig) {
-      console.error(`Failed to parse runtime plugin config at "${configFilePath}". Returning empty namespace.`);
+      log('[runtime-plugins] Failed to parse the configuration. Returning empty namespace.');
       return {};
     }
-    const namespace = getOrInitPluginsNamespace(rawConfig);
+    const storedNamespace = getOrInitPluginsNamespace(rawConfig);
 
-    const patches: PluginPersistencePatch[] = [];
+    const {namespace, patches} = mergePluginSettingsDefaults(storedNamespace, runtimePluginManifests);
 
-    runtimePluginManifests.forEach((manifest) => {
-      const existingSettings = namespace[manifest.id];
-      const existing = isJsonObject(existingSettings) ? existingSettings : {};
-      const merged = merge({}, manifest.settingsDefaults, existing) satisfies JsonObject;
-      if (!isEqual(existing, merged)) {
-        namespace[manifest.id] = merged;
-        patches.push({pluginId: toPluginId(manifest.id), settings: merged});
-      }
-    });
-
-    if (patches.length > 0) {
-      const patchedContent = applyPluginSettingsPatches(json5Document(rawConfigText), patches);
-      if (patchedContent) {
-        writeFile(configFilePath, patchedContent, 'utf8');
-      } else {
-        console.error(
-          `Failed to apply runtime plugin settings patch for "${configFilePath}". Skipping write to preserve user formatting.`
-        );
-      }
+    for (const patch of patches) {
+      persistPluginSettings({
+        fileSystem,
+        configFilePath,
+        writerRuntime,
+        log,
+        pluginId: toPluginId(patch.pluginId).value,
+        settings: patch.settings,
+        label: 'The runtime plugin settings patch'
+      });
     }
 
     return namespace;
   } catch (error) {
-    console.error(
-      `Failed to persist runtime plugin settings defaults from "${configFilePath}". Returning empty namespace.`,
-      error
+    log(
+      '[runtime-plugins] Failed to persist the plugin settings defaults. Returning empty namespace.',
+      describeError(error)
     );
     return {};
   }
@@ -236,44 +288,43 @@ export const ensureRuntimePluginSettingsPersisted = (
 export const setRuntimePluginEnabledPersisted = (
   pluginId: string,
   enabled: boolean,
-  options: PersistenceOptions = {}
+  options: PersistenceOptions
 ): JsonObject => {
-  const {configFilePath, readFile, writeFile} = resolvePersistenceOptions(options);
+  const {configFilePath, fileSystem, writerRuntime, log} = resolvePersistenceOptions(options);
   const manifestDefaults = findRuntimePluginManifest(pluginId)?.settingsDefaults ?? {};
   const fallbackSettings = merge({}, manifestDefaults, {enabled}) satisfies JsonObject;
 
   try {
-    const rawConfigText = readFile(configFilePath, 'utf8');
+    const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
     const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
     if (!rawConfig) {
-      console.error(`Failed to parse runtime plugin config at "${configFilePath}". Returning fallback settings.`);
+      log('[runtime-plugins] Failed to parse the configuration. Returning fallback settings.');
       return fallbackSettings;
     }
 
     const namespace = getOrInitPluginsNamespace(rawConfig);
     const existingSettings = namespace[pluginId];
     const existing = isJsonObject(existingSettings) ? existingSettings : {};
-    const merged = merge({}, manifestDefaults, existing, {enabled}) satisfies JsonObject;
+    const merged = mergePluginEnabledSettings(manifestDefaults, existing, enabled);
 
     if (!isEqual(existing, merged)) {
       namespace[pluginId] = merged;
-      const patchedContent = applyPluginSettingsPatches(json5Document(rawConfigText), [
-        {pluginId: toPluginId(pluginId), settings: merged}
-      ]);
-      if (patchedContent) {
-        writeFile(configFilePath, patchedContent, 'utf8');
-      } else {
-        console.error(
-          `Failed to apply runtime plugin enabled patch for "${configFilePath}". Skipping write to preserve user formatting.`
-        );
-      }
+      persistPluginSettings({
+        fileSystem,
+        configFilePath,
+        writerRuntime,
+        log,
+        pluginId,
+        settings: merged,
+        label: 'The runtime plugin enabled patch'
+      });
     }
 
     return merged;
   } catch (error) {
-    console.error(
-      `Failed to persist runtime plugin enabled state for "${pluginId}" in "${configFilePath}". Returning fallback settings.`,
-      error
+    log(
+      '[runtime-plugins] Failed to persist the plugin enabled state. Returning fallback settings.',
+      describeError(error)
     );
     return fallbackSettings;
   }

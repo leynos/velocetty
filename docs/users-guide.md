@@ -1,17 +1,21 @@
-# Velocetty users' guide
+# Users' guide
 
 ## Module header
 
 - Purpose: explain the configuration files a user edits, where they live on
-  each platform, and what the application does when they change.
+  each platform, what the application does when they change, and how commands
+  and keybindings behave when they run.
 - Invariants: every path and behaviour here matches `app/config` and the
   automated tests named in
   [Configuration architecture](configuration-architecture.md).
 - Cross-links:
   - [Configuration architecture](configuration-architecture.md)
+  - [Command dispatch architecture](command-dispatch-architecture.md)
   - [Developers' guide](developers-guide.md)
   - [ADR 007](adrs/adr-0007-keybindings-json5-storage.md)
   - [ADR 008](adrs/adr-0008-velocetty-configuration-directory.md)
+  - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
+  - [Settings tab architecture](settings-tab-architecture.md)
 
 ## Where configuration lives
 
@@ -154,6 +158,143 @@ one. `keybindings.json5` is the file Velocetty applies; `keymaps` inside
 
 Do not move the other files in the Hyper directory. They are Electron's
 application state (window layout, caches, preferences), not configuration.
+
+## Settings tab
+
+Velocetty keeps your settings in `config.json5`. You can edit that file
+directly, as [Where configuration lives](#where-configuration-lives) explains,
+or use the settings tab for the settings it covers. The tab edits the same
+`config.json5`, so an existing configuration, comments, and an external editor
+all keep working. A file that names the old `hyper.json` stays read-only in the
+tab until it is renamed. If you previously used **Preferences…** to open the
+file in an editor, see
+[Migrating to the settings tab](migration-settings-tab.md).
+
+### Opening settings
+
+Choose **Preferences…** from the menu, or press `Ctrl+,` (`Cmd+,` on macOS). A
+**Settings** tab appears after your terminal tabs and the search box has focus.
+Your terminals keep running; opening settings does not resize, write to, or
+close them.
+
+If no window is open — for example when the macOS application menu is used with
+every window closed — Velocetty opens a window with the settings tab active.
+
+### Moving between tabs
+
+The settings tab takes part in the tab order like any other tab. Click it, or
+use the tab shortcuts:
+
+| Action         | Shortcut                                |
+| -------------- | --------------------------------------- |
+| Next tab       | `Ctrl+Tab` (`Cmd+Shift+]` on macOS)     |
+| Previous tab   | `Ctrl+Shift+Tab` (`Cmd+Shift+[`)        |
+| Tab by number  | `Ctrl+1` to `Ctrl+9`                    |
+| Close settings | `Ctrl+Shift+W` while settings is active |
+
+_Table 2: Settings tab navigation._
+
+Clicking a terminal tab returns input to that terminal and restores its focus.
+The settings tab stays open. A busy terminal can briefly stay blank
+[while its output catches up](#returning-to-a-busy-terminal).
+
+### Browsing by category
+
+The navigation list offers **All settings** and one entry per category:
+Appearance, Cursor, Colours, Terminal, Rendering, and Updates. Each entry shows
+how many settings match the current search, and the selected category is marked
+for assistive technology.
+
+### Searching
+
+Type in the search box to filter settings. The search matches the label, the
+config key, the description, and the category, and every word you type must
+match.
+
+Type `@modified` on its own, or alongside other words, to show only the
+settings your config file sets explicitly. For example `@modified font` shows
+the font settings that are present in your config file.
+
+If nothing matches, a **Clear search and category** button resets both filters.
+
+### Changing a setting
+
+- Toggles and dropdowns apply as soon as you change them.
+- Text, number, and colour fields apply when you press `Enter` or leave the
+  field. Press `Escape` to put the old value back.
+- A setting that is explicitly present in `config.json5` shows a **Changed**
+  marker, even when its value equals the default.
+
+Some settings take effect immediately; others say that they take effect after a
+restart.
+
+The default profile can override a setting. When it does, the row says so,
+because changing the base value then has no visible effect until the profile
+changes too.
+
+### When a value is not accepted
+
+If a value is not valid, an error appears under the field and the field is
+marked invalid for assistive technology. The config file is not changed. For
+example, a font size below the minimum reports the minimum, and letters in a
+number field report that a number is expected.
+
+Velocetty validates every change again before it touches the file, so a value
+the interface accepts but the file cannot hold is refused with the reason.
+
+### Resetting to the default
+
+A setting that is explicitly present in your config file has a **Reset** button
+labelled with the setting's name, for example **Reset Font size to default**.
+Resetting removes the explicit override from your config file, so the built-in
+default applies and any future change to that default reaches you.
+
+### Other settings, and the config file
+
+Some settings are not covered by the tab because they are structured values or
+free-form code: the colour palette, environment variables, shell arguments,
+custom CSS, profiles, and plugin namespaces. Edit those in `config.json5`
+directly. The **Open config file** button in the settings tab opens it in your
+editor.
+
+Every change the tab makes is a targeted edit: your comments, ordering,
+quoting, and line endings elsewhere in the file are preserved.
+
+### When your config file has a problem
+
+- **Syntax error.** The tab explains that settings cannot be saved until the
+  file is fixed, and disables editing. Fix the file and save it; the tab
+  updates.
+- **Invalid values.** Velocetty lists the problems. Only the settings named in
+  the list can be edited, so you can fix them one at a time; the others are
+  disabled until the file is valid again.
+- **Legacy `hyper.json`.** If Velocetty is reading the old `hyper.json` file,
+  the tab is read-only and names the file. Rename it to `config.json5` to use
+  the settings tab.
+- **No config file.** If no config file exists yet, the tab still shows the
+  defaults but disables editing and explains that there is no file to write.
+  Open the file or restart Velocetty to create one.
+
+## Returning to a busy terminal
+
+After a tab switch, a visit to Settings or a window restore, Velocetty shows
+the pane as soon as the terminal has processed and drawn the output available
+on return. The pane may stay blank while it catches up. Keyboard input remains
+available during the wait.
+
+If the terminal takes longer than two seconds, Velocetty shows the pane anyway.
+Older output may appear briefly until the terminal redraws. Switching away or
+closing the session cancels the wait.
+
+If a program produces a large burst of output, Velocetty can pause reading from
+that terminal until it catches up. The program may then take longer to respond
+to input. Other panes continue processing output.
+
+If a pane repeatedly stops updating with a terminal output plugin enabled, try
+disabling that plugin in a new session. Plugins that suppress or reorder
+terminal writes can prevent Velocetty from tracking progress. See the
+[4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
+instructions for plugin authors.
 
 ## Keyboard shortcuts
 
@@ -311,3 +452,32 @@ shortcut that uses `command` is meaningful on macOS and inert elsewhere.
   `4.2.2` and `5.1.2`.
 
 [^1]: Mousetrap documentation: <https://craig.is/killing/mice>.
+
+## Commands and keybindings
+
+Velocetty treats every action as a command. Keyboard shortcuts, the close
+button on the search box, and plugins that ask to run a command are routed
+through the command dispatcher: it resolves the command, checks it, and runs
+it. Remaining menus and buttons still call their handlers directly and are
+being migrated; they are listed under roadmap item 4.3.2.
+
+### Refused shortcuts pass the key through
+
+A shortcut takes its key only when its command is admitted. If the command
+cannot run — its arguments do not validate, or its `when` condition disables it
+— the key is passed through to the terminal instead of being swallowed.
+
+Escape is the everyday example. It is bound to the command that closes the
+search box, and when there is no search box to close the key still reaches the
+terminal: run `cat -v`, press Escape, and `^[` appears. The same holds for any
+other shortcut whose command is unavailable.
+
+### Where refusals are reported
+
+A refused shortcut is reported in the developer console. The default build
+reports warnings; add `?debug=1` to the renderer URL for debug-level detail,
+which includes a shortcut refused because its command is disabled.
+
+A refusal is not always a fault. A command refused because it is disabled is
+reported only at debug level; every other refusal is a warning. Either way the
+key remains available to the terminal.

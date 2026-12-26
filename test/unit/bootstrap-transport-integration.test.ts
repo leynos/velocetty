@@ -13,6 +13,15 @@
  *
  * @see lib/bootstrap/renderer-bootstrap.ts
  */
+import {legacy_createStore as createStore, applyMiddleware, type UnknownAction} from 'redux';
+import {isObject, isFunction, isString} from '@shared/types/guards';
+import {registerModuleMock} from '../testUtils/mock-module';
+import {createTransportMock} from '../testUtils/transport-mock';
+import {createWriteMiddleware} from '../../lib/store/write-middleware';
+import type {OutputTerminal} from '../../lib/utils/terminal-output';
+import {OutputRegistry} from '../../lib/utils/output-registry';
+const outputs = new OutputRegistry();
+const noPaint = () => {};
 import {beforeEach, describe, expect, spyOn, test} from 'bun:test';
 
 import {asProfileId, asSessionId, type Session} from '@shared/types/common';
@@ -25,6 +34,7 @@ import {
   plugins,
   recordedCalls,
   resetFixture,
+  setSettingsSurfaceActive,
   store,
   transport,
   transportOnCalls,
@@ -50,6 +60,7 @@ const TransportEvent = {
   Reload: 'reload',
   SessionAdd: 'session add',
   SessionData: 'session data',
+  SessionOutputBarrier: 'session output barrier',
   SessionDataSend: 'session data send',
   SessionExit: 'session exit',
   SessionClearReq: 'session clear req',
@@ -68,6 +79,7 @@ const TransportEvent = {
   SessionSearch: 'session search',
   SessionSearchClose: 'session search close',
   TermGroupCloseReq: 'termgroup close req',
+  SettingsOpenReq: 'settings open req',
   TermGroupAddReq: 'termgroup add req',
   SplitHorizontal: 'split request horizontal',
   SplitVertical: 'split request vertical',
@@ -91,6 +103,7 @@ const registerBootstrapTransportListeners = () => {
   resetFixture();
 
   return registerTransportListeners({
+    outputs,
     actions: createBootstrapActions(),
     plugins,
     store,
@@ -106,7 +119,96 @@ const clearDispatch = () => {
 
 describe('bootstrap transport event wiring', () => {
   beforeEach(() => {
+    outputs.close('01234567-89ab-cdef-0123-456789abcdef');
     registerBootstrapTransportListeners();
+  });
+
+  test('IPC source bytes reach the real action creator and parser acknowledgement', async () => {
+    const {transportMock} = createTransportMock();
+    registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
+    const {addSessionData} = await import('../../lib/actions/sessions');
+    resetFixture();
+    const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    const originalActions = createBootstrapActions();
+    const actions = {...originalActions, sessionActions: {...originalActions.sessionActions, addSessionData}};
+    registerTransportListeners({actions, outputs, plugins, store, transport});
+    const acknowledgements: number[] = [];
+    const writer = createStore(
+      (state = 0) => state,
+      applyMiddleware(
+        createWriteMiddleware({
+          outputs,
+          acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
+          diagnostics: {reportPluginFailure: noPaint, rejectOutputOffset: noPaint}
+        })
+      )
+    );
+    dispatchMock.mockImplementation((action) => {
+      if (!isObject(action) || !('type' in action)) return;
+      if (!isString(action.type)) return;
+      // SAFETY: Redux only requires a string action type; middleware validates its payload.
+      writer.dispatch(action as UnknownAction);
+      if ('effect' in action && isFunction(action.effect)) action.effect();
+    });
+    try {
+      const output = outputs.ensureSession(uid);
+      const terminal: OutputTerminal = {
+        rows: 24,
+        write(_data, done) {
+          done();
+        },
+        refresh() {},
+        onRender() {
+          return {dispose() {}};
+        }
+      };
+      // SAFETY: The presentation adapter only accesses style.opacity.
+      output.attach(terminal, {style: {opacity: ''}} as HTMLElement);
+      getListener(TransportEvent.SessionData)(`${uid}é😀`);
+      await Promise.resolve();
+      expect(acknowledgements).toEqual([6]);
+    } finally {
+      dispatchMock.mockImplementation(() => {});
+      outputs.close(uid);
+    }
+  });
+
+  test('routes barriers to the registered output and rejects stale restore tokens', () => {
+    const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    const output = outputs.ensureSession(uid);
+    let paint = noPaint;
+    const terminal: OutputTerminal = {
+      rows: 24,
+      write(_data, done) {
+        done();
+      },
+      refresh() {},
+      onRender(listener) {
+        paint = listener;
+        return {
+          dispose() {
+            paint = () => {};
+          }
+        };
+      }
+    };
+    // SAFETY: TerminalOutput only uses style.opacity on this presentation double.
+    const element = {style: {opacity: ''}} as HTMLElement;
+    output.attach(terminal, element);
+    output.updateVisibility(false, () => {});
+    let token = 0;
+    output.updateVisibility(true, (value) => {
+      token = value;
+    });
+    getListener(TransportEvent.SessionOutputBarrier)({uid, token: token - 1, bytes: 0});
+    paint();
+    expect(element.style.opacity).toBe('0');
+    getListener(TransportEvent.SessionOutputBarrier)({uid, token, bytes: 0});
+    paint();
+    expect(element.style.opacity).toBe('');
+    getListener(TransportEvent.SessionOutputBarrier)({uid: 'unknown', token, bytes: 0});
+    expect(outputs.lookup('unknown')).toBeUndefined();
+    output.close();
   });
 
   test('registers all expected transport listeners', () => {
@@ -114,6 +216,7 @@ describe('bootstrap transport event wiring', () => {
       TransportEvent.Ready,
       TransportEvent.SessionAdd,
       TransportEvent.SessionData,
+      TransportEvent.SessionOutputBarrier,
       TransportEvent.SessionDataSend,
       TransportEvent.SessionExit,
       TransportEvent.SessionClearReq,
@@ -143,6 +246,7 @@ describe('bootstrap transport event wiring', () => {
       TransportEvent.MoveJumpReq,
       TransportEvent.NextPaneReq,
       TransportEvent.PrevPaneReq,
+      TransportEvent.SettingsOpenReq,
       TransportEvent.OpenFile,
       TransportEvent.OpenSsh,
       TransportEvent.Move,
@@ -168,6 +272,7 @@ describe('bootstrap transport event wiring', () => {
     resetFixture();
 
     const cleanup = registerTransportListeners({
+      outputs,
       actions: createBootstrapActions(),
       plugins,
       store,
@@ -207,6 +312,7 @@ describe('bootstrap transport event wiring', () => {
 
     expect(() =>
       registerTransportListeners({
+        outputs,
         actions: createBootstrapActions(),
         plugins,
         store,
@@ -248,6 +354,7 @@ describe('bootstrap transport event wiring', () => {
 
       expect(() =>
         registerTransportListeners({
+          outputs,
           actions: createBootstrapActions(),
           plugins,
           store,
@@ -295,7 +402,92 @@ describe('bootstrap transport event wiring', () => {
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
     getListener(TransportEvent.SessionData)(`${uid}hello world`);
 
-    expect(recordedCalls).toContainEqual({creator: 'addSessionData', args: [{uid, data: 'hello world'}]});
+    expect(recordedCalls).toContainEqual({
+      creator: 'addSessionData',
+      args: [{uid, data: 'hello world', outputBytes: 11}]
+    });
+  });
+
+  test('settings open req forwards whether the open survives the initial session', () => {
+    clearDispatch();
+
+    getListener(TransportEvent.SettingsOpenReq)({keepThroughInitialSession: true});
+    getListener(TransportEvent.SettingsOpenReq)({keepThroughInitialSession: false});
+
+    const opens = recordedCalls.filter(({creator}) => creator === 'openSettingsTab');
+    expect(opens.map(({args}) => args[0])).toEqual([
+      {keepThroughInitialSession: true},
+      {keepThroughInitialSession: false}
+    ]);
+  });
+
+  test('a main-menu close while settings is active closes the tab, not the terminal', () => {
+    clearDispatch();
+    setSettingsSurfaceActive(true);
+
+    getListener(TransportEvent.TermGroupCloseReq)(null);
+
+    expect(recordedCalls.map(({creator}) => creator)).toEqual(['closeSettingsTab']);
+    expect(recordedCalls.some(({creator}) => creator === 'exitActiveTermGroup')).toBe(false);
+  });
+
+  test('main-menu terminal requests do not reach the hidden session while settings is active', () => {
+    clearDispatch();
+    setSettingsSurfaceActive(true);
+
+    const requestEvents = [
+      TransportEvent.SessionClearReq,
+      TransportEvent.SessionMoveWordLeftReq,
+      TransportEvent.SessionMoveWordRightReq,
+      TransportEvent.SessionMoveLineBeginReq,
+      TransportEvent.SessionMoveLineEndReq,
+      TransportEvent.SessionDelWordLeftReq,
+      TransportEvent.SessionDelWordRightReq,
+      TransportEvent.SessionDelLineBeginReq,
+      TransportEvent.SessionDelLineEndReq,
+      TransportEvent.SessionBreakReq,
+      TransportEvent.SessionStopReq,
+      TransportEvent.SessionQuitReq,
+      TransportEvent.SessionTmuxReq,
+      TransportEvent.SessionSearch,
+      TransportEvent.SessionSearchClose
+    ];
+    for (const event of requestEvents) {
+      getListener(event)(null);
+    }
+
+    expect(recordedCalls).toEqual([]);
+    expect(dispatchMock).not.toHaveBeenCalled();
+  });
+
+  test('split and pane requests wait while settings owns the surface', () => {
+    clearDispatch();
+    setSettingsSurfaceActive(true);
+
+    getListener(TransportEvent.SplitHorizontal)({activeUid: 's-1', profile: 'default'});
+    getListener(TransportEvent.SplitVertical)({activeUid: 's-1', profile: 'default'});
+    getListener(TransportEvent.NextPaneReq)(null);
+    getListener(TransportEvent.PrevPaneReq)(null);
+
+    // None of these reaches the hidden terminal while the tab is in front.
+    expect(recordedCalls).toEqual([]);
+  });
+
+  test('split and pane requests run once the terminal owns the surface again', () => {
+    clearDispatch();
+    setSettingsSurfaceActive(false);
+
+    getListener(TransportEvent.SplitHorizontal)({activeUid: 's-1', profile: 'default'});
+    getListener(TransportEvent.SplitVertical)({activeUid: 's-1', profile: 'default'});
+    getListener(TransportEvent.NextPaneReq)(null);
+    getListener(TransportEvent.PrevPaneReq)(null);
+
+    expect(recordedCalls.map(({creator}) => creator)).toEqual([
+      'requestHorizontalSplit',
+      'requestVerticalSplit',
+      'moveToNextPane',
+      'moveToPreviousPane'
+    ]);
   });
 
   test('session exit event dispatches PTY_EXIT_TERM_GROUP action', () => {
@@ -468,8 +660,10 @@ describe('bootstrap transport event wiring', () => {
 
     expect(dataCalls).toHaveLength(count);
 
+    let outputBytes = 0;
     for (let index = 0; index < count; index += 1) {
-      expect(dataCalls[index].args).toEqual([{uid, data: `chunk-${index}`}]);
+      outputBytes += Buffer.byteLength(`chunk-${index}`);
+      expect(dataCalls[index].args).toEqual([{uid, data: `chunk-${index}`, outputBytes}]);
     }
   });
 
@@ -491,7 +685,10 @@ describe('bootstrap transport event wiring', () => {
       creator: 'addSession',
       args: [{uid: 'prereq-1', shell: '/bin/zsh', pid: 300, profile: 'default'}]
     });
-    expect(recordedCalls).toContainEqual({creator: 'addSessionData', args: [{uid, data: 'post-ready output'}]});
+    expect(recordedCalls).toContainEqual({
+      creator: 'addSessionData',
+      args: [{uid, data: 'post-ready output', outputBytes: 17}]
+    });
 
     const creators = recordedCalls.map((recorded) => recorded.creator);
     const initIdx = creators.indexOf('init');

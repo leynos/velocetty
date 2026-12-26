@@ -5,9 +5,11 @@ import type {RendererCommandTransport} from '@shared/types/transport';
 import {z} from 'zod';
 import type {HyperDispatch} from '../../typings/hyper';
 
+import type {OutputRegistry} from '../utils/output-registry';
+
 const noop = () => {};
 
-export type AddSessionDataParams = {uid: string; data: string};
+export type AddSessionDataParams = {uid: string; data: string; outputBytes?: number};
 export type SendSessionDataParams = {uid: string | null; data: string; escaped?: boolean};
 export type AddNotificationParams = {text: string; url?: string | null; dismissable?: boolean};
 export type UpdateAvailableParams = {
@@ -21,6 +23,10 @@ type StoreState = {
   ui: {
     bellSound: string | null;
     bellSoundURL?: string | null;
+  };
+  /** The settings surface owns input while `isActive`; terminal requests wait. */
+  settingsTab: {
+    isActive: boolean;
   };
 };
 
@@ -83,6 +89,7 @@ type BootstrapActionModules = {
     | 'leaveFullScreen'
   >;
   updaterActions: Pick<typeof import('../actions/updater'), 'updateAvailable'>;
+  settingsTabActions: Pick<typeof import('../actions/tab-strip'), 'openSettingsTab' | 'closeSettingsTab'>;
 };
 
 type WindowLike = WindowGlobalsLike &
@@ -91,6 +98,7 @@ type WindowLike = WindowGlobalsLike &
   };
 
 export type RendererBootstrapDependencies<Store extends StoreLike = StoreLike> = {
+  outputs: OutputRegistry;
   actions: BootstrapActionModules;
   config: ConfigModuleLike;
   configureStore: () => Store;
@@ -162,6 +170,7 @@ const rendererEventSchemas: RendererEventSchemaMap = {
   'split request horizontal': splitRequestParamsSchema,
   'split request vertical': splitRequestParamsSchema,
   'termgroup add req': splitRequestParamsSchema,
+  'settings open req': z.object({keepThroughInitialSession: z.boolean()}),
   'session add': asRendererEventSchema<'session add'>(
     z.object({
       uid: sessionIdSchema,
@@ -173,6 +182,9 @@ const rendererEventSchemas: RendererEventSchemaMap = {
       activeUid: sessionIdSchema.optional(),
       profile: profileIdSchema
     })
+  ),
+  'session output barrier': asRendererEventSchema<'session output barrier'>(
+    z.object({uid: sessionIdSchema, token: z.number().int().nonnegative(), bytes: z.number().int().nonnegative()})
   ),
   'session data': z.string().min(36, {error: 'Expected session data to include a 36-character uid prefix.'}),
   'session exit': z.object({uid: sessionIdSchema}),
@@ -216,9 +228,12 @@ const cleanupTransportListenerRemovers = (
   return cleanupErrors;
 };
 
-type RendererTransportRegistrationDependencies = Pick<RendererBootstrapDependencies, 'actions' | 'plugins'> & {
-  store: StoreLike;
-};
+type RendererTransportRegistrationDependencies = {outputs: OutputRegistry} & Pick<
+  RendererBootstrapDependencies,
+  'actions' | 'plugins'
+> & {
+    store: StoreLike;
+  };
 
 type RendererTransportRegister = <Event extends keyof RendererEvents>(
   event: Event,
@@ -227,80 +242,124 @@ type RendererTransportRegister = <Event extends keyof RendererEvents>(
 
 const registerRendererTransportEventHandlers = (
   register: RendererTransportRegister,
-  {actions, plugins, store}: RendererTransportRegistrationDependencies
+  {actions, plugins, store, outputs}: RendererTransportRegistrationDependencies
 ): void => {
+  /** Whether the settings tab, not a terminal, owns input right now. */
+  const isSettingsSurfaceActive = (): boolean => store.getState().settingsTab.isActive;
+
+  /**
+   * Registers a request that acts on the active terminal session.
+   *
+   * The renderer's command gate already drops these commands while settings
+   * owns input, but the main process's menus send the equivalent request
+   * straight to the window, bypassing that gate. Applying the same rule here
+   * keeps a hidden terminal's buffer, search, and cursor untouched until the
+   * user returns to it.
+   */
+  const registerTerminalRequest = <Event extends keyof RendererEvents>(
+    event: Event,
+    listener: (payload: RendererEvents[Event]) => void
+  ): void => {
+    register(event, (payload) => {
+      if (isSettingsSurfaceActive()) {
+        return;
+      }
+      listener(payload);
+    });
+  };
+
   register('ready', () => {
     store.dispatch(actions.init());
     store.dispatch(actions.uiActions.setFontSmoothing());
   });
   register('session add', (data) => {
+    outputs.ensureSession(data.uid);
     store.dispatch(actions.sessionActions.addSession(data));
   });
   register('session data', (data) => {
     const uid = data.slice(0, 36);
-    store.dispatch(actions.sessionActions.addSessionData({uid, data: data.slice(36)}));
+    const content = data.slice(36);
+    const outputBytes = outputs.reserveSourceBytes(uid, content);
+    store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
   });
   register('session data send', ({uid, data, escaped}) => {
     store.dispatch(actions.sessionActions.sendSessionData({uid, data, escaped}));
   });
+  register('session output barrier', ({uid, token, bytes}) => {
+    outputs.lookup(uid)?.barrier(token, bytes);
+  });
   register('session exit', ({uid}) => {
+    outputs.close(uid);
     store.dispatch(actions.termGroupActions.ptyExitTermGroup(uid));
   });
   register('termgroup close req', () => {
-    store.dispatch(actions.termGroupActions.exitActiveTermGroup());
+    // The main-menu Close reaches the renderer directly, so it must apply the
+    // same rule as the `pane:close` command: a Close while settings owns the
+    // surface closes the tab, never the terminal behind it.
+    store.dispatch(
+      isSettingsSurfaceActive()
+        ? actions.settingsTabActions.closeSettingsTab()
+        : actions.termGroupActions.exitActiveTermGroup()
+    );
   });
-  register('session clear req', () => {
+  register('settings open req', ({keepThroughInitialSession}) => {
+    store.dispatch(actions.settingsTabActions.openSettingsTab({keepThroughInitialSession}));
+  });
+  registerTerminalRequest('session clear req', () => {
     store.dispatch(actions.sessionActions.clearActiveSession());
   });
-  register('session move word left req', () => {
+  registerTerminalRequest('session move word left req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1Bb'}));
   });
-  register('session move word right req', () => {
+  registerTerminalRequest('session move word right req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1Bf'}));
   });
-  register('session move line beginning req', () => {
+  registerTerminalRequest('session move line beginning req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1BOH'}));
   });
-  register('session move line end req', () => {
+  registerTerminalRequest('session move line end req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1BOF'}));
   });
-  register('session del word left req', () => {
+  registerTerminalRequest('session del word left req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1B\x7F'}));
   });
-  register('session del word right req', () => {
+  registerTerminalRequest('session del word right req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1Bd'}));
   });
-  register('session del line beginning req', () => {
+  registerTerminalRequest('session del line beginning req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1Bw'}));
   });
-  register('session del line end req', () => {
+  registerTerminalRequest('session del line end req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x10B'}));
   });
-  register('session break req', () => {
+  registerTerminalRequest('session break req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x03'}));
   });
-  register('session stop req', () => {
+  registerTerminalRequest('session stop req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1A'}));
   });
-  register('session quit req', () => {
+  registerTerminalRequest('session quit req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x1C'}));
   });
-  register('session tmux req', () => {
+  registerTerminalRequest('session tmux req', () => {
     store.dispatch(actions.sessionActions.sendSessionData({uid: null, data: '\x02'}));
   });
-  register('session search', () => {
+  registerTerminalRequest('session search', () => {
     store.dispatch(actions.sessionActions.openSearch());
   });
-  register('session search close', () => {
+  registerTerminalRequest('session search close', () => {
     store.dispatch(actions.sessionActions.closeSearch());
   });
   register('termgroup add req', ({activeUid, profile}) => {
     store.dispatch(actions.termGroupActions.requestTermGroup({activeUid, profile}));
   });
-  register('split request horizontal', ({activeUid, profile}) => {
+  // Splitting and pane navigation act on the terminal the settings tab hides,
+  // and their commands are gated on the settings surface. The main-process
+  // menu reaches these requests directly, so the same rule applies here.
+  registerTerminalRequest('split request horizontal', ({activeUid, profile}) => {
     store.dispatch(actions.termGroupActions.requestHorizontalSplit({activeUid, profile}));
   });
-  register('split request vertical', ({activeUid, profile}) => {
+  registerTerminalRequest('split request vertical', ({activeUid, profile}) => {
     store.dispatch(actions.termGroupActions.requestVerticalSplit({activeUid, profile}));
   });
   register('reset fontSize req', () => {
@@ -321,10 +380,10 @@ const registerRendererTransportEventHandlers = (
   register('move jump req', (index) => {
     store.dispatch(actions.uiActions.moveTo(index));
   });
-  register('next pane req', () => {
+  registerTerminalRequest('next pane req', () => {
     store.dispatch(actions.uiActions.moveToNextPane());
   });
-  register('prev pane req', () => {
+  registerTerminalRequest('prev pane req', () => {
     store.dispatch(actions.uiActions.moveToPreviousPane());
   });
   register('open file', ({path}) => {
@@ -500,8 +559,9 @@ export const registerRendererTransportListeners = ({
   actions,
   plugins,
   store,
-  transport
-}: Pick<RendererBootstrapDependencies, 'actions' | 'plugins' | 'transport'> & {
+  transport,
+  outputs
+}: Pick<RendererBootstrapDependencies, 'actions' | 'plugins' | 'transport' | 'outputs'> & {
   store: StoreLike;
 }): (() => void) => {
   const removers: Array<() => void> = [];
@@ -536,8 +596,9 @@ export const registerRendererTransportListeners = ({
   };
 
   try {
-    registerRendererTransportEventHandlers(register, {actions, plugins, store});
+    registerRendererTransportEventHandlers(register, {actions, plugins, store, outputs});
   } catch (error) {
+    outputs.closeAll();
     const rollbackErrors = cleanupTransportListenerRemovers(removers, 'transport listener removal (rollback)');
     if (rollbackErrors.length > 0) {
       console.error(
@@ -548,6 +609,7 @@ export const registerRendererTransportListeners = ({
   }
 
   return () => {
+    outputs.closeAll();
     const cleanupErrors = cleanupTransportListenerRemovers(removers, 'transport listener removal');
     if (cleanupErrors.length === 1) {
       throw cleanupErrors[0];
@@ -594,7 +656,8 @@ export const startRendererApplication = <Store extends StoreLike>(
       actions: dependencies.actions,
       plugins: dependencies.plugins,
       store,
-      transport: dependencies.transport
+      transport: dependencies.transport,
+      outputs: dependencies.outputs
     });
     mountedApp = dependencies.mountApp(store);
   } catch (error) {
