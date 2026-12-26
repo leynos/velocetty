@@ -10,10 +10,8 @@ type Action = keyof typeof actions;
 type Trial = {cols: number; rows: number; region: boolean; wrap: boolean; action: Action};
 
 function expectedX({cols, action}: Trial, scroll: boolean) {
-  if (scroll) return 1;
-  if (action === 'left') return cols - 2;
-  if (action === 'return') return 0;
-  return cols;
+  const columns = {left: cols - 2, return: 0, erase: cols, print: cols};
+  return scroll ? 1 : columns[action];
 }
 
 /** Example: printing after the right margin moves the guard marker up exactly one row. */
@@ -99,18 +97,7 @@ export async function runBorder(page: Page, destination: string, passes: number,
   const trials = [];
   for (let pass = 0; pass < passes; pass += 1) {
     for (const trial of cases()) {
-      const trace = borderTrace(trial);
-      const observed = await observe(page, trial);
-      try {
-        assert.deepEqual(
-          observed,
-          trace.map((step) => step.expected)
-        );
-      } catch (error) {
-        await writeFile(path.join(destination, 'difference.json'), JSON.stringify({backend, trial, trace, observed}));
-        await page.screenshot({path: path.join(destination, 'difference.png')});
-        throw error;
-      }
+      const {trace, observed} = await checkTrial(page, destination, backend, trial);
       if (pass === 0) trials.push({trial, trace, observed});
     }
   }
@@ -118,10 +105,30 @@ export async function runBorder(page: Page, destination: string, passes: number,
   console.log(backend, passes, trials.length);
 }
 
+async function hasDomRows(page: Page) {
+  return (await page.locator('.xterm-rows').count()) > 0;
+}
+
 async function detectBackend(page: Page) {
   const contexts = await liveContexts(page);
   if (contexts > 0) return 'WebGL';
-  if (await page.locator('.xterm-rows').count()) return 'DOM';
+  if (await hasDomRows(page)) return 'DOM';
   assert.ok(await page.locator('.xterm-screen canvas').count(), 'No terminal renderer mounted');
   return 'Canvas';
+}
+
+async function checkTrial(page: Page, destination: string, backend: string, trial: Trial) {
+  const trace = borderTrace(trial);
+  const observed = await observe(page, trial);
+  try {
+    assert.deepEqual(
+      observed,
+      trace.map((step) => step.expected)
+    );
+  } catch (error) {
+    await writeFile(path.join(destination, 'difference.json'), JSON.stringify({backend, trial, trace, observed}));
+    await page.screenshot({path: path.join(destination, 'difference.png')});
+    throw error;
+  }
+  return {trace, observed};
 }
