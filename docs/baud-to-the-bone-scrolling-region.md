@@ -4,9 +4,10 @@ Issue [#347](https://github.com/leynos/velocetty/issues/347) adds a focused
 real-Electron replay on top of the
 [pinned replay baseline](baud-to-the-bone-baseline.md). It compares xterm 5.3
 with the scoped 5.5 package build from
-[#319](https://github.com/leynos/velocetty/issues/319). Both builds use the
-same test entry point and a disposable Bash PTY. The candidate build is read
-from `BAUD_APP_ROOT`; the comparison never edits it.
+[#319](https://github.com/leynos/velocetty/issues/319) and the 6.0 build from
+[#321](https://github.com/leynos/velocetty/issues/321). Every build uses the
+same test entry point and a disposable Bash PTY. Candidate builds are read from
+`BAUD_APP_ROOT`; the comparison never edits them.
 
 ## Fixture and independent expectation
 
@@ -43,9 +44,9 @@ checkout. Use the pinned DejaVu Sans Mono font at 14 pixels, Bash, C.UTF-8,
 Xvfb and software WebGL. Keep output in an expiring repository scratch task;
 `REPORT` below names that task's absolute path. Run the 5.3 commands from the
 worktree containing this change. Run the 5.5 commands from that same worktree,
-pointing `BAUD_APP_ROOT` at the prebuilt #319 worktree. Its
-`dist/app/e2e-entry.mjs` and `node_modules/electron/dist/electron` must belong
-to the same build.
+pointing `BAUD_APP_ROOT` at the prebuilt #319 worktree. Point the 6.0 commands
+at the prebuilt #321 worktree. Each candidate's `dist/app/e2e-entry.mjs` and
+`node_modules/electron/dist/electron` must belong to the same build.
 
 ```bash
 timeout 180 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/5.3-webgl"
@@ -61,6 +62,15 @@ BAUD_APP_ROOT="$CANDIDATE" \
   timeout 600 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/5.5-webgl-stress" --stress
 BAUD_APP_ROOT="$CANDIDATE" \
   timeout 600 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/5.5-canvas-stress" --canvas --stress
+CANDIDATE=/path/to/issue-321-xterm-six
+BAUD_APP_ROOT="$CANDIDATE" \
+  timeout 180 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/6.0-webgl"
+BAUD_APP_ROOT="$CANDIDATE" \
+  timeout 180 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/6.0-dom" --dom
+BAUD_APP_ROOT="$CANDIDATE" \
+  timeout 600 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/6.0-webgl-stress" --stress
+BAUD_APP_ROOT="$CANDIDATE" \
+  timeout 600 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/6.0-dom-stress" --dom --stress
 ```
 
 Each `report.json` names the actual backend, package versions, input digest,
@@ -82,6 +92,13 @@ cursor, red/bold cell and scrollback also matched exactly.
 All four 12-cycle stress runs passed their 13 checkpoints per cycle with the
 same pinned byte stream. Each run selected the requested renderer. These runs
 cover chunk boundaries within CSI sequences on both xterm versions.
+
+The staged 6.0 build also passed the short and 12-cycle stress cases on WebGL
+and DOM. Its WebGL short run matched 5.5 WebGL semantic state, guard crops and
+full-screen pictures at all 13 checkpoints. The DOM run matched 5.5 Canvas
+semantic state; cross-renderer PNG hashes differed, so guard pixels were
+checked for stability within the DOM run instead. Recheck these provisional
+results on the committed #321 revision before using them as migration evidence.
 
 The results qualify parser state and the pixels sampled on this Xvfb display.
 They do not establish physical GPU behaviour, hardware timing or atomic
