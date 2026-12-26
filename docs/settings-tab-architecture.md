@@ -31,7 +31,7 @@ The panel's vocabulary is renderer-only, so it lives in `lib/settings/`:
 
 - `panel-model.ts` — `SettingId` (branded), `ControlDescriptor`, `FieldLabel`,
   `PanelField`, `PanelSection`, `SettingsPanelModel`.
-- `core-catalogue.ts` — the 31 editable core keys with their categories and
+- `core-catalogue.ts` — the 32 editable core keys with their categories and
   controls, the 18 documented exclusions, and `buildCorePanelModel()`.
 - `coerce.ts` — `coerceInput(control, raw)` and `formatValue`.
 - `tab-contracts.ts` — `SETTINGS_TAB_UID`, the action types, and the settings

@@ -68,6 +68,7 @@ export type uiState = Immutable<{
   fontWeightBold: FontWeight;
   foregroundColor: string;
   fullScreen: boolean;
+  verticalTabs: boolean;
   imageSupport: boolean;
   letterSpacing: number;
   lineHeight: number;

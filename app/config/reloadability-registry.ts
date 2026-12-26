@@ -228,6 +228,10 @@ export const profileConfigReloadability = {
     classification: 'restart',
     rationale: 'Window chrome setting; platform window management requires restart'
   },
+  verticalTabs: {
+    classification: 'live',
+    rationale: 'Switches the renderer tab layout without replacing terminal sessions'
+  },
   termCSS: {
     classification: 'live',
     rationale: 'Terminal CSS; can be reinjected into the terminal DOM immediately'

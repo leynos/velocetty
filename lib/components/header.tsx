@@ -7,6 +7,7 @@ import {decorate, getTabsProps} from '../utils/plugins';
 
 import {orderWindowControlButtons, stopDoubleClickPropagation} from './header-controls';
 import Tabs_ from './tabs';
+import {VerticalTabsRail} from '../bundled-plugins/velocetty-vertical-tabs/rail';
 import * as styles from './header.module.css';
 
 const Tabs = decorate(Tabs_, 'Tabs');
@@ -125,6 +126,18 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
   ] satisfies [WindowControlButton, WindowControlButton, WindowControlButton];
   const orderedWindowControlButtons = orderWindowControlButtons(windowControlButtons, left);
 
+  const tabsProps = getTabsProps(props, {
+    tabs: props.tabs,
+    borderColor: props.borderColor,
+    backgroundColor: props.backgroundColor,
+    onClose: props.onCloseTab,
+    onChange: props.verticalTabs ? props.onChangeTab : onChangeIntent,
+    fullScreen: props.fullScreen,
+    defaultProfile: props.defaultProfile,
+    profiles: props.profiles.asMutable({deep: true}),
+    openNewTab: props.openNewTab
+  });
+
   return (
     <header
       className={`${styles.headerHeader} ${isMac ? styles.headerHeaderRounded : ''}`}
@@ -173,19 +186,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
         </div>
       )}
       {props.customChildrenBefore}
-      <Tabs
-        {...getTabsProps(props, {
-          tabs: props.tabs,
-          borderColor: props.borderColor,
-          backgroundColor: props.backgroundColor,
-          onClose: props.onCloseTab,
-          onChange: onChangeIntent,
-          fullScreen: props.fullScreen,
-          defaultProfile: props.defaultProfile,
-          profiles: props.profiles.asMutable({deep: true}),
-          openNewTab: props.openNewTab
-        })}
-      />
+      {props.verticalTabs ? <VerticalTabsRail {...tabsProps} /> : <Tabs {...tabsProps} />}
       {props.customChildren}
     </header>
   );

@@ -1114,7 +1114,7 @@ What ships today:
 - A singleton settings tab with the reserved uid `velocetty:settings`, part of
   the ordinary tab strip and the ordinary tab navigation.
 - Category navigation, search, and an `@modified` filter over the core
-  catalogue of 31 settings.
+  catalogue of 32 settings.
 - Per-field editing with inline validation, reset-to-default, and the existing
   restart-required warning for restart-classified keys.
 - A single main-process writer that preserves comments, formatting, and line

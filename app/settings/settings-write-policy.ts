@@ -123,6 +123,7 @@ export const SETTINGS_WRITE_POLICY: Readonly<Record<CoreSettingKey, WriteRule>> 
   selectionColor: {kind: 'colour'},
   shell: {kind: 'text'},
   uiFontFamily: {kind: 'text'},
+  verticalTabs: {kind: 'boolean'},
   updateChannel: select(['canary', 'stable']),
   useConpty: {kind: 'boolean'},
   webGLRenderer: {kind: 'boolean'},

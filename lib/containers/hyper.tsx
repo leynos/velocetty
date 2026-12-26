@@ -69,10 +69,10 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     <div id="hyper" ref={ref}>
       <div
         style={{fontFamily: uiFontFamily, borderColor, borderWidth}}
-        className={`${styles.hyperMain} ${isMac_ ? styles.hyperMainRounded : ''} ${fullScreen ? 'fullScreen' : ''}`}
+        className={`${styles.hyperMain} ${props.verticalTabs ? styles.verticalTabs : ''} ${isMac_ ? styles.hyperMainRounded : ''} ${fullScreen ? 'fullScreen' : ''}`}
       >
         <HeaderContainer />
-        <div className={styles.surfaceHost}>
+        <div className={styles.surfaceHost} data-velocetty-surface-host="">
           <div
             className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? styles.surfaceLayerOffscreen : ''}`}
             inert={props.isSettingsSurfaceActive}
@@ -118,6 +118,7 @@ const mapStateToProps = (state: HyperState) => {
     backgroundColor: state.ui.backgroundColor,
     maximized: state.ui.maximized,
     fullScreen: state.ui.fullScreen,
+    verticalTabs: state.ui.verticalTabs,
     lastConfigUpdate: state.ui._lastUpdate
   };
 };

@@ -1,0 +1,92 @@
+/** @file Scoped layout and state styles for the bundled vertical-tab rail. */
+.rail {
+  position: fixed;
+  z-index: 100;
+  top: 35px;
+  bottom: 0;
+  left: 0;
+  width: var(--velocetty-tab-rail-width);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--tab-fg);
+  border-right: 1px solid;
+  -webkit-app-region: no-drag;
+}
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  min-width: 0;
+  min-height: 30px;
+  align-items: center;
+}
+.active {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: var(--tab-active-fg);
+}
+.select {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  align-items: center;
+  border: 0;
+  padding: 6px 8px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.select:focus-visible,
+.close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.label {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.title,
+.subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.subtitle {
+  font-size: 10px;
+  opacity: 0.8;
+}
+.activity {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.badge {
+  flex: none;
+  font-size: 10px;
+}
+.close {
+  flex: none;
+  border: 0;
+  padding: 5px 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.newTab {
+  flex: none;
+  min-height: 34px;
+}
+.newTab button {
+  -webkit-app-region: no-drag;
+}

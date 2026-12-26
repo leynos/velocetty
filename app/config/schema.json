@@ -360,6 +360,10 @@
                 "useConpty": {
                     "type": "boolean"
                 },
+                "verticalTabs": {
+                    "description": "Enable the bundled Velocetty vertical-tab fork.",
+                    "type": "boolean"
+                },
                 "webGLRenderer": {
                     "description": "Whether to use the WebGL renderer. Set it to false to use canvas-based\nrendering (slower, but supports transparent backgrounds).\n\nIn the current architecture, changing this setting requires terminal\nrestart. Track hot-reload support under CONFIG-001 in\ndocs/tracking-issues.md.",
                     "type": "boolean"
@@ -652,6 +656,10 @@
                 },
                 "uiFontFamily": {
                     "type": "string"
+                },
+                "verticalTabs": {
+                    "description": "Enable the bundled Velocetty vertical-tab fork.",
+                    "type": "boolean"
                 },
                 "webGLRenderer": {
                     "description": "Whether to use the WebGL renderer. Set it to false to use canvas-based\nrendering (slower, but supports transparent backgrounds).\n\nIn the current architecture, changing this setting requires terminal\nrestart. Track hot-reload support under CONFIG-001 in\ndocs/tracking-issues.md.",
