@@ -1,0 +1,51 @@
+/** @file Scope private mounted terminal access to one version-checked browser handle. */
+import type {Page} from 'playwright';
+
+export type Mounted = {
+  props: {uid: string};
+  term: {
+    buffer: {
+      active: {
+        length: number;
+        getLine: (row: number) => {isWrapped: boolean; translateToString: (trim: boolean) => string} | undefined;
+      };
+    };
+    getSelection: () => string;
+    select: (column: number, row: number, length: number) => void;
+  };
+  webglAddon: {_renderer?: {_gl?: WebGL2RenderingContext}} | null;
+  canvasAddon: object | null;
+  webglFailureCount: number;
+  webglCooldownMs: number;
+  webglRetryTimer: number | null;
+  isPaneVisible: () => boolean;
+};
+type Fiber = {stateNode?: Partial<Mounted>; return?: Fiber | null};
+
+function readMounted() {
+  return [...document.querySelectorAll('.term_wrapper')].map((element) => {
+    const key = Object.getOwnPropertyNames(element).find((name) => name.startsWith('__reactFiber$'));
+    // SAFETY: React owns this property and the terminal is checked below.
+    let fibre: Fiber | null | undefined = (element as Element & Record<string, Fiber | undefined>)[key ?? ''];
+    while (!fibre?.stateNode?.term) {
+      if (!fibre) throw new Error('Mounted terminal fibre missing');
+      fibre = fibre.return;
+    }
+    // SAFETY: The terminal field above identifies the mounted component.
+    return fibre.stateNode as Mounted;
+  });
+}
+
+/** Example: withMounted(page, panes => panes.length) counts mounted terminals. */
+export async function withMounted<T>(
+  page: Page,
+  inspect: (panes: Mounted[], argument: string | null) => T,
+  argument: string | null
+): Promise<T> {
+  const handle = await page.evaluateHandle(readMounted);
+  try {
+    return await handle.evaluate(inspect, argument);
+  } finally {
+    await handle.dispose();
+  }
+}
