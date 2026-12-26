@@ -34,7 +34,7 @@ function findTerminal(wrapper: Element) {
   }
   throw new Error('Missing terminal');
 }
-/** xterm 5.5 exposes no public loaded-add-on list; keep that private dependency here. */
+/** xterm 6.0 exposes no public loaded-add-on list; keep that private dependency here. */
 function inspectRegisteredAddons({term, ligaturesAddon}: Mounted) {
   const addons = term._addonManager._addons.map(({instance}) => instance);
   const image = addons.find(

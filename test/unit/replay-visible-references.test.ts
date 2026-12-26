@@ -4,7 +4,7 @@
  */
 import {expect, test} from 'bun:test';
 import original from '../replay/baseline.json';
-import pictures from '../replay/pictures-5.5.json';
+import pictures from '../replay/pictures-6.0.json';
 import {baseline, composeBaseline, fixture} from '../replay/visible-references';
 import {verify} from '../replay/compare';
 
@@ -28,7 +28,7 @@ test('visible references retain fixture order and 5.3 cells while replacing both
 for (const {id} of pictures) {
   test(`a substitute picture cannot hide the missing ${id} frame`, () => {
     const frames = pictures.map((picture) => (picture.id === id ? {...picture, id: 'unrelated'} : picture));
-    expect(() => composeBaseline(frames)).toThrow(`Missing 5.5 screenshot for ${id}`);
+    expect(() => composeBaseline(frames)).toThrow(`Missing 6.0 screenshot for ${id}`);
   });
 }
 

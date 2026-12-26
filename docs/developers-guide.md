@@ -1476,16 +1476,13 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
-For the 5.5 checkpoint, `rendererExternalRequireMap` in
-`build/esbuild/constants.ts` maps the scoped `@xterm/*` renderer externals to
-their installed entry points. In `bin/snapshot-modules.mjs`,
-`snapshotRuntimeModules` includes `@xterm/addon-unicode11`.
-`snapshotOptionalModules` lists the core and the fit, image, search, web links
-and WebGL add-ons. The renderer imports `@xterm/addon-ligatures` separately.
-Keep legacy `xterm` and `xterm-addon-*` names out of the runtime dependencies,
-renderer aliases and snapshot lists. Run
-`bun test test/unit/xterm-package-family.test.ts` to check the package family
-and renderer aliases.
+The 6.0 renderer bundles the scoped terminal family together. The 5.5
+checkpoint mapped those packages through `rendererExternalRequireMap` and
+included them in the snapshot lists. Keep both mechanisms free of terminal
+packages on 6.0. The snapshot generator cannot parse the new distribution. Run
+`bun test test/unit/xterm-package-family.test.ts` to check this boundary. See
+the [6.0 checkpoint](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
+for scrollbar colours, keyboard routing and cursor callbacks.
 
 Plug-ins must import terminal types from `@xterm/xterm` and add-on types from
 the matching `@xterm/addon-*` packages. See the

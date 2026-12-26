@@ -230,3 +230,52 @@ The revised replay driver crops the DOM screen to 165 by 66 pixels. Each
 checkpoint in three fresh launches matched the corresponding 167 by 68 image
 from the earlier driver at offset (1, 1). The comparison covers the interior
 and excludes the one-pixel border.
+
+## Scoped 6.0 application checkpoint
+
+Pin the [6.0 release](https://github.com/xtermjs/xterm.js/releases/tag/6.0.0)
+and compatible add-ons through the lockfile. The snapshot generator cannot
+parse the new distribution. Bundle the whole terminal family into the renderer
+and regenerate the x64 and arm64 snapshots. Using a 5.5 executable with the new
+entry can otherwise report misleading results.
+
+The overview ruler uses an options object with a width of 20 pixels. The global
+WebKit scrollbar rules still apply to native scrollbars. For xterm's custom
+slider, Term passes the border colour through the normal, hover and active
+theme options. Changing only the border colour updates all three.
+
+The keyboard handler retains AltGraph handling. Unclaimed Alt+arrow keys emit
+CSI 1;3 followed by D, A, C or B for left, up, right or down, including in
+application cursor mode. A shortcut already accepted by the application
+suppresses terminal input. The shipped macOS keymap was exercised in a test
+harness. Native routing remains unverified. In both 5.5 and 6.0 a focused
+terminal consumed Ctrl+Alt+Left before the body listener received it.
+
+Proposed APIs remain enabled for existing add-ons. Cursor callbacks use the
+rendered grid and public row and column counts. Detached grids are skipped. No
+progress or clipboard control sequence provider is installed.
+
+Run the previous trace commands. The DOM pictures and all semantic signatures
+are unchanged. In WebGL the two pictures with a visible cursor differ only
+inside that cell. The configured translucent cursor now appears darker over
+black. Compare against pictures-6.0.json, retaining the 5.5 file for rollback.
+
+Four more launches per backend under Xvfb preserved all cell signatures. The
+160 by 66 WebGL crop matched the earlier image interior at offset (1, 1) at all
+four checkpoints with the cursor visible. Other blink phases changed only the
+cursor cell. DOM pictures were unchanged.
+
+On Linux x64 under Xvfb, Electron 45.2.1 passed two launches per backend. The
+packaged Bash probe resized from 55 × 16 to 68 × 17 and exited. Packaging used
+staged native modules with npmRebuild disabled. The add-on probe checked
+search, links and sixel. The zoom tests cover 75%, 100%, 125% and 200%.
+
+The split-frame control exposed partial output. DOM and SwiftShader WebGL held
+the synchronized picture through resize and tab restoration. Both also
+recovered a missing terminator, including the 999 ms and 1,001 ms clock checks.
+All 24 recap frames parsed at each of four rates per backend. The three cursor
+response traces matched 5.5, including the earlier U+0600 difference from 5.3.
+
+Keep this checkpoint in draft for real IME, physical GPU, plug-in and packaged
+platform qualification. See issues #317, #322 and #340 for the remaining
+comparisons. Use the DOM fallback checkpoint before this upgrade for rollback.
