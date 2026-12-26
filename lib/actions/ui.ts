@@ -307,7 +307,7 @@ export function leaveFullScreen(): HyperActions {
   };
 }
 
-export function openSSH(sshUrl: string) {
+export function openSSH({sshUrl}: {sshUrl: string}) {
   return (dispatch: HyperDispatch) => {
     const launch = sshLaunch(sshUrl);
     if (!launch) return;

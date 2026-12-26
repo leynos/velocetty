@@ -390,7 +390,7 @@ const registerRendererTransportEventHandlers = (
     store.dispatch(actions.uiActions.openFile(path));
   });
   register('open ssh', (sshUrl) => {
-    store.dispatch(actions.uiActions.openSSH(sshUrl));
+    store.dispatch(actions.uiActions.openSSH({sshUrl}));
   });
   register('update available', ({releaseName, releaseNotes, releaseUrl, canInstall}) => {
     store.dispatch(actions.updaterActions.updateAvailable({releaseName, notes: releaseNotes, releaseUrl, canInstall}));

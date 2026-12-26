@@ -11,7 +11,7 @@ import * as styles from './notifications.module.css';
 function openWebLink(event: React.MouseEvent<HTMLAnchorElement>) {
   event.preventDefault();
   const url = URL.parse(event.currentTarget.href);
-  if (url && (url.protocol === 'https:' || url.protocol === 'http:')) {
+  if (url && ['https:', 'http:'].includes(url.protocol)) {
     void globalThis.require('electron').shell.openExternal(url.href);
   }
 }
