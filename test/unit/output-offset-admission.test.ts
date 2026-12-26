@@ -71,57 +71,77 @@ test('refused parser completions never schedule acknowledgements', () => {
   expect(callbacks).toHaveLength(1);
 });
 
+function channelOracle() {
+  let produced = 0n;
+  let acknowledged = 0n;
+  let open = true;
+  let paused = false;
+  const transitions: boolean[] = [];
+  const fences: number[] = [];
+  const create = () =>
+    new SessionOutputChannel({
+      setPaused: (value) => transitions.push(value),
+      flush: () => {},
+      emitBarrier: (_, bytes) => fences.push(bytes),
+      reportTransition: () => {}
+    });
+  let channel = create();
+
+  function reset(replace: boolean) {
+    channel.close();
+    open = replace;
+    if (!open) return;
+    channel = create();
+    produced = 0n;
+    acknowledged = 0n;
+    paused = false;
+  }
+
+  function restore() {
+    expect(channel.restore(1)).toBe(open);
+    if (open) expect(fences.pop()).toBe(Number(produced));
+  }
+
+  function write(bytes: bigint) {
+    open = open && produced + bytes <= BigInt(limit);
+    expect(channel.recordProduced(Number(bytes))).toBe(open);
+    if (open) produced += bytes;
+  }
+
+  function ack(target: bigint) {
+    const valid = open && target >= acknowledged && target <= produced;
+    expect(channel.acknowledge(Number(target))).toBe(valid);
+    if (valid) acknowledged = target;
+  }
+
+  const actions = {
+    restore,
+    close: () => reset(false),
+    replace: () => reset(true),
+    write: () => write(262_144n),
+    limit: () => write(BigInt(limit)),
+    drain: () => ack(produced),
+    future: () => ack(produced + 1n),
+    stale: () => ack(acknowledged - 1n)
+  };
+
+  return (action: keyof typeof actions) => {
+    actions[action]();
+    const previous = paused;
+    const pending = produced - acknowledged;
+    if (open) paused = paused ? pending > 131_072n : pending >= 524_288n;
+    if (paused !== previous) expect(transitions.pop()).toBe(paused);
+    expect(transitions).toHaveLength(0);
+    expect(fences).toHaveLength(0);
+  };
+}
+
 test('generated channel histories conserve credits across restore, close and replacement', () => {
   const event = fc.constantFrom('write', 'drain', 'stale', 'future', 'restore', 'close', 'replace', 'limit');
   fc.assert(
     fc.property(fc.array(event, {minLength: 8, maxLength: 50}), (events) => {
-      let produced = 0n;
-      let acknowledged = 0n;
-      let open = true;
-      let paused = false;
-      const transitions: boolean[] = [];
-      const fences: number[] = [];
-      const create = () =>
-        new SessionOutputChannel({
-          setPaused: (value) => transitions.push(value),
-          flush: () => {},
-          emitBarrier: (_, bytes) => fences.push(bytes),
-          reportTransition: () => {}
-        });
-      let channel = create();
-      for (const action of events) {
-        const previous: boolean = paused;
-        if (action === 'replace' || action === 'close') {
-          channel.close();
-          open = action === 'replace';
-          if (open) {
-            channel = create();
-            produced = 0n;
-            acknowledged = 0n;
-            paused = false;
-          }
-          continue;
-        }
-        if (action === 'restore') {
-          expect(channel.restore(1)).toBe(open);
-          if (open) expect(fences.pop()).toBe(Number(produced));
-        } else if (action === 'write' || action === 'limit') {
-          const bytes = action === 'write' ? 262_144n : BigInt(limit);
-          open = open && produced + bytes <= BigInt(limit);
-          expect(channel.recordProduced(Number(bytes))).toBe(open);
-          if (open) produced += bytes;
-        } else {
-          const target = {drain: produced, future: produced + 1n, stale: acknowledged - 1n}[action];
-          const valid = open && target >= acknowledged && target <= produced;
-          expect(channel.acknowledge(Number(target))).toBe(valid);
-          if (valid) acknowledged = target;
-        }
-        const pending = produced - acknowledged;
-        if (open) paused = paused ? pending > 131_072n : pending >= 524_288n;
-        if (paused !== previous) expect(transitions.pop()).toBe(paused);
-        expect(transitions).toHaveLength(0);
-        expect(fences).toHaveLength(0);
-      }
+      const step = channelOracle();
+      for (const action of events) step(action);
     }),
     {seed: 3581, numRuns: 250}
   );
