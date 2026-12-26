@@ -4,6 +4,7 @@ import type {ExecFileOptions, ExecOptions} from 'node:child_process';
 import type {IpcMain, IpcRenderer} from 'electron';
 
 import type parseUrl from 'parse-url';
+import type {LinkMenuCommand, LinkTarget} from './links';
 
 import type {CommandDefinition, CommandId} from './commands';
 import type {configOptions} from './config';
@@ -107,7 +108,7 @@ export type MainEvents = {
   maximize: never;
   minimize: never;
   new: sessionExtraOptions;
-  'open context menu': string;
+  'open context menu': {selection: string; link?: LinkTarget};
   'open external': {url: string};
   'open hamburger menu': {x: number; y: number};
   'quit and install': never;
@@ -119,6 +120,7 @@ export type MainEvents = {
 
 /** Events emitted from the privileged process and consumed by the renderer. */
 export type RendererEvents = {
+  'invoke link command': LinkMenuCommand;
   ready: never;
   'add notification': {text: string; url: string | null; dismissable: boolean};
   'update available': {releaseNotes: string; releaseName: string; releaseUrl: string; canInstall: boolean};

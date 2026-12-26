@@ -681,25 +681,22 @@ Interim Electron integration:
 
 ### URL context menus
 
-Recognized URL targets should expose a secondary-click context menu with only
-two entries: `Open` and `Copy URL`. This applies to xterm.js-detected web links
-and other renderer surfaces that present validated URLs.[^prd]
+Plain HTTP(S) URLs in terminal output have `Open` and `Copy URL` actions.
+Explicit OSC 8 hyperlinks and renderer anchors also have `Copy link text`, even
+when their label matches the destination. The label never supplies or replaces
+the destination. The menu is bound to the target under the pointer when it
+opens, including wrapped terminal lines, scrollback and split panes.[^prd]
 
-- `link.open` accepts a validated URL argument and forwards it to the external
-
-&nbsp; open handler already used for direct link activation.
-
-- `link.copyUrl` accepts the same validated URL argument and copies the exact
-
-&nbsp; URL string to the clipboard.
-
-- The context menu should appear only when hit-testing resolves to a valid URL,
-
-&nbsp; and both entries should dispatch through the command system so telemetry,
-
-&nbsp; permission checks, and future keybinding or palette exposure remain
-
-&nbsp; consistent.
+- `link.open` validates an absolute HTTP(S) destination at the privileged
+  external-open boundary and launches the system browser once.
+- `link.copyUrl` copies the complete destination, including its case, query,
+  fragment and percent escapes.
+- `link.copyText` copies the visible label without markup, terminal controls or
+  soft-wrap line breaks. It is offered only for explicit anchors.
+- Direct activation honours `webLinksActivationKey`; a secondary click opens
+  the menu without activating the link or changing selection.
+- All link actions dispatch through the command system. The existing 4.3.2
+  menu-dispatch task remains the dependency for other menu actions.
 
 
 
@@ -2326,7 +2323,8 @@ section, and
 
 - \[ ] 3.5. Ensure menus and buttons route through command dispatcher.
 
-- \[ ] 3.6. Add contextual URL actions for `Open` and `Copy URL`.
+- \[ ] 3.6. Add contextual URL actions for `Open` and `Copy URL`, plus
+  `Copy link text` for labelled anchors.
 
 
 

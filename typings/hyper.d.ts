@@ -5,6 +5,7 @@
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable import/order */
 import type {Immutable} from 'seamless-immutable';
+import type {LinkTarget} from '../shared/src/types/links';
 import type Client from '../lib/utils/rpc';
 import type {ThunkDispatch} from 'redux-thunk';
 import {CURSOR_STYLE_CONFIG_KEY} from '../shared/src/types/config';
@@ -403,7 +404,7 @@ export type TermProps = {
   modifierKeys: Immutable<{altIsMeta: boolean; cmdIsMeta: boolean}>;
   onActive: () => void;
   onCloseSearch: () => void;
-  onContextMenu: (selection: any) => void;
+  onContextMenu: (selection: string, link?: LinkTarget) => void;
   onCursorMove?: (cursorFrame: {x: number; y: number; width: number; height: number; col: number; row: number}) => void;
   onData: (data: string) => void;
   onOpenSearch: () => void;

@@ -36,6 +36,7 @@ import {
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
+import {externalLinkTarget, externalWebUrl} from './external-link-target';
 
 class InvalidSessionExtraOptionsError extends Error {
   readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
@@ -354,12 +355,20 @@ export function newWindow(
   });
   const links = terminalLinks(
     (url) => shell.openExternal(url),
-    (reason) => console.warn('terminal-link', reason),
+    (reason) => {
+      if (reason === 'renderer-popup-denied') return console.warn('terminal-link', reason);
+      rpc.emit('add notification', {text: 'Unable to open external link', url: null, dismissable: true});
+    },
     (data) => rpc.emit('session data send', data)
   );
-  rpc.on('open external', links.openExternal);
-  rpc.on('open context menu', (selection) => {
-    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
+  rpc.on('open external', ({url}) => links.openExternal({url: externalWebUrl(url)}));
+  rpc.on('open context menu', ({selection, link}) => {
+    const capturedLink = externalLinkTarget(link);
+    Menu.buildFromTemplate(
+      contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
+        rpc.emit('invoke link command', command)
+      )
+    ).popup({window});
   });
   rpc.on('open hamburger menu', ({x, y}) => {
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
