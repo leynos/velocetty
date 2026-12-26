@@ -13,21 +13,11 @@
  * The relation the two sides share is structural equality of plain objects
  * whose own enumerable values are strings or arrays of strings: two keymaps
  * are equal exactly when they have the same command ids matched to equal
- * shortcuts, independent of insertion order or object identity. The Dafny
- * model never inspects a keymap's contents, so reading its opaque `==` as
- * this relation is the one trusted assumption. It rests on the codec, which
- * admits only that shape (`app/config/keybindings-codec.ts`), not on this
- * module. The replay tests are bounded evidence, not a proof: the exhaustive
- * histories and the fast-check histories cover the transitions, while the
- * Dafny lemmas are what establish the property for every history.
- *
- * This change accepts that boundary rather than verifying it. Nothing here
- * mechanically relates the TypeScript object model to the model's opaque value,
- * and the TypeScript tests only pin this implementation against the stated
- * relation for the histories they run. Removing the assumption would need a
- * checked refinement between the two representations; until one exists, the
- * Dafny lemmas are trusted for every history in the model, and the bridge
- * between model and code is the part that is not proved.
+ * shortcuts, independent of insertion order or object identity. The codec
+ * admits that shape. After proving the abstract model, make prove executes
+ * the generated decisions on concrete keymaps and compares TypeScript
+ * results by value. The encoding and inputs outside this finite corpus
+ * remain assumptions. See bin/check-keymap-model.ts.
  */
 
 /** User keybindings, opaque to the proof. */

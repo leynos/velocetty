@@ -50,6 +50,7 @@ test:
 # targets as prerequisites, GNU make serializes only *their* prerequisites.
 prove: proofs-fresh
 	./bin/prove.sh
+	bun bin/check-keymap-model.ts
 
 coverage:
 	bun run test:coverage
