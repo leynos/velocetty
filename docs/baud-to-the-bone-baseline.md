@@ -77,3 +77,28 @@ back a candidate if median p95 lag, frame interval, restore time or working set
 rises by more than 20% across paired runs. Keep the prior lockfile and build
 available for a direct rerun. Hardware and packaged qualification remain
 separate requirements under #322.
+
+## Circle II delayed wrap
+
+Run each backend under Xvfb with the same build and dependencies as above.
+
+```bash
+for backend in canvas webgl; do
+  xvfb-run -a bun test/replay/run.ts "$REPORT/$backend" border "$backend"
+  xvfb-run -a bun test/replay/run.ts "$REPORT/$backend-long" border "$backend" stress
+done
+```
+
+Each pass covers 32 combinations of geometry, scrolling region, autowrap and
+next action. The report pins the margin and subsequent input with expected and
+actual cursor, wrap flag, scrollback, marker and guard rows. The stress command
+repeats the matrix 20 times. The driver writes to the mounted parser directly
+and suspends application refits only between the two writes. An early stress
+probe allowed a refit between checkpoints, changing the scrollback by nine
+rows. That invalidated the geometry of the comparison.
+
+Both Canvas and software WebGL passed 640 trials each on xterm 5.3. The margin
+cursor can be one column beyond the final cell. The pinned erase-to-end trace
+records the behaviour of this release. Investigate differences on later
+versions before changing the reference. On failure, retain difference.json and
+difference.png with the build revision.

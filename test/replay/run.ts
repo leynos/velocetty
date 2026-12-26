@@ -12,6 +12,7 @@ import xterm from '../../node_modules/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {liveContexts} from './contexts';
+import {runBorder} from './border';
 import {runPalette} from './palette';
 import {hide} from './surfaces';
 import {installProbe, snapshot} from './probe';
@@ -218,6 +219,8 @@ try {
   const mode = process.argv[3];
   if (mode === 'palette') {
     await runPalette(page, app, destination, process.argv[5] === 'stress' ? 20 : 1);
+  } else if (mode === 'border') {
+    await runBorder(page, destination, process.argv[5] === 'stress' ? 20 : 1);
   } else if (mode && mode !== '--soak') {
     await recovery(app, page, profile.tempHome, mode);
   } else {
