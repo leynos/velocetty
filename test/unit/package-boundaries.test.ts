@@ -119,6 +119,22 @@ for (const {content, expectedOutput, fixtureName, isRejected, title} of CHECKER_
 }
 
 test(
+  'boundary diagnostics keep control characters inside a single visible record',
+  async () => {
+    // Windows forbids control characters in filenames, but allows them in literals.
+    const file = process.platform === 'win32' ? 'example.ts' : 'example\n\u001B.ts';
+    const result = await checkAppFixture(file, String.raw`import '@frontend/view\nnext\u001B\u0085\u2028end';`);
+    const visibleFile = process.platform === 'win32' ? file : String.raw`example\u{a}\u{1b}.ts`;
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim().split('\n')).toEqual([
+      'Package boundary violations found:',
+      String.raw`- [backend] app${process.platform === 'win32' ? String.raw`\\` : '/'}${visibleFile}: @frontend/view\u{a}next\u{1b}\u{85}\u{2028}end`
+    ]);
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
   'renderer code cannot import backend runtime diagnostics',
   async () => {
     for (const [file, specifier, status] of [
@@ -159,7 +175,7 @@ test(
       expect(result.status).toBe(1);
       expect(result.stderr.trim().split('\n')).toEqual([
         'Package boundary violations found:',
-        `- [backend] ${path.join('app', 'source', 'view.ts')}: @frontend/view`
+        `- [backend] ${path.join('app', 'source', 'view.ts').replaceAll('\\', String.raw`\\`)}: @frontend/view`
       ]);
     } finally {
       await rm(root, {recursive: true, force: true});
@@ -181,7 +197,9 @@ test(
       const result = runChecker(root, '--trace-parses');
       expect(result.stdout.trim()).toBe('Parsing boundary source');
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`[backend] ${path.join('app', 'view.ts')}: @frontend/view`);
+      expect(result.stderr).toContain(
+        `[backend] ${path.join('app', 'view.ts').replaceAll('\\', String.raw`\\`)}: @frontend/view`
+      );
       expect(result.stderr).not.toContain('[frontend]');
     } finally {
       await rm(root, {recursive: true, force: true});
@@ -257,6 +275,37 @@ test.skipIf(process.platform === 'win32')(
     } finally {
       await rm(root, {recursive: true, force: true});
     }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a literal escape in a Unix filename remains distinct from an encoded newline',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      for (const name of ['example\n.ts', String.raw`example\u{a}.ts`]) {
+        await writeFixture(root, 'app/' + name, "import '@frontend/view';");
+      }
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n').slice(1).toSorted()).toEqual([
+        String.raw`- [backend] app/example\\u{a}.ts: @frontend/view`,
+        String.raw`- [backend] app/example\u{a}.ts: @frontend/view`
+      ]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'invisible marks and literal escapes remain distinct in import diagnostics',
+  async () => {
+    const result = await checkAppFixture('marks.ts', String.raw`import '@frontend/a\u034Fb\\u{34f}';`);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(String.raw`@frontend/a\u{34f}b\\u{34f}`);
   },
   CHECKER_TIMEOUT_MS
 );

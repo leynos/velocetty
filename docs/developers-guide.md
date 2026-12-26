@@ -109,6 +109,12 @@ The shared-parse cache lives in `scripts/boundary-source-cache.ts` as
 `Parsing boundary source` line per parsed source and confirm that shared
 sources parse once.
 
+The checker prints one record per violation and exits with status 1. In
+filenames and import specifiers it doubles literal backslashes and writes
+control characters, line separators and default-ignorable characters as Unicode
+escapes. For example, `\u{a}` represents a newline, while `\\u{a}` represents
+the literal escape text.
+
 The boundary checker accepts one specific import.
 
 - `lib/components/term.tsx` may import

@@ -258,6 +258,12 @@ export const checkPackageBoundaries = ({rootDir, identityOf = physicalIdentity, 
   );
 };
 
+/** Keep literal escapes distinct from invisible characters in each record. */
+const diagnosticField = (value) =>
+  value.replaceAll(/[\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (character) =>
+    character === '\\' ? String.raw`\\` : `\\u{${character.codePointAt(0).toString(16)}}`
+  );
+
 const main = (args = process.argv.slice(2)) => {
   const onParse = args.includes('--trace-parses') ? () => console.log('Parsing boundary source') : undefined;
   const violations = checkPackageBoundaries({rootDir: process.cwd(), onParse});
@@ -266,7 +272,9 @@ const main = (args = process.argv.slice(2)) => {
     console.error('Package boundary violations found:');
     for (const violation of violations) {
       const suffix = violation.reason === null ? '' : ` (${violation.reason})`;
-      console.error(`- [${violation.layer}] ${violation.file}: ${violation.importSpecifier}${suffix}`);
+      console.error(
+        `- [${violation.layer}] ${diagnosticField(violation.file)}: ${diagnosticField(violation.importSpecifier)}${suffix}`
+      );
     }
     process.exitCode = 1;
     return;
