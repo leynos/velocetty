@@ -36,11 +36,11 @@ DOM class names, such as `.tab_tab` or `.header_header`. The CSS Modules
 migration in `1.4.17` replaced almost all of those names with generated names
 such as `tab_tabTab`; only four terminal-pane names survive. That migration's
 own constraints said such names would be preserved, and no retirement was
-recorded, so roughly 51 names broke silently. Separately, the `termCSS`
-configuration key has had no consumer for years and silently does nothing.
-Under the product stance ("reuses useful work from Hyper/Vercel where it helps,
-without targeting backwards compatibility") these breakages are acceptable, but
-only if they are ratified, tracked, and made visible.
+recorded, so 49 names broke silently. Separately, the `termCSS` configuration
+key has had no consumer for years and silently does nothing. Under the product
+stance ("reuses useful work from Hyper/Vercel where it helps, without targeting
+backwards compatibility") these breakages are acceptable, but only if they are
+ratified, tracked, and made visible.
 
 After this change, a user or maintainer can observe the following:
 
@@ -261,7 +261,7 @@ After this change, a user or maintainer can observe the following:
 - Observation: `termCSS` has no consumer. `lib/containers/terms.ts:27` maps it
   to a prop no component reads, and the pre-migration `StyleSheet` component
   ignored it too (`git show af0dc0e6^:lib/components/style-sheet.tsx`).
-- Observation: of about 55 Hyper class names in use before `1.4.17`, only
+- Observation: of 53 Hyper class names in use before `1.4.17`, only
   `term_fit`, `term_term`, `term_active`, and `term_wrapper` are still emitted.
   `tabs.module.css` keeps a `:global(.tabs_list)` rule, cited in its `@file`
   header and in `docs/developers-guide.md`, but no element carries `tabs_list`.
@@ -1112,7 +1112,7 @@ for f in $(git show --name-only --format= af0dc0e6 | grep '^lib/.*\.tsx$'); do
 done | grep -oE '\b(tab|tabs|header|term|terms|splitpane|notification|notifications|hyper|new)_[A-Za-z]+\b' | sort -u
 ```
 
-Expected (55 names):
+Expected (53 names):
 `header_appTitle header_closeWindow
 header_closeWindowLeft header_hamburgerMenuLeft header_hamburgerMenuRight
 header_header header_headerRounded header_maximizeWindowLeft
