@@ -5,7 +5,8 @@ import {useEffect, useRef, useState} from 'react';
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
 import {getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
 import NewTabButton from '../../components/new-tab';
-import {handleRailKey, useRailReorder, type MoveRootTab, type RailDrag} from './use-rail-reorder';
+import {useRailReorder, type MoveRootTab, type RailDrag} from './use-rail-reorder';
+import {handleRailKey} from './rail-keyboard';
 import * as styles from './rail.module.css';
 
 type Reorder = ReturnType<typeof useRailReorder>;
