@@ -1,29 +1,22 @@
 /** @file Bundled vertical-tab fork, rendered through the host's Tabs props. */
-import type {KeyboardEvent, MouseEvent, RefObject} from 'react';
+import type {MouseEvent, RefObject} from 'react';
 import {useEffect, useRef, useState} from 'react';
 
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
 import {getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
 import NewTabButton from '../../components/new-tab';
+import {handleRailKey, useRailReorder, type MoveRootTab, type RailDrag} from './use-rail-reorder';
 import * as styles from './rail.module.css';
+
+type Reorder = ReturnType<typeof useRailReorder>;
 
 type RailRowProps = {
   tab: ITab;
   index: number;
   parentProps: TabsProps;
   activeRow: RefObject<HTMLButtonElement | null>;
-};
-
-const handleArrowKey = (
-  event: KeyboardEvent,
-  tabs: TabsProps['tabs'],
-  index: number,
-  onChange: TabsProps['onChange']
-) => {
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-  event.preventDefault();
-  const nextIndex = index + (event.key === 'ArrowUp' ? -1 : 1);
-  if (nextIndex >= 0 && nextIndex < tabs.length) onChange(tabs[nextIndex].uid);
+  reorder: Reorder;
+  drag: RailDrag | null;
 };
 
 const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {
@@ -47,7 +40,38 @@ const RailLabel = ({props}: {props: TabProps}) => (
   </>
 );
 
-const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
+const RailSelect = ({
+  tab,
+  index,
+  parentProps,
+  activeRow,
+  reorder,
+  decorated
+}: Omit<RailRowProps, 'drag'> & {decorated: TabProps}) => (
+  <button
+    type="button"
+    ref={tab.isActive ? activeRow : undefined}
+    className={styles.select}
+    aria-current={decorated.isActive ? 'page' : undefined}
+    aria-keyshortcuts={tab.tabType === 'settings' ? undefined : 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown'}
+    data-rail-select-uid={tab.uid}
+    title={decorated.text}
+    onClick={() => {
+      if (reorder.shouldSelect(tab.uid)) decorated.onSelect();
+    }}
+    onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
+    onPointerDown={tab.tabType === 'settings' ? undefined : (event) => reorder.onPointerDown(event, tab.uid)}
+    onPointerMove={reorder.onPointerMove}
+    onPointerUp={reorder.onPointerUp}
+    onPointerCancel={reorder.cancel}
+    onLostPointerCapture={reorder.cancel}
+    onKeyDown={(event) => handleRailKey(event, {tab, index, parentProps, reorder})}
+  >
+    <RailLabel props={decorated} />
+  </button>
+);
+
+const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowProps) => {
   const {onChange, onClose, tabs} = parentProps;
   const decorated = getTabProps({...tab, tabIndex: index}, parentProps, {
     text: tab.title === '' ? 'Shell' : tab.title,
@@ -61,19 +85,21 @@ const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
   });
 
   return (
-    <li className={`${styles.row} ${decorated.isActive ? styles.active : ''}`}>
-      <button
-        type="button"
-        ref={tab.isActive ? activeRow : undefined}
-        className={styles.select}
-        aria-current={decorated.isActive ? 'page' : undefined}
-        title={decorated.text}
-        onClick={decorated.onSelect}
-        onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
-        onKeyDown={(event) => handleArrowKey(event, tabs, index, onChange)}
-      >
-        <RailLabel props={decorated} />
-      </button>
+    <li
+      data-terminal-tab-uid={tab.tabType === 'settings' ? undefined : tab.uid}
+      className={styles.row}
+      data-rail-active={decorated.isActive ? '' : undefined}
+      data-rail-dragging={drag?.sourceUid === tab.uid ? '' : undefined}
+      data-rail-drop={drag?.target?.uid === tab.uid ? drag.target.position : undefined}
+    >
+      <RailSelect
+        tab={tab}
+        index={index}
+        parentProps={parentProps}
+        activeRow={activeRow}
+        reorder={reorder}
+        decorated={decorated}
+      />
       <button type="button" className={styles.close} aria-label={`Close ${decorated.text}`} onClick={decorated.onClose}>
         ×
       </button>
@@ -85,29 +111,42 @@ const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
  * Shows one scrollable tab rail without remounting any terminal surface.
  *
  * @example
- * <VerticalTabsRail {...tabsProps} /> // one rail and no horizontal strip
+ * <VerticalTabsRail {...tabsProps} onMoveTab={moveRootTab} /> // one rail
  */
-export function VerticalTabsRail(props: TabsProps) {
+export function VerticalTabsRail(props: TabsProps & {onMoveTab: MoveRootTab}) {
   const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
   const activeRow = useRef<HTMLButtonElement | null>(null);
   const [, setDecorationVersion] = useState(0);
+  const reorder = useRailReorder(props.tabs, props.onMoveTab);
 
   useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
   useEffect(() => activeRow.current?.scrollIntoView({block: 'nearest'}), [activeUid]);
 
   return (
     <nav
+      ref={reorder.railRef}
       className={styles.rail}
       aria-label="Tabs"
       data-velocetty-vertical-tabs=""
       style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
       onDoubleClick={(event) => event.stopPropagation()}
     >
-      <ul className={styles.rows}>
+      <ul ref={reorder.rowsRef} className={styles.rows}>
         {props.tabs.map((tab, index) => (
-          <RailRow key={tab.uid} tab={tab} index={index} parentProps={props} activeRow={activeRow} />
+          <RailRow
+            key={tab.uid}
+            tab={tab}
+            index={index}
+            parentProps={props}
+            activeRow={activeRow}
+            reorder={reorder}
+            drag={reorder.drag}
+          />
         ))}
       </ul>
+      <output className={styles.announcement} aria-live="polite">
+        {reorder.announcement}
+      </output>
       <div className={styles.newTab}>
         <NewTabButton {...props} tabsVisible />
       </div>

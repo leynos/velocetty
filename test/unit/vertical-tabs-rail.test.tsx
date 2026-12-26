@@ -16,6 +16,7 @@ let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
 const onChange = mock((_uid: string) => {});
 const onClose = mock((_uid: string) => {});
+const onMoveTab = mock((_source: string, _target: string, _position: 'before' | 'after') => {});
 const openNewTab = mock((_profile: string) => {});
 const unsubscribe = mock(() => {
   decorationListener = null;
@@ -45,6 +46,7 @@ beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
   onChange.mockClear();
   onClose.mockClear();
+  onMoveTab.mockClear();
   openNewTab.mockClear();
   unsubscribe.mockClear();
   decorationListener = null;
@@ -83,7 +85,7 @@ const mount = async (tabs: ITab[]) => {
   const root = createRoot(container);
   const render = async (nextTabs: ITab[]) => {
     await act(async () => {
-      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} />));
+      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} onMoveTab={onMoveTab} />));
       await waitFor(0);
     });
   };
@@ -159,6 +161,45 @@ test('refreshes decorations and releases its listener on disable', async () => {
     await view.unmount();
   }
   expect(unsubscribe).toHaveBeenCalledTimes(1);
+});
+
+test('keyboard reorder uses stable UIDs, keeps focus, and leaves Settings fixed', async () => {
+  const settings = {...tab('settings', 'Settings'), tabType: 'settings' as const};
+  const view = await mount([tab('a', 'Same', true), tab('b', 'Same'), tab('c', 'Same'), settings]);
+  try {
+    const source = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="c"]');
+    if (!source) throw new Error('Third terminal control missing');
+    source.focus();
+    await dispatch(
+      source,
+      new globalThis.window.KeyboardEvent('keydown', {
+        bubbles: true,
+        key: 'ArrowUp',
+        altKey: true,
+        shiftKey: true
+      })
+    );
+    expect(onMoveTab).toHaveBeenCalledWith('c', 'b', 'before');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(view.container.querySelector('output')?.textContent).toContain('position 2 of 3');
+
+    await view.render([tab('a', 'Same', true), tab('c', 'Same'), tab('b', 'Same'), settings]);
+    expect(document.activeElement?.getAttribute('data-rail-select-uid')).toBe('c');
+    const settingsButton = view.container.querySelector('[data-rail-select-uid="settings"]');
+    if (!settingsButton) throw new Error('Settings control missing');
+    await dispatch(
+      settingsButton,
+      new globalThis.window.KeyboardEvent('keydown', {
+        bubbles: true,
+        key: 'ArrowUp',
+        altKey: true,
+        shiftKey: true
+      })
+    );
+    expect(onMoveTab).toHaveBeenCalledTimes(1);
+  } finally {
+    await view.unmount();
+  }
 });
 
 test('keeps long Unicode titles and duplicate labels distinct by uid under overflow', async () => {
