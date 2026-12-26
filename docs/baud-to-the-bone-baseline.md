@@ -70,6 +70,9 @@ Treat 5.3 as a comparison point. It lacks native synchronized output. Matching
 final cells cannot establish atomic presentation or cursor visibility. Compare
 screenshots only on the pinned display stack.
 
+The [scrolling-region comparison](baud-to-the-bone-scrolling-region.md) adds
+stationary-row checks on Canvas and software WebGL in 5.3 and scoped 5.5 builds.
+
 Block promotion on any cell, cursor, prefix or settled picture mismatch,
 missing sentinel, or excess live context. Investigate delayed first frames.
 Repeat three times on the same idle host before acting on performance. Roll
