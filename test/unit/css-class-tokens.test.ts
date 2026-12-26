@@ -4,6 +4,8 @@ import {expect, test} from 'bun:test';
 import {classTokensSpec, scanClassTokens} from '../../app/config/custom-css/css-class-tokens';
 
 const cases = [
+  {name: 'two slashes leave selectors live', css: '// .tab_tab', expected: ['tab_tab']},
+  {name: 'parenthesis inside quoted URL', css: "url(').tab_tab') .live", expected: ['live']},
   {name: 'adjacent classes', css: '.a.b', expected: ['a', 'b']},
   {name: 'declaration values are lexical matches', css: 'a { content: .tab_tab; }', expected: ['tab_tab']},
   {name: 'block comments', css: '/* .tab_tab */ .header_header', expected: ['header_header']},
