@@ -7,6 +7,11 @@
  * failure mode's identity can be stated without touching the filesystem.
  */
 import {describe, expect, test} from 'bun:test';
+import * as fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 
 import {
   captureWatchedFileStamps,
@@ -132,7 +137,7 @@ describe('settleWatchedFileStamps', () => {
 
     const settled = settleWatchedFileStamps(
       beforeImport,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       readText('{}\n'),
       stat
     );
@@ -149,7 +154,7 @@ describe('settleWatchedFileStamps', () => {
 
     const settled = settleWatchedFileStamps(
       beforeImport,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       readText('{"window:new": ["ctrl+n"]}\n'),
       stat
     );
@@ -164,12 +169,32 @@ describe('settleWatchedFileStamps', () => {
   test('settles a file it cannot read to an unknown identity', () => {
     const settled = settleWatchedFileStamps(
       beforeImport,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       unreadableRead,
       () => reading(2, 3)
     );
 
     expect(settled.get('/tmp/keybindings.json5')).toEqual({kind: 'unreadable'});
+  });
+
+  test('does not acknowledge a seeded file after it grows past the byte ceiling', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'watched-bounded-'));
+    try {
+      const filePath = path.join(directory, 'keybindings.json5');
+      fs.writeFileSync(filePath, ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1));
+      const stat: StatFile = () => reading(2, USER_FILE_MAX_BYTES.keybindings + 1);
+      const settled = settleWatchedFileStamps(
+        new Map([[filePath, {kind: 'absent'}]]),
+        [{path: filePath, text: '{}\n', kind: 'keybindings'}],
+        undefined,
+        stat
+      );
+
+      expect(settled.get(filePath)).toEqual({kind: 'unreadable'});
+      expect(createWatchedFileReconciler(settled, stat)()).toBe(true);
+    } finally {
+      fs.rmSync(directory, {force: true, recursive: true});
+    }
   });
 
   test('reconciles a changed seeded file that was deleted before readiness', () => {
@@ -186,7 +211,7 @@ describe('settleWatchedFileStamps', () => {
     };
     const settled = settleWatchedFileStamps(
       seededOnly,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       // Someone else replaced the file, so its content is not what we applied.
       readText('{"window:new": ["ctrl+n"]}\n'),
       stat
@@ -210,7 +235,7 @@ describe('settleWatchedFileStamps', () => {
     };
     const settled = settleWatchedFileStamps(
       seededOnly,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       unreadableRead,
       stat
     );
@@ -228,7 +253,7 @@ describe('settleWatchedFileStamps', () => {
 
     const settled = settleWatchedFileStamps(
       beforeImport,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       readFile,
       stat
     );
@@ -256,7 +281,7 @@ describe('settleWatchedFileStamps', () => {
     const baseline = captureWatchedFileStamps(['/tmp/keybindings.json5'], script);
     const settled = settleWatchedFileStamps(
       baseline,
-      [{path: '/tmp/keybindings.json5', text: '{}\n'}],
+      [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}],
       readText('{}\n'),
       script
     );

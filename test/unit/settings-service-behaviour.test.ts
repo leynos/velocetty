@@ -20,6 +20,7 @@ import {
 } from '../testUtils/settings-service-harness';
 
 import {fileKindFor} from '../../app/settings/settings-file-kind';
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import type {SettingsService} from '../../app/settings/settings-service';
 import type {SettingTarget, SettingsSnapshot, SettingsWriteOutcome} from '@shared/settings/protocol';
 
@@ -79,6 +80,24 @@ describe('settings snapshot', () => {
     expect(snapshot.fileStatus).toEqual({kind: 'missing'});
     expect(snapshot.userValues).toEqual({});
     expectReadOnly(harness, CONFIG_PATH);
+  });
+
+  test('an oversized source is unreadable and cannot be edited', async () => {
+    const harness = createHarness();
+    const oversized = ' '.repeat(USER_FILE_MAX_BYTES.config + 1);
+    harness.port.setFile(CONFIG_PATH, oversized);
+
+    const snapshot = harness.service.readSnapshot();
+
+    expect(snapshot.fileStatus).toMatchObject({kind: 'unreadable'});
+    if (snapshot.fileStatus.kind === 'unreadable') {
+      expect(snapshot.fileStatus.diagnostics[0]?.message).toContain('source byte limit');
+    }
+    expect(await harness.service.setValue(target('fontSize'), 16)).toEqual({
+      kind: 'failed',
+      reason: 'user-config-unreadable'
+    });
+    expectReadOnly(harness, CONFIG_PATH, oversized);
   });
 
   test('reports an unparseable file with a diagnostic', () => {

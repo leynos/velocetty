@@ -21,7 +21,8 @@ type ConfigRead =
 
 const readConfigText = (reader: ConfigReader, filePath: ConfigFilePath): ConfigRead => {
   try {
-    return {kind: 'text', text: reader.readText(filePath)};
+    const result = reader.readText(filePath);
+    return result.kind === 'text' ? {kind: 'text', text: result.text} : {kind: 'unreadable'};
   } catch (error) {
     // An absent file is a first run, not a fault, and the reload it triggers is
     // announced anyway; any other failure is named by the caller.

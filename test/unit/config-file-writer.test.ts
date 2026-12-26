@@ -11,78 +11,18 @@ import path from 'node:path';
 
 import {
   asConfigFilePath,
-  lastPathSegment,
-  type ConfigWriteGuard,
-  type ConfigWriterDependencies,
   TEMPORARY_FILE_PREFIX,
   sweepTemporaryFiles,
   writeConfigEdit,
   writeConfigEditSync
 } from '../../app/config/config-file-writer';
-import {createConfigMetrics, type ConfigCounters} from '../../app/config/config-metrics';
-import {checkWritePolicy} from '../../app/settings/settings-write-policy';
-import {createMemoryConfigFileSystem, type MemoryConfigFileSystem} from '../testUtils/config-file-port';
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
+import {createHarness, guard, type Harness} from '../testUtils/config-writer-harness';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 import type {JsonValue} from '@shared/types/json';
 
 const CONFIG_PATH = '/home/user/.config/Hyper/config.json5';
-
-const guard: ConfigWriteGuard = {
-  checkPolicy: (segments, value) => checkWritePolicy(lastPathSegment(segments), value)
-};
-
-type Harness = {
-  readonly port: MemoryConfigFileSystem;
-  readonly dependencies: ConfigWriterDependencies;
-  readonly revision: () => number;
-  readonly lastHash: () => string | null;
-  readonly logs: () => readonly string[];
-  readonly counters: () => ConfigCounters;
-};
-
-const createHarness = (): Harness => {
-  const port = createMemoryConfigFileSystem();
-  let revision = 0;
-  let lastHash: string | null = null;
-  const logs: string[] = [];
-  const metrics = createConfigMetrics();
-  const dependencies: ConfigWriterDependencies = {
-    ports: {
-      fileSystem: port,
-      sleep: async () => {
-        await Promise.resolve();
-      },
-      platform: 'linux',
-      processId: () => 42,
-      newWriteToken: () => `${process.pid}-test`
-    },
-    reporting: {
-      log: (message) => {
-        logs.push(message);
-      },
-      metrics
-    },
-    revision: {
-      nextRevision: () => {
-        revision += 1;
-        return revision;
-      },
-      currentRevision: () => revision,
-      recordWrittenText: (text) => {
-        lastHash = text;
-      }
-    }
-  };
-  return {
-    counters: () => metrics.snapshot(),
-    dependencies,
-    lastHash: () => lastHash,
-    logs: () => logs,
-    port,
-    revision: () => revision
-  };
-};
 
 const invalidFontSizeValues = fc.oneof(fc.constant(-1), fc.constant('big'), fc.constant(true), fc.constant(null));
 
@@ -140,6 +80,33 @@ describe('config writer', () => {
     const harness = createHarness();
     harness.port.setFile(CONFIG_PATH, '{ config: {');
     expect(await set(harness, 16)).toEqual({kind: 'refused', reason: 'user-config-unparseable'});
+    expect(harness.port.writes).toHaveLength(0);
+  });
+
+  test('refuses an oversized source without reading it as a truncated edit', async () => {
+    const harness = createHarness();
+    const oversized = `{config: {}}${' '.repeat(USER_FILE_MAX_BYTES.config)}`;
+    harness.port.setFile(CONFIG_PATH, oversized);
+
+    expect(await set(harness, 16)).toEqual({kind: 'refused', reason: 'source-too-large'});
+    expect(harness.port.readFile(CONFIG_PATH)).toBe(oversized);
+    expect(harness.port.writes).toHaveLength(0);
+  });
+
+  test('refuses an oversized edited document before the atomic replacement', async () => {
+    const harness = createHarness();
+    harness.port.setFile(CONFIG_PATH, '{config: {}}');
+    const oversizedValue = 'x'.repeat(USER_FILE_MAX_BYTES.config);
+
+    const result = await writeConfigEdit(
+      harness.dependencies,
+      CONFIG_PATH,
+      {kind: 'set', path: ['config', 'fontFamily'], value: oversizedValue},
+      {checkPolicy: () => []}
+    );
+
+    expect(result).toEqual({kind: 'refused', reason: 'source-too-large'});
+    expect(harness.port.readFile(CONFIG_PATH)).toBe('{config: {}}');
     expect(harness.port.writes).toHaveLength(0);
   });
 

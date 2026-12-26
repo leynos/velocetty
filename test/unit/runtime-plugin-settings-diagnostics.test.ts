@@ -8,6 +8,7 @@
 import {beforeAll, expect, test} from 'bun:test';
 
 import {GOLDEN_PATH_PLUGIN_ID, goldenPathSettingsDefaults} from '@shared/runtime/golden-path-demo';
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import type {
   ensureRuntimePluginSettingsPersisted as ensureRuntimePluginSettingsPersistedType,
   setRuntimePluginEnabledPersisted as setRuntimePluginEnabledPersistedType
@@ -82,6 +83,22 @@ test('setRuntimePluginEnabledPersisted returns fallback settings on parse errors
   );
 });
 
+test('oversized config cannot be persisted through the plugin runtime', () => {
+  const {fileSystem, getWrites} = createReadWritePair(' '.repeat(USER_FILE_MAX_BYTES.config + 1));
+  const logged: string[] = [];
+
+  const namespace = ensureRuntimePluginSettingsPersisted({
+    configFilePath: CONFIG_PATH,
+    fileSystem,
+    writerRuntime: createTestWriterRuntime(),
+    log: (message) => logged.push(message)
+  });
+
+  expect(namespace).toEqual({});
+  expect(getWrites()).toEqual([]);
+  expect(logged).toContain('[runtime-plugins] Configuration source exceeds the byte limit. Returning empty namespace.');
+});
+
 test('a refused plugin write logs its bounded reason and not the config path', () => {
   const {fileSystem} = createReadWritePair('{config: {}}');
   // A non-retryable fault ends the write on its first attempt, so the plugin
@@ -106,7 +123,7 @@ test('a thrown persistence failure logs bounded fields instead of the raw error'
   const failure = Object.assign(new Error(`EACCES: permission denied, open '${CONFIG_PATH}'`), {code: 'EACCES'});
   const failingSystem = {
     ...fileSystem,
-    readText: (): string => {
+    readText: () => {
       throw failure;
     }
   };

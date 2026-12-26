@@ -18,9 +18,11 @@
  * in between, a read that failed, or the file being deleted again — settles to
  * an unknown identity, so it is still reconciled.
  */
-import {readFileSync, statSync} from 'node:fs';
+import {statSync} from 'node:fs';
 
 import {errorCode} from '../utils/error-code';
+import {readBoundedUtf8} from './bounded-utf8-reader';
+import type {UserFileKind} from './bounded-file-policy';
 
 /** One watched file's identity at one instant. */
 export type WatchedFileStamp =
@@ -111,10 +113,19 @@ export const captureWatchedFileStamps = (
 ): WatchedFileStamps => new Map(fileNames.map((fileName) => [fileName, readWatchedFileStamp(fileName, statFile)]));
 
 /** A file the start-up import wrote, with the exact text the import applied. */
-export type WrittenWatchedFile = Readonly<{path: string; text: string}>;
+export type WrittenWatchedFile = Readonly<{path: string; text: string; kind: UserFileKind}>;
 
 /** Reads a file's text; injectable so a test can script the comparison. */
-export type ReadWatchedFile = (filePath: string) => string;
+export type ReadWatchedFile = (filePath: string, kind: UserFileKind) => string;
+
+/** Uses the shared bounded reader before a startup write can be acknowledged. */
+const readWatchedText: ReadWatchedFile = (filePath, kind) => {
+  const result = readBoundedUtf8(filePath, kind);
+  if (result.kind === 'too-large') {
+    throw new Error('The watched file exceeds its source byte limit.');
+  }
+  return result.text;
+};
 
 /**
  * Reads a written file's identity, but only while it still holds our text.
@@ -140,7 +151,7 @@ export type ReadWatchedFile = (filePath: string) => string;
  *   longer holds the applied text, cannot be read, or is not there.
  */
 const settledWrittenStamp = (
-  {path: filePath, text}: WrittenWatchedFile,
+  {path: filePath, text, kind}: WrittenWatchedFile,
   readFile: ReadWatchedFile,
   statFile: StatFile
 ): WatchedFileStamp => {
@@ -153,7 +164,7 @@ const settledWrittenStamp = (
   try {
     // Only content the application actually holds may have its identity
     // adopted; anything else leaves the file's state unknown to us.
-    return readFile(filePath) === text ? stamp : {kind: 'unreadable'};
+    return readFile(filePath, kind) === text ? stamp : {kind: 'unreadable'};
   } catch {
     return {kind: 'unreadable'};
   }
@@ -177,20 +188,20 @@ const settledWrittenStamp = (
  *
  * @param stamps - The baseline captured before the import.
  * @param writtenFiles - The files the import created and the text it applied.
- * @param readFile - The text reader; defaults to `readFileSync` as UTF-8.
+ * @param readFile - The text reader; defaults to the shared bounded UTF-8 reader.
  * @param statFile - The inspection call; defaults to `statSync`.
  * @returns The baseline, with only verified written files re-stamped.
  *
  * @example
  * ```ts
- * const settled = settleWatchedFileStamps(stamps, [{path: '/tmp/keybindings.json5', text: '{}\n'}]);
+ * const settled = settleWatchedFileStamps(stamps, [{path: '/tmp/keybindings.json5', text: '{}\n', kind: 'keybindings'}]);
  * settled.get('/tmp/keybindings.json5'); // the seeded file's identity
  * ```
  */
 export const settleWatchedFileStamps = (
   stamps: WatchedFileStamps,
   writtenFiles: readonly WrittenWatchedFile[],
-  readFile: ReadWatchedFile = (filePath) => readFileSync(filePath, 'utf8'),
+  readFile: ReadWatchedFile = readWatchedText,
   statFile: StatFile = statSync
 ): WatchedFileStamps => {
   const settled = new Map(stamps);

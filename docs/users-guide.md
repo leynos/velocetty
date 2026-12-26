@@ -56,6 +56,16 @@ uses a development-mode `config.json5` or `hyper.json` keeps it beside that
 file instead. Velocetty never creates a new configuration file in the Hyper
 directory.
 
+### File size limits
+
+Velocetty accepts up to 1 MiB of UTF-8 source bytes in `config.json5` and up to
+256 KiB in `keybindings.json5`. A larger file is reported as too large and left
+untouched. On reload, the last accepted settings and keybindings continue to
+run. On the first start-up, safe default settings apply when the config file is
+too large; an existing oversized keybindings file is never replaced by a seed.
+Reduce the source file below its limit and save it to apply the edit. The
+Settings tab also refuses an edit that would make the config exceed its limit.
+
 ### Informational command-line arguments
 
 Velocetty starts the terminal whatever arguments it is given. Three arguments

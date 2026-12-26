@@ -49,11 +49,8 @@ describe('atomic keybindings file store', () => {
 
     const unreadable = createFileKeybindingsStore({
       filePath,
-      fs: {
-        ...realFileSystem(),
-        readFileSync: () => {
-          throw errorWithCode('EACCES');
-        }
+      readUserFile: () => {
+        throw errorWithCode('EACCES');
       }
     });
     expect(unreadable.read().kind).toBe('unreadable');
@@ -75,11 +72,7 @@ describe('atomic keybindings file store', () => {
       description: 'read',
       message: "Couldn't read",
       outcome: {failure: 'permission', kind: 'unreadable'},
-      overrides: (raw) => ({
-        readFileSync: () => {
-          throw raw;
-        }
-      })
+      overrides: () => ({})
     },
     {
       call: (store) => store.write('replacement'),
@@ -101,6 +94,12 @@ describe('atomic keybindings file store', () => {
       const store = createFileKeybindingsStore({
         filePath: targetPathIn(createWorkspace()),
         fs: {...realFileSystem(), ...overrides(raw)},
+        readUserFile:
+          description === 'read'
+            ? () => {
+                throw raw;
+              }
+            : undefined,
         warn
       });
 
@@ -303,11 +302,8 @@ describe('atomic keybindings file store', () => {
     store.read();
     const unreadable = createFileKeybindingsStore({
       filePath,
-      fs: {
-        ...realFileSystem(),
-        readFileSync: () => {
-          throw errorWithCode('EACCES');
-        }
+      readUserFile: () => {
+        throw errorWithCode('EACCES');
       },
       spans
     });
@@ -329,11 +325,8 @@ describe('atomic keybindings file store', () => {
 
     const unreadable = createFileKeybindingsStore({
       filePath,
-      fs: {
-        ...realFileSystem(),
-        readFileSync: () => {
-          throw errorWithCode('EACCES');
-        }
+      readUserFile: () => {
+        throw errorWithCode('EACCES');
       },
       spans,
       warn

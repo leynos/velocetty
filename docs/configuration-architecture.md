@@ -75,6 +75,32 @@ invalid bindings. The encoding and the choice of examples remain trusted. The
 abstract proof covers arbitrary histories within its model. The executable
 check covers only the examples it runs.
 
+### Bounded user-file source bytes
+
+`shared/src/config/bounded-utf8-reader.ts` is the one Node byte reader for user
+`config.json5` and `keybindings.json5` paths. The importer, settings writer,
+keybindings store, watcher, and CLI call it through injectable ports.
+`bin/sync-config-runtime.ts` projects the authored shared modules into
+`app/config` for the standalone Electron application; an exact-source parity
+test guards the projection. The reader opens a handle and reads at most 64 KiB
+per call, stopping after at most one byte beyond the source ceiling. The
+ceilings are 1 MiB for config and 256 KiB for keybindings, measured in UTF-8
+bytes before JSON5 parsing or schema checks. These exceed the shipped config
+template and platform keymaps by two orders of magnitude. A file of exactly the
+limit is admitted; a larger file returns an explicit `too-large` outcome
+without decoding a prefix. The source-byte policy is LemmaScript-verified in
+`shared/src/config/bounded-file-proof.ts`; the Node I/O and UTF-8 decoding
+remain trusted and are exercised against Node's own decoding in property tests.
+
+On an oversized reload, the importer keeps the last accepted user config and
+keymaps. At first start-up, when there is no accepted config, it applies the
+bundled safe defaults. An oversized keybindings file is unreadable to the
+bootstrap policy, so it is never seeded over. Writers refuse a proposed edit or
+keymap text that exceeds the same limit before changing a file. The watcher
+marks an oversized seed read as unknown and reconciles readiness, rather than
+acknowledging bytes that were not applied. Bundled defaults and platform
+keymaps remain separate read-only assets; they are not user sources.
+
 ### Codec
 
 `keybindings-codec.ts` is the trust boundary. Text comes from a file the user
