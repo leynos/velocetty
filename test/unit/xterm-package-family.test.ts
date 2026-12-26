@@ -15,6 +15,7 @@ test('terminal packages and renderer aliases use a single scoped family', () => 
     '@xterm/addon-fit',
     '@xterm/addon-image',
     '@xterm/addon-ligatures',
+    '@xterm/addon-progress',
     '@xterm/addon-search',
     '@xterm/addon-unicode11',
     '@xterm/addon-web-links',

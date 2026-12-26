@@ -8,6 +8,7 @@ import {registerCommandHandlers} from '../command-registry';
 import {CommandDispatcherContext} from '../command-dispatch/inbound/command-dispatcher-provider';
 import {unavailablePluginCommandApi, type PluginCommandApi} from '../command-dispatch/inbound/plugin-api';
 import {ObjectTypedKeys} from '../utils/object';
+import {disposeProgress} from '../progress/progress-adapter';
 import {decorate, getTermGroupProps} from '../utils/plugins';
 
 import type Term from './term';
@@ -82,6 +83,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
   componentDidUpdate(prevProps: TermsProps) {
     for (const uid in prevProps.sessions) {
       if (!this.props.sessions[uid]) {
+        disposeProgress(this.terms[uid].term);
         this.terms[uid].term.dispose();
         delete this.terms[uid];
       }
@@ -137,6 +139,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
             onActive: this.props.onActive,
             onResize: this.props.onResize,
             onTitle: this.props.onTitle,
+            onProgress: this.props.onProgress,
             onData: this.props.onData,
             onOpenSearch: this.props.onOpenSearch,
             onCloseSearch: this.props.onCloseSearch,

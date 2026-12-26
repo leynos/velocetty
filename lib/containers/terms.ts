@@ -12,6 +12,7 @@ import {
 import {openContextMenu} from '../actions/ui';
 import Terms from '../components/terms';
 import {getRootGroups} from '../selectors';
+import {createProgressDispatcher} from '../progress/progress-dispatch';
 import {connect} from '../utils/plugins';
 
 const mapStateToProps = (state: HyperState) => {
@@ -71,6 +72,8 @@ const mapDispatchToProps = (dispatch: HyperDispatch) => {
     onTitle(uid: string, title: string) {
       dispatch(setSessionXtermTitle(uid, title));
     },
+
+    onProgress: createProgressDispatcher(dispatch),
 
     onResize(uid: string, cols: number, rows: number) {
       dispatch(resizeSession(uid, cols, rows));

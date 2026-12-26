@@ -5,6 +5,8 @@
  * ligatures and image handling share the same terminal instance.
  */
 import {cursorFrame} from './cursor-frame';
+import {attachProgress} from '../progress/progress-adapter';
+import {ProgressBadge} from '../progress/progress-badge';
 import * as electron from 'electron';
 import React from 'react';
 
@@ -455,6 +457,7 @@ export default class Term extends React.PureComponent<
     );
     this.setBellSound(this.props.bell, this.props.bellSound);
     this.initializeTerminal();
+    attachProgress(this.term, (report) => this.props.onProgress({uid: this.props.uid, report}));
     this.setupTerminalEventListeners();
     this.setupWindowEventListeners();
     this.finalizeTerminalMount();
@@ -1251,6 +1254,7 @@ export default class Term extends React.PureComponent<
       >
         {this.props.customChildrenBefore}
         <div ref={this.onTermWrapperRef} className={`${styles.termFit} ${styles.termWrapper} term_fit term_wrapper`} />
+        <ProgressBadge progress={this.props.progress} placement="pane" />
         {this.props.customChildren}
         {this.props.search ? (
           <TranslatedSearchBox

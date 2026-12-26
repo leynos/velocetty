@@ -1,5 +1,6 @@
 /** @file Shared session action constants and action contracts. */
 import type {ProfileId, SessionId} from '../types/common';
+import type {ProgressReport} from '../types/progress';
 
 export const SESSION_ADD = 'SESSION_ADD';
 export const SESSION_RESIZE = 'SESSION_RESIZE';
@@ -12,6 +13,7 @@ export const SESSION_SET_ACTIVE = 'SESSION_SET_ACTIVE';
 export const SESSION_CLEAR_ACTIVE = 'SESSION_CLEAR_ACTIVE';
 export const SESSION_USER_DATA = 'SESSION_USER_DATA';
 export const SESSION_SET_XTERM_TITLE = 'SESSION_SET_XTERM_TITLE';
+export const SESSION_SET_PROGRESS = 'SESSION_SET_PROGRESS';
 export const SESSION_SET_CWD = 'SESSION_SET_CWD';
 export const SESSION_SEARCH = 'SESSION_SEARCH';
 
@@ -93,6 +95,13 @@ export interface SessionSetXtermTitleAction {
   readonly title: string;
 }
 
+/** Records a program's OSC 9;4 report for one live session. */
+export interface SessionSetProgressAction {
+  readonly type: typeof SESSION_SET_PROGRESS;
+  readonly uid: SessionId;
+  readonly progress: ProgressReport | null;
+}
+
 /** Updates the working directory shown for a session. */
 export interface SessionSetCwdAction {
   readonly type: typeof SESSION_SET_CWD;
@@ -119,5 +128,6 @@ export type SessionActions =
   | SessionClearActiveAction
   | SessionUserDataAction
   | SessionSetXtermTitleAction
+  | SessionSetProgressAction
   | SessionSetCwdAction
   | SessionSearchAction;

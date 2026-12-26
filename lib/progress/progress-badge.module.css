@@ -1,0 +1,35 @@
+/** @file Text-first progress chips for terminal panes and tabs. */
+.badge {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  background: var(--tab-bg, #202020);
+  color: var(--tab-fg, #fff);
+}
+
+.badge[data-state="error"] {
+  color: #ffb3b3;
+}
+
+.badge[data-state="paused"] {
+  color: #ffe29a;
+}
+
+.pane {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
+  pointer-events: none;
+}
+
+.tab {
+  flex-shrink: 0;
+  margin-inline-start: 5px;
+  vertical-align: middle;
+}

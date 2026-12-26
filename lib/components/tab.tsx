@@ -5,6 +5,7 @@ import {forwardRef} from 'react';
 import clsx from 'clsx';
 
 import type {TabProps} from '../../typings/hyper';
+import {ProgressBadge} from '../progress/progress-badge';
 import * as styles from './tab.module.css';
 
 /**
@@ -66,7 +67,8 @@ const Tab = forwardRef(function Tab(props: TabProps, ref: React.ForwardedRef<HTM
       {props.customChildrenBefore}
       <span className={styles.tabText} onClick={handleClick} onMouseUp={handleMouseUp}>
         <span title={props.text} className={styles.tabTextInner}>
-          {props.text}
+          <span className={styles.tabTitle}>{props.text}</span>
+          <ProgressBadge progress={props.progress ?? null} placement="tab" />
         </span>
       </span>
       <button

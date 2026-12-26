@@ -13,9 +13,11 @@ import {
   SESSION_CLEAR_ACTIVE,
   SESSION_USER_DATA,
   SESSION_SET_XTERM_TITLE,
+  SESSION_SET_PROGRESS,
   SESSION_SEARCH
 } from '@shared/constants/sessions';
 import type {HyperState, HyperDispatch, HyperActions} from '../../typings/hyper';
+import type {ProgressReport} from '@shared/types/progress';
 import type {AddSessionDataParams, SendSessionDataParams} from '../bootstrap/renderer-bootstrap';
 import {transport} from '../transport';
 import findBySession from '../utils/term-groups';
@@ -128,6 +130,11 @@ export function setSessionXtermTitle(uid: string, title: string): HyperActions {
     uid: asSessionId(uid),
     title
   };
+}
+
+/** Record a program's progress for one live terminal session. */
+export function setSessionProgress(uid: string, progress: ProgressReport | null): HyperActions {
+  return {type: SESSION_SET_PROGRESS, uid: asSessionId(uid), progress};
 }
 
 /** Resize a session and forward dimensions to the backend PTY. */
