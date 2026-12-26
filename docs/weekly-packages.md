@@ -1,0 +1,55 @@
+# Weekly package qualification
+
+The Weekly packages workflow is scheduled for 04:30 UTC each Monday. A manual
+dispatch from the default branch uses the Monday of the run's UTC creation
+week. Re-running a job retains the original run date and commit. Six native
+jobs produce ten packages. Each runner verifies the executable, built PTY
+module and bundled Bun architecture, then starts the extracted application,
+runs a shell command through its PTY and exits. The check ignores inactive
+vendor prebuilds for other platforms.
+
+Linux builds use the [nFPM packaging path](developers-guide.md) from #300.
+Windows on Arm requires #35's native toolchain and snapshot-free renderer. Keep
+publication disabled until both changes have landed. Windows MSI uses
+administrative extraction and macOS uses expanded package contents. These
+probes do not establish installation, removal or successive upgrades. The macOS
+and Windows packages are unsigned during qualification. Validate the
+installers, signatures, snapshot policy and upgrade path on disposable hosts
+before enabling publication.
+
+## Download and verify
+
+Once enabled, look in
+[GitHub Releases](https://github.com/leynos/velocetty/releases) for a
+pre-release named `Velocetty weekly-YYYY-MM-DD`. Download `SHA256SUMS` and the
+package for your operating system and CPU. For example, run the following in a
+directory containing only the chosen download and the manifest.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+On Windows, compare the hexadecimal digest from `Get-FileHash` with the
+matching manifest line. Extract portable ZIP and tar archives into a new
+directory. Use your system installer for the RPM, MSI or PKG.
+
+## Publication and recovery
+
+The repository variable `WEEKLY_PUBLISH` must equal `true` to grant the
+publication job access to the release API. Otherwise the workflow stops at
+Actions artefacts. All builds share the triggering SHA. The publication job
+checks the full matrix, records SHA-256 hashes, stages a draft and compares
+uploaded digests before making the pre-release visible. It leaves the stable
+Latest pointer alone. Re-run the same workflow after a partial upload. A
+different commit cannot overwrite the week's release.
+
+Leave `WEEKLY_PRUNE` unset during qualification. Test the policy locally with
+`python3 -m unittest discover -s scripts/weekly`. The tests use fixtures for
+every release operation. When enabled, retention keeps the newest six managed
+weeklies. It requires the automation author, a dedicated marker, a Monday tag,
+a complete asset set and an unchanged tag target. Manual releases, stable
+releases and drafts are excluded. A retry of an older week cannot prune newer
+releases. Use manual dispatch with `cleanup` checked to retry retention for the
+current week without building packages. Inspect the tag if release removal
+succeeded but tag removal failed. The job never infers ownership from a tag
+name alone.

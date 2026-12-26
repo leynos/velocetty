@@ -1,0 +1,130 @@
+"""Run on a disposable native runner. Verify extracted application binaries and smoke each package."""
+
+import json
+import os
+import platform
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+from policy import Package, digest, names
+
+
+def run(*args):
+    """Stop the native job on a failed installation or shell probe."""
+    subprocess.run(args, check=True, timeout=600)
+
+
+def architecture(path: Path, system: str) -> str:
+    """Decode the machine field of a thin Electron, Bun or native PTY binary."""
+    with path.open("rb") as stream:
+        header = stream.read(64)
+        if system == "linux" and header[:6] == b"\x7fELF\x02\x01":
+            return {62: "x86_64", 183: "aarch64"}[
+                struct.unpack_from("<H", header, 18)[0]
+            ]
+        if system == "macos" and header[:4] == b"\xcf\xfa\xed\xfe":
+            return {0x1000007: "x86_64", 0x100000C: "aarch64"}[
+                struct.unpack_from("<I", header, 4)[0]
+            ]
+        if system == "windows" and header[:2] == b"MZ":
+            return windows_architecture(stream, header)
+    raise ValueError(f"Invalid executable {path}")
+
+
+def windows_architecture(stream, header: bytes) -> str:
+    """Check the PE signature before interpreting its machine field."""
+    stream.seek(struct.unpack_from("<I", header, 60)[0])
+    if stream.read(4) != b"PE\0\0":
+        raise ValueError("Missing PE header")
+    return {0x8664: "x86_64", 0xAA64: "aarch64"}[
+        int.from_bytes(stream.read(2), "little")
+    ]
+
+
+@contextmanager
+def extracted(package: Path, folder: Path):
+    """Unpack portable files or stage the installer payload on the native runner."""
+    if package.name.endswith(".tar.gz"):
+        run("tar", "-xzf", package, "-C", folder)
+    elif package.suffix == ".rpm":
+        run(
+            "bash",
+            "-eo",
+            "pipefail",
+            "-c",
+            'cd "$1" && rpm2cpio "$2" > archive.cpio && cpio -idm < archive.cpio',
+            "extract",
+            folder,
+            package,
+        )
+    elif package.suffix == ".zip":
+        shutil.unpack_archive(package, folder)
+    elif package.suffix == ".msi":
+        run("msiexec", "/a", package, "/qn", f"TARGETDIR={folder}")
+    else:
+        run("pkgutil", "--expand-full", package, folder / "expanded")
+    yield folder
+
+
+def smoke(package: Path, system: str, arch: str):
+    """Check each executable architecture and wait for an actual terminal command."""
+    executable = {"linux": "hyper", "windows": "Hyper.exe", "macos": "Hyper"}[system]
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        extracted(package, Path(folder)) as root,
+    ):
+        binaries = [
+            p for p in root.rglob(executable) if p.is_file() and p.parent.name != "bin"
+        ]
+        (binary,) = binaries
+        ptys = [
+            p
+            for p in root.rglob("*.node")
+            if p.name in {"pty.node", "conpty.node"} and "prebuilds" not in p.parts
+        ]
+        helpers = list(root.rglob("bun.exe" if system == "windows" else "bun"))
+        if not ptys or not helpers:
+            raise ValueError("Incomplete native payload")
+        for path in [binary, *ptys, *helpers]:
+            if architecture(path, system) != arch:
+                raise ValueError(f"Wrong architecture in {path}")
+        prefix = ["xvfb-run", "-a"] if system == "linux" else []
+        run(*prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
+
+
+def stage(tag: str, system: str, arch: str):
+    """Stage the two native formats on Linux or Windows, or the macOS installer."""
+    if (
+        platform.machine().lower()
+        not in {"x86_64": ("amd64", "x86_64"), "aarch64": ("arm64", "aarch64")}[arch]
+    ):
+        raise ValueError("Expected native runner")
+    out = Path("target/weekly")
+    out.mkdir(parents=True)
+    receipts = []
+    for name in sorted(names(tag, system, arch)):
+        dest = (out / name).resolve()
+        if name.endswith(".tar.gz"):
+            run("tar", "-czf", dest, "-C", "dist/linux-unpacked", ".")
+        else:
+            (source,) = Path("dist").glob("*" + dest.suffix)
+            shutil.copyfile(source, dest)
+        smoke(dest, system, arch)
+        receipts.append(
+            asdict(
+                Package(
+                    name, system, arch, os.environ["GITHUB_SHA"], digest(dest), True
+                )
+            )
+        )
+    (out / f"{system}-{arch}.json").write_text(json.dumps(receipts))
+
+
+if __name__ == "__main__":
+    stage(*sys.argv[1:])
