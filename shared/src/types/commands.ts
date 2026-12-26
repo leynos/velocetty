@@ -19,7 +19,7 @@ export interface CommandMetadata {
   title: string;
   category?: string;
   description?: string;
-  keywords?: string[];
+  keywords?: string[] | undefined;
   icon?: string;
 }
 
@@ -28,9 +28,9 @@ export interface CommandDefinition<TArgs = unknown, TResult = unknown> {
   id: CommandId;
   metadata: CommandMetadata;
   kind: CommandKind;
-  defaultWhen?: string;
-  argsSchema?: CommandSchema<TArgs>;
-  resultSchema?: CommandSchema<TResult>;
+  defaultWhen?: string | undefined;
+  argsSchema?: CommandSchema<TArgs> | undefined;
+  resultSchema?: CommandSchema<TResult> | undefined;
 }
 
 /** Location of a validation failure within a payload/schema pair. */
@@ -107,7 +107,7 @@ export type CommandInvocationSource = 'keybinding' | 'palette' | 'menu' | 'ui' |
 export interface CommandInvocation<TArgs extends JsonValue = JsonValue> {
   readonly id: CommandId;
   /** Absent arguments are normalized to `null` before validation. */
-  readonly args?: TArgs;
+  readonly args?: TArgs | undefined;
   readonly source: CommandInvocationSource;
 }
 

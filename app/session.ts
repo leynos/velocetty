@@ -42,7 +42,7 @@ export type SessionRuntimePorts = {
   environment(profile: string, shell: string): NodeJS.ProcessEnv;
   warn(message: string): void;
   defaultShell: string;
-  useConpty?: boolean;
+  useConpty?: boolean | undefined;
 };
 
 const readSessionEnvironment = ({profile, shell}: {profile: string; shell: string}) =>
@@ -68,14 +68,17 @@ const sessionRuntime: SessionRuntimePorts = {
 
 interface SessionOptions {
   uid: string;
-  rows?: number;
-  cols?: number;
-  cwd?: string;
+  rows?: number | undefined;
+  cols?: number | undefined;
+  cwd?: string | undefined;
   shell?: string;
   shellArgs?: string[];
   profile: string;
 }
-type PtyExitOptions = Pick<SessionOptions, 'uid' | 'rows' | 'cols' | 'cwd' | 'profile'> & {
+type PtyExitOptions = Pick<SessionOptions, 'uid' | 'profile'> & {
+  rows: number | undefined;
+  cols: number | undefined;
+  cwd: string | undefined;
   shell: string;
   shellArgs: string[];
 };
@@ -105,11 +108,11 @@ export default class Session extends EventEmitter {
     const shell = _shell || this.runtime.defaultShell;
     const shellArgs = _shellArgs || ['--login'];
     const options: IWindowsPtyForkOptions = {
-      cols,
-      rows,
-      cwd,
       env: this.runtime.environment(profile, shell)
     };
+    if (cols !== undefined) options.cols = cols;
+    if (rows !== undefined) options.rows = rows;
+    if (cwd !== undefined) options.cwd = cwd;
 
     // if config do not set the useConpty, it will be judged by the node-pty
     if (this.runtime.useConpty !== undefined) {

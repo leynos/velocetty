@@ -20,7 +20,7 @@ type DiagnosticHints = Record<string, DiagnosticHint>;
 type ParseDiagnosticContext = {
   source: string;
   itemType: string;
-  diagnosticHints?: DiagnosticHints;
+  diagnosticHints?: DiagnosticHints | undefined;
 };
 type SchemaDiagnosticContext = Pick<ParseDiagnosticContext, 'itemType' | 'diagnosticHints'>;
 type ErrorMessageContext = Pick<ParseDiagnosticContext, 'source' | 'itemType'>;
@@ -65,19 +65,17 @@ const decodeRefSegment = (segment: string): string =>
  * name would fail whenever the type changed, taking every config load with it.
  *
  * The name is only known at run time, so the import's literal key set cannot
- * index the definitions. The lookup is therefore a JSON record, and the result
- * is what the schema declares it to be.
+ * index the definitions. Scan its entries and validate the matching value as
+ * a JSON object before using it.
  *
  * @throws If the generated schema does not carry the definition it references.
  */
 const resolveConfigOptionsDefinition = (): JsonObject => {
   const ref: string = configJsonSchema.properties.config.$ref;
   const name = decodeRefSegment(ref.slice(ref.lastIndexOf('/') + 1));
-  // `schema.json` is JSON by construction. Narrowing the definitions to a JSON
-  // object is what makes a run-time definition name indexable without widening
-  // the schema's own type, which spells absent keywords as optional properties.
-  const definitions = configJsonSchema.definitions;
-  const definition = isJsonObject(definitions) ? definitions[name] : undefined;
+  // The imported schema has literal keys, while the $ref names one at runtime.
+  // Looking through entries preserves that type without assuming the key exists.
+  const definition = Object.entries(configJsonSchema.definitions).find(([key]) => key === name)?.[1];
   if (!isJsonObject(definition)) {
     throw new Error(`The generated config schema has no "${name}" object definition for config options.`);
   }

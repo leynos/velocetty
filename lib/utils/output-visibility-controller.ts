@@ -5,9 +5,9 @@ import {observeOutputVisibility, type OutputVisibilitySource} from './output-vis
 
 type OutputVisibilityState = {
   uid: string;
-  output?: Pick<TerminalOutput, 'updateVisibility'>;
+  output?: Pick<TerminalOutput, 'updateVisibility'> | undefined;
   isActiveRootGroup: boolean;
-  isSettingsSurfaceActive?: boolean;
+  isSettingsSurfaceActive?: boolean | undefined;
 };
 export type OutputVisibilityController = {
   sync(state: OutputVisibilityState): void;

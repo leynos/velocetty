@@ -193,7 +193,7 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
     expect(f.spawns[1]).toEqual([
       expectedShell,
       [...expectedArgs],
-      {cols: undefined, rows: undefined, cwd: undefined, env: {RESOLVED_SHELL: expectedShell}, useConpty: true}
+      {env: {RESOLVED_SHELL: expectedShell}, useConpty: true}
     ]);
     expect(f.environments).toEqual([
       ['work', '/custom-shell'],

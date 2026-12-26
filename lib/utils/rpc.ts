@@ -66,7 +66,7 @@ export default class Client {
   private readonly rawEmitter: EventEmitter;
   ipc: RpcClientIpc;
   id!: string;
-  private initListener?: InitListener;
+  private initListener?: InitListener | undefined;
 
   constructor(options: ClientOptions = {}) {
     const {

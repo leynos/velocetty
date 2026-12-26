@@ -24,7 +24,7 @@ import {
 import {createCommandSchemaValidator} from './command-registry-validation';
 
 interface RegisteredCommand extends CommandDefinition {
-  handler?: RendererCommandHandler;
+  handler?: RendererCommandHandler | undefined;
 }
 
 type CommandRegistryDependencies = {

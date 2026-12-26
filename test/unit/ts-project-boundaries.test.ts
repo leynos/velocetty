@@ -39,4 +39,6 @@ test('typecheck project inherits noImplicitOverride from the strict base', async
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noImplicitOverride');
   expect(baseConfig).toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature');
+  expect(baseConfig).toHaveProperty('compilerOptions.exactOptionalPropertyTypes', true);
+  expect(typecheckConfig).not.toHaveProperty('compilerOptions.exactOptionalPropertyTypes');
 });

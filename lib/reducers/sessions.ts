@@ -56,7 +56,7 @@ const addSession = (state: sessionState, action: SessionAddAction): sessionState
       // The shell is reported as a full path, but only its basename is meaningful
       // to the user, and `null` stays `null` rather than becoming the string
       // "null".
-      shell: action.shell ? action.shell.split('/').pop() : null,
+      shell: action.shell ? (action.shell.split('/').pop() ?? null) : null,
       pid: action.pid,
       profile: action.profile
     })

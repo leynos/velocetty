@@ -40,26 +40,26 @@ export const asRendererUid = (uid: string): RendererUid => uid as RendererUid;
 /** Session state synchronized between backend and renderer layers. */
 export type Session = {
   uid: SessionId;
-  rows?: number | null;
-  cols?: number | null;
-  splitDirection?: 'HORIZONTAL' | 'VERTICAL';
+  rows?: number | null | undefined;
+  cols?: number | null | undefined;
+  splitDirection?: 'HORIZONTAL' | 'VERTICAL' | undefined;
   shell: string | null;
   pid: number | null;
-  activeUid?: SessionId;
+  activeUid?: SessionId | undefined;
   profile: ProfileId;
 };
 
 /** Optional arguments accepted when creating or splitting sessions. */
 export type sessionExtraOptions = {
-  cwd?: string;
-  splitDirection?: 'HORIZONTAL' | 'VERTICAL';
-  activeUid?: SessionId | null;
-  isNewGroup?: boolean;
-  rows?: number;
-  cols?: number;
-  shell?: string;
-  shellArgs?: string[];
-  profile?: ProfileId;
+  cwd?: string | undefined;
+  splitDirection?: 'HORIZONTAL' | 'VERTICAL' | undefined;
+  activeUid?: SessionId | null | undefined;
+  isNewGroup?: boolean | undefined;
+  rows?: number | undefined;
+  cols?: number | undefined;
+  shell?: string | undefined;
+  shellArgs?: string[] | undefined;
+  profile?: ProfileId | undefined;
 };
 
 /** Structured fallback reasons emitted alongside renderer-type transitions. */
@@ -95,13 +95,13 @@ export type RendererRuntimeMetrics = {
 export type MainEvents = {
   close: never;
   command: CommandId;
-  data: {uid: SessionId | null; data: string; escaped?: boolean; inputSentAtMs?: number};
+  data: {uid: SessionId | null; data: string; escaped?: boolean | undefined; inputSentAtMs?: number | undefined};
   exit: {uid: SessionId};
   'info renderer': {
     uid: SessionId;
     type: RendererType;
-    reason?: RendererFallbackReason;
-    runtimeMetrics?: RendererRuntimeMetrics;
+    reason?: RendererFallbackReason | undefined;
+    runtimeMetrics?: RendererRuntimeMetrics | undefined;
   };
   init: null;
   maximize: never;
@@ -149,9 +149,9 @@ export type RendererEvents = {
   'term selectAll': never;
   reload: never;
   'session clear req': never;
-  'split request horizontal': {activeUid?: SessionId; profile?: ProfileId};
-  'split request vertical': {activeUid?: SessionId; profile?: ProfileId};
-  'termgroup add req': {activeUid?: SessionId; profile?: ProfileId};
+  'split request horizontal': {activeUid?: SessionId | undefined; profile?: ProfileId | undefined};
+  'split request vertical': {activeUid?: SessionId | undefined; profile?: ProfileId | undefined};
+  'termgroup add req': {activeUid?: SessionId | undefined; profile?: ProfileId | undefined};
   'termgroup close req': never;
   /**
    * Asks the renderer to show the settings tab.

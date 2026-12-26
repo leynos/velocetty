@@ -8,7 +8,7 @@ import {setupHappyDom} from '../testUtils/happy-dom';
 import {pollForElement} from '../testUtils/poll-for';
 
 type PropertySnapshot = {
-  descriptor?: PropertyDescriptor;
+  descriptor?: PropertyDescriptor | undefined;
   hadOwn: boolean;
   target: PropertySnapshotTarget;
 };

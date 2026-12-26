@@ -105,7 +105,7 @@ export type uiState = Immutable<{
   webGLRenderer: boolean;
   webGLRendererMaxContexts: number;
   webLinksActivationKey: 'ctrl' | 'alt' | 'meta' | 'shift' | '';
-  windowsPty?: IWindowsPty;
+  windowsPty?: IWindowsPty | undefined;
   defaultProfile: string;
   profiles: configOptions['profiles'];
 }>;
@@ -232,10 +232,15 @@ export type TabProps = {
   onSelect: () => void;
   text: string;
   tabDecoration?: {
-    title?: string;
-    subtitle?: string;
-    badges?: Array<{text?: string; icon?: string; tooltip?: string; kind?: 'info' | 'warn' | 'error'}>;
-    widgets?: Array<{icon: string; command: string; tooltip?: string}>;
+    title?: string | undefined;
+    subtitle?: string | undefined;
+    badges?: Array<{
+      text?: string | undefined;
+      icon?: string | undefined;
+      tooltip?: string | undefined;
+      kind?: 'info' | 'warn' | 'error' | undefined;
+    }>;
+    widgets?: Array<{icon: string; command: string; tooltip?: string | undefined}>;
   };
 } & extensionProps;
 
@@ -270,9 +275,9 @@ export type NotificationProps = {
   color?: string;
   dismissAfter?: number;
   onDismiss: Function;
-  text?: string | null;
+  text?: string | null | undefined;
   timer?: TimerSeam;
-  userDismissable?: boolean | null;
+  userDismissable?: boolean | null | undefined;
   userDismissColor?: string;
 } & extensionProps;
 
@@ -287,10 +292,10 @@ export type SplitPaneProps = {
 import type Term from '../lib/components/term';
 
 export type TermGroupOwnProps = {
-  cursorAccentColor?: string;
-  fontSmoothing?: string;
+  cursorAccentColor?: string | undefined;
+  fontSmoothing?: string | undefined;
   isActiveRootGroup: boolean;
-  isSettingsSurfaceActive?: boolean;
+  isSettingsSurfaceActive?: boolean | undefined;
   parentProps: TermsProps;
   ref_: (uid: string, term: Term | null) => void;
   termGroup: ITermGroup;
@@ -371,9 +376,11 @@ export type SearchBoxProps = {
 import type {FitAddon} from 'xterm-addon-fit';
 import type {SearchAddon} from 'xterm-addon-search';
 export type TermProps = {
-  isSettingsSurfaceActive?: boolean;
-  outputVisibilityController?: import('../lib/utils/output-visibility-controller').OutputVisibilityController;
-  output?: import('../lib/utils/terminal-output').TerminalOutput;
+  isSettingsSurfaceActive?: boolean | undefined;
+  outputVisibilityController?:
+    | import('../lib/utils/output-visibility-controller').OutputVisibilityController
+    | undefined;
+  output?: import('../lib/utils/terminal-output').TerminalOutput | undefined;
   backgroundColor: string;
   bell: 'SOUND' | false;
   bellSound: string | null;
@@ -383,7 +390,7 @@ export type TermProps = {
   colors: ColorMap;
   cols: number | null;
   copyOnSelect: boolean;
-  cursorAccentColor?: string;
+  cursorAccentColor?: string | undefined;
   cursorBlink: boolean;
   cursorColor: string;
   [CURSOR_STYLE_CONFIG_KEY]: CursorStyle;
@@ -391,7 +398,7 @@ export type TermProps = {
   fitAddon: FitAddon | null;
   fontFamily: string;
   fontSize: number;
-  fontSmoothing?: string;
+  fontSmoothing?: string | undefined;
   fontWeight: FontWeight;
   fontWeightBold: FontWeight;
   foregroundColor: string;
@@ -423,7 +430,7 @@ export type TermProps = {
   webGLRenderer: boolean;
   webGLRendererMaxContexts: number;
   webLinksActivationKey: 'ctrl' | 'alt' | 'meta' | 'shift' | '';
-  windowsPty?: IWindowsPty;
+  windowsPty?: IWindowsPty | undefined;
   isActiveRootGroup: boolean;
   ref_: (uid: string, term: Term | null) => void;
 } & extensionProps;

@@ -1760,20 +1760,27 @@ those flags.
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
 inherits `strict`, `useUnknownInCatchVariables`,
-`noPropertyAccessFromIndexSignature`, and `verbatimModuleSyntax` from
-`tsconfig.base.json`. It relaxes `noUncheckedIndexedAccess`, and
-`exactOptionalPropertyTypes`. It includes `app/`, `lib/`, `cli/`, `typings/`,
+`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`, and
+`verbatimModuleSyntax` from `tsconfig.base.json`. It relaxes
+`noUncheckedIndexedAccess`. It includes `app/`, `lib/`, `cli/`, `typings/`,
 `shared/src/`, and `test/`.
 
 Those remaining relaxations are a measured ratchet, not an oversight. Enabling
 `noImplicitOverride` required 17 `TS4114` repairs across five files. An earlier
 attempt to turn every base flag on reported 408 errors across 69 files;
-`noUncheckedIndexedAccess` alone accounts for most of them, because
+`noUncheckedIndexedAccess` accounts for most of them, because
 `seamless-immutable` maps an immutable record to an index access that yields
 `T | undefined`. Strict nullability, which is now on, is what catches the
 defects that matter: a lookup that can miss, a callback that can be absent, and
-a `catch` binding that is `unknown`. The optional-property and index-access
-flags are the next step on the ratchet, one directory at a time.
+a `catch` binding that is `unknown`. The index-access flag is the next step on
+the ratchet, one directory at a time.
+
+Enabling `exactOptionalPropertyTypes` resolved 84 diagnostics on the current
+stack. Local contracts admit explicit `undefined` only where producers already
+write it and consumers treat it as unspecified. At third-party boundaries,
+optional keys with undefined values are omitted. Reducers narrow values before
+writing state fields that must remain defined, and a successful config reload
+omits its `errors` property.
 
 Four production projects therefore fall outside every local gate:
 

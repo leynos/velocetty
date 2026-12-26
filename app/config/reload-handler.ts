@@ -383,13 +383,14 @@ export const createReloadHandler = (dependencies: ReloadHandlerDependencies) => 
     if (liveResult.error) errors.push(liveResult.error);
     if (restartResult.error) errors.push(restartResult.error);
 
-    return {
+    const result: ConfigReloadResult = {
       success,
       config: state.lastAppliedConfig,
       appliedLive: opts.autoApplyLive && liveResult.success ? liveChanges.map((d) => d.path) : [],
-      restartRequired: restartResult.success ? restartChanges : [],
-      errors: errors.length > 0 ? errors : undefined
+      restartRequired: restartResult.success ? restartChanges : []
     };
+    if (errors.length > 0) result.errors = errors;
+    return result;
   };
 
   /**
