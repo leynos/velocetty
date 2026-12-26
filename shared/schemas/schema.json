@@ -226,6 +226,11 @@
           "required": ["altIsMeta", "cmdIsMeta"],
           "type": "object"
         },
+        "osc52": {
+          "description": "Remote clipboard access is off unless explicitly configured.",
+          "enum": ["ask", "off", "write"],
+          "type": "string"
+        },
         "padding": {
           "description": "custom padding (CSS format, i.e.: `top right bottom left` or `top horizontal bottom` or `vertical horizontal` or `all`)",
           "type": "string"
@@ -522,6 +527,11 @@
           },
           "required": ["altIsMeta", "cmdIsMeta"],
           "type": "object"
+        },
+        "osc52": {
+          "description": "Remote clipboard access is off unless explicitly configured.",
+          "enum": ["ask", "off", "write"],
+          "type": "string"
         },
         "padding": {
           "description": "custom padding (CSS format, i.e.: `top right bottom left` or `top horizontal bottom` or `vertical horizontal` or `all`)",

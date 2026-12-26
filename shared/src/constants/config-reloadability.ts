@@ -169,6 +169,7 @@ export const profileConfigReloadability = {
     classification: 'live',
     rationale: 'Theme/UI appearance setting; can be applied via xterm reconfigure'
   },
+  osc52: {classification: 'live', rationale: 'Each clipboard request checks the current profile permission'},
   imageSupport: {
     classification: 'live',
     rationale: 'Terminal protocol support; can be reconfigured on existing sessions'
