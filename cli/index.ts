@@ -7,7 +7,7 @@
  */
 // This is a CLI tool, using console is OK
 /* eslint no-console: 0 */
-import {spawn, exec} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import type {ChildProcess, SpawnOptions} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
@@ -24,6 +24,7 @@ import {z} from 'zod';
 import {version} from '../app/package.json';
 
 import * as api from './api';
+import {macOpenArguments} from './launch';
 
 let commandPromise: Promise<void> | undefined;
 
@@ -295,12 +296,6 @@ const resolveExistingPaths = (positional: string[]): string[] =>
     return cwd;
   });
 
-/** Launches through `open` on macOS so a second Hyper process is not started. */
-const launchViaOpen = (args_: string[], env: NodeJS.ProcessEnv) => {
-  const cmd = `open -b co.zeit.hyper ${args_}`;
-  return promisify(exec)(cmd, {env});
-};
-
 /** Streams a verbose child's output and resolves when it exits. */
 const waitForVerboseChild = (child: ChildProcess): Promise<null> => {
   child.stdout?.on('data', (data: Buffer) => console.log(data.toString('utf8')));
@@ -318,11 +313,13 @@ const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) => {
   };
   const args_ = resolveExistingPaths(args.sub);
 
+  const openArguments = macOpenArguments(process.platform, flags.verbose, args_);
+  if (openArguments) {
+    return promisify(execFile)('/usr/bin/open', openArguments, {env});
+  }
+
   if (!flags.verbose) {
     options.stdio = 'ignore';
-    if (process.platform === 'darwin') {
-      return launchViaOpen(args_, env);
-    }
   }
 
   const child = spawn(process.execPath, args_, options);
