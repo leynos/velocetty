@@ -20,6 +20,8 @@ test('coalesces acknowledgements from a parser slice independently per session',
   const acknowledgementsA: number[] = [];
   const acknowledgementsB: number[] = [];
 
+  sessionA.recordReceivedBytes(7);
+  sessionB.recordReceivedBytes(5);
   sessionA.complete(3, (bytes) => acknowledgementsA.push(bytes));
   sessionA.complete(7, (bytes) => acknowledgementsA.push(bytes));
   sessionB.complete(5, (bytes) => acknowledgementsB.push(bytes));
@@ -38,6 +40,7 @@ test('does not acknowledge after close and ignores synthetic output offsets', ()
   const scheduler = controlledScheduler();
   const progress = new OutputParserProgress(scheduler.schedule);
   const acknowledgements: number[] = [];
+  progress.recordReceivedBytes(8);
   progress.complete(8, (bytes) => acknowledgements.push(bytes));
   progress.complete(null, (bytes) => acknowledgements.push(bytes));
   progress.close();
@@ -46,6 +49,14 @@ test('does not acknowledge after close and ignores synthetic output offsets', ()
   scheduler.callbacks.shift()?.();
   expect(acknowledgements).toEqual([]);
 });
+
+function feedSlice(progress: OutputParserProgress, lengths: number[], offset: number, actual: number[]) {
+  for (const length of lengths) {
+    offset += length;
+    progress.complete(length === 0 ? null : offset, (bytes) => actual.push(bytes));
+  }
+  return offset;
+}
 
 test('each parser slice acknowledges its last source offset unless closed', () => {
   const slice = fc.record({
@@ -62,10 +73,8 @@ test('each parser slice acknowledges its last source offset unless closed', () =
       let offset = 0;
       for (const {lengths, close} of slices) {
         const before = offset;
-        for (const length of lengths) {
-          offset += length;
-          progress.complete(length === 0 ? null : offset, (bytes) => actual.push(bytes));
-        }
+        if (!closed) progress.recordReceivedBytes(lengths.reduce((total, length) => total + length, 0));
+        offset = feedSlice(progress, lengths, offset, actual);
         const scheduled = !closed && before !== offset;
         expect(callbacks).toHaveLength(Number(scheduled));
         if (close) {
