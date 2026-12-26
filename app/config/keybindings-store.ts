@@ -14,7 +14,11 @@ import {errorCode} from '../utils/error-code';
 import type {KeybindingsStore} from './keybindings-ports';
 import {createRenameWithRetry} from './keybindings-rename-retry';
 import {type FileKeybindingsStoreOptions, type RawRead, storageFailure} from './keybindings-store-contract';
-import type {KeybindingsCleanupWarning, KeybindingsWriteAttempt} from './keybindings-store-reporting';
+import type {
+  KeybindingsCleanupWarning,
+  KeybindingsCreateAttempt,
+  KeybindingsWriteAttempt
+} from './keybindings-store-reporting';
 import {withReporting} from './keybindings-store-reporting';
 
 export type {
@@ -278,27 +282,63 @@ export const createFileKeybindingsStore = (
       ? fileSystem.openSync(plan.temporaryPath, 'wx')
       : fileSystem.openSync(plan.temporaryPath, 'wx', plan.mode);
 
-  /** Fills, flushes, and renames the temporary file over the resolved target. */
-  const commitWrite = (plan: ReplacementPlan, text: string): KeybindingsWriteAttempt => {
-    let descriptor: number | undefined;
+  /** Reports a failed publication without deleting a colliding temporary file. */
+  const failedCommit = (plan: ReplacementPlan, error: unknown, hasTemporaryFile = true): KeybindingsWriteAttempt => {
+    if (hasTemporaryFile) removeQuietly(plan);
+    const failure = storageFailure(errorCode(error));
+    return {outcome: {failure, kind: 'failed'}, warning: {failure, kind: 'commit-failed'}};
+  };
+
+  /** Prepares complete bytes before either atomic publication operation. */
+  const writeTemporary = (plan: ReplacementPlan, text: string): KeybindingsWriteAttempt | null => {
+    let descriptor: number;
     try {
       descriptor = openTemporary(plan);
+    } catch (error) {
+      return failedCommit(plan, error, false);
+    }
+    try {
       writeAll(descriptor, Buffer.from(text, 'utf8'));
       fileSystem.fsyncSync(descriptor);
+    } catch (error) {
       closeQuietly(descriptor);
-      descriptor = undefined;
-      if (plan.mode !== undefined) {
-        fileSystem.chmodSync(plan.temporaryPath, plan.mode);
-      }
+      return failedCommit(plan, error);
+    }
+    closeQuietly(descriptor);
+    try {
+      if (plan.mode !== undefined) fileSystem.chmodSync(plan.temporaryPath, plan.mode);
+    } catch (error) {
+      return failedCommit(plan, error);
+    }
+    return null;
+  };
+
+  /** Fills, flushes, and renames the temporary file over the resolved target. */
+  const commitWrite = (plan: ReplacementPlan, text: string): KeybindingsWriteAttempt => {
+    const preparation = writeTemporary(plan, text);
+    if (preparation !== null) return preparation;
+    try {
       renameWithRetry(plan.temporaryPath, plan.target);
       return {outcome: {kind: 'written'}};
     } catch (error) {
-      if (descriptor !== undefined) {
-        closeQuietly(descriptor);
-      }
+      return failedCommit(plan, error);
+    }
+  };
+
+  /** Publishes complete bytes only if the target has stayed absent. */
+  const commitCreate = (plan: ReplacementPlan, text: string): KeybindingsCreateAttempt => {
+    const preparation = writeTemporary(plan, text);
+    if (preparation !== null) return preparation;
+    try {
+      fileSystem.linkSync(plan.temporaryPath, plan.target);
       removeQuietly(plan);
-      const failure = storageFailure(errorCode(error));
-      return {outcome: {failure, kind: 'failed'}, warning: {failure, kind: 'commit-failed'}};
+      return {outcome: {kind: 'written'}};
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') {
+        removeQuietly(plan);
+        return {outcome: {kind: 'existing'}};
+      }
+      return failedCommit(plan, error);
     }
   };
 
@@ -306,6 +346,16 @@ export const createFileKeybindingsStore = (
   const write = (text: string): KeybindingsWriteAttempt => {
     const prepared = prepareWrite();
     return prepared.kind === 'refused' ? prepared.attempt : commitWrite(prepared.plan, text);
+  };
+
+  /** Resolves links, then atomically creates without replacing a raced file. */
+  const createIfAbsent = (text: string): KeybindingsCreateAttempt => {
+    const resolution = resolveTarget();
+    if (resolution.kind === 'unresolved') {
+      const failure = storageFailure(errorCode(resolution.error));
+      return {outcome: {failure, kind: 'failed'}, warning: {failure, kind: 'unresolved-target'}};
+    }
+    return commitCreate(planReplacement(resolution.path), text);
   };
 
   /** Removes temporary files a crashed write left beside the target. */
@@ -336,5 +386,5 @@ export const createFileKeybindingsStore = (
   };
 
   const reporting = {label: fileName, metrics: options.metrics, spans: options.spans, warn: options.warn};
-  return withReporting({readRaw, removeStaleTemporaryFiles, write}, reporting);
+  return withReporting({createIfAbsent, readRaw, removeStaleTemporaryFiles, write}, reporting);
 };

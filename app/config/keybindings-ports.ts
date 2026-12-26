@@ -32,6 +32,9 @@ export type KeybindingsWriteOutcome =
   | {readonly kind: 'written'}
   | {readonly kind: 'failed'; readonly failure: KeybindingsStorageFailure};
 
+/** A first-run create also reports a file another process created first. */
+export type KeybindingsCreateOutcome = KeybindingsWriteOutcome | {readonly kind: 'existing'};
+
 /** The driven port the keybindings service reads and writes through. */
 export type KeybindingsStore = {
   /** A short human label such as `keybindings.json5`, never a filesystem path. */
@@ -50,6 +53,7 @@ export type KeybindingsStore = {
    * not add noise to the read telemetry.
    */
   readonly peek: () => KeybindingsReadOutcome;
+  readonly createIfAbsent: (text: string) => KeybindingsCreateOutcome;
   readonly write: (text: string) => KeybindingsWriteOutcome;
 };
 

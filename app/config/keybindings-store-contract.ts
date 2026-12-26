@@ -59,6 +59,7 @@ export type KeybindingsFileSystem = Pick<
   | 'lstatSync'
   | 'readlinkSync'
   | 'chmodSync'
+  | 'linkSync'
   | 'renameSync'
   | 'unlinkSync'
   | 'readdirSync'

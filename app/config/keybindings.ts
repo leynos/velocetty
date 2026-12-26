@@ -33,6 +33,7 @@ import type {
 
 export type {
   KeybindingsBasis,
+  KeybindingsCreateOutcome,
   KeybindingsExport,
   KeybindingsImportOutcome,
   KeybindingsImportRequest,
@@ -49,10 +50,6 @@ export type {ConfigImportNotify} from './import-report';
 
 /** A bootstrap decision that writes a seed. */
 type SeedDecision = Extract<BootstrapDecision, {kind: 'seed'}>;
-
-/** Normalizes the write outcome to the two states the policy understands. */
-const seedWriteStatus = (outcome: KeybindingsWriteOutcome): 'written' | 'failed' =>
-  outcome.kind === 'written' ? 'written' : 'failed';
 
 /**
  * Names where the applied keymaps came from.
@@ -200,15 +197,19 @@ export const createKeybindingsService = (dependencies: {
   /** Reads once and applies the result; never writes. */
   const readCurrentFile = (): KeybindingsLoadOutcome => applyReadOutcome(store.read());
 
-  /** Writes the seed and applies it, reporting how far the migration got. */
+  /** Creates the seed only while the target is absent. */
   const seedFile = (decision: SeedDecision): KeybindingsLoadOutcome => {
     const text = codec.serialize(decision.keymaps);
-    const writeOutcome = store.write(text);
+    const writeOutcome = store.createIfAbsent(text);
+    const observation = bootstrapObservation(decision, writeOutcome.kind);
+    if (writeOutcome.kind === 'existing') {
+      // A concurrent writer won the create race; its file is authoritative.
+      return readCurrentFile();
+    }
     hasUnsavedSeed = writeOutcome.kind === 'failed';
     if (writeOutcome.kind === 'failed') {
       report({failure: writeOutcome.failure, kind: 'seed-failed'});
     }
-    const observation = bootstrapObservation(decision, seedWriteStatus(writeOutcome));
     if (observation === null) {
       return describeDeferred();
     }

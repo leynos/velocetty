@@ -39,6 +39,7 @@ const assertTypeContracts = (): void => {
     label: 'keybindings.json5',
     peek: () => ({kind: 'missing'}),
     read: () => ({kind: 'missing'}),
+    createIfAbsent: () => ({kind: 'written'}),
     write: () => ({kind: 'written'})
   };
   void store;
