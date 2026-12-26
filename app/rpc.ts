@@ -9,6 +9,7 @@ import {v4 as uuidv4} from 'uuid';
 import type {FilterNever, MainEvents, RendererEvents, TypedEmitter} from '@shared/types/common';
 
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
+import {rendererConsoleErrorMarker} from './config/renderer-console-marker';
 import {withPressToken} from './config/e2e-keymap-probe';
 import {isString} from './utils/runtime-guards';
 
@@ -28,7 +29,7 @@ type RpcServerWindow = {
     on(event: 'did-finish-load', listener: () => void): void;
     on(
       event: 'console-message',
-      listener: (_event: Electron.Event, level: number, message: string, line: number, sourceId: string) => void
+      listener: (details: Electron.Event<Electron.WebContentsConsoleMessageEventParams>) => void
     ): void;
     send(channel: string, ...args: unknown[]): void;
     removeAllListeners(): void;
@@ -71,9 +72,10 @@ export class Server {
       this.wc.send('init', uid, win.profileName);
     });
 
-    this.wc.on('console-message', (_event, level, message, line, sourceId) => {
-      if (level >= 3) {
-        markerSink(`[e2e][renderer-error] ${sourceId}:${line} ${message}`);
+    this.wc.on('console-message', (details) => {
+      const marker = rendererConsoleErrorMarker(details);
+      if (marker !== null) {
+        markerSink(marker);
       }
     });
   }

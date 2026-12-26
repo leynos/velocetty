@@ -2092,9 +2092,9 @@ sequenceDiagram
   ElectronMain->>Console: log [e2e] renderer-ready
   ElectronMain->>Renderer: send init(uid, profileName)
 
-  Renderer->>ElectronMain: console-message(level,message,line,sourceId)
-  ElectronMain->>ElectronMain: if level >= error
-  ElectronMain->>Console: log [e2e][renderer-error] sourceId:line message
+  Renderer->>ElectronMain: console-message(details)
+  ElectronMain->>ElectronMain: if details.level is error
+  ElectronMain->>Console: log [e2e][renderer-error] sourceId:lineNumber message
 
   BunTest->>ElectronMain: wait for renderer-ready marker
   ElectronMain-->>BunTest: renderer-ready observed

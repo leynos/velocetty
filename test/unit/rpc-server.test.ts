@@ -117,7 +117,7 @@ test('reports a high-severity renderer message to the sink it was given', () => 
   const {lines, sink} = createRecordingSink();
   const server = new Server(win, sink);
 
-  webContents.emit('console-message', {}, 3, 'boom', 42, 'app.js');
+  webContents.emit('console-message', {level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'});
 
   // The line names where the renderer failed, so the lane's log is diagnosable
   // without a second channel.
@@ -130,7 +130,7 @@ test('ignores a renderer message below the error level', () => {
   const {lines, sink} = createRecordingSink();
   const server = new Server(win, sink);
 
-  webContents.emit('console-message', {}, 2, 'just a warning', 7, 'app.js');
+  webContents.emit('console-message', {level: 'warning', message: 'just a warning', lineNumber: 7, sourceId: 'app.js'});
 
   expect(lines).toEqual([]);
   server.destroy();
@@ -144,7 +144,7 @@ test('a silent sink reports nothing, as a shipped build requires', () => {
     const server = new Server(win, silentMarkerSink);
 
     webContents.emit('did-finish-load');
-    webContents.emit('console-message', {}, 3, 'boom', 42, 'app.js');
+    webContents.emit('console-message', {level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'});
 
     // Only the markers are asserted: other suites share the console, so an
     // unrelated line must not be mistaken for the server reporting.
