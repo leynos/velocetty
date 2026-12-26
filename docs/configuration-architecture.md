@@ -60,6 +60,21 @@ contracts are `observeKeybindings`, `activeKeymaps`, `decideBootstrap`, and
 `bootstrapObservation`, each stated as a `*_ensures` lemma over the shipped
 function.
 
+### Executable correspondence check
+
+After proof verification, `make prove` runs `bun bin/check-keymap-model.ts`.
+The script instantiates the generated Dafny keymap type with a map from command
+identifiers to either a scalar or a sequence. It supplies an empty map for the
+external constructor and leaves the decision functions unchanged. Dafny
+compiles this instance to Python under `dist/keymap-model`. Executable
+expectations compare the model with TypeScript replay and seed outcomes.
+
+The corpus passes through the production codec schema. It checks fresh empty
+objects, insertion order, array order, scalar and singleton distinctions, and
+invalid bindings. The encoding and the choice of examples remain trusted. The
+abstract proof covers arbitrary histories within its model. The executable
+check covers only the examples it runs.
+
 ### Codec
 
 `keybindings-codec.ts` is the trust boundary. Text comes from a file the user
