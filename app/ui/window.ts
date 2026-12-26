@@ -1,5 +1,4 @@
 /** @file Creates and manages the main application window. */
-import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
@@ -20,6 +19,7 @@ import type Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
+import {droppedInput} from '../utils/dropped-url';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowSessions} from './window-sessions';
@@ -28,17 +28,6 @@ import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
-
-const handleDroppedURL = (url: string) => {
-  const protocol = new URL(url).protocol;
-  if (protocol === 'file:') {
-    const path = fileURLToPath(url);
-    return {uid: null, data: path, escaped: true};
-  }
-  if (protocol === 'http:' || protocol === 'https:') {
-    return {uid: null, data: url};
-  }
-};
 
 /** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
 function createWindowOptions(
@@ -256,17 +245,16 @@ export function newWindow(
     }
   });
 
-  // If file is dropped onto the terminal window, navigate and new-window events are prevented
-  // and it's path is added to active session.
+  // Defer quoting until the renderer identifies the receiving session.
   window.webContents.on('will-navigate', (event, url) => {
-    const data = handleDroppedURL(url);
+    event.preventDefault();
+    const data = droppedInput(url);
     if (data) {
-      event.preventDefault();
       rpc.emit('session data send', data);
     }
   });
   window.webContents.setWindowOpenHandler(({url}) => {
-    const data = handleDroppedURL(url);
+    const data = droppedInput(url);
     if (data) {
       rpc.emit('session data send', data);
       return {action: 'deny'};
