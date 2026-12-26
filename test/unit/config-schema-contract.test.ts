@@ -4,6 +4,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isJsonObject, isJsonValue, type JsonObject, type JsonValue} from '@shared/types/json';
 
+test('schema generation starts from the shared contract and preserves the runtime copy', async () => {
+  const {scripts} = await import('../../package.json');
+  expect(scripts['generate-schema']).toContain('typescript-json-schema ./shared/src/types/config.ts rawConfig');
+  expect(scripts['generate-schema']).not.toContain('typings/config.d.ts');
+  const [shared, runtime] = await Promise.all([
+    readJsonFile('shared/schemas/schema.json'),
+    readJsonFile('app/config/schema.json')
+  ]);
+  expect(runtime).toEqual(shared);
+});
+
 const readJsonFile = async (workspaceRelativePath: string): Promise<JsonValue> => {
   const filePath = path.join(process.cwd(), workspaceRelativePath);
   const raw = await fs.readFile(filePath, 'utf8');

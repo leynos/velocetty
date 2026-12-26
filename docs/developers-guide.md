@@ -130,11 +130,6 @@ The checker also inspects literal CommonJS calls such as
 `require('../lib/view')` in application code. It rejects the same cross-layer
 dependencies as it does for static and dynamic imports.
 
-Follow-up hardening tracked in `docs/tracking-issues.md`:
-
-- `CONTRACT-001`: make `shared/` schema generation independent of legacy
-  `typings/` compatibility re-exports.
-
 ## Transport abstraction practice
 
 - All internal Velocetty renderer code (command-layer modules **and**
@@ -280,7 +275,7 @@ regenerates them from `postinstall`, and `bun run generate-schema` runs the
 same chain by hand:
 
 1. `typescript-json-schema` derives the config schema from the types in
-   `typings/config.d.ts`;
+   `shared/src/types/config.ts`;
 2. `bin/generate-keybindings-schema.ts` derives the keybindings schema from
    `keybindingsJsonSchema()` in `app/config/keybindings-codec.ts`, so editors
    and the runtime cannot drift apart;
@@ -289,10 +284,10 @@ same chain by hand:
 Keep the committed copies in step with their sources, because CI regenerates on
 checkout: a stale file passes locally and then changes under the build.
 `typescript-json-schema` names each definition after the TypeScript type it
-came from, so renaming a type in `typings/` or `shared/src/types/` rewrites the
-generated `$ref` keys. Read those names from the schema rather than hardcoding
-them, and confirm `bun run generate-schema` leaves the working tree clean
-before committing a type change.
+came from, so renaming a type in `shared/src/types/` rewrites the generated
+`$ref` keys. Read those names from the schema rather than hardcoding them, and
+confirm `bun run generate-schema` leaves the working tree clean before
+committing a type change.
 
 ## Configuration layering and reloadability practice
 
