@@ -106,3 +106,13 @@ presentation on other desktops. The
 [5.3 baseline](baud-to-the-bone-baseline.md) and
 [hardware task](https://github.com/leynos/velocetty/issues/322) retain those
 separate limits.
+
+For a Canvas startup control on a Linux host where SwiftShader blocks the
+renderer before mount, set
+`ELECTRON_IS_DEV=0 LIBGL_ALWAYS_SOFTWARE=1 BAUD_DISABLE_GPU=1` and run under
+Xvfb. This selects `--disable-gpu` and X11 instead of
+`--use-angle=swiftshader`; the report still checks the actual backend. The
+refactored runner passed all 13 Canvas checkpoints on 5.3 and 5.5 with this
+setting. The committed #321 DOM build mounted but drew an all-black setup
+picture under `--disable-gpu`, so that run is recorded as an infrastructure
+failure and does not replace the provisional SwiftShader comparison above.
