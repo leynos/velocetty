@@ -1573,6 +1573,31 @@ Linux runtime reliability baseline after roadmap item `1.4.15` Linux scope:
   before other gates and keep `npm_config_node_gyp` pointed at the workspace
   `node-gyp` entrypoint in CI jobs that rebuild native modules.
 
+### Build Linux packages with nFPM
+
+For the Debian and RPM packages alone, use the following commands on Linux. The
+first installs the pinned Go packager in the worktree. The second stages
+Electron with the same directory build used in CI and packages its contents.
+
+```sh
+GOBIN="$PWD/target/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.4
+PATH="$PWD/target/bin:$PATH" make package-linux
+```
+
+To reuse an existing `dist/linux-unpacked` from this revision, run
+`PATH="$PWD/target/bin:$PATH" bun bin/package-linux.ts`. The driver checks the
+ELF architectures of Electron and Bun before producing both formats. It reads
+the application version from `app/package.json`. nFPM encodes the prerelease
+separator as a tilde for package ordering.
+
+The package installs the staged tree in `/opt/Hyper`, a desktop entry and a
+96-pixel icon. A package-owned `/usr/bin/hyper` link replaces install and
+removal scripts. This leaves user-managed links in `/usr/local/bin` alone. nFPM
+writes archives directly, so this path needs neither Ruby nor rpmbuild macros.
+The default multi-format workflow still uses the RPM baseline below for
+compatibility with the other Linux targets. Check both formats before using
+this path for weekly releases.
+
 ### RPM packaging baseline on RPM 6 hosts
 
 Ubuntu 26.04, and therefore the current `ubuntu-latest` runner, ships RPM 6.

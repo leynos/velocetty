@@ -1,0 +1,27 @@
+name: hyper
+arch: ${PACKAGE_ARCH}
+platform: linux
+version: ${PACKAGE_VERSION}
+maintainer: ZEIT, Inc. <team@zeit.co>
+vendor: ZEIT, Inc.
+homepage: https://github.com/leynos/velocetty
+license: MIT
+description: A terminal built on web technologies
+section: utils
+priority: optional
+contents:
+  - src: dist/linux-unpacked/
+    dst: /opt/Hyper
+    type: tree
+  - src: build/linux/velocetty.desktop
+    dst: /usr/share/applications/hyper.desktop
+  - src: app/static/icon96x96.png
+    dst: /usr/share/icons/hicolor/96x96/apps/hyper.png
+  - src: /opt/Hyper/resources/bin/hyper
+    dst: /usr/bin/hyper
+    type: symlink
+overrides:
+  rpm:
+    depends: [gtk3, libnotify, nss, libXScrnSaver, libXtst, xdg-utils, at-spi2-core, libuuid]
+  deb:
+    depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1]

@@ -1,4 +1,4 @@
-.PHONY: all fmt check-fmt typecheck lint test coverage build build-fast \
+.PHONY: package-linux all fmt check-fmt typecheck lint test coverage build build-fast \
 	clean markdownlint nixie spelling prove proofs proofs-fresh
 
 MDLINT ?= markdownlint-cli2
@@ -78,3 +78,6 @@ proofs: prove # Alias for `prove`, kept for the ExecPlan's documented commands
 
 proofs-fresh: # Reject a hand-edited or stale generated Dafny artefact
 	bun scripts/check-proof-freshness.mjs
+
+package-linux: build-fast
+	bun bin/package-linux.ts
