@@ -1,0 +1,5 @@
+BAUD-SPARSE-START
+status  pane A  ready
+status  pane B  ready
+status  pane C  ready
+BAUD-SPARSE-FINAL

@@ -1,0 +1,65 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-quad-full 1`] = `"5c12cb7dc1592540e682c69dd35571c016708f990e4d48cb69360449974531ea"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-quad-crop 1`] = `"77ef7c471456acac5ef75cb07bd19ff506c73083b95ddd8b0d73795de24e874c"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-sextant-full 1`] = `"f066179a162ee2aa5137beff323e2a49dad68c6ae9b2f89ac67780f0ecd31ccb"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-sextant-crop 1`] = `"05e6405d083a160d3d36b870ae66102cd50f9cc8bc29df8fb63fb581a6a7e935"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-braille-full 1`] = `"24c1f6020a79a3a428bdf66cdb27a834d10b4b435e29ad0d9885e05e956b1987"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-braille-crop 1`] = `"1087f980700a869a233b8823f34b64603d850e577f8d5545e07469c43cbdec28"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-legacy-full 1`] = `"ee225976dcdccb25c27cc1eee883e42f4e930fad6a961e8012f46fdac8854850"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 0-legacy-crop 1`] = `"9280144fc390a09a9c4d72f6556d94090c206c47904cc62fe223f33aa93ab70b"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-quad-full 1`] = `"100ed6f8ca54832e370c474aef2199ee87895756cd573efeaf0ca1af8523be3e"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-quad-crop 1`] = `"ca4abc87eefcf137719fd6210a14f80f41d30714c11a61ebbd1a692cca0e1b34"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-sextant-full 1`] = `"234a5dd651935d905fe6cdc8f4bc075c23e0bfeb9a36ad12e8e40b9c10bb9465"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-sextant-crop 1`] = `"a7ddf259445b81ba7e366989ac42a6be622da6ebd73f92c80ff9fa912ae11e7a"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-braille-full 1`] = `"c7da5e4f30259de7590419ec36a9cca9433650973ac2597150a560235a225428"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-braille-crop 1`] = `"9af81b65ae38228da79c33b9f5e604383f305a1e6e19c24e4853dcd1fada4f6e"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-legacy-full 1`] = `"905993dddf784e6fb89c8965b06c30fe2d89c6a901d8c3ccdec5d8d6e77311fc"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 1-legacy-crop 1`] = `"48e3a2feb8c5b89fdc54dc7d14bf5a58bf2ca61643c7a61d66918c12c5b180d2"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-quad-full 1`] = `"523855df3a436252ec836120fac08be2847c118d19bdd09a80910b978189b34e"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-quad-crop 1`] = `"cd845fa8fd1189df6c6f7160deb8d9c39d01ba46659f547f825090545bda31c7"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-sextant-full 1`] = `"b134c838940aa8e7cabfdda9f6314f72bef26eed2e65533ca32256c44b8ebc63"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-sextant-crop 1`] = `"18a3a70ffeebba9267f5f40cc771417cc39173497b315b9892ac8ea3a55789f2"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-braille-full 1`] = `"c4bf519fd7870f3fdadce73f4f254439136d734f8af8533c4e36bd88393b79b0"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-braille-crop 1`] = `"35f2ae9ae36e86a2df7363ec211617d943093cc37130a3887072f361c834310b"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-legacy-full 1`] = `"57c0dca1f8a3111eee739bd57df83be8a2df29849d7cef3c11b915fe5f9bbe8f"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 2-legacy-crop 1`] = `"e95215e3d5f5d7c76119c94e98638ded6111635140293b043c01f01e5053637f"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-quad-full 1`] = `"7f7f727e6eee7307768b95785c046c4a73f4ff0e6688cd2ad0b7087eb04cf282"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-quad-crop 1`] = `"a7bc1642dcf178a9c287fea83cce710eca31bd2ac6ab26e136500358bdb20d00"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-sextant-full 1`] = `"39e30516a04df6b5c6b569e7f10353de370621ca31ff50ef9cc05bf2d03320bc"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-sextant-crop 1`] = `"f21c92511b0907110fcef43a25aa3999e07d6269d341e5886f2c7b5ee4bd9bb2"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-braille-full 1`] = `"3556c05433eecc47231d17fe85b5f0a8eca827345280a4029a4ac21a5660c0d7"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-braille-crop 1`] = `"9a19769f739acf948a01a9d4654c827222bf24765803735748c557285ffdb0b1"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-legacy-full 1`] = `"61b30527f8f29e557064ac3561d39ceb35c56a05add013a9caadc1794a6e70ee"`;
+
+exports[`Chafa traces retain complete cells, cropped cells and final sentinels: 3-legacy-crop 1`] = `"b8a3f630e60516a3c4b02c94ccfc3f6676824fcd3c92adc1b3fc53e125cd1920"`;
