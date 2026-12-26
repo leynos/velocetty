@@ -274,6 +274,13 @@ Velocetty shows one configuration warning; move those rules to `css` and clear
 `termCSS`. A comment-only value also triggers the warning because the key is
 still non-empty.
 
+Supported selectors are `#hyper`, `.fullScreen`, `.term_fit`, `.term_term`,
+`.term_active` and `.term_wrapper`. Upstream xterm owns the `.xterm*` classes.
+Other generated names may change. Remove retired selectors named in a warning
+from global or profile CSS. For a named plug-in, update it or contact its
+author. The warning shows up to five names and returns when findings change. It
+does not change the rules. Escaped names may go undetected.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the

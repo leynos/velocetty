@@ -49,6 +49,7 @@ const driverOverride = process.env.E2E_DRIVER;
 const validDrivers = new Set(['playwright', 'spawn']);
 const unresolvedSharedRuntimeImportPattern = /require\((['"])@shared\//;
 const targetFilesRequiringResolvableRuntimeImports = [
+  'dist/app/config/custom-css/advisory-reporter.js',
   'dist/app/session.js',
   'dist/app/ui/window.js',
   'dist/app/utils/renderer-utils.js'

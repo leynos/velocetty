@@ -148,7 +148,7 @@ test.each([500, 20_000])('waitForRendererReady() gives the first mounted termina
     }
   };
   await waitForRendererReady(mockPage, timeout);
-  expect(calls).toEqual(['#mount :is(.xterm, .term_term, .tabs_list)', {state: 'attached', timeout}]);
+  expect(calls).toEqual(['#mount :is(.xterm, .term_term)', {state: 'attached', timeout}]);
 });
 
 test('waitForRendererReady() propagates a failed navigation wait', async () => {

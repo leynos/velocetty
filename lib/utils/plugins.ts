@@ -659,7 +659,8 @@ const loadModules = () => {
 
   const deprecatedPlugins = getRemotePlugins().getDeprecatedConfig();
   Object.keys(deprecatedPlugins).forEach((name) => {
-    const {css} = deprecatedPlugins[name];
+    const {css, retiredHooks} = deprecatedPlugins[name];
+    if ((retiredHooks?.length ?? 0) > 0) console.warn('Retired CSS selectors in plugin', name, retiredHooks);
     if (css.length > 0) {
       console.warn(`Warning: "${name}" plugin uses some deprecated CSS classes (${css.join(', ')}).`);
     }

@@ -1,6 +1,6 @@
 /**
  * @file Tab navigation bar styling with mac/non-mac offsets, full-screen
- * adjustments, and legacy `tabs_list` compatibility preservation.
+ * adjustments and tab layout.
  */
 .tabsNav {
   font-size: 12px;
@@ -42,9 +42,7 @@
   flex-grow: 1;
 }
 
-/* Legacy "tabs_list" class preserved for Hyper plugin compatibility */
-.tabsList,
-:global(.tabs_list) {
+.tabsList {
   max-height: 34px;
   display: flex;
   flex-flow: row;
