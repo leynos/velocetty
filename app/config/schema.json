@@ -230,6 +230,7 @@
                     "description": "colour of the text",
                     "type": "string"
                 },
+                "osc52": {"enum": ["off", "write", "ask"], "type": "string"},
                 "imageSupport": {
                     "description": "Whether to enable Sixel and iTerm2 inline image protocol support or not.",
                     "type": "boolean"
@@ -564,6 +565,7 @@
                     "description": "colour of the text",
                     "type": "string"
                 },
+                "osc52": {"enum": ["off", "write", "ask"], "type": "string"},
                 "imageSupport": {
                     "description": "Whether to enable Sixel and iTerm2 inline image protocol support or not.",
                     "type": "boolean"
