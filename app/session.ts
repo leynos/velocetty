@@ -82,6 +82,21 @@ type PtyExitOptions = Pick<SessionOptions, 'uid' | 'profile'> & {
   shell: string;
   shellArgs: string[];
 };
+type PtyLaunchOptions = Pick<SessionOptions, 'rows' | 'cols' | 'cwd' | 'profile'> & {shell: string};
+
+const createPtyForkOptions = (
+  runtime: SessionRuntimePorts,
+  {cols, rows, cwd, profile, shell}: PtyLaunchOptions
+): IWindowsPtyForkOptions => {
+  const options: IWindowsPtyForkOptions = {env: runtime.environment(profile, shell)};
+  if (cols !== undefined) options.cols = cols;
+  if (rows !== undefined) options.rows = rows;
+  if (cwd !== undefined) options.cwd = cwd;
+
+  // node-pty chooses its own default when the configuration omits useConpty.
+  if (runtime.useConpty !== undefined) options.useConpty = runtime.useConpty;
+  return options;
+};
 // eslint-disable-next-line unicorn/prefer-event-target -- `decorateSessionClass` plugins receive the EventEmitter-compatible session API.
 export default class Session extends EventEmitter {
   pty: IPty | null;
@@ -107,17 +122,7 @@ export default class Session extends EventEmitter {
     this.profile = profile;
     const shell = _shell || this.runtime.defaultShell;
     const shellArgs = _shellArgs || ['--login'];
-    const options: IWindowsPtyForkOptions = {
-      env: this.runtime.environment(profile, shell)
-    };
-    if (cols !== undefined) options.cols = cols;
-    if (rows !== undefined) options.rows = rows;
-    if (cwd !== undefined) options.cwd = cwd;
-
-    // if config do not set the useConpty, it will be judged by the node-pty
-    if (this.runtime.useConpty !== undefined) {
-      options.useConpty = this.runtime.useConpty;
-    }
+    const options = createPtyForkOptions(this.runtime, {cols, rows, cwd, profile, shell});
 
     try {
       this.pty = this.runtime.spawn(shell, shellArgs, options);
