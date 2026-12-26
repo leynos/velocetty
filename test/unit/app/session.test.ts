@@ -219,6 +219,12 @@ test('environment failures propagate before PTY spawn without a startup diagnost
   expect(f.warnings).toEqual([]);
 });
 
+function endGeneration(end: string, session: SessionClass, f: ReturnType<typeof fixture>) {
+  if (end === 'destroy') return session.destroy();
+  f.advance(end === 'exit' ? 1000 : 20);
+  f.ptys[0].emitExit(1);
+}
+
 for (const end of ['destroy', 'exit', 'fallback']) {
   test(`${end} drains an incomplete byte sequence before leaving its PTY generation`, () => {
     const f = fixture();
@@ -231,11 +237,7 @@ for (const end of ['destroy', 'exit', 'fallback']) {
     old?.write(Buffer.from([240, 159]));
     old?.flush();
     expect(output).toEqual([]);
-    if (end === 'destroy') session.destroy();
-    else {
-      f.advance(end === 'exit' ? 1000 : 20);
-      f.ptys[0].emitExit(1);
-    }
+    endGeneration(end, session, f);
     expect(output[0]?.startsWith('session�')).toBe(true);
     old?.finish();
     f.ptys[0].emitData('late');

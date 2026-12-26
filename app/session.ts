@@ -123,22 +123,25 @@ export default class Session extends EventEmitter {
       throw /is not a function/.test(message) ? createNodePtyError() : error;
     }
 
-    const batcher = new DataBatcher(uid, (data) => this.emit('data', data));
+    this.bindOutput(this.pty, {uid, rows, cols, cwd, shell, shellArgs, profile});
+    this.shell = shell;
+    this.emit('pty ready');
+  }
+
+  private bindOutput(pty: IPty, options: PtyExitOptions) {
+    const batcher = new DataBatcher(options.uid, (data) => this.emit('data', data));
     this.batcher = batcher;
-    this.pty.onData((chunk) => {
+    pty.onData((chunk) => {
       if (this.ended) {
         return;
       }
       batcher.write(chunk);
     });
 
-    this.pty.onExit((event) => {
+    pty.onExit((event) => {
       if (this.batcher !== batcher || batcher.finished) return;
-      this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile});
+      this.handlePtyExit(event, options);
     });
-
-    this.shell = shell;
-    this.emit('pty ready');
   }
 
   private handlePtyExit(event: {exitCode: number}, options: PtyExitOptions) {
