@@ -50,6 +50,14 @@ test('does not acknowledge after close and ignores synthetic output offsets', ()
   expect(acknowledgements).toEqual([]);
 });
 
+function feedSlice(progress: OutputParserProgress, lengths: number[], offset: number, actual: number[]) {
+  for (const length of lengths) {
+    offset += length;
+    progress.complete(length === 0 ? null : offset, (bytes) => actual.push(bytes));
+  }
+  return offset;
+}
+
 test('each parser slice acknowledges its last source offset unless closed', () => {
   const slice = fc.record({
     lengths: fc.array(fc.integer({min: 0, max: 4096}), {maxLength: 10}),
@@ -65,11 +73,8 @@ test('each parser slice acknowledges its last source offset unless closed', () =
       let offset = 0;
       for (const {lengths, close} of slices) {
         const before = offset;
-        for (const length of lengths) {
-          if (!closed) progress.recordReceivedBytes(length);
-          offset += length;
-          progress.complete(length === 0 ? null : offset, (bytes) => actual.push(bytes));
-        }
+        if (!closed) progress.recordReceivedBytes(lengths.reduce((total, length) => total + length, 0));
+        offset = feedSlice(progress, lengths, offset, actual);
         const scheduled = !closed && before !== offset;
         expect(callbacks).toHaveLength(Number(scheduled));
         if (close) {
