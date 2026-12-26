@@ -1,11 +1,11 @@
 /** @file Measure input delivered to xterm and capture cells after parser callbacks. */
-import type {Terminal} from 'xterm';
+import type {Terminal} from '@xterm/xterm';
 import type {Page} from 'playwright';
 import {capture} from '../e2e/terminal-restore-probe';
 
 type WriteSample = {data: string; lag: number};
 declare global {
-  var __baudProbe: {term: Terminal; writes: WriteSample[]; frames: number[]};
+  var __baudProbe: {term: Terminal; paints: number; writes: WriteSample[]; frames: number[]};
 }
 
 /** Example: installProbe(page) observes the original terminal across tab changes. */
@@ -16,10 +16,13 @@ export async function installProbe(page: Page) {
     if (!terminal) throw new Error('No active terminal');
     // SAFETY: The existing restore fixture returns a mounted xterm instance.
     const term = terminal as Terminal;
-    const state: typeof globalThis.__baudProbe = {term, writes: [], frames: []};
+    const state: typeof globalThis.__baudProbe = {term, paints: 0, writes: [], frames: []};
     globalThis.__baudProbe = state;
     term.resize(12, 4);
     term.reset();
+    term.onRender(() => {
+      state.paints += 1;
+    });
     const write = term.write.bind(term);
     term.write = (chunk, callback) => {
       const started = performance.now();

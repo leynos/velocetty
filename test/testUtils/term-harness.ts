@@ -53,21 +53,21 @@ const registerTermModuleMocks = (transportMock: TransportMock) => {
       }
     })
   }));
-  registerModuleMock('xterm', () => ({Terminal: class {}}));
-  registerModuleMock('xterm-addon-canvas', () => ({CanvasAddon: class {}}));
-  registerModuleMock('xterm-addon-fit', () => ({FitAddon: class {}}));
-  registerModuleMock('xterm-addon-image', () => ({ImageAddon: class {}}));
-  registerModuleMock('xterm-addon-ligatures', () => ({LigaturesAddon: class {}}));
-  registerModuleMock('xterm-addon-search', () => ({SearchAddon: class {}}));
-  registerModuleMock('xterm-addon-unicode11', () => ({Unicode11Addon: class {}}));
-  registerModuleMock('xterm-addon-web-links', () => ({WebLinksAddon: class {}}));
-  registerModuleMock('xterm-addon-webgl', () => ({
+  registerModuleMock('@xterm/xterm', () => ({Terminal: class {}}));
+  registerModuleMock('@xterm/addon-canvas', () => ({CanvasAddon: class {}}));
+  registerModuleMock('@xterm/addon-fit', () => ({FitAddon: class {}}));
+  registerModuleMock('@xterm/addon-image', () => ({ImageAddon: class {}}));
+  registerModuleMock('@xterm/addon-ligatures', () => ({LigaturesAddon: class {}}));
+  registerModuleMock('@xterm/addon-search', () => ({SearchAddon: class {}}));
+  registerModuleMock('@xterm/addon-unicode11', () => ({Unicode11Addon: class {}}));
+  registerModuleMock('@xterm/addon-web-links', () => ({WebLinksAddon: class {}}));
+  registerModuleMock('@xterm/addon-webgl', () => ({
     WebglAddon: class {
       onContextLoss() {}
       dispose() {}
     }
   }));
-  registerModuleMock('xterm/css/xterm.css', () => ({}));
+  registerModuleMock('@xterm/xterm/css/xterm.css', () => ({}));
   registerModuleMock('../../lib/terms', () => ({default: {}}));
   registerPluginsModuleMocks();
   registerModuleMock('../../lib/components/search-box', () => ({default: () => null}));
