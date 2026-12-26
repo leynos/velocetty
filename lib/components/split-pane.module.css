@@ -43,6 +43,8 @@
 }
 
 .splitpaneDividerVertical {
+  /* Tailwind Preflight gives hr a zero height; this handle fills its pane. */
+  height: 100%;
   border-left: 5px solid rgba(255, 255, 255, 0);
   border-right: 5px solid rgba(255, 255, 255, 0);
   width: 11px;
