@@ -2154,6 +2154,15 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+### Indexed palette probe
+
+Use the [indexed palette replay](indexed-palette-probe.md) to distinguish a
+stale renderer from changed cell indices. Run `test/replay/run-palette.ts` with
+an evidence directory, entry, executable, backend and generation. Add
+`--stress` to repeat each OSC terminator twenty times. The driver uses the
+filmstrip launcher to identify the application and the renderer. Inspect
+`palette.json` and the screenshots for independent pane and restore checks.
+
 ### Synchronized update probe
 
 `test/replay/synchronized.ts` records parser checkpoints and screenshots for

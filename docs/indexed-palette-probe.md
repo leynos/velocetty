@@ -1,0 +1,39 @@
+# Indexed palette replay
+
+Use the [synchronized probe environment](synchronized-filmstrip.md). Set
+`REPORT` to the absolute path of a new scratch directory and `APP` to the
+unpacked application executable. This example exercises xterm.js 5.3.
+
+```bash
+for backend in canvas webgl; do
+  xvfb-run -a bun test/replay/run-palette.ts "$REPORT/$backend" packaged "$APP" "$backend" 5.3
+  xvfb-run -a bun test/replay/run-palette.ts "$REPORT/$backend-long" packaged "$APP" "$backend" 5.3 --stress
+done
+```
+
+Choose `5.5` for scoped Canvas or WebGL and the DOM fallback build. Choose
+`6.0` for DOM or WebGL. The driver verifies the requested renderer and xterm
+generation against the mounted terminal. It records the build digest, initial
+context count, five cells, sampled colours and named checkpoints in
+`palette.json`. The software WebGL run uses SwiftShader.
+
+The short case draws five spaces with indexed background 42, bold indexed
+background, inverse indexed foreground, default background and true colour. The
+only writes during animation are OSC 4 with BEL and ST terminators. Stress
+repeats the two updates twenty times. The unit test pins both SHA-256 digests.
+Replay `palette.ansi` to reproduce the image and palette updates. Use the
+driver for the subsequent pane and reset checks.
+
+The probe finds the horizontal grid origin from the fixed true-colour control
+in the screenshot. The first three samples must change from green (0, 215,
+135) to red (204, 34, 51) and blue (34, 85, 204). The last two must stay
+black and (16, 32, 48). A captured stale green image must fail even when all
+cell indices, modes, attributes and text match.
+
+With one WebGL slot, the second split must acquire WebGL. The Canvas and DOM
+cases switch tabs instead. The other terminal must still show the original
+green palette. When the first pane returns, check blue before another write,
+then restore the palette and defaults and require the original image. Retain
+the JSON, input and screenshots for each failure. Compare the same backend on
+the preceding revision before classifying a regression. These checks cover cell
+colours and redraws on Xvfb. Physical GPU behaviour remains unqualified.
