@@ -5,10 +5,10 @@ import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../e2e/electron-e2e-helpers';
 import {liveContexts} from './contexts';
 import {installProbe} from './probe';
-type Probe = {page: Page; app: ElectronApplication; destination: string; actual: string};
+type Probe = {page: Page; app: ElectronApplication; destination: string; actual: string; home: string};
 
 /** Example: runProbe captures a single isolated application with the requested renderer. */
-export async function runProbe(work: (probe: Probe) => Promise<void>) {
+export async function runProbe(work: (probe: Probe) => Promise<void>, shellCommand = 'exec sleep 900') {
   const [destination, entry, binary, backend] = process.argv.slice(2);
   if (![destination, entry, binary].every(Boolean)) throw new Error('Expected destination, entry and Electron');
   if (!['webgl', 'canvas', 'dom'].includes(backend)) throw new Error('Specify a renderer');
@@ -20,7 +20,7 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
     contents: JSON.stringify({
       config: {
         shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc', '-c', 'exec sleep 900'],
+        shellArgs: ['--noprofile', '--norc', '-c', shellCommand],
         webGLRendererMaxContexts: 1,
         webGLRenderer: backend === 'webgl',
         fontFamily: 'DejaVu Sans Mono',
@@ -32,7 +32,13 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
   });
   const app = await _electron.launch({
     executablePath: binary,
-    args: ['--no-sandbox', '--use-angle=swiftshader', entry],
+    args: [
+      '--no-sandbox',
+      ...(process.env.BAUD_DISABLE_GPU === '1'
+        ? ['--disable-gpu', '--ozone-platform=x11']
+        : ['--use-angle=swiftshader']),
+      entry
+    ],
     env: {...profile.env, RUN_E2E: '1'}
   });
   try {
@@ -42,7 +48,7 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
     await page.waitForTimeout(1500);
     const actual = await detect(page);
     if (actual !== backend) throw new Error('Unexpected renderer ' + actual);
-    await work({page, app, destination, actual});
+    await work({page, app, destination, actual, home: profile.tempHome});
   } finally {
     await app.close();
     await profile.cleanup();
