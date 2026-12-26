@@ -10,7 +10,11 @@ import {copyHyperAppArtifacts, copyRendererArtifacts} from './copy-artefacts';
 import {createIgnoreImportsPlugin} from './esbuild-plugins/ignore-imports-plugin';
 import {createNodeBuiltinsPlugin} from './esbuild-plugins/node-builtins-plugin';
 import {createRendererExternalsPlugin} from './esbuild-plugins/renderer-externals-plugin';
-import postcssPlugin from '@chialab/esbuild-plugin-postcss';
+import {registerParcelWasm} from './parcel-wasm';
+
+const windowsArm = process.platform === 'win32' && process.arch === 'arm64';
+if (windowsArm) await registerParcelWasm();
+const {default: postcssPlugin} = await import('@chialab/esbuild-plugin-postcss');
 
 export type BuildMode = 'development' | 'production';
 export type BuildTarget = 'hyper-app' | 'renderer' | 'cli';
@@ -77,7 +81,7 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
     },
     plugins: [
       createPostcssPluginWithoutModules(),
-      createRendererExternalsPlugin(),
+      createRendererExternalsPlugin(!windowsArm),
       createNodeBuiltinsPlugin(),
       createIgnoreImportsPlugin()
     ]

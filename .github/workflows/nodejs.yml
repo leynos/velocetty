@@ -29,6 +29,7 @@ jobs:
           - macos-latest
           - ubuntu-latest
           - windows-2022
+          - windows-11-arm
       fail-fast: false
     steps:
       - name: Checkout
@@ -46,6 +47,14 @@ jobs:
           # dependency tree, and builds a snapshot from packages the lockfile
           # never selected.
           bun-version-file: package.json
+      - name: Verify native Windows arm64 runtimes
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          test "$(node -p 'process.arch')" = arm64
+          test "$(bun -p 'process.arch')" = arm64
+          # electron-link loads leveldown, which lacks a Windows arm64 build.
+          echo 'SKIP_V8_SNAPSHOT=1' >> "$GITHUB_ENV"
+          echo 'SKIP_V8_SNAPSHOT_COPY=1' >> "$GITHUB_ENV"
       - name: Setup uv for spelling
         if: runner.os == 'Linux'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
