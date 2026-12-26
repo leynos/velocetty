@@ -1,4 +1,7 @@
 /** @file Tracks bytes accepted by xterm and coalesces parser acknowledgements. */
+import {advanceOffset} from '@shared/offset-policy';
+import {acceptsCompletion, isOutputByteOffset} from '@shared/offset-admission';
+
 export type OutputAcknowledgement = (bytes: number) => void;
 export type OutputAcknowledgementScheduler = (callback: () => void) => void;
 
@@ -18,13 +21,20 @@ export class OutputParserProgress {
 
   /** Reserves transport bytes before plugin decoration. Example: recordReceivedBytes(2) returns 2. */
   recordReceivedBytes(bytes: number): number {
-    this.receivedBytes += bytes;
+    if (this.isClosed || !isOutputByteOffset(bytes)) throw new RangeError('Invalid PTY receipt');
+    const next = advanceOffset(this.receivedBytes, bytes);
+    if (bytes > 0 && next === this.receivedBytes) {
+      this.close();
+      throw new RangeError('PTY byte offset exhausted');
+    }
+    this.receivedBytes = next;
     return this.receivedBytes;
   }
 
   /** Records a completed xterm write and coalesces its cumulative ack per task turn. */
   complete(bytes: number | null, acknowledge: OutputAcknowledgement): void {
     if (this.isClosed || bytes === null) return;
+    if (!acceptsCompletion(this.completedBytes, this.receivedBytes, bytes)) return;
     this.completedBytes = bytes;
     this.pendingAcknowledgement = {bytes, acknowledge};
     if (this.acknowledgementScheduled) return;

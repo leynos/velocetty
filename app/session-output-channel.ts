@@ -28,8 +28,12 @@ export class SessionOutputChannel {
     );
   }
 
-  recordProduced(bytes: number): void {
-    if (this.isOpen()) this.flow.recordProduced(bytes);
+  recordProduced(bytes: number): boolean {
+    if (!this.isOpen()) return false;
+    const before = this.flow.produced;
+    if (this.flow.recordProduced(bytes) > before) return true;
+    this.close();
+    return false;
   }
 
   acknowledge(bytes: number): boolean {

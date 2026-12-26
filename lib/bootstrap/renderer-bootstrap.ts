@@ -279,7 +279,14 @@ const registerRendererTransportEventHandlers = (
   register('session data', (data) => {
     const uid = data.slice(0, 36);
     const content = data.slice(36);
-    const outputBytes = outputs.reserveSourceBytes(uid, content);
+    let outputBytes: number;
+    try {
+      outputBytes = outputs.reserveSourceBytes(uid, content);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      outputs.lookup(uid)?.close();
+      return;
+    }
     store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
   });
   register('session data send', ({uid, data, escaped}) => {

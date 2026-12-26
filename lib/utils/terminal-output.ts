@@ -1,4 +1,5 @@
 /** @file Owns one session’s ordered output lifetime across terminal mounts. */
+import {acceptsCompletion} from '@shared/offset-admission';
 import {utf8ByteLength} from '@shared/utf8-byte-length';
 import {isOutputByteOffset} from './output-byte-offset';
 import {OutputSourceQueue, type OutputSourceGroup} from './output-source-group';
@@ -100,7 +101,7 @@ export class TerminalOutput {
   beginSourceOutput(bytes: number): OutputSourceGroup | undefined {
     if (this.closed) return;
     if (!isOutputByteOffset(bytes)) return;
-    if (bytes > this.progress.received) return;
+    if (!acceptsCompletion(this.progress.completed, this.progress.received, bytes)) return;
     if (bytes <= this.progress.completed) return;
     return this.sourceGroups.begin(bytes);
   }

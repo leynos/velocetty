@@ -3,7 +3,7 @@
  */
 import {readFile, writeFile} from 'node:fs/promises';
 
-for (const name of ['output-byte-accounting', 'utf8-byte-length']) {
+for (const name of ['utf8-byte-length', 'output-byte-accounting', 'offset-policy', 'offset-admission']) {
   const source = await readFile(`shared/src/${name}.ts`, 'utf8');
   await writeFile(
     `app/utils/${name}.ts`,

@@ -1,4 +1,5 @@
 /** @file Validates output IPC and counts bytes in UID-prefixed PTY frames. */
+import {isOutputByteOffset} from './utils/offset-admission';
 import {utf8ByteLength} from './utils/utf8-byte-length';
 import {z} from 'zod';
 import type {SessionId} from '@shared/types/common';
@@ -8,7 +9,7 @@ export type OutputProtocolWarning = {category: 'invalid-payload'; uid?: SessionI
 export type OutputParseResult<T> = {kind: 'accepted'; payload: T} | {kind: 'rejected'; warning: OutputProtocolWarning};
 const uidSchema = z.uuid().transform(asSessionId);
 const outputUidSchema = z.object({uid: uidSchema});
-const outputAckSchema = z.object({uid: uidSchema, bytes: z.number().int().nonnegative()});
+const outputAckSchema = z.object({uid: uidSchema, bytes: z.number().int().nonnegative().refine(isOutputByteOffset)});
 const outputRestoreSchema = z.object({uid: uidSchema, token: z.number().int().nonnegative()});
 export type OutputAcknowledgement = z.infer<typeof outputAckSchema>;
 export type OutputRestoreRequest = z.infer<typeof outputRestoreSchema>;
