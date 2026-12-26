@@ -1644,7 +1644,9 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   both Node and Bun report `arm64` before installing dependencies. The pinned
   Bun 1.4.3 includes a native Windows aarch64 build. As on Linux arm64, the
   lane skips optional V8 snapshot generation and copying. The snapshot linker
-  loads `leveldown`, which lacks a Windows arm64 binary.
+  loads `leveldown`, which lacks a Windows arm64 binary. The PostCSS build uses
+  Parcel’s bundled WebAssembly source maps on Windows arm64 because Parcel does
+  not ship a native binding for that platform.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
