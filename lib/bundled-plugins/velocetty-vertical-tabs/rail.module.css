@@ -22,16 +22,38 @@
   list-style: none;
 }
 .row {
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 30px;
   align-items: center;
 }
-.active {
+.row[data-rail-dragging] {
+  opacity: 0.5;
+}
+.row[data-rail-drop="before"]::before,
+.row[data-rail-drop="after"]::after {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: currentColor;
+  content: "";
+  pointer-events: none;
+}
+.row[data-rail-drop="before"]::before {
+  top: 0;
+}
+.row[data-rail-drop="after"]::after {
+  bottom: 0;
+}
+.row[data-rail-active] {
   background: color-mix(in srgb, currentColor 14%, transparent);
   color: var(--tab-active-fg);
 }
 .select {
+  touch-action: none;
   flex: 1;
   display: flex;
   min-width: 0;
@@ -43,6 +65,14 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+}
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .select:focus-visible,
 .close:focus-visible {

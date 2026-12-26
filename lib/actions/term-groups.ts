@@ -6,9 +6,11 @@ import {
   TERM_GROUP_RESIZE,
   TERM_GROUP_REQUEST,
   TERM_GROUP_EXIT,
-  TERM_GROUP_EXIT_ACTIVE
+  TERM_GROUP_EXIT_ACTIVE,
+  TERM_GROUP_REORDER
 } from '@shared/constants/term-groups';
 import type {ITermState, ITermGroup, HyperState, HyperDispatch, HyperActions} from '../../typings/hyper';
+import type {TabMovePosition} from '@shared/tabs/reorder';
 import type {SplitRequestParams} from '../types/request-shapes';
 import {transport} from '../transport';
 import {getRootGroups} from '../selectors';
@@ -69,6 +71,16 @@ export function resizeTermGroup(uid: string, sizes: number[]): HyperActions {
     uid: asTermGroupId(uid),
     type: TERM_GROUP_RESIZE,
     sizes
+  };
+}
+
+/** Moves a current root tab; the reducer rejects stale or non-root UIDs. */
+export function reorderRootTab(sourceUid: string, targetUid: string, position: TabMovePosition): HyperActions {
+  return {
+    type: TERM_GROUP_REORDER,
+    sourceUid: asTermGroupId(sourceUid),
+    targetUid: asTermGroupId(targetUid),
+    position
   };
 }
 

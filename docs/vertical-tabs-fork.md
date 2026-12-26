@@ -31,14 +31,25 @@ close button to close it, and use Up or Down while a row has focus to navigate.
 The New Tab button opens the existing profile menu. The active row is scrolled
 into view when focus changes.
 
+Drag a terminal tab by its title to move it before or after another terminal
+tab. The insertion line shows the destination; holding near the top or bottom
+of an overflowing rail scrolls the list. Release outside the rail or press
+Escape to cancel. A small pointer movement still selects the tab normally.
+Settings stays last and cannot be moved. With a terminal title focused, press
+Alt+Shift+Up or Alt+Shift+Down to move it one place while keeping focus on that
+title. The rail announces the new position to assistive technology.
+
+Moves affect root tabs only. A split terminal's panes, active session, and
+terminal processes stay with that tab. The horizontal strip and numbered tab
+shortcuts read the same root order when the rail is turned off.
+
 ## Boundaries and retirement
 
 The rail uses the renderer tab selector and decoration hooks. The host renders
 one strip at a time, and its existing terminal `ResizeObserver` refits cells
 when the shared rail-width variable changes the surface box. Styling is scoped
 to the rail and uses the current theme's tab foreground and background colour.
-Native pinning, grouping, and session persistence belong to roadmap 6.1.1. Drag
-reordering is tracked in issue #334.
+Native pinning, grouping, and session persistence belong to roadmap 6.1.1.
 
 The [fork provenance](../lib/bundled-plugins/velocetty-vertical-tabs/README.md)
 records the upstream revision, licence, and review process. When native
