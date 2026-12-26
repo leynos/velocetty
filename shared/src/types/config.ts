@@ -181,7 +181,7 @@ type profileConfigOptions = {
   termCSS: string;
   uiFontFamily?: string;
   /**
-   * Whether to use the WebGL renderer. Set it to false to use canvas-based
+   * Whether to use the WebGL renderer. Set it to false to use DOM-based
    * rendering (slower, but supports transparent backgrounds).
    *
    * In the current architecture, changing this setting requires terminal

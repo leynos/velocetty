@@ -8,7 +8,8 @@ test('terminal packages and renderer aliases use a single scoped family', async 
   const aliases = Object.entries(rendererExternalRequireMap);
   const names = keys.filter((key) => key.startsWith('@xterm/'));
   expect(names).toContain('@xterm/xterm');
-  expect(names).toHaveLength(9);
+  expect(names).toHaveLength(8);
+  expect(names).not.toContain('@xterm/addon-canvas');
   const legacy = /^xterm(?:$|-addon-)/;
   expect(keys.filter((key) => legacy.test(key))).toEqual([]);
   expect(aliases.filter(([key]) => legacy.test(key))).toEqual([]);

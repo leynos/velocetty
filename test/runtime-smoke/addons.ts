@@ -70,7 +70,13 @@ await profile.seedFile({
   configDir: profile.velocettyConfigDir,
   fileName: 'config.json5',
   contents: JSON.stringify({
-    config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc'], disableLigatures: false, webGLRenderer: false},
+    config: {
+      shell: '/bin/bash',
+      shellArgs: ['--noprofile', '--norc'],
+      disableLigatures: false,
+      webGLRenderer: true,
+      backgroundColor: 'rgba(0,0,0,0.6)'
+    },
     plugins: [],
     localPlugins: []
   })
@@ -87,6 +93,7 @@ try {
   const wrapper = await page.evaluateHandle(findWrapper);
   const mounted = await wrapper.evaluateHandle(findTerminal);
   await mounted.evaluate(fit);
+  await page.locator('.xterm-rows').first().waitFor({state: 'attached'});
   const url = await mounted.evaluate(search);
   await mounted.evaluate(checkLinks, url);
   console.log(await mounted.evaluate(imageUsage));

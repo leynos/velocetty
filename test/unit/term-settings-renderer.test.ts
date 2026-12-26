@@ -16,7 +16,7 @@ type RendererTerm = {
   webglAddon: object | null;
   isPaneOccluded(): boolean;
   canUseWebGLRenderer(): boolean;
-  ensureCanvasRenderer(): void;
+  ensureDOMRenderer(): void;
   hasRendererPropsChanged(previous: RendererProps): boolean;
   syncRendererForVisibility(): void;
   detachWebGLRenderer(): void;
@@ -50,7 +50,7 @@ test('settings transitions release and reacquire a pooled renderer under the nor
     };
     term.isPaneOccluded = () => false;
     term.canUseWebGLRenderer = () => true;
-    term.ensureCanvasRenderer = () => {};
+    term.ensureDOMRenderer = () => {};
     try {
       term.syncRendererForVisibility();
       const first = term.webglAddon;

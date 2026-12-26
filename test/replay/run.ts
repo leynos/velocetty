@@ -8,15 +8,18 @@ import {createIsolatedE2EEnvironment, waitForRendererReady} from '../e2e/electro
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {fingerprint, mismatch} from './compare';
 import original from './baseline.json';
-import pictures from './pictures-5.5.json';
+import webglPictures from './pictures-5.5.json';
+import domPictures from './pictures-dom.json';
 import xterm from '../../node_modules/@xterm/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {liveContexts} from './contexts';
+import {exerciseLoss} from './loss';
 import {hide} from './surfaces';
 import {installProbe, snapshot} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
+const pictures = process.argv[4] === 'dom' ? domPictures : webglPictures;
 const baseline = original.map(({id, signature}) => {
   const current = pictures.find((frame) => frame.id === id);
   if (!current) throw new Error('Missing 5.5 screenshot for ' + id);
@@ -41,7 +44,7 @@ async function setup() {
         shellArgs: ['--noprofile', '--norc'],
         fontFamily: 'DejaVu Sans Mono',
         fontSize: 14,
-        webGLRenderer: true,
+        webGLRenderer: process.argv[4] !== 'dom',
         webGLRendererMaxContexts: 1
       },
       plugins: [],
@@ -246,7 +249,9 @@ try {
   page.on('pageerror', (error) => console.error(error.message));
   await prepare(page, profile.tempHome);
   const mode = process.argv[3];
-  if (mode && mode !== '--soak') {
+  if (mode === 'loss') {
+    await exerciseLoss(page, destination);
+  } else if (mode && mode !== '--soak' && mode !== 'trace') {
     await recovery(app, page, profile.tempHome, mode);
   } else {
     if (process.argv.includes('--soak')) {

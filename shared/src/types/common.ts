@@ -22,7 +22,7 @@ export type TermGroupId = string & {readonly brand: 'TermGroupId'};
 export type RendererUid = string & {readonly brand: 'RendererUid'};
 
 /** Renderer backends supported by runtime telemetry reporting. */
-export type RendererType = 'WebGL' | 'Canvas' | 'DOM';
+export type RendererType = 'WebGL' | 'DOM';
 
 /** Brands a session identifier without changing its runtime string value. */
 // SAFETY: Session identifiers remain strings at runtime; this constructor centralizes the shared brand.
