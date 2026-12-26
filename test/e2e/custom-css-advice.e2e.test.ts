@@ -22,8 +22,9 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
           contents: JSON.stringify({config: {css}, plugins: [], localPlugins: []})
         });
         await copyFile('test/e2e/css-warning-entry.mjs', 'dist/app/css-warning-entry.mjs');
+        const binary = await Bun.file('node_modules/electron/path.txt').text();
         const app = await _electron.launch({
-          executablePath: path.resolve('node_modules/electron/dist/electron'),
+          executablePath: path.resolve('node_modules/electron/dist', binary.trim()),
           args: ['--no-sandbox', path.resolve('dist/app/css-warning-entry.mjs')],
           env: {...profile.env, RUN_E2E: '1'}
         });
