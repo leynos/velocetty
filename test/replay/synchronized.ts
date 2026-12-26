@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Page} from 'playwright';
-import {verifyPair, type Picture} from './filmstrip';
+import {verifyPair} from './filmstrip';
 import {runProbe} from './launch';
 import {hide} from './surfaces';
 
@@ -18,12 +18,14 @@ async function write(page: Page, data: string | number[]) {
   );
 }
 
-async function capture(page: Page, file: string, start: number): Promise<Picture> {
+async function capture(page: Page, file: string, start: number) {
   await page.evaluate(
     () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
   );
-  const png = await page.locator('.term_active .xterm-screen').first().screenshot({path: file});
-  return {elapsed: performance.now() - start, hash: createHash('sha256').update(png).digest('hex')};
+  const clip = await page.locator('.term_active .xterm-screen').first().boundingBox();
+  if (!clip) throw new Error('Missing active terminal');
+  const png = await page.screenshot({clip});
+  return {elapsed: performance.now() - start, hash: createHash('sha256').update(png).digest('hex'), png, file};
 }
 
 async function record(page: Page, prefix: string, sync: boolean) {
@@ -41,7 +43,9 @@ async function record(page: Page, prefix: string, sync: boolean) {
   const final = await capture(page, prefix + '-b.png', start);
   const text = await page.evaluate(() => globalThis.__baudProbe.term.buffer.active.getLine(0)?.translateToString(true));
   if (text !== 'READY é B') throw new Error('Unexpected parser checkpoint ' + text);
-  return [first, clear, partial, final];
+  const captures = [first, clear, partial, final];
+  await Promise.all(captures.map(({file, png}) => writeFile(file, png)));
+  return captures.map(({elapsed, hash}) => ({elapsed, hash}));
 }
 
 await runProbe(async ({page, app, destination, actual}) => {
@@ -56,6 +60,7 @@ await runProbe(async ({page, app, destination, actual}) => {
         await page.waitForTimeout(1000);
       }
       await page.evaluate((cols) => globalThis.__baudProbe.term.resize(cols, 4), mode === 'initial' ? 18 : 12);
+      await page.waitForTimeout(750);
       const prefix = path.join(destination, cycle + '-' + mode);
       const control = await record(page, prefix + '-control', false);
       const sync = await record(page, prefix + '-sync', true);
