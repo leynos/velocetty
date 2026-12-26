@@ -25,25 +25,11 @@ function numberBody(value: number) {
   return bytes;
 }
 function body(message: TerminalRequest | HostEvent) {
-  switch (message.type) {
-    case 'open':
-    case 'resize': {
-      return sizeBody(message.size);
-    }
-    case 'input':
-    case 'data': {
-      return message.bytes;
-    }
-    case 'credit': {
-      return numberBody(message.bytes);
-    }
-    case 'exit': {
-      return numberBody(message.code);
-    }
-    case 'close': {
-      return new Uint8Array();
-    }
-  }
+  if ('size' in message) return sizeBody(message.size);
+  if (message.type === 'credit') return numberBody(message.bytes);
+  if (message.type === 'exit') return numberBody(message.code);
+  if ('bytes' in message) return message.bytes;
+  return new Uint8Array();
 }
 /** Example: close for A becomes version 1, type 5, ASCII A. */
 export function encode(message: TerminalRequest | HostEvent) {
