@@ -157,3 +157,6 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
   });
 };
 startRenderer(process.env);
+// HTML no longer executes timing scripts; the navigation time origin includes
+// loading the bundle and its synchronous renderer bootstrap.
+console.log('total init time', performance.now());
