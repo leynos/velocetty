@@ -1,6 +1,6 @@
 /** @file Verifies the package-boundary checker rejects runtime `@shared/*` in `app/`. */
 import {spawnSync} from 'node:child_process';
-import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -37,7 +37,7 @@ const writeFixture = async (rootDir: string, relativePath: string, content: stri
 
 /** Runs the checker against `rootDir` and captures its exit status and output. */
 const runChecker = (rootDir: string): CheckResult => {
-  const result = spawnSync(process.execPath, [CHECKER], {cwd: rootDir, encoding: 'utf8'});
+  const result = spawnSync(process.execPath, [CHECKER], {cwd: rootDir, encoding: 'utf8', timeout: CHECKER_TIMEOUT_MS});
   return {status: result.status ?? 1, stderr: result.stderr, stdout: result.stdout};
 };
 
@@ -129,6 +129,31 @@ test(
       } finally {
         await rm(rootDir, {recursive: true, force: true});
       }
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'directory aliases and cycles leave one diagnostic for the physical source',
+  async () => {
+    const root = await createFixtureRoot();
+    const source = path.join(root, 'app', 'source');
+    try {
+      await writeFixture(root, 'app/source/view.ts', "import '@frontend/view';\n");
+      await writeFixture(root, 'outside/src/view.ts', "import '@backend/view';\n");
+      await symlink(source, path.join(root, 'app', 'alias'), 'junction');
+      await symlink(source, path.join(source, 'cycle'), 'junction');
+      await symlink(path.join(root, 'outside'), path.join(root, 'frontend'), 'junction');
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n')).toEqual([
+        'Package boundary violations found:',
+        `- [backend] ${path.join('app', 'source', 'view.ts')}: @frontend/view`
+      ]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
     }
   },
   CHECKER_TIMEOUT_MS

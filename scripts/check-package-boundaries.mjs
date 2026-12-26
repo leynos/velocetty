@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** @file Enforces one-way imports across frontend, backend, and shared layers. */
-import {readdirSync, readFileSync, statSync} from 'node:fs';
+import {lstatSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
@@ -242,31 +242,33 @@ const readImports = (filePath) => {
   return imports;
 };
 
-const collectFiles = (directoryPath, output = []) => {
-  const directoryStats = statSync(directoryPath, {throwIfNoEntry: false});
-  if (!directoryStats || !directoryStats.isDirectory()) {
-    return output;
-  }
+// A configured root can itself cross a link, for example when frontend
+// points elsewhere and the layer starts at frontend/src.
+const isPhysicalDirectory = (directoryPath) =>
+  lstatSync(directoryPath, {throwIfNoEntry: false})?.isDirectory() === true;
 
-  for (const entry of readdirSync(directoryPath)) {
-    const fullPath = path.resolve(directoryPath, entry);
-    const entryStats = statSync(fullPath, {throwIfNoEntry: false});
-    if (!entryStats) {
-      continue;
-    }
-
-    if (entryStats.isDirectory()) {
-      collectFiles(fullPath, output);
-      continue;
-    }
-
-    if (isSourceFile(fullPath)) {
-      output.push(fullPath);
+const isPhysicalRoot = (root) => {
+  let directory = rootDir;
+  for (const segment of root.split('/')) {
+    directory = path.join(directory, segment);
+    if (!isPhysicalDirectory(directory)) {
+      return false;
     }
   }
-
-  return output;
+  return true;
 };
+
+/** Walk checked-in sources only. Directory entries never follow links. */
+function* collectFiles(directoryPath) {
+  for (const entry of readdirSync(directoryPath, {withFileTypes: true})) {
+    const fullPath = path.join(directoryPath, entry.name);
+    if (entry.isDirectory()) {
+      yield* collectFiles(fullPath);
+    } else if (entry.isFile() && isSourceFile(fullPath)) {
+      yield fullPath;
+    }
+  }
+}
 
 const getLayerForFile = (filePath) => {
   const relativePath = path.relative(rootDir, filePath).replaceAll('\\', '/');
@@ -329,6 +331,9 @@ const violations = [];
 
 for (const roots of Object.values(layerDefinitions)) {
   for (const root of roots) {
+    if (!isPhysicalRoot(root)) {
+      continue;
+    }
     for (const filePath of collectFiles(path.resolve(rootDir, root))) {
       const layer = getLayerForFile(filePath);
       if (!layer) {
