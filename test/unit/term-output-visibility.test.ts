@@ -3,6 +3,7 @@ import {expect, test} from 'bun:test';
 import {withTermTestHarness, type TermTestHarness} from '../testUtils/term-harness';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
 import {createOutputVisibilityController} from '../../lib/utils/output-visibility-controller';
+import type {ProgressAddon} from '@xterm/addon-progress';
 
 const noop = () => {};
 const bypass = [
@@ -68,13 +69,18 @@ function createVisibilitySource() {
   };
 }
 function createVisibilityInstance(harness: TermTestHarness, output: TerminalOutput) {
-  const terminal: OutputTerminal = {
+  const terminal: OutputTerminal & {loadAddon: (addon: ProgressAddon) => void} = {
     rows: 24,
     write(_data, done) {
       done();
     },
     refresh: noop,
-    onRender: () => ({dispose: noop})
+    onRender: () => ({dispose: noop}),
+    // This visibility fixture bypasses parser setup, so supply the addon event
+    // that xterm normally installs during loadAddon.
+    loadAddon(addon) {
+      Object.assign(addon, {onChange: () => ({dispose: noop})});
+    }
   };
   const instance = harness.createTermInstance<VisibilityTerm>('visibility-session');
   for (const method of bypass) instance[method] = noop;

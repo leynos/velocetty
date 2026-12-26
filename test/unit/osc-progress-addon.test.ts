@@ -1,0 +1,46 @@
+/** @file Verify real xterm OSC parsing reaches the session progress adapter. */
+import type {Terminal as XtermTerminal} from '@xterm/xterm';
+import {expect, test} from 'bun:test';
+import {attachProgress, disposeProgress} from '../../lib/progress/progress-adapter';
+import type {ProgressReport} from '../../shared/src/types/progress';
+import {setupHappyDom} from '../testUtils/happy-dom';
+
+const write = (term: XtermTerminal, data: string) => new Promise<void>((resolve) => term.write(data, resolve));
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+test('parses OSC 9;4, transfers ownership on remount and cancels disposal', async () => {
+  const cleanup = await setupHappyDom();
+  const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
+  let term: XtermTerminal | undefined;
+  try {
+    const {Terminal} = await import('@xterm/xterm');
+    term = new Terminal({cols: 20, rows: 4});
+    const first: (ProgressReport | null)[] = [];
+    const second: (ProgressReport | null)[] = [];
+    attachProgress(term, (report) => first.push(report));
+    await write(term, '\x1B]9;4;1;35\x07');
+    await settle();
+    expect(first).toEqual([{kind: 'normal', value: 35}]);
+    attachProgress(term, (report) => second.push(report));
+    await write(term, '\x1B]9;4;2;0\x07');
+    await settle();
+    expect(first).toHaveLength(1);
+    expect(second).toEqual([{kind: 'error'}]);
+    await write(term, '\x1B]9;4;0\x07');
+    await settle();
+    expect(second).toEqual([{kind: 'error'}, null]);
+    await write(term, '\x1B]9;4;1;80\x07');
+    disposeProgress(term);
+    await settle();
+    expect(second).toHaveLength(2);
+  } finally {
+    if (term) {
+      disposeProgress(term);
+      term.dispose();
+    }
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+    cleanup();
+  }
+});

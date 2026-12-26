@@ -38,6 +38,7 @@ export type ITermState = Immutable<{
 
 export type CursorStyle = 'BEAM' | 'UNDERLINE' | 'BLOCK';
 import type {FontWeight, IWindowsPty, Terminal} from '@xterm/xterm';
+import type {ProgressReport, SessionProgressEvent} from '../shared/src/types/progress';
 import type {ColorMap, configOptions} from './config';
 import type {TabDecorationProvider} from '../lib/utils/tab-decoration-providers';
 
@@ -123,6 +124,7 @@ export type session = {
   splitDirection?: 'HORIZONTAL' | 'VERTICAL';
   activeUid?: string;
   profile: string;
+  progress: ProgressReport | null;
 };
 
 export type sessionState = Immutable<{
@@ -231,6 +233,7 @@ export type TabProps = {
   onClose: () => void;
   onSelect: () => void;
   text: string;
+  progress?: import('../lib/progress/progress-state').TabProgress | null;
   tabDecoration?: {
     title?: string;
     subtitle?: string;
@@ -244,6 +247,7 @@ export type ITab = {
   title: string;
   isActive: boolean;
   hasActivity: boolean;
+  progress?: import('../lib/progress/progress-state').TabProgress | null;
   /** Distinguishes the singleton settings tab from terminal tabs. */
   tabType?: 'terminal' | 'settings';
 };
@@ -325,6 +329,7 @@ export type TermGroupOwnProps = {
   | 'onOpenSearch'
   | 'onResize'
   | 'onTitle'
+  | 'onProgress'
   | 'padding'
   | 'quickEdit'
   | 'screenReaderMode'
@@ -409,6 +414,8 @@ export type TermProps = {
   onOpenSearch: () => void;
   onResize: (cols: number, rows: number) => void;
   onTitle: (title: string) => void;
+  onProgress: (event: SessionProgressEvent) => void;
+  progress: ProgressReport | null;
   padding: string;
   quickEdit: boolean;
   rows: number | null;
