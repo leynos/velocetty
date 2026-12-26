@@ -19,6 +19,11 @@ must follow locally.
 ## Tooling expectations
 
 - Use Bun for JavaScript and TypeScript scripts.
+- On Windows, set `BUN_PATH` to a fully qualified drive path to a trusted
+  `bun.exe` when developing without a bundled runtime. An absent or invalid
+  override falls back to the bundled executable. If both are unavailable,
+  plugin installation reports an error. Starting the app no longer probes the
+  shell or searches the working directory for Bun.
 - Prefer Makefile targets for validation commands.
 - Use `tsgo` (`@typescript/native-preview`) for TypeScript compilation and
   type-checking tasks.

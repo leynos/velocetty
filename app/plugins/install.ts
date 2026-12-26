@@ -45,17 +45,22 @@ export const install = (fn: (err: string | null) => void, signal?: AbortSignal) 
       cb('Bun install aborted.');
       return;
     }
+    const runtime = bun;
+    if (!runtime) {
+      cb('Plugin installation disabled. Set BUN_PATH to an absolute path to bun.exe or restore the bundled runtime.');
+      return;
+    }
     const env = {
       ...process.env,
       NODE_ENV: 'production',
       BUN_INSTALL_CACHE_DIR: plugs.cache
     };
     spawnQueue.push((end) => {
-      const cmd = [bun].concat(args).join(' ');
+      const cmd = [runtime].concat(args).join(' ');
       console.log('Launching bun:', cmd);
 
       cp.execFile(
-        bun,
+        runtime,
         args,
         {
           cwd: plugs.base,
