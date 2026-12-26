@@ -57,6 +57,8 @@ const Tab = forwardRef(function Tab(props: TabProps, ref: React.ForwardedRef<HTM
   const handleMouseUp = (event: React.MouseEvent) => onTabMouseUp(event, props.onClose);
 
   return (
+    // Keyboard activation of the selector bubbles here for plugin click handlers.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the list item forwards bubbled keyboard clicks from its child buttons to plugins
     <li
       onClick={props.onClick}
       style={{borderColor}}
@@ -64,11 +66,11 @@ const Tab = forwardRef(function Tab(props: TabProps, ref: React.ForwardedRef<HTM
       ref={ref}
     >
       {props.customChildrenBefore}
-      <span className={styles.tabText} onClick={handleClick} onMouseUp={handleMouseUp}>
+      <button type="button" className={styles.tabText} onClick={handleClick} onMouseUp={handleMouseUp}>
         <span title={props.text} className={styles.tabTextInner}>
           {props.text}
         </span>
-      </span>
+      </button>
       <button
         type="button"
         className={styles.tabIcon}
@@ -78,7 +80,7 @@ const Tab = forwardRef(function Tab(props: TabProps, ref: React.ForwardedRef<HTM
           props.onClose();
         }}
       >
-        <svg className={styles.tabShape}>
+        <svg className={styles.tabShape} aria-hidden="true">
           <use href="./renderer/assets/icons.svg#close-tab" />
         </svg>
       </button>

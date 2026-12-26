@@ -47,6 +47,12 @@ import 'xterm/css/xterm.css';
 
 const {shell} = electron;
 
+function getCachedTerminalAddons(props: TermProps) {
+  const {fitAddon, searchAddon} = props;
+  if (!fitAddon || !searchAddon) throw new Error('Cached terminal is missing its addons');
+  return {fitAddon, searchAddon};
+}
+
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
 type TimeMs = number & {readonly brand: 'TimeMs'};
@@ -352,8 +358,9 @@ export default class Term extends React.PureComponent<
 
     if (props.term) {
       // get the cached plugins
-      this.fitAddon = props.fitAddon!;
-      this.searchAddon = props.searchAddon!;
+      const {fitAddon, searchAddon} = getCachedTerminalAddons(props);
+      this.fitAddon = fitAddon;
+      this.searchAddon = searchAddon;
     } else {
       const shallActivateWebLink = (event: MouseEvent): boolean =>
         props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
@@ -1277,6 +1284,8 @@ export default class Term extends React.PureComponent<
 
   render() {
     return (
+      // Mouse-up carries the terminal's quick-edit and copy-on-select gestures.
+      // biome-ignore lint/a11y/noStaticElementInteractions: terminal gestures are mouse-specific and have no wrapper keyboard action
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}

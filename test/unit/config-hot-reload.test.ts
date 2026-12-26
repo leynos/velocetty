@@ -400,7 +400,7 @@ describe('config-hot-reload', () => {
       expect(result.success).toBe(false);
       expect(result.appliedLive).toEqual([]);
       expect(result.errors).toBeDefined();
-      expect(result.errors!.length).toBe(1);
+      expect(result.errors?.length).toBe(1);
     });
 
     it('should return success false when emitRestartWarning throws', () => {
@@ -419,7 +419,7 @@ describe('config-hot-reload', () => {
       expect(handler.isRestartRequired()).toBe(false);
       expect(result.restartRequired).toEqual([]);
       expect(result.errors).toBeDefined();
-      expect(result.errors!.length).toBe(1);
+      expect(result.errors?.length).toBe(1);
     });
 
     it('should return immutable state', () => {

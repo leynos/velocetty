@@ -62,15 +62,28 @@ type AppPluginModule = {
   decorateMenu?: (menu: MenuItemConstructorOptions[]) => MenuItemConstructorOptions[];
   decorateEnv?: (env: Record<string, string>) => Record<string, string>;
   decorateKeymaps?: (keymaps: KeymapConfig) => KeymapConfig;
+  decorateBrowserOptions?: unknown;
+  decorateSessionOptions?: unknown;
+  decorateSessionClass?: unknown;
   extendKeymaps?: KeymapConfig;
   onApp?: (app: App) => void;
   onUnload?: (app: App) => void;
   onWindow?: (window: BrowserWindow) => void;
-  onWindowClass?: (windowClass: typeof import('electron').BrowserWindow) => void;
+  onWindowClass?: (window: BrowserWindow) => void;
   decorateWindowClass?: (
     windowClass: typeof import('electron').BrowserWindow
   ) => typeof import('electron').BrowserWindow;
 };
+
+type PluginDecorationKey =
+  | 'decorateMenu'
+  | 'decorateEnv'
+  | 'decorateConfig'
+  | 'decorateKeymaps'
+  | 'decorateBrowserOptions'
+  | 'decorateWindowClass'
+  | 'decorateSessionOptions'
+  | 'decorateSessionClass';
 
 const pluginPath = plugs.base;
 const localPath = plugs.local;
@@ -135,7 +148,7 @@ let paths = getPaths();
 let id = getId(plugins);
 let modules = requirePlugins();
 
-function getId(plugins_: any) {
+function getId(plugins_: unknown) {
   return JSON.stringify(plugins_);
 }
 
@@ -304,7 +317,7 @@ function clearCache() {
 export {updatePlugins};
 
 export const getLoadedPluginVersions = () => {
-  return modules.map((mod) => ({name: mod._name, version: mod._version}));
+  return modules.map((mod) => ({name: mod._name ?? 'unknown', version: mod._version ?? 'unknown'}));
 };
 
 // we schedule the initial plugins update
@@ -416,7 +429,7 @@ export const getBasePaths = () => {
  *
  * @returns The loaded modules, in configuration order.
  */
-function requirePlugins(): any[] {
+function requirePlugins(): AppPluginModule[] {
   const {plugins: plugins_, localPlugins} = paths;
   return loadPlugins([...plugins_, ...localPlugins]);
 }
@@ -471,13 +484,16 @@ export const onWindow = (win: BrowserWindow) => {
 
 // decorates the base entity by calling plugin[key]
 // for all the available plugins
-function decorateEntity(base: any, key: string, type: 'object' | 'function') {
+function decorateEntity<T>(base: T, key: PluginDecorationKey, type: 'object' | 'function'): T {
   let decorated = base;
   modules.forEach((plugin) => {
-    if (plugin[key]) {
+    const hook = plugin[key];
+    if (hook) {
       let res: unknown;
       try {
-        res = plugin[key](decorated);
+        // SAFETY: Each named extension hook accepts and returns this base
+        // value; a plugin violating the contract is caught or rejected below.
+        res = (hook as (value: T) => T)(decorated);
       } catch (error) {
         notify('Plugin error!', `"${plugin._name}" when decorating ${key}`, {
           category: 'thrown',
@@ -488,7 +504,9 @@ function decorateEntity(base: any, key: string, type: 'object' | 'function') {
       }
       const matchesExpectedType = type === 'object' ? isObject(res) : isFunction(res);
       if (res && matchesExpectedType) {
-        decorated = res;
+        // SAFETY: The plugin extension contract preserves the decorated type;
+        // the runtime guard checks its object or function kind first.
+        decorated = res as T;
       } else {
         // The user-facing text names the plugin and hook; the log records only
         // the bounded category, because a plugin's name may be user data.
@@ -503,11 +521,11 @@ function decorateEntity(base: any, key: string, type: 'object' | 'function') {
   return decorated;
 }
 
-function decorateObject<T>(base: T, key: string): T {
+function decorateObject<T>(base: T, key: PluginDecorationKey): T {
   return decorateEntity(base, key, 'object');
 }
 
-function decorateClass(base: any, key: string) {
+function decorateClass<T>(base: T, key: PluginDecorationKey): T {
   return decorateEntity(base, key, 'function');
 }
 
@@ -534,7 +552,7 @@ export const getDeprecatedConfig = () => {
     if (pluginCSSDeprecated.length === 0) {
       return;
     }
-    deprecated[plugin._name] = {css: pluginCSSDeprecated};
+    if (plugin._name) deprecated[plugin._name] = {css: pluginCSSDeprecated};
   });
   return deprecated;
 };

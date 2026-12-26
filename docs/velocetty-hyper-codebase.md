@@ -9578,15 +9578,24 @@ Biome is now the primary linter. Some rules remain disabled while legacy
 violations are refactored. Track progress in roadmap item 1.4.8 and log rule
 enablement here as each one is reintroduced:
 
-- `noExplicitAny`
+- `noExplicitAny` — enabled 2026-12-26.
 
-- `noNonNullAssertion`
+- `noNonNullAssertion` — enabled 2026-12-26.
 
-- `useNodejsImportProtocol`
+- `useNodejsImportProtocol` — enabled 2026-12-26.
 
-- `useExhaustiveDependencies`
+- `useExhaustiveDependencies` — enabled 2026-12-26.
 
-- a11y rule set
+- `noStaticElementInteractions` — enabled 2026-12-26.
+
+- `noSvgWithoutTitle` — enabled 2026-12-26.
+
+- `useKeyWithClickEvents` — enabled 2026-12-26.
+
+- `useValidAnchor` — enabled 2026-12-26.
+
+The remaining `biome-ignore` comments mark plugin compatibility boundaries and
+deliberate React effect triggers; each states its reason beside the code.
 
 ## 7. User interface design
 

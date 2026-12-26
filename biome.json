@@ -29,26 +29,26 @@
         "noBannedTypes": "off"
       },
       "a11y": {
-        "noStaticElementInteractions": "off",
-        "noSvgWithoutTitle": "off",
-        "useKeyWithClickEvents": "off",
-        "useValidAnchor": "off"
+        "noStaticElementInteractions": "error",
+        "noSvgWithoutTitle": "error",
+        "useKeyWithClickEvents": "error",
+        "useValidAnchor": "error"
       },
       "correctness": {
         "noConstantCondition": "off",
         "noInvalidUseBeforeDeclaration": "off",
         "noInnerDeclarations": "off",
         "noVoidTypeReturn": "off",
-        "useExhaustiveDependencies": "off"
+        "useExhaustiveDependencies": "error"
       },
       "style": {
-        "noNonNullAssertion": "off",
-        "useNodejsImportProtocol": "off",
+        "noNonNullAssertion": "error",
+        "useNodejsImportProtocol": "error",
         "useShorthandFunctionType": "off"
       },
       "suspicious": {
         "noArrayIndexKey": "off",
-        "noExplicitAny": "off",
+        "noExplicitAny": "error",
         "noImplicitAnyLet": "off",
         "noNonNullAssertedOptionalChain": "off",
         "useIterableCallbackReturn": "off"

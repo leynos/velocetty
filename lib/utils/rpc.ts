@@ -24,7 +24,9 @@ export type RpcClientIpc = {
   // The returns are `void` because the client discards them. Electron's own
   // declarations return `this` so calls can be chained; naming that here would
   // force every double to hand back a renderer object it does not have.
+  // biome-ignore lint/suspicious/noExplicitAny: Electron IPC listeners accept channel-specific payloads and reject a contravariant unknown tail
   on(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void): void;
+  // biome-ignore lint/suspicious/noExplicitAny: Electron IPC removal must use the same channel-specific listener signature as registration
   removeListener(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void): void;
   send(channel: string, ...args: unknown[]): void;
 };

@@ -128,7 +128,7 @@ export type session = {
 export type sessionState = Immutable<{
   sessions: Partial<Record<string, session>>;
   activeUid: string | null;
-  write?: any;
+  write?: unknown;
 }>;
 
 export type ITermGroupReducer = Reducer<ITermState, HyperActions>;
@@ -138,25 +138,29 @@ export type IUiReducer = Reducer<uiState, HyperActions>;
 export type ISessionReducer = Reducer<sessionState, HyperActions>;
 
 import type {Middleware, Reducer} from 'redux';
+/** Hyper plugins supply heterogeneous extension hooks with no common call signature. */
+// biome-ignore lint/suspicious/noExplicitAny: the upstream Hyper plugin hook boundary accepts incompatible callback shapes
+type HyperPluginExtensionHook = any;
+
 export type hyperPlugin = {
-  getTabProps: any;
-  getTabsProps: any;
+  getTabProps: HyperPluginExtensionHook;
+  getTabsProps: HyperPluginExtensionHook;
   getTabDecorationProviders?: () => TabDecorationProvider[];
-  getTermGroupProps: any;
-  getTermProps: any;
-  mapHeaderDispatch: any;
-  mapHyperDispatch: any;
-  mapHyperTermDispatch: any;
-  mapNotificationsDispatch: any;
-  mapTermsDispatch: any;
-  mapHeaderState: any;
-  mapHyperState: any;
-  mapHyperTermState: any;
-  mapNotificationsState: any;
-  mapTermsState: any;
+  getTermGroupProps: HyperPluginExtensionHook;
+  getTermProps: HyperPluginExtensionHook;
+  mapHeaderDispatch: HyperPluginExtensionHook;
+  mapHyperDispatch: HyperPluginExtensionHook;
+  mapHyperTermDispatch: HyperPluginExtensionHook;
+  mapNotificationsDispatch: HyperPluginExtensionHook;
+  mapTermsDispatch: HyperPluginExtensionHook;
+  mapHeaderState: HyperPluginExtensionHook;
+  mapHyperState: HyperPluginExtensionHook;
+  mapHyperTermState: HyperPluginExtensionHook;
+  mapNotificationsState: HyperPluginExtensionHook;
+  mapTermsState: HyperPluginExtensionHook;
   middleware: Middleware;
-  onRendererUnload: any;
-  onRendererWindow: any;
+  onRendererUnload: HyperPluginExtensionHook;
+  onRendererWindow: HyperPluginExtensionHook;
   reduceSessions: ISessionReducer;
   reduceTermGroups: ITermGroupReducer;
   reduceUI: IUiReducer;
@@ -403,7 +407,7 @@ export type TermProps = {
   modifierKeys: Immutable<{altIsMeta: boolean; cmdIsMeta: boolean}>;
   onActive: () => void;
   onCloseSearch: () => void;
-  onContextMenu: (selection: any) => void;
+  onContextMenu: (selection: string) => void;
   onCursorMove?: (cursorFrame: {x: number; y: number; width: number; height: number; col: number; row: number}) => void;
   onData: (data: string) => void;
   onOpenSearch: () => void;

@@ -14,6 +14,19 @@ const Notifications = forwardRef(function Notifications(
   props: NotificationsProps,
   ref: React.ForwardedRef<HTMLDivElement>
 ) {
+  const downloadLink = props.updateReleaseUrl ? (
+    <a
+      style={{color: '#000', cursor: 'pointer', textDecoration: 'underline', fontWeight: 'bold'}}
+      onClick={(event) => {
+        void globalThis.require('electron').shell.openExternal(event.currentTarget.href);
+        event.preventDefault();
+      }}
+      href={props.updateReleaseUrl}
+    >
+      Download
+    </a>
+  ) : null;
+
   return (
     <div className={styles.notificationsView} ref={ref}>
       {props.customChildrenBefore}
@@ -90,8 +103,14 @@ const Notifications = forwardRef(function Notifications(
           </a>
           ).{' '}
           {props.updateCanInstall ? (
-            <a
+            <button
+              type="button"
               style={{
+                border: 0,
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                padding: 0,
                 cursor: 'pointer',
                 textDecoration: 'underline',
                 fontWeight: 'bold'
@@ -99,23 +118,9 @@ const Notifications = forwardRef(function Notifications(
               onClick={props.onUpdateInstall}
             >
               Restart
-            </a>
+            </button>
           ) : (
-            <a
-              style={{
-                color: '#000',
-                cursor: 'pointer',
-                textDecoration: 'underline',
-                fontWeight: 'bold'
-              }}
-              onClick={(ev) => {
-                void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
-                ev.preventDefault();
-              }}
-              href={props.updateReleaseUrl!}
-            >
-              Download
-            </a>
+            downloadLink
           )}
           .{' '}
         </Notification>
