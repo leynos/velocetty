@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {_electron} from 'playwright';
-import {createIsolatedE2EEnvironment, waitForRendererReady} from './electron-e2e-helpers';
+import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
 const launchTest = process.env.RUN_E2E === '1' ? test : test.skip;
 /** Exercises the image addon inside Playwright's serialized page callback. */
 const measureSixelImageUsage = async () => {
@@ -61,7 +61,7 @@ launchTest(
       const binary = await Bun.file('node_modules/electron/path.txt').text();
       const app = await _electron.launch({
         executablePath: path.resolve('node_modules/electron/dist', binary.trim()),
-        args: [path.resolve('dist/app')],
+        args: [...resolveLaunchConfig().launchArgs, path.resolve('dist/app')],
         env: {...profile.env, RUN_E2E: '1'}
       });
       try {
