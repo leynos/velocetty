@@ -1368,6 +1368,21 @@ a slow refresh.
 events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
 correlated measurements in an isolated test session.
 
+### Link hit resolution
+
+`lib/utils/xterm-link-hit.ts` is the only reader of xterm 5.3.0's private
+linkifier providers and mouse service. It checks the pinned version and private
+shape before resolving a terminal pointer hit, prefers OSC 8 over detected web
+links, and fails closed when the shape changes. The captured target flows
+through the renderer dispatcher to the main process, which validates HTTP(S)
+again before calling the external opener. Clipboard commands keep the original
+URL string and visible anchor label separate.
+
+Issues #319 and #321 must recheck provider ordering, mouse coordinates and OSC
+8 ranges when upgrading xterm. Port this adapter or replace it with a supported
+hit-test API before changing the pinned version. Unit tests in
+`test/unit/link-hit.test.ts` cover priority, scrollback and the failure path.
+
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 
 See the [hidden terminal replay investigation](hidden-terminal-replay.md) for
