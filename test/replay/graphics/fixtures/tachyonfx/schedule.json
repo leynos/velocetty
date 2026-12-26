@@ -1,0 +1,32 @@
+{
+  "sourceRevision": "67bfe90adf89e48952baec36e73bc00f27e49242",
+  "recording": "reviewed PTY trace; frame timing follows the host clock",
+  "trace": "dashboard.raw.gz",
+  "gzipSha256": "e5ef34355ef94d4f5ecfece1cf0ee0e3e6fcf57f1a6aa7348b0131c2d249d1ff",
+  "rawSha256": "ccad791ef5a282859eab7b43c398126ea7e1cadee6dbc1852af55ce5c23c78f5",
+  "geometry": [80, 24],
+  "events": [
+    {
+      "elapsedMs": 515,
+      "key": "1"
+    },
+    {
+      "elapsedMs": 1008,
+      "key": "2"
+    },
+    {
+      "elapsedMs": 1508,
+      "key": "3"
+    },
+    {
+      "elapsedMs": 2008,
+      "key": "c"
+    },
+    {
+      "elapsedMs": 2508,
+      "key": "q"
+    }
+  ],
+  "exitCode": 0,
+  "rawBytes": 85233
+}
