@@ -30,7 +30,8 @@ export const createRendererExternalsPlugin = (useSnapshot = true): Plugin => {
         const runtimeRequirePath = resolveRendererExternalPath(importPath);
         // The snapshot supplies relative virtual paths. Keep bare imports such as
         // React external so plugins and the renderer share the same instance.
-        if (!runtimeRequirePath || (!useSnapshot && runtimeRequirePath.startsWith('./'))) {
+        if (!runtimeRequirePath) return null;
+        if (!useSnapshot && runtimeRequirePath.startsWith('./')) {
           return null;
         }
         return {
