@@ -11,7 +11,7 @@ const regParts = [
   {key: 'command', name: '', value: `${appPath} "%V"`},
   {name: '', value: 'Open &Hyper here'},
   {name: 'Icon', value: `${appPath}`}
-];
+] as const;
 
 function addValues(hyperKey: HKEY, commandKey: HKEY) {
   try {

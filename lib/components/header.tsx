@@ -106,9 +106,10 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
   const {isMac} = props;
   const {borderColor} = props;
   let title = 'Hyper';
-  if (props.tabs.length === 1 && props.tabs[0].title) {
+  const onlyTab = props.tabs.length === 1 ? props.tabs[0] : undefined;
+  if (onlyTab?.title) {
     // if there's only one tab we use its title as the window title
-    title = props.tabs[0].title;
+    title = onlyTab.title;
   }
   const {hambMenu, winCtrls} = getWindowHeaderConfig();
   const left = winCtrls === 'left';
@@ -121,14 +122,14 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
       ariaLabel: props.minimizeWindowAria,
       href: './renderer/assets/icons.svg#minimize-window',
       onClick: handleMinimizeClick,
-      className: headerIconButtonClass
+      className: headerIconButtonClass || ''
     },
     {
       key: 'maximize',
       ariaLabel: props.maximized ? props.restoreWindowAria : props.maximizeWindowAria,
       href: maxButtonHref,
       onClick: handleMaximizeClick,
-      className: headerIconButtonClass
+      className: headerIconButtonClass || ''
     },
     {
       key: 'close',

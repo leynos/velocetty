@@ -27,7 +27,7 @@ test('app/start.ts imports runtime globals from typings, not lib project files',
   expect(appStartSource).not.toContain("import type {VelocettyRuntimeGlobals} from '../lib/utils/remote-plugins';");
 });
 
-test('typecheck project inherits noImplicitOverride from the strict base', async () => {
+test('typecheck project inherits strict compiler flags from the base', async () => {
   const [baseSource, typecheckSource] = await Promise.all([
     readWorkspaceFile('tsconfig.base.json'),
     readWorkspaceFile('tsconfig.typecheck.json')
@@ -41,4 +41,6 @@ test('typecheck project inherits noImplicitOverride from the strict base', async
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature');
   expect(baseConfig).toHaveProperty('compilerOptions.exactOptionalPropertyTypes', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.exactOptionalPropertyTypes');
+  expect(baseConfig).toHaveProperty('compilerOptions.noUncheckedIndexedAccess', true);
+  expect(typecheckConfig).not.toHaveProperty('compilerOptions.noUncheckedIndexedAccess');
 });

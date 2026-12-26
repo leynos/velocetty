@@ -1,5 +1,6 @@
 /** @file Verifies explicit write outcomes and action ownership without action mutation. */
 import {expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import {pluginOutputEnvelope, readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {fixture} from '../testUtils/plugin-output-fixture';
@@ -46,7 +47,7 @@ test('a frozen original source action remains unchanged through the full real wr
   f.store.dispatch(action);
   expect(action).toEqual(before);
   expect(Reflect.ownKeys(action)).toEqual(Reflect.ownKeys(before));
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([offset]);
   f.close();

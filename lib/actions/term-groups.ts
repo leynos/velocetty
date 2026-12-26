@@ -91,7 +91,8 @@ export function requestTermGroup({activeUid: requestedActiveUid, profile: reques
 export function setActiveGroup(uid: string) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     const {termGroups} = getState();
-    dispatch(setActiveSession(termGroups.activeSessions[uid]));
+    const sessionUid = Object.entries(termGroups.activeSessions).find(([groupUid]) => groupUid === uid)?.[1];
+    if (sessionUid !== undefined) dispatch(setActiveSession(sessionUid));
   };
 }
 

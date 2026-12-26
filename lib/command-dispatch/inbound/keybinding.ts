@@ -148,8 +148,8 @@ export const createKeybindingBinder = (dependencies: KeybindingBinderDependencie
       instance.reset();
       reported = new Set();
 
-      for (const shortcut of Object.keys(keys)) {
-        bindShortcut(instance, shortcut, asCommandId(keys[shortcut]));
+      for (const [shortcut, commandId] of Object.entries(keys)) {
+        bindShortcut(instance, shortcut, asCommandId(commandId));
       }
 
       boundCommandIds = nextBoundCommandIds;

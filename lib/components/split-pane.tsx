@@ -40,7 +40,10 @@ const KEYBOARD_PAGE_RESIZE_STEP = 0.1;
 
 const resizeAdjacentPanes = (sizes: number[], index: number, nextLeadingPaneSize: number) => {
   const nextSizes = [...sizes];
-  const pairTotal = sizes[index] + sizes[index + 1];
+  const leadingSize = sizes.at(index);
+  const trailingSize = sizes.at(index + 1);
+  if (leadingSize === undefined || trailingSize === undefined) return nextSizes;
+  const pairTotal = leadingSize + trailingSize;
   const clampedLeadingPaneSize = Math.min(Math.max(nextLeadingPaneSize, 0), pairTotal);
 
   nextSizes[index] = clampedLeadingPaneSize;
@@ -192,17 +195,20 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
 
     const axis = dragPointerAxisRef.current;
     const i = paneIndex.current;
+    const leadingSize = sizes_.at(i);
+    const trailingSize = sizes_.at(i + 1);
+    if (leadingSize === undefined || trailingSize === undefined) return;
     const pointer = ev[axis];
     const dividerPosition = pointer - dragOffset.current;
     const d = Math.abs(dragPanePosition.current - pointer) / paneContainerSize.current;
     if (pointer > dragPanePosition.current) {
-      const clampedDelta = Math.min(d, sizes_[i + 1]);
-      sizes_[i] += clampedDelta;
-      sizes_[i + 1] -= clampedDelta;
+      const clampedDelta = Math.min(d, trailingSize);
+      sizes_[i] = leadingSize + clampedDelta;
+      sizes_[i + 1] = trailingSize - clampedDelta;
     } else {
-      const clampedDelta = Math.min(d, sizes_[i]);
-      sizes_[i] -= clampedDelta;
-      sizes_[i + 1] += clampedDelta;
+      const clampedDelta = Math.min(d, leadingSize);
+      sizes_[i] = leadingSize - clampedDelta;
+      sizes_[i + 1] = trailingSize + clampedDelta;
     }
     dragTarget.current?.style.setProperty(dragD2Ref.current, `${dividerPosition}px`);
     if (lastEmittedSizesRef.current && sizes_.every((size, index) => size === lastEmittedSizesRef.current?.[index])) {
@@ -235,8 +241,10 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
 
   const handleKeyResize = (event: React.KeyboardEvent<HTMLElement>, index: number) => {
     const sizes_ = getSizes();
-    const currentLeadingPaneSize = sizes_[index];
-    const pairTotal = currentLeadingPaneSize + sizes_[index + 1];
+    const currentLeadingPaneSize = sizes_.at(index);
+    const trailingPaneSize = sizes_.at(index + 1);
+    if (currentLeadingPaneSize === undefined || trailingPaneSize === undefined) return;
+    const pairTotal = currentLeadingPaneSize + trailingPaneSize;
     const nextLeadingPaneSize = computeKeyResizeTarget(
       event.key,
       propsRef.current.direction === 'vertical',
@@ -259,6 +267,7 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
   // sizes, sometimes flex fails to calculate the
   // right height for the horizontal panes
   const sizes = props.sizes || Array.from({length: children.length}, () => 1 / children.length);
+  const sizeAt = (index: number) => sizes.at(index) ?? 1 / children.length;
   return (
     <div
       className={`${splitpanePanesClass} ${direction === 'vertical' ? splitpanePanesVerticalClass : splitpanePanesHorizontalClass}`}
@@ -266,10 +275,12 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
     >
       {children.map((child, i) => {
         const cumulativeBefore = sum(sizes.slice(0, i));
+        const leadingSize = sizeAt(i);
+        const trailingSize = sizeAt(i + 1);
         const style = {
           // flexBasis doesn't work for the first horizontal pane, height need to be specified
-          [sizeProperty]: `${sizes[i] * 100}%`,
-          flexBasis: `${sizes[i] * 100}%`,
+          [sizeProperty]: `${leadingSize * 100}%`,
+          flexBasis: `${leadingSize * 100}%`,
           flexGrow: 0
         };
 
@@ -287,8 +298,8 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
                 aria-label="Resize panes"
                 aria-orientation={separatorOrientation}
                 aria-valuemin={Math.round(cumulativeBefore * 100)}
-                aria-valuemax={Math.round((cumulativeBefore + sizes[i] + sizes[i + 1]) * 100)}
-                aria-valuenow={Math.round((cumulativeBefore + sizes[i]) * 100)}
+                aria-valuemax={Math.round((cumulativeBefore + leadingSize + trailingSize) * 100)}
+                aria-valuenow={Math.round((cumulativeBefore + leadingSize) * 100)}
                 style={{backgroundColor: borderColor}}
                 className={`${splitpaneDividerClass} ${direction === 'vertical' ? splitpaneDividerVerticalClass : splitpaneDividerHorizontalClass}`}
               />

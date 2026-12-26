@@ -187,8 +187,8 @@ export const getRuntimePluginKeybindings = (cfg: Pick<configOptions, 'plugins'>)
       continue;
     }
 
-    Object.keys(manifest.keybindings).forEach((commandId) => {
-      accumulator[commandId] = [...manifest.keybindings[commandId]];
+    Object.entries(manifest.keybindings).forEach(([commandId, keys]) => {
+      accumulator[commandId] = [...keys];
     });
   }
   return accumulator;

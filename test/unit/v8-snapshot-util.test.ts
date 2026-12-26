@@ -158,7 +158,7 @@ const assertSnapshotBootstrapResult = ({
     exports: `custom:${virtualModuleName}`
   });
   expect(setGlobalsCalls).toHaveLength(1);
-  expect(setGlobalsCalls[0].at(-1)).toBe(runtimeRequire);
+  expect(setGlobalsCalls[0]?.at(-1)).toBe(runtimeRequire);
 
   restoreBootstrap();
   expect(moduleContainer._load).not.toBe(installedLoad);

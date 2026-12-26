@@ -2,6 +2,7 @@
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
+import {requiredAt} from '../../testUtils/required-at';
 import type SessionClass from '../../../app/session';
 import type {SessionRuntimePorts} from '../../../app/session';
 import {registerModuleMock} from '../../testUtils/mock-module';
@@ -131,16 +132,16 @@ test('destroy flushes buffered output before killing the PTY and ignores later o
   const session = new Session({uid: 'session', profile: 'work'}, f.ports);
   const output = observe(session, f.order);
   f.order.length = 0;
-  f.ptys[0].emitData('buffered');
+  requiredAt(f.ptys, 0).emitData('buffered');
   expect(output).toEqual([]);
   session.destroy();
   expect(f.order).toEqual(['data', 'kill', 'exit']);
   expect(output).toEqual(['sessionbuffered']);
-  expect(f.ptys[0].kills).toBe(1);
-  f.ptys[0].emitData('late');
+  expect(requiredAt(f.ptys, 0).kills).toBe(1);
+  requiredAt(f.ptys, 0).emitData('late');
   session.destroy();
   expect(output).toEqual(['sessionbuffered']);
-  expect(f.ptys[0].kills).toBe(1);
+  expect(requiredAt(f.ptys, 0).kills).toBe(1);
 });
 
 test('a finished PTY flushes before exit and destroy after end never kills it', () => {
@@ -148,14 +149,14 @@ test('a finished PTY flushes before exit and destroy after end never kills it', 
   const session = new Session({uid: 'session', profile: 'work'}, f.ports);
   const output = observe(session, f.order);
   f.order.length = 0;
-  f.ptys[0].emitData('final');
+  requiredAt(f.ptys, 0).emitData('final');
   f.advance(1000);
-  f.ptys[0].emitExit(1);
+  requiredAt(f.ptys, 0).emitExit(1);
   expect(f.order).toEqual(['data', 'exit']);
   expect(output).toEqual(['sessionfinal']);
   expect(session.ended).toBe(true);
   session.destroy();
-  expect(f.ptys[0].kills).toBe(0);
+  expect(requiredAt(f.ptys, 0).kills).toBe(0);
   expect(f.order).toEqual(['data', 'exit']);
 });
 
@@ -165,11 +166,11 @@ test('a fast failure without fallback logs and flushes its diagnostic without ex
   const output = observe(session, f.order);
   f.order.length = 0;
   f.advance(12);
-  f.ptys[0].emitExit(2);
+  requiredAt(f.ptys, 0).emitExit(2);
   expect(f.order).toEqual(['warn', 'data']);
   expect(f.warnings).toHaveLength(1);
-  expect(f.warnings[0]).toContain('No fallback available');
-  expect(output).toEqual([`session${f.warnings[0].replaceAll('\n', '\r\n')}`]);
+  expect(requiredAt(f.warnings, 0)).toContain('No fallback available');
+  expect(output).toEqual([`session${requiredAt(f.warnings, 0).replaceAll('\n', '\r\n')}`]);
   expect(session.ended).toBe(false);
   expect(f.spawns).toHaveLength(1);
   session.destroy();
@@ -188,7 +189,7 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
     const output = observe(session, f.order);
     f.order.length = 0;
     f.advance(20);
-    f.ptys[0].emitExit(1);
+    requiredAt(f.ptys, 0).emitExit(1);
     expect(f.order).toEqual(['warn', 'data', 'spawn', 'ready']);
     expect(f.spawns[1]).toEqual([
       expectedShell,
@@ -203,7 +204,7 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
     session.batcher?.flush();
     expect(f.order).toEqual(['warn', 'data', 'spawn', 'ready', 'data']);
     expect(output.at(-1)).toBe('sessionreplacement output');
-    expect(f.ptys[0].kills).toBe(0);
+    expect(requiredAt(f.ptys, 0).kills).toBe(0);
     session.destroy();
   }
 });

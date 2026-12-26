@@ -59,7 +59,8 @@ const insertRebalance = (oldSizes: ImmutableType<number[]>, index: number) => {
 
 // Spread out the removed size to all the existing sizes:
 const removalRebalance = (oldSizes: ImmutableType<number[]>, index: number) => {
-  const removedSize = oldSizes[index];
+  const removedSize = oldSizes.asMutable().at(index);
+  if (removedSize === undefined || oldSizes.length <= 1) return oldSizes;
   const increase = removedSize / (oldSizes.length - 1);
   return Immutable(
     oldSizes
@@ -213,7 +214,9 @@ const detachFromParent = (state: ITermState, parent: ITermGroup, parentUid: stri
   if (newChildren.length === 1) {
     // Since we only have one child left,
     // we can merge the parent and child into one group:
-    const child = getTermGroup(state.termGroups, newChildren[0]);
+    const onlyChildUid = newChildren.at(0);
+    if (onlyChildUid === undefined) return state;
+    const child = getTermGroup(state.termGroups, onlyChildUid);
     return replaceParent(state, parent, child);
   }
 

@@ -58,8 +58,9 @@ export const createMenu = (
   // We take only first shortcut in array for each command
   const allCommandKeys = getDecoratedKeymaps();
   const commandKeys: Record<string, string> = {};
-  for (const command of Object.keys(allCommandKeys)) {
-    commandKeys[command] = allCommandKeys[command][0];
+  for (const [command, keys] of Object.entries(allCommandKeys)) {
+    const firstKey = keys.at(0);
+    if (firstKey !== undefined) commandKeys[command] = firstKey;
   }
 
   let updateChannel = 'stable';

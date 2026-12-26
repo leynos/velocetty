@@ -186,7 +186,11 @@ const jsonEquals = (left: JsonValue, right: JsonValue): boolean => {
   if (leftKeys.length !== Object.keys(right).length) {
     return false;
   }
-  return leftKeys.every((key) => has(right, key) && jsonEquals(left[key], right[key]));
+  const rightEntries = new Map(Object.entries(right));
+  return Object.entries(left).every(([key, leftValue]) => {
+    const rightValue = rightEntries.get(key);
+    return rightValue !== undefined && jsonEquals(leftValue, rightValue);
+  });
 };
 
 /** Accumulates issues while walking one value against one schema. */
@@ -212,6 +216,9 @@ export const validateAgainstSchema = (schema: JsonObject, value: unknown): Comma
   return walk.issues;
 };
 
+const schemaConstValue = (schema: JsonObject): JsonValue | undefined =>
+  Object.entries(schema).find(([key]) => key === 'const')?.[1];
+
 const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, schemaPath: string, walk: Walk): void => {
   const types = has(schema, 'type') ? asStringList(schema['type']) : [];
   if (types.length > 0) {
@@ -223,8 +230,8 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
     }
   }
 
-  const constValue = schema['const'];
-  if (has(schema, 'const') && !jsonEquals(constValue, value)) {
+  const constValue = schemaConstValue(schema);
+  if (constValue !== undefined && !jsonEquals(constValue, value)) {
     report(walk, 'const', instancePath, `${schemaPath}/const`, `should be equal to ${describe(constValue)}`);
   }
 
@@ -294,11 +301,13 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
     }
   }
 
+  const valueEntries = new Map(Object.entries(value));
   for (const [name, childSchema] of Object.entries(known)) {
-    if (!Object.hasOwn(value, name) || !isJsonObject(childSchema)) {
+    const propertyValue = valueEntries.get(name);
+    if (propertyValue === undefined || !isJsonObject(childSchema)) {
       continue;
     }
-    walkNode(childSchema, value[name], `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, walk);
+    walkNode(childSchema, propertyValue, `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, walk);
   }
 
   if (schema['additionalProperties'] === false) {

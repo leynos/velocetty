@@ -391,7 +391,7 @@ export const subscribe = (fn: Function) => {
 function getPaths() {
   return {
     plugins: plugins.plugins.map((name) => {
-      return path.resolve(pluginPath, 'node_modules', name.split('#')[0]);
+      return path.resolve(pluginPath, 'node_modules', name.split('#', 1).join(''));
     }),
     localPlugins: plugins.localPlugins.map((name) => {
       return path.resolve(localPath, name);

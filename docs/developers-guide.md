@@ -1759,21 +1759,21 @@ those flags.
 ### Local gates do not cover the whole build surface
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
-inherits `strict`, `useUnknownInCatchVariables`,
-`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`, and
-`verbatimModuleSyntax` from `tsconfig.base.json`. It relaxes
-`noUncheckedIndexedAccess`. It includes `app/`, `lib/`, `cli/`, `typings/`,
+inherits `strict`, `useUnknownInCatchVariables`, `noImplicitOverride`,
+`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`,
+`noUncheckedIndexedAccess`, and `verbatimModuleSyntax` from
+`tsconfig.base.json`. It includes `app/`, `lib/`, `cli/`, `typings/`,
 `shared/src/`, and `test/`.
 
-Those remaining relaxations are a measured ratchet, not an oversight. Enabling
-`noImplicitOverride` required 17 `TS4114` repairs across five files. An earlier
-attempt to turn every base flag on reported 408 errors across 69 files;
-`noUncheckedIndexedAccess` accounts for most of them, because
+The strictness flags were enabled incrementally. `noImplicitOverride` required
+17 `TS4114` repairs across five files. An earlier attempt to turn every base
+flag on reported 408 errors across 69 files. On this stack,
+`noUncheckedIndexedAccess` surfaced 271 diagnostics, including test fixtures
+and the optional-property interactions introduced by the preceding ratchet
+step. Checked fixture access now fails clearly when an expected entry is
+missing; production code guards genuinely optional lookups.
 `seamless-immutable` maps an immutable record to an index access that yields
-`T | undefined`. Strict nullability, which is now on, is what catches the
-defects that matter: a lookup that can miss, a callback that can be absent, and
-a `catch` binding that is `unknown`. The index-access flag is the next step on
-the ratchet, one directory at a time.
+`T | undefined`, so those lookups also need explicit handling.
 
 Enabling `exactOptionalPropertyTypes` resolved 84 diagnostics on the current
 stack. Local contracts admit explicit `undefined` only where producers already

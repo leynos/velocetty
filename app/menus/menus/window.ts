@@ -1,7 +1,7 @@
 /** @file Builds the Window menu template for tab and pane navigation. */
 import type {MenuItemConstructorOptions} from 'electron';
 
-import {makeMenuCommandExecutor, type MenuCommandRunner} from './utils';
+import {makeMenuCommandExecutor, optionalAccelerator, type MenuCommandRunner} from './utils';
 import {asCommandId} from '../../utils/shared-ids';
 
 const windowMenu = (
@@ -17,7 +17,7 @@ const windowMenu = (
     const label = i === 9 ? 'Last' : `${i}`;
     tabJump.push({
       label,
-      accelerator: commandKeys[`tab:jump:${label.toLowerCase()}`],
+      ...optionalAccelerator(commandKeys[`tab:jump:${label.toLowerCase()}`]),
       click: (_item, focusedWindow) => {
         execWithBrowserWindow(asCommandId(`tab:jump:${label.toLowerCase()}`), focusedWindow);
       }
@@ -29,7 +29,7 @@ const windowMenu = (
     submenu: [
       {
         role: 'minimize',
-        accelerator: commandKeys['window:minimize']
+        ...optionalAccelerator(commandKeys['window:minimize'])
       },
       {
         type: 'separator'
@@ -37,21 +37,21 @@ const windowMenu = (
       {
         // It's the same thing as clicking the green traffc-light on macOS
         role: 'zoom',
-        accelerator: commandKeys['window:zoom']
+        ...optionalAccelerator(commandKeys['window:zoom'])
       },
       {
         label: 'Select Tab',
         submenu: [
           {
             label: 'Previous',
-            accelerator: commandKeys['tab:prev'],
+            ...optionalAccelerator(commandKeys['tab:prev']),
             click: (_item, focusedWindow) => {
               execWithBrowserWindow(asCommandId('tab:prev'), focusedWindow);
             }
           },
           {
             label: 'Next',
-            accelerator: commandKeys['tab:next'],
+            ...optionalAccelerator(commandKeys['tab:next']),
             click: (_item, focusedWindow) => {
               execWithBrowserWindow(asCommandId('tab:next'), focusedWindow);
             }
@@ -70,14 +70,14 @@ const windowMenu = (
         submenu: [
           {
             label: 'Previous',
-            accelerator: commandKeys['pane:prev'],
+            ...optionalAccelerator(commandKeys['pane:prev']),
             click: (_item, focusedWindow) => {
               execWithBrowserWindow(asCommandId('pane:prev'), focusedWindow);
             }
           },
           {
             label: 'Next',
-            accelerator: commandKeys['pane:next'],
+            ...optionalAccelerator(commandKeys['pane:next']),
             click: (_item, focusedWindow) => {
               execWithBrowserWindow(asCommandId('pane:next'), focusedWindow);
             }
@@ -98,7 +98,7 @@ const windowMenu = (
       },
       {
         role: 'togglefullscreen',
-        accelerator: commandKeys['window:toggleFullScreen']
+        ...optionalAccelerator(commandKeys['window:toggleFullScreen'])
       }
     ]
   };

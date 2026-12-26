@@ -1,5 +1,6 @@
 /** @file Deterministic request polling, serialization and cancellation through probe ports. */
 import {afterEach, expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import type {ShortcutProbePorts} from '../../app/config/e2e-shortcut-probe';
 import {
   getElectronMock,
@@ -97,8 +98,8 @@ test.serial('requests stay serialized, retain tokens and read appended lines onl
         isAttached: () => false,
         async sendCommand() {
           const index = presses++;
-          starts[index].resolve();
-          await releases[index].promise;
+          requiredAt(starts, index).resolve();
+          await requiredAt(releases, index).promise;
           return {result: {value: []}};
         }
       }
@@ -106,18 +107,18 @@ test.serial('requests stay serialized, retain tokens and read appended lines onl
   });
   const stop = f.start();
   try {
-    await starts[0].promise;
+    await requiredAt(starts, 0).promise;
     expect(f.order).toEqual(['barrier', 'read']);
     expect(f.barriers()).toBe(1);
     expect(presses).toBe(1);
     expect(f.polls).toEqual([]);
     f.state.contents += '#3\tctrl+o\n';
-    releases[0].resolve();
-    await starts[1].promise;
+    requiredAt(releases, 0).resolve();
+    await requiredAt(starts, 1).promise;
     expect(presses).toBe(2);
     expect(f.reads).toHaveLength(1);
     expect(f.polls).toEqual([]);
-    releases[1].resolve();
+    requiredAt(releases, 1).resolve();
     const poll = await f.nextPoll();
     expect(f.markers).toEqual([
       '[e2e] shortcut-probe dispatching #1',
@@ -126,9 +127,9 @@ test.serial('requests stay serialized, retain tokens and read appended lines onl
       '[e2e] shortcut-probe unbound #2 ctrl+m'
     ]);
     poll.run();
-    await starts[2].promise;
+    await requiredAt(starts, 2).promise;
     expect(f.reads).toHaveLength(2);
-    releases[2].resolve();
+    requiredAt(releases, 2).resolve();
     const pending = await f.nextPoll();
     expect(f.markers.slice(-2)).toEqual([
       '[e2e] shortcut-probe dispatching #3',
@@ -138,7 +139,7 @@ test.serial('requests stay serialized, retain tokens and read appended lines onl
     stop?.();
     expect(pending.cancelled).toBe(true);
     expect(f.removals()).toBe(1);
-    expect(f.reads[0].signal.aborted).toBe(true);
+    expect(requiredAt(f.reads, 0).signal.aborted).toBe(true);
     pending.run();
     expect(f.reads).toHaveLength(2);
     expect(presses).toBe(3);
@@ -177,7 +178,7 @@ test.serial('stop aborts an in-flight read and suppresses its late contents and 
   const stop = f.start();
   expect(f.reads).toHaveLength(1);
   stop?.();
-  expect(f.reads[0].signal.aborted).toBe(true);
+  expect(requiredAt(f.reads, 0).signal.aborted).toBe(true);
   pending.resolve('#1\tctrl+n\n');
   await pending.promise;
   await Promise.resolve();
@@ -222,7 +223,7 @@ test.serial('stop keeps the completion barrier until an active press succeeds or
     try {
       await begun.promise;
       stop?.();
-      expect(f.reads[0].signal.aborted).toBe(true);
+      expect(requiredAt(f.reads, 0).signal.aborted).toBe(true);
       expect(f.removals()).toBe(0);
       expect(f.polls).toEqual([]);
       if (shouldFail) pending.reject(new Error('press failed'));

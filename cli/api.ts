@@ -376,13 +376,13 @@ type NormalizedCliConfig = Omit<ParsedCliConfig, 'plugins' | 'localPlugins'> & {
  */
 function getPackageName(plugin: PluginSpecifier): PackageName {
   const isScoped = plugin[0] === '@';
-  const nameWithoutVersion = plugin.split('#')[0];
+  const nameWithoutVersion = plugin.split('#', 1).join('');
 
   if (isScoped) {
-    return packageName(`@${nameWithoutVersion.split('@')[1].replace('/', '%2f')}`);
+    return packageName(`@${nameWithoutVersion.slice(1).split('@', 1).join('').replace('/', '%2f')}`);
   }
 
-  return packageName(nameWithoutVersion.split('@')[0]);
+  return packageName(nameWithoutVersion.split('@', 1).join(''));
 }
 
 const getBasePluginSpecifier = (plugin: PluginSpecifier): PluginSpecifier => {

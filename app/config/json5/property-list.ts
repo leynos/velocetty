@@ -46,7 +46,7 @@ const readValueStartIndexAfterColon = (source: SourceText, window: ParseRange): 
   if (valueStartIndex === parserFailureSentinel || valueStartIndex >= window.limitIndex) {
     return {success: false};
   }
-  if (isInvalidValueStart(source[valueStartIndex])) return {success: false};
+  if (isInvalidValueStart(source.charAt(valueStartIndex))) return {success: false};
   return {success: true, value: valueStartIndex};
 };
 

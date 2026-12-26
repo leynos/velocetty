@@ -391,9 +391,9 @@ test('detectKeybindingConflicts ignores user overrides that replace runtime defa
 
 test('golden path runtime tab provider output is deterministic for identical context', () => {
   const manifest = runtimePluginManifests.find((candidate) => candidate.id === GOLDEN_PATH_PLUGIN_ID);
-  expect(manifest).toBeDefined();
-
-  const provider = manifest!.tabDecorationProviders[0];
+  if (!manifest) throw new Error('Missing golden path runtime plugin manifest.');
+  const provider = manifest.tabDecorationProviders[0];
+  if (!provider) throw new Error('Missing golden path tab provider.');
   const context = {
     tabId: 'tab-a',
     tabIndex: 1,

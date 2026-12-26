@@ -304,17 +304,17 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           if (winPos !== undefined) {
             [startX, startY] = winPos;
           } else if (focusedWindow) {
-            const points = focusedWindow.getPosition();
+            const [pointX, pointY] = windowUtils.requireWindowPosition(focusedWindow.getPosition());
             const currentScreen = screen.getDisplayNearestPoint({
-              x: points[0],
-              y: points[1]
+              x: pointX,
+              y: pointY
             });
 
-            const biggestX = points[0] + 100 + width - currentScreen.bounds.x;
-            const biggestY = points[1] + 100 + height - currentScreen.bounds.y;
+            const biggestX = pointX + 100 + width - currentScreen.bounds.x;
+            const biggestY = pointY + 100 + height - currentScreen.bounds.y;
 
-            startX = biggestX > currentScreen.size.width ? 50 : points[0] + 34;
-            startY = biggestY > currentScreen.size.height ? 50 : points[1] + 34;
+            startX = biggestX > currentScreen.size.width ? 50 : pointX + 34;
+            startY = biggestY > currentScreen.size.height ? 50 : pointY + 34;
           }
 
           if (!windowUtils.positionIsValid([startX, startY])) {
