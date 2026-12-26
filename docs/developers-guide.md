@@ -1207,8 +1207,20 @@ the default export. The renderer validates offsets with `isOutputByteOffset` in
 `lib/utils/output-byte-offset.ts`. Batching, IPC and renderer progress count
 decoded source text with `shared/src/utf8-byte-length.ts`. Run
 `bun bin/sync-output-runtime.ts` after changing that source or its accounting
-helper. The standalone app cannot resolve shared aliases at runtime. Its two
+helper. The standalone app cannot resolve shared aliases at runtime. Its four
 generated files under `app/utils` are compared byte for byte in the tests.
+
+The main output channel and renderer parser keep separate counters. Both use
+the admission checks in `shared/src/offset-admission.ts` and the arithmetic in
+`shared/src/offset-policy.ts`. A positive increment beyond the safe integer
+limit ends output for that generation before publication or parser scheduling.
+The last exact totals remain unchanged. Replacing the session creates fresh
+counters. A restore flush that closes the channel emits no barrier.
+
+Run `dafny verify shared/src/offset-policy.dfy` to check bounded addition,
+completion ranges, subtraction and hysteresis. The integer model assumes the
+runtime safe-integer guards. The channel tests exercise event delivery and
+replacement separately from the proof.
 
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed

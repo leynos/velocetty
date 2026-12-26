@@ -1,5 +1,8 @@
 /** @file Tracks unparsed PTY bytes for SessionOutputChannel and requests pause or resume. */
 
+import {advanceOffset, pendingBytes, remainPaused} from './utils/offset-policy';
+import {acceptsCompletion, isOutputByteOffset} from './utils/offset-admission';
+
 export const OUTPUT_HIGH_WATER_BYTES = 512 * 1024;
 export const OUTPUT_LOW_WATER_BYTES = 128 * 1024;
 
@@ -45,9 +48,14 @@ export class SessionOutputFlow {
 
   recordProduced(bytes: number): number {
     if (this.isClosed) return this.producedBytes;
-    if (!Number.isSafeInteger(bytes) || bytes <= 0) return this.producedBytes;
-    this.producedBytes += bytes;
-    if (!this.isPaused && this.pendingBytes >= OUTPUT_HIGH_WATER_BYTES) {
+    if (!isOutputByteOffset(bytes) || bytes === 0) return this.producedBytes;
+    const next = advanceOffset(this.producedBytes, bytes);
+    if (next === this.producedBytes) {
+      this.close();
+      return this.producedBytes;
+    }
+    this.producedBytes = next;
+    if (!this.isPaused && this.shouldPause()) {
       this.setPaused(true);
       this.isPaused = true;
       this.pauseCount += 1;
@@ -57,11 +65,11 @@ export class SessionOutputFlow {
   }
 
   acknowledge(bytes: number): boolean {
-    if (this.isClosed || !Number.isSafeInteger(bytes)) return false;
-    if (!this.isAcknowledgementInRange(bytes)) return false;
+    if (this.isClosed) return false;
+    if (!acceptsCompletion(this.acknowledgedBytes, this.producedBytes, bytes)) return false;
     if (bytes === this.acknowledgedBytes) return true;
     this.acknowledgedBytes = bytes;
-    if (this.isPaused && this.pendingBytes <= OUTPUT_LOW_WATER_BYTES) {
+    if (this.isPaused && !this.shouldPause()) {
       this.setPaused(false);
       this.isPaused = false;
       this.resumeCount += 1;
@@ -70,8 +78,8 @@ export class SessionOutputFlow {
     return true;
   }
 
-  private isAcknowledgementInRange(bytes: number): boolean {
-    return bytes >= this.acknowledgedBytes && bytes <= this.producedBytes;
+  private shouldPause(): boolean {
+    return remainPaused(this.isPaused, this.pendingBytes, OUTPUT_LOW_WATER_BYTES, OUTPUT_HIGH_WATER_BYTES);
   }
 
   reapplyPause(): void {
@@ -97,6 +105,6 @@ export class SessionOutputFlow {
   }
 
   private get pendingBytes(): number {
-    return this.producedBytes - this.acknowledgedBytes;
+    return pendingBytes(this.producedBytes, this.acknowledgedBytes);
   }
 }

@@ -127,7 +127,10 @@ export class SessionOutputRouter {
     if (!this.isCurrent(uid, channel)) return;
     const bytes = sessionOutputByteLength({uid, data});
     if (bytes === undefined || data === undefined) return;
-    channel.recordProduced(bytes);
+    if (!channel.recordProduced(bytes)) {
+      this.close(uid, channel);
+      return;
+    }
     this.emitData(data);
   }
 
