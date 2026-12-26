@@ -95,10 +95,12 @@ cover chunk boundaries within CSI sequences on both xterm versions.
 
 The staged 6.0 build also passed the short and 12-cycle stress cases on WebGL
 and DOM. Its WebGL short run matched 5.5 WebGL semantic state, guard crops and
-full-screen pictures at all 13 checkpoints. The DOM run matched 5.5 Canvas
-semantic state; cross-renderer PNG hashes differed, so guard pixels were
-checked for stability within the DOM run instead. Recheck these provisional
-results on the committed #321 revision before using them as migration evidence.
+full-screen pictures at all 13 checkpoints. That WebGL result remains
+provisional until the committed #321 revision can start with software WebGL on
+this host. The committed #321 DOM build passed the short and 12-cycle stress
+cases with all 13 checkpoints per cycle and the actual DOM backend. It matched
+5.5 Canvas semantic state; cross-renderer PNG hashes differed, so guard pixels
+were checked for stability within each DOM run instead.
 
 The results qualify parser state and the pixels sampled on this Xvfb display.
 They do not establish physical GPU behaviour, hardware timing or atomic
@@ -113,6 +115,7 @@ renderer before mount, set
 Xvfb. This selects `--disable-gpu` and X11 instead of
 `--use-angle=swiftshader`; the report still checks the actual backend. The
 refactored runner passed all 13 Canvas checkpoints on 5.3 and 5.5 with this
-setting. The committed #321 DOM build mounted but drew an all-black setup
-picture under `--disable-gpu`, so that run is recorded as an infrastructure
-failure and does not replace the provisional SwiftShader comparison above.
+setting. The first committed #321 DOM run mounted before its initial text paint
+and produced an all-black setup picture. Allowing the renderer 1.5 seconds to
+settle after probe installation made both the exact-head short and 12-cycle DOM
+runs pass; the black setup is retained as an infrastructure failure.
