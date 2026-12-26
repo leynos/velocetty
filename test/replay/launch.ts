@@ -8,9 +8,10 @@ import {installProbe} from './probe';
 type Probe = {page: Page; app: ElectronApplication; destination: string; actual: string};
 
 /** Example: runProbe captures a single isolated application with the requested renderer. */
-export async function runProbe(work: (probe: Probe) => Promise<void>) {
-  const [destination, entry, binary, backend] = process.argv.slice(2);
-  if (![destination, entry, binary].every(Boolean)) throw new Error('Expected destination, entry and Electron');
+export async function runProbe(work: (probe: Probe) => Promise<void>, script = 'exec sleep 900', suffix = '') {
+  const [root, entry, binary, backend] = process.argv.slice(2);
+  const destination = root + suffix;
+  if (![root, entry, binary].every(Boolean)) throw new Error('Expected destination, entry and Electron');
   if (!['webgl', 'canvas', 'dom'].includes(backend)) throw new Error('Specify a renderer');
   await mkdir(destination);
   const profile = await createIsolatedE2EEnvironment();
@@ -20,7 +21,7 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
     contents: JSON.stringify({
       config: {
         shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc', '-c', 'exec sleep 900'],
+        shellArgs: ['--noprofile', '--norc', '-c', script],
         webGLRendererMaxContexts: 1,
         webGLRenderer: backend === 'webgl',
         fontFamily: 'DejaVu Sans Mono',
