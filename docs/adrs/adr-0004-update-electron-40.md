@@ -101,9 +101,11 @@ packaging changes.[^electron-40-blog]
 - Address Electron 40 breaking changes such as the renderer clipboard API
   deprecations.[^electron-40-blog] The renderer `clipboard` module is now
   removed entirely (RFC 0019), so terminal paste and quick-edit copy route
-  through `clipboard.readFilePaths`, `clipboard.readText`, and
+  through `clipboard.readFileArguments`, `clipboard.readText`, and
   `clipboard.writeText` commands registered in `app/clipboard.ts` and invoked
-  with `lib/transport`.
+  with `lib/transport`. The main process quotes each path for the session owned
+  by the requesting window. Only a missing list or clipboard read failure falls
+  back to plain text. A refused list yields an empty string.
 - Validate macOS packaging outputs after the dSYM archive format change.
   [^electron-40-blog]
 

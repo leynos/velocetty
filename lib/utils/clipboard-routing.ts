@@ -17,31 +17,30 @@
  *
  * Cross-links:
  * - Component: `lib/components/term.tsx`
- * - Path formatting: `lib/utils/paste.ts`
+ * - Path formatting: `app/utils/clipboard-arguments.ts`
  */
-import processClipboard from './paste';
 
 /** Main-process clipboard operations the renderer may invoke. */
 export type ClipboardReadPorts = Readonly<{
-  readFilePaths: () => Promise<string[]>;
+  readFileArguments: () => Promise<string | null>;
   readText: () => Promise<string>;
 }>;
 
 /**
  * Resolves the text a paste should insert into the terminal.
  *
- * A copied file list is preferred and formatted for `platform`'s shell. When
+ * A copied file list is preferred and formatted for the destination shell. When
  * the clipboard holds no file list — or the file-list read fails — this falls
  * back to the clipboard's plain text.
  *
  * Example:
- * - With no copied files, `readPastePayload(ports, 'darwin')` resolves to the
+ * - With no copied files, `readPastePayload(ports)` resolves to the
  *   clipboard text.
  */
-export const readPastePayload = async (ports: ClipboardReadPorts, platform: string): Promise<string> => {
+export const readPastePayload = async (ports: ClipboardReadPorts): Promise<string> => {
   let formattedPaths: string | null = null;
   try {
-    formattedPaths = await processClipboard(ports.readFilePaths, platform);
+    formattedPaths = await ports.readFileArguments();
   } catch (error) {
     console.warn('Failed to read copied files from the clipboard.', error);
   }
