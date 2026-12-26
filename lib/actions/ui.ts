@@ -31,6 +31,7 @@ import {
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
+import type {LinkTarget} from '@shared/types/links';
 import {isExecutable} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
@@ -42,16 +43,16 @@ import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 import {selectTabStrip} from '../selectors/tab-strip';
 import {activateTab} from './tab-strip';
 
-export function openContextMenu(uid: string, selection: string) {
+export function openContextMenu(uid: string, selection: string, link?: LinkTarget) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: UI_CONTEXTMENU_OPEN,
       uid,
       effect() {
         const state = getState();
-        const show = !state.ui.quickEdit;
+        const show = Boolean(link) || !state.ui.quickEdit;
         if (show) {
-          transport.emit('open context menu', selection);
+          transport.emit('open context menu', {selection, ...(link && {link})});
         }
       }
     });

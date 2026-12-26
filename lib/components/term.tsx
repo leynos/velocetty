@@ -1,5 +1,4 @@
 /** @file Terminal renderer component and xterm integration. */
-import * as electron from 'electron';
 import React from 'react';
 
 import Color from 'color';
@@ -26,6 +25,7 @@ import {
   enqueueInputSendTimestamp
 } from '@shared/constants/runtime-telemetry';
 import {asRendererUid, asSessionId} from '@shared/types/common';
+import {asCommandId} from '@shared/types/commands';
 import type {RendererFallbackReason, RendererRuntimeMetrics, RendererType, RendererUid} from '@shared/types/common';
 import {isNumber} from '@shared/types/guards';
 import {CommandDispatcherContext} from '../command-dispatch/inbound/command-dispatcher-provider';
@@ -40,13 +40,12 @@ import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
 import {WebGLContextPool} from '../utils/webgl-context-pool';
+import {resolveTerminalLink} from '../utils/xterm-link-hit';
 
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
 
 import 'xterm/css/xterm.css';
-
-const {shell} = electron;
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
@@ -341,6 +340,15 @@ export default class Term extends React.PureComponent<
     transport.emit('info renderer', {uid: asSessionId(uid), type, reason, runtimeMetrics});
   }
 
+  private readonly openExternalLink = async (url: string): Promise<void> => {
+    const result = await this.context?.dispatcher.invoke(
+      {id: asCommandId('link.open'), args: {url}, source: 'ui'},
+      undefined,
+      {triggerEvent: undefined}
+    );
+    if (result?.status !== 'ok') throw new Error('Unable to open external link');
+  };
+
   private initializeTerminal() {
     const {props} = this;
 
@@ -356,7 +364,7 @@ export default class Term extends React.PureComponent<
       this.fitAddon = props.fitAddon!;
       this.searchAddon = props.searchAddon!;
     } else {
-      const activate = createWebLinkHandler(props.webLinksActivationKey, (url) => shell.openExternal(url));
+      const activate = createWebLinkHandler(() => this.props.webLinksActivationKey, this.openExternalLink);
       this.term.options.linkHandler = {activate};
       this.term.attachCustomKeyEventHandler(this.keyboardHandler);
       this.term.loadAddon(this.fitAddon);
@@ -609,6 +617,7 @@ export default class Term extends React.PureComponent<
   }
 
   onMouseUp = (e: React.MouseEvent) => {
+    if (e.button === 2 && resolveTerminalLink(this.term, e.nativeEvent)) return;
     if (this.props.quickEdit && e.button === 2) {
       if (this.term.hasSelection()) {
         void this.copySelectionToClipboard();
@@ -619,6 +628,14 @@ export default class Term extends React.PureComponent<
     } else if (this.props.copyOnSelect && this.term.hasSelection()) {
       void this.copySelectionToClipboard();
     }
+  };
+
+  onContextMenu = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const link = resolveTerminalLink(this.term, event.nativeEvent);
+    const selection = this.term.getSelection() || globalThis.getSelection()?.toString() || '';
+    this.props.onContextMenu(selection, link ?? undefined);
   };
 
   private async pasteClipboardText() {
@@ -1276,6 +1293,7 @@ export default class Term extends React.PureComponent<
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
+        onContextMenu={this.onContextMenu}
       >
         {this.props.customChildrenBefore}
         <div ref={this.onTermWrapperRef} className={`${styles.termFit} ${styles.termWrapper} term_fit term_wrapper`} />

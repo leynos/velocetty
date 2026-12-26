@@ -36,6 +36,7 @@ import {
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
+import {externalLinkTarget, externalWebUrl} from './external-link-target';
 
 class InvalidSessionExtraOptionsError extends Error {
   readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
@@ -364,10 +365,19 @@ export function newWindow(
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
   });
   rpc.on('open external', ({url}) => {
-    void shell.openExternal(url);
+    const destination = externalWebUrl(url);
+    if (!destination) return;
+    void shell.openExternal(destination).catch(() => {
+      rpc.emit('add notification', {text: 'Unable to open external link', url: null, dismissable: true});
+    });
   });
-  rpc.on('open context menu', (selection) => {
-    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
+  rpc.on('open context menu', ({selection, link}) => {
+    const capturedLink = externalLinkTarget(link);
+    Menu.buildFromTemplate(
+      contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
+        rpc.emit('invoke link command', command)
+      )
+    ).popup({window});
   });
   rpc.on('open hamburger menu', ({x, y}) => {
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});

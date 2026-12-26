@@ -296,6 +296,19 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
+## Opening and copying links
+
+Move the pointer over a web address in terminal output or a labelled hyperlink
+to see that it is a link. Click with your configured **Link activation key** to
+open it in your system browser. A focused link elsewhere in the interface opens
+the same way when you press Enter.
+
+Right-click a link to choose **Open** or **Copy URL**. On macOS, Control-click
+opens the same menu. Labelled links also offer **Copy link text**. **Copy URL**
+keeps the full destination, while **Copy link text** copies the displayed
+label. Copying does not open the browser. The menu uses the link you clicked,
+even if you selected different terminal text.
+
 ## Keyboard shortcuts
 
 Keyboard shortcuts are stored in `keybindings.json5`, separately from the rest
