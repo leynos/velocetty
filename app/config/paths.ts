@@ -4,7 +4,7 @@
  * Centralizes filesystem paths used across config, plugins, and CLI helpers,
  * including the resolved Bun binary used for plugin installs.
  */
-import {execSync} from 'node:child_process';
+import {resolvePluginRuntime} from './plugin-runtime';
 import {lstatSync, realpathSync, statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import path from 'node:path';
@@ -100,24 +100,18 @@ const bunExecutable = process.platform === 'win32' ? 'bun.exe' : 'bun';
 /** The Bun binary bundled alongside packaged app assets. */
 const bundledBun = path.resolve(appDirectory, '../bin', bunExecutable);
 /** Resolved Bun binary used for plugin installs. */
-const bun = (() => {
-  const bunCandidate = process.env.BUN_PATH ?? bundledBun;
-
-  try {
-    statSync(bunCandidate);
-    return bunCandidate;
-  } catch {
-    // Ignore missing bundled binary; fall back to PATH probe.
+const bun = resolvePluginRuntime({
+  platform: process.platform,
+  override: process.env.BUN_PATH,
+  bundled: bundledBun,
+  available: (file) => {
+    try {
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
   }
-
-  try {
-    execSync(`${bunExecutable} --version`, {stdio: 'ignore'});
-    return bunExecutable;
-  } catch {
-    console.warn('Bun binary not found. Set BUN_PATH or ensure Bun is on PATH to enable plugin installs.');
-    return bunExecutable;
-  }
-})();
+});
 const cliScriptPath = path.resolve(appDirectory, '../bin/hyper');
 const cliLinkPath = '/usr/local/bin/hyper';
 
