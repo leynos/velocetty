@@ -1,0 +1,19 @@
+[
+  {
+    "id": "alternate-screen",
+    "picture": "5db3e4b0df5077f7420f3a1a488abadaa905a12a35aa7b23fbbcd7ad2b649779",
+    "hiddenCursorPicture": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784"
+  },
+  {
+    "id": "wrapped-output",
+    "picture": "0446b67518a4315bc02c9d4fe2bf83b31ada6c94ff33c1c7752d0a8f97769baa"
+  },
+  {
+    "id": "synchronized-redraw",
+    "picture": "e10f1649010b3f66367a136ab3044d28ce36458d65e5ded20fc4d326e98bbfb6"
+  },
+  {
+    "id": "cleanup",
+    "picture": "a7716a1f49caf38cbc8e520c81200b20629055ac9bee48b09e91b321a354bb6a"
+  }
+]

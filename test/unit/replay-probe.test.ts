@@ -4,7 +4,7 @@
  * after publication and rejection when the mounted terminal is unavailable.
  */
 import {expect, test} from 'bun:test';
-import type {Terminal} from 'xterm';
+import type {Terminal} from '@xterm/xterm';
 import {z} from 'zod';
 import {publishProbeInPage} from '../replay/probe';
 

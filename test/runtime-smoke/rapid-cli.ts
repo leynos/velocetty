@@ -11,7 +11,7 @@ import {runRapidReplay, type RapidArtifactSink} from './rapid-run';
 
 export {parseRapidArguments} from './rapid-arguments';
 
-import xterm from '../../node_modules/xterm/package.json';
+import xterm from '../../node_modules/@xterm/xterm/package.json';
 import nodePty from '../../app/node_modules/node-pty/package.json';
 
 const fileArtifacts: RapidArtifactSink = {

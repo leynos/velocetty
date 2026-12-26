@@ -2,7 +2,7 @@
  * @file Resolve the manual or CI replay arguments and local adapters.
  * The entry point in run.ts consumes these options. Tests can substitute a clock and profile without launching Electron.
  */
-import xterm from '../../node_modules/xterm/package.json';
+import xterm from '../../node_modules/@xterm/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {replayEvidence} from './run-evidence';

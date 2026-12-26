@@ -143,3 +143,32 @@ The trace includes DEC private mode 2026 markers to exercise the PTY/parser
 path. xterm 5.3 does not support synchronized presentation semantics, so these
 results do not claim that it suppresses intermediate redraws. The earlier soak
 remains separate from these short automated comparisons.
+
+## Scoped 5.5 checkpoint
+
+The renderer and snapshot now use one scoped package family. Plug-ins which
+import xterm types should use `@xterm/xterm`. Canvas remains the fallback and
+Unicode 11 stays active. Run `xvfb-run -a bun test/runtime-smoke/addons.ts`
+after building the Electron entry. This checks fit, selection, search, link
+detection, ligature registration and sixel storage under the application
+policy. It does not establish font shaping, link activation safety or image
+resource limits.
+
+On Linux with SwiftShader, the 12 by 4 trace retained the 5.3 cell hashes at
+all four checkpoints. Screen height changed from 71 to 68 pixels at 161 pixels
+wide. The scoped fixture therefore records separate picture hashes and still
+uses the original cell assertions. An early run captured the previous frame
+twice after the parser had reached the sentinel. Another observed a late fit
+changing the grid. The harness now lets the initial fit settle, observes a
+render event and saves discrepancies. Eight fresh launches per version passed
+when alternating the matching Electron binaries and application entries. This
+comparison cannot isolate the cause of the earlier stale frame.
+
+After integration with the revised 5.3 driver, the page screenshot uses the
+original pane's bounding box. On the same 5.5 runtime, this produces a 160 by
+66 pixel crop. The previous locator capture was 161 by 68. The four new images
+match the old images pixel for pixel within the smaller rectangle starting at
+(1, 1). The new crop omits the outer edge, including the last pixel row, so it
+cannot verify that edge. Only the alternate-screen checkpoint permits two
+pictures. They differ solely in the 16 by 20 pixel cursor rectangle. Both
+require the original cell signature.
