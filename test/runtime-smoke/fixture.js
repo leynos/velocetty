@@ -2,6 +2,14 @@
 import {Terminal} from '@xterm/xterm';
 import {WebglAddon} from '@xterm/addon-webgl';
 
+function checkRenderer(term, addon) {
+  const output = term.buffer.active.getLine(0).translateToString(true);
+  if (output !== 'DOM WebGL') throw new Error('Lost text across renderer transition');
+  if (!addon.textureAtlas) throw new Error('No WebGL atlas');
+  if (term.cols !== 50) throw new Error('Resize did not reach xterm');
+  return output;
+}
+
 async function exercise() {
   const term = new Terminal({cols: 40, rows: 8});
   term.open(document.querySelector('#terminal'));
@@ -13,10 +21,7 @@ async function exercise() {
   term.resize(50, 10);
   await write(' WebGL');
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  const output = term.buffer.active.getLine(0).translateToString(true);
-  if (output !== 'DOM WebGL') throw new Error('Lost text across renderer transition');
-  if (!addon.textureAtlas) throw new Error('No WebGL atlas');
-  if (term.cols !== 50) throw new Error('Resize did not reach xterm');
+  const output = checkRenderer(term, addon);
   term.dispose();
   return output;
 }
