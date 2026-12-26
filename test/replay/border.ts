@@ -93,11 +93,9 @@ function* variations(cols: number, rows: number) {
 }
 
 /** Example: one pass checks 32 trials and 64 distinct checkpoints. */
-export async function runBorder(page: Page, destination: string, passes: number) {
-  const contexts = await liveContexts(page);
-  const canvas = await page.locator('.xterm-screen canvas').count();
-  assert.ok(canvas > 0, 'Expected a canvas-backed renderer');
-  const backend = contexts > 0 ? 'WebGL' : 'Canvas';
+export async function runBorder(page: Page, destination: string, passes: number, requested?: string) {
+  const backend = await detectBackend(page);
+  if (requested) assert.equal(backend.toLowerCase(), requested);
   const trials = [];
   for (let pass = 0; pass < passes; pass += 1) {
     for (const trial of cases()) {
@@ -118,4 +116,12 @@ export async function runBorder(page: Page, destination: string, passes: number)
   }
   await writeFile(path.join(destination, 'border.json'), JSON.stringify({backend, passes, trials}));
   console.log(backend, passes, trials.length);
+}
+
+async function detectBackend(page: Page) {
+  const contexts = await liveContexts(page);
+  if (contexts > 0) return 'WebGL';
+  if (await page.locator('.xterm-rows').count()) return 'DOM';
+  assert.ok(await page.locator('.xterm-screen canvas').count(), 'No terminal renderer mounted');
+  return 'Canvas';
 }

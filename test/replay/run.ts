@@ -35,7 +35,7 @@ async function setup() {
         shellArgs: ['--noprofile', '--norc'],
         fontFamily: 'DejaVu Sans Mono',
         fontSize: 14,
-        webGLRenderer: process.argv[4] !== 'canvas',
+        webGLRenderer: !['canvas', 'dom'].includes(process.argv[4]),
         webGLRendererMaxContexts: 1
       },
       plugins: [],
@@ -44,7 +44,12 @@ async function setup() {
   });
   const app = await _electron.launch({
     executablePath: path.resolve('node_modules/electron/dist/electron'),
-    args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', 'dist/app/e2e-entry.mjs'],
+    args: [
+      '--no-sandbox',
+      '--force-device-scale-factor=1',
+      process.argv[4] === 'dom' ? '--disable-gpu' : '--use-angle=swiftshader',
+      'dist/app/e2e-entry.mjs'
+    ],
     env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'}
   });
   return {app, profile};
@@ -217,7 +222,7 @@ try {
   await prepare(page, profile.tempHome);
   const mode = process.argv[3];
   if (mode === 'border') {
-    await runBorder(page, destination, process.argv[5] === 'stress' ? 20 : 1);
+    await runBorder(page, destination, process.argv[5] === 'stress' ? 20 : 1, process.argv[4]);
   } else if (mode && mode !== '--soak') {
     await recovery(app, page, profile.tempHome, mode);
   } else {
