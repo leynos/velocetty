@@ -112,6 +112,7 @@ test('registers a handler for each clipboard command', () => {
   registerClipboardIpcHandlers();
 
   expect([...handlers.keys()].toSorted()).toEqual([
+    'clipboard.readFileArguments',
     'clipboard.readFilePaths',
     'clipboard.readText',
     'clipboard.writeText'
@@ -174,4 +175,19 @@ test('writes the requested text to the clipboard', () => {
   handlerFor('clipboard.writeText')(unusedIpcEvent, 'pasted text');
 
   expect(writtenText).toEqual(['pasted text']);
+});
+
+test('formats only for sessions belonging to the sending window', async () => {
+  const registry = getElectronMock().BrowserWindow;
+  const previous = registry.fromWebContents;
+  registry.fromWebContents = () => ({sessions: new Map([['active', {shell: 'pwsh.exe'}]])});
+  try {
+    stubClipboardEntries([{types: [uriListType], getType: async () => tempUri("O'Brien.txt")}]);
+    registerClipboardIpcHandlers();
+    const read = handlerFor('clipboard.readFileArguments');
+    expect(await read(unusedIpcEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
+    expect(await read(unusedIpcEvent, 'other')).toBe('');
+  } finally {
+    registry.fromWebContents = previous;
+  }
 });

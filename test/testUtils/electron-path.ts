@@ -95,6 +95,7 @@ type ElectronMock = {
   BrowserWindow: {
     getAllWindows: () => MockBrowserWindow[];
     getFocusedWindow: () => MockBrowserWindow | null;
+    fromWebContents: () => {sessions: Map<string, {shell: string}>} | null;
   };
   default: {
     autoUpdater?: unknown;
@@ -153,7 +154,8 @@ type ElectronMockOverrides = {
 const electronMock: ElectronMock = {
   BrowserWindow: {
     getAllWindows: () => [],
-    getFocusedWindow: () => null
+    getFocusedWindow: () => null,
+    fromWebContents: () => null
   },
   default: {
     screen: {
@@ -202,6 +204,7 @@ export const getElectronMock = () => electronMock;
 export const resetElectronMock = () => {
   electronMock.BrowserWindow.getAllWindows = () => [];
   electronMock.BrowserWindow.getFocusedWindow = () => null;
+  electronMock.BrowserWindow.fromWebContents = () => null;
   delete electronMock.default.autoUpdater;
   electronMock.default.screen.getAllDisplays = () => [];
   electronMock.app.getAppPath = () => '/tmp/velocetty-app';

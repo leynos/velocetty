@@ -1,8 +1,9 @@
 /** @file Registers privileged clipboard commands used by the renderer. */
-import {clipboard, ipcMain as _ipcMain} from 'electron';
+import {BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
 import type {IpcMainWithCommands} from '@shared/types/common';
+import {quoteShellPaths} from './utils/clipboard-arguments';
 import {isString} from './utils/runtime-guards';
 
 import {readClipboardFilePaths} from './utils/clipboard-paths';
@@ -62,6 +63,16 @@ const clipboardPort: ClipboardPort = {
  *   available to every renderer.
  */
 export const registerClipboardIpcHandlers = () => {
+  ipcMain.handle('clipboard.readFileArguments', async (event, uid) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || !isString(uid)) return '';
+    const shell: unknown = window.sessions.get(uid)?.shell;
+    const paths = await readClipboardFilePaths(clipboardPort);
+    if (paths.length === 0) return null;
+    // An empty result suppresses insertion. Only a missing file list should
+    // fall back to plain text when the session has gone away.
+    return isString(shell) && shell ? quoteShellPaths(paths, shell) : '';
+  });
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());
   ipcMain.handle('clipboard.writeText', (_event, text) => clipboard.writeText(text));

@@ -16,11 +16,11 @@ import {describe, expect, mock, spyOn, test} from 'bun:test';
 import {withTermTestHarness} from '../testUtils/term-harness';
 
 type PasteCapableTerm = {
-  props: {isTermActive: boolean};
+  props: {isTermActive: boolean; uid: string};
   term: {paste: (data: string) => void};
   termWrapperRef: HTMLElement | null;
   onWindowPaste: (e: Event) => void;
-  pastePlatform: () => string;
+
   shouldInterceptFilePaste: () => boolean;
 };
 
@@ -33,7 +33,7 @@ const createPasteEvent = (target: EventTarget) => {
 /**
  * Builds a mounted terminal wrapper plus a Term instance wired to it.
  *
- * `shouldInterceptFilePaste` and `pastePlatform` are overridden per instance
+ * `shouldInterceptFilePaste` is overridden per instance
  * rather than mocked at module level: the module registry is process-wide and
  * shared with concurrently running suites, and a quoting assertion must not
  * change meaning on the host that runs it.
@@ -44,10 +44,10 @@ const buildPasteHarness = (termInstance: PasteCapableTerm, isTermActive: boolean
   termWrapperRef.append(terminal);
   document.body.append(termWrapperRef);
 
-  termInstance.props = {isTermActive};
+  termInstance.props = {isTermActive, uid: 'uid-paste'};
   termInstance.termWrapperRef = termWrapperRef;
   termInstance.shouldInterceptFilePaste = () => true;
-  termInstance.pastePlatform = () => 'darwin';
+
   const term = {paste: mock((_data: string) => {})};
   termInstance.term = term;
   return {term, termInstance, terminal, termWrapperRef};
@@ -90,7 +90,7 @@ describe('Term clipboard paste routing', () => {
       const termInstance = createTermInstance<PasteCapableTerm>('uid-paste');
       const {term, terminal} = buildPasteHarness(termInstance, true);
       transportMock.invoke.mockImplementation(async (channel: string) =>
-        channel === 'clipboard.readFilePaths' ? [] : 'plain text'
+        channel === 'clipboard.readFileArguments' ? null : 'plain text'
       );
       const event = createPasteEvent(terminal);
 
@@ -98,7 +98,7 @@ describe('Term clipboard paste routing', () => {
       await flushClipboardReads();
 
       expect(event.defaultPrevented).toBe(true);
-      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readFilePaths');
+      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readFileArguments', 'uid-paste');
       expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readText');
       expect(term.paste).toHaveBeenCalledWith('plain text');
     }));
@@ -108,7 +108,7 @@ describe('Term clipboard paste routing', () => {
       const termInstance = createTermInstance<PasteCapableTerm>('uid-paste');
       const {term, terminal} = buildPasteHarness(termInstance, true);
       transportMock.invoke.mockImplementation(async (channel: string) =>
-        channel === 'clipboard.readFilePaths' ? ['/tmp/a.txt'] : 'unused'
+        channel === 'clipboard.readFileArguments' ? "'/tmp/a.txt'" : 'unused'
       );
       const event = createPasteEvent(terminal);
 
@@ -133,7 +133,7 @@ describe('Term clipboard paste routing', () => {
       // paste observes its clipboard contents.
       const pendingTextReads: Array<(text: string) => void> = [];
       transportMock.invoke.mockImplementation(async (channel: string) => {
-        if (channel === 'clipboard.readFilePaths') return [];
+        if (channel === 'clipboard.readFileArguments') return null;
         return new Promise<string>((resolve) => {
           pendingTextReads.push(resolve);
         });
@@ -166,7 +166,7 @@ describe('Term clipboard paste routing', () => {
       const {term, terminal} = buildPasteHarness(termInstance, true);
       const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
       transportMock.invoke.mockImplementation(async (channel: string) => {
-        if (channel === 'clipboard.readFilePaths') {
+        if (channel === 'clipboard.readFileArguments') {
           throw new Error('file list unavailable');
         }
         return 'plain text';

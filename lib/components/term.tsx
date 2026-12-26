@@ -566,23 +566,13 @@ export default class Term extends React.PureComponent<
     return nodeConstructor !== undefined && target instanceof nodeConstructor && wrapper.contains(target);
   }
 
-  /**
-   * The platform whose shell quoting applies to pasted file paths.
-   *
-   * Overridable per instance for the same reason as `shouldInterceptFilePaste`:
-   * a test that asserts a specific quoting style must not depend on the host
-   * platform running the suite.
-   */
-  pastePlatform(): string {
-    return process.platform;
-  }
-
   private async pasteClipboardFilePaths() {
     try {
       // Ask the main process for the text when no file list was found: the
       // renderer cannot read the clipboard itself, and re-triggering the DOM
       // paste event would loop back into this handler.
-      this.term.paste(await readPastePayload(this.clipboardPorts(), this.pastePlatform()));
+      const text = await readPastePayload(this.clipboardPorts());
+      if (text) this.term.paste(text);
     } catch (error) {
       console.warn('Failed to paste clipboard contents.', error);
     }
@@ -596,7 +586,7 @@ export default class Term extends React.PureComponent<
    */
   private clipboardPorts() {
     return {
-      readFilePaths: () => transport.invoke('clipboard.readFilePaths'),
+      readFileArguments: () => transport.invoke('clipboard.readFileArguments', this.props.uid),
       readText: () => transport.invoke('clipboard.readText')
     };
   }
