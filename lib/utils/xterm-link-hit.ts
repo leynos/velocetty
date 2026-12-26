@@ -99,6 +99,16 @@ const targetFromProvider = (terminal: Terminal, hit: ILink, index: number): Link
     ? linkTarget({kind: 'anchor', url: hit.text, text: anchorLabel(terminal, hit.range)})
     : linkTarget({kind: 'plain', url: hit.text});
 
+const firstLinkHit = (source: LinkSource, cell: Cell, cols: number): {hit: ILink; index: number} | null => {
+  for (const [index, provider] of source.providers.entries()) {
+    const links = providerLinks(provider, cell.y);
+    if (!links) return null;
+    const hit = links.find((candidate) => linkAt(candidate.range, cell.x, cell.y, cols));
+    if (hit) return {hit, index};
+  }
+  return null;
+};
+
 /**
  * Resolves the actual destination under a terminal pointer, preferring OSC 8.
  *
@@ -111,12 +121,6 @@ export const resolveTerminalLink = (terminal: Terminal, event: MouseEvent): Link
   if (!source) return null;
   const cell = pointerCell(terminal, event, source);
   if (!cell) return null;
-  for (const [index, provider] of source.providers.entries()) {
-    const links = providerLinks(provider, cell.y);
-    if (!links) return null;
-    const hit = links.find((candidate) => linkAt(candidate.range, cell.x, cell.y, terminal.cols));
-    if (!hit) continue;
-    return targetFromProvider(terminal, hit, index);
-  }
-  return null;
+  const found = firstLinkHit(source, cell, terminal.cols);
+  return found ? targetFromProvider(terminal, found.hit, found.index) : null;
 };
