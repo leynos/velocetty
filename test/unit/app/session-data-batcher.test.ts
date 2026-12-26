@@ -135,3 +135,32 @@ test('cancelled flushes cannot publish a later batch or disarm its timer', () =>
     {numRuns: fastCheckRunCount()}
   );
 }, 30_000);
+
+test('finish publishes decoder carry once despite cuts, restore flushes and stale callbacks', () => {
+  fc.assert(
+    fc.property(fc.uint8Array({maxLength: 128}), fc.nat(), (bytes, index) => {
+      const cut = index % (bytes.length + 1);
+      const {schedule, scheduled} = createFlushScheduler();
+      const output: string[] = [];
+      const batcher = new DataBatcher('uid', (frame) => output.push(frame.slice(3)), schedule);
+      batcher.write(Buffer.from(bytes.slice(0, cut)));
+      batcher.flush();
+      batcher.write(Buffer.from(bytes.slice(cut)));
+      batcher.finish('end');
+      batcher.finish('again');
+      batcher.write('late');
+      for (const timer of scheduled) timer.callback();
+      expect(output.join('')).toBe(Buffer.from(bytes).toString('utf8') + 'end');
+    }),
+    {seed: 359, numRuns: 300}
+  );
+});
+
+test('a decoded message follows any earlier malformed byte tail', () => {
+  const frames: string[] = [];
+  const batcher = new DataBatcher('uid', (frame) => frames.push(frame), createFlushScheduler().schedule);
+  batcher.write(Buffer.from([240, 159]));
+  batcher.write('ready');
+  batcher.finish();
+  expect(frames).toEqual(['uid�ready']);
+});
