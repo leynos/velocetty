@@ -1222,6 +1222,27 @@ completion ranges, subtraction and hysteresis. The integer model assumes the
 runtime safe-integer guards. The channel tests exercise event delivery and
 replacement separately from the proof.
 
+Each PTY generation owns one `DataBatcher`. Restore flushes leave UTF-8 carry
+intact. Exit, destroy and fallback finish once, emitting any replacement
+character before diagnostics and before the next generation. A string also ends
+a pending byte fragment so it cannot overtake that fragment. Cancelled
+callbacks cannot publish a later batch. The 16 ms timer and 200 KiB threshold
+include the UID in the size decision. Equality flushes the preceding batch. One
+oversized input remains whole, so the threshold is no memory bound.
+
+On Linux with Node 26.13.0, a native node-pty child writing bytes
+`F0 9F 98 80 E2 82` returned one emoji in default string mode. The incomplete
+suffix never reached the application. With `encoding: null`, all six bytes
+arrived and the batcher's Node `StringDecoder` emits U+FFFD for the suffix at
+finish. Session retains the platform default. The #337 adapter should preserve
+the same distinction between decoded text and raw input.
+
+Run `dafny verify app/session-batch-policy.dfy` to check the length model. It
+assumes sequential callbacks, reliable cancellation flags and decoded lengths
+supplied by the adapter. Tests cover the decoder and scheduler. The model
+counts terminal drains, which may flush a preceding batch before publishing the
+final tail.
+
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed
 and a number of bytes written. A valid split for additive counts never divides

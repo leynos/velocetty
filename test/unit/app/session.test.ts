@@ -218,3 +218,31 @@ test('environment failures propagate before PTY spawn without a startup diagnost
   expect(f.spawns).toEqual([]);
   expect(f.warnings).toEqual([]);
 });
+
+for (const end of ['destroy', 'exit', 'fallback']) {
+  test(`${end} drains an incomplete byte sequence before leaving its PTY generation`, () => {
+    const f = fixture();
+    const session = new Session(
+      {uid: 'session', profile: 'work', shell: '/custom-shell', shellArgs: ['--broken']},
+      f.ports
+    );
+    const output = observe(session, f.order);
+    const old = session.batcher;
+    old?.write(Buffer.from([240, 159]));
+    old?.flush();
+    expect(output).toEqual([]);
+    if (end === 'destroy') session.destroy();
+    else {
+      f.advance(end === 'exit' ? 1000 : 20);
+      f.ptys[0].emitExit(1);
+    }
+    expect(output[0]?.startsWith('session�')).toBe(true);
+    old?.finish();
+    f.ptys[0].emitData('late');
+    f.ptys[0].emitExit(1);
+    session.batcher?.flush();
+    expect(output).toHaveLength(1);
+    expect(f.ptys).toHaveLength(end === 'fallback' ? 2 : 1);
+    session.destroy();
+  });
+}

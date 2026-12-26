@@ -1,5 +1,6 @@
 /** @file Decodes PTY chunks for Session and batches ordered output until a timer or explicit flush. */
 import {utf8ByteLength} from './utils/utf8-byte-length';
+import {canPublishBatch, finishOnce, shouldFlushBatch} from './session-batch-policy';
 import {StringDecoder} from 'node:string_decoder';
 
 import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';
@@ -28,6 +29,11 @@ export default class DataBatcher {
   data!: string;
   dataBytes!: number;
   hasData = false;
+  private isFinished = false;
+
+  get finished(): boolean {
+    return this.isFinished;
+  }
   cancelScheduledFlush: (() => void) | null = null;
   constructor(
     uid: string,
@@ -50,11 +56,25 @@ export default class DataBatcher {
   }
 
   write(chunk: Buffer | string) {
-    // A restore flush can leave a partial code point inside StringDecoder.
-    // Charge all its bytes to the batch where that character actually appears.
-    const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
+    if (this.isFinished) return;
+    // A string already represents decoded output. Drain an earlier byte
+    // fragment first so replacement cannot overtake that string.
+    const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : this.decoder.end() + chunk;
+    this.append(decoded);
+  }
+
+  /** Drain decoder carry before any diagnostic. Example: finish('closed'). */
+  finish(message = '') {
+    if (!finishOnce(this.isFinished)) return;
+    this.isFinished = true;
+    const tail = this.decoder.end() + message;
+    if (tail) this.append(tail);
+    this.flush();
+  }
+
+  private append(decoded: string) {
     const chunkBytes = utf8ByteLength(decoded);
-    if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
+    if (shouldFlushBatch(this.dataBytes, chunkBytes, PTY_BATCH_MAX_BYTES)) {
       // We've reached the max batch size. Flush it and start another one
       this.flush();
     }
@@ -63,11 +83,11 @@ export default class DataBatcher {
     this.dataBytes += chunkBytes;
     this.hasData ||= decoded.length > 0;
 
-    if (!this.cancelScheduledFlush) {
+    if (!this.isFinished && !this.cancelScheduledFlush) {
       // A late callback must never clear a newer batch's cancellation handle.
       let active = true;
       const cancel = this.schedule(() => {
-        if (!active) return;
+        if (!canPublishBatch(this.isFinished, active)) return;
         active = false;
         this.cancelScheduledFlush = null;
         this.flush();

@@ -123,15 +123,19 @@ export default class Session extends EventEmitter {
       throw /is not a function/.test(message) ? createNodePtyError() : error;
     }
 
-    this.batcher = new DataBatcher(uid, (data) => this.emit('data', data));
+    const batcher = new DataBatcher(uid, (data) => this.emit('data', data));
+    this.batcher = batcher;
     this.pty.onData((chunk) => {
       if (this.ended) {
         return;
       }
-      this.batcher?.write(chunk);
+      batcher.write(chunk);
     });
 
-    this.pty.onExit((event) => this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile}));
+    this.pty.onExit((event) => {
+      if (this.batcher !== batcher || batcher.finished) return;
+      this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile});
+    });
 
     this.shell = shell;
     this.emit('pty ready');
@@ -151,8 +155,7 @@ export default class Session extends EventEmitter {
 
     const message = formatSessionExitMessage(outcome, options);
     this.runtime.warn(message);
-    this.batcher?.write(message.replaceAll('\n', '\r\n'));
-    this.batcher?.flush();
+    this.batcher?.finish(message.replaceAll('\n', '\r\n'));
     if (outcome.kind === 'fallback') {
       this.init({...options, shell: outcome.shell, shellArgs: outcome.shellArgs});
     }
@@ -160,7 +163,7 @@ export default class Session extends EventEmitter {
 
   private finishPtyOutput() {
     this.ended = true;
-    this.batcher?.flush();
+    this.batcher?.finish();
     this.emit('exit');
   }
 
@@ -191,7 +194,7 @@ export default class Session extends EventEmitter {
   destroy() {
     if (this.ended) return;
     this.ended = true;
-    this.batcher?.flush();
+    this.batcher?.finish();
     if (this.pty) {
       try {
         this.pty.kill();
