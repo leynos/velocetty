@@ -1,0 +1,69 @@
+"""Measure a small fixed set of cursor reports from the connected PTY."""
+
+import json
+import os
+import time
+import re
+import select
+import termios
+import tty
+from pathlib import Path
+
+
+def measure(text: str, rate: int = 0) -> list[int]:
+    """Report the one-based cursor position after a reset and a test string."""
+    frame = f"\033[0m\033[?6l\033[r\033[2J\033[H{text}\033[6n".encode()
+    if rate:
+        start = time.monotonic()
+        for count, byte in enumerate(frame, start=1):
+            os.write(1, bytes([byte]))
+            time.sleep(max(0, start + count / rate - time.monotonic()))
+    else:
+        os.write(1, frame)
+    return read_position()
+
+
+def read_position() -> list[int]:
+    """Read one bounded reply such as row 1, column 2 from the PTY."""
+    response = bytearray()
+    while len(response) < 64 and select.select([0], [], [], 3)[0]:
+        response.extend(os.read(0, 1))
+        found = re.search(rb"\x1b\[(\d+);(\d+)R", response)
+        if found:
+            return [int(value) for value in found.groups()]
+    raise ValueError("Missing cursor report")
+
+
+cases = {
+    "combining": "e\u0301",
+    "zwj": "👩\u200d💻",
+    "flag": "🇬🇧",
+    "text": "♥\ufe0e",
+    "emoji": "♥\ufe0f",
+    "wide": "界",
+    **{f"U+{cp:04X}": chr(cp) for cp in range(0x600, 0x605)},
+    "prefixed": "A\u0600",
+    "isolated": "A\033[36m\u0600\033[0m",
+    "wrap": "X" * 81,
+    "double-width": "\033#6AB",
+    "smooth": "\033[?4h\033[24;1H\n",
+    "origin": "\033[2;8r\033[?6h\033[3;4H",
+    "erase": "abcd\033[2K",
+    "insert": "abcd\033[2@",
+    "graphics": "\033(0qq\033(B",
+}
+saved = termios.tcgetattr(0)
+try:
+    tty.setraw(0)
+    if os.get_terminal_size() != (80, 24):
+        raise ValueError(f"Expected 80 columns and 24 rows, got {os.get_terminal_size()}")
+    result = {
+        str(rate): {key: measure(value, rate) for key, value in cases.items()}
+        for rate in (0, 120, 960)
+    }
+    Path("cursor.json").write_text(json.dumps(result))
+    if not result["0"] == result["120"] == result["960"]:
+        raise ValueError("Pacing changed cursor reports")
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+    os.write(1, b"\033c")
