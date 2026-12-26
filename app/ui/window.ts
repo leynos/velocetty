@@ -14,6 +14,7 @@ import {z} from 'zod';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
+import {quoteShellLiteral} from '../utils/shell-literal';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
 import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
@@ -345,12 +346,7 @@ export function newWindow(
 
     const session = sessions.get(uid);
     if (session) {
-      let payload = data;
-      if (escaped) {
-        payload = session.shell?.endsWith('cmd.exe')
-          ? `"${data}"` // This is how cmd.exe does it
-          : `'${data.replaceAll("'", `'\\''`)}'`; // Inside a single-quoted string nothing is interpreted
-      }
+      const payload = escaped ? quoteShellLiteral(data, session.shell) : data;
       const writeTimestampMs = clock.now();
 
       session.write(payload);
