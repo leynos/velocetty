@@ -46,3 +46,46 @@ enabled and supported. It omits the production pool, recovery policy and
 transparent themes. The xterm imports in the entry and check must move together
 at the scoped dependency checkpoint. Servo qualification remains with
 leynos/tauri-runtime-servo#44.
+
+## Local shell experiment
+
+Use a disposable, trusted Linux development account with Bash. This grants real
+shell access as that account. The normal fixture still uses replay. Neither
+launcher runs in the application or ships in the package. Install the locked
+dependencies, build node-pty in app for the host Node ABI and install
+Playwright Chromium. Run from the checkout root. Node runs the native binding
+because this probe measures the Node PTY host.
+
+```bash
+bun test/browser-terminal/build.ts
+for probe in check browser; do
+  bun build --target=node --packages=external "test/browser-terminal/service/$probe.ts" --outfile "target/$probe.mjs"
+  node "target/$probe.mjs"
+done
+node target/browser.mjs --interactive
+```
+
+The shared trace in `service/check.ts` stalls A with 90,000 digits while B
+resizes to 97 by 31 and prints a split UTF-8 character and colour sequence. It
+checks both shell PIDs after disconnect and exit. The browser probe waits for
+two real prompts. Close its window to stop both sessions. Set `CHROMIUM_BIN` to
+select a local browser executable.
+
+### Wire version 1
+
+Each binary message begins with version 1, an opcode and ASCII A or B, one byte
+each. Integers use network byte order. The launcher passes independent
+single-use subprotocols in memory to the fixture origin. Admission expires
+after 30 seconds. Six connections can reach the loopback server. Only two can
+open shells. Start a fresh launcher after disconnection. Input is never
+replayed.
+
+- Open (1) and resize (3) carry unsigned 16-bit columns and rows, limited to
+  500 by 250.
+- Input (2) and output (6) carry 1 to 16,384 bytes in order. Each pane accepts
+  at most 64 KiB of input over its lifetime.
+- Credit (4) returns an unsigned 32-bit byte count after xterm completes a
+  write. Each shell starts with 64 KiB of output credit and can hold a further
+  64 KiB pending. The host pauses the PTY when credit runs out. Excess credit
+  or queue overflow disconnects the pane.
+- Close (5) has no payload. Exit (7) carries an unsigned 32-bit status.
