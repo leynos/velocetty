@@ -1,11 +1,11 @@
 /** @file Opens the config file with platform-specific fallbacks. */
-import {exec} from 'node:child_process';
 
 import {shell} from 'electron';
 
 import * as Registry from 'native-reg';
 import {isString} from '../utils/runtime-guards';
 
+import {launchEditor} from './windows-editor';
 import {cfgPath} from './paths';
 
 const getUserChoiceKey = () => {
@@ -57,12 +57,14 @@ const hasDefaultSet = () => {
   }
 };
 
-// This mimics shell.openItem, true if it worked, false if not.
 const openNotepad = (file: string) =>
-  new Promise<boolean>((resolve) => {
-    exec(`start notepad.exe ${file}`, (error) => {
-      resolve(!error);
-    });
+  launchEditor(file, () => {
+    const value = Registry.getValue(
+      Registry.HKLM,
+      String.raw`SOFTWARE\Microsoft\Windows NT\CurrentVersion`,
+      'SystemRoot'
+    );
+    return isString(value) ? value : null;
   });
 
 const openConfig = () => {
