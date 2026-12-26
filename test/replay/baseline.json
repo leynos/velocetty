@@ -1,0 +1,30 @@
+[
+  {
+    "id": "alternate-screen",
+    "signature": {
+      "cells": "0c340e5f8d0625506b067bd7343c29acb18de7ad1ce0050061cf1be13b21a104",
+      "picture": "0891953564dfda85bb31ecfcdec13b85233400bbc6d08155df55f6a5eedae222"
+    }
+  },
+  {
+    "id": "wrapped-output",
+    "signature": {
+      "cells": "33ed6cb8424a770eacb08124454390b2f50cc2c2277933554513576c9799fda1",
+      "picture": "d604f9dca186a798691cd00425e24557a16a6575d6d2503b566c36d086c88f18"
+    }
+  },
+  {
+    "id": "synchronized-redraw",
+    "signature": {
+      "cells": "52c9ea3373b50b11e6c6eeb217d6dc0fd643158dad72d5ad705af5dea6b93e8e",
+      "picture": "d041e6aa8ce3f2ebc8ffad0e71f40992164037aa615e2127d5ab2b44b8f69448"
+    }
+  },
+  {
+    "id": "cleanup",
+    "signature": {
+      "cells": "40b8e22d7afe2d96c3e13f40449d9b806dd899571171c645dcdaf5ff27243b8a",
+      "picture": "38e0817cff1bc1bfb73412a0a3de6907d78c605bf72918b10b6800afbd07f191"
+    }
+  }
+]
