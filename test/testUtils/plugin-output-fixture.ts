@@ -6,7 +6,7 @@ import {createWriteMiddleware, type OutputWiring} from '../../lib/store/write-mi
 import {SessionOutputFlow} from '../../app/session-output-flow';
 import {OutputRegistry} from '../../lib/utils/output-registry';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
-import {utf8ByteLength} from '../../lib/utils/output-byte-offset';
+import {utf8ByteLength} from '@shared/utf8-byte-length';
 import {isObject} from '@shared/types/guards';
 
 const noop = () => {};
