@@ -13,6 +13,7 @@ import {getCurrentConfig, hasCurrentConfig} from './current-config';
 import {fixConfigDefaults as applyConfigDefaults} from './fix-config-defaults';
 import _openConfig from './open';
 import {cfgDir} from './paths';
+import {reportCustomCssConfig} from './custom-css/advisory-reporter';
 
 /** Shows a title and body to the user; the warning paths take it as a dependency. */
 export type ConfigWarningNotifier = (title: string, body: string) => void;
@@ -40,7 +41,7 @@ export const getDeprecatedCSS = (config: configOptions) => {
 };
 
 /**
- * Warns once when the active configuration uses deprecated CSS classes.
+ * Warns when deprecated CSS classes or the inert `termCSS` setting are used.
  *
  * Silent before start-up has stored a configuration, so a query cannot warn.
  *
@@ -48,14 +49,16 @@ export const getDeprecatedCSS = (config: configOptions) => {
  *
  * @example
  * ```ts
- * checkDeprecatedConfig(notify); // notifies only when a deprecated class is in use
+ * checkDeprecatedConfig(notify); // notifies when deprecated CSS or termCSS is in use
  * ```
  */
 export const checkDeprecatedConfig = (notify: ConfigWarningNotifier) => {
   if (!hasCurrentConfig()) {
     return;
   }
-  const deprecated = getDeprecatedCSS(getCurrentConfig().config);
+  const config = getCurrentConfig().config;
+  reportCustomCssConfig(config, notify);
+  const deprecated = getDeprecatedCSS(config);
   if (deprecated.length === 0) {
     return;
   }

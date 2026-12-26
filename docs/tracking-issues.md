@@ -182,6 +182,31 @@ Last updated: 2026-10-30
 - The users' guide and
   [ADR 008](adrs/adr-0008-velocetty-configuration-directory.md) are updated.
 
+## CSSCOMPAT-002 Remove the inert `termCSS` key
+
+Status: Open
+
+Owner: @leynos
+
+Last updated: 2026-12-26
+
+Review by: 2027-03-26 or the next configuration-schema change
+
+Issue: [#291](https://github.com/leynos/velocetty/issues/291)
+
+### CSSCOMPAT-002 summary
+
+- `termCSS` is accepted by the schema but has no rendering effect. A non-empty
+  value now produces a configuration warning directing users to `css`.
+- Mitigation: keep the key accepted for now, warn once while it remains
+  non-empty, and document the working `css` setting in the users' guide.
+
+### CSSCOMPAT-002 exit criteria
+
+- Remove `termCSS` in the next configuration-schema change from the schema,
+  defaults, types, reducer, IPC schema, and both reloadability registries.
+- Confirm existing files with the old key remain readable as unknown keys.
+
 ## KEYMAP-001 Align plugin keybinding precedence with the design
 
 Status: Open  
