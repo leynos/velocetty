@@ -1756,6 +1756,10 @@ Type checking runs via `tsgo` and the shared `tsconfig.typecheck.json` project:
 `--preserveWatchOutput`, and `--project`; the `dev` and `build` scripts rely on
 those flags.
 
+The root `tsconfig.json` also inherits the strict compiler options from
+`tsconfig.base.json`. It defines editor paths and project references, while
+`tsconfig.typecheck.json` remains the `make typecheck` gate.
+
 ### Local gates do not cover the whole build surface
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
