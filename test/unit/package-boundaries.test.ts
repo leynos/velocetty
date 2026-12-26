@@ -64,14 +64,14 @@ type CheckerCase = {
 const CHECKER_CASES: readonly CheckerCase[] = [
   {
     content: "require('@frontend/view');\n",
-    expectedOutput: '[backend] app/alias.cts: @frontend/view',
+    expectedOutput: `[backend] ${path.join('app', 'alias.cts')}: @frontend/view`,
     fixtureName: 'alias.cts',
     isRejected: true,
     title: 'CommonJS cannot load the frontend through an alias'
   },
   {
     content: "require('../lib/view');\n",
-    expectedOutput: '[backend] app/relative.ts: ../lib/view',
+    expectedOutput: `[backend] ${path.join('app', 'relative.ts')}: ../lib/view`,
     fixtureName: 'relative.ts',
     isRejected: true,
     title: 'CommonJS cannot load the renderer through a relative path'
