@@ -19,10 +19,13 @@ import * as styles from '../../lib/components/term.module.css';
 import type {BrowserTerminalHost} from '../../lib/transport';
 import {connectSession} from './session';
 import {replayHost} from './replay';
+import {connectHost} from './service/client';
 
 type FixtureProbe = Readonly<{terminals: Map<string, Terminal>}>;
 
-const host = replayHost();
+const grants = globalThis.fixtureGrants;
+globalThis.fixtureGrants = undefined;
+let host: BrowserTerminalHost;
 function selectRenderer(term: Terminal, element: HTMLElement) {
   if (config.webGLRenderer && document.createElement('canvas').getContext('webgl2')) {
     term.loadAddon(new WebglAddon());
@@ -118,4 +121,8 @@ const root = document.querySelector('#root');
 if (!root) throw new Error('Missing fixture root');
 const probe: FixtureProbe = {terminals: new Map<string, Terminal>()};
 Object.defineProperty(globalThis, 'fixtureTerminals', {value: probe.terminals});
-createRoot(root).render(<Fixture probe={probe} />);
+async function renderFixture(container: Element) {
+  host = grants ? await connectHost(grants) : replayHost();
+  createRoot(container).render(<Fixture probe={probe} />);
+}
+document.addEventListener('DOMContentLoaded', () => void renderFixture(root), {once: true});
