@@ -56,7 +56,15 @@ export const createMemoryKeybindingsStore = (label = 'memory-keybindings.json5')
     return {kind: 'written'};
   };
 
+  /** Mirrors the file adapter's refusal to replace a raced or unreadable file. */
+  const createIfAbsent: KeybindingsStore['createIfAbsent'] = (text) => {
+    if (file.kind === 'missing') return write(text);
+    attempts += 1;
+    return file.kind === 'present' ? {kind: 'existing'} : {failure: file.failure, kind: 'failed'};
+  };
+
   return {
+    createIfAbsent,
     failNextWrite: (failure = 'other') => {
       pendingFailure = failure;
     },

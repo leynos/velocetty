@@ -308,6 +308,11 @@ describe('KB-POL-2 bootstrap decision table', () => {
 
   test.each([
     {
+      label: 'a seed lost to another writer',
+      decision: {kind: 'seed', keymaps: seeds} as const,
+      write: 'existing' as const
+    },
+    {
       label: 'a seed that was never attempted',
       decision: {kind: 'seed', keymaps: seeds} as const,
       write: 'not-attempted' as const

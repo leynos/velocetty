@@ -8,6 +8,7 @@
 import type {ConfigMetrics} from './config-metrics';
 import type {ConfigSpanRecorder} from './config-spans';
 import type {
+  KeybindingsCreateOutcome,
   KeybindingsReadOutcome,
   KeybindingsStorageFailure,
   KeybindingsStore,
@@ -33,6 +34,12 @@ export type KeybindingsWriteAttempt = Readonly<{
   readonly warning?: KeybindingsWriteWarning | undefined;
 }>;
 
+/** A first-run create may find a file another process published first. */
+export type KeybindingsCreateAttempt = Readonly<{
+  readonly outcome: KeybindingsCreateOutcome;
+  readonly warning?: KeybindingsWriteWarning | undefined;
+}>;
+
 /** The bounded reason a stale-temporary-file cleanup should be logged against. */
 export type KeybindingsCleanupWarning =
   | {readonly failure: KeybindingsStorageFailure; readonly kind: 'unresolved-target'}
@@ -46,6 +53,7 @@ export type KeybindingsCleanupWarning =
  * warnings rather than emitting them, so the adapter never holds a sink.
  */
 export type AtomicKeybindingsStore = {
+  readonly createIfAbsent: (text: string) => KeybindingsCreateAttempt;
   readonly readRaw: () => RawRead;
   readonly removeStaleTemporaryFiles: () => readonly KeybindingsCleanupWarning[];
   readonly write: (text: string) => KeybindingsWriteAttempt;
@@ -116,11 +124,10 @@ export const withReporting = (
    * here, so a caller that only sees `kind: 'failed'` still contributes to the
    * write-failure tally, and the reason stays in the port's own vocabulary.
    */
-  const countWriteOutcome = (outcome: KeybindingsWriteOutcome): KeybindingsWriteOutcome => {
+  const countWriteFailure = (outcome: KeybindingsWriteOutcome | KeybindingsCreateOutcome): void => {
     if (outcome.kind === 'failed') {
       metrics?.increment('writeFailures');
     }
-    return outcome;
   };
 
   /** Reads the file for the service, recording a span and warning on failure. */
@@ -150,7 +157,20 @@ export const withReporting = (
       reportWriteWarning(attempt.warning);
     }
     finishSpan?.(attempt.outcome.kind === 'written' ? 'written' : 'failed');
-    return countWriteOutcome(attempt.outcome);
+    countWriteFailure(attempt.outcome);
+    return attempt.outcome;
+  };
+
+  /** Records a create attempt without treating an existing file as a failure. */
+  const createIfAbsent = (text: string): KeybindingsCreateOutcome => {
+    const finishSpan = spans?.begin('keybindings-write');
+    const attempt = store.createIfAbsent(text);
+    if (attempt.warning !== undefined) {
+      reportWriteWarning(attempt.warning);
+    }
+    finishSpan?.(attempt.outcome.kind);
+    countWriteFailure(attempt.outcome);
+    return attempt.outcome;
   };
 
   /** Removes stale temporary files, reporting each failed step in order. */
@@ -160,5 +180,5 @@ export const withReporting = (
     }
   };
 
-  return {label, peek: () => store.readRaw().outcome, read, removeStaleTemporaryFiles, write};
+  return {createIfAbsent, label, peek: () => store.readRaw().outcome, read, removeStaleTemporaryFiles, write};
 };
