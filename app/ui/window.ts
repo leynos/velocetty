@@ -426,14 +426,9 @@ export function newWindow(
       rpc.emit('session data send', data);
     }
   });
-  window.webContents.setWindowOpenHandler(({url}) => {
-    const data = handleDroppedURL(url);
-    if (data) {
-      rpc.emit('session data send', data);
-      return {action: 'deny'};
-    }
-    return {action: 'allow'};
-  });
+  // Terminal links have their own activation handler. Never create a child
+  // window for a renderer request, including an empty initial destination.
+  window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
 
   // expose internals to extension authors
   window.rpc = rpc;

@@ -344,6 +344,10 @@ const launchWithPlaywright = async (
   log('Waiting for renderer readiness markers.');
   await waitForRendererReady(window, rendererReadyTimeoutMs);
   expect(rendererConsoleMonitor.criticalErrors).toHaveLength(0);
+  const denied = await window.evaluate(() =>
+    ['about:blank', 'https://example.org/'].every((url) => globalThis.open(url) === null)
+  );
+  expect(denied).toBe(true);
   log('First window resolved.');
   return {app, rendererConsoleMonitor};
 };
