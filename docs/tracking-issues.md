@@ -401,3 +401,56 @@ Issue: [#35](https://github.com/leynos/velocetty/issues/35)
 Warn configuration and plug-in authors about retired names and document the
 supported surface. At review, decide which groups need additional stable hooks
 using reported breakages. New entries must specify a date and an event trigger.
+
+## CSP-001 Restrict renderer styles
+
+- Owner: Velocetty maintainers
+- Review by: 2027-03-26 or a window preference or plugin runtime change
+- Issue: [#436](https://github.com/leynos/velocetty/issues/436)
+
+Review now with the sandbox change in #210. The script restrictions leave
+styles unrestricted. Move application styles to external and constructed
+stylesheets, resolve XTERM-001 and check plugin compatibility before enforcing
+`style-src` with an Electron regression test.
+
+## CSP-002 Scope the application origin
+
+- Owner: Velocetty maintainers
+- Review by: 2027-03-26 or the remote frontend work
+- Issue: [#437](https://github.com/leynos/velocetty/issues/437)
+
+The file origin permits local scripts. Retain the object, base and form
+restrictions while migrating to a scoped application protocol. Verify that the
+renderer can load approved decorators without granting arbitrary files the
+application origin.
+
+## XTERM-001 Qualify DOM renderer styles
+
+- Owner: Velocetty maintainers
+- Review by: 2027-03-26 or Phase 2 rendering work
+- Issue: [#438](https://github.com/leynos/velocetty/issues/438)
+
+Track the scoped packages under #317. WebGL covers the normal path. Check both
+injected style elements and attribute writes on the required DOM fallback
+before tightening the policy. A package rename alone cannot close this item.
+
+## PLUGINCOMPAT-001 Migrate inline plugin code
+
+- Owner: Velocetty maintainers
+- Review by: 2027-03-26 or the plugin runtime redesign
+- Issue: [#439](https://github.com/leynos/velocetty/issues/439)
+
+Review now with #210. Replace inline scripts, event attributes and JavaScript
+URLs with external modules and listeners. Validate representative decorators
+against the script policy before closing the compatibility review.
+
+## Post-removal hardening review
+
+The [review milestone](https://github.com/leynos/velocetty/milestone/1) groups
+these entries with #289 through #293. Use the earlier of each date and trigger.
+The sandboxed image probe for #292 failed with zero storage under the original
+script policy. The same probe passed with WebAssembly compilation permitted in
+[#435](https://github.com/leynos/velocetty/pull/435). The earlier result in the
+Node-enabled renderer does not apply to the sandbox. The approved D-8 decision
+therefore takes the WebAssembly branch. JavaScript string evaluation remains
+prohibited. No separate CSP-003 deferral is needed.
