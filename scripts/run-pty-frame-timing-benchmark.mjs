@@ -12,10 +12,10 @@ import {
   LONG_FRAME_THRESHOLD_MS,
   PTY_BATCH_DURATION_MS as EXPECTED_BATCH_DURATION_MS,
   PTY_BATCH_MAX_BYTES as EXPECTED_BATCH_MAX_SIZE_BYTES
-} from '../shared/src/constants/runtime-telemetry.ts';
+} from '../shared/src/telemetry-policy.ts';
 
 const SESSION_SOURCE_RELATIVE_PATH = 'app/session-data-batcher.ts';
-const RUNTIME_TELEMETRY_SOURCE_RELATIVE_PATH = 'shared/src/constants/runtime-telemetry.ts';
+const RUNTIME_TELEMETRY_SOURCE_RELATIVE_PATH = 'shared/src/telemetry-policy.ts';
 const MAX_LONG_FRAME_RATIO = 0.05;
 const MAX_P95_INPUT_LATENCY_MS = 24;
 const DEFAULT_FRAME_COUNT = 1200;

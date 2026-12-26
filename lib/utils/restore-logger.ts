@@ -2,7 +2,7 @@
 import {OutputLogWindow} from './output-log-window';
 import type {OutputDiagnosticsConfig} from '@shared/types/output-diagnostics';
 import type {EnrichedTerminalOutputReport} from './output-reporter';
-import {boundedMetric} from './restore-metrics';
+import {boundedMetric, increment} from '@shared/telemetry-policy';
 export type RestoreLog = {
   uid: string;
   kind: EnrichedTerminalOutputReport['kind'];
@@ -70,7 +70,7 @@ export class RestoreLogger {
   }
   private warnTimeout(record: RestoreLog): void {
     if (this.warnings.admit(this.ports.now())) this.ports.warn(record);
-    else this.suppressed = boundedMetric(this.suppressed + 1);
+    else this.suppressed = increment(this.suppressed);
   }
   private recordSpans(uid: string, event: EnrichedTerminalOutputReport): void {
     const base = {kind: 'span', uid, token: event.token} as const;
