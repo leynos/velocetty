@@ -1,7 +1,7 @@
 /** @file Creates and manages the main application window. */
 import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {URL, fileURLToPath} from 'node:url';
+import {droppedInput} from '../utils/dropped-url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
@@ -78,17 +78,6 @@ const parseSessionExtraOptions = (payload: sessionExtraOptions = {}): sessionExt
   }
 
   throw new InvalidSessionExtraOptionsError('Session options payload must be an object.');
-};
-
-const handleDroppedURL = (url: string) => {
-  const protocol = new URL(url).protocol;
-  if (protocol === 'file:') {
-    const path = fileURLToPath(url);
-    return {uid: null, data: path, escaped: true};
-  }
-  if (protocol === 'http:' || protocol === 'https:') {
-    return {uid: null, data: url};
-  }
 };
 
 /** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
@@ -347,6 +336,7 @@ export function newWindow(
     const session = sessions.get(uid);
     if (session) {
       const payload = escaped ? quoteShellLiteral(data, session.shell) : data;
+      if (escaped && !payload) return;
       const writeTimestampMs = clock.now();
 
       session.write(payload);
@@ -416,14 +406,14 @@ export function newWindow(
   // If file is dropped onto the terminal window, navigate and new-window events are prevented
   // and it's path is added to active session.
   window.webContents.on('will-navigate', (event, url) => {
-    const data = handleDroppedURL(url);
+    event.preventDefault();
+    const data = droppedInput(url);
     if (data) {
-      event.preventDefault();
       rpc.emit('session data send', data);
     }
   });
   window.webContents.setWindowOpenHandler(({url}) => {
-    const data = handleDroppedURL(url);
+    const data = droppedInput(url);
     if (data) {
       rpc.emit('session data send', data);
       return {action: 'deny'};
