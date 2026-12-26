@@ -109,6 +109,7 @@ const restoreWindowRequire = () => {
 
 const registerHeaderWithTranslationMocks = () => {
   const windowApi = globalThis.window;
+  registerModuleMock('../../lib/rpc', () => ({default: {on: mock(() => {}), emit: mock(() => {})}}));
   const mockedIpcRenderer = {
     invoke: mock(async () => ({})),
     on: mock(() => {}),

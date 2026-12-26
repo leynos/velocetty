@@ -106,34 +106,14 @@ const pressExpression = (press: KeyPress, pressToken: string | undefined): strin
   return `(() => {
   const body = document.body;
   if (body === null) return null;
-  const requireModule = window.require;
-  if (typeof requireModule !== 'function') {
-    throw new Error('ipcRenderer is unavailable in the page');
-  }
-  const ipc = requireModule('electron').ipcRenderer;
-  const send = ipc.send;
-  const commands = [];
-  // The renderer's RPC client sends every event on the window's own channel
-  // and names the event in the payload, so the command is payload.data rather
-  // than the channel name.
-  ipc.send = function (channel, ...args) {
-    const payload = args[0];
-    if (payload !== null && typeof payload === 'object' && payload.ev === 'command' && typeof payload.data === 'string') {
-      commands.push(payload.data);
-      // The token rides with the command, so main attributes this command's
-      // marker to the press that sent it rather than to a later press.
-      args[0] = {...payload, pressToken: ${tokenLiteral}};
-    }
-    return send.call(this, channel, ...args);
-  };
+  const probe = window.shortcutProbe;
+  probe.begin(${tokenLiteral});
+  let commands;
   try {
     body.dispatchEvent(new KeyboardEvent('keydown', ${eventInit}));
   } finally {
-    ipc.send = send;
+    commands = probe.end();
   }
-  // Restored first, so the barrier round-trip is never mistaken for a press
-  // message. The handler it waits for is registered by the probe in main.
-  ipc.sendSync(${JSON.stringify(E2E_COMPLETION_BARRIER_CHANNEL)});
   return commands;
 })()`;
 };

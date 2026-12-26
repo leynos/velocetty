@@ -10,7 +10,8 @@
  * - `lib/reducers/index.ts` for root reducer composition.
  * - `lib/reducers/sessions.ts` and `lib/reducers/term-groups.ts` for adjacent state domains.
  */
-import {release} from 'node:os';
+import {platform as hostPlatform} from '../transport/window-bridge';
+import {readWindow, hasBridge} from '../transport/window-bridge';
 
 import isEqual from 'lodash/isEqual';
 import Immutable from 'seamless-immutable';
@@ -45,7 +46,7 @@ import type {UpdateAvailableAction} from '@shared/constants/updater';
 import type {uiState, Mutable, IUiReducer} from '../../typings/hyper';
 import {decorateUIReducer} from '../utils/plugins';
 
-const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || process.platform === 'win32';
+const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || hostPlatform === 'win32';
 
 // Config values arrive as arbitrary JSON, so every membership test is against
 // `unknown`. Typing the sets by their members would make `.has` reject the
@@ -333,7 +334,7 @@ const processUIControlsConfig = (config: UiConfig): UiStatePartial => {
 const processQuickEditConfig = (config: UiConfig): UiStatePartial => {
   const ret: UiStatePartial = {};
 
-  if (process.platform === 'win32' && (config.quickEdit === undefined || config.quickEdit === null)) {
+  if (hostPlatform === 'win32' && (config.quickEdit === undefined || config.quickEdit === null)) {
     ret.quickEdit = true;
   } else if (config.quickEdit !== undefined && config.quickEdit !== null) {
     ret.quickEdit = config.quickEdit;
@@ -359,7 +360,7 @@ const processWindowsPtyConfig = (config: UiConfig): UiStatePartial => {
     return ret;
   }
 
-  const buildNumber = Math.trunc(Number(release().split('.').at(-1) || '0'));
+  const buildNumber = Math.trunc(Number((hasBridge ? readWindow().release : '0').split('.').at(-1) || '0'));
   if (Number.isNaN(buildNumber) || buildNumber <= 0) {
     return ret;
   }

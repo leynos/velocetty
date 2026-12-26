@@ -5,7 +5,7 @@
  * `activateTab` and `selectTabStrip` decide which surface is active, so tab
  * movement includes the settings tab while the terminal keeps its session.
  */
-import {stat} from 'node:fs';
+import {bridge} from '../transport/window-bridge';
 import {openPath} from './open-path';
 
 import type parseUrl from 'parse-url';
@@ -31,7 +31,6 @@ import {
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
-import {isExecutable} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -272,23 +271,25 @@ export function openFile(path: string) {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        stat(path, (err, stats) => {
-          if (err) {
-            notify('Unable to open path', `"${path}" doesn't exist.`, {error: err});
-            dispatch(requestSession());
-            return;
-          }
-          openPath(path, stats.isDirectory(), {
-            start: (cwd) => dispatch(requestSession(undefined, {cwd})),
-            queueFile: (file) => {
-              const command = escapeShellCmd(file).replaceAll(' ', String.raw`\ `);
-              const data = stats.isFile() && isExecutable(stats) ? command + '\n' : command;
-              transport.once('session add', ({uid}) => {
-                transport.once('session data', () => dispatch(sendSessionData({uid, data})));
-              });
+        void bridge()
+          .describeOpenFile(path)
+          .then((stats) => {
+            if (!stats) {
+              notify('Unable to open path', `"${path}" doesn't exist.`);
+              dispatch(requestSession());
+              return;
             }
+            openPath(path, stats.directory, {
+              start: (cwd) => dispatch(requestSession(undefined, {cwd})),
+              queueFile: (file) => {
+                const command = escapeShellCmd(file).replaceAll(' ', String.raw`\ `);
+                const data = stats.executable ? command + '\n' : command;
+                transport.once('session add', ({uid}) => {
+                  transport.once('session data', () => dispatch(sendSessionData({uid, data})));
+                });
+              }
+            });
           });
-        });
       }
     });
   };

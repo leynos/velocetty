@@ -5,9 +5,8 @@
  * renderer bootstrap with the action groups it dispatches. Start-up order is
  * load-config, then transport and plugin wiring, then first render.
  */
-import './v8-snapshot-util';
 import './tailwind.css';
-import {webFrame} from 'electron';
+import {bridge, platform} from './transport/window-bridge';
 import {asSessionId} from '@shared/types/common';
 
 import {OutputRegistry} from './utils/output-registry';
@@ -148,12 +147,18 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
 
       return root;
     },
-    platform: process.platform,
+    platform,
     plugins,
     rpc,
     transport,
-    webFrame,
+    webFrame: {setZoomFactor: () => bridge().zoomWindows()},
     windowObject: globalThis
   });
 };
-startRenderer(process.env);
+async function boot() {
+  await plugins.loadDecorators();
+  startRenderer({VELOCETTY_OUTPUT_DEBUG: bridge().debugOutput ? '1' : '0'});
+  console.log('total init time', performance.now());
+}
+// oxlint-disable-next-line unicorn/prefer-top-level-await -- The renderer is an IIFE script.
+void boot();

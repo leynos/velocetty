@@ -1,34 +1,22 @@
-/** @file Exposes renderer access to decorated config and config-change events. */
-// TODO: Should be updates to new async API https://medium.com/@nornagon/electrons-remote-module-considered-harmful-70d69500f31
+/** @file Read only the configuration of the calling application window. */
+import type {configOptions} from '@shared/types/config';
+import {bridge, readWindow} from '../transport/window-bridge';
 
-import {ipcRenderer} from './ipc';
-import {getElectronRemoteApi, loadRemotePluginsModule} from './remote-plugins';
+Object.defineProperty(globalThis, 'profileName', {get: () => readWindow().name});
 
-let plugins: ReturnType<typeof loadRemotePluginsModule> | undefined;
-const getPlugins = () => {
-  plugins ??= loadRemotePluginsModule();
-  return plugins;
-};
-
-const getProfileName = () => getElectronRemoteApi().getCurrentWindow().profileName;
-
-Object.defineProperty(globalThis, 'profileName', {
-  get() {
-    return getProfileName();
-  },
-  set() {
-    throw new Error('profileName is readonly');
-  }
-});
-
+/** Example: getConfig().fontSize resolves the current profile. */
 export function getConfig() {
-  return getPlugins().getDecoratedConfig(globalThis.profileName);
+  // SAFETY: The decorated config schema preserves extension fields on validated core options.
+  return readWindow().config as configOptions;
 }
 
-export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
-  ipcRenderer.on('config change', fn);
-  ipcRenderer.on('plugins change', fn);
+/** Example: invoke the returned function to detach both subscriptions. */
+export function subscribe(fn: () => void) {
+  const api = bridge();
+  const config = api.onConfig(fn);
+  const plugins = api.onPlugins(fn);
   return () => {
-    ipcRenderer.removeListener('config change', fn);
+    config();
+    plugins();
   };
 }

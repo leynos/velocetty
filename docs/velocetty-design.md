@@ -83,12 +83,9 @@ to a
 
 &nbsp; Canvas renderer when needed.[^techspec]
 
-- The current plugin system is full-trust and decorates UI and behaviour via
-
-&nbsp; 40+ hooks, including keymap and tab decoration hooks; error handling
-relies
-
-&nbsp; on try/catch isolation rather than sandboxing.[^techspec]
+- Main-process plugins retain full trust. Browser decorators run in the
+  sandbox. See the [restricted renderer bridge](renderer-bridge.md) for the
+  migration from Node-based UI hooks.
 
 - Configuration is file-based, validated via a schema, and supports hot reload;
 
@@ -196,7 +193,8 @@ keymaps/menus.[^techspec]
 - Config: file-based JSON with schema validation and hot reload
   (`app/config/`).[^techspec]
 
-- Plugins: full-trust, loaded from the config directory, supporting 40+ hooks,
+- Plugins load from the config directory. The browser entry runs in the
+  sandbox and supports UI hooks,
 
 &nbsp; including `decorateKeymaps`, `decorateTabs`, `decorateTab`, and Redux
 
