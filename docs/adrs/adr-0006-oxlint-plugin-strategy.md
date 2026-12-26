@@ -154,12 +154,12 @@ The four local gates run `tsconfig.typecheck.json`. That project includes
 `app/`, `lib/`, `cli/`, `typings/`, `shared/src/`, and — since this record was
 written — `test/`, and relaxes `tsconfig.base.json` with
 `noUncheckedIndexedAccess: false`, `noPropertyAccessFromIndexSignature: false`,
-`exactOptionalPropertyTypes: false`, `noImplicitOverride: false`, and
-`verbatimModuleSyntax: false`. It inherits `strict` and
-`useUnknownInCatchVariables` from the base. The `shared/`, `frontend/`,
-`backend/`, and `app/tsconfig.build.json` projects each compile against the
-strict base and sit outside every gate, as does the `build/esbuild/` bundle. CI
-runs them; the local gate set does not.
+`exactOptionalPropertyTypes: false`, and `noImplicitOverride: false`. It
+inherits `strict`, `verbatimModuleSyntax`, and `useUnknownInCatchVariables`
+from the base. The `shared/`, `frontend/`, `backend/`, and
+`app/tsconfig.build.json` projects each compile against the strict base and sit
+outside every gate, as does the `build/esbuild/` bundle. CI runs them; the
+local gate set does not.
 
 `test/` joined the project after the first pass over the tree. It had been
 compiled by nothing: the production projects exclude it, and the unit runner

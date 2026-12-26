@@ -1759,11 +1759,11 @@ those flags.
 ### Local gates do not cover the whole build surface
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
-inherits `strict: true` and `useUnknownInCatchVariables: true` from
-`tsconfig.base.json` and relaxes only `noUncheckedIndexedAccess`,
-`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`,
-`noImplicitOverride`, and `verbatimModuleSyntax`. It includes `app/`, `lib/`,
-`cli/`, `typings/`, `shared/src/`, and `test/`.
+inherits `strict`, `useUnknownInCatchVariables`, and `verbatimModuleSyntax` from
+`tsconfig.base.json`. It relaxes `noUncheckedIndexedAccess`,
+`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`, and
+`noImplicitOverride`. It includes `app/`, `lib/`, `cli/`, `typings/`,
+`shared/src/`, and `test/`.
 
 Those remaining relaxations are a measured ratchet, not an oversight. Turning
 every base flag on was tried against the same tree and reported 408 errors
