@@ -193,7 +193,7 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
       sizes_[i] -= clampedDelta;
       sizes_[i + 1] += clampedDelta;
     }
-    dragTarget.current?.style.setProperty(dragD2Ref.current, `${dividerPosition}px`);
+    dragTarget.current?.style.setProperty('--split-position', `${dividerPosition}px`);
     if (lastEmittedSizesRef.current && sizes_.every((size, index) => size === lastEmittedSizesRef.current?.[index])) {
       return;
     }
@@ -206,8 +206,7 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
     dragWindow.current?.removeEventListener('mousemove', onDrag);
     dragWindow.current?.removeEventListener('mouseup', onDragEnd);
     dragWindow.current = null;
-    dragTarget.current?.style.removeProperty('left');
-    dragTarget.current?.style.removeProperty('top');
+    dragTarget.current?.style.removeProperty('--split-position');
     dragTarget.current = null;
     panesSize.current = null;
     paneContainerSize.current = null;
