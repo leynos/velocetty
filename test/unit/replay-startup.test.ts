@@ -16,6 +16,7 @@ import {visiblePorts} from '../replay/visible-ports';
 import {replayPtyCommands} from '../replay/pty-runtime';
 import {resetProbe} from '../replay/probe';
 import {recovery} from '../replay/recovery';
+import {exerciseLoss} from '../replay/loss';
 import {createRecoveryObserver} from '../replay/recovery-observer';
 import {recoveryEvidence, retainContextEvidence} from '../replay/recovery-evidence';
 import {checkpointPassSteps} from '../replay/replay-checkpoints';
@@ -63,7 +64,7 @@ function options(destination: string, overrides: Partial<Options>): Request {
     rendererUtilsPath: 'unused-renderer-utils.js',
     ptyFiles: localPtyFiles,
     visible: visiblePorts,
-    commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery},
+    commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery, exerciseLoss},
     soak: {...checkpointPassSteps, verify, assertFinalSentinel},
     now: () => 0,
     launchApp: async () => {
@@ -220,7 +221,7 @@ for (const {stage, message} of [
   });
 }
 
-for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as const) {
+for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', 'loss', undefined] as const) {
   test(`dispatches and closes the ${mode ?? 'visible'} replay`, async () => {
     await withEvidence(async (destination) => {
       const events: string[] = [];
@@ -253,6 +254,9 @@ for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as 
         },
         soak: async () => {
           events.push('soak');
+        },
+        loss: async () => {
+          events.push('loss');
         },
         recover: async (surface, selected) => {
           expect(surface).not.toHaveProperty('visible');
@@ -373,6 +377,7 @@ test('the runner retains the recovery mismatch when its context journal cannot b
       commands: {
         prepare: async () => async () => {},
         resetProbe,
+        exerciseLoss,
         recovery: (request) => recovery(request, recoveryPorts)
       }
     });

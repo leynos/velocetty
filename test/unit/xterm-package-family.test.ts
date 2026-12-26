@@ -12,7 +12,6 @@ test('terminal packages and renderer aliases use a single scoped family', async 
   const aliases = Object.entries(rendererExternalRequireMap);
   const names = keys.filter((key) => key.startsWith('@xterm/'));
   const external = [
-    '@xterm/addon-canvas',
     '@xterm/addon-fit',
     '@xterm/addon-image',
     '@xterm/addon-search',

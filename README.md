@@ -22,7 +22,7 @@ Velocetty is under active development. The current roadmap focuses on:
 ### Rendering overhaul
 
 - Visible-only WebGL rendering with context pooling
-- Context-loss recovery and Canvas fallbacks
+- Context-loss recovery and DOM fallbacks
 - Performance instrumentation and baselines
 
 ### Configuration system

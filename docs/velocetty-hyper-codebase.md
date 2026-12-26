@@ -130,7 +130,7 @@ flowchart TB
         ReactApp["React Application"]
         ReduxStore["Redux Store"]
         XtermJS["xterm.js Terminal"]
-        WebGL["WebGL/Canvas Renderer"]
+        WebGL["WebGL/DOM Renderer"]
         UIPlugins["UI Plugin Extensions"]
     end
     
@@ -165,7 +165,7 @@ Velocetty integrates with development environments through:
 1. **Terminal Emulation Core** - PTY session management with intelligent data
 
    batching (16ms/200 KiB thresholds) - Terminal emulation via `@xterm/xterm`
-   5.5.0 - Pooled WebGL rendering with a Canvas fallback - Terminal images via
+   5.5.0 - Pooled WebGL rendering with a DOM fallback - Terminal images via
    `@xterm/addon-image`
 
 2. **Multi-Window and Multi-Tab Architecture** - Multiple independent windows
@@ -210,7 +210,7 @@ flowchart LR
     subgraph Rendering["Terminal Rendering"]
         Xterm["xterm.js Core"]
         WebGLAddon["WebGL Addon"]
-        CanvasAddon["Canvas Addon"]
+        DomRenderer["Built-in DOM renderer"]
         ImageAddon["Image Addon"]
     end
     
@@ -334,7 +334,7 @@ ______________________________________________________________________
 | Category               | Feature                                 | Implementation Evidence                                    |
 | ---------------------- | --------------------------------------- | ---------------------------------------------------------- |
 | **Terminal Emulation** | Full PTY session management             | `app/session.ts` and `app/session-data-batcher.ts`         |
-| **Rendering**          | Pooled WebGL with Canvas fallback       | @xterm/addon-webgl, @xterm/addon-canvas                    |
+| **Rendering**          | Pooled WebGL with DOM fallback          | @xterm/addon-webgl                                         |
 | **Multi-Session**      | Tabs, windows, and split panes          | `lib/components/tabs.tsx`, `lib/components/split-pane.tsx` |
 | **Search**             | In-terminal search with regex support   | @xterm/addon-search integration                            |
 | **Configuration**      | JSON-based settings with profiles       | `app/config/`, `typings/config.d.ts`                       |
@@ -637,21 +637,21 @@ codebase.
 
 ##### Description
 
-| Aspect                | Details                                                                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview**          | Full-featured terminal emulation powered by PTY (pseudo-terminal) sessions via node-pty and rendered through xterm.js with WebGL/Canvas acceleration |
-| **Business Value**    | Provides the foundational terminal capability that all other features depend upon, enabling command-line workflows across all supported platforms    |
-| **User Benefits**     | Fast, responsive terminal experience with hardware-accelerated rendering, configurable fonts, colours, and cursor styles                             |
-| **Technical Context** | `app/session.ts` manages PTY lifecycle; `app/session-data-batcher.ts` batches output at 16ms or 200 KiB to optimize IPC                              |
+| Aspect                | Details                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview**          | Full-featured terminal emulation powered by PTY (pseudo-terminal) sessions via node-pty and rendered through xterm.js with WebGL/DOM acceleration |
+| **Business Value**    | Provides the foundational terminal capability that all other features depend upon, enabling command-line workflows across all supported platforms |
+| **User Benefits**     | Fast, responsive terminal experience with hardware-accelerated rendering, configurable fonts, colours, and cursor styles                          |
+| **Technical Context** | `app/session.ts` manages PTY lifecycle; `app/session-data-batcher.ts` batches output at 16ms or 200 KiB to optimize IPC                           |
 
 ##### Dependencies
 
-| Dependency Type              | Details                                                                  |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| **Prerequisite Features**    | None (foundational feature)                                              |
-| **System Dependencies**      | node-pty native module, operating system PTY support                     |
-| **External Dependencies**    | @xterm/xterm 5.5.0, @xterm/addon-webgl 0.18.0, @xterm/addon-canvas 0.7.0 |
-| **Integration Requirements** | Electron IPC bridge (`app/rpc.ts`), Redux store for session state        |
+| Dependency Type              | Details                                                           |
+| ---------------------------- | ----------------------------------------------------------------- |
+| **Prerequisite Features**    | None (foundational feature)                                       |
+| **System Dependencies**      | node-pty native module, operating system PTY support              |
+| **External Dependencies**    | @xterm/xterm 5.5.0, @xterm/addon-webgl 0.18.0                     |
+| **Integration Requirements** | Electron IPC bridge (`app/rpc.ts`), Redux store for session state |
 
 ______________________________________________________________________
 
@@ -991,16 +991,16 @@ ______________________________________________________________________
 
 ##### Requirements table
 
-| Requirement ID | Description                                    | Priority    |
-| -------------- | ---------------------------------------------- | ----------- |
-| F-001-RQ-001   | Create PTY session with specified shell        | Must-Have   |
-| F-001-RQ-002   | Render terminal output via xterm.js            | Must-Have   |
-| F-001-RQ-003   | Support configurable font size and family      | Must-Have   |
-| F-001-RQ-004   | Implement data batching for IPC optimization   | Must-Have   |
-| F-001-RQ-005   | Support WebGL hardware-accelerated rendering   | Should-Have |
-| F-001-RQ-006   | Provide canvas fallback when WebGL unavailable | Must-Have   |
-| F-001-RQ-007   | Support configurable scrollback buffer         | Should-Have |
-| F-001-RQ-008   | Handle terminal resize events                  | Must-Have   |
+| Requirement ID | Description                                  | Priority    |
+| -------------- | -------------------------------------------- | ----------- |
+| F-001-RQ-001   | Create PTY session with specified shell      | Must-Have   |
+| F-001-RQ-002   | Render terminal output via xterm.js          | Must-Have   |
+| F-001-RQ-003   | Support configurable font size and family    | Must-Have   |
+| F-001-RQ-004   | Implement data batching for IPC optimization | Must-Have   |
+| F-001-RQ-005   | Support WebGL hardware-accelerated rendering | Should-Have |
+| F-001-RQ-006   | Provide DOM fallback when WebGL unavailable  | Must-Have   |
+| F-001-RQ-007   | Support configurable scrollback buffer       | Should-Have |
+| F-001-RQ-008   | Handle terminal resize events                | Must-Have   |
 
 ##### F-001-RQ-001: PTY session creation
 
@@ -1026,7 +1026,7 @@ ______________________________________________________________________
 | **Acceptance Criteria**  | All terminal output rendered correctly; ANSI escape sequences interpreted; 60fps during rapid output with WebGL |
 | **Complexity**           | High                                                                                                            |
 | **Input Parameters**     | PTY data buffer, terminal dimensions                                                                            |
-| **Output/Response**      | Rendered terminal display in canvas element                                                                     |
+| **Output/Response**      | Rendered terminal display via WebGL or DOM                                                                      |
 | **Performance Criteria** | Frame time < 16.67ms for 60fps; data batching at 16ms/200 KiB thresholds                                        |
 | **Data Requirements**    | Terminal buffer stored in xterm.js instance                                                                     |
 
@@ -1422,13 +1422,13 @@ ______________________________________________________________________
 
 #### 2.4.1 Terminal emulation core (F-001)
 
-| Consideration                  | Details                                                                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Technical Constraints**      | xterm.js canvas rendering means plugins cannot access DOM representation of terminal rows; terminal view is not a rich DOM surface for extensions |
-| **Performance Requirements**   | Batch at 16ms/200 KiB for IPC; acknowledge ordered `SESSION_PTY_DATA` parsing; WebGL limited to 16 simultaneous contexts                          |
-| **Scalability Considerations** | Memory grows with scrollback buffer size and session count; each session maintains separate PTY process                                           |
-| **Security Implications**      | PTY sessions execute with user privileges; environment variable passing must be controlled                                                        |
-| **Maintenance Requirements**   | node-pty requires native module rebuilding for Electron version changes; xterm.js updates may require addon compatibility testing                 |
+| Consideration                  | Details                                                                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Technical Constraints**      | Plug-ins must use the terminal API because the renderer can switch between WebGL and DOM                                          |
+| **Performance Requirements**   | Batch at 16ms/200 KiB for IPC; acknowledge ordered `SESSION_PTY_DATA` parsing; WebGL limited to 16 simultaneous contexts          |
+| **Scalability Considerations** | Memory grows with scrollback buffer size and session count; each session maintains separate PTY process                           |
+| **Security Implications**      | PTY sessions execute with user privileges; environment variable passing must be controlled                                        |
+| **Maintenance Requirements**   | node-pty requires native module rebuilding for Electron version changes; xterm.js updates may require addon compatibility testing |
 
 #### 2.4.2 Multi-session architecture (F-002)
 
@@ -1600,8 +1600,6 @@ ______________________________________________________________________
 - @xterm/xterm 5.5.0
 
 - @xterm/addon-webgl 0.18.0
-
-- @xterm/addon-canvas 0.7.0
 
 - @xterm/addon-search 0.15.0
 
@@ -1834,7 +1832,7 @@ flowchart TB
     
     subgraph Renderers["Rendering Layer"]
         WebGLAddon["WebGL Renderer<br/>@xterm/addon-webgl 0.18.0"]
-        CanvasAddon["Canvas Renderer<br/>@xterm/addon-canvas 0.7.0"]
+        DomRenderer["Built-in DOM renderer"]
     end
     
     subgraph Features["Feature Addons"]
@@ -1848,7 +1846,7 @@ flowchart TB
     
     XtermCore --> Renderers
     XtermCore --> Features
-    WebGLAddon -.->|"Fallback"| CanvasAddon
+    WebGLAddon -.->|"Fallback"| DomRenderer
 ```
 
 ### xterm.js core
@@ -1876,14 +1874,13 @@ numerous other terminal interfaces. It provides:
 
 #### Rendering addons
 
-| Package               | Version | Purpose                            | Constraint                                        |
-| --------------------- | ------- | ---------------------------------- | ------------------------------------------------- |
-| `@xterm/addon-webgl`  | 0.18.0  | Hardware-accelerated GPU rendering | Shared pool for visible panes                     |
-| `@xterm/addon-canvas` | 0.7.0   | Canvas-based fallback renderer     | Used when WebGL unavailable or contexts exhausted |
+| Package              | Version | Purpose                            | Constraint                    |
+| -------------------- | ------- | ---------------------------------- | ----------------------------- |
+| `@xterm/addon-webgl` | 0.18.0  | Hardware-accelerated GPU rendering | Shared pool for visible panes |
 
 The renderer shares a WebGL context pool across visible panes. The
 `webGLRendererMaxContexts` setting controls its capacity. A pane that loses a
-context falls back to Canvas. The package migration retains Unicode 11.
+context falls back to DOM. The package migration retains Unicode 11.
 
 ##### Feature addons
 
@@ -1896,10 +1893,9 @@ context falls back to Canvas. The package migration retains Unicode 11.
 | `@xterm/addon-ligatures` | 0.9.0   | Programming font ligature rendering        |
 | `@xterm/addon-unicode11` | 0.8.0   | Unicode 11 character width support         |
 
-**Rendering Architecture Note**: xterm.js renders terminal output to a canvas
-element, not a DOM structure. This means plugins cannot directly manipulate
-terminal row/glyph elements—metadata display (such as tab icons or CWD
-indicators) must use explicit APIs rather than DOM inspection.
+The terminal switches between WebGL and built-in DOM rendering. Plug-ins must
+use explicit APIs for metadata such as tab icons and working directory
+indicators. Terminal row elements can disappear when the renderer changes.
 
 #### 3.2.4 PTY and shell integration
 
@@ -1967,7 +1963,6 @@ Root Dependencies (package.json):
 ├── redux: 5.0.1
 ├── redux-thunk: 3.1.0
 ├── @xterm/xterm: ^5.5.0
-├── @xterm/addon-canvas: ^0.7.0
 ├── @xterm/addon-fit: ^0.10.0
 ├── @xterm/addon-image: ^0.8.0
 ├── @xterm/addon-ligatures: ^0.9.0
@@ -2399,7 +2394,7 @@ flowchart TB
 | Integration             | Requirement                     | Constraint                                                         |
 | ----------------------- | ------------------------------- | ------------------------------------------------------------------ |
 | **Electron ↔ Node.js**  | Bundled Node.js 24.11.1         | Native modules must target this Application Binary Interface (ABI) |
-| **Electron ↔ Chromium** | Chromium 144.0.7559.111 bundled | WebGL/Canvas rendering APIs                                        |
+| **Electron ↔ Chromium** | Chromium 144.0.7559.111 bundled | WebGL/DOM rendering APIs                                           |
 | **React ↔ Redux**       | react-redux 9.x                 | Requires React 18.0+ hooks API                                     |
 | **xterm.js ↔ Addons**   | xterm 5.x series                | Addons must match major version                                    |
 | **node-pty ↔ Electron** | Rebuild required per version    | `electron-rebuild` in post-install                                 |
@@ -2726,8 +2721,8 @@ flowchart TB
         RegisterContextLoss["Register onContextLoss<br/>Fallback Handler"]
     end
     
-    subgraph CanvasPath["Canvas Renderer Path"]
-        LoadCanvasAddon["Load CanvasAddon"]
+    subgraph DOMPath["DOM Renderer Path"]
+        LoadDomRenderer["Use built-in DOM renderer"]
     end
     
     subgraph OptionalAddons["Optional Addons"]
@@ -2758,15 +2753,15 @@ flowchart TB
     OpenTerminal --> CheckWebGL
     
     CheckWebGL -->|"Enabled"| CheckTransparency
-    CheckTransparency -->|"Yes"| LoadCanvasAddon
+    CheckTransparency -->|"Yes"| LoadDomRenderer
     CheckTransparency -->|"No"| CheckSupported
-    CheckSupported -->|"No"| LoadCanvasAddon
+    CheckSupported -->|"No"| LoadDomRenderer
     CheckSupported -->|"Yes"| LoadWebGLAddon
     LoadWebGLAddon --> RegisterContextLoss
     RegisterContextLoss --> CheckLigatures
     
-    CheckWebGL -->|"Disabled"| LoadCanvasAddon
-    LoadCanvasAddon --> CheckLigatures
+    CheckWebGL -->|"Disabled"| LoadDomRenderer
+    LoadDomRenderer --> CheckLigatures
     
     CheckLigatures -->|"Yes"| CheckNotWebGL
     CheckNotWebGL -->|"Yes"| LoadLigatures
@@ -2785,11 +2780,11 @@ flowchart TB
 
 ##### WebGL context management
 
-| Constraint           | Value                   | Mitigation                     |
-| -------------------- | ----------------------- | ------------------------------ |
-| Max WebGL Contexts   | 16 simultaneous         | Prioritize visible panes       |
-| Transparency Support | Not supported           | Fallback to CanvasAddon        |
-| Context Loss         | GPU resource exhaustion | Automatic CanvasAddon fallback |
+| Constraint           | Value                   | Mitigation               |
+| -------------------- | ----------------------- | ------------------------ |
+| Max WebGL Contexts   | 16 simultaneous         | Prioritize visible panes |
+| Transparency Support | Not supported           | Fallback to DOM          |
+| Context Loss         | GPU resource exhaustion | Automatic DOM fallback   |
 
 ### 4.2 Integration workflows
 
@@ -3434,7 +3429,7 @@ flowchart LR
     subgraph OptimizedPath["Terminal Output Routing"]
         Action2["SESSION_PTY_DATA"] --> Registry["OutputRegistry"]
         Registry --> DirectXterm["TerminalOutput.write()"]
-        DirectXterm --> CanvasUpdate["Ordered parser progress"]
+        DirectXterm --> DOMUpdate["Ordered parser progress"]
     end
     
     Action2 -.->|"Still forwarded"| Reducer1
@@ -3567,15 +3562,15 @@ flowchart TB
     subgraph RecoveryProcess["Recovery Process"]
         LogWarning["Log Warning:<br/>'WebGL context lost'"]
         DisposeWebGL["Dispose WebGL Addon<br/>webglAddon.dispose()"]
-        LoadCanvas["Load CanvasAddon<br/>as Fallback"]
-        AttachCanvas["Attach Canvas Renderer<br/>to Terminal"]
+        LoadDOM["Use built-in DOM renderer<br/>as Fallback"]
+        AttachDOM["Refresh terminal rows"]
         VerifyRendering{{"Rendering<br/>Functional?"}}
     end
     
     subgraph SuccessPath["Recovery Success"]
         ContinueOperation["Continue Terminal<br/>Operation"]
         ReducedPerformance["Note: Reduced<br/>Performance Mode"]
-        TerminalReady([Terminal Ready<br/>with Canvas])
+        TerminalReady([Terminal Ready<br/>with DOM])
     end
     
     subgraph FailurePath["Recovery Failure"]
@@ -3588,9 +3583,9 @@ flowchart TB
     GPUEvent --> ContextLost
     ContextLost --> LogWarning
     LogWarning --> DisposeWebGL
-    DisposeWebGL --> LoadCanvas
-    LoadCanvas --> AttachCanvas
-    AttachCanvas --> VerifyRendering
+    DisposeWebGL --> LoadDOM
+    LoadDOM --> AttachDOM
+    AttachDOM --> VerifyRendering
     VerifyRendering -->|"Yes"| ContinueOperation
     ContinueOperation --> ReducedPerformance
     ReducedPerformance --> TerminalReady
@@ -3747,7 +3742,7 @@ sequenceDiagram
     participant Renderer as Renderer Process
     participant Middleware as Write Middleware
     participant Xterm as xterm.js
-    participant Canvas as WebGL/Canvas
+    participant Renderer as WebGL/DOM
 
     User->>Shell: Type Command
     Shell->>PTY: Process Output
@@ -3765,8 +3760,8 @@ sequenceDiagram
     Note over Middleware: Route output and acknowledge parser progress
     
     Middleware->>Xterm: TerminalOutput.write() in source order
-    Xterm->>Canvas: Render to Canvas
-    Canvas->>User: Display Output
+    Xterm->>Renderer: Render terminal rows
+    Renderer->>User: Display Output
     
     Note over Middleware: Action still forwarded to reducers
     Middleware->>Renderer: Forward to Reducers
@@ -4081,19 +4076,19 @@ flowchart TB
 
 #### 5.1.2 Core components table
 
-| Component Name                                            | Primary Responsibility                                         | Key Dependencies                                  | Integration Points                        |
-| --------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
-| Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing       | `@electron/remote`, config module, plugins module | IPC bridge, OS event handlers             |
-| Configuration System (`app/config/`)                      | JSON config loading, schema validation, hot-reload             | chokidar, electron-store, fs-extra                | Plugin decoration, renderer bridge        |
-| Session Manager (`app/session.ts`)                        | PTY lifecycle and shell spawning                               | node-pty 1.1.0                                    | RPC to renderer, plugin env hooks         |
-| PTY Data Batcher (`app/session-data-batcher.ts`)          | UTF-8 decoding and IPC batching                                | StringDecoder                                     | Session output channel                    |
-| RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                          | Electron ipcMain/ipcRenderer, uuid                | All cross-process communication           |
-| Plugin Manager (`app/plugins.ts`, `lib/utils/plugins.ts`) | Extension loading, decoration, lifecycle hooks                 | electron-store, Module._load patching             | Both processes, all extensible components |
-| Redux Store (`lib/store/`)                                | Centralized renderer state management                          | Redux 5.0.1, redux-thunk, seamless-immutable      | React containers, plugin middleware       |
-| Terminal Component (`lib/components/term.tsx`)            | @xterm/xterm hosting, addon management, WebGL/Canvas rendering | @xterm/xterm 5.5.0, WebGL/Canvas addons           | Redux state, session data stream          |
-| UI Components (`lib/components/`)                         | React component tree for terminal UI                           | React 19.2.4, styled-jsx                          | Redux containers, plugin decoration       |
-| CLI Tool (`cli/`)                                         | Plugin management, application launching                       | args, got, npm registry                           | Config file, npm ecosystem                |
-| Menu System (`app/menus/`)                                | Application and context menus                                  | Electron Menu API, keymaps                        | Command dispatcher, config system         |
+| Component Name                                            | Primary Responsibility                                      | Key Dependencies                                          | Integration Points                        |
+| --------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------- |
+| Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing    | `@electron/remote`, config module, plugins module         | IPC bridge, OS event handlers             |
+| Configuration System (`app/config/`)                      | JSON config loading, schema validation, hot-reload          | chokidar, electron-store, fs-extra                        | Plugin decoration, renderer bridge        |
+| Session Manager (`app/session.ts`)                        | PTY lifecycle and shell spawning                            | node-pty 1.1.0                                            | RPC to renderer, plugin env hooks         |
+| PTY Data Batcher (`app/session-data-batcher.ts`)          | UTF-8 decoding and IPC batching                             | StringDecoder                                             | Session output channel                    |
+| RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                       | Electron ipcMain/ipcRenderer, uuid                        | All cross-process communication           |
+| Plugin Manager (`app/plugins.ts`, `lib/utils/plugins.ts`) | Extension loading, decoration, lifecycle hooks              | electron-store, Module._load patching                     | Both processes, all extensible components |
+| Redux Store (`lib/store/`)                                | Centralized renderer state management                       | Redux 5.0.1, redux-thunk, seamless-immutable              | React containers, plugin middleware       |
+| Terminal Component (`lib/components/term.tsx`)            | @xterm/xterm hosting, addon management, WebGL/DOM rendering | @xterm/xterm 5.5.0, WebGL addon and built-in DOM renderer | Redux state, session data stream          |
+| UI Components (`lib/components/`)                         | React component tree for terminal UI                        | React 19.2.4, styled-jsx                                  | Redux containers, plugin decoration       |
+| CLI Tool (`cli/`)                                         | Plugin management, application launching                    | args, got, npm registry                                   | Config file, npm ecosystem                |
+| Menu System (`app/menus/`)                                | Application and context menus                               | Electron Menu API, keymaps                                | Command dispatcher, config system         |
 
 #### 5.1.3 Data flow description
 
@@ -4473,7 +4468,7 @@ flowchart TB
 
 - Manage addon loading sequence
 
-- Handle WebGL/Canvas renderer selection
+- Handle WebGL/DOM renderer selection
 
 - Implement context loss recovery
 
@@ -4485,8 +4480,6 @@ flowchart TB
 - @xterm/xterm 5.5.0 (core terminal emulation)
 
 - @xterm/addon-webgl 0.18.0 (GPU-accelerated rendering)
-
-- @xterm/addon-canvas 0.7.0 (fallback renderer)
 
 - @xterm/addon-fit 0.10.0 (automatic sizing)
 
@@ -4515,7 +4508,7 @@ flowchart TB
     SupportCheck{{"WebGL2<br/>Supported?"}}
     
     WebGL["5a. WebglAddon<br/>+ onContextLoss"]
-    Canvas["5b. CanvasAddon"]
+    DOM["5b. Built-in DOM renderer"]
     
     LigCheck{{"Ligatures<br/>Enabled?"}}
     NotWebGL{{"NOT<br/>WebGL?"}}
@@ -4533,14 +4526,14 @@ flowchart TB
     Open --> WebGLCheck
     
     WebGLCheck -->|"Yes"| TransCheck
-    TransCheck -->|"Yes"| Canvas
+    TransCheck -->|"Yes"| DOM
     TransCheck -->|"No"| SupportCheck
     SupportCheck -->|"Yes"| WebGL
-    SupportCheck -->|"No"| Canvas
-    WebGLCheck -->|"No"| Canvas
+    SupportCheck -->|"No"| DOM
+    WebGLCheck -->|"No"| DOM
     
     WebGL --> LigCheck
-    Canvas --> LigCheck
+    DOM --> LigCheck
     
     LigCheck -->|"Yes"| NotWebGL
     NotWebGL -->|"Yes"| Ligatures
@@ -4556,11 +4549,11 @@ flowchart TB
 
 **WebGL Constraints**:
 
-| Constraint                | Value                   | Mitigation                                   |
-| ------------------------- | ----------------------- | -------------------------------------------- |
-| Max simultaneous contexts | 16                      | Prioritize visible panes                     |
-| Transparency support      | Not supported           | Automatic Canvas fallback                    |
-| Context loss              | GPU resource exhaustion | `onContextLoss` handler with Canvas fallback |
+| Constraint                | Value                   | Mitigation                                |
+| ------------------------- | ----------------------- | ----------------------------------------- |
+| Max simultaneous contexts | 16                      | Prioritize visible panes                  |
+| Transparency support      | Not supported           | Automatic DOM fallback                    |
+| Context loss              | GPU resource exhaustion | `onContextLoss` handler with DOM fallback |
 
 #### 5.2.3 Configuration system (`app/config/`)
 
@@ -4770,7 +4763,7 @@ applications:
 
 - PTY data batch flush frequency
 
-- Frame render timing (WebGL/Canvas)
+- Frame render timing (WebGL/DOM)
 
 - Plugin load time aggregation
 
@@ -4851,8 +4844,8 @@ flowchart TB
     
     LogWarning["Log: WebGL context lost"]
     DisposeWebGL["Dispose WebGL Addon"]
-    LoadCanvas["Load CanvasAddon"]
-    AttachCanvas["Attach to Terminal"]
+    LoadDOM["Use built-in DOM renderer"]
+    AttachDOM["Refresh terminal rows"]
     Verify{{"Rendering<br/>Functional?"}}
     
     Continue["Continue Operation<br/>(Reduced Performance)"]
@@ -4866,9 +4859,9 @@ flowchart TB
     GPUEvent --> ContextLost
     ContextLost --> LogWarning
     LogWarning --> DisposeWebGL
-    DisposeWebGL --> LoadCanvas
-    LoadCanvas --> AttachCanvas
-    AttachCanvas --> Verify
+    DisposeWebGL --> LoadDOM
+    LoadDOM --> AttachDOM
+    AttachDOM --> Verify
     Verify -->|"Yes"| Continue
     Continue --> Ready
     Verify -->|"No"| CriticalError
@@ -4940,7 +4933,7 @@ flowchart TB
 | ------------------------ | ------------------------- | ------------------------------------------------ |
 | Configuration corruption | Schema validation failure | Restore from defaults, notify user               |
 | Plugin crash             | Error boundary catch      | Disable plugin, continue with core functionality |
-| WebGL context loss       | `onContextLoss` event     | Automatic fallback to Canvas renderer            |
+| WebGL context loss       | `onContextLoss` event     | Automatic fallback to DOM renderer               |
 | PTY spawn failure        | Quick exit detection      | Fallback shell, display warning                  |
 | Main process crash       | Electron crash handler    | Restart application, restore window geometry     |
 | Renderer crash           | Renderer process exit     | Recreate window, restore session if possible     |
@@ -5197,7 +5190,7 @@ user interactions, and terminal rendering.
 | ---------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
 | **Renderer Entry**     | `lib/index.tsx`           | React 19 bootstrap, 30+ RPC event handler registration, Redux store initialization |
 | **Redux Store**        | `lib/store/`              | Centralized state management and ordered terminal output routing                   |
-| **Terminal Component** | `lib/components/term.tsx` | xterm.js hosting, WebGL/Canvas addon management, context loss recovery             |
+| **Terminal Component** | `lib/components/term.tsx` | xterm.js hosting, WebGL addon management, context loss recovery                    |
 | **RPC Client**         | `lib/utils/rpc.ts`        | IPC communication with main process, typed event emission                          |
 | **UI Components**      | `lib/components/`         | React component tree (Header, Tabs, Terms, SplitPane, Notifications)               |
 | **Command Registry**   | `lib/command-registry.ts` | Keyboard shortcut registration, command dispatch                                   |
@@ -5299,7 +5292,7 @@ flowchart LR
     
     subgraph GPUResources["GPU Resources"]
         WebGLContexts["WebGL Contexts<br/>Max 16 Active"]
-        CanvasFallback["Canvas Fallback<br/>Unlimited"]
+        DOMFallback["DOM Fallback<br/>Unlimited"]
     end
     
     subgraph ProcessIsolation["Process Isolation"]
@@ -5308,12 +5301,12 @@ flowchart LR
     end
 ```
 
-| Resource           | Allocation Strategy                                    | Target Metric      |
-| ------------------ | ------------------------------------------------------ | ------------------ |
-| **Memory (Idle)**  | Single window, single tab baseline                     | < 300 MB           |
-| **WebGL Contexts** | Prioritize visible panes, Canvas fallback for overflow | Max 16 active      |
-| **PTY Handles**    | On-demand creation, cleanup on session exit            | OS-dependent limit |
-| **CPU**            | Event-driven, batch processing to reduce overhead      | < 5% idle CPU      |
+| Resource           | Allocation Strategy                                 | Target Metric      |
+| ------------------ | --------------------------------------------------- | ------------------ |
+| **Memory (Idle)**  | Single window, single tab baseline                  | < 300 MB           |
+| **WebGL Contexts** | Prioritize visible panes, DOM fallback for overflow | Max 16 active      |
+| **PTY Handles**    | On-demand creation, cleanup on session exit         | OS-dependent limit |
+| **CPU**            | Event-driven, batch processing to reduce overhead   | < 5% idle CPU      |
 
 ##### Performance optimization techniques
 
@@ -5347,7 +5340,7 @@ flowchart TB
         
         subgraph RenderingResilience["Rendering Resilience"]
             WebGLContext["WebGL Context<br/>Monitoring"]
-            CanvasFallback["Canvas Addon<br/>Fallback"]
+            DOMFallback["Built-in DOM renderer<br/>Fallback"]
             ContextRecovery["Automatic<br/>Recovery"]
         end
         
@@ -5389,7 +5382,7 @@ flowchart TB
     ContextLost["Context Lost<br/>Event Fired"]
     LogWarning["Log: 'WebGL<br/>context lost'"]
     DisposeWebGL["Dispose WebGL<br/>Addon"]
-    LoadCanvas["Load Canvas<br/>Addon"]
+    LoadDOM["Restore built-in DOM renderer"]
     VerifyRender{{"Rendering<br/>Functional?"}}
     ContinueOp["Continue with<br/>Reduced Performance"]
     CriticalError["Critical Error<br/>Notify User"]
@@ -5398,8 +5391,8 @@ flowchart TB
     GPUExhaustion --> ContextLost
     ContextLost --> LogWarning
     LogWarning --> DisposeWebGL
-    DisposeWebGL --> LoadCanvas
-    LoadCanvas --> VerifyRender
+    DisposeWebGL --> LoadDOM
+    LoadDOM --> VerifyRender
     VerifyRender -->|"Yes"| ContinueOp
     VerifyRender -->|"No"| CriticalError
 ```
@@ -5422,7 +5415,7 @@ failures from crashing the application:
 | ---------------------------- | ---------------------------------- | ----------------------------------------------- |
 | **Configuration Corruption** | JSON schema validation failure     | Restore from `config-default.json`, notify user |
 | **Plugin Crash**             | Error boundary catch in decoration | Disable specific plugin, continue with core     |
-| **WebGL Context Loss**       | `onContextLoss` callback           | Automatic fallback to Canvas renderer           |
+| **WebGL Context Loss**       | `onContextLoss` callback           | Automatic fallback to DOM renderer              |
 | **Main Process Crash**       | Electron crash handler             | Restart application, restore window geometry    |
 | **Renderer Crash**           | Renderer process exit event        | Recreate window, restore session if possible    |
 | **PTY Spawn Failure**        | Quick exit detection (< 1 second)  | Fallback shell with warning message             |
@@ -5438,7 +5431,7 @@ constrained:
 flowchart TB
     subgraph DegradationLevels["Degradation Levels"]
         Level0["Level 0: Full Capability<br/>WebGL rendering, all addons"]
-        Level1["Level 1: Rendering Fallback<br/>Canvas renderer active"]
+        Level1["Level 1: Rendering Fallback<br/>DOM renderer active"]
         Level2["Level 2: Addon Reduction<br/>Ligatures/images disabled"]
         Level3["Level 3: Plugin Isolation<br/>Failing plugins disabled"]
         Level4["Level 4: Shell Fallback<br/>Using fallback shell"]
@@ -5540,7 +5533,7 @@ The following sources were examined to compile this architectural documentation:
 
 - `lib/store/` - Redux store configuration, write-middleware.ts
 
-- `lib/components/term.tsx` - Terminal component, WebGL/Canvas addon management
+- `lib/components/term.tsx` - Terminal component, WebGL addon management
 
 - `lib/utils/plugins.ts` - Renderer-side plugin utilities
 
@@ -6029,7 +6022,7 @@ flowchart TB
         end
         
         subgraph RenderResilience["Rendering Resilience"]
-            WebGLFallback["WebGL → Canvas<br/>Automatic Fallback"]
+            WebGLFallback["WebGL → DOM<br/>Automatic Fallback"]
             ContextRecovery["Context Loss<br/>Recovery"]
         end
     end
@@ -6077,7 +6070,7 @@ flowchart LR
     subgraph OptimizedPath["Terminal Output Routing"]
         Action2["SESSION_PTY_DATA"] --> Registry["OutputRegistry"]
         Registry --> DirectWrite["TerminalOutput.write()"]
-        DirectWrite --> Canvas["Ordered parser progress"]
+        DirectWrite --> DOM["Ordered parser progress"]
     end
     
     Action2 -.->|"Still forwarded<br/>(no state update)"| Reducer1
@@ -6580,7 +6573,7 @@ sequenceDiagram
     participant Renderer as Renderer Process
     participant Middleware as Write Middleware
     participant Xterm as xterm.js
-    participant WebGL as WebGL/Canvas
+    participant WebGL as WebGL/DOM
 
     User->>Shell: Execute Command
     Shell->>PTY: Generate Output
@@ -7974,7 +7967,7 @@ recovery mechanisms rather than explicit health endpoints.
 | Health Aspect    | Detection Mechanism           | Healthy State          | Recovery Action           |
 | ---------------- | ----------------------------- | ---------------------- | ------------------------- |
 | PTY Session      | Exit code + duration analysis | Shell running normally | Fallback shell spawning   |
-| WebGL Renderer   | `onContextLoss` event         | Context active         | Canvas fallback           |
+| WebGL Renderer   | `onContextLoss` event         | Context active         | DOM fallback              |
 | Plugin System    | Try-catch boundaries          | No errors thrown       | Return original component |
 | Configuration    | JSON schema validation        | Valid config loaded    | Restore defaults          |
 | Main Process     | Electron crash handler        | Process responsive     | Application restart       |
@@ -8076,7 +8069,7 @@ flowchart TB
 | Renderer Memory     | ~150-200 MB per window | Per-window isolation        | Available RAM       |
 | PTY Session Memory  | ~5-10 MB per session   | On-demand creation          | OS FD limits        |
 | WebGL Contexts      | 16 maximum active      | Visible panes prioritized   | GPU hardware limit  |
-| Canvas Contexts     | Unlimited              | Fallback for WebGL overflow | CPU-bound rendering |
+| DOM panes           | Unlimited              | Fallback for WebGL overflow | CPU-bound rendering |
 
 ##### WebGL context capacity tracking
 
@@ -8092,7 +8085,7 @@ flowchart TB
         NewTerminal["New Terminal<br/>Created"]
         CheckAvailable{{Available<br/>Context?}}
         AllocateWebGL["Allocate WebGL<br/>Context"]
-        AllocateCanvas["Allocate Canvas<br/>Fallback"]
+        AllocateDOM["Use DOM<br/>Fallback"]
     end
     
     subgraph ReportingMechanism["Renderer Reporting"]
@@ -8106,9 +8099,9 @@ flowchart TB
     Limit --> Available
     Available --> CheckAvailable
     CheckAvailable -->|"Yes"| AllocateWebGL
-    CheckAvailable -->|"No"| AllocateCanvas
+    CheckAvailable -->|"No"| AllocateDOM
     AllocateWebGL --> ReportType
-    AllocateCanvas --> ReportType
+    AllocateDOM --> ReportType
     ReportType --> TrackTypes
     TrackTypes --> InfoEvent
 ```
@@ -8178,13 +8171,13 @@ flowchart TB
     
     LogWarning["Log Warning:<br/>'WebGL context lost'"]
     DisposeWebGL["Dispose WebGL Addon<br/>webglAddon.dispose()"]
-    LoadCanvas["Load CanvasAddon<br/>as Fallback"]
-    AttachCanvas["Attach Canvas<br/>to Terminal"]
+    LoadDOM["Use built-in DOM renderer<br/>as Fallback"]
+    AttachDOM["Refresh terminal rows"]
     
     VerifyRendering{{"Rendering<br/>Functional?"}}
     
     ContinueOperation["Continue Operation<br/>(Reduced Performance)"]
-    TerminalReady(["Terminal Ready<br/>with Canvas"])
+    TerminalReady(["Terminal Ready<br/>with DOM"])
     
     CriticalError["Critical Rendering<br/>Error"]
     NotifyUser["Notify User"]
@@ -8194,9 +8187,9 @@ flowchart TB
     GPUExhaustion --> ContextLost
     ContextLost --> LogWarning
     LogWarning --> DisposeWebGL
-    DisposeWebGL --> LoadCanvas
-    LoadCanvas --> AttachCanvas
-    AttachCanvas --> VerifyRendering
+    DisposeWebGL --> LoadDOM
+    LoadDOM --> AttachDOM
+    AttachDOM --> VerifyRendering
     VerifyRendering -->|"Yes"| ContinueOperation
     ContinueOperation --> TerminalReady
     VerifyRendering -->|"No"| CriticalError
@@ -8257,7 +8250,7 @@ flowchart TB
 | ------------------------ | ------------------------------ | ----------------------------------------------- | ----------------------------- |
 | Configuration corruption | JSON schema validation failure | Restore from `config-default.json`, notify user | Settings reset to defaults    |
 | Plugin crash             | Error boundary catch           | Disable plugin, continue with core              | Plugin features unavailable   |
-| WebGL context loss       | `onContextLoss` callback       | Automatic fallback to Canvas                    | Reduced scroll performance    |
+| WebGL context loss       | `onContextLoss` callback       | Automatic fallback to DOM                       | Reduced scroll performance    |
 | PTY spawn failure        | Quick exit detection (< 1s)    | Fallback shell with warning                     | Alternative shell used        |
 | Main process crash       | Electron crash handler         | Restart application, restore geometry           | Session state lost            |
 | Renderer crash           | Renderer process exit          | Recreate window, restore session                | Terminal state partially lost |
@@ -8268,7 +8261,7 @@ flowchart TB
 flowchart TB
     subgraph DegradationLevels["Degradation Hierarchy"]
         Level0["Level 0: Full Capability<br/>WebGL rendering, all addons"]
-        Level1["Level 1: Rendering Fallback<br/>Canvas renderer active"]
+        Level1["Level 1: Rendering Fallback<br/>DOM renderer active"]
         Level2["Level 2: Addon Reduction<br/>Ligatures/images disabled"]
         Level3["Level 3: Plugin Isolation<br/>Failing plugins disabled"]
         Level4["Level 4: Shell Fallback<br/>Using fallback shell"]
@@ -8962,7 +8955,7 @@ flowchart TB
 | PTY session lifecycle tests    | High     | Validate shell spawn, data flow, exit handling |
 | Configuration hot-reload tests | Medium   | Verify file watcher triggers UI updates        |
 | Plugin error isolation tests   | Medium   | Ensure plugin failures don't crash application |
-| WebGL fallback tests           | Low      | Validate Canvas fallback on context loss       |
+| WebGL fallback tests           | Low      | Validate DOM fallback on context loss          |
 
 ______________________________________________________________________
 
@@ -9615,17 +9608,16 @@ The user interface follows several core principles:
 The renderer process UI layer utilizes a modern JavaScript component
 architecture:
 
-| Technology              | Version | Purpose                                     | Justification                                   |
-| ----------------------- | ------- | ------------------------------------------- | ----------------------------------------------- |
-| **Electron**            | 40.2.1  | Application shell (Chromium 144.0.7559.111) | Cross-platform desktop integration              |
-| **React**               | 19.2.4  | Component-based UI framework                | Enables plugin decoration pattern               |
-| **Redux**               | 5.0.1   | Centralized state management                | Predictable state for complex multi-session UI  |
-| **styled-jsx**          | 5.1.2   | Scoped CSS-in-JS styling                    | Component-local styles without global conflicts |
-| **@xterm/xterm**        | 5.5.0   | Terminal emulation engine                   | Industry-standard terminal rendering            |
-| **@xterm/addon-webgl**  | 0.18.0  | GPU-accelerated rendering                   | High-performance terminal output                |
-| **@xterm/addon-canvas** | 0.7.0   | Fallback renderer                           | Compatibility when WebGL unavailable            |
-| **Mousetrap**           | Fork    | Keyboard shortcut handling                  | Platform-aware key binding                      |
-| **reselect**            | 4.1.8   | Memoized Redux selectors                    | Performance optimization for derived state      |
+| Technology             | Version | Purpose                                     | Justification                                   |
+| ---------------------- | ------- | ------------------------------------------- | ----------------------------------------------- |
+| **Electron**           | 40.2.1  | Application shell (Chromium 144.0.7559.111) | Cross-platform desktop integration              |
+| **React**              | 19.2.4  | Component-based UI framework                | Enables plugin decoration pattern               |
+| **Redux**              | 5.0.1   | Centralized state management                | Predictable state for complex multi-session UI  |
+| **styled-jsx**         | 5.1.2   | Scoped CSS-in-JS styling                    | Component-local styles without global conflicts |
+| **@xterm/xterm**       | 5.5.0   | Terminal emulation engine                   | Industry-standard terminal rendering            |
+| **@xterm/addon-webgl** | 0.18.0  | GPU-accelerated rendering                   | High-performance terminal output                |
+| **Mousetrap**          | Fork    | Keyboard shortcut handling                  | Platform-aware key binding                      |
+| **reselect**           | 4.1.8   | Memoized Redux selectors                    | Performance optimization for derived state      |
 
 ______________________________________________________________________
 
@@ -9658,7 +9650,7 @@ flowchart TB
         subgraph TerminalLayer["Terminal Layer"]
             XtermJS["xterm.js Instances"]
             WebGLRenderer["WebGL Renderer"]
-            CanvasRenderer["Canvas Fallback"]
+            DOMRenderer["DOM Fallback"]
         end
         
         RPCClient["RPC Client<br/>lib/utils/rpc.ts"]
@@ -9670,7 +9662,7 @@ flowchart TB
     ReduxStore <--> ComponentTree
     ComponentTree <--> XtermJS
     XtermJS --> WebGLRenderer
-    XtermJS -.-> CanvasRenderer
+    XtermJS -.-> DOMRenderer
 ```
 
 #### 7.2.2 Component hierarchy
@@ -9908,7 +9900,7 @@ flowchart TB
         TransCheck{{"Transparency<br/>Required?"}}
         SupportCheck{{"WebGL2<br/>Supported?"}}
         WebGL["5a. WebglAddon<br/>+ Context Loss Handler"]
-        Canvas["5b. CanvasAddon"]
+        DOM["5b. Built-in DOM renderer"]
     end
     
     subgraph OptionalAddons["Optional Features"]
@@ -9926,13 +9918,13 @@ flowchart TB
     Mount --> Fit --> Search --> WebLinks --> Open
     Open --> WebGLCheck
     WebGLCheck -->|"Yes"| TransCheck
-    TransCheck -->|"Yes"| Canvas
+    TransCheck -->|"Yes"| DOM
     TransCheck -->|"No"| SupportCheck
     SupportCheck -->|"Yes"| WebGL
-    SupportCheck -->|"No"| Canvas
-    WebGLCheck -->|"No"| Canvas
+    SupportCheck -->|"No"| DOM
+    WebGLCheck -->|"No"| DOM
     WebGL --> LigCheck
-    Canvas --> LigCheck
+    DOM --> LigCheck
     LigCheck -->|"Yes"| Ligatures
     LigCheck -->|"No"| Unicode
     Ligatures --> Unicode
@@ -10230,7 +10222,7 @@ sequenceDiagram
     Batcher->>RPC: emit('session data')
     RPC->>Middleware: Dispatch SESSION_PTY_DATA
     Middleware->>XTerm: TerminalOutput.write() in source order
-    XTerm->>XTerm: WebGL/Canvas render
+    XTerm->>XTerm: WebGL/DOM render
 ```
 
 ##### User input flow (renderer → main) (7.5.3 Data flow patterns)
@@ -10434,12 +10426,12 @@ ______________________________________________________________________
 The xterm.js WebGL renderer has known constraints that impact UI design
 decisions:
 
-| Constraint               | Value                   | Mitigation Strategy                                      |
-| ------------------------ | ----------------------- | -------------------------------------------------------- |
-| **Max WebGL Contexts**   | 16 simultaneous         | Prioritize visible panes for WebGL allocation            |
-| **Transparency Support** | Not supported           | Automatic Canvas fallback when `allowTransparency: true` |
-| **Context Loss**         | GPU resource exhaustion | `onContextLoss` handler triggers Canvas fallback         |
-| **Ligatures**            | Not supported in WebGL  | Disabled when using WebGL renderer                       |
+| Constraint               | Value                   | Mitigation Strategy                                   |
+| ------------------------ | ----------------------- | ----------------------------------------------------- |
+| **Max WebGL Contexts**   | 16 simultaneous         | Prioritize visible panes for WebGL allocation         |
+| **Transparency Support** | Not supported           | Automatic DOM fallback when `allowTransparency: true` |
+| **Context Loss**         | GPU resource exhaustion | `onContextLoss` handler triggers DOM fallback         |
+| **Ligatures**            | Not supported in WebGL  | Disabled when using WebGL renderer                    |
 
 #### 7.9.2 Renderer selection logic
 
@@ -10451,24 +10443,25 @@ flowchart TB
         CheckTransparency{{"Background has<br/>alpha channel?"}}
         CheckSupport{{"WebGL2<br/>supported?"}}
         UseWebGL["Use WebGL Renderer<br/>High Performance"]
-        UseCanvas["Use Canvas Renderer<br/>Compatibility Mode"]
+        UseDOM["Use DOM Renderer<br/>Compatibility Mode"]
     end
     
     Start --> CheckWebGL
-    CheckWebGL -->|"No"| UseCanvas
+    CheckWebGL -->|"No"| UseDOM
     CheckWebGL -->|"Yes"| CheckTransparency
-    CheckTransparency -->|"Yes"| UseCanvas
+    CheckTransparency -->|"Yes"| UseDOM
     CheckTransparency -->|"No"| CheckSupport
-    CheckSupport -->|"No"| UseCanvas
+    CheckSupport -->|"No"| UseDOM
     CheckSupport -->|"Yes"| UseWebGL
 ```
 
-#### 7.9.3 Canvas rendering note
+#### 7.9.3 DOM rendering note
 
-When the Canvas renderer is used (either by configuration or fallback), the
+When the DOM renderer is used (either by configuration or fallback), the
 following features become available:
 
-- **Font Ligatures**: Programming ligatures via `LigaturesAddon`
+- **Font Ligatures**: `LigaturesAddon` registration does not establish font
+  shaping
 
 - **Transparency**: Alpha channel in background colours
 
@@ -11545,7 +11538,6 @@ versions used in Velocetty:
 | Addon                  | Version | Purpose                         |
 | ---------------------- | ------- | ------------------------------- |
 | @xterm/addon-webgl     | 0.18.0  | GPU-accelerated WebGL rendering |
-| @xterm/addon-canvas    | 0.7.0   | Canvas fallback renderer        |
 | @xterm/addon-fit       | 0.10.0  | Automatic terminal sizing       |
 | @xterm/addon-search    | 0.15.0  | In-terminal text search         |
 | @xterm/addon-web-links | 0.11.0  | Clickable URL detection         |
@@ -11557,12 +11549,12 @@ versions used in Velocetty:
 
 The xterm.js WebGL renderer operates under browser-imposed resource limitations:
 
-| Constraint                          | Value                   | Impact                                                         | Mitigation Strategy                                      |
-| ----------------------------------- | ----------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| Maximum simultaneous WebGL contexts | 16                      | Cannot render more than 16 terminals with WebGL simultaneously | Prioritize visible panes; automatic Canvas fallback      |
-| Transparency support                | Not available           | WebGL cannot render backgrounds with alpha channel             | Automatic Canvas fallback when `allowTransparency: true` |
-| Font ligatures                      | Not supported           | Programming ligatures cannot render in WebGL mode              | Use Canvas renderer for ligature support                 |
-| Context loss recovery               | GPU resource exhaustion | WebGL context may be lost under memory pressure                | `onContextLoss` handler triggers Canvas fallback         |
+| Constraint                          | Value                   | Impact                                                         | Mitigation Strategy                                   |
+| ----------------------------------- | ----------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| Maximum simultaneous WebGL contexts | 16                      | Cannot render more than 16 terminals with WebGL simultaneously | Prioritize visible panes; automatic DOM fallback      |
+| Transparency support                | Not available           | WebGL cannot render backgrounds with alpha channel             | Automatic DOM fallback when `allowTransparency: true` |
+| Font ligatures                      | Not supported           | Programming ligatures cannot render in WebGL mode              | Check font shaping separately on DOM                  |
+| Context loss recovery               | GPU resource exhaustion | WebGL context may be lost under memory pressure                | `onContextLoss` handler triggers DOM fallback         |
 
 #### 9.1.4 IPC data batching configuration
 
@@ -11708,7 +11700,7 @@ Specification document.
 | **node-pty**              | Native Node.js addon providing PTY bindings for spawning and communicating with shell processes                                                              |
 | **xterm.js**              | Industry-standard TypeScript terminal emulation library for web applications, providing VT100/xterm escape sequence support                                  |
 | **WebGL Renderer**        | Hardware-accelerated GPU rendering backend for xterm.js providing high-performance terminal display                                                          |
-| **Canvas Renderer**       | HTML5 Canvas-based fallback rendering backend when WebGL is unavailable or transparency is required                                                          |
+| **DOM Renderer**          | Built-in DOM fallback rendering backend when WebGL is unavailable or transparency is required                                                                |
 | **Terminal Emulation**    | The process of simulating a physical terminal device in software, interpreting escape sequences and rendering output                                         |
 | **Scrollback Buffer**     | Memory-based storage of terminal output history allowing users to scroll back through previous content                                                       |
 | **Escape Sequence**       | Control character sequences (VT100/xterm standard) used to control terminal behaviour, cursor positioning, and text formatting                               |

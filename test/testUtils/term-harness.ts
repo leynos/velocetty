@@ -54,7 +54,6 @@ const registerTermModuleMocks = (transportMock: TransportMock) => {
     })
   }));
   registerModuleMock('@xterm/xterm', () => ({Terminal: class {}}));
-  registerModuleMock('@xterm/addon-canvas', () => ({CanvasAddon: class {}}));
   registerModuleMock('@xterm/addon-fit', () => ({FitAddon: class {}}));
   registerModuleMock('@xterm/addon-image', () => ({ImageAddon: class {}}));
   registerModuleMock('@xterm/addon-ligatures', () => ({LigaturesAddon: class {}}));

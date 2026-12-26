@@ -24,8 +24,10 @@ check the application and its add-ons.
 
 ## Checking text alignment
 
-The 5.5 checkpoint retains Canvas as the fallback for pooled WebGL. With
-Unicode 11 selected on Canvas, a colour change between `A` and U+0600 can
-advance the cursor one column further than in 5.3. See the
-[users' guide](users-guide.md#terminal-rendering-in-400) for the observed
-difference and [ADR 018](adrs/adr-0018-scoped-xterm-55.md) for the decision.
+The package checkpoint retained Canvas. Issue #320 replaces that fallback with
+the built-in DOM renderer. Plug-ins should handle `DOM` in place of `Canvas` in
+renderer diagnostics. With Unicode 11 selected on Canvas, a colour change
+between `A` and U+0600 can advance the cursor one column further than in 5.3.
+See the [users' guide](users-guide.md#terminal-rendering-in-400) for the
+observed difference and [ADR 018](adrs/adr-0018-scoped-xterm-55.md) for the
+decision.

@@ -1096,6 +1096,11 @@ adapters, and `shouldNotifyReload` is tested as a table in
 
 ## Visible-only WebGL rendering practice
 
+Plug-ins that read renderer diagnostics should handle `WebGL` and `DOM`. The
+former `Canvas` fallback now reports `DOM`. A pane can switch backends during
+its lifetime. Avoid binding plug-ins to the presence of a canvas element. Use
+the terminal API to read the buffer.
+
 Roadmap item `2.1.1` introduces visible-only WebGL allocation. Follow these
 rules when changing terminal rendering behaviour:
 
@@ -1120,7 +1125,7 @@ rules when changing context-loss handling and renderer instrumentation:
 - Keep context-loss handling in `lib/components/term.tsx` wired through
   `onWebGLContextLoss`.
 - On context-loss or pool-eviction events, immediately detach the WebGL addon
-  and attach Canvas.
+  and let xterm restore its built-in DOM renderer.
 - Keep retry behaviour bounded via existing failure controls:
   `webglFailureCount`, `webglLastFailureAt`, `webglCooldownMs`,
   `webglFailureThreshold`, and `webglFailureDecayMs`.
@@ -1131,7 +1136,7 @@ rules when changing context-loss handling and renderer instrumentation:
   (`syncRendererForVisibility` and `getWebGLContextPool(...)`) so retries occur
   only when pane visibility and pool capacity allow a safe WebGL reattach.
 - Keep fallback instrumentation observable through:
-  `console.warn('WebGL context lost. Falling back to canvas-based rendering.')`
+  `console.warn('WebGL context lost. Falling back to DOM-based rendering.')`
   and renderer mode events from `Term.reportRenderer(...)` (`info renderer`,
   with optional `reason` values such as `context-loss`, `pool-evicted`, and
   `webgl-init-failed`), which feed renderer summaries in the About dialog.
@@ -1452,10 +1457,10 @@ For the 5.5 checkpoint, `rendererExternalRequireMap` in
 `build/esbuild/constants.ts` maps the scoped `@xterm/*` renderer externals to
 their installed entry points. In `bin/snapshot-modules.mjs`,
 `snapshotRuntimeModules` includes `@xterm/addon-unicode11`.
-`snapshotOptionalModules` lists the core and the Canvas, fit, image, search,
-web links and WebGL add-ons. The renderer imports `@xterm/addon-ligatures`
-separately. Keep legacy `xterm` and `xterm-addon-*` names out of the runtime
-dependencies, renderer aliases and snapshot lists. Run
+`snapshotOptionalModules` lists the core and the fit, image, search, web links
+and WebGL add-ons. The renderer imports `@xterm/addon-ligatures` separately.
+Keep legacy `xterm` and `xterm-addon-*` names out of the runtime dependencies,
+renderer aliases and snapshot lists. Run
 `bun test test/unit/xterm-package-family.test.ts` to check the package family
 and renderer aliases.
 
@@ -2025,7 +2030,7 @@ disposable profile to check Bash startup, PTY resize and shell exit.
 
 #### Scoped 5.5 add-ons
 
-`test/runtime-smoke/addons.ts` checks the application's 5.5 Canvas renderer. It
+`test/runtime-smoke/addons.ts` checks the application's 5.5 DOM renderer. It
 requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
 binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
 the Linux fast lane.

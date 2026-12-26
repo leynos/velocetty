@@ -95,7 +95,13 @@ async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvi
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
     contents: JSON.stringify({
-      config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc'], disableLigatures: false, webGLRenderer: false},
+      config: {
+        shell: '/bin/bash',
+        shellArgs: ['--noprofile', '--norc'],
+        disableLigatures: false,
+        webGLRenderer: true,
+        backgroundColor: 'rgba(0,0,0,0.6)'
+      },
       plugins: [],
       localPlugins: []
     })
@@ -113,7 +119,7 @@ async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvi
     const fitted = await mounted.evaluate(fitTerminalAndObserve);
     const registered = await mounted.evaluate(inspectRegisteredAddons);
     assertFittedTerminal(fitted, registered);
-    await page.locator('.xterm-text-layer').first().waitFor({state: 'visible'});
+    await page.locator('.xterm-rows').first().waitFor({state: 'visible'});
     const search = await mounted.evaluate(writeLinkAndSelectExample);
     assertSearchSelection(search);
     const geometry = {cols: search.cols, rows: search.rows};

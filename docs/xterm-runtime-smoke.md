@@ -146,10 +146,10 @@ remains separate from these short automated comparisons.
 
 ## Scoped 5.5 checkpoint
 
-The application uses the scoped xterm.js 5.5 family. Canvas remains the
-fallback for pooled WebGL and Unicode 11 stays active. Plug-ins must import
-terminal types from `@xterm/xterm` and add-on types from `@xterm/addon-*`. See
-the [4.0.0 migration note](migration-xterm-5.5.md).
+The package checkpoint used scoped xterm.js 5.5 with Canvas as the fallback.
+The DOM checkpoint below replaces Canvas and retains Unicode 11. Plug-ins must
+import terminal types from `@xterm/xterm` and add-on types from
+`@xterm/addon-*`. See the [4.0.0 migration note](migration-xterm-5.5.md).
 
 On Linux, run `bun install --frozen-lockfile` and ensure the locked Electron
 binary, Python 3 and Xvfb are available. Prepare the Electron entry at
@@ -162,13 +162,13 @@ bun run test:e2e:runtime-smoke
 
 The Linux fast lane runs the second command after `bun run test:e2e:fast`. The
 script sets `RUN_E2E=1` and starts `test/runtime-smoke/addons.ts` under Xvfb
-with a 115-second bound. It disables WebGL for the Canvas check. It exercises
-fit, selection, search, link detection, ligature registration, Unicode 11 and
-sixel storage under the application policy. The pointer must appear over a URL
-and clear over plain text. The probe never opens the URL. It uses React
-internals to find the mounted terminal and the xterm add-on registry to check
-ligatures and image storage. It does not establish font shaping, link
-activation safety or image resource limits.
+with a 115-second bound. It requests WebGL with a transparent background and
+checks for DOM rows. It exercises fit, selection, search, link detection,
+ligature registration, Unicode 11 and sixel storage under the application
+policy. The pointer must appear over a URL and clear over plain text. The probe
+never opens the URL. It uses React internals to find the mounted terminal and
+the xterm add-on registry to check ligatures and image storage. It does not
+establish font shaping, link activation safety or image resource limits.
 
 On the separate 80 × 24 Canvas width probe, write `A`, select cyan with SGR 36,
 write U+0600, reset styling with SGR 0 and request the cursor with DSR 6. With
@@ -198,3 +198,35 @@ match the old images pixel for pixel within the smaller rectangle starting at
 cannot verify that edge. Only the alternate-screen checkpoint permits two
 pictures. They differ solely in the 16 by 20 pixel cursor rectangle. Both
 require the original cell signature.
+
+## Built-in DOM fallback on scoped 5.5
+
+After the package checkpoint, remove the Canvas add-on. Disposing WebGL
+restores xterm's built-in DOM renderer. Retain the context cap, terminal
+instance and parser across transitions. Transparent backgrounds use DOM. The
+add-on smoke requests transparent WebGL, checks for DOM rows and retains the
+sixel and ligature registration checks. It does not establish font shaping or
+screen reader compatibility.
+
+Run each command with a fresh output directory under an expiring scratch task.
+
+```bash
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/dom" trace dom
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/webgl" trace webgl
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/loss" loss webgl
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/hidden" hidden webgl
+xvfb-run -a bun test/replay/run.ts "$EVIDENCE/pool" over-pool webgl
+```
+
+On Linux Xvfb the original four parser signatures remained unchanged. The DOM
+renderer has its own pixel hashes. Two independent repeat launches reproduced
+them. SwiftShader retained the scoped 5.5 WebGL hashes. Three forced context
+losses preserved the selection, cursor and scrollback through DOM fallback and
+automatic WebGL retry. The hidden and over-pool probes recovered the final
+sentinel. Hardware GPU, accessibility and native host coverage remain separate
+qualification work.
+
+The revised replay driver crops the DOM screen to 165 by 66 pixels. Each
+checkpoint in three fresh launches matched the corresponding 167 by 68 image
+from the earlier driver at offset (1, 1). The comparison covers the interior
+and excludes the one-pixel border.

@@ -277,6 +277,11 @@ quoting, and line endings elsewhere in the file are preserved.
 
 ## Returning to a busy terminal
 
+Velocetty uses the built-in DOM renderer for hidden panes and when WebGL is
+unavailable. This replaces the Canvas fallback. To use DOM for all panes, set
+`webGLRenderer` to `false` and restart the terminal. With WebGL enabled,
+`webGLRendererMaxContexts` limits how many panes can use it at once.
+
 After a tab switch, a visit to Settings or a window restore, Velocetty shows
 the pane as soon as the terminal has processed and drawn the output available
 on return. The pane may stay blank while it catches up. Keyboard input remains
@@ -298,11 +303,11 @@ instructions for plugin authors.
 
 ## Terminal rendering in 4.0.0
 
-Velocetty uses xterm.js 5.5 with Canvas as the fallback for WebGL. Plug-in
-authors should follow the [4.0.0 migration note](migration-xterm-5.5.md) when
-updating terminal and add-on imports.
+Velocetty uses xterm.js 5.5 with DOM as the fallback for WebGL. Plug-in authors
+should follow the [4.0.0 migration note](migration-xterm-5.5.md) when updating
+terminal and add-on imports.
 
-### Current limits for styled text
+### Styled text at the earlier Canvas checkpoint
 
 On Canvas with Unicode 11 selected, changing the text colour between `A` and
 U+0600 (Arabic Number Sign) can shift the following text one column to the

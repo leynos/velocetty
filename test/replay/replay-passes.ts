@@ -23,6 +23,7 @@ import type {CheckpointPassSteps} from './replay-checkpoints';
 export type ReplayCommands = Readonly<{
   prepare: PtyCommands['prepare'];
   resetProbe: typeof import('./probe').resetProbe;
+  exerciseLoss: typeof import('./loss').exerciseLoss;
   recovery: typeof import('./recovery').recovery;
 }>;
 export type SoakPorts = CheckpointPassSteps &
@@ -53,13 +54,15 @@ export type Session = ReplaySurface & {
   dependencies: Readonly<{xterm: string; nodePty: string; electronMksnapshot: string}>;
 };
 export type SoakSession = Session & {commands: Pick<ReplayCommands, 'prepare' | 'resetProbe'>; soak: SoakPorts};
+type ProbeSession = Pick<ReplaySurface, 'commands' | 'page' | 'home' | 'ptyFiles'>;
+type LossSession = ProbeSession & {commands: Pick<ReplayCommands, 'prepare' | 'exerciseLoss'>; destination: string};
 type RecoverySession = ReplaySurface & {commands: Pick<ReplayCommands, 'prepare' | 'recovery'>; destination: string};
 type Evidence = ReturnType<typeof replayEvidence>;
 
 export type Pass = {session: Session; evidence: Evidence; onVisible: Observers['visible']};
 export type SoakPass = Pass & {session: SoakSession; soakDurationMs: number};
 async function withInstalledProbe<T>(
-  session: ReplaySurface,
+  session: ProbeSession,
   size: Session['visible']['references']['fixture']['geometry'] | null,
   work: () => Promise<T>
 ) {
@@ -106,6 +109,9 @@ async function runRepeated(pass: SoakPass) {
 
 export const replayPasses = {
   visible: runVisible,
+  loss(session: LossSession) {
+    return withInstalledProbe(session, null, () => session.commands.exerciseLoss(session.page, session.destination));
+  },
   soak: runRepeated,
   recover(session: RecoverySession, mode: RecoveryMode): Promise<Parameters<Observers['recovery']>[0]> {
     const {commands, ...input} = session;

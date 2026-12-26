@@ -198,6 +198,9 @@ Scope notes:
   - [x] Allocate WebGL contexts only to visible panes with LRU eviction.
   - [x] Success criteria: hidden panes use Canvas, and WebGL usage never exceeds
     the configured maximum.
+  - [x] #320 supersedes the original Canvas requirement with the built-in DOM
+    renderer on xterm.js 5.5. The context cap, recovery in 2.1.2 and metrics in
+    2.2.1 still apply.
 - [x] 2.1.2. Add context-loss recovery and fallbacks. See
   [velocetty-design.md](velocetty-design.md) §WebGL context pool.
   - [x] Detect context loss and immediately detach WebGL addons.

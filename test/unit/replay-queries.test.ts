@@ -170,7 +170,7 @@ test('metadata reads the renderer counters without changing them', async () => {
   try {
     setRendererType(asRendererUid('first'), 'WebGL');
     setRendererType(asRendererUid('second'), 'WebGL');
-    setRendererType(asRendererUid('second'), 'Canvas', 'context-loss');
+    setRendererType(asRendererUid('second'), 'DOM', 'context-loss');
     const before = {contexts: {current: 1, peak: 2}, fallbacks: {'context-loss': 1}};
     const runtime = {
       app: {
