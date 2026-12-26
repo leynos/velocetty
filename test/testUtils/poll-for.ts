@@ -1,13 +1,11 @@
 /**
  * @file Polling helper for DOM elements using MutationObserver.
  *
- * `pollForElement(container, selector, timeoutMs)` resolves once an element
- * matching `selector` is found within `container`, or rejects after
- * `timeoutMs`.
- * Uses MutationObserver so there is no fixed sleep — it reacts to DOM changes.
+ * `pollForElement(container, selector, options)` waits for a matching element.
+ * MutationObserver reacts to DOM changes, with a 16 ms polling backstop.
  */
 
-import {isFunction, isObject} from '@shared/types/guards';
+import {isFunction, isNumber, isObject} from '@shared/types/guards';
 
 type MutationObserverConstructor = typeof MutationObserver;
 
@@ -32,18 +30,21 @@ const isDocumentNode = (node: Node): node is Document => 'defaultView' in node;
  * Polls for an element matching `selector` within `container`.
  *
  * Resolves when a matching element is found within the container, or rejects
- * after `timeoutMs`.
+ * after `options.timeoutMs` or when `options.signal` aborts. Timers and the
+ * observer are released on every outcome.
  *
  * @param container - The parent node to search within.
  * @param selector - The CSS selector to match.
- * @param timeoutMs - Maximum time to wait in milliseconds (default: 2000).
+ * @param options - Maximum wait and optional cancellation signal.
  * @returns Promise that resolves with the found element.
  * @throws Error if the element is not found within the timeout.
+ * @throws DOMException named AbortError if the signal is aborted.
  *
  * @example
  * ```ts
  * const {container, teardown} = await renderSearchBox(overrides);
- * const output = await pollForElement(container, 'output');
+ * const output = await pollForElement<HTMLOutputElement>(container, 'output',
+ *   {timeoutMs: 250, signal: controller.signal});
  * expect(output.textContent?.trim()).toBe('expected');
  * ```
  */
@@ -51,66 +52,124 @@ const getContainerDocument = (container: Node & ParentNode): Document | null => 
   return isDocumentNode(container) ? container : container.ownerDocument;
 };
 
-export const pollForElement = (container: Node & ParentNode, selector: string, timeoutMs = 2000): Promise<Element> =>
+export type PollForElementOptions = {
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+};
+
+/** Selects the observer supplied by the container's DOM, if available. */
+const mutationObserverFor = (container: Node & ParentNode): MutationObserverConstructor | undefined => {
+  const containerDocument = getContainerDocument(container);
+  const candidates: unknown[] = [containerDocument?.defaultView?.MutationObserver, globalThis.MutationObserver];
+  return candidates.find((candidate) => isMutationObserverConstructor(candidate));
+};
+
+/** Owns every resource acquired during one pending DOM lookup. */
+type ElementWaitRequest<T extends Element> = Readonly<{
+  container: Node & ParentNode;
+  selector: string;
+  timeoutMs: number;
+  signal: AbortSignal | undefined;
+  Observer: MutationObserverConstructor | undefined;
+  resolve: (element: T) => void;
+  reject: (reason: unknown) => void;
+}>;
+
+class ElementWait<T extends Element> {
+  private observer: MutationObserver | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private isSettled = false;
+
+  constructor(private readonly request: ElementWaitRequest<T>) {}
+
+  private cleanup = (): void => {
+    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.observer?.disconnect();
+    this.request.signal?.removeEventListener('abort', this.rejectOnAbort);
+    this.timer = null;
+    this.pollTimer = null;
+  };
+
+  private settle = (complete: () => void): void => {
+    if (this.isSettled) return;
+    this.isSettled = true;
+    this.cleanup();
+    complete();
+  };
+
+  private rejectOnAbort = (): void => {
+    this.settle(() =>
+      this.request.reject(new DOMException(`pollForElement: "${this.request.selector}" aborted`, 'AbortError'))
+    );
+  };
+
+  private resolveIfPresent = (): boolean => {
+    if (this.isSettled) return false;
+    const element = this.request.container.querySelector<T>(this.request.selector);
+    if (!element) return false;
+    this.settle(() => this.request.resolve(element));
+    return true;
+  };
+
+  private schedulePoll = (): void => {
+    if (this.isSettled) return;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      if (!this.resolveIfPresent()) this.schedulePoll();
+    }, 16);
+  };
+
+  start(): void {
+    this.request.signal?.addEventListener('abort', this.rejectOnAbort, {once: true});
+    if (this.request.signal?.aborted) {
+      this.rejectOnAbort();
+      return;
+    }
+    this.timer = setTimeout(() => {
+      this.settle(() =>
+        this.request.reject(
+          new Error(`pollForElement: "${this.request.selector}" not found within ${this.request.timeoutMs} ms`)
+        )
+      );
+    }, this.request.timeoutMs);
+    try {
+      this.observer = this.request.Observer ? new this.request.Observer(this.resolveIfPresent) : null;
+      this.observer?.observe(this.request.container, {childList: true, subtree: true, attributes: true});
+      this.schedulePoll();
+      this.resolveIfPresent();
+    } catch (error) {
+      this.settle(() => this.request.reject(error));
+    }
+  }
+}
+
+export const pollForElement = <T extends Element = Element>(
+  container: Node & ParentNode,
+  selector: string,
+  options: PollForElementOptions | number = {}
+): Promise<T> =>
   new Promise((resolve, reject) => {
-    const getElement = () => container.querySelector(selector);
-    const existing = getElement();
+    // A pending regression-coverage branch still passes a numeric timeout.
+    const normalizedOptions = isNumber(options) ? {timeoutMs: options} : options;
+    const {signal, timeoutMs = 2000} = normalizedOptions;
+    if (signal?.aborted) {
+      reject(new DOMException(`pollForElement: "${selector}" aborted`, 'AbortError'));
+      return;
+    }
+    const existing = container.querySelector<T>(selector);
     if (existing) {
       resolve(existing);
       return;
     }
-
-    const containerDocument = getContainerDocument(container);
-    const observerCandidates: unknown[] = [
-      containerDocument?.defaultView?.MutationObserver,
-      globalThis.MutationObserver
-    ];
-    const MutationObserverCtor = observerCandidates.find((candidate) => isMutationObserverConstructor(candidate));
-    let observer: MutationObserver | null = null;
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      if (pollTimer) {
-        clearTimeout(pollTimer);
-        pollTimer = null;
-      }
-      observer?.disconnect();
-    };
-
-    const resolveIfPresent = () => {
-      const el = getElement();
-      if (el) {
-        cleanup();
-        resolve(el);
-        return true;
-      }
-
-      return false;
-    };
-
-    const schedulePoll = () => {
-      pollTimer = setTimeout(() => {
-        if (!resolveIfPresent()) {
-          schedulePoll();
-        }
-      }, 16);
-    };
-
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`pollForElement: "${selector}" not found within ${timeoutMs} ms`));
-    }, timeoutMs);
-
-    observer = MutationObserverCtor
-      ? new MutationObserverCtor(() => {
-          resolveIfPresent();
-        })
-      : null;
-
-    observer?.observe(container, {childList: true, subtree: true, attributes: true});
-
-    schedulePoll();
-
-    resolveIfPresent();
+    new ElementWait<T>({
+      container,
+      selector,
+      timeoutMs,
+      signal,
+      Observer: mutationObserverFor(container),
+      resolve,
+      reject
+    }).start();
   });
