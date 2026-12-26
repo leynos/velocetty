@@ -1,4 +1,5 @@
 /** @file Decodes PTY chunks for Session and batches ordered output until a timer or explicit flush. */
+import {utf8ByteLength} from './utils/utf8-byte-length';
 import {StringDecoder} from 'node:string_decoder';
 
 import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';
@@ -42,7 +43,7 @@ export default class DataBatcher {
 
   reset() {
     this.data = this.uid;
-    this.dataBytes = Buffer.byteLength(this.uid, 'utf8');
+    this.dataBytes = utf8ByteLength(this.uid);
     this.cancelScheduledFlush?.();
     this.cancelScheduledFlush = null;
     this.hasData = false;
@@ -52,7 +53,7 @@ export default class DataBatcher {
     // A restore flush can leave a partial code point inside StringDecoder.
     // Charge all its bytes to the batch where that character actually appears.
     const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
-    const chunkBytes = Buffer.byteLength(decoded, 'utf8');
+    const chunkBytes = utf8ByteLength(decoded);
     if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
       // We've reached the max batch size. Flush it and start another one
       this.flush();

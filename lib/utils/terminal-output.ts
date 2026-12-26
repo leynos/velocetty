@@ -1,5 +1,6 @@
 /** @file Owns one session’s ordered output lifetime across terminal mounts. */
-import {utf8ByteLength, isOutputByteOffset} from './output-byte-offset';
+import {utf8ByteLength} from '@shared/utf8-byte-length';
+import {isOutputByteOffset} from './output-byte-offset';
 import {OutputSourceQueue, type OutputSourceGroup} from './output-source-group';
 import {createOutputSurface} from './output-surface';
 import {OutputParserProgress, type OutputAcknowledgementScheduler} from './output-parser-progress';
