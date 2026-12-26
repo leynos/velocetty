@@ -52,6 +52,9 @@ jobs:
         run: |
           test "$(node -p 'process.arch')" = arm64
           test "$(bun -p 'process.arch')" = arm64
+          # electron-link loads leveldown, which lacks a Windows arm64 build.
+          echo 'SKIP_V8_SNAPSHOT=1' >> "$GITHUB_ENV"
+          echo 'SKIP_V8_SNAPSHOT_COPY=1' >> "$GITHUB_ENV"
       - name: Setup uv for spelling
         if: runner.os == 'Linux'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d

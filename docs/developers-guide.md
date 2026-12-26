@@ -1642,7 +1642,9 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
 - Node CI runs the same Windows install, lint, test, and build steps on
   `windows-2022` (x64) and `windows-11-arm` (arm64). The arm64 lane checks that
   both Node and Bun report `arm64` before installing dependencies. The pinned
-  Bun 1.4.3 includes a native Windows aarch64 build.
+  Bun 1.4.3 includes a native Windows aarch64 build. As on Linux arm64, the
+  lane skips optional V8 snapshot generation and copying. The snapshot linker
+  loads `leveldown`, which lacks a Windows arm64 binary.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
