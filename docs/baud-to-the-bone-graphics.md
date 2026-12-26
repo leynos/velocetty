@@ -18,7 +18,7 @@ output in this worktree's ignored `target/` directory.
 | [Notcurses](https://github.com/dankamongmen/notcurses)                    | `d08cd230ea087f7bcd0dd0c66c4c15fe49000d95`                                                             | Apache-2.0; see upstream `COPYRIGHT` | Commands and selection               |
 | [Termflix](https://github.com/paulrobello/termflix)                       | `5403264fd2afc811b68a53fc8f29321e67daeae2`                                                             | MIT                                  | Four compressed PTY traces           |
 | [Manday](https://github.com/leynos/manday)                                | `4b3dadaee4d14fd202144ca722083d5d8fa75547`                                                             | ISC                                  | No output; see limitation below      |
-| [Chafa](https://github.com/hpjansson/chafa)                               | Fedora 43 `chafa` and `chafa-libs` 1.18.3; source reference `6c19a0fa476cd49530dffe96814732d3e86a3047` | LGPL-3.0                             | Generated PNGs and ANSI traces       |
+| [Chafa](https://github.com/hpjansson/chafa)                               | Fedora 43 `chafa` and `chafa-libs` 1.18.3; source reference `6c19a0fa476cd49530dffe96814732d3e86a3047` | LGPL-3.0                             | Generated PNG images and ANSI traces |
 | [TerminalTextEffects](https://github.com/ChrisBuilds/terminaltexteffects) | `61920597be4a55b2081787a0a23c8cb0155f729b`                                                             | MIT                                  | Sparse input and `.tterec` recording |
 | [TachyonFX](https://github.com/ratatui/tachyonfx)                         | `67bfe90adf89e48952baec36e73bc00f27e49242`                                                             | MIT                                  | Build and control recipe             |
 | [vtebench](https://github.com/alacritty/vtebench)                         | `ead80032e57dee2e75f0b51f2ea67528647d9944`                                                             | MIT OR Apache-2.0                    | Measurement recipe only              |
@@ -105,7 +105,7 @@ Python is used here because the upstream program is a Python package. The fixed
 final input line is `BAUD-SPARSE-FINAL`.
 
 The TachyonFX 0.25.3 `effect-registry` example is the scripted interactive
-Ratatui dashboard. Build the pinned checkout with its locked dependencies,
+`Ratatui` dashboard. Build the pinned checkout with its locked dependencies,
 placing output in this worktree:
 
 ```bash
