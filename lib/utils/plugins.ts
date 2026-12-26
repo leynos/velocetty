@@ -293,7 +293,7 @@ function exposeDecorated<P extends Record<string, any>>(
         }
       }
     };
-    render() {
+    override render() {
       return React.createElement(Component_, Object.assign({}, this.props, {ref: this.onRef}));
     }
   };
@@ -356,7 +356,7 @@ export function decorate<P extends Record<string, any>>(
       super(props);
       this.state = {hasError: false};
     }
-    componentDidCatch() {
+    override componentDidCatch() {
       this.setState({hasError: true});
       // No need to detail this error because React print these information.
       notify(
@@ -364,7 +364,7 @@ export function decorate<P extends Record<string, any>>(
         `Plugins decorating ${name} has been disabled because of a plugin crash. Check Developer Tools for details.`
       );
     }
-    render() {
+    override render() {
       const Sub = this.state.hasError ? Component_ : getDecorated(Component_, name);
       return React.createElement(Sub, this.props);
     }

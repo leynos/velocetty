@@ -153,7 +153,7 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
     );
   }
 
-  render() {
+  override render() {
     const {childGroups, termGroup} = this.props;
     if (termGroup.sessionUid) {
       return this.renderTerm(termGroup.sessionUid);
