@@ -32,6 +32,9 @@ import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
 import {useTranslation} from '../hooks/use-translation';
+import {getConfig} from '../utils/config';
+import {paneClipboard} from '../utils/osc52';
+import {confirmClipboardRead} from '../utils/osc52-prompt';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
@@ -417,6 +420,15 @@ export default class Term extends React.PureComponent<
     });
 
     this.setupDataHandler();
+    const clipboard = paneClipboard({
+      mode: () => getConfig().osc52 ?? 'off',
+      now: () => clock.now(),
+      confirmRead: (signal) => confirmClipboardRead(String(props.uid), signal),
+      read: () => transport.invoke('clipboard.readText'),
+      write: (text) => transport.invoke('clipboard.writeText', text),
+      reply: props.onData
+    });
+    this.disposableListeners.push(clipboard, this.term.parser.registerOscHandler(52, clipboard.handle));
 
     this.term.onBell(() => {
       this.ringBell();

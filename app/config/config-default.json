@@ -62,6 +62,7 @@
     "preserveCWD": true,
     "screenReaderMode": false,
     "imageSupport": true,
+    "osc52": "off",
     "defaultProfile": "default",
     "profiles": [
       {
