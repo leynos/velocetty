@@ -13,7 +13,9 @@ import type {ExpectedFrame, TraceStep} from './oracle';
 
 const destination = process.argv[2];
 if (!destination) throw new Error('Pass a scratch evidence directory');
-const requestedRenderer = process.argv.includes('--canvas') ? 'canvas' : 'webgl';
+let requestedRenderer: 'dom' | 'canvas' | 'webgl' = 'webgl';
+if (process.argv.includes('--canvas')) requestedRenderer = 'canvas';
+if (process.argv.includes('--dom')) requestedRenderer = 'dom';
 const isStress = process.argv.includes('--stress');
 const buildRoot = path.resolve(process.env.BAUD_APP_ROOT ?? process.cwd());
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
