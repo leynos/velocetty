@@ -46,9 +46,11 @@ The fixture imports the application defaults, font stack, terminal sizing
 styles, xterm stylesheet and fit add-on. It honours the command interception
 flag but has no shortcut manager, plugins, telemetry or shell. The default
 renderer is the DOM renderer. Select WebGL with `?renderer=webgl`. Each pane
-reports its selected renderer in `data-renderer` and logs the user agent and
-renderer. The fixture returns to DOM on WebGL failure or context loss. It omits
-the production pool and transparent themes. Empty composition commits send no
+reports its selected renderer in `data-renderer` and logs its pane and
+renderer. For example, `Terminal fixture A WebGL` confirms that A loaded the
+add-on. A later `Terminal fixture A DOM (WebGL unavailable)` records fallback.
+The fixture returns to DOM on WebGL failure or context loss. It omits the
+production pool and transparent themes. Empty composition commits send no
 input. Identical real keystrokes remain separate. The historical 5.3 control
 remains on #413.
 

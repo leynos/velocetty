@@ -16,10 +16,10 @@ const terminals = new Map<string, Terminal>();
 const grants = globalThis.fixtureGrants;
 globalThis.fixtureGrants = undefined;
 let host: BrowserTerminalHost;
-function selectRenderer(term: Terminal, element: HTMLElement) {
+function selectRenderer(term: Terminal, element: HTMLElement, session: string) {
   const report = (renderer: string) => {
     element.dataset.renderer = renderer;
-    console.info('Terminal fixture', navigator.userAgent, renderer);
+    console.info(`Terminal fixture ${session} ${renderer}`);
   };
   report('DOM');
   if (new URLSearchParams(location.search).get('renderer') !== 'webgl') return;
@@ -50,7 +50,7 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
-  selectRenderer(term, element);
+  selectRenderer(term, element, session);
   term.attachCustomKeyEventHandler((event: KeyboardEvent & {catched?: boolean}) => !event.catched);
   fit.fit();
   terminals.set(session, term);

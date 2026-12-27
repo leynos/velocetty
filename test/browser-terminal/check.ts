@@ -88,8 +88,14 @@ const browser = await chromium.launch({executablePath: process.env.CHROMIUM_BIN,
 async function browserRun() {
   try {
     const page = await browser.newPage({viewport: {width: 800, height: 600}});
+    const reports: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().startsWith('Terminal fixture ')) reports.push(message.text());
+    });
     await page.goto(pathToFileURL(path.resolve('target/browser-terminal-v1/index.html')).href);
-    return await exercise(page);
+    const result = await exercise(page);
+    assert.deepEqual(reports, ['Terminal fixture A DOM', 'Terminal fixture B DOM']);
+    return result;
   } finally {
     await browser.close();
   }
