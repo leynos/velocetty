@@ -87,11 +87,19 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
   };
 }
 
+function usePaneFocus(session: string, layout: string) {
+  // Wait until the selected pane is visible. Resizing or splitting must not take focus.
+  useEffect(() => {
+    if (layout === session) terminals.get(session)?.focus();
+  }, [layout, session]);
+}
+
 function Pane({session, layout}: Readonly<{session: string; layout: string}>) {
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (element.current) return mount(element.current, session, host);
   }, [session]);
+  usePaneFocus(session, layout);
   return (
     <section
       aria-label={session}
@@ -112,11 +120,16 @@ function Pane({session, layout}: Readonly<{session: string; layout: string}>) {
 
 function Fixture() {
   const [current, select] = useState('A');
+  function activate(session: string) {
+    // Re-selecting the active pane moves focus to its button without changing the layout.
+    if (current === session) terminals.get(session)?.focus();
+    else select(session);
+  }
   return (
     <>
       {['A', 'B'].map((session) => (
         <React.Fragment key={session}>
-          <button type="button" aria-pressed={session === current} onClick={() => select(session)}>
+          <button type="button" aria-pressed={session === current} onClick={() => activate(session)}>
             {session}
           </button>
           <Pane session={session} layout={current} />

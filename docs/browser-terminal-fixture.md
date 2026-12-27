@@ -32,11 +32,15 @@ format and never resend uncertain input.
 ## Replay and limitations
 
 The fixture writes rows A-0 through A-79 and B-0 through B-79 separated by
-CRLF. Select A-79, switch to B, type xyz, resize A and switch back. Both hosts
-returned A-79 and B-79xyz. Chromium fitted 105 columns and 35 rows with 45
-lines of scrollback. Electron fitted 82 columns and 27 rows with 53 lines of
-scrollback. The cursor was in column four on the last visible row before input.
-Treat host font metrics as a comparison variable.
+CRLF. Pane A takes focus on startup. Press Shift+K, select B, type x, select B
+again and type yz. Each selection focuses the terminal without a second click.
+Split leaves focus on its button. Resize A and switch back. Both hosts returned
+A-79K and B-79xyz.
+
+Chromium fitted 105 columns and 35 rows with 45 lines of scrollback. Electron
+fitted 82 columns and 27 rows with 53 lines of scrollback. The cursor was in
+column four on the last visible row before input. Treat host font metrics as a
+comparison variable.
 
 The fixture imports the application defaults, font stack, terminal sizing
 styles, xterm stylesheet and fit add-on. It honours the command interception
