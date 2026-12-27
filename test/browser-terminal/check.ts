@@ -4,11 +4,22 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {_electron, chromium} from 'playwright';
 import type {Page} from 'playwright';
-import type {Terminal} from 'xterm';
+import type {Terminal} from '@xterm/xterm';
 
 declare global {
   var fixtureTerminals: Map<string, Terminal>;
 }
+async function checkSplit(page: Page, originalColumns: number) {
+  await page.getByRole('button', {name: 'Split'}).click();
+  await page.waitForFunction(
+    (cols) => [...globalThis.fixtureTerminals.values()].every((term) => term.cols < cols),
+    originalColumns
+  );
+  assert.equal(await page.locator('.xterm:visible').count(), 2);
+  await page.getByRole('button', {name: 'B'}).click();
+  await page.waitForFunction((cols) => globalThis.fixtureTerminals.get('A')?.cols === cols, originalColumns);
+}
+
 async function exercise(page: Page) {
   page.on('pageerror', (error) => console.error(error));
   await page.locator('.xterm').first().waitFor();
@@ -25,6 +36,12 @@ async function exercise(page: Page) {
       cursor: term.buffer.active.cursorY
     };
   });
+  assert.deepEqual(
+    await page
+      .locator('[data-renderer]')
+      .evaluateAll((items) => items.map((item) => item.getAttribute('data-renderer'))),
+    ['DOM', 'DOM']
+  );
   assert.equal(initial.selection, 'A-79');
   assert.equal(initial.scrollback, 80 - initial.rows);
   assert.equal(initial.cursor, initial.rows - 1);
@@ -32,6 +49,7 @@ async function exercise(page: Page) {
   await page.locator('.xterm:visible').click();
   await page.keyboard.type('xyz');
   await page.waitForFunction(() => globalThis.fixtureTerminals.get('B')?.buffer.active.cursorX === 7);
+  await checkSplit(page, initial.cols);
   await page.evaluate(() => {
     const section = document.querySelector('section');
     if (section) section.style.width = '420px';
@@ -59,6 +77,7 @@ const app = await _electron.launch({
   executablePath: path.resolve('node_modules/electron/dist/electron'),
   args: [
     '--no-sandbox',
+    '--disable-gpu',
     '--force-device-scale-factor=1',
     '--user-data-dir=' + path.resolve('target/fixture-profile'),
     'test/browser-terminal/electron.mjs'

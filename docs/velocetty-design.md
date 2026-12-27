@@ -81,7 +81,7 @@ The TS documents several constraints that directly influence this design:
 &nbsp; contexts), and Velocetty should prioritize visible panes and fall back
 to a
 
-&nbsp; Canvas renderer when needed.[^techspec]
+&nbsp; DOM renderer when needed.[^techspec]
 
 - The current plugin system is full-trust and decorates UI and behaviour via
 
@@ -1806,7 +1806,7 @@ Implement a renderer service in the frontend:
 
 &nbsp;   eviction if necessary.
 
-&nbsp; \-Detaches WebGL addon when pane becomes hidden, falling back to Canvas.
+&nbsp; \-Detaches WebGL addon when pane becomes hidden, falling back to DOM.
 
 
 
@@ -1814,7 +1814,7 @@ Context loss recovery:
 
 
 
-- On context loss events, immediately detach WebGL addon and attach Canvas.
+- On context loss events, detach WebGL to restore DOM rendering.
 
 - Retry WebGL attach later when resources become available.
 
@@ -2306,7 +2306,7 @@ section, and
 
 - \[ ] 2.1. Implement `WebGLContextPool` and pane visibility detection.
 
-- \[ ] 2.2. Attach WebGL only to visible panes; fall back to Canvas when needed.
+- \[ ] 2.2. Attach WebGL only to visible panes; fall back to DOM when needed.
 
 - \[ ] 2.3. Add instrumentation for WebGL context usage and fallback rates.
 

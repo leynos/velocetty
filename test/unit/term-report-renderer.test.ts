@@ -37,10 +37,10 @@ describe('Term.reportRenderer transport emit', () => {
   test('emits again when the renderer type changes for the same uid', () =>
     withTermTestHarness(({Term, transportMock}) => {
       Term.reportRenderer({uid: asRendererUid('uid-3'), type: 'WebGL'});
-      Term.reportRenderer({uid: asRendererUid('uid-3'), type: 'Canvas'});
+      Term.reportRenderer({uid: asRendererUid('uid-3'), type: 'DOM'});
 
       expect(transportMock.emit).toHaveBeenCalledTimes(2);
-      expect(transportMock.emit).toHaveBeenLastCalledWith('info renderer', {uid: 'uid-3', type: 'Canvas'});
+      expect(transportMock.emit).toHaveBeenLastCalledWith('info renderer', {uid: 'uid-3', type: 'DOM'});
     }));
 
   test('deduplication is per-uid, not global by type', () =>
@@ -55,26 +55,26 @@ describe('Term.reportRenderer transport emit', () => {
 
   test('emits fallback reason even when renderer type is unchanged', () =>
     withTermTestHarness(({Term, transportMock}) => {
-      Term.reportRenderer({uid: asRendererUid('uid-6'), type: 'Canvas'});
-      Term.reportRenderer({uid: asRendererUid('uid-6'), type: 'Canvas', reason: 'context-loss'});
+      Term.reportRenderer({uid: asRendererUid('uid-6'), type: 'DOM'});
+      Term.reportRenderer({uid: asRendererUid('uid-6'), type: 'DOM', reason: 'context-loss'});
 
       expect(transportMock.emit).toHaveBeenCalledTimes(2);
       expect(transportMock.emit).toHaveBeenLastCalledWith('info renderer', {
         uid: 'uid-6',
-        type: 'Canvas',
+        type: 'DOM',
         reason: 'context-loss'
       });
     }));
 
   test('keeps plain renderer deduplication after a reasoned fallback event', () =>
     withTermTestHarness(({Term, transportMock}) => {
-      Term.reportRenderer({uid: asRendererUid('uid-7'), type: 'Canvas', reason: 'pool-evicted'});
-      Term.reportRenderer({uid: asRendererUid('uid-7'), type: 'Canvas'});
+      Term.reportRenderer({uid: asRendererUid('uid-7'), type: 'DOM', reason: 'pool-evicted'});
+      Term.reportRenderer({uid: asRendererUid('uid-7'), type: 'DOM'});
 
       expect(transportMock.emit).toHaveBeenCalledTimes(1);
       expect(transportMock.emit).toHaveBeenCalledWith('info renderer', {
         uid: 'uid-7',
-        type: 'Canvas',
+        type: 'DOM',
         reason: 'pool-evicted'
       });
     }));
@@ -100,13 +100,13 @@ describe('Term.reportRenderer transport emit', () => {
         updatedAtMs: clock.now()
       } as const;
 
-      Term.reportRenderer({uid: asRendererUid('uid-8'), type: 'Canvas'});
-      Term.reportRenderer({uid: asRendererUid('uid-8'), type: 'Canvas', runtimeMetrics});
+      Term.reportRenderer({uid: asRendererUid('uid-8'), type: 'DOM'});
+      Term.reportRenderer({uid: asRendererUid('uid-8'), type: 'DOM', runtimeMetrics});
 
       expect(transportMock.emit).toHaveBeenCalledTimes(2);
       expect(transportMock.emit).toHaveBeenLastCalledWith('info renderer', {
         uid: 'uid-8',
-        type: 'Canvas',
+        type: 'DOM',
         runtimeMetrics
       });
     }));
@@ -132,11 +132,11 @@ describe('Term.ensureWebGLRenderer fallback handling', () => {
       expect(() => termInstance.ensureWebGLRenderer(webGLContextPool)).not.toThrow();
       expect(transportMock.emit).toHaveBeenCalledWith('info renderer', {
         uid: 'uid-webgl-failure',
-        type: 'Canvas',
+        type: 'DOM',
         reason: 'webgl-init-failed'
       });
       expect(warnSpy).toHaveBeenCalledWith(
-        'WebGL renderer initialization failed. Falling back to canvas-based rendering.',
+        'WebGL renderer initialization failed. Falling back to DOM-based rendering.',
         expect.any(Error)
       );
       warnSpy.mockRestore();
@@ -149,7 +149,7 @@ describe('Term WebGL context-loss and eviction handlers', () => {
       const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
       const termInstance = createTermInstance('uid-context-loss');
       termInstance.detachWebGLRenderer = mock(() => {});
-      termInstance.ensureCanvasRenderer = mock(() => {});
+      termInstance.ensureDOMRenderer = mock(() => {});
       termInstance.scheduleRendererVisibilitySync = mock(() => {});
       termInstance.scheduleDeterministicRendererRetry = mock(() => {});
       termInstance.webglFailureCount = 0;
@@ -157,10 +157,10 @@ describe('Term WebGL context-loss and eviction handlers', () => {
       termInstance.onWebGLContextLoss();
 
       expect(termInstance.webglFailureCount).toBe(1);
-      expect(termInstance.ensureCanvasRenderer).toHaveBeenCalledWith('context-loss');
+      expect(termInstance.ensureDOMRenderer).toHaveBeenCalledWith('context-loss');
       expect(termInstance.scheduleRendererVisibilitySync).toHaveBeenCalledTimes(1);
       expect(termInstance.scheduleDeterministicRendererRetry).toHaveBeenCalledTimes(1);
-      expect(warnSpy).toHaveBeenCalledWith('WebGL context lost. Falling back to canvas-based rendering.');
+      expect(warnSpy).toHaveBeenCalledWith('WebGL context lost. Falling back to DOM-based rendering.');
       warnSpy.mockRestore();
     }));
 
@@ -168,7 +168,7 @@ describe('Term WebGL context-loss and eviction handlers', () => {
     withTermTestHarness(({createTermInstance}) => {
       const termInstance = createTermInstance('uid-evicted');
       termInstance.detachWebGLRenderer = mock(() => {});
-      termInstance.ensureCanvasRenderer = mock(() => {});
+      termInstance.ensureDOMRenderer = mock(() => {});
       termInstance.scheduleRendererVisibilitySync = mock(() => {});
       termInstance.scheduleDeterministicRendererRetry = mock(() => {});
       termInstance.webglFailureCount = 0;
@@ -176,7 +176,7 @@ describe('Term WebGL context-loss and eviction handlers', () => {
       termInstance.onWebGLEvicted();
 
       expect(termInstance.webglFailureCount).toBe(1);
-      expect(termInstance.ensureCanvasRenderer).toHaveBeenCalledWith('pool-evicted');
+      expect(termInstance.ensureDOMRenderer).toHaveBeenCalledWith('pool-evicted');
       expect(termInstance.scheduleRendererVisibilitySync).not.toHaveBeenCalled();
       expect(termInstance.scheduleDeterministicRendererRetry).toHaveBeenCalledTimes(1);
     }));
@@ -209,7 +209,7 @@ describe('Term runtime metrics flush behaviour', () => {
       expect(transportMock.emit).toHaveBeenCalledTimes(1);
       expect(transportMock.emit).toHaveBeenCalledWith('info renderer', {
         uid,
-        type: 'Canvas',
+        type: 'DOM',
         runtimeMetrics: {
           inputKeydownToSend: {
             sampleCount: 3,

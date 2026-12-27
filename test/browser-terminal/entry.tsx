@@ -1,15 +1,15 @@
 /** @file Development-only browser entry for the two-session terminal fixture. */
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Terminal} from 'xterm';
-import {CanvasAddon} from 'xterm-addon-canvas';
-import {FitAddon} from 'xterm-addon-fit';
-import {WebglAddon} from 'xterm-addon-webgl';
-import 'xterm/css/xterm.css';
+import {Terminal} from '@xterm/xterm';
+import {FitAddon} from '@xterm/addon-fit';
+import {WebglAddon} from '@xterm/addon-webgl';
+import '@xterm/xterm/css/xterm.css';
 import {config} from '../../app/config/config-default.json';
 import * as styles from '../../lib/components/term.module.css';
 import type {BrowserTerminalHost} from '../../lib/transport';
 import {replayHost} from './replay';
+import {forwardInput} from './input';
 import {connectHost} from './service/client';
 
 const terminals = new Map<string, Terminal>();
@@ -17,12 +17,23 @@ const grants = globalThis.fixtureGrants;
 globalThis.fixtureGrants = undefined;
 let host: BrowserTerminalHost;
 function selectRenderer(term: Terminal, element: HTMLElement) {
-  if (config.webGLRenderer && document.createElement('canvas').getContext('webgl2')) {
-    term.loadAddon(new WebglAddon());
-    element.dataset.renderer = 'WebGL';
-  } else {
-    term.loadAddon(new CanvasAddon());
-    element.dataset.renderer = 'Canvas';
+  const report = (renderer: string) => {
+    element.dataset.renderer = renderer;
+    console.info('Terminal fixture', navigator.userAgent, renderer);
+  };
+  report('DOM');
+  if (new URLSearchParams(location.search).get('renderer') !== 'webgl') return;
+  const addon = new WebglAddon();
+  const fallback = () => {
+    addon.dispose();
+    report('DOM (WebGL unavailable)');
+  };
+  addon.onContextLoss(fallback);
+  try {
+    term.loadAddon(addon);
+    report('WebGL');
+  } catch {
+    fallback();
   }
 }
 
@@ -57,7 +68,7 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
   });
   port.send({type: 'open', session, size: {cols: term.cols, rows: term.rows}});
   term.onData((text) => {
-    if (active) port.send({type: 'input', session, bytes: new TextEncoder().encode(text)});
+    if (active) forwardInput(port, session, text);
   });
   term.onResize((size) => {
     if (active) port.send({type: 'resize', session, size});
@@ -76,7 +87,7 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
   };
 }
 
-function Pane({session, selected}: Readonly<{session: string; selected: boolean}>) {
+function Pane({session, layout}: Readonly<{session: string; layout: string}>) {
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (element.current) return mount(element.current, session, host);
@@ -89,7 +100,9 @@ function Pane({session, selected}: Readonly<{session: string; selected: boolean}
         position: 'absolute',
         inset: '48px 0 0',
         padding: config.padding,
-        visibility: selected ? 'visible' : 'hidden'
+        left: layout === 'Split' && session === 'B' ? '50%' : 0,
+        right: layout === 'Split' && session === 'A' ? '50%' : 0,
+        visibility: layout === 'Split' || layout === session ? 'visible' : 'hidden'
       }}
     >
       <div className={styles.termFit} ref={element} />
@@ -106,9 +119,12 @@ function Fixture() {
           <button type="button" aria-pressed={session === current} onClick={() => select(session)}>
             {session}
           </button>
-          <Pane session={session} selected={session === current} />
+          <Pane session={session} layout={current} />
         </React.Fragment>
       ))}
+      <button type="button" aria-pressed={current === 'Split'} onClick={() => select('Split')}>
+        Split
+      </button>
     </>
   );
 }
