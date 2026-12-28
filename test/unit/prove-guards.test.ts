@@ -340,7 +340,6 @@ proofTest('prove refuses a verifier summary that verified nothing', () => {
     });
 
     const result = runWithProof(fixture, {dafnySource: '// hand-authored proof\n'});
-
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('zero verified programs');
   });
@@ -359,7 +358,6 @@ proofTest('prove refuses an early vacuous summary followed by a positive one', (
     });
 
     const result = runWithProof(fixture, {dafnySource: '// hand-authored proof\n'});
-
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('zero verified programs');
   });
@@ -370,7 +368,6 @@ proofTest('prove admits the StringSplit axiom and then verifies', () => {
     const result = runWithProof(fixture, {
       dafnySource: 'function {:axiom} StringSplit(s: string, d: string): seq<string>\n'
     });
-
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
   });
@@ -379,16 +376,24 @@ proofTest('prove admits the StringSplit axiom and then verifies', () => {
 proofTest('prove refuses an axiom line that is not admitted', () => {
   inFixture((fixture) => {
     const result = runWithProof(fixture, {dafnySource: 'function {:axiom} OtherAxiom(): int\n'});
-
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Forbidden Dafny trust construct found');
   });
 });
 
+proofTest('prove refuses when the trust scanner itself fails', () =>
+  inFixture((fixture) => {
+    const body = '#!/usr/bin/env bash\nif [[ "$1" == "-HnE" ]]; then exit 2; fi\nexec /usr/bin/grep "$@"\n';
+    writeStub({body, filePath: path.join(fixture.root, 'fake-bin', 'grep')});
+    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} OtherAxiom(): int\n'});
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Could not scan trust constructs');
+  })
+);
+
 proofTest('prove admits only the emptyUserKeymaps axiom and then verifies', () => {
   inFixture((fixture) => {
     const result = runWithProof(fixture, {dafnySource: 'function {:axiom} emptyUserKeymaps(): UserKeymaps\n'});
-
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
   });
