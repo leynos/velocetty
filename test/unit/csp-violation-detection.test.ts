@@ -3,9 +3,11 @@ import {expect, test} from 'bun:test';
 
 import {detectCspViolations} from '../e2e/csp-violation-detection';
 
-// Excerpt from Electron 45.2.1 with the build path removed.
+// EP-M0 capture: https://github.com/leynos/velocetty/pull/378#issuecomment-8135440259
+// Retain line 34 through its first sentence. Strip only the file:///<worktree>/dist/app/
+// prefix and omit Chromium's subsequent remediation and blocking text.
 const diagnostic =
-  "[e2e][renderer-error] index.html:33 Executing inline script violates the following Content Security Policy directive 'script-src 'self''.";
+  "[e2e][renderer-error] index.html:34 Executing inline script violates the following Content Security Policy directive 'script-src 'self''.";
 
 test('filters unrelated messages and preserves repeated forwarded CSP violations', () => {
   const lines = [
