@@ -139,7 +139,7 @@ for (const {stage, message} of [
 }
 
 for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as const) {
-  test('dispatches and closes the ' + (mode ?? 'visible') + ' replay', async () => {
+  test(`dispatches and closes the ${mode ?? 'visible'} replay`, async () => {
     await withEvidence(async (destination) => {
       const events: string[] = [];
       const app: Pick<ElectronApplication, 'firstWindow' | 'close'> = {
@@ -176,6 +176,49 @@ for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as 
       });
       const expected = mode === '--soak' ? 'soak' : (mode ?? 'visible');
       expect(events).toEqual([expected, 'close', 'cleanup']);
+    });
+  });
+}
+
+for (const stage of ['startup', 'replay'] as const) {
+  test(`a rejected failure report preserves the original ${stage} error`, async () => {
+    await withEvidence(async (destination) => {
+      const original = new Error(`Failed during ${stage}`);
+      const events: string[] = [];
+      const fail = async (): Promise<never> => {
+        throw original;
+      };
+      const app: Pick<ElectronApplication, 'firstWindow' | 'close'> = {
+        firstWindow: fail,
+        close: async () => {
+          events.push('close');
+          throw new Error('Electron close failed');
+        }
+      };
+      const input = options(destination, {
+        readFixture: stage === 'startup' ? fail : validFixture,
+        createProfile: async () => {
+          const profile = await createIsolatedE2EEnvironment();
+          return {
+            ...profile,
+            cleanup: async () => {
+              await profile.cleanup();
+              events.push('cleanup');
+            }
+          };
+        },
+        // SAFETY: firstWindow fails before any renderer operation can start.
+        launchApp: async () => app as ElectronApplication,
+        createEvidence: (folder) => ({
+          ...replayEvidence(folder),
+          failure: async (_mode, _fixture, error) => {
+            if (error === original) events.push('report');
+            throw new Error('Unable to write failure.json');
+          }
+        })
+      });
+      await expect(runReplay(input)).rejects.toBe(original);
+      expect(events).toEqual(stage === 'startup' ? ['report'] : ['report', 'close', 'cleanup']);
     });
   });
 }

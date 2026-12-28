@@ -67,6 +67,15 @@ type SetupOptions = Pick<
   'launchApp' | 'executablePath' | 'entry' | 'locale' | 'fontConfigPath' | 'createProfile'
 >;
 
+// Only suppress secondary failures when a primary error is already being propagated.
+async function afterFailure(step: 'write report' | 'close Electron' | 'remove profile', command: () => Promise<void>) {
+  try {
+    await command();
+  } catch {
+    console.warn('Secondary replay failure', {step});
+  }
+}
+
 async function setup({launchApp, executablePath, entry, locale, fontConfigPath, createProfile}: SetupOptions) {
   const profile = await createProfile();
   try {
@@ -100,7 +109,7 @@ async function setup({launchApp, executablePath, entry, locale, fontConfigPath, 
     });
     return {app, profile};
   } catch (error) {
-    await profile.cleanup();
+    await afterFailure('remove profile', () => profile.cleanup());
     throw error;
   }
 }
@@ -222,7 +231,7 @@ async function startReplay(options: RunOptions, evidence: ReturnType<typeof repl
     if (digest(trace) !== manifest.rawBytes.sha256) throw new Error('Fixture hash changed');
     return {...(await setup(options)), trace};
   } catch (error) {
-    await evidence.failure(options.mode, manifest.rawBytes, error);
+    await afterFailure('write report', () => evidence.failure(options.mode, manifest.rawBytes, error));
     throw error;
   }
 }
@@ -290,11 +299,12 @@ export async function runReplay(options: RunOptions, passes = replayPasses) {
     };
     await dispatchPass({session, evidence, options}, passes);
   } catch (error) {
-    await evidence.failure(mode, manifest.rawBytes, error);
+    await afterFailure('write report', () => evidence.failure(mode, manifest.rawBytes, error));
+    await afterFailure('close Electron', () => app.close());
+    await afterFailure('remove profile', () => profile.cleanup());
     throw error;
-  } finally {
-    await app.close().finally(() => profile.cleanup());
   }
+  await app.close().finally(() => profile.cleanup());
 }
 
 if (import.meta.main) {
