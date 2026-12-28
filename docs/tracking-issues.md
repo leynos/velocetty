@@ -408,10 +408,12 @@ using reported breakages. New entries must specify a date and an event trigger.
 - Review by: 2027-03-26 or a window preference or plugin runtime change
 - Issue: [#436](https://github.com/leynos/velocetty/issues/436)
 
-Mitigation: restrict scripts while styles remain unrestricted. Review with the
-sandbox change in #210. Move application styles to external and constructed
-stylesheets, resolve XTERM-001 and check plugin compatibility before enforcing
-`style-src` with an Electron regression test.
+The 28 December 2026 review of #441 at `7b1eba19` found that split panes still
+set dimensions and border colours at runtime. The sandbox restricts script
+execution, but leaves custom CSS and terminal styles in use. Keep #436 open.
+Mitigation: move application styles to external and constructed stylesheets,
+resolve XTERM-001 and check plugin compatibility before enforcing `style-src`
+with an Electron regression test.
 
 ## CSP-002 Scope the application origin
 
@@ -440,9 +442,14 @@ before tightening the policy. A package rename alone cannot close this item.
 - Review by: 2027-03-26 or the plugin runtime redesign
 - Issue: [#439](https://github.com/leynos/velocetty/issues/439)
 
-Mitigation: review with #210. Replace inline scripts, event attributes and
-JavaScript URLs with external modules and listeners. Validate decorators
-against the script policy before closing the compatibility review.
+The 28 December 2026 review of #441 at `7b1eba19` confirmed that an external
+renderer module decorated a visible tab and received window events through the
+restricted bridge in both Electron start-up cases. The
+[script migration guide](migration-renderer-csp.md) covers inline scripts,
+event attributes and JavaScript URLs.
+
+Mitigation: keep #439 open until the sandbox and script policy land together.
+Record any compatibility reports there.
 
 ## Post-removal hardening review
 

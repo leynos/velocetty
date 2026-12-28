@@ -937,7 +937,7 @@ roadmap item.
 - Delivery note (28 December 2026). The scanner examples now share
   `test/unit/css-class-tokens.property.test.ts` with the generated cases. This
   keeps #431 at 45 counted files. The combined review at #431 revision
-  `717d6b0d` and #435 revision `c0e3fd5b` covers 84 files and 4,290 net lines
+  `717d6b0d` and #435 revision `c0e3fd5b` covers 84 files and 4,297 net lines
   after exclusions. The roadmap links ADR 012 and CSSCOMPAT-001. The window
   command refreshes findings after window hooks. Reading decorated settings
   does not deliver CSS warnings or write to the cached snapshot. The proof
@@ -1244,6 +1244,29 @@ and paint outcomes. A failed paint takes precedence. After a successful paint,
 the first page error wins. Deliver the permission with the sandbox transition.
 See the
 [scoped assessment](https://github.com/leynos/velocetty/pull/435#issuecomment-8160081972).
+
+### Sandbox integration rehearsal, 28 December 2026
+
+A separate local worktree combined `ab783db8` with the #441 changes through
+`add5ef75`. Five conflict resolutions kept the document-owned renderer bridge
+and wired the cached CSS findings into initialization and renderer warnings.
+This rehearsal is outside the six-issue diff. Repeat it on the eventual merged
+tree. The earlier candidate passed 2,064 unit tests using the repository's
+isolated runner. A diagnostic run sharing a process between test files reused
+two stale module mocks.
+
+On the updated rehearsal, all 22 fast Electron tests passed under Linux Xvfb.
+Removing only the WebAssembly token from the generated development page failed
+to paint the sixel tile after twelve attempts. Restoring the original page
+restored the passing result. A separately seeded decoder error also failed the
+test. Keep the narrow permission coupled to sandbox delivery.
+
+The
+[style review](https://github.com/leynos/velocetty/issues/436#issuecomment-8162978085)
+and
+[decorator review](https://github.com/leynos/velocetty/issues/439#issuecomment-8162978953)
+record the outcomes of the sandbox trigger. Both remain tracked. Check the
+prerequisite issues and hosted results again before closing #294.
 
 ### EP-M0 and EP-M3 console evidence, 28 December 2026
 
