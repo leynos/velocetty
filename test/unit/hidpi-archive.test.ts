@@ -9,7 +9,7 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const trial = z.object({
   frames: z.array(hash).length(3),
   cells: hash,
-  host: z.object({sha256: hash}).nullable(),
+  host: z.object({sha256: hash, width: z.number(), height: z.number()}).nullable(),
   enlarged: hash.optional()
 });
 const manifest = z.object({
@@ -25,9 +25,8 @@ const snapshot = z.object({
   scrollback: z.number()
 });
 
-test('all ten trials resolve to the recorded PNG bytes and parsed cell fingerprints', async () => {
+test('all archived trials resolve to the recorded PNG bytes and parsed cell fingerprints', async () => {
   const {assets, trials} = manifest.parse(await archive('manifest.json').json());
-  expect(Object.keys(trials)).toHaveLength(10);
   for (const [expected, file] of Object.entries(assets)) {
     expect(digest(await archive(file).bytes())).toBe(expected);
   }
@@ -37,5 +36,21 @@ test('all ten trials resolve to the recorded PNG bytes and parsed cell fingerpri
     if (enlarged) expect(assets).toHaveProperty(enlarged);
     const state = snapshot.parse(await archive(`${cells}.json`).json());
     expect(fingerprint(state, '').cells).toBe(cells);
+  }
+});
+
+test('the repeat matrix covers all launches and uses the bounded host capture', async () => {
+  const {trials} = manifest.parse(await archive('manifest.json').json());
+  const historical = Object.keys(trials).filter((name) => !name.startsWith('repeat-'));
+  expect(historical).toHaveLength(10);
+  expect(Object.keys(trials)).toHaveLength(23);
+  expect(trials['host-x11']?.host).toMatchObject({width: 1536, height: 600});
+  expect(trials['repeat-packaged-host-wayland']?.host).toEqual(trials['host-wayland']?.host);
+  for (const build of ['dev', 'packaged']) {
+    for (const backend of ['default', 'x11', 'wayland']) {
+      for (const request of ['canvas', 'webgl']) {
+        expect(trials[`repeat-${build}-${backend}-${request}`]).toBeDefined();
+      }
+    }
   }
 });

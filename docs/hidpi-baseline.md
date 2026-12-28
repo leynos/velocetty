@@ -84,10 +84,10 @@ runs. The application sets Linux zoom to 1.2. The 800 × 400 logical window
 therefore exposes approximately 667 × 333 CSS pixels. Rounding cell dimensions
 separately at each scale changes the extent of the fixed grid.
 
-Windows reported 144 DPI for the WSLg windows. The host capture used physical
-pixels from the client area starting at (48, 80). For Wayland, 1472 × 600
-pixels from (48, 0) in this capture matched the application at (64, 60)
-exactly. For X11, 1536 × 600 pixels from (48, 0) matched the doubled
+Windows reported 144 DPI for the WSLg windows. The Wayland capture starts at
+client position (48, 80) in physical pixels. Its 1472 × 600 crop from (48, 0)
+matched the application at (64, 60) exactly. The replacement X11 capture starts
+at client position (96, 80). Its entire 1536 × 600 image matched the doubled
 application bitmap at (32, 16) exactly. These crops exclude a lower-right
 difference in the packaged Wayland capture. They establish terminal raster
 behaviour only. The full window chrome needs separate qualification.
@@ -169,6 +169,14 @@ fourteen trials, each of the three application frames matched the archived
 reported 144 DPI. Repeating the crops above found zero differing RGB pixels
 against the doubled X11 image and the native 2× image respectively. These
 measurements do not establish a Windows scaling setting of 200%.
+
+The manifest records twelve matrix trials under `repeat-dev-*` and
+`repeat-packaged-*`. Use `repeat-packaged-host-wayland` for the Windows
+comparison. A fresh `host-x11` trial at `fee24edd` replaces the wider X11
+capture. The original client area included transparent margins beyond the
+application. Capture just the comparison rectangle to exclude those margins.
+The replacement reproduced the application and cell digests and all 921,600
+host pixels in the comparison rectangle.
 
 ## Compare the same typeface at two scales
 

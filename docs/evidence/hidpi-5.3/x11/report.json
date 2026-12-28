@@ -146,11 +146,12 @@
     "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
   ],
   "deviations": [0, 0],
+  "textSurface": null,
   "tolerance": 0,
   "control": null,
   "host": {
-    "width": 1632,
-    "height": 736,
-    "sha256": "3606f6fdef79390d42e18b30ee4df8422e24f7195083f1b06a80efd1f13c9f14"
+    "width": 1536,
+    "height": 600,
+    "sha256": "09380c7585eb1b821fb5fa94bc4b8e1b23c68872dcf7949e6d8746a8f53e14c6"
   }
 }
