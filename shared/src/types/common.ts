@@ -104,6 +104,7 @@ export type MainEvents = {
   init: null;
   maximize: never;
   minimize: never;
+  'ensure session': never;
   new: sessionExtraOptions;
   'open context menu': string;
   'open external': {url: string};

@@ -1,5 +1,7 @@
 /** @file Exercise the decorated-config profile guard through real renderer IPC. */
 import {afterAll, beforeAll, expect, mock, test} from 'bun:test';
+import {createMemoryConfigFileSystem} from '../testUtils/config-file-port';
+import {createTestWriterRuntime} from '../testUtils/writer-runtime';
 import {realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import type {IpcMain} from 'electron';
@@ -13,9 +15,10 @@ const decoratedProfiles: string[] = [];
 const warnings: Array<[string, string, number?]> = [];
 const profileBySender = new Map<Electron.WebContents, string>();
 const windowLookups: Electron.WebContents[] = [];
-let plugins: Pick<PluginIpc, 'registerPluginIpcHandlers'>;
+let plugins: PluginIpc;
 
 const configMock = {
+  getKeymaps: () => ({}),
   getPlugins: () => ({plugins: [], localPlugins: []}),
   getConfig: () => ({autoUpdatePlugins: false}),
   subscribe: () => () => {},
@@ -145,4 +148,25 @@ test.serial('refuses an unregistered document before looking up its window profi
   expect(decoratedProfiles).toEqual([]);
   expect(windowLookups).toEqual([]);
   expect(warnings).toEqual([['getDecoratedConfig', 'unregistered-document', 17]]);
+});
+
+test.serial('decorated reads leave persistence to the explicit startup call', () => {
+  const configFilePath = '/config/config.json5';
+  const fileSystem = createMemoryConfigFileSystem();
+  fileSystem.setFile(
+    configFilePath,
+    JSON.stringify({
+      config: {defaultProfile: 'default', profiles: [{name: 'default', config: {}}]},
+      plugins: [],
+      localPlugins: [],
+      keymaps: {}
+    })
+  );
+  plugins.configurePluginRuntime({configFilePath, fileSystem, writerRuntime: createTestWriterRuntime()});
+  expect(plugins.getDecoratedConfig('work')).toHaveProperty('profile', 'work');
+  plugins.getDecoratedKeymaps();
+  plugins.getRuntimePluginCommands();
+  expect(fileSystem.writes).toHaveLength(0);
+  plugins.ensureRuntimeDefaultsPersisted();
+  expect(fileSystem.writes).toHaveLength(1);
 });

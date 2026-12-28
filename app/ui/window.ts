@@ -25,7 +25,7 @@ import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
 import type {OpenQueue} from '../window-opens';
-import {reportLaunchFailure} from '../launch-failure';
+import {createLaunchFailureReporter} from '../launch-failure';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
@@ -196,7 +196,11 @@ export function newWindow(
     window,
     {
       launch,
-      failed: () => reportLaunchFailure(rpc, sessions.size === 0)
+      failed: createLaunchFailureReporter({
+        rpc,
+        hasLiveSession: () => sessions.size > 0,
+        startLocalSession: () => launch()
+      })
     },
     fn,
     (win) => {

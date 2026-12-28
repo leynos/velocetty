@@ -69,3 +69,35 @@ test('window invalidation subscribes explicitly and only known events dispatch',
     else Reflect.deleteProperty(globalThis, 'velocetty');
   }
 });
+
+test('an absent preload cannot supply a platform or share another port’s listeners', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'velocetty');
+  const {platform, createWindowPort} = await importFresh<typeof import('../../lib/transport/window-bridge')>(
+    '../../lib/transport/window-bridge',
+    'independent_listener_registries'
+  );
+  try {
+    Reflect.deleteProperty(globalThis, 'velocetty');
+    expect(platform).toThrow('Missing isolated preload');
+    const removed: number[] = [];
+    let next = 0;
+    const onConfig = () => {
+      const id = next++;
+      return () => removed.push(id);
+    };
+    Object.defineProperty(globalThis, 'velocetty', {configurable: true, value: {onConfig}});
+    const first = createWindowPort(new Map());
+    const second = createWindowPort(new Map());
+    const callback = missingSubscription;
+    first.on('config change', callback);
+    second.on('config change', callback);
+    expect(removed).toEqual([]);
+    second.removeListener('config change', callback);
+    expect(removed).toEqual([1]);
+    first.removeListener('config change', callback);
+    expect(removed).toEqual([1, 0]);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'velocetty', original);
+    else Reflect.deleteProperty(globalThis, 'velocetty');
+  }
+});

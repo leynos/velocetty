@@ -974,7 +974,10 @@ performs more than one.
 The desktop adapter reports cold queue counts when adding and draining
 requests. Invalid SSH links are rejected before queueing. The queue does not
 discard accepted cold requests. `app/launch-failure.ts` owns the local session
-fallback and the failure notification.
+fallback and the failure notification. Each failure notifies immediately. A
+single microtask checks the live session registry after the synchronous queue
+drains. Only an empty window starts a local session, so a later successful
+launch suppresses recovery and multiple failures share one terminal.
 
 The main-process `notificationLink` schema in `app/utils/notification-link.ts`
 accepts only HTTP and HTTPS links. A rejected link leaves the notification text
@@ -1353,8 +1356,10 @@ outcomes remove the listeners. Output is a readiness signal and does not
 establish the shell's editing context.
 
 A refused filename never reaches the PTY. If the window still has no session
-when inspection completes, the renderer requests a local terminal. A populated
-window keeps its existing sessions.
+when inspection completes, the renderer sends the argument-free
+`ensure session` event. The main process checks the window's session registry
+before starting a local terminal. This covers earlier requests whose replies
+are still in transit and coalesces repeated refusals.
 
 For an OS-provided `ssh://` URL, `app/desktop-opens.ts` validates the request
 with `sshLaunch` before queueing it. Each Windows or Linux activation starts

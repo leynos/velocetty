@@ -48,7 +48,7 @@ test.serial('opening an existing directory requests its cwd without sending cd',
 
 test.serial('a refused cold filename requests a local session without sending input', async () => {
   await openThroughStore(invalid);
-  expect(transportMock.emit.mock.calls).toEqual([['new', expect.any(Object)]]);
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
   expect(input()).toEqual([]);
   expect(notification.mock.calls).toEqual([
     ['Unable to open file', 'The file name contains a control character or line separator.']
@@ -58,7 +58,7 @@ test.serial('a refused cold filename requests a local session without sending in
 test.serial('missing paths expose only a bounded notification', async () => {
   await openThroughStore(path.join(directory, 'private-missing-file'));
   expect(notification.mock.calls).toEqual([['Unable to open path', 'The path no longer exists.']]);
-  expect(transportMock.emit.mock.calls).toEqual([['new', expect.any(Object)]]);
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
 });
 
 async function launchFile(target = file, createRequestId?: () => string) {
@@ -145,4 +145,23 @@ test.serial('a refused filename leaves an existing terminal alone', async () => 
   store.dispatch(openFile(invalid));
   await promise;
   expect(transportMock.emit.mock.calls).toEqual([]);
+});
+
+test.serial('a refused open before a directory reply only requests conditional recovery', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const directorySent = Promise.withResolvers<void>();
+  const requested = () => directorySent.resolve();
+  transportMock.on('new', requested);
+  try {
+    store.dispatch(openFile(directory));
+    await directorySent.promise;
+    const refusal = Promise.withResolvers<void>();
+    notification.mockImplementation(() => refusal.resolve());
+    store.dispatch(openFile(invalid));
+    await refusal.promise;
+    expect(transportMock.emit.mock.calls).toEqual([['new', {cwd: directory, profile: undefined}], ['ensure session']]);
+  } finally {
+    transportMock.off('new', requested);
+  }
 });

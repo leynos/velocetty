@@ -1,8 +1,41 @@
-/** @file Request a local terminal after a failed launch only when the window is empty. */
+/** @file Schedule one main-process local-session recovery after failed desktop launches. */
 import type {BrowserWindow} from 'electron';
 
-/** Example: notify the window and request a local session only for an empty window. */
-export function reportLaunchFailure(rpc: Pick<BrowserWindow['rpc'], 'emit'>, empty: boolean) {
-  if (empty) rpc.emit('termgroup add req', {});
-  rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
+type LaunchFailurePorts = Readonly<{
+  rpc: Pick<BrowserWindow['rpc'], 'emit'>;
+  hasLiveSession: () => boolean;
+  startLocalSession: () => void;
+  scheduleMicrotask?: (task: () => void) => void;
+}>;
+
+/**
+ * Creates a reporter that coalesces failures until the synchronous open queue drains.
+ *
+ * @example
+ * ```ts
+ * const reportFailure = createLaunchFailureReporter({rpc, hasLiveSession, startLocalSession});
+ * reportFailure();
+ * ```
+ */
+export function createLaunchFailureReporter({
+  rpc,
+  hasLiveSession,
+  startLocalSession,
+  scheduleMicrotask = queueMicrotask
+}: LaunchFailurePorts) {
+  let recoveryPending = false;
+
+  return () => {
+    rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
+    if (recoveryPending || hasLiveSession()) return;
+
+    recoveryPending = true;
+    scheduleMicrotask(() => {
+      try {
+        if (!hasLiveSession()) startLocalSession();
+      } finally {
+        recoveryPending = false;
+      }
+    });
+  };
 }

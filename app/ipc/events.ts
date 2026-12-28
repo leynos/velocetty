@@ -33,6 +33,7 @@ const events = {
     reason: z.enum(['context-loss', 'pool-evicted', 'webgl-init-failed']).optional(),
     runtimeMetrics: z.record(z.string(), z.unknown()).optional()
   }),
+  'ensure session': none,
   new: z.strictObject({
     requestId: z.uuid().optional(),
     profile: id.optional(),

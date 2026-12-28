@@ -234,7 +234,7 @@ function launchPath(route: OpenRoute, {dispatch, getState, createRequestId}: Ope
     notify('Unable to open file', 'The file name contains a control character or line separator.');
     // The cold activation replaced the default session. Inspection may have
     // finished after another request already populated this window.
-    if (Object.keys(getState().sessions.sessions).length === 0) dispatch(requestSession());
+    if (Object.keys(getState().sessions.sessions).length === 0) transport.emit('ensure session');
     return;
   }
   if (route.kind === 'directory') {
@@ -252,7 +252,7 @@ function launchPath(route: OpenRoute, {dispatch, getState, createRequestId}: Ope
   dispatch(requestSession(undefined, {requestId}));
 }
 
-function fallbackToDefaultSession(result: OpenPathResult, dispatch: HyperDispatch) {
+function fallbackToDefaultSession(result: OpenPathResult, {getState}: OpenActions) {
   if (result.kind === 'described') return;
   const messages = {
     'not-permitted': 'The path was not opened by this window.',
@@ -261,21 +261,20 @@ function fallbackToDefaultSession(result: OpenPathResult, dispatch: HyperDispatc
     unavailable: 'The path could not be inspected.'
   } satisfies Record<Exclude<OpenPathResult['kind'], 'described'>, string>;
   notify('Unable to open path', messages[result.kind]);
-  dispatch(requestSession());
+  if (Object.keys(getState().sessions.sessions).length === 0) transport.emit('ensure session');
 }
 
 async function inspectThenOpenPath(path: string, actions: OpenActions) {
-  const {dispatch} = actions;
   let route: Awaited<ReturnType<typeof resolveOpenPath>>;
   try {
     route = await resolveOpenPath(path, inspectOpenPath, openPermittedPath);
   } catch (error) {
     console.warn('Renderer file request failed', {category: errorCategory(error)});
-    fallbackToDefaultSession({kind: 'unavailable'}, dispatch);
+    fallbackToDefaultSession({kind: 'unavailable'}, actions);
     return;
   }
   if ('ok' in route) launchPath(route, actions);
-  else fallbackToDefaultSession(route, dispatch);
+  else fallbackToDefaultSession(route, actions);
 }
 
 /** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */

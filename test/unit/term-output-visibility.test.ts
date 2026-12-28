@@ -140,6 +140,8 @@ function checkUnmount(f: VisibilityFixture) {
 
 test('document and tab visibility drive restore requests through the actual component lifecycle', () =>
   withTermTestHarness((harness) => {
+    const preload = Object.getOwnPropertyDescriptor(globalThis, 'velocetty');
+    Object.defineProperty(globalThis, 'velocetty', {configurable: true, value: {platform: 'linux'}});
     const audio = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
     Object.defineProperty(globalThis, 'Audio', {configurable: true, value: class {}});
     const f = createVisibilityFixture(harness);
@@ -149,6 +151,8 @@ test('document and tab visibility drive restore requests through the actual comp
       checkUnmount(f);
     } finally {
       f.output.close();
+      if (preload) Object.defineProperty(globalThis, 'velocetty', preload);
+      else Reflect.deleteProperty(globalThis, 'velocetty');
       if (audio) Object.defineProperty(globalThis, 'Audio', audio);
       else Reflect.deleteProperty(globalThis, 'Audio');
     }

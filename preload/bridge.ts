@@ -57,6 +57,7 @@ const createEvents = (tagEvent: EventTagger) => {
     init: emit('init'),
     maximize: emit('maximize'),
     minimize: emit('minimize'),
+    'ensure session': emit('ensure session'),
     new: emit('new'),
     'open context menu': emit('open context menu'),
     'open external': emit('open external'),

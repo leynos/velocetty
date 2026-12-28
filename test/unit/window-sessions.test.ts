@@ -249,3 +249,18 @@ test('overlapping SSH opens own distinct PTYs without waiting for file-session o
   expect(created[2]).toMatchObject({...second, uid: 'generated-2'});
   expect([...sessions.values()].map((session) => session.writes)).toEqual([[], [], []]);
 });
+
+test('the directory session owns the window before its session add reply is consumed', () => {
+  const {bus, events, created} = fixture();
+  bus.emit('new', {cwd: '/chosen'});
+  bus.emit('ensure session');
+  expect(created.map(({cwd}) => cwd)).toEqual(['/chosen']);
+  expect(events).toHaveLength(1);
+});
+
+test('two refused opens before the first reply share a single fallback', () => {
+  const {bus, created} = fixture();
+  bus.emit('ensure session');
+  bus.emit('ensure session');
+  expect(created).toHaveLength(1);
+});
