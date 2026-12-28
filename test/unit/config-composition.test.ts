@@ -144,5 +144,8 @@ test('the plugin integration takes its palette from the composition root', async
   expect(pluginsSource).toContain('config.decorateProfileConfig(profile,');
   expect(pluginsSource).toContain("decorateObject(baseConfig, 'decorateConfig')");
   expect(pluginsSource).not.toContain('config.fixConfigDefaults');
-  expect(pluginsSource).not.toContain('config.getProfileConfig');
+  const runtime = pluginsSource.slice(pluginsSource.indexOf('export const getDecoratedConfig ='));
+  expect(runtime).toContain('config.decorateProfileConfig(profile,');
+  expect(runtime).not.toContain('config.getProfileConfig');
+  expect(pluginsSource).toContain('Array.from(profiles, (profile) => config.getProfileConfig(profile))');
 });

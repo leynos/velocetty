@@ -517,7 +517,9 @@ export function pluginCssPorts(notifyUser: PluginCssPorts['notify']): PluginCssP
   return {
     getConfigs: () => {
       const profiles = new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)]);
-      return Array.from(profiles, (profile) => config.decorateProfileConfig(profile, (base) => base));
+      // Inspection clones each raw profile before the first decorator. Runtime
+      // fills missing colours only after the whole chain has run.
+      return Array.from(profiles, (profile) => config.getProfileConfig(profile));
     },
     getModules: () => modules,
     deprecatedClasses: config.getDeprecatedCSS,

@@ -103,7 +103,7 @@ files will contain `<style jsx>` tags.
 
 - On 26 December 2026,
   [ADR 012](../adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md)
-  ratified the retirement of 49 former Hyper classes. This supersedes the
+  ratified the retirement of 53 former Hyper classes. This supersedes the
   earlier promise to preserve all classes. Four terminal hooks remain stable.
 
 - Decision: Use CSS custom properties for all dynamic theme values in Pattern B
@@ -134,7 +134,7 @@ files will contain `<style jsx>` tags.
 
 ### Retrospective
 
-On 28 December 2026 the compatibility review identified 49 retired names.
+On 28 December 2026 the compatibility review identified 53 retired names.
 [ADR 012](../adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md)
 records the supported hooks and migration policy. The packaged selector test
 checks the emitted classes against `SUPPORTED_STYLE_HOOKS`.

@@ -139,3 +139,12 @@ export function findRetiredStyleHooks(css: string): readonly RetiredHookFinding[
   }
   return findings;
 }
+
+/** Example: two appended .tab_tab rules count twice for decorator attribution. */
+export function retiredHookCounts(css: string) {
+  const counts = new Map<string, number>();
+  for (const {name} of scanClassTokens(css)) {
+    if (retiredByName.has(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return counts;
+}
