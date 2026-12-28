@@ -14,7 +14,7 @@ import {SETTINGS_TAB_UID} from '../../lib/settings/tab-contracts';
 import {asProfileId, asSessionId} from '@shared/types/common';
 
 import rootReducer from '../../lib/reducers/index';
-import {selectActiveSurface, selectTabStrip} from '../../lib/selectors/tab-strip';
+import {selectActiveSurface, selectTabStrip, sharesTerminalTitleRow} from '../../lib/selectors/tab-strip';
 import effects from '../../lib/utils/effects';
 import {registerModuleMock} from '../testUtils/mock-module';
 import {createTransportMock} from '../testUtils/transport-mock';
@@ -100,6 +100,20 @@ describe('tab strip', () => {
     expect(mapStateToProps(store.getState()).hasSeparateTabRow).toBe(!/Mac/.test(navigator.userAgent));
     expect(settingsNeedsSeparateTabRow(store.getState(), true)).toBe(false);
     expect(settingsNeedsSeparateTabRow(store.getState(), false)).toBe(true);
+  });
+
+  test('only a lone active terminal shares the non-Mac title row with open Settings', () => {
+    const store = createTestStore();
+    const sharesRow = (onMac = false) => sharesTerminalTitleRow(selectTabStrip(store.getState()), onMac);
+    addTerminal(store, 'first');
+    expect(sharesRow()).toBe(false);
+    store.dispatch(actions.openSettingsTab());
+    expect(sharesRow()).toBe(false);
+    store.dispatch(actions.changeTab(terminalUids(store)[0]));
+    expect(sharesRow()).toBe(true);
+    expect(sharesRow(true)).toBe(false);
+    addTerminal(store, 'second');
+    expect(sharesRow()).toBe(false);
   });
 
   test('lists terminals then the settings tab, with one active tab', () => {

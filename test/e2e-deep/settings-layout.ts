@@ -129,3 +129,24 @@ export async function expectSettingsClearOfTabs(window: Page) {
     expect(control.receivesCentreHit).toBe(true);
   }
 }
+
+/** Check the first row before the size reader can focus the terminal itself. */
+export async function expectTerminalClearOfTabs(window: Page): Promise<void> {
+  const screen = window.locator('.xterm-screen').first();
+  await expect(screen).toBeInViewport();
+  const geometry = await screen.evaluate((node) => {
+    const strip = document.querySelector('header nav');
+    if (!strip) throw new Error('Expected an open tab strip');
+    const {left, top, width} = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + 1);
+    return {stripBottom: strip.getBoundingClientRect().bottom, top, hitsTerminal: node.contains(hit)};
+  });
+  expect(geometry.top, JSON.stringify(geometry)).toBeGreaterThanOrEqual(geometry.stripBottom);
+  expect(geometry.hitsTerminal).toBe(true);
+  const controls = window.locator('header > div button[aria-label], header nav li span[title]');
+  for (const control of await controls.all()) {
+    const bounds = await measureControl(control);
+    expect(bounds.receivesCentreHit).toBe(true);
+  }
+  await expect(window.locator('.xterm-helper-textarea').first()).toBeFocused();
+}

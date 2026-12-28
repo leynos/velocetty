@@ -8,9 +8,15 @@ import {expect, type Page} from 'playwright/test';
 
 import {readActiveTerminalBuffer} from '../e2e/electron-e2e-helpers';
 
-/** Reads or selects the mounted xterm text through its renderer instance. */
-const readTerminalSelectionInPage = (selectAll: boolean): string => {
-  type TerminalSelection = {getSelection: () => string; selectAll: () => void};
+type Grid = {cols: number; rows: number};
+type TerminalSelection = {
+  getSelection: () => string;
+  selectAll: () => void;
+  onResize: (listener: (grid: Grid) => void) => {dispose: () => void};
+};
+
+/** Locate the mounted xterm instance for selection and resize observations. */
+const findTerminalInPage = (): TerminalSelection => {
   type FiberNode = {return?: unknown; stateNode?: unknown};
   type FiberTermState = {term?: unknown};
   const wrapper = document.querySelector('.term_wrapper');
@@ -26,6 +32,7 @@ const readTerminalSelectionInPage = (selectAll: boolean): string => {
   const isTerminalSelection = (value: unknown): value is TerminalSelection => {
     if (!isRendererObject(value)) return false;
     if (!('getSelection' in value) || !('selectAll' in value)) return false;
+    if (!('onResize' in value) || typeof value.onResize !== 'function') return false;
     return typeof value.getSelection === 'function' && typeof value.selectAll === 'function';
   };
   const selectionFromFiber = (fiber: FiberNode): TerminalSelection | undefined => {
@@ -50,16 +57,51 @@ const readTerminalSelectionInPage = (selectAll: boolean): string => {
     throw new Error('Active xterm selection API was not found');
   };
 
-  const terminal = findSelection(initialFiberNode());
-  if (selectAll) terminal.selectAll();
-  return terminal.getSelection();
+  return findSelection(initialFiberNode());
 };
 
+async function readSelection(page: Page, selectAll: boolean): Promise<string> {
+  const terminal = await page.evaluateHandle(findTerminalInPage);
+  try {
+    return await terminal.evaluate((term, select) => {
+      if (select) term.selectAll();
+      return term.getSelection();
+    }, selectAll);
+  } finally {
+    await terminal.dispose();
+  }
+}
+
+/**
+ * Observe the same xterm events Term forwards to resizeSession. For example,
+ * `const stop = await observeTerminalResizes(page)` then `await stop()` returns
+ * every intermediate grid, even if the final size matches the original.
+ */
+export async function observeTerminalResizes(page: Page) {
+  const terminal = await page.evaluateHandle(findTerminalInPage);
+  const observer = await terminal.evaluateHandle((term) => {
+    const grids: Grid[] = [];
+    const subscription = term.onResize(({cols, rows}) => grids.push({cols, rows}));
+    return () => {
+      subscription.dispose();
+      return grids;
+    };
+  });
+  await terminal.dispose();
+  return async () => {
+    try {
+      return await observer.evaluate((stop) => stop());
+    } finally {
+      await observer.dispose();
+    }
+  };
+}
+
 /** Selects the current terminal buffer and returns the selected text. */
-export const selectAllTerminalText = (page: Page): Promise<string> => page.evaluate(readTerminalSelectionInPage, true);
+export const selectAllTerminalText = (page: Page): Promise<string> => readSelection(page, true);
 
 /** Reads the current xterm selection without changing it. */
-export const readTerminalSelection = (page: Page): Promise<string> => page.evaluate(readTerminalSelectionInPage, false);
+export const readTerminalSelection = (page: Page): Promise<string> => readSelection(page, false);
 
 /** Writes a unique terminal line and selects its scrollback before Settings opens. */
 export async function seedTerminalSelection(page: Page): Promise<{selection: string; sentinel: string}> {

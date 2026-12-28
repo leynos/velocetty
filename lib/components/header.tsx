@@ -3,6 +3,7 @@ import type React from 'react';
 import {forwardRef, useState} from 'react';
 
 import type {HeaderProps} from '../../typings/hyper';
+import {sharesTerminalTitleRow} from '../selectors/tab-strip';
 import {decorate, getTabsProps} from '../utils/plugins';
 
 import {orderWindowControlButtons, stopDoubleClickPropagation} from './header-controls';
@@ -96,6 +97,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
     title = props.tabs[0].title;
   }
   const {hambMenu, winCtrls} = getWindowHeaderConfig();
+  const sharedRow = sharesTerminalTitleRow(props.tabs, isMac);
   const left = winCtrls === 'left';
   const maxButtonHref = props.maximized
     ? './renderer/assets/icons.svg#restore-window'
@@ -128,6 +130,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
   return (
     <header
       className={`${styles.headerHeader} ${isMac ? styles.headerHeaderRounded : ''}`}
+      data-shared-row={sharedRow ? (left ? 'left' : 'right') : undefined}
       onMouseDown={handleHeaderMouseDown}
       onMouseUp={() => globalThis.focusActiveTerm?.()}
       onDoubleClick={handleMaximizeClick}
@@ -151,7 +154,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
               </svg>
             </button>
           )}
-          <span className={styles.headerAppTitle}>{title}</span>
+          {!sharedRow && <span className={styles.headerAppTitle}>{title}</span>}
           {winCtrls && (
             <div className={`${styles.headerWindowControls} ${left ? styles.headerWindowControlsLeft : ''}`}>
               {orderedWindowControlButtons.map((button) => (

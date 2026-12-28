@@ -21,7 +21,7 @@
 }
 
 .tabsNavNonMac {
-  top: 34px;
+  top: var(--tab-strip-top, 34px);
 }
 
 .tabsHiddenNav {

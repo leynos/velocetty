@@ -52,6 +52,13 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 ## CSS modules conventions
 
+- `lib/containers/hyper.tsx` sets `--notification-font` on `#hyper` from
+  `uiFontFamily`. In `lib/components/notifications.module.css`, use
+  `var(--notification-font, inherit)` for the indicator so it follows the
+  configured interface font.
+- With one active terminal and Settings open, Linux and Windows share the
+  title row between the tabs and window controls. Keep the first terminal row
+  clickable without resizing the terminal when switching tabs.
 - Import local classes with typed CSS modules from component directories:
   `import * as styles from './<name>.module.css';`
 - Use `styles.<className>` through `className={styles.value}` and keep dynamic

@@ -69,3 +69,11 @@ export const selectTabStrip = (state: HyperState): ITab[] => [...terminalTabs(st
  */
 export const selectActiveSurface = (state: HyperState): ActiveSurface =>
   state.settingsTab.isActive ? {kind: 'settings'} : {kind: 'terminal', uid: state.termGroups.activeRootGroup ?? null};
+
+/**
+ * Keep the single terminal's grid unchanged when returning from Settings.
+ * For example, an active terminal followed by inactive Settings shares the
+ * existing title row on Linux. Multiple terminals already reserve a tab row.
+ */
+export const sharesTerminalTitleRow = (tabs: readonly ITab[], onMac: boolean): boolean =>
+  !onMac && tabs.length === 2 && tabs[0].isActive && tabs[1].tabType === 'settings';

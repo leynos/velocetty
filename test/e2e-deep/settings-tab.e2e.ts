@@ -17,13 +17,19 @@ import type {Page} from 'playwright';
 import {expect, test} from 'playwright/test';
 import {
   expectSettingsClearOfTabs,
+  expectTerminalClearOfTabs,
   normalSettingsWindowSize,
   openSettingsTab,
   readSettingsZoomFactor,
   resizeSettingsWindow,
   verifySettingsViewportStates
 } from './settings-layout';
-import {readTerminalSelection, seedTerminalSelection, selectAllTerminalText} from './settings-terminal-state';
+import {
+  observeTerminalResizes,
+  readTerminalSelection,
+  seedTerminalSelection,
+  selectAllTerminalText
+} from './settings-terminal-state';
 import type {TestInfo} from 'playwright/test';
 
 import {
@@ -180,6 +186,20 @@ const readSettledTerminalSize = async (window: Page): Promise<string> => {
   throw new Error(`Terminal size did not settle within ${commandOutputTimeoutMs}ms`);
 };
 
+async function expectScrollbackSentinel(window: Page, scrollbackSentinel: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const lines = await readActiveTerminalBuffer(window, {lineLimit: 80});
+        return lines.some((line) => line.trim() === scrollbackSentinel);
+      },
+      {
+        timeout: commandOutputTimeoutMs
+      }
+    )
+    .toBe(true);
+}
+
 /** Opens settings, verifies the terminal size survived, and reopens them. */
 const openSettingsAndVerifyTerminalSize = async (
   window: Page,
@@ -195,18 +215,9 @@ const openSettingsAndVerifyTerminalSize = async (
 
   // Opening settings never resized the running terminal.
   await window.locator('header li span[title]').first().click();
+  await expectTerminalClearOfTabs(window);
   expect(await readTerminalSelection(window)).toBe(selectionBefore);
-  await expect
-    .poll(
-      async () => {
-        const lines = await readActiveTerminalBuffer(window, {lineLimit: 80});
-        return lines.some((line) => line.trim() === scrollbackSentinel);
-      },
-      {
-        timeout: commandOutputTimeoutMs
-      }
-    )
-    .toBe(true);
+  await expectScrollbackSentinel(window, scrollbackSentinel);
   const sizeAfterVisit = await readTerminalSize(window);
   expect(sizeAfterVisit).toBe(sizeBefore);
   // The settings layer stays mounted but inactive, and `inert` must keep its
@@ -218,7 +229,8 @@ const openSettingsAndVerifyTerminalSize = async (
   expect(inactiveFocus).toEqual({hasInertAncestor: true, focused: false});
   const selectionAfterSizeCheck = await selectAllTerminalText(window);
   expect(selectionAfterSizeCheck).toContain(scrollbackSentinel);
-  await openSettingsTab(window);
+  await window.locator('header li span[title]', {hasText: 'Settings'}).click();
+  await expect(searchInput).toBeFocused();
   await expectSettingsClearOfTabs(window);
   expect(await readTerminalSelection(window)).toBe(selectionAfterSizeCheck);
   return selectionAfterSizeCheck;
@@ -328,27 +340,22 @@ test('settings tab edits, validates, and resets the config file', async ({page: 
     // The preferences shortcut opens the settings tab. The key bindings are
     // registered asynchronously at start-up, so the press is repeated until the
     // tab appears rather than assuming the first one was bound.
+    const stopObserving = await observeTerminalResizes(window);
     const selectionForViewport = await openSettingsAndVerifyTerminalSize(
       window,
       sizeBefore,
       terminalState.selection,
       terminalState.sentinel
     );
+    expect(await stopObserving()).toEqual([]);
     await verifySettingsViewportStates(window, app, initialViewport, initialZoomFactor);
     expect(await readTerminalSelection(window)).toBe(selectionForViewport);
 
     await window.locator('header li span[title]').first().click();
+    await expectTerminalClearOfTabs(window);
     const restoredTerminalSize = await readSettledTerminalSize(window);
     expect(restoredTerminalSize).toBe(sizeBefore);
-    await expect
-      .poll(
-        async () => {
-          const lines = await readActiveTerminalBuffer(window, {lineLimit: 80});
-          return lines.some((line) => line.trim() === terminalState.sentinel);
-        },
-        {timeout: commandOutputTimeoutMs}
-      )
-      .toBe(true);
+    await expectScrollbackSentinel(window, terminalState.sentinel);
     await openSettingsTab(window);
     await expectSettingsClearOfTabs(window);
 

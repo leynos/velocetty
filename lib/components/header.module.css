@@ -3,6 +3,8 @@
  * drag regions, and legacy compatibility class names for plugin-hosted themes.
  */
 .headerHeader {
+  --menu-width: 40px;
+  --controls-width: 120px;
   position: fixed;
   top: 1px;
   left: 1px;
@@ -59,7 +61,7 @@
 }
 
 .headerShape {
-  width: 40px;
+  width: var(--menu-width);
   height: 34px;
   padding: 12px 15px 12px 15px;
   -webkit-app-region: no-drag;
@@ -83,7 +85,7 @@
 
 .headerWindowControls {
   display: flex;
-  width: 120px;
+  width: var(--controls-width);
   height: 34px;
   justify-content: space-between;
   position: fixed;
@@ -102,4 +104,22 @@
 
 .headerCloseWindow:active {
   color: var(--close-btn-danger-active);
+}
+
+/* Leave a draggable gutter beside the menu. Fixed controls sit outside the
+ * tab strip even when the user places them on the left. */
+.headerHeader[data-shared-row] {
+  --tab-strip-top: 0px;
+  --menu-gutter: calc(var(--menu-width) + 24px);
+  padding-left: var(--menu-gutter);
+  padding-right: var(--controls-width);
+}
+
+.headerHeader[data-shared-row="left"] {
+  padding-left: var(--controls-width);
+  padding-right: var(--menu-gutter);
+}
+
+.headerHeader[data-shared-row] nav {
+  -webkit-app-region: no-drag;
 }
