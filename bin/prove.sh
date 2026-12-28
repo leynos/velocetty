@@ -157,7 +157,8 @@ scan_for_trust_constructs() {
 # escaping the trust-construct scan.
 list_proof_artefacts() {
   local entry source base candidate
-  while IFS= read -r entry; do
+  # With pipefail, a failed list read reaches the caller even after partial output.
+  read_entries | while IFS= read -r entry; do
     read -r source _ <<<"$entry"
     base="${source%.ts}"
     for candidate in "${base}.dfy" "${base}.dfy.gen"; do
@@ -165,7 +166,7 @@ list_proof_artefacts() {
         printf '%s\n' "$candidate"
       fi
     done
-  done < <(read_entries)
+  done
 }
 
 check_forbidden_trust_constructs() {

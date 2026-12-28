@@ -54,24 +54,22 @@ for (const [platform, arch, needsWasm] of [
   });
 }
 
-test('renderer options are synchronous and never initialize Parcel or load PostCSS', async () => {
-  const steps: string[] = [];
-  const loaded = {
-    name: 'ready',
-    setup() {
-      steps.push('setup');
-    },
-    register: async () => {
-      steps.push('register');
-    },
-    load: async () => {
-      steps.push('load');
-      return {name: 'unexpected', setup() {}};
+test('renderer options defer the supplied PostCSS setup until esbuild runs', async () => {
+  let setupCount = 0;
+  const options = createRendererBuildOptions(
+    'development',
+    process.cwd(),
+    {platform: 'win32', arch: 'arm64'},
+    {
+      name: 'ready',
+      setup() {
+        setupCount += 1;
+      }
     }
-  };
-  const options = createRendererBuildOptions('development', process.cwd(), {platform: 'win32', arch: 'arm64'}, loaded);
-  await Promise.resolve();
-  expect(steps).toEqual([]);
-  expect(options).not.toBeInstanceOf(Promise);
-  expect(options.plugins?.map(({name}) => name)).toContain('postcss-no-modules');
+  );
+  expect(setupCount).toBe(0);
+  const wrapper = options.plugins?.find(({name}) => name === 'postcss-no-modules');
+  if (!wrapper) throw new Error('Renderer options omitted the PostCSS wrapper');
+  await build({stdin: {contents: 'export {}'}, write: false, plugins: [wrapper]});
+  expect(setupCount).toBe(1);
 });
