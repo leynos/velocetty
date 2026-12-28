@@ -3,11 +3,11 @@
  * Fake page and terminal objects exercise meter updates, read/reset separation
  * and visible-pane registration without launching Electron.
  */
-import {expect, test} from 'bun:test';
+import {expect, spyOn, test} from 'bun:test';
 import type {Terminal} from '@xterm/xterm';
 import type {Locator, Page} from 'playwright';
 import {z} from 'zod';
-import {attach, instrument, readIntervalSnapshot, resetIntervalSnapshot} from '../replay/four-pane/telemetry';
+import {attach, instrument, readIntervalSnapshot, drainInterval} from '../replay/four-pane/telemetry';
 import {isOnScreen, registerPaneTerminals, samplePanes} from '../replay/four-pane/observe';
 
 function terminalWithWrites(callbacks: Array<() => void>) {
@@ -47,7 +47,7 @@ function fakePage(panes: readonly Locator[]) {
     });
 }
 
-test('instrument handles keep meter reads separate from explicit resets', async () => {
+test('the next interval retains writes and callbacks during snapshot delivery', async () => {
   const callbacks: Array<() => void> = [];
   const terms = Array.from({length: 4}, (_value, index) => terminalWithWrites(index === 0 ? callbacks : []));
   const panes = terms.map((term, index) => paneLocator(hostWithTerminal(term, `pane-${index}`)));
@@ -55,6 +55,8 @@ test('instrument handles keep meter reads separate from explicit resets', async 
   const oldMount = globalThis.fourPaneMount;
   const previousFrameRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
   Object.defineProperty(globalThis, 'requestAnimationFrame', {value: () => 0, configurable: true});
+  let now = 100;
+  const clock = spyOn(performance, 'now').mockImplementation(() => now);
   let handle: Awaited<ReturnType<typeof instrument>> | undefined;
   try {
     handle = await instrument(page);
@@ -74,18 +76,24 @@ test('instrument handles keep meter reads separate from explicit resets', async 
     });
     expect(completed).toBe(0);
 
-    await resetIntervalSnapshot(handle);
+    const boundary = drainInterval(handle);
+    now += 31_000;
+    // The fake locator has executed the page function, but its result is still in flight.
     callbacks.shift()?.();
+    terms[0]?.write('x');
+    expect(await boundary).toEqual(first);
     const afterReset = await readIntervalSnapshot(handle);
     expect(afterReset.frames).toEqual({count: 0});
     expect(afterReset.panes[0]).toMatchObject({
-      pendingParserBytes: 3,
+      peakIdleMs: 31_000,
+      pendingParserBytes: 4,
       peakParserBytes: 5,
-      bytesSubmitted: 0,
+      bytesSubmitted: 1,
       callbackLatencyMs: {count: 1}
     });
     expect(completed).toBe(1);
   } finally {
+    clock.mockRestore();
     globalThis.fourPaneMount = oldMount;
     if (previousFrameRequest) Object.defineProperty(globalThis, 'requestAnimationFrame', previousFrameRequest);
     else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
@@ -96,7 +104,7 @@ test('instrument operations reject a missing typed handle clearly', async () => 
   const pane = {index: 0, host: paneLocator(z.custom<Element>(() => true).parse({}))};
   await expect(attach(null, pane)).rejects.toThrow('Missing four-pane instrument handle');
   await expect(readIntervalSnapshot(null)).rejects.toThrow('Missing four-pane instrument handle');
-  await expect(resetIntervalSnapshot(null)).rejects.toThrow('Missing four-pane instrument handle');
+  await expect(drainInterval(null)).rejects.toThrow('Missing four-pane instrument handle');
 });
 
 test('pane sampling excludes off-screen terminals and returns explicit pane registrations', async () => {

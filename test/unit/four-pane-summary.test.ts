@@ -81,6 +81,7 @@ test('counter mapping retains missing totals and parser callback latency before 
     panes: [0, 1, 2, 3].map((index) => ({
       pendingParserBytes: index,
       peakParserBytes: index + 5,
+      peakIdleMs: 0,
       bytesSubmitted: index + 10,
       callbackLatencyMs: {count: 2, p50: index, p95: index + 10, p99: index + 11}
     }))

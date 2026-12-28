@@ -35,11 +35,31 @@ function isWorkloadStalled(tracker: WorkloadContinuity, index: number, bytes: nu
 export function recordWorkloadProgress(
   tracker: WorkloadContinuity,
   bytesSubmitted: readonly number[],
-  elapsedMs: number
+  elapsedMs: number,
+  peakIdleMs: readonly number[] = workloadNames.map(() => 0)
 ) {
+  if (peakIdleMs.length !== workloadNames.length || !peakIdleMs.every((value) => isValidElapsedTime(value))) {
+    throw new Error('Expected one valid peak idle duration per workload');
+  }
   validateProgressSample(bytesSubmitted, elapsedMs);
   return workloadNames.filter((_name, index) => {
     const bytes = bytesSubmitted[index] ?? 0;
-    return isWorkloadStalled(tracker, index, bytes, elapsedMs);
+    const idle = peakIdleMs[index] ?? 0;
+    return isWorkloadStalled(tracker, index, bytes, elapsedMs) || idle >= workloadIdleLimitMs;
   });
+}
+
+/** Example: requireWorkloadProgress(tracker, metrics.panes, elapsed) fails on a gap within a sample. */
+export function requireWorkloadProgress(
+  tracker: WorkloadContinuity,
+  panes: readonly {bytesSubmitted: number; peakIdleMs: number}[],
+  elapsedMs: number
+) {
+  const stalled = recordWorkloadProgress(
+    tracker,
+    panes.map(({bytesSubmitted}) => bytesSubmitted),
+    elapsedMs,
+    panes.map(({peakIdleMs}) => peakIdleMs)
+  );
+  if (stalled.length > 0) throw new Error(`Workload output stalled for ${stalled.join(', ')}`);
 }

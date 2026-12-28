@@ -69,6 +69,7 @@ test('counter totals are absent exactly when an input member is absent', () => {
         panes: Array.from({length: 4}, () => ({
           pendingParserBytes: 0,
           peakParserBytes: 0,
+          peakIdleMs: 0,
           bytesSubmitted: 0,
           callbackLatencyMs: {count: 0}
         }))

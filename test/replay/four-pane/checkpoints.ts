@@ -4,6 +4,12 @@ import {captureRasterCellPairs, type Surface} from './captures';
 import {capturePaneScreens, samplePanes} from './observe';
 import type {interact} from './interaction';
 import {
+  retainOnlyIncompleteEvidence,
+  type CheckpointFailureAttempt,
+  type FirstIncomplete,
+  type RetainFirstIncomplete
+} from './checkpoint-failure-evidence';
+import {
   assessDashboardRaster,
   assessPaneRaster,
   inspectPaneDelta,
@@ -90,11 +96,15 @@ function assessAttempt(
   return {identityFailures, current};
 }
 
-/** Example: a restarting workload supplies a fresh pair without repeating the dashboard key. */
-export async function waitForWorkloadRasterChanges(initial: CheckpointRun) {
+/** Example: a restarting workload retries reads and retains failed evidence through an injected port. */
+export async function waitForWorkloadRasterChanges(
+  initial: CheckpointRun,
+  retainFirstIncomplete: RetainFirstIncomplete
+) {
   let input = initial;
   const start = performance.now();
-  const rasterAttempts = [];
+  const rasterAttempts: FirstIncomplete['rasterAttempts'][number][] = [];
+  const checkpointAttempts: CheckpointFailureAttempt[] = [];
   let presentedCheckpoints: AttemptedPanePresentationEvidence[] = [];
   let attempt = 0;
   for (;;) {
@@ -106,11 +116,26 @@ export async function waitForWorkloadRasterChanges(initial: CheckpointRun) {
     const sampleInvalid = invalid || identityFailures.length > 0;
     presentedCheckpoints = sampleInvalid ? current : retainVerifiedPaneCheckpoints(presentedCheckpoints, current);
     const pending = presentedCheckpoints.filter((item) => item.status !== 'verified').map((item) => item.pane);
-    rasterAttempts.push({attempt, elapsedMs, pending, identityFailures});
+    const retry = {attempt, elapsedMs, pending, identityFailures};
+    rasterAttempts.push(retry);
+    checkpointAttempts.push({
+      attempt,
+      elapsedMs,
+      beforeState: input.before,
+      afterState: after,
+      beforeFrames: input.beforeFrames,
+      afterFrames,
+      evidence: current
+    });
     // Keep the single dashboard observation while checking the other workloads independently.
     const settled = pending.every((pane) => pane === 3);
     const finished = sampleInvalid || settled;
     if (finished || elapsedMs >= workloadRasterWaitMs) {
+      await retainOnlyIncompleteEvidence({
+        presentedCheckpoints,
+        failure: {attempts: checkpointAttempts, rasterAttempts, interaction: initial.response},
+        retain: retainFirstIncomplete
+      });
       return {afterState: after, presentedCheckpoints, rasterAttempts};
     }
     // Retry only reads within this sample; the caller's one input is never repeated.

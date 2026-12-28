@@ -82,10 +82,23 @@ excess sampled contexts fail the run. Inspect `events.json` and `samples.jsonl`
 for missing observations even on a completed run. Each sampled interval also
 counts the bytes submitted to each pane's xterm.js parser. If a pane has no
 output in the sampled intervals for 30 seconds, the runner reports it as
-stalled and fails, even if its shell remains responsive. The check uses sampled
-intervals, not exact write timestamps. It applies to runs made with the revised
-runner; historical samples were not checked retroactively and their recorded
-results are unchanged.
+stalled and fails, even if its shell remains responsive. The renderer tracks
+the longest silence between non-empty writes and the gap since the most recent
+write as `peakIdleMs`. A new write after a long silence cannot hide the stall.
+Each pane copies and resets its interval counters in one renderer operation.
+Pending bytes and the time of the last write carry over. The four panes may
+finish at different times.
+
+For the first sample that remains incomplete after retries, inspect
+`first-incomplete-checkpoint/metadata.json` alongside the before and after
+images for each pane and attempt. The metadata includes the interaction,
+dashboard progress and retry results. Later failures leave this first set
+intact. Historical runs predate this capture.
+
+The historical runs below used separate reads and resets. A write, callback or
+frame between them could be missed. The earlier progress check used the sample
+time, so a long interval with output could mask a stall. The recorded
+measurements have not been adjusted for either limitation.
 
 Each sample records the visible workload-marker check in `stateMarkers`, with
 the missing workload names when a marker is absent. A transient marker miss

@@ -72,3 +72,11 @@ test('generated output histories reset only the workloads that produced bytes', 
     {numRuns: fastCheckRunCount()}
   );
 });
+
+test('a late write does not hide a stall inside a long observation interval', () => {
+  const tracker = createWorkloadContinuity();
+  const bytes = [1, 2, 3, 4];
+  expect(recordWorkloadProgress(tracker, bytes, 35_000, [30_000, 29_999, 0, 31_000])).toEqual(['recap', 'dashboard']);
+  expect(recordWorkloadProgress(tracker, bytes, 40_000, [0, 0, 0, 0])).toEqual([]);
+  expect(() => recordWorkloadProgress(tracker, bytes, 41_000, [0, 0, Number.NaN, 0])).toThrow('idle duration');
+});
