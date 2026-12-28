@@ -5,7 +5,7 @@
 @reference "tailwindcss";
 
 .searchButton {
-  @apply my-1 h-[18px] w-[18px] rounded-sm p-0.5;
+  @apply my-1 h-[18px] w-[18px] rounded-[2px] p-0.5;
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -31,13 +31,15 @@
 }
 
 .searchContainer {
-  @apply absolute top-1 right-[13px] z-10 rounded-sm p-1 text-xs;
+  @apply absolute top-1 right-[13px] z-10 rounded-[2px] p-1 text-xs;
   background-color: var(--search-bg);
   border: 1px solid var(--search-border);
   font-family: var(--search-font);
 }
 
 .searchInput {
+  /* Preserve the native text field typography across the global reset. */
+  font: revert;
   outline: none;
   background-color: transparent;
   border: none;
@@ -47,7 +49,7 @@
 }
 
 .searchBox {
-  @apply rounded-sm px-1;
+  @apply rounded-[2px] px-1;
   border: none;
   outline: var(--search-border) solid 1px;
   background-color: var(--search-bg);

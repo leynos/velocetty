@@ -2082,7 +2082,10 @@ Deep lane (scheduled and release validation):
 - On pull requests, the Linux job runs only the packaged CSS fidelity check.
   Run `bun run test:e2e:prepare`, then run
   `bun run test:e2e:deep:run renderer-css-fidelity` under `xvfb-run` with a
-  1280 × 1024, 24-bit display.
+  1280 × 1024, 24-bit display. The check includes the notification badge,
+  search typography, corner radii, keyboard focus and divider geometry. For
+  pixel comparisons, account for renderer zoom when converting CSS coordinates
+  to full-window image coordinates.
 - The full Linux suite runs on schedule, on manual `workflow_dispatch`, and
   on pushes to `master` and `canary`.
 - Deep-lane failures on `master` and `canary` are release-blocking.

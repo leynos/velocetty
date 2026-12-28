@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs/promises';
 
-import {_electron, type Page} from 'playwright';
+import {_electron, type ElectronApplication, type Page} from 'playwright';
 import {expect, test} from 'playwright/test';
 
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from '../e2e/electron-e2e-helpers';
@@ -105,6 +105,38 @@ async function checkSplitAndResize(page: Page) {
   await checkNarrowTabs(page);
 }
 
+async function checkSearchTypography(window: Page) {
+  const searchBox = window.locator('input[aria-label="Search"]').locator('..');
+  await expect(searchBox).toHaveCSS('border-radius', '2px');
+  await expect(searchBox.locator('..')).toHaveCSS('border-radius', '2px');
+
+  const input = window.getByRole('textbox', {name: 'Search'});
+  await expect(input).toBeFocused();
+  const typography = await input.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {size: Number(style.fontSize.replace('px', '')), line: style.lineHeight};
+  });
+  expect.soft(typography.size).toBeCloseTo(13.333, 1);
+  expect.soft(typography.line).toBe('normal');
+}
+
+async function checkNotificationBadge(app: ElectronApplication, window: Page) {
+  await app.evaluate(({app}) => {
+    const target = app.getLastFocusedWindow();
+    if (!target) throw new Error('Missing terminal window');
+    target.rpc.emit('add notification', {text: '51x10', url: null, dismissable: false});
+  });
+  const badge = window.getByTestId('notification-indicator').filter({hasText: '51x10'});
+  await expect(badge).toBeVisible();
+  const chromeFont = await window.locator('header').evaluate((node) => getComputedStyle(node).fontFamily);
+  await expect(badge).toHaveCSS('font-family', chromeFont);
+  const metrics = await badge.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.fontSize, style.lineHeight, style.padding, style.marginLeft];
+  });
+  expect(metrics).toEqual(['12px', 'normal', '8px 14px 9px', '10px']);
+}
+
 test('packaged chrome retains scoped Tailwind styles', async () => {
   const isolatedEnvironment = await createIsolatedE2EEnvironment();
   const {pathToBinary, launchArgs} = resolveLaunchConfig();
@@ -139,7 +171,8 @@ test('packaged chrome retains scoped Tailwind styles', async () => {
     expect(styled.closePosition).toBe('absolute');
     expect(styled.searchPosition).toBe('absolute');
     expect(styled.searchTop).toBe('4px');
-
+    await checkSearchTypography(window);
+    await checkNotificationBadge(app, window);
     await checkSplitAndResize(window);
 
     await window.evaluate(() => {

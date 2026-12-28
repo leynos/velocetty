@@ -27,12 +27,12 @@ possible.
 
 The seven surface modules and their React owners give a review boundary of
 fourteen production files plus six test files and 650 net code lines. Allow two
-test configuration files and 60 net configuration lines, plus two documentation
-files and 250 net documentation lines. Exclude this plan from all counts.
-Revisit the scope with the maintainer before exceeding any limit, changing a
-public contract or accepting an unexplained discrepancy. Stop a comparison if
-two repeat captures of a static target disagree outside a documented cursor
-exclusion. Preserve the failure and diagnose it first.
+test configuration files and 60 net configuration lines, plus four
+documentation files and 250 net documentation lines. Exclude this plan from all
+counts. Revisit the scope with the maintainer before exceeding any limit,
+changing a public contract or accepting an unexplained discrepancy. Stop a
+comparison if two repeat captures of a static target disagree outside a
+documented cursor exclusion. Preserve the failure and diagnose it first.
 
 ## Risks
 
@@ -196,15 +196,41 @@ measures 11 × 430 CSS px; a seeded zero-height rule collapses it to 11 × 0. Th
 packaged regression test failed at zero height before the CSS fix and passes
 after it. The test keeps the `hr` role and keyboard access intact.
 
+### Notification and search controls on 28 December 2026
+
+Using the same four builds, repeat each target twice with factory settings and
+with fixed terminal settings. The first packaged assertions exposed a 37.62 ×
+16 CSS px badge where the pre-migration badge measured 57.71 × 31.16. The
+unlayered reset removed the padding and margin. The component now uses
+unlayered module rules and the configured UI font. The search field inherited
+12 px text and a 16 px line height. Restoring native typography returned it to
+13.33 px and normal line height. The migrated corner radius was 4 px. Restoring
+2 px removed the remaining 163 differing search pixels. Each new assertion
+failed against the earlier package before passing on the repair.
+
+At renderer zoom 1.2, locator screenshots clipped search and captured only
+black pixels for the badge. Discard those images. Measure full-window captures
+using the ratio of screenshot width to viewport width. A transient resize
+notification covered the old search panel. Hide notification indicators only
+during the search captures in all four builds. Remove that rule before sending
+the synthetic badge. Require a non-blank region and equal repeated pixels. Both
+settings passed for every build. Against `a86a13ac`, all 69 × 37 badge pixels
+and all 381 × 43 search pixels now match on Linux Xvfb. These observations do
+not assess native window chrome.
+
 ## Decision log
 
-Use the shared fork revision for Hyper to avoid importing later upstream
-changes. Use the parent of #59 to distinguish fork drift from CSS conversion.
-Leave #68's working copy untouched. The maintainer approved
-`@tailwindcss/postcss` and the asynchronous handler fix on 2026-12-26. Retain
-uncorrected screenshots and bundle excerpts as the red baseline. Use a
-production bundle test and a packaged computed-style test with a removed
-stylesheet negative control to catch both unresolved CSS and lost class maps.
+- On 28 December 2026 the maintainer approved four documentation files for
+  the two guides, the comparison image and the spelling correction. The
+  existing code, test, configuration and line limits still apply. Record
+  measured badge and search corrections in this plan. Use the shared fork
+  revision for Hyper to avoid importing later upstream changes. Use the parent
+  of #59 to distinguish fork drift from CSS conversion. Leave #68's working
+  copy untouched. The maintainer approved `@tailwindcss/postcss` and the
+  asynchronous handler fix on 2026-12-26. Retain uncorrected screenshots and
+  bundle excerpts as the red baseline. Use a production bundle test and a
+  packaged computed-style test with a removed stylesheet negative control to
+  catch both unresolved CSS and lost class maps.
 
 ## Conformance basis
 
