@@ -11,6 +11,7 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from xml.etree import ElementTree
 
 from artifacts import digest
 from policy import Package, names
@@ -25,6 +26,14 @@ LINUX_STAGE = {
 def run(*args):
     """Stop the native job on a failed installation or shell probe."""
     subprocess.run(args, check=True, timeout=600)
+
+
+def run_output(*args: str | Path) -> str:
+    """Capture one read-only installer metadata query."""
+    result = subprocess.run(
+        args, check=True, timeout=600, capture_output=True, text=True
+    )
+    return result.stdout.strip()
 
 
 def architecture(path: Path, system: str) -> str:
@@ -121,6 +130,150 @@ def check_architectures(paths: list[Path], system: str, arch: str) -> None:
             raise ValueError(f"Wrong architecture in {path}")
 
 
+def has_native_header(path: Path, system: str) -> bool:
+    """Identify a native executable or library by its platform file signature."""
+    signature = {
+        "linux": b"\x7fELF",
+        "macos": b"\xcf\xfa\xed\xfe",
+        "windows": b"MZ",
+    }[system]
+    with path.open("rb") as stream:
+        return stream.read(len(signature)) == signature
+
+
+def native_payloads(root: Path, system: str) -> list[Path]:
+    """Find packaged native helpers and libraries outside inactive prebuilds."""
+    return sorted(
+        (
+            path
+            for path in root.rglob("*")
+            if path.is_file()
+            and "prebuilds" not in path.parts
+            and has_native_header(path, system)
+        ),
+        key=str,
+    )
+
+
+def canonical_architecture(value: str) -> str:
+    """Map installer-specific architecture labels to the weekly CPU names."""
+    label = value.strip().split(";", 1)[0].lower()
+    try:
+        return {
+            "x86_64": "x86_64",
+            "amd64": "x86_64",
+            "x64": "x86_64",
+            "intel64": "x86_64",
+            "aarch64": "aarch64",
+            "arm64": "aarch64",
+        }[label]
+    except KeyError as error:
+        raise ValueError(f"Unsupported installer architecture: {value}") from error
+
+
+def distribution_architectures(
+    distribution: Path,
+) -> frozenset[str] | None:
+    """Read declared host architectures from one PKG Distribution document.
+
+    Example: a document declaring `hostArchitectures="arm64"` returns
+    `frozenset({"aarch64"})`; a document without the field returns `None`.
+    """
+    try:
+        document = ElementTree.parse(distribution)
+    except ElementTree.ParseError as error:
+        raise ValueError(
+            f"Invalid PKG Distribution metadata: {distribution}"
+        ) from error
+    values = tuple(
+        element.attrib["hostArchitectures"]
+        for element in document.iter()
+        if "hostArchitectures" in element.attrib
+    )
+    if not values:
+        return None
+    return frozenset(
+        canonical_architecture(label)
+        for value in values
+        for label in value.replace(",", " ").split()
+    )
+
+
+def pkg_architectures(root: Path) -> frozenset[str] | None:
+    """Read optional host architecture constraints from expanded PKG metadata.
+
+    Example: matching declarations in expanded `Distribution` files return the
+    canonical architecture set; absent declarations return `None`.
+    """
+    distributions = sorted(root.rglob("Distribution"), key=str)
+    if not distributions:
+        return None
+
+    declarations = tuple(
+        architectures
+        for path in distributions
+        if (architectures := distribution_architectures(path)) is not None
+    )
+    if not declarations:
+        return None
+    declared = frozenset().union(*declarations)
+    if not declared:
+        raise ValueError("Empty PKG hostArchitectures field")
+    return declared
+
+
+def installer_architectures(
+    package: Path, system: str, root: Path
+) -> frozenset[str] | None:
+    """Read an installer's architecture field when its format exposes one."""
+    suffix = package.suffix.lower()
+    if system == "linux" and suffix == ".rpm":
+        value = run_output("rpm", "-qp", "--qf", "%{ARCH}", package)
+        return frozenset({canonical_architecture(value)})
+    if system == "windows" and suffix == ".msi":
+        path = str(package).replace("'", "''")
+        script = (
+            "$installer = New-Object -ComObject WindowsInstaller.Installer; "
+            f"$database = $installer.OpenDatabase('{path}', 0); "
+            "$summary = $database.SummaryInformation(0); "
+            "Write-Output $summary.Property(7)"
+        )
+        value = run_output(
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script
+        )
+        return frozenset({canonical_architecture(value)})
+    if system == "macos" and suffix == ".pkg":
+        return pkg_architectures(root)
+    return None
+
+
+def verify_installer_architecture(
+    package: Path, system: str, arch: str, root: Path
+) -> bool:
+    """Reject a package metadata field that disagrees with the requested target."""
+    declared = installer_architectures(package, system, root)
+    if declared is None:
+        if system == "macos" and package.suffix.lower() == ".pkg":
+            print(
+                f"No installer architecture metadata in {package}; "
+                "relying on packaged Mach-O headers."
+            )
+        return False
+    if arch not in declared:
+        raise ValueError(
+            f"Wrong installer architecture in {package}: expected {arch}, found {sorted(declared)}"
+        )
+    return True
+
+
+def require_linux_sandbox(root: Path) -> Path:
+    """Require the Chromium sandbox helper that Linux packaging promises to ship."""
+    helpers = sorted(root.rglob("chrome-sandbox"), key=str)
+    if len(helpers) != 1 or not has_native_header(helpers[0], "linux"):
+        raise ValueError("Missing or invalid packaged Chromium sandbox helper")
+    return helpers[0]
+
+
 def verify_snapshots(binary: Path, system: str, arch: str) -> None:
     """Compare both packaged blobs with this native job's intended inputs."""
     target = {"x86_64": "x64", "aarch64": "arm64"}[arch]
@@ -156,6 +309,7 @@ def smoke(package: Path, system: str, arch: str):
         tempfile.TemporaryDirectory() as folder,
         extracted(package, Path(folder)) as root,
     ):
+        verify_installer_architecture(package, system, arch, root)
         binaries = [
             p for p in root.rglob(executable) if p.is_file() and p.parent.name != "bin"
         ]
@@ -168,7 +322,11 @@ def smoke(package: Path, system: str, arch: str):
         ):
             raise ValueError("Incomplete native payload")
         runtime = linux_runtime(binary) if system == "linux" else binary
-        check_architectures([runtime, *modules, *helpers], system, arch)
+        payloads = native_payloads(root, system)
+        if system == "linux" and require_linux_sandbox(root) not in payloads:
+            raise ValueError("Packaged Chromium sandbox helper is not a native binary")
+        paths = list(dict.fromkeys([runtime, *modules, *helpers, *payloads]))
+        check_architectures(paths, system, arch)
         verify_snapshots(binary, system, arch)
         prefix = ["xvfb-run", "-a"] if system == "linux" else []
         run(*prefix, "bun", "test/e2e/weekly-smoke.ts", binary)

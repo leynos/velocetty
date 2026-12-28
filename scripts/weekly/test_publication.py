@@ -32,6 +32,14 @@ def downloads(root: Path):
         receipt.write_text(json.dumps([*items, asdict(record)]))
 
 
+def checksum_content(item) -> str:
+    return "".join(
+        f"{digest.removeprefix('sha256:')}  {name}\n"
+        for name, digest in item.assets
+        if name != "SHA256SUMS"
+    )
+
+
 class FakeReleases:
     """Record semantic mutations independently of the GitHub CLI argument format."""
 
@@ -40,9 +48,13 @@ class FakeReleases:
         self.changes = []
         self.moved = set()
         self.interrupt = False
+        self.manifests = {item.identity: checksum_content(item) for item in items}
 
     def pages(self):
         return [self.items[::2], self.items[1::2]]
+
+    def checksum_manifest(self, identity):
+        return self.manifests[identity]
 
     def target(self, tag):
         return "b" * 40 if tag in self.moved else SHA
@@ -52,16 +64,31 @@ class FakeReleases:
 
     def create_draft(self, tag, sha, notes):
         self.changes.append(("draft", tag))
-        self.items.append(replace(release(0), draft=True, assets=()))
+        item = replace(release(0), draft=True, assets=())
+        self.items.append(item)
+        self.manifests[item.identity] = ""
 
     def upload(self, tag, files):
         self.changes.append(("upload", tag))
         assets = tuple(sorted((file.name, "sha256:" + digest(file)) for file in files))
         self.items[0] = replace(self.items[0], assets=assets)
+        self.manifests[self.items[0].identity] = next(
+            file.read_text(encoding="utf-8")
+            for file in files
+            if file.name == "SHA256SUMS"
+        )
 
     def publish(self, tag):
         self.changes.append(("publish", tag))
         self.items[0] = replace(self.items[0], draft=False)
+
+    def restore_draft(self, identity):
+        self.changes.append(("restore-draft", identity))
+        for index, item in enumerate(self.items):
+            if item.identity == identity:
+                self.items[index] = replace(item, draft=True)
+                return
+        raise ValueError(f"Missing release identity: {identity}")
 
     def delete(self, tag):
         self.items = [item for item in self.items if item.tag != tag]
@@ -106,7 +133,7 @@ class Publication(unittest.TestCase):
                 publish.publish(api, root, TAG, BUILD)
             self.assertEqual(api.changes, [])
 
-    def test_tag_moved_during_publication_prevents_confirmation(self):
+    def test_tag_moved_during_publication_returns_only_that_release_to_draft(self):
         api = FakeReleases([])
         publish_original = api.publish
 
@@ -119,6 +146,35 @@ class Publication(unittest.TestCase):
             downloads(Path(folder))
             with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
                 publish.publish(api, Path(folder), TAG, BUILD)
+        self.assertTrue(api.items[0].draft)
+        self.assertEqual(
+            api.changes,
+            [
+                ("draft", TAG),
+                ("upload", TAG),
+                ("publish", TAG),
+                ("restore-draft", api.items[0].identity),
+            ],
+        )
+
+    def test_tag_move_does_not_restore_a_replacement_release(self):
+        api = FakeReleases([])
+        publish_original = api.publish
+
+        def replace_on_publish(tag):
+            publish_original(tag)
+            api.moved.add(tag)
+            api.items[0] = replace(api.items[0], identity=900)
+
+        api.publish = replace_on_publish
+        with TemporaryDirectory() as folder:
+            downloads(Path(folder))
+            with self.assertRaisesRegex(ValueError, "Release changed"):
+                publish.publish(api, Path(folder), TAG, BUILD)
+        self.assertFalse(api.items[0].draft)
+        self.assertEqual(
+            [event for event, _ in api.changes], ["draft", "upload", "publish"]
+        )
 
     def test_extra_files_or_links_prevent_remote_writes(self):
         api = FakeReleases([])
@@ -171,6 +227,43 @@ class Publication(unittest.TestCase):
         notes = creation[creation.index("--notes") + 1]
         self.assertTrue(notes.startswith(MARKER + "\n"))
         self.assertIn("/actions/runs/123", notes)
+
+    def test_checksum_download_uses_the_release_and_asset_identities(self):
+        content = "a" * 64 + "  package.rpm\n"
+        run = Mock(
+            side_effect=[
+                json.dumps([{"id": 72, "name": "SHA256SUMS", "state": "uploaded"}]),
+                content,
+            ]
+        )
+        self.assertEqual(Github(run).checksum_manifest(18), content)
+        self.assertEqual(
+            [call.args for call in run.call_args_list],
+            [
+                (
+                    "api",
+                    "repos/{owner}/{repo}/releases/18/assets?per_page=100",
+                ),
+                (
+                    "api",
+                    "-H",
+                    "Accept: application/octet-stream",
+                    "repos/{owner}/{repo}/releases/assets/72",
+                ),
+            ],
+        )
+
+    def test_draft_recovery_targets_the_exact_release_id(self):
+        run = Mock(return_value="")
+        Github(run).restore_draft(18)
+        run.assert_called_once_with(
+            "api",
+            "--method",
+            "PATCH",
+            "repos/{owner}/{repo}/releases/18",
+            "-F",
+            "draft=true",
+        )
 
     def test_bad_remote_digest_blocks_edit(self):
         api = FakeReleases([replace(release(0), draft=True)])
@@ -241,8 +334,23 @@ class Retention(unittest.TestCase):
     def test_competing_retry_does_not_delete_replaced_release(self):
         first = self.api.pages()
         self.api.items[-1] = replace(release(6), identity=100)
+        self.api.manifests[100] = self.api.manifests[release(6).identity]
         self.api.pages = Mock(side_effect=[first, self.api.pages()])
         with self.assertRaisesRegex(ValueError, "Candidate changed.*" + release(6).tag):
+            cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])
+
+    def test_changed_package_digest_not_in_sums_blocks_retention(self):
+        old = release(6)
+        name = next(name for name, _ in old.assets if name != "SHA256SUMS")
+        changed = tuple(
+            (asset_name, "sha256:" + "b" * 64 if asset_name == name else digest)
+            for asset_name, digest in old.assets
+        )
+        self.api.items[-1] = replace(old, assets=changed)
+        with self.assertRaisesRegex(
+            ValueError, "SHA256SUMS differs from remote assets"
+        ):
             cleanup(self.api, TAG)
         self.assertEqual(self.api.changes, [])
 
@@ -258,7 +366,9 @@ class Retention(unittest.TestCase):
         self.assertEqual(self.api.changes, [("remove", old.tag)])
 
     def test_cleanup_can_resume(self):
-        self.api.items.append(release(7))
+        interrupted = release(7)
+        self.api.items.append(interrupted)
+        self.api.manifests[interrupted.identity] = checksum_content(interrupted)
         self.api.interrupt = True
         with self.assertRaises(TimeoutError):
             cleanup(self.api, TAG)

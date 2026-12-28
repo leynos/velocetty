@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from artifacts import upload_set
+from artifacts import Upload, upload_set
 from policy import (
     MARKER,
     ReleaseRecord,
@@ -85,22 +85,50 @@ def checked_release(
     return current
 
 
+def restore_published_release(api: ReleaseApi, original: ReleaseRecord) -> None:
+    """Return only the release published in this attempt to draft state."""
+    current = find(api, original.tag)
+    if current is None or current.identity != original.identity:
+        raise ValueError(f"Cannot safely restore changed release: {original.tag}")
+    validate_owner(current, original.target)
+    if current.draft:
+        return
+
+    api.restore_draft(original.identity)
+    restored = find(api, original.tag)
+    if restored is None or restored.identity != original.identity:
+        raise ValueError(f"Draft restoration changed release: {original.tag}")
+    validate_owner(restored, original.target)
+    require(restored.draft, f"Draft restoration not confirmed: {original.tag}")
+
+
+def publish_draft(
+    api: ReleaseApi, existing: ReleaseRecord, upload: Upload, build: Build
+):
+    """Recheck the uploaded draft and its tag before making it visible."""
+    tag = existing.tag
+    with TemporaryDirectory() as folder:
+        sums = Path(folder) / "SHA256SUMS"
+        sums.write_bytes(upload.sums)
+        api.upload(tag, (*upload.files, sums))
+    staged = checked_release(api, existing, upload.expected)
+    require(staged.draft, f"Draft changed: {tag}")
+    if api.tag_exists(tag):
+        require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
+    api.publish(tag)
+
+
 def publish(api: ReleaseApi, root: Path, tag: str, build: Build):
     """Validate all ten packages before allowing a single remote mutation."""
     upload = upload_set(root, tag, build.sha)
     existing = ensure_draft(api, tag, build)
     if existing.draft:
-        with TemporaryDirectory() as folder:
-            sums = Path(folder) / "SHA256SUMS"
-            sums.write_bytes(upload.sums)
-            api.upload(tag, (*upload.files, sums))
-        staged = checked_release(api, existing, upload.expected)
-        require(staged.draft, f"Draft changed: {tag}")
-        if api.tag_exists(tag):
-            require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
-        api.publish(tag)
+        publish_draft(api, existing, upload, build)
     final = checked_release(api, existing, upload.expected)
-    require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
+    if api.target(tag) != build.sha:
+        if existing.draft:
+            restore_published_release(api, existing)
+        raise ValueError(f"Moved weekly tag: {tag}")
     require(managed(final), f"Publication not confirmed: {tag}")
 
 

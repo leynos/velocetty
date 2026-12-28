@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date
+from hashlib import sha256
 from itertools import chain, product
 
 FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
@@ -146,8 +147,26 @@ def complete(release: ReleaseRecord) -> bool:
     return valid == expected and len(release.assets) == len(expected)
 
 
-def verify_complete(release: ReleaseRecord):
+def verify_complete(release: ReleaseRecord, sums: str):
+    """Match the published checksum file to the current uploaded asset digests."""
     require(complete(release), f"Incomplete weekly: {release.tag}")
+    assets = dict(release.assets)
+    expected = {name: digest for name, digest in release.assets if name != "SHA256SUMS"}
+    lines = sums.splitlines()
+    require(len(lines) == len(expected), f"Invalid SHA256SUMS: {release.tag}")
+    actual = {}
+    for line in lines:
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        require(match is not None, f"Invalid SHA256SUMS: {release.tag}")
+        digest, name = match.groups()
+        require(name not in actual, f"Duplicate SHA256SUMS entry: {name}")
+        actual[name] = "sha256:" + digest
+    require(actual == expected, f"SHA256SUMS differs from remote assets: {release.tag}")
+    expected_sums_digest = "sha256:" + sha256(sums.encode("utf-8")).hexdigest()
+    require(
+        assets["SHA256SUMS"] == expected_sums_digest,
+        f"SHA256SUMS asset digest mismatch: {release.tag}",
+    )
 
 
 def managed_weeks(pages: list[list[ReleaseRecord]]) -> dict[str, ReleaseRecord]:

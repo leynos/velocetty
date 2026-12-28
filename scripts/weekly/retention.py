@@ -23,8 +23,17 @@ def confirmed_pages(api: ReleaseApi, tag: str):
     require(
         len(matches) == 1 and managed(matches[0]), f"Publication not confirmed: {tag}"
     )
-    verify_complete(matches[0])
-    require(api.target(tag) == matches[0].target, f"Moved weekly tag: {tag}")
+    latest = matches[0]
+    verify_complete(latest, api.checksum_manifest(latest.identity))
+    verified = {latest}
+    for release in chain.from_iterable(pages):
+        if release in verified:
+            continue
+        if not managed(release) or not complete(release):
+            continue
+        verify_complete(release, api.checksum_manifest(release.identity))
+        verified.add(release)
+    require(api.target(tag) == latest.target, f"Moved weekly tag: {tag}")
     return pages
 
 

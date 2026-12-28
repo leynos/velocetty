@@ -4,7 +4,7 @@ import json
 import subprocess
 import unittest
 import zipfile
-from contextlib import chdir
+from contextlib import chdir, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -161,13 +161,16 @@ class ProcessRecorder:
     calls: list[tuple[tuple, dict]] = field(default_factory=list)
     runner_binary_exists: list[bool] = field(default_factory=list)
 
-    def run(self, command, *, check, timeout):
-        self.calls.append((command, {"check": check, "timeout": timeout}))
+    def run(self, command, **options):
+        self.calls.append((command, dict(options)))
         if command[0] == "pkgutil":
             write_payload(Path(command[3]), self.system, self.arch)
         elif command[0] == "msiexec":
             target = Path(command[4].removeprefix("TARGETDIR="))
             write_payload(target, self.system, self.arch)
+        elif command[0] == "powershell.exe":
+            label = "x64" if self.arch == "x86_64" else "Arm64"
+            return subprocess.CompletedProcess(command, 0, stdout=f"{label};1033\n")
         elif command[0] == "bun":
             self.runner_binary_exists.append(Path(command[2]).is_file())
         return subprocess.CompletedProcess(command, 0)
@@ -191,7 +194,7 @@ def assert_receipt_contract(
 
 
 def assert_extraction_contract(testcase: unittest.TestCase, calls: list[tuple]) -> None:
-    commands = [command for command, _ in calls if command[0] != "bun"]
+    commands = [command for command, _ in calls if command[0] in {"pkgutil", "msiexec"}]
     testcase.assertEqual(len(commands), 1)
     command = commands[0]
     if command[0] == "pkgutil":
@@ -222,8 +225,11 @@ def assert_smoke_contract(
             Path(command[2]).name, "Hyper" if system == "macos" else "Hyper.exe"
         )
     testcase.assertEqual(recorder.runner_binary_exists, [True] * expected_count)
-    for _, kwargs in recorder.calls:
-        testcase.assertEqual(kwargs, {"check": True, "timeout": 600})
+    for command, kwargs in recorder.calls:
+        expected = {"check": True, "timeout": 600}
+        if command[0] == "powershell.exe":
+            expected.update(capture_output=True, text=True)
+        testcase.assertEqual(kwargs, expected)
 
 
 class DesktopStaging(unittest.TestCase):
@@ -290,6 +296,23 @@ class DesktopPayloadRejections(unittest.TestCase):
         calls = self.assert_zip_rejected("aarch64", malformed=frozenset({"binary"}))
         self.assertEqual(calls, [])
 
+    def test_pkg_without_metadata_still_checks_every_packaged_macho(self):
+        system = "macos"
+        arch = "aarch64"
+        with TemporaryDirectory() as folder, chdir(folder):
+            write_snapshot_sources(system, arch)
+            payload = Path("pkg-payload")
+            write_payload(
+                payload, system, arch, PayloadFaults(wrong_arch=frozenset({"bun"}))
+            )
+            with (
+                patch.object(native, "extracted", return_value=nullcontext(payload)),
+                patch.object(native, "run") as run,
+                self.assertRaisesRegex(ValueError, "Wrong architecture.*bun"),
+            ):
+                native.smoke(Path("fixture.pkg"), system, arch)
+            run.assert_not_called()
+
     def test_native_header_decoding_covers_macos_and_windows_architectures(self):
         with TemporaryDirectory() as folder:
             path = Path(folder, "binary")
@@ -319,6 +342,8 @@ class DesktopCommandFailures(unittest.TestCase):
                     target = Path(command[4].removeprefix("TARGETDIR="))
                     write_payload(target, system, arch)
                     return subprocess.CompletedProcess(command, 0)
+                if command[0] == "powershell.exe":
+                    return subprocess.CompletedProcess(command, 0, stdout="x64;1033\n")
                 raise subprocess.CalledProcessError(1, command)
 
             with (
@@ -328,9 +353,11 @@ class DesktopCommandFailures(unittest.TestCase):
                 native.stage(TAG, system, arch, native.Runner(SHA, arch))
 
             self.assertEqual(calls[-1][0][:2], ("bun", "test/e2e/weekly-smoke.ts"))
-            self.assertTrue(
-                all(kwargs == {"check": True, "timeout": 600} for _, kwargs in calls)
-            )
+            for command, kwargs in calls:
+                expected = {"check": True, "timeout": 600}
+                if command[0] == "powershell.exe":
+                    expected.update(capture_output=True, text=True)
+                self.assertEqual(kwargs, expected)
             self.assertFalse(Path("target/weekly/windows-x86_64.json").exists())
 
 

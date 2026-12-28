@@ -4,6 +4,7 @@ import random
 import unittest
 from dataclasses import replace
 from datetime import date, timedelta
+from hashlib import sha256
 from itertools import combinations
 
 from policy import (
@@ -27,9 +28,14 @@ def release(index: int) -> ReleaseRecord:
     """Index zero is the most recent complete release."""
     day = date(2026, 12, 21) - timedelta(weeks=index)
     tag = f"weekly-{day}"
+    packages = tuple(
+        (name, "sha256:" + HASH) for name in sorted(expected_packages(tag))
+    )
+    sums = "".join(f"{HASH}  {name}\n" for name, _ in packages)
     assets = tuple(
-        (name, "sha256:" + HASH)
-        for name in sorted(expected_packages(tag) | {"SHA256SUMS"})
+        sorted(
+            (*packages, ("SHA256SUMS", "sha256:" + sha256(sums.encode()).hexdigest()))
+        )
     )
     return ReleaseRecord(index, tag, SHA, False, True, True, True, assets)
 

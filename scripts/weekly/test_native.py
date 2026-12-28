@@ -3,7 +3,8 @@
 import sys
 import tarfile
 import unittest
-from contextlib import chdir, nullcontext
+from contextlib import chdir, nullcontext, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -55,7 +56,7 @@ def linux_payload(root: Path, wrapped: bool) -> Path:
     helpers.mkdir(parents=True)
     (helpers / "hyper").touch()
     elf = b"\x7fELF\x02\x01" + bytes(12) + (62).to_bytes(2, "little")
-    for binary in (helpers / "bun", root / "pty.node", entry):
+    for binary in (helpers / "bun", root / "pty.node", root / "chrome-sandbox", entry):
         binary.write_bytes(elf)
         binary.chmod(0o755)
     if wrapped:
@@ -80,6 +81,7 @@ class LinuxSmoke(unittest.TestCase):
                     native, "extracted", return_value=nullcontext(Path(folder))
                 ),
                 patch.object(native, "run") as run,
+                patch.object(native, "run_output", return_value="x86_64"),
             ):
                 entry = linux_payload(Path(folder), wrapped)
                 native.smoke(Path("test.rpm"), "linux", "x86_64")
@@ -94,6 +96,8 @@ class LinuxSmoke(unittest.TestCase):
             ("hyper", "content"),
             ("hyper-electron", "permissions"),
             ("hyper-electron", "architecture"),
+            ("chrome-sandbox", "missing"),
+            ("chrome-sandbox", "architecture"),
             ("resources/bin/hyper-launch", "missing"),
             ("resources/bin/hyper-start.mjs", "missing"),
             ("resources/bin/hyper-ozone.mjs", "missing"),
@@ -105,6 +109,7 @@ class LinuxSmoke(unittest.TestCase):
                     native, "extracted", return_value=nullcontext(Path(folder))
                 ),
                 patch.object(native, "run") as run,
+                patch.object(native, "run_output", return_value="x86_64"),
             ):
                 root = Path(folder)
                 linux_payload(root, True)
@@ -121,13 +126,47 @@ class LinuxSmoke(unittest.TestCase):
                     target.write_text("#!/bin/sh\nexit 0\n")
                 reason = {
                     "permissions": "inaccessible Linux file",
-                    "missing": "inaccessible Linux file",
-                    "architecture": "Wrong architecture.*hyper-electron",
+                    "missing": (
+                        "Missing or invalid packaged Chromium sandbox helper"
+                        if name == "chrome-sandbox"
+                        else "inaccessible Linux file"
+                    ),
+                    "architecture": f"Wrong architecture.*{target.name}",
                     "content": "Unexpected Linux launcher",
                 }[problem]
                 with self.assertRaisesRegex(ValueError, reason):
                     native.smoke(Path("test.rpm"), "linux", "x86_64")
                 run.assert_not_called()
+
+
+class NativePayloads(unittest.TestCase):
+    def test_discovers_platform_native_helpers_and_ignores_inactive_prebuilds(self):
+        signatures = {
+            "linux": b"\x7fELF\x02\x01" + bytes(12) + (62).to_bytes(2, "little"),
+            "macos": b"\xcf\xfa\xed\xfe" + (0x100000C).to_bytes(4, "little"),
+            "windows": (
+                b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0" + (0xAA64).to_bytes(2, "little")
+            ),
+        }
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for system, header in signatures.items():
+                helper = root / system / "resources/bin/extra-helper"
+                inactive = root / system / "resources/app/prebuilds/other.node"
+                helper.parent.mkdir(parents=True)
+                inactive.parent.mkdir(parents=True)
+                helper.write_bytes(header)
+                inactive.write_bytes(header)
+                (helper.parent / "helper.mjs").write_text(
+                    "export {};", encoding="utf-8"
+                )
+
+                self.assertEqual(
+                    native.native_payloads(root / system, system), [helper]
+                )
+                with self.assertRaisesRegex(ValueError, "Wrong architecture"):
+                    expected = "aarch64" if system == "linux" else "x86_64"
+                    native.check_architectures([helper], system, expected)
 
 
 class BinaryHeaders(unittest.TestCase):
@@ -154,13 +193,14 @@ class BinaryHeaders(unittest.TestCase):
         sys.platform == "linux", "Requires Linux executable permissions"
     )
     def test_wrong_helper_or_pty_prevents_smoke(self):
-        for component in ("pty.node", "resources/bin/bun"):
+        for component in ("pty.node", "resources/bin/bun", "chrome-sandbox"):
             with (
                 TemporaryDirectory() as folder,
                 patch.object(
                     native, "extracted", return_value=nullcontext(Path(folder))
                 ),
                 patch.object(native, "run") as run,
+                patch.object(native, "run_output", return_value="x86_64"),
             ):
                 root = Path(folder)
                 linux_payload(root, False)
@@ -171,3 +211,76 @@ class BinaryHeaders(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Wrong architecture"):
                     native.smoke(Path("test.rpm"), "linux", "x86_64")
                 run.assert_not_called()
+
+
+class InstallerArchitecture(unittest.TestCase):
+    def test_rpm_header_architecture_is_checked_against_the_requested_cpu(self):
+        package = Path("Velocetty-weekly-x86_64.rpm")
+        with patch.object(native, "run_output", return_value="x86_64") as query:
+            self.assertTrue(
+                native.verify_installer_architecture(
+                    package, "linux", "x86_64", Path("expanded")
+                )
+            )
+        query.assert_called_once_with("rpm", "-qp", "--qf", "%{ARCH}", package)
+
+    def test_msi_summary_template_is_checked_against_the_requested_cpu(self):
+        package = Path("Velocetty-weekly-arm64.msi")
+        with patch.object(native, "run_output", return_value="Arm64;1033") as query:
+            self.assertTrue(
+                native.verify_installer_architecture(
+                    package, "windows", "aarch64", Path("expanded")
+                )
+            )
+        command = query.call_args.args
+        self.assertEqual(
+            command[:4],
+            ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command"),
+        )
+        self.assertIn("OpenDatabase('Velocetty-weekly-arm64.msi', 0)", command[4])
+        self.assertIn("SummaryInformation(0)", command[4])
+
+    def test_installer_metadata_mismatches_and_unknown_labels_fail_closed(self):
+        cases = (
+            (Path("Velocetty.rpm"), "linux", "x86_64", "aarch64"),
+            (Path("Velocetty.msi"), "windows", "aarch64", "x64;1033"),
+            (Path("Velocetty.rpm"), "linux", "x86_64", "riscv64"),
+        )
+        for package, system, expected, reported in cases:
+            with (
+                self.subTest(package=package, reported=reported),
+                patch.object(native, "run_output", return_value=reported),
+                self.assertRaises(ValueError),
+            ):
+                native.verify_installer_architecture(
+                    package, system, expected, Path("expanded")
+                )
+
+    def test_pkg_host_architectures_is_checked_when_declared(self):
+        with TemporaryDirectory() as folder:
+            distribution = Path(folder, "Distribution")
+            distribution.write_text(
+                '<installer-gui-script><options hostArchitectures="arm64, x86_64" />'
+                "</installer-gui-script>",
+                encoding="utf-8",
+            )
+            package = Path("Velocetty-weekly.pkg")
+            self.assertTrue(
+                native.verify_installer_architecture(
+                    package, "macos", "aarch64", Path(folder)
+                )
+            )
+            with self.assertRaisesRegex(ValueError, "Wrong installer architecture"):
+                native.verify_installer_architecture(
+                    package, "macos", "riscv64", Path(folder)
+                )
+
+    def test_pkg_without_host_architectures_reports_payload_header_fallback(self):
+        output = StringIO()
+        with TemporaryDirectory() as folder, redirect_stdout(output):
+            has_metadata = native.verify_installer_architecture(
+                Path("Velocetty-weekly.pkg"), "macos", "aarch64", Path(folder)
+            )
+        self.assertFalse(has_metadata)
+        self.assertIn("No installer architecture metadata", output.getvalue())
+        self.assertIn("relying on packaged Mach-O headers", output.getvalue())

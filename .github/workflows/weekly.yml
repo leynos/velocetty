@@ -1,5 +1,10 @@
 name: Weekly packages
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/weekly.yml'
+      - 'scripts/weekly/**'
+      - 'test/e2e/weekly-smoke.ts'
   schedule:
     - cron: '30 4 * * 1'
   workflow_dispatch:
@@ -14,14 +19,16 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weekly-publication
+  group: weekly-${{ github.event.pull_request.number || 'publication' }}
   cancel-in-progress: false
 defaults:
   run:
     shell: bash
 jobs:
   plan:
-    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch')
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
@@ -86,7 +93,7 @@ jobs:
           test "$(bun -p 'process.arch')" = "$ARCH"
           if [[ $SYSTEM == linux ]]; then
             sudo apt-get update
-            sudo apt-get install -y rpm2cpio cpio xvfb libgtk-3-0 libnss3
+            sudo apt-get install -y rpm rpm2cpio cpio xvfb libgtk-3-0 libnss3
             sh bin/install-nfpm.sh
           fi
           if [[ $ARCH == arm64 && $SYSTEM != macos ]]; then
@@ -102,27 +109,72 @@ jobs:
             export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"
           fi
           bun install --frozen-lockfile
-      - name: Build and smoke native packages
+      - name: Calculate consecutive installer versions
+        run: python3 scripts/weekly/installer_trial.py versions "$WEEK" >> "$GITHUB_ENV"
+      - name: Build two consecutive installers from this revision
         run: |
           set -eu
           bun run build
+          mkdir -p target/previous
           builder=(bun bin/run-electron-builder.mjs --publish never "--$ARCH")
           case "$SYSTEM" in
             linux)
               "${builder[@]}" --linux dir
-              bun bin/package-linux.ts "$ARCH" "$WEEK" ;;
-            windows) "${builder[@]}" --win msi zip ;;
-            macos) "${builder[@]}" --mac pkg ;;
+              bun bin/package-linux.ts "$ARCH" "$PREVIOUS_WEEK"
+              extension=rpm ;;
+            windows)
+              "${builder[@]}" --win msi "-c.extraMetadata.version=$PREVIOUS_VERSION"
+              extension=msi ;;
+            macos)
+              "${builder[@]}" --mac pkg "-c.extraMetadata.version=$PREVIOUS_VERSION"
+              extension=pkg ;;
+          esac
+          mv dist/*."$extension" "target/previous/Velocetty-$PREVIOUS_WEEK-$SYSTEM-$CPU.$extension"
+          case "$SYSTEM" in
+            linux) bun bin/package-linux.ts "$ARCH" "$WEEK" ;;
+            windows) "${builder[@]}" --win msi zip "-c.extraMetadata.version=$CURRENT_VERSION" ;;
+            macos) "${builder[@]}" --mac pkg "-c.extraMetadata.version=$CURRENT_VERSION" ;;
           esac
           python3 scripts/weekly/native.py "$WEEK" "$SYSTEM" "$CPU"
+      - name: Check installation, upgrade, terminal and removal on the disposable runner
+        env:
+          WEEKLY_INSTALL_TRIAL: 'true'
+          WEEKLY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/weekly/installer_trial.py "$WEEK" "$SYSTEM" "$CPU"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qualification-${{ matrix.system }}-${{ matrix.cpu }}
+          path: target/qualification/
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: package-${{ matrix.system }}-${{ matrix.cpu }}
           path: target/weekly/
           if-no-files-found: error
-  publish:
+  verify:
     needs: [plan, package]
-    if: vars.WEEKLY_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: package-*
+          path: artifacts
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: qualification-*
+          path: evidence
+          merge-multiple: true
+      - name: Match installer evidence to the ten tested packages
+        env:
+          WEEK: ${{ needs.plan.outputs.tag }}
+        run: python3 scripts/weekly/qualification.py "$WEEK" "$GITHUB_SHA" artifacts evidence
+  publish:
+    needs: [plan, verify]
+    if: github.event_name != 'pull_request' && vars.WEEKLY_PUBLISH == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -145,7 +197,7 @@ jobs:
   retention:
     needs: [plan, publish]
     if: >-
-      !cancelled() && vars.WEEKLY_PRUNE == 'true' && needs.plan.result == 'success' &&
+      !cancelled() && github.event_name != 'pull_request' && vars.WEEKLY_PRUNE == 'true' && needs.plan.result == 'success' &&
       (needs.publish.result == 'success' || inputs.cleanup == true)
     runs-on: ubuntu-latest
     permissions:

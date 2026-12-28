@@ -1801,6 +1801,9 @@ under `scripts/weekly/`.
   exercise one installed executable independently, run
   `bun test/e2e/weekly-smoke.ts /absolute/path/to/hyper` on a disposable
   machine with a display. Use `xvfb-run -a` before Bun on headless Linux.
+- `installer_trial.py` builds a record for each disposable installer trial.
+  `qualification.py` checks all six records against the tested installer
+  digests and the ten packages before the publication job can start.
 - `artifacts.py` reads the six downloaded jobs and hashes the packages.
   `policy.py` checks the receipts, builds the checksum manifest and selects
   older complete weeklies from immutable release records.

@@ -23,6 +23,15 @@ items=json.loads(source.read_text())
 args=sys.argv[1:]
 if args[0]=='api' and '--paginate' in args and '--slurp' in args:
     print(json.dumps([items[1::2],items[::2]]))
+elif args[0]=='api' and '/assets?per_page=100' in args[1]:
+    identity=int(args[1].split('/releases/',1)[1].split('/assets',1)[0])
+    release=next(r for r in items if r['id']==identity)
+    print(json.dumps([{'id':identity+1000,'name':'SHA256SUMS','state':'uploaded'}]))
+elif args[0]=='api' and any('/releases/assets/' in arg for arg in args):
+    asset_path=next(arg for arg in args if '/releases/assets/' in arg)
+    identity=int(asset_path.rsplit('/',1)[1])-1000
+    release=next(r for r in items if r['id']==identity)
+    sys.stdout.write(''.join(f"{asset['digest'][7:]}  {asset['name']}\\n" for asset in release['assets'] if asset['name']!='SHA256SUMS'))
 elif args[0]=='api' and '/git/matching-refs/tags/' in args[1]:
     print(sum(args[1].endswith('/'+r['tag_name']) for r in items))
 elif args[0]=='api' and '/git/ref/tags/' in args[1]:
@@ -64,13 +73,14 @@ class OfflineCli(unittest.TestCase):
             items = [payload(index) for index in range(7)]
             source.write_text(json.dumps(items))
             for _ in range(2):
-                subprocess.run(
+                result = subprocess.run(
                     [sys.executable, str(entry), "cleanup", TAG],
                     cwd=root,
                     env={"PATH": folder, "GITHUB_STEP_SUMMARY": "summary"},
                     capture_output=True,
-                    check=True,
+                    check=False,
                     timeout=15,
                 )
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
                 self.assertEqual(json.loads(source.read_text()), items[:6])
             self.assertEqual((root / "summary").read_text().count(": removed"), 1)

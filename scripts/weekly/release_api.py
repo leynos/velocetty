@@ -16,11 +16,13 @@ class ReleaseApi(Protocol):
     """Operations raise subprocess.SubprocessError on CLI failure. Never retry writes implicitly."""
 
     def pages(self) -> list[list[ReleaseRecord]]: ...
+    def checksum_manifest(self, identity: int) -> str: ...
     def tag_exists(self, tag: str) -> bool: ...
     def target(self, tag: str) -> str: ...
     def create_draft(self, tag: str, sha: str, notes: str) -> None: ...
     def upload(self, tag: str, files: tuple[Path, ...]) -> None: ...
     def publish(self, tag: str) -> None: ...
+    def restore_draft(self, identity: int) -> None: ...
     def delete(self, tag: str) -> None: ...
 
 
@@ -64,6 +66,28 @@ class Github:
         )
         return [[release_record(row) for row in page] for page in json.loads(raw)]
 
+    def checksum_manifest(self, identity):
+        assets = json.loads(
+            self.run(
+                "api",
+                f"repos/{{owner}}/{{repo}}/releases/{identity}/assets?per_page=100",
+            )
+        )
+        manifests = [
+            asset
+            for asset in assets
+            if asset.get("name") == "SHA256SUMS" and asset.get("state") == "uploaded"
+        ]
+        if len(manifests) != 1:
+            raise ValueError(f"Expected one uploaded SHA256SUMS asset: {identity}")
+        asset_id = manifests[0]["id"]
+        return self.run(
+            "api",
+            "-H",
+            "Accept: application/octet-stream",
+            f"repos/{{owner}}/{{repo}}/releases/assets/{asset_id}",
+        )
+
     def tag_exists(self, tag):
         count = self.run(
             "api",
@@ -100,6 +124,16 @@ class Github:
     def publish(self, tag):
         self.run(
             "release", "edit", tag, "--draft=false", "--prerelease", "--latest=false"
+        )
+
+    def restore_draft(self, identity):
+        self.run(
+            "api",
+            "--method",
+            "PATCH",
+            f"repos/{{owner}}/{{repo}}/releases/{identity}",
+            "-F",
+            "draft=true",
         )
 
     def delete(self, tag):

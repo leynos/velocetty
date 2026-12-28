@@ -37,10 +37,50 @@ version. The nFPM path uses the checked-in icon export in `build/linux/icons`.
 Windows on Arm requires #367 for #35's native toolchain and renderer without
 custom snapshots. Keep publication disabled until both changes have landed.
 Windows MSI uses administrative extraction and macOS uses expanded package
-contents. These probes do not establish installation, removal or successive
-upgrades. The macOS and Windows packages are unsigned during qualification.
-Validate the installers, signatures, snapshot policy and upgrade path on
-disposable hosts before enabling publication.
+contents. Those checks do not establish installation, removal or successive
+upgrades. Keep publication disabled until the six native targets have recorded
+installer qualification evidence on disposable hosts.
+
+The workflow builds both installers from the same commit. Only the Monday
+version changes. This checks version ordering and replacement. It cannot
+establish migration from arbitrary older application data. Windows and macOS
+use the two-digit year, month and day as three numeric installer version
+fields. For example, 28 December 2026 becomes `26.12.28`. Only weekly jobs
+override the desktop build version.
+
+On Linux, Fedora installs the earlier RPM, upgrades it, verifies the files and
+removes the package in a disposable container. The hosted VM runs the PTY probe
+against a copy of the upgraded tree. Windows and macOS use fresh hosted VMs for
+the native installer transactions. No workstation should run these
+transactions. The pinned Windows builder still wraps Arm64 binaries in an x64
+MSI. This fails the installer architecture check and blocks publication.
+
+Pull requests that change weekly automation have read-only permissions. The
+verification job checks all six records against the package files and existing
+`Package` receipts before a default-branch publication can start. To repeat
+that check offline, run the following command.
+
+```bash
+python3 scripts/weekly/qualification.py \
+  "$WEEK" "$GITHUB_SHA" artifacts qualification-evidence
+```
+
+The package artefact root contains the ten packages and their per-target
+receipts. The separate evidence directory must contain exactly
+`{platform}-{arch}.json` for Linux, Windows and macOS on `x86_64` and
+`aarch64`. Each file records the weekly `tag`, build `commit`, `platform` and
+`arch`; the immediately previous Monday `previous_tag`; `installed` and
+`removed` results; the nonempty prior package version in `upgraded_from`;
+`upgrade_succeeded` and `pty_smoke`; a `signature` object with explicit `state`
+and nonempty `disclosure`; and an `installer` object with its package `name`
+and raw lowercase SHA-256. Linux evidence names the RPM, Windows names the MSI
+and macOS names the PKG. The validator matches that digest against the actual
+package bytes and `Package` receipt. Every recorded check must be true.
+
+Use `state: "unsigned"` with a disclosure that says the package is unsigned. For
+`state: "signed"`, include the signature verification details in the
+disclosure. The validator checks that the signature state and disclosure are
+present; it does not verify a signature or run installers.
 
 ## Download and verify
 
