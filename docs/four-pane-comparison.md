@@ -390,3 +390,103 @@ hardware WebGL and complete the packaged target smokes. Confirm that each pane
 presents the intended content, including after hidden-window recovery in #316.
 If 6.0 regresses, compare against the 5.5 DOM renderer in #423. Use PR #418 to
 isolate a regression introduced by removing Canvas.
+
+## Repeat under lower starting load, 28 December 2026
+
+**Hold the upgrade at the 5.3 baseline.** On Ibara (WSL2, Linux x64, Xvfb and
+IceWM), each 30-minute software run began below a one-minute load of eight. The
+harness used CPUs 16–31. Other builds and replays continued on the host. Load
+shows the median and maximum sampled one-minute load. Delay is the largest
+schedule slip in seconds. The archive column identifies the staged app.asar by
+the first 16 digits of its SHA-256 digest. The driver verified package and
+workload hashes before and after each run.
+
+Each build produced 180 samples, 720 pane checks and 496 non-blank images with
+verified digests. All four shells recovered in each run. Each sample used
+Canvas on #405 and #418 or DOM on #423 and #434, with no WebGL contexts. A
+complete sample needs all four panes. The workload columns count individual
+checks without sufficient presentation evidence.
+
+| Package | Archive          | Load       | Delay | Complete | Recap | Notcurses | Chafa | Dashboard |
+| ------- | ---------------- | ---------- | ----- | -------- | ----- | --------- | ----- | --------- |
+| #405    | a406dfd8760e5081 | 6.00/10.38 | 21.13 | 68       | 13    | 56        | 16    | 69        |
+| #418    | cc58897814b504c2 | 6.56/14.24 | 23.16 | 66       | 22    | 66        | 26    | 70        |
+| #423    | 55bf71f570375575 | 9.27/20.47 | 0.00  | 155      | 8     | 20        | 5     | 9         |
+| #434    | 0f1cfc0978aff9cc | 8.57/17.46 | 0.00  | 149      | 6     | 17        | 3     | 17        |
+
+### Response, recovery and memory under lower starting load
+
+Triples show p50/p95/p99. Presentation includes only observed dashboard
+responses. Two frames measures the delay to two animation frames after input.
+Frame pacing summarizes interval p95s. All times are milliseconds.
+
+| Package | Responses | Presentation | Two frames  | Return to viewport | Frame pacing |
+| ------- | --------- | ------------ | ----------- | ------------------ | ------------ |
+| #405    | 111       | 122/298/305  | 35/740/1233 | 831/1810/2517      | 267/783/1050 |
+| #418    | 110       | 128/273/322  | 35/498/644  | 483/2105/2399      | 167/800/1050 |
+| #423    | 171       | 130/282/297  | 30/69/88    | 91/143/183         | 17/33/33     |
+| #434    | 163       | 125/266/305  | 31/57/85    | 89/190/229         | 17/33/33     |
+
+| Package | RSS (MiB)      | Main heap (MiB) | Renderer heap (MiB) | Pending batch (bytes) |
+| ------- | -------------- | --------------- | ------------------- | --------------------- |
+| #405    | 1248/1313/1356 | 22/23/24        | 42/56/59            | 1326/23832/37034      |
+| #418    | 1272/1322/1418 | 23/24/25        | 41/56/59            | 1301/24764/32384      |
+| #423    | 1005/1085/1099 | 29/31/31        | 34/46/49            | 2154/30382/38539      |
+| #434    | 1059/1090/1102 | 27/30/31        | 35/45/48            | 2090/29610/36321      |
+
+Parser intervals exclude empty intervals. Pane order follows the workload
+columns above. Pending bytes measure peak outstanding data per interval.
+
+| Package | Pane | Intervals | Callback p95 (ms) | Pending bytes        |
+| ------- | ---- | --------- | ----------------- | -------------------- |
+| #405    | 1    | 180       | 9/789/1720        | 1682/5212/6335       |
+| #405    | 2    | 174       | 9/1103/1645       | 162489/372587/555343 |
+| #405    | 3    | 179       | 19/1284/1978      | 5014/12639/17754     |
+| #405    | 4    | 180       | 8/1078/1977       | 14616/63134/73847    |
+| #418    | 1    | 180       | 9/850/1307        | 1694/4640/6652       |
+| #418    | 2    | 178       | 8/652/1557        | 146992/439239/528572 |
+| #418    | 3    | 178       | 14/1154/1612      | 5014/13910/17754     |
+| #418    | 4    | 180       | 8/771/1909        | 14340/68666/80887    |
+| #423    | 1    | 180       | 1/4/13            | 157/684/948          |
+| #423    | 2    | 180       | 2/7/14            | 40500/96242/108149   |
+| #423    | 3    | 180       | 1/35/161          | 5014/5014/5014       |
+| #423    | 4    | 180       | 1/4/9             | 3507/5972/6143       |
+| #434    | 1    | 180       | 1/3/6             | 157/628/785          |
+| #434    | 2    | 180       | 2/6/8             | 39790/93861/103826   |
+| #434    | 3    | 180       | 1/17/55           | 5014/5014/5014       |
+| #434    | 4    | 180       | 1/2/6             | 3405/5768/5825       |
+
+### First missing observation in each lower-load run
+
+Replay the box workload from the beginning through the indicated zero-based
+step. The input image digests identify the dashboard captures taken either side
+of the key. For other panes inspect the named workload at that step.
+
+| Package | Step | Key | Pane      | Missing evidence                                        | Before                                                             | After                                                              |
+| ------- | ---- | --- | --------- | ------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| #405    | 0    | 1   | dashboard | Dashboard progress glyphs lack complete raster evidence | `fd214f4186feff8482f608267e94dd5762bf965c753461f29944184a6ce2087c` | `fd214f4186feff8482f608267e94dd5762bf965c753461f29944184a6ce2087c` |
+| #418    | 0    | 1   | dashboard | Dashboard progress glyphs lack complete raster evidence | `fd214f4186feff8482f608267e94dd5762bf965c753461f29944184a6ce2087c` | `fd214f4186feff8482f608267e94dd5762bf965c753461f29944184a6ce2087c` |
+| #423    | 29   | 3   | Notcurses | Expected Notcurses marker is missing                    | `908ba19b72469d23719b62ab8967de5a6c0d9f45cc6f367bc00cbed7c850bd38` | `b8d5b75f0289624ce59bd16950131aa0941d072c31f72270651a485305e8314a` |
+| #434    | 4    | 2   | dashboard | Dashboard progress glyphs lack complete raster evidence | `5b5888c235b00ef293327d8ee129da5f9271e64e63c9fdd7601e6355df51e68f` | `5b5888c235b00ef293327d8ee129da5f9271e64e63c9fdd7601e6355df51e68f` |
+
+The baseline already misses dashboard progress at step zero. On #405, 25 of 69
+missed responses took longer than the 300 ms animation to reach two frames. The
+remaining 44 misses need a separate input-delivery check. Some Notcurses
+samples capture the final report between demo runs. Neither observation
+establishes a renderer regression. Comparing just the observed response
+percentiles would discard failed observations.
+
+Keep #317 and #322 open. Repeat with input receipt and capture armed before
+dispatch. Retain the separate #318 soak, hardware WebGL, supported package
+smokes and
+[hidden-window checks](https://github.com/leynos/velocetty/issues/316). Compare
+the 5.5 DOM build (PR #423) with 6.0 and the Canvas build (PR #418) with the
+first DOM build.
+
+All four runs exited with status 1. Of 720 pane checks per build, 154, 184, 42
+and 43 respectively lacked complete evidence. The 6.0 DOM run verified 149 of
+180 full samples against 155 on 5.5 DOM. Its observed presentation p95 was 266
+ms against 282 ms, while viewport return p95 rose from 143 to 190 ms. These
+single runs cannot establish a repeatable change against the #318 thresholds.
+The 5.3 archive also differs from the preceding series, so do not pool those
+measurements.
