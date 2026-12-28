@@ -2007,7 +2007,10 @@ a timeout names the marker that never arrived. Existing markers include
 `command-executed <command>`.
 
 The renderer Content Security Policy in `app/index.html` sets
-`script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
+`script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`
+and `form-action 'none'`. The sandboxed sixel decoder needs WebAssembly
+compilation. The keyword applies to WebAssembly throughout the document and
+does not enable JavaScript string evaluation. Keep `'unsafe-eval'` disabled.
 Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
 `on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
 CSS and plug-ins still rely on inline styles. The parsed HTML contract in
