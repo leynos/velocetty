@@ -5,6 +5,7 @@ on:
       - '.github/workflows/weekly.yml'
       - 'scripts/weekly/**'
       - 'test/e2e/weekly-smoke.ts'
+      - 'test/e2e/weekly-smoke-proof.ts'
       - 'test/e2e/weekly-smoke-windows.ts'
       - 'bin/package-linux/weekly-version.ts'
   schedule:

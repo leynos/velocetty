@@ -3,6 +3,7 @@ import path from 'node:path';
 import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from './electron-e2e-helpers';
 import {waitForCondition} from './terminal-restore-probe';
+import {shellProof} from './weekly-smoke-proof';
 import {writeWindowsPtyStartup} from './weekly-smoke-windows';
 
 type SmokePhase =
@@ -26,6 +27,8 @@ let profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>> | undefine
 const progress = {
   rendererReady: false,
   startupMarkerFound: false,
+  inputFocused: false,
+  commandSubmitted: false,
   interactiveProofFound: false,
   windowClosed: false,
   rendererPageErrors: 0
@@ -76,22 +79,23 @@ try {
   progress.startupMarkerFound = true;
 
   phase = 'interactive-pty';
-  await page.locator('.xterm').first().click();
-  const proof = Bun.file(path.join(profile.tempHome, 'weekly-ok'));
-  // The Windows startup script selects the disposable directory independently
-  // of the account profile that cmd.exe inherits from the runner.
+  await page.bringToFront();
+  const terminal = page.locator('.xterm').first();
+  await terminal.click();
+  const input = terminal.locator('.xterm-helper-textarea');
+  await waitForCondition(
+    () => input.evaluate((node) => node === document.activeElement),
+    10_000,
+    'Terminal input not focused'
+  );
+  progress.inputFocused = true;
+  const file = path.join(profile.tempHome, 'weekly-ok');
+  if (await Bun.file(file).exists()) throw new Error('Interactive proof predates input');
   const destination = windows ? 'weekly-ok' : '"$HOME/weekly-ok"';
   await page.keyboard.type(`echo ready > ${destination}`);
   await page.keyboard.press('Enter');
-  await waitForCondition(
-    async () => {
-      if (!(await proof.exists())) return false;
-      const result = await proof.text();
-      return result.trim() === 'ready';
-    },
-    30_000,
-    'No shell response'
-  );
+  progress.commandSubmitted = true;
+  await waitForCondition(shellProof(file), 30_000, 'No shell response');
   progress.interactiveProofFound = true;
 
   phase = 'window-close';

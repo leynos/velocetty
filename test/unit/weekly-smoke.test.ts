@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
+import {shellProof} from '../e2e/weekly-smoke-proof';
 import {windowsPtyStartup, writeWindowsPtyStartup} from '../e2e/weekly-smoke-windows';
 
 test('the Windows startup probe leaves one absolute batch path for node-pty to quote and writes CRLF', () => {
@@ -44,3 +45,20 @@ test.skipIf(process.platform !== 'win32')(
     }
   }
 );
+
+test('a proof poll observes the completed shell write after missing and empty states', async () => {
+  const home = await fs.mkdtemp(path.join(tmpdir(), 'weekly-proof-'));
+  const file = path.join(home, 'weekly-ok');
+  const ready = shellProof(file);
+  try {
+    expect(await ready()).toBe(false);
+    await fs.writeFile(file, '');
+    expect(await ready()).toBe(false);
+    await fs.writeFile(file, 'unexpected');
+    expect(await ready()).toBe(false);
+    await fs.writeFile(file, 'ready \r\n');
+    expect(await ready()).toBe(true);
+  } finally {
+    await fs.rm(home, {recursive: true, force: true});
+  }
+});
