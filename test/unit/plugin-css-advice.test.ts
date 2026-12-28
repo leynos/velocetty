@@ -255,3 +255,16 @@ test('a layer declaration does not claim the following decorator’s selector', 
   advice.start(ports);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first']);
 });
+
+test('formatting inherited CSS preserves ownership but changing literal whitespace does not', () => {
+  const modules = load({
+    first: {decorateConfig: (config) => ({...config, css: '.tab_tab { color: red; content: "a b"; }'})},
+    spaces: {decorateConfig: (config) => ({...config, css: config.css.replace('{ ', '{  ')})},
+    compact: {decorateConfig: (config) => ({...config, css: '.tab_tab{color:red;content:"a b";}'})},
+    literal: {decorateConfig: (config) => ({...config, css: config.css.replace('a b', 'a  b')})}
+  });
+  const {base, notices, advice, ports} = fixture(modules);
+  base.css = '';
+  advice.start(ports);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: literal']);
+});

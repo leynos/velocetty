@@ -153,6 +153,24 @@ function* significantUnits(css: string) {
   }
 }
 
+/** Preserve descendant combinators and literal text while ignoring layout around delimiters. */
+function* comparisonUnits(css: string) {
+  let pendingSpace = false;
+  let afterDelimiter = true;
+  for (const {index, structural} of significantUnits(css)) {
+    const unit = css[index];
+    if (structural && ' \t\r\n\f'.includes(unit)) {
+      pendingSpace = !afterDelimiter;
+      continue;
+    }
+    const beforeDelimiter = structural && '{};,'.includes(unit);
+    const prefix = pendingSpace && !beforeDelimiter ? ' ' : '';
+    yield {index, structural, unit, text: prefix + unit};
+    pendingSpace = false;
+    afterDelimiter = structural && '{};,:'.includes(unit);
+  }
+}
+
 function endsFragment(fragment: string, unit: string) {
   if (unit === '}') return true;
   if (unit !== ';' && unit !== '{') return false;
@@ -164,11 +182,11 @@ function* retiredFragments(css: string) {
   const tokens = new Map(scanClassTokens(css).map(({start, name}) => [start, name]));
   const names = new Set<string>();
   let fragment = '';
-  for (const {index, structural} of significantUnits(css)) {
+  for (const {index, structural, unit, text} of comparisonUnits(css)) {
     const name = tokens.get(index);
     if (name && retiredByName.has(name)) names.add(name);
-    fragment += css[index];
-    if (!structural || !endsFragment(fragment, css[index])) continue;
+    fragment += text;
+    if (!structural || !endsFragment(fragment, unit)) continue;
     if (names.size > 0) yield {fragment: fragment.trim(), hooks: [...names]};
     names.clear();
     fragment = '';
