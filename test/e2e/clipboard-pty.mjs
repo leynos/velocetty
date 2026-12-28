@@ -36,8 +36,7 @@ async function pasteIntoShell() {
         sessionFor: () => session,
         isLive: () => true,
         platform: process.platform,
-        foregroundExecutable: linuxForeground,
-        report: (reason) => assert.fail(reason)
+        foregroundExecutable: linuxForeground
       },
       'target'
     );
@@ -72,7 +71,19 @@ app.once('ready', async () => {
     assert.deepEqual(await readClipboardSnapshot(clipboard), {kind: 'no-file-list', text: 'plain paste'});
     await Promise.all(files.map((file) => writeFile(file, '', {flag: 'wx'})));
     const list = files.map((file) => pathToFileURL(file).href).join('\r\n');
+    const enumerated = await clipboard.read();
     await clipboard.write([new ClipboardItem({'text/uri-list': list, 'text/plain': 'unused'})]);
+    // Electron resolves getType lazily. Present the original enumeration to
+    // the reader after changing the native clipboard, then return live items.
+    let first = true;
+    const changed = await readClipboardSnapshot({
+      read: async () => {
+        if (!first) return clipboard.read();
+        first = false;
+        return enumerated;
+      }
+    });
+    assert.deepEqual(changed, {kind: 'clipboard-changed'});
     await pasteIntoShell();
     app.quit();
   } catch (error) {

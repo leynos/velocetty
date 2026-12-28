@@ -231,14 +231,17 @@ for (const reason of [
   });
 }
 
-test('uses every file item or text from the same snapshot', async () => {
+test('uses every file item or checked text without logging successes', async () => {
   const registry = getElectronMock().BrowserWindow;
   const previous = registry.fromWebContents;
   const sessions = new Map([['active', {shell: 'bash', pty: {process: 'pwsh'}}]]);
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
   registry.fromWebContents = () => ({sessions, isDestroyed: () => false});
   try {
     registerClipboardIpcHandlers('darwin');
     const read = () => handlerFor('clipboard.readFileArguments')(unusedIpcEvent, 'active');
+    expect(await read()).toBeNull();
+    stubClipboardEntries([{types: ['text/plain'], getType: async () => ''}]);
     expect(await read()).toBeNull();
     const plain = {types: ['text/plain'], getType: async () => 'plain'};
     stubClipboardEntries([plain]);
@@ -246,6 +249,7 @@ test('uses every file item or text from the same snapshot', async () => {
     const files = ['a', 'b'].map((name) => ({types: [uriListType], getType: async () => tempUri(name)}));
     stubClipboardEntries([plain, ...files]);
     expect(await read()).toBe(['a', 'b'].map((name) => `'${tempPath(name)}'`).join(' '));
+    expect(warning).not.toHaveBeenCalled();
     stubClipboardEntries([
       plain,
       {
@@ -258,6 +262,7 @@ test('uses every file item or text from the same snapshot', async () => {
     ]);
     expect(await read()).toBe('');
   } finally {
+    warning.mockRestore();
     registry.fromWebContents = previous;
   }
 });

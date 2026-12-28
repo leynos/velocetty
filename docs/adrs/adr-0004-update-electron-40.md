@@ -128,10 +128,18 @@ supported Electron release.[^electron-40-release]
 ## Addendum dated 28 December 2026
 
 The terminal now requests `clipboard.readFileArguments` with the destination
-session ID. The main process quotes copied files for the receiving session.
-Plain text is eligible only when the same clipboard snapshot has no file list.
-An unreadable list, a refused argument or a changed session suppresses the
-paste. This also applies to quick edit without a selection.
+session ID. The main process quotes copied files for the receiving session. The
+main process accepts plain text only when repeated reads agree and no file list
+is observed. It refuses detected clipboard changes, unreadable lists, refused
+arguments and changed sessions. Quick edit without a selection uses the same
+policy. Electron reads payloads on demand, so rechecking cannot guarantee an
+atomic snapshot.
+
+Keep the existing `string | null` IPC type. Terminal clients only need to
+insert checked text or suppress insertion. A refusal returns an empty string.
+Missing data and empty plain text return null. The resolver keeps the four
+outcomes distinct and the IPC adapter alone reports refusals. This keeps
+diagnostic details inside the main process.
 
 [^electron-40-release]: <https://www.electronjs.org/releases/stable?version=40>
 [^electron-40-blog]: <https://www.electronjs.org/blog/electron-40-0>

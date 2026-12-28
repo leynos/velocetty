@@ -14,7 +14,10 @@ test('each file list yields every argument or none', () => {
     fc.property(fc.array(name, {maxLength: 8}), shells, (paths, shell) => {
       const literals = paths.map((path) => quoteShellLiteral(path, shell));
       const refused = paths.some((path) => /[\p{Cc}\p{Zl}\p{Zp}]/u.test(path)) || literals.includes('');
-      expect(quoteShellPaths(paths, shell)).toBe(refused ? '' : literals.join(' '));
+      const result = quoteShellPaths(paths, shell);
+      if (refused) expect(result.kind).toBe('refused');
+      else if (paths.length === 0) expect(result.kind).toBe('none');
+      else expect(result).toEqual({kind: 'paths', text: literals.join(' ')});
     }),
     {numRuns: fastCheckRunCount()}
   );

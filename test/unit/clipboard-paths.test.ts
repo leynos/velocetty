@@ -123,3 +123,19 @@ test('an unreadable or malformed file item suppresses the entire snapshot', asyn
     expect(await readClipboardSnapshot(clipboard)).toEqual({kind: 'invalid-list'});
   }
 });
+
+test('refuses replacement text or file items even if the MIME types are unchanged', async () => {
+  for (const type of ['text/plain', CLIPBOARD_URI_LIST_MIME]) {
+    let count = 0;
+    const read = async () => [createItem([type], tempUri(String(++count)).href)];
+    expect(await readClipboardSnapshot({read})).toEqual({kind: 'clipboard-changed'});
+  }
+});
+
+test('checks type changes after retrieving the second payload', async () => {
+  const text = createItem(['text/plain'], 'text');
+  const file = createItem([CLIPBOARD_URI_LIST_MIME], tempUri('safe').href);
+  let count = 0;
+  const read = async () => (++count === 3 ? [text, file] : [text]);
+  expect(await readClipboardSnapshot({read})).toEqual({kind: 'clipboard-changed'});
+});
