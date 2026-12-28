@@ -1,0 +1,41 @@
+/** @file Exercise OS protocol routing with fake windows and no SSH connection. */
+import {EventEmitter} from 'node:events';
+import {expect, test} from 'bun:test';
+import {registerDesktopOpens} from '../../app/desktop-opens';
+import {sshArgument} from '../../app/utils/ssh-arguments';
+import {sshLaunch} from '../../lib/actions/ssh-launch';
+
+function desktop(platform: string, args: string[]) {
+  // SAFETY: Only Electron's event registration and window callback ports are used.
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Model the Electron App event API.
+  const app = new EventEmitter() as Electron.App;
+  const urls: string[] = [];
+  // SAFETY: The fake supplies the sole renderer event port used by desktop routing.
+  const window = Object.assign({} as Electron.BrowserWindow, {
+    rpc: {emit: (_channel: string, url: string) => urls.push(url)}
+  });
+  registerDesktopOpens(app, platform, args);
+  return {app, urls, window};
+}
+
+for (const platform of ['win32', 'linux']) {
+  test(`${platform} routes a protocol activation on initial and subsequent launches`, () => {
+    const url = 'ssh://alice@host.example.:22';
+    const {app, urls, window} = desktop(platform, ['hyper', '--', url]);
+    expect(urls).toEqual([]);
+    app.windowCallback?.(window);
+    app.getLastFocusedWindow = () => window;
+    app.emit('second-instance', {}, ['hyper', 'ssh://host2']);
+    expect(urls).toEqual([url, 'ssh://host2']);
+    expect(sshLaunch(url)).toMatchObject({kind: 'ssh', shellArgs: ['-l', 'alice', '-p', '22', 'host.example.']});
+  });
+}
+
+test('only the final desktop URL is considered and macOS waits for open-url', () => {
+  expect(sshArgument('linux', ['hyper', 'ssh://host', 'directory'])).toBeUndefined();
+  expect(sshArgument('win32', ['hyper', 'https://example.org'])).toBeUndefined();
+  const {app, urls, window} = desktop('darwin', ['hyper', 'ssh://unused']);
+  for (const name of ['first', 'second']) app.emit('open-url', {preventDefault() {}}, `ssh://${name}`);
+  app.windowCallback?.(window);
+  expect(urls).toEqual(['ssh://first', 'ssh://second']);
+});

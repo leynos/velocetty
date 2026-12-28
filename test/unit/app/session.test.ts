@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
 import type SessionClass from '../../../app/session';
 import type {SessionRuntimePorts} from '../../../app/session';
+import type {SessionKind} from '../../../app/session-environment';
 import {registerModuleMock} from '../../testUtils/mock-module';
 
 const noop = () => {};
@@ -80,7 +81,7 @@ const fixture = (replacementData = '') => {
   const order: string[] = [];
   const ptys: FakePty[] = [];
   const spawns: SpawnCall[] = [];
-  const environments: Array<[string, string]> = [];
+  const environments: Array<[string, string, SessionKind]> = [];
   const warnings: string[] = [];
   const ports: SessionRuntimePorts = {
     spawn(...args) {
@@ -91,8 +92,8 @@ const fixture = (replacementData = '') => {
       return pty;
     },
     now: () => now,
-    environment(profile, shell) {
-      environments.push([profile, shell]);
+    environment(profile, shell, kind) {
+      environments.push([profile, shell, kind]);
       return {RESOLVED_SHELL: shell};
     },
     warn(message) {
@@ -175,6 +176,29 @@ test('a fast failure without fallback logs and flushes its diagnostic without ex
   session.destroy();
 });
 
+test('a fast SSH failure keeps the connection diagnostic and does not respawn', () => {
+  const f = fixture();
+  const sshArgs = ['-p', '2222', 'alice@host'];
+  const session = new Session(
+    {uid: 'session', profile: 'work', kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: sshArgs},
+    f.ports
+  );
+  const output = observe(session, f.order);
+  f.order.length = 0;
+  f.advance(12);
+  f.ptys[0].emitExit(255);
+
+  expect(f.order).toEqual(['warn', 'data']);
+  expect(f.spawns).toHaveLength(1);
+  expect(f.spawns[0]?.[0]).toBe('/usr/bin/ssh');
+  expect(f.spawns[0]?.[1]).toEqual(sshArgs);
+  expect(f.environments).toEqual([['work', '/usr/bin/ssh', 'ssh']]);
+  expect(f.warnings[0]).toContain('it was not replaced with a local shell');
+  expect(output).toEqual([`session${f.warnings[0]?.replaceAll('\n', '\r\n')}`]);
+  expect(session.ended).toBe(false);
+  session.destroy();
+});
+
 test('fallback respawns the resolved shell and arguments, announcing readiness before new data', () => {
   for (const [shellArgs, expectedShell, expectedArgs] of [
     [['--broken'], '/custom-shell', []],
@@ -196,8 +220,8 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
       {cols: undefined, rows: undefined, cwd: undefined, env: {RESOLVED_SHELL: expectedShell}, useConpty: true}
     ]);
     expect(f.environments).toEqual([
-      ['work', '/custom-shell'],
-      ['work', expectedShell]
+      ['work', '/custom-shell', 'shell'],
+      ['work', expectedShell, 'shell']
     ]);
     expect(session.shell).toBe(expectedShell);
     session.batcher?.flush();

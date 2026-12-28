@@ -6,8 +6,9 @@ const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 function validHost(hostname: string): boolean {
   // URL.parse has already validated a bracketed IPv6 address.
   if (hostname.startsWith('[')) return true;
-  if (hostname.length > 253) return false;
-  return hostname.split('.').every((part) => label.test(part));
+  const name = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname;
+  if (name.length > 253) return false;
+  return name.split('.').every((part) => label.test(part));
 }
 
 function parseAddress(raw: string) {
@@ -34,5 +35,5 @@ export function sshLaunch(raw: string) {
     process.platform === 'win32'
       ? path.win32.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'OpenSSH', 'ssh.exe')
       : '/usr/bin/ssh';
-  return {shell, shellArgs};
+  return {kind: 'ssh' as const, shell, shellArgs};
 }

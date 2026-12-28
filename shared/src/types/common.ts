@@ -49,6 +49,7 @@ export type Session = {
 
 /** Optional arguments accepted when creating or splitting sessions. */
 export type sessionExtraOptions = {
+  kind?: 'ssh';
   cwd?: string;
   splitDirection?: 'HORIZONTAL' | 'VERTICAL';
   activeUid?: SessionId | null;

@@ -104,7 +104,8 @@ type ElectronMock = {
   };
   app: {
     getAppPath: () => string;
-    getPath: (name: string) => string;
+    on: (name: 'open-url' | 'open-file' | 'second-instance', listener: () => void) => void;
+    getPath: Electron.App['getPath'];
     quit: () => void;
     runningUnderARM64Translation?: boolean;
     config: {
@@ -162,7 +163,8 @@ const electronMock: ElectronMock = {
   },
   app: {
     getAppPath: () => '/tmp/velocetty-app',
-    getPath: (_name: string) => '/tmp/velocetty-electron-user-data',
+    on: () => {},
+    getPath: () => '/tmp/velocetty-electron-user-data',
     quit: () => {},
     runningUnderARM64Translation: false,
     config: {subscribe: () => {}}
@@ -205,7 +207,7 @@ export const resetElectronMock = () => {
   delete electronMock.default.autoUpdater;
   electronMock.default.screen.getAllDisplays = () => [];
   electronMock.app.getAppPath = () => '/tmp/velocetty-app';
-  electronMock.app.getPath = (_name: string) => '/tmp/velocetty-electron-user-data';
+  electronMock.app.getPath = () => '/tmp/velocetty-electron-user-data';
   electronMock.app.quit = () => {};
   electronMock.app.runningUnderARM64Translation = false;
   electronMock.app.config = {subscribe: () => {}};

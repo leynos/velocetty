@@ -1,6 +1,4 @@
 /** @file Creates and manages the main application window. */
-import {existsSync} from 'node:fs';
-import path from 'node:path';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -8,9 +6,9 @@ import type {BrowserWindowConstructorOptions} from 'electron';
 
 import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
-import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
-import {z} from 'zod';
+import {parseSessionExtraOptions, InvalidSessionExtraOptionsError} from './session-options';
+import {createWindowOptions, launchWorkingDirectory, preservedWorkingDirectory} from './window-setup';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
@@ -18,7 +16,6 @@ import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/sha
 import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
 import type {E2EMarkerSink} from '../config/e2e-marker-sink';
-import {icon, homeDirectory} from '../config/paths';
 import fetchNotifications from '../notifications';
 import notify from '../notify';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
@@ -29,55 +26,12 @@ import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import {clock} from '../utils/clock';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
-import {
-  launchWorkingDirectory as selectLaunchDirectory,
-  preservedWorkingDirectory as selectPreservedDirectory
-} from '../utils/session-working-directory';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
 
-class InvalidSessionExtraOptionsError extends Error {
-  readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
-
-  constructor(message: string) {
-    super(message);
-    this.name = 'InvalidSessionExtraOptionsError';
-  }
-}
-
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
-
-const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
-  .object({
-    cwd: z.string().optional(),
-    splitDirection: z.enum(['HORIZONTAL', 'VERTICAL']).optional(),
-    activeUid: z.string().transform(asSessionId).nullable().optional(),
-    isNewGroup: z.boolean().optional(),
-    rows: z.number().optional(),
-    cols: z.number().optional(),
-    shell: z.string().optional(),
-    shellArgs: z.array(z.string()).optional(),
-    profile: z.string().transform(asProfileId).optional()
-  })
-  .strict();
-
-const parseSessionExtraOptions = (payload: sessionExtraOptions = {}): sessionExtraOptions => {
-  const parsed = sessionExtraOptionsSchema.safeParse(payload);
-  if (parsed.success) return parsed.data;
-
-  const [issue] = parsed.error.issues;
-  if (issue.code === 'unrecognized_keys') {
-    throw new InvalidSessionExtraOptionsError(`Session option "${issue.keys.join(', ')}" is not supported.`);
-  }
-
-  if (issue.path.length > 0) {
-    throw new InvalidSessionExtraOptionsError(`Session option "${String(issue.path[0])}" is invalid: ${issue.message}`);
-  }
-
-  throw new InvalidSessionExtraOptionsError('Session options payload must be an object.');
-};
 
 const handleDroppedURL = (url: string) => {
   const protocol = new URL(url).protocol;
@@ -89,32 +43,6 @@ const handleDroppedURL = (url: string) => {
     return {uid: null, data: url};
   }
 };
-
-/** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
-function createWindowOptions(
-  cfg: configOptions,
-  options: BrowserWindowConstructorOptions
-): BrowserWindowConstructorOptions {
-  return {
-    minWidth: 370,
-    minHeight: 190,
-    backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
-    titleBarStyle: 'hiddenInset',
-    title: 'Hyper.app',
-    // we want to go frameless on Windows and Linux
-    frame: process.platform === 'darwin',
-    transparent: process.platform === 'darwin',
-    icon,
-    show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
-    acceptFirstMouse: true,
-    webPreferences: {
-      nodeIntegration: true,
-      navigateOnDragDrop: true,
-      contextIsolation: false
-    },
-    ...options
-  };
-}
 
 /** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
 function createOutputRouter(
@@ -129,27 +57,6 @@ function createOutputRouter(
   );
   router.register(rpc);
   return router;
-}
-
-/** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
-function launchWorkingDirectory(configuredDirectory: string | undefined): string {
-  return selectLaunchDirectory(
-    {argument: process.argv[1], platform: process.platform, configuredDirectory, homeDirectory},
-    path
-  );
-}
-
-/** Carries a matching pane's valid directory into a new session. Example: preservedWorkingDirectory(cfg, active, profile). */
-function preservedWorkingDirectory(cfg: configOptions, active: Session | undefined, profile: string): string {
-  return selectPreservedDirectory(
-    {preserveCWD: cfg.preserveCWD, active, profile},
-    {
-      isAbsolute: path.isAbsolute,
-      exists: existsSync,
-      read: getWorkingDirectoryFromPID,
-      reportReadError: (error) => console.error(error)
-    }
-  );
 }
 
 /**
@@ -239,8 +146,10 @@ export function newWindow(
     // that can be set before the 'ready' app event
     // and createWindow definition. It's executed in place of
     // the callback passed as parameter, and deleted right after.
-    (app.windowCallback || fn)(window);
+    const initial = app.windowCallback ?? fn;
     app.windowCallback = undefined;
+    fn = undefined;
+    initial(window);
     fetchNotifications(window);
     // auto updates
     if (isDev) {

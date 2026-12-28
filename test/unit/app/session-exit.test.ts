@@ -21,6 +21,15 @@ test('fast default-shell failure retains the diagnostic tab', () => {
   }
 });
 
+test('fast SSH connection failure never retries as a local shell', () => {
+  const options = {kind: 'ssh' as const, shell: '/usr/bin/ssh', shellArgs: ['-p', '2222', 'alice@host']};
+  const outcome = resolveSessionExit(255, 10, options, defaults);
+  expect(outcome).toEqual({kind: 'diagnostic', reason: 'ssh-failed', exitCode: 255, runDuration: 10});
+  if (outcome.kind === 'diagnostic') {
+    expect(formatSessionExitMessage(outcome, options)).toContain('it was not replaced with a local shell');
+  }
+});
+
 test('fast failure retries without shell arguments before changing the shell', () => {
   const customShell = '/missing-shell';
   const retryWithoutArguments = resolveSessionExit(2, 20, {shell: customShell, shellArgs: ['--login']}, defaults);

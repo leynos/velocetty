@@ -1,5 +1,6 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
 import {app} from 'electron';
+import {registerDesktopOpens} from './desktop-opens.js';
 
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink.js';
 import {configWriteState} from './config/config-write-state.js';
@@ -48,6 +49,7 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
+    registerDesktopOpens(app, process.platform, process.argv);
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the

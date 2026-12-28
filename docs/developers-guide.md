@@ -836,6 +836,22 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The SSH activation path starts in `app/desktop-opens.ts` before asynchronous
+configuration. On Windows and Linux, `sshArgument` in
+`app/utils/ssh-arguments.ts` considers only the final launch argument. Separate
+application processes each handle their own launch arguments. The listener also
+accepts Electron's second-instance events when a single-instance owner supplies
+them. macOS delivers `open-url`. The first window drains early callbacks once.
+`sshLaunch` in `lib/actions/ssh-launch.ts` validates the URL and supplies the
+fixed OpenSSH path, separate arguments and `kind: 'ssh'`. The PTY does not
+receive synthesized shell input.
+
+`app/ui/session-options.ts` validates session options. An AppImage discovers
+the environment using the default shell, and the session exit policy reports a
+quick SSH failure without retrying it as a shell. `app/ui/window-setup.ts`
+selects the window options and initial directory. `app/dev-extensions.ts`
+isolates development tools from desktop routing.
+
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
