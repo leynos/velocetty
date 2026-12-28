@@ -200,6 +200,7 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
   const request = replayTestRequest(ports, events);
 
   await runReplay(request, {
+    border: uncalled,
     visible: async (pass) => {
       expect(pass.session.visible).toBe(ports.visible);
       expect(pass.session.commands).toEqual({prepare: ports.commands.prepare});

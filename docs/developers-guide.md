@@ -2154,6 +2154,34 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+- `border.ts` drives delayed-wrap trials at viewport and scrolling-region
+  margins. It writes directly to the parser and suspends application refits
+  between the two writes so a resize cannot change the geometry mid-trial.
+
+#### Delayed wrap
+
+Set `REPORT` to a new scratch directory. The command accepts
+`border <backend> [stress]`. The default backend is `webgl`. Use `canvas` on
+xterm 5.3 or `dom` on the scoped xterm 6 checkout. Each pass checks 32 cases.
+The optional `stress` argument runs 20 passes.
+
+```bash
+for backend in webgl canvas; do
+  xvfb-run -a bun test/replay/run.ts "$REPORT/$backend" border "$backend" stress
+done
+```
+
+For the DOM fallback, save the absolute path of this branch's
+`test/replay/run.ts` in `SCRIPT`. Change to the worktree with the staged xterm
+6 application. The runner passes `--disable-gpu` and checks for mounted rows.
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT/dom" border dom
+```
+
+See the
+[pinned wrap results and evidence files](baud-to-the-bone-baseline.md#circle-ii-delayed-wrap).
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the

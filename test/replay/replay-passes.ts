@@ -56,6 +56,13 @@ export type Session = ReplaySurface & {
 export type SoakSession = Session & {commands: Pick<ReplayCommands, 'prepare' | 'resetProbe'>; soak: SoakPorts};
 type RecoverySession = ReplaySurface & {commands: Pick<ReplayCommands, 'prepare' | 'recovery'>; destination: string};
 type Evidence = ReturnType<typeof replayEvidence>;
+export type Pass = {
+  border: {passes: number; backend: string | undefined};
+  session: Session;
+  evidence: Evidence;
+  soakDurationMs: number;
+  onVisible: Observers['visible'];
+};
 
 export type Pass = {session: Session; evidence: Evidence; onVisible: Observers['visible']};
 export type SoakPass = Pass & {session: SoakSession; soakDurationMs: number};

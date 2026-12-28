@@ -1,134 +1,143 @@
-/** @file Delayed-wrap comparison at the last viewport or scrolling-region cell. */
+/**
+ * @file Run delayed-wrap trials at the last viewport and scrolling-region cells.
+ * The runner compares cursor, wrap, scroll and guard rows with the trace oracle,
+ * retaining failure evidence through injected ports. replay-passes.ts invokes it.
+ */
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import type {Page} from 'playwright';
 import {liveContexts} from './contexts';
+import {compareTrial, type TrialComparison} from './border-comparison';
+import {
+  fileBorderEvidenceWriter,
+  type BorderDifferenceInput,
+  type BorderEvidenceWriter,
+  type BorderTrialRecord
+} from './border-evidence';
+import {resetAndWriteBorderTrace} from './border-probe';
+import {borderTrace, variations, type BorderTrial} from './border-trace';
 
-const actions = {print: 'x', return: '\r', left: '\x1B[D', erase: '\x1B[K'};
-type Action = keyof typeof actions;
-type Trial = {cols: number; rows: number; region: boolean; wrap: boolean; action: Action};
+export {borderTrace, variations} from './border-trace';
+export type {BorderAction, BorderCheckpoint, BorderTraceStep, BorderTrial} from './border-trace';
+export {compareTrial} from './border-comparison';
 
-function expectedX({cols, action}: Trial, scroll: boolean) {
-  const columns = {left: cols - 2, return: 0, erase: cols, print: cols};
-  return scroll ? 1 : columns[action];
+export type BorderBackend = 'WebGL' | 'DOM' | 'Canvas';
+export type BorderLogger = Pick<Console, 'log' | 'warn'>;
+export type BorderRunPorts = Readonly<{evidence: BorderEvidenceWriter; logger: BorderLogger}>;
+export type BorderRunRequest = Readonly<{
+  page: Page;
+  destination: string;
+  passes: number;
+  requested?: string;
+  ports?: BorderRunPorts;
+}>;
+
+const defaultPorts: BorderRunPorts = {evidence: fileBorderEvidenceWriter, logger: console};
+
+/** Example: classifyBackend({contexts: 0, domRows: 1, canvases: 1}) returns DOM. */
+export function classifyBackend({
+  contexts,
+  domRows,
+  canvases
+}: Readonly<{contexts: number; domRows: number; canvases: number}>): BorderBackend | null {
+  if (contexts > 0) return 'WebGL';
+  if (domRows > 0) return 'DOM';
+  if (canvases > 0) return 'Canvas';
+  return null;
 }
 
-/** Example: printing after the right margin moves the guard marker up exactly one row. */
-export function borderTrace(trial: Trial) {
-  const {cols, rows, region, wrap, action} = trial;
-  const bottom = region ? rows - 1 : rows;
-  const guards = region ? '\x1B[1;1HTOP\x1B[' + rows + ';1HEND\x1B[2;' + bottom + 'r' : '';
-  const prefix =
-    guards + '\x1B[?7' + (wrap ? 'h' : 'l') + '\x1B[' + (bottom - 1) + ';1HM\x1B[' + bottom + ';' + cols + 'HX';
-  const scroll = wrap && action === 'print';
-  function checkpoint(scrolled: boolean, x: number) {
-    return {
-      x,
-      y: bottom - 1,
-      wrapped: scrolled,
-      base: scrolled && !region ? 1 : 0,
-      marker: bottom - 2 - Number(scrolled),
-      guards: region ? ['TOP', 'END'] : []
-    };
-  }
-  return [
-    {name: 'margin', input: prefix, expected: checkpoint(false, cols)},
-    {name: action, input: actions[action], expected: checkpoint(scroll, expectedX(trial, scroll))}
-  ];
+async function detectBackend(page: Page): Promise<BorderBackend> {
+  const contexts = await liveContexts(page);
+  const webgl = classifyBackend({contexts, domRows: 0, canvases: 0});
+  if (webgl) return webgl;
+  const domRows = await page.locator('.xterm-rows').count();
+  const dom = classifyBackend({contexts, domRows, canvases: 0});
+  if (dom) return dom;
+  const canvases = await page.locator('.xterm-screen canvas').count();
+  const backend = classifyBackend({contexts, domRows, canvases});
+  assert.ok(backend, 'No terminal renderer mounted');
+  return backend;
 }
 
-async function observe(page: Page, trial: Trial) {
-  return page.evaluate(
-    async ({steps, trial: settings}) => {
-      const {term, writes} = globalThis.__baudProbe;
-      // Isolate parser semantics from asynchronous application refits.
-      const resize = term.resize;
-      term.resize(settings.cols, settings.rows);
-      term.resize = () => {};
-      try {
-        term.reset();
-        writes.length = 0;
-        const results = [];
-        for (const {input} of steps) {
-          await new Promise<void>((resolve) => term.write(input, resolve));
-          const buffer = term.buffer.active;
-          const text = (y: number) => buffer.getLine(buffer.baseY + y)?.translateToString(true);
-          const visible = Array.from({length: settings.rows}, (_, index) => text(index));
-          results.push({
-            x: buffer.cursorX,
-            y: buffer.cursorY,
-            wrapped: buffer.getLine(buffer.baseY + buffer.cursorY)?.isWrapped,
-            base: buffer.baseY,
-            marker: visible.indexOf('M'),
-            guards: settings.region ? [text(0), text(settings.rows - 1)] : []
-          });
-        }
-        return results;
-      } finally {
-        term.resize = resize;
-      }
-    },
-    {steps: borderTrace(trial), trial}
-  );
-}
-
-function* cases() {
-  for (const [cols, rows] of [
-    [80, 24],
-    [81, 25]
-  ] as const) {
-    yield* variations(cols, rows);
-  }
-}
-
-function* variations(cols: number, rows: number) {
-  for (const region of [true, false]) {
-    for (const wrap of [true, false]) {
-      for (const action of ['print', 'return', 'left', 'erase'] as const) yield {cols, rows, region, wrap, action};
+/** Example: retainTrialFailure rethrows the comparison error after a failed evidence write. */
+export async function retainTrialFailure({
+  comparison,
+  input,
+  ports
+}: Readonly<{comparison: TrialComparison; input: BorderDifferenceInput; ports: BorderRunPorts}>): Promise<void> {
+  if (comparison.passed) return;
+  try {
+    await ports.evidence.difference(input);
+  } catch (evidenceError) {
+    // Evidence and logger failures must not mask the assertion that found a regression.
+    try {
+      ports.logger.warn('Could not retain delayed-wrap failure evidence', evidenceError);
+    } catch {
+      // Keep the comparison error as the public failure even when logging fails.
     }
   }
+  throw comparison.error;
 }
 
-/** Example: one pass checks 32 trials and 64 distinct checkpoints. */
-export async function runBorder(page: Page, destination: string, passes: number, requested?: string) {
+async function checkTrial({
+  page,
+  destination,
+  backend,
+  trial,
+  ports
+}: Readonly<{
+  page: Page;
+  destination: string;
+  backend: BorderBackend;
+  trial: BorderTrial;
+  ports: BorderRunPorts;
+}>): Promise<BorderTrialRecord> {
+  const trace = borderTrace(trial);
+  const observed = await resetAndWriteBorderTrace(page, trial);
+  const record = {trial, trace, observed};
+  const comparison = compareTrial(trace, observed);
+  await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
+  return record;
+}
+
+async function collectBorderTrials({
+  page,
+  destination,
+  backend,
+  passes,
+  ports
+}: Readonly<{
+  page: Page;
+  destination: string;
+  backend: BorderBackend;
+  passes: number;
+  ports: BorderRunPorts;
+}>): Promise<BorderTrialRecord[]> {
+  const firstPass: BorderTrialRecord[] = [];
+  for (let pass = 0; pass < passes; pass += 1) {
+    for (const trial of variations()) {
+      const record = await checkTrial({page, destination, backend, trial, ports});
+      if (pass === 0) firstPass.push(record);
+    }
+  }
+  return firstPass;
+}
+
+/** Example: runBorder(page, folder, 1, 'webgl') records 32 trials for the requested backend. */
+export function runBorder(page: Page, destination: string, passes: number, requested?: string): Promise<void> {
+  return runBorderWithPorts({page, destination, passes, requested});
+}
+
+/** Example: runBorderWithPorts(request) writes evidence through the supplied ports. */
+export async function runBorderWithPorts({
+  page,
+  destination,
+  passes,
+  requested,
+  ports = defaultPorts
+}: BorderRunRequest): Promise<void> {
   const backend = await detectBackend(page);
   if (requested) assert.equal(backend.toLowerCase(), requested);
-  const trials = [];
-  for (let pass = 0; pass < passes; pass += 1) {
-    for (const trial of cases()) {
-      const {trace, observed} = await checkTrial(page, destination, backend, trial);
-      if (pass === 0) trials.push({trial, trace, observed});
-    }
-  }
-  await writeFile(path.join(destination, 'border.json'), JSON.stringify({backend, passes, trials}));
-  console.log(backend, passes, trials.length);
-}
-
-async function hasDomRows(page: Page) {
-  return (await page.locator('.xterm-rows').count()) > 0;
-}
-
-async function detectBackend(page: Page) {
-  const contexts = await liveContexts(page);
-  if (contexts > 0) return 'WebGL';
-  if (await hasDomRows(page)) return 'DOM';
-  assert.ok(await page.locator('.xterm-screen canvas').count(), 'No terminal renderer mounted');
-  return 'Canvas';
-}
-
-async function checkTrial(page: Page, destination: string, backend: string, trial: Trial) {
-  const trace = borderTrace(trial);
-  const observed = await observe(page, trial);
-  try {
-    assert.deepEqual(
-      observed,
-      trace.map((step) => step.expected)
-    );
-  } catch (error) {
-    await writeFile(path.join(destination, 'difference.json'), JSON.stringify({backend, trial, trace, observed}));
-    await page.screenshot({path: path.join(destination, 'difference.png')});
-    throw error;
-  }
-  return {trace, observed};
+  const trials = await collectBorderTrials({page, destination, backend, passes, ports});
+  await ports.evidence.report({destination, backend, passes, trials});
+  ports.logger.log(backend, passes, trials.length);
 }

@@ -5,10 +5,12 @@
  */
 import type {_electron} from 'playwright';
 import type {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
+import {replayBackendSettings, type ReplayBackend} from './backend-settings';
 
 export type LaunchPorts = {launchApp: typeof _electron.launch; createProfile: typeof createIsolatedE2EEnvironment};
 export type LaunchSettings = {
-  backend?: 'canvas' | 'dom' | 'webgl';
+  backend?: ReplayBackend;
+  chromiumArgs?: readonly string[];
   seed: string;
   executablePath: string;
   entry: string;
@@ -42,7 +44,7 @@ export async function setup(options: LaunchSettings, {launchApp, createProfile}:
       args: [
         '--no-sandbox',
         '--force-device-scale-factor=1',
-        options.backend === 'dom' ? '--disable-gpu' : '--use-angle=swiftshader',
+        ...(options.chromiumArgs ?? replayBackendSettings(options.backend ?? 'webgl').chromiumArgs),
         entry
       ],
       env: {

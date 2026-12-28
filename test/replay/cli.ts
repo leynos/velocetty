@@ -19,6 +19,7 @@ import {resetProbe} from './probe';
 import {recovery} from './recovery';
 import {checkpointPassSteps} from './replay-checkpoints';
 import {verify, assertFinalSentinel} from './compare';
+import {replayBackendSettings, type ReplayBackend} from './backend-settings';
 
 /** Example: bun test/replay/run.ts dist/replay hidden runs a hidden-tab restore. */
 export function replayOptions(): ReplayRequest {
@@ -30,17 +31,19 @@ export function replayOptions(): ReplayRequest {
     .safeParse(process.argv.at(3));
   if (!result.success) throw new Error('Unknown replay mode');
   const mode = result.data;
-  const backend = z.enum(['canvas', 'dom', 'webgl']).default('webgl').parse(process.argv.at(4));
+  const backend: ReplayBackend = z.enum(['canvas', 'dom', 'webgl']).default('webgl').parse(process.argv.at(4));
+  const backendSettings = replayBackendSettings(backend);
   return {
     launch: {
       backend,
+      chromiumArgs: backendSettings.chromiumArgs,
       seed: JSON.stringify({
         config: {
           shell: '/bin/bash',
           shellArgs: ['--noprofile', '--norc'],
           fontFamily: 'DejaVu Sans Mono',
           fontSize: 14,
-          webGLRenderer: backend === 'webgl',
+          webGLRenderer: backendSettings.webGLRenderer,
           webGLRendererMaxContexts: 1
         },
         plugins: [],
