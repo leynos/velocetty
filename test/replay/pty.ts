@@ -14,8 +14,7 @@ import manifest from './fixtures/synthetic-v1/manifest.json';
 import {cuts, previousDeadline} from './schedule';
 import type {PtyFiles} from './pty-files';
 
-/** Example: prepare(page, profile.tempHome, null, localPtyFiles) starts the default fixture. */
-export async function prepare(page: Page, home: string, size: {columns: number; rows: number} | null, io: PtyFiles) {
+async function handshake(page: Page, home: string, io: PtyFiles) {
   await waitForRendererReady(page, 45_000);
   await page.locator('.xterm').first().click();
   await io.copyFile(new URL('writer.ts', import.meta.url), path.join(home, 'writer.ts'));
@@ -30,6 +29,11 @@ export async function prepare(page: Page, home: string, size: {columns: number; 
   await io.writeFile(path.join(home, files.go), '');
   await waitForCondition(async () => !(await io.exists(path.join(home, files.go))), 10_000, 'PTY handshake timed out');
   await waitForFit(page);
+}
+
+/** Example: prepare(page, profile.tempHome, null, localPtyFiles) starts the default fixture. */
+export async function prepare(page: Page, home: string, size: {columns: number; rows: number} | null, io: PtyFiles) {
+  await handshake(page, home, io);
   return installProbe(page, size, {kind: 'performance'});
 }
 

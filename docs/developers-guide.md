@@ -1993,9 +1993,15 @@ Electron and removes the profile if launch fails. `replay-passes.ts` runs the
 selected pass. `replay-visible.ts` validates delivered prefixes and assembles
 the visible report using package versions supplied by the CLI. `replay-soak.ts`
 collects timing and memory for each repeated cycle. `run-evidence.ts` writes
-evidence independently of the observer callbacks. `recovery.ts` persists each
-restore frame before requesting another from the read-only iterator in
-`presentation.ts`.
+evidence independently of the observer callbacks. The caller groups launch,
+fixture, clock, PTY and evidence adapters by purpose and supplies dependency
+versions as configuration. The PTY completes its shell handshake before
+installing the terminal probe.
+
+`recovery-driver.ts` drives the surface and PTY through browser ports.
+`recovery-observer.ts` records stages and saves each restore frame before
+requesting another from the read-only iterator in `presentation.ts`.
+`recovery.ts` composes those observations into a report and checks the verdict.
 
 The Linux aarch64 job installs `fontconfig` and `ttf-bitstream-vera` during x64
 snapshot sysroot preparation. These host packages let the replay checks resolve

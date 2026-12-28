@@ -15,16 +15,17 @@ export type ReplayRequest = {
   launch: LaunchSettings;
   config: {
     mode?: RecoveryMode | '--soak' | undefined;
+    dependencies: import('./replay-passes').Session['dependencies'];
     destination: string;
     rendererUtilsPath: string;
     soakDurationMs: number;
   };
-  ports: LaunchPorts & {
-    dependencies: import('./replay-passes').Session['dependencies'];
-    now: () => number;
-    ptyFiles: PtyFiles;
-    readFixture: () => Promise<Buffer>;
-    createEvidence: typeof replayEvidence;
+  ports: {
+    launch: LaunchPorts;
+    fixture: {readFixture: () => Promise<Buffer>};
+    clock: {now: () => number};
+    pty: PtyFiles;
+    evidence: {createEvidence: typeof replayEvidence};
   };
   observe: Observers;
 };
@@ -33,9 +34,9 @@ async function startReplay(
   evidence: ReturnType<typeof replayEvidence>
 ) {
   try {
-    const trace = await ports.readFixture();
+    const trace = await ports.fixture.readFixture();
     if (digest(trace) !== manifest.rawBytes.sha256) throw new Error('Fixture hash changed');
-    return {...(await setup(launch, ports)), trace};
+    return {...(await setup(launch, ports.launch)), trace};
   } catch (error) {
     await afterFailure('write report', () => evidence.failure(config.mode, manifest.rawBytes, error));
     throw error;
@@ -46,8 +47,8 @@ async function startReplay(
 export async function runReplay(options: ReplayRequest, passes = replayPasses) {
   const {config, ports, observe} = options;
   const {destination, mode, soakDurationMs} = config;
-  const {now} = ports;
-  const evidence = ports.createEvidence(destination);
+  const {now} = ports.clock;
+  const evidence = ports.evidence.createEvidence(destination);
   await evidence.prepare();
   const {app, profile, trace} = await startReplay(options, evidence);
   try {
@@ -56,13 +57,13 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
       app,
       page,
       home: profile.tempHome,
-      dependencies: ports.dependencies,
+      dependencies: config.dependencies,
       trace,
       destination,
       now,
       rendererUtilsPath: config.rendererUtilsPath,
       lang: options.launch.locale,
-      ptyFiles: ports.ptyFiles
+      ptyFiles: ports.pty
     };
     await dispatchPass({session, evidence, soakDurationMs, onVisible: observe.visible}, passes, mode, observe.recovery);
   } catch (error) {

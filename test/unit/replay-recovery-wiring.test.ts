@@ -7,6 +7,7 @@ import {readFile} from 'node:fs/promises';
 import type {ElectronApplication, Page} from 'playwright';
 import {recovery} from '../replay/recovery';
 import type {recoveryEvidence} from '../replay/recovery-evidence';
+import {createRecoveryObserver} from '../replay/recovery-observer';
 import {buildRecoveryReport} from '../replay/recovery-report';
 import {verifyRecoveryVerdict} from '../replay/recovery-verdict';
 import type {snapshot} from '../replay/probe';
@@ -16,8 +17,8 @@ import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 type RecoveryPorts = NonNullable<Parameters<typeof recovery>[1]>;
 type Input = Parameters<typeof recovery>[0];
 type State = Awaited<ReturnType<typeof snapshot>>;
-type Frame = Awaited<ReturnType<RecoveryPorts['reference']>>;
-type Scenario = Awaited<ReturnType<RecoveryPorts['drive']>>;
+type Frame = Awaited<ReturnType<RecoveryPorts['scenario']['reference']>>;
+type Scenario = Awaited<ReturnType<RecoveryPorts['scenario']['drive']>>;
 type Journal = ReturnType<typeof recoveryEvidence>;
 
 function makeState(trace: Buffer): State {
@@ -115,17 +116,27 @@ function unexpected(): never {
 
 function makePorts(scenario: Scenario, reference: Frame, journal: Journal, events: string[]): RecoveryPorts {
   return {
-    createJournal: () => journal,
-    retain: async (_destination, _mode, run) =>
-      run({initial: () => {}, delivery: () => {}, restore: () => {}, pair: () => {}}),
-    driver: {hide: unexpected, liveContexts: unexpected, snapshot: unexpected, deliverSchedule: unexpected},
-    drive: async () => scenario,
-    reference: async () => reference,
-    fonts: async () => [],
-    measure: buildRecoveryReport,
-    verify: (measurement) => {
-      events.push('verdict');
-      verifyRecoveryVerdict(measurement);
+    evidence: {
+      createJournal: () => journal,
+      retain: async (_destination, _mode, run) =>
+        run({initial: () => {}, delivery: () => {}, restore: () => {}, pair: () => {}}),
+      createObserver: createRecoveryObserver
+    },
+    scenario: {
+      browser: {hide: unexpected, liveContexts: unexpected, snapshot: unexpected, deliverSchedule: unexpected},
+      drive: async (_input, observe) => {
+        await observe({type: 'stage', stage: 'hide'});
+        return scenario;
+      },
+      reference: async () => reference,
+      fonts: async () => []
+    },
+    report: {
+      measure: buildRecoveryReport,
+      verify: (measurement) => {
+        events.push('verdict');
+        verifyRecoveryVerdict(measurement);
+      }
     }
   };
 }
@@ -141,7 +152,7 @@ test('recovery retains its measured report before the real verdict rejects stale
 
   await expect(recovery(makeInput(trace), ports)).rejects.toThrow('mismatch');
 
-  expect(events).toEqual(['stage:reference', 'stage:comparison', 'report', 'verdict']);
+  expect(events).toEqual(['stage:hide', 'stage:reference', 'stage:comparison', 'report', 'verdict']);
   expect(retainedReports).toHaveLength(1);
   expect(retainedReports[0]).toMatchObject({
     signature: recovered.signature,

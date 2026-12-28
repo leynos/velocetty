@@ -29,7 +29,13 @@ test('a secondary cleanup failure retains its original error in the warning', as
 });
 
 type Request = Parameters<typeof runReplay>[0];
-type Options = Request['ports'] & Request['config'] & Omit<Request['launch'], 'seed'> & Pick<Request, 'observe'>;
+type Ports = Request['ports'];
+type Options = Ports['launch'] &
+  Ports['evidence'] &
+  Ports['clock'] &
+  Ports['fixture'] & {ptyFiles: Ports['pty']} & Request['config'] &
+  Omit<Request['launch'], 'seed'> &
+  Pick<Request, 'observe'>;
 
 const validFixture = () => readFile(new URL('../replay/fixtures/synthetic-v1/trace.bin', import.meta.url));
 
@@ -66,13 +72,18 @@ function options(destination: string, overrides: Partial<Options>): Request {
     soakDurationMs,
     observe,
     destination: folder,
-    ...ports
+    dependencies,
+    now,
+    ptyFiles,
+    createEvidence,
+    readFixture,
+    ...launch
   } = values;
   return {
     launch: {executablePath, entry, locale, fontConfigPath, seed: '{}'},
-    config: {destination: folder, mode, rendererUtilsPath, soakDurationMs},
+    config: {destination: folder, dependencies, mode, rendererUtilsPath, soakDurationMs},
     observe,
-    ports
+    ports: {launch, clock: {now}, fixture: {readFixture}, evidence: {createEvidence}, pty: ptyFiles}
   };
 }
 

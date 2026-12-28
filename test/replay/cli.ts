@@ -42,19 +42,18 @@ export function replayOptions(): ReplayRequest {
       fontConfigPath: path.resolve('test/replay/fonts.conf')
     },
     config: {
+      dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
       destination,
       mode,
       soakDurationMs: 600_000,
       rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js')
     },
     ports: {
-      dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
-      createEvidence: replayEvidence,
-      ptyFiles: localPtyFiles,
-      now: () => performance.now(),
-      launchApp: (options) => _electron.launch(options),
-      readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url)),
-      createProfile: createIsolatedE2EEnvironment
+      evidence: {createEvidence: replayEvidence},
+      pty: localPtyFiles,
+      clock: {now: () => performance.now()},
+      launch: {launchApp: (options) => _electron.launch(options), createProfile: createIsolatedE2EEnvironment},
+      fixture: {readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url))}
     },
     observe: {
       visible: (samples) =>
