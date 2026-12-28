@@ -6,7 +6,7 @@
  */
 import {fileURLToPath, URL} from 'node:url';
 
-type Refusal = 'control-character' | 'invalid-encoding' | 'unsupported-scheme' | 'malformed-url';
+export type Refusal = 'control-character' | 'invalid-encoding' | 'unsupported-scheme' | 'malformed-url';
 type DroppedInput = {ok: true; data: string} | {ok: false; reason: Refusal};
 type ConvertPath = (url: URL, options: {windows: boolean}) => string;
 

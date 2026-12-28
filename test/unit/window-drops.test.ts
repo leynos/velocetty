@@ -11,6 +11,7 @@ function missingHandler(): never {
 
 function windowFixture() {
   const events: unknown[] = [];
+  const warnings: unknown[] = [];
   let navigate: Parameters<DropWindow['on']>[1] = missingHandler;
   let open: Parameters<DropWindow['setWindowOpenHandler']>[0] = missingHandler;
   const window: DropWindow = {
@@ -22,8 +23,10 @@ function windowFixture() {
       open = handler;
     }
   };
-  registerWindowDrops(window, {emit: (event, input) => events.push({event, input})}, 'linux');
-  return {navigate, open, events};
+  registerWindowDrops(window, {emit: (event, input) => events.push({event, input})}, 'linux', (warning) =>
+    warnings.push(warning)
+  );
+  return {navigate, open, events, warnings};
 }
 
 const link = "https://example.org/O'Brien?arg=x&mode=2";
@@ -33,30 +36,35 @@ for (const [url, data] of [
   ['file:///tmp/two%20words', '/tmp/two words']
 ] as const) {
   test(`each window route sends ${url} exactly once for deferred quoting`, () => {
-    const {navigate, open, events} = windowFixture();
+    const {navigate, open, events, warnings} = windowFixture();
     const expected = {event: 'session data send', input: {uid: null, data, escaped: true}};
     navigate({preventDefault: () => events.push('prevented')}, url);
     expect(events).toEqual(['prevented', expected]);
     events.length = 0;
     expect(open({url})).toEqual({action: 'deny'});
     expect(events).toEqual([expected]);
+    expect(warnings).toEqual([]);
   });
 }
 
-for (const [url, action] of [
-  ['about:blank', 'allow'],
-  ['mailto:hello@example.org', 'allow'],
-  ['file:///bad%ZZ', 'allow'],
-  ['https://example.org/a\nb', 'deny'],
-  ['HtTp://example.org/\u009B', 'deny'],
-  ['https://[invalid', 'deny'],
-  ['ht\ttps://example.org', 'deny'],
-  ['\0https://example.org', 'deny']
+for (const [url, action, category] of [
+  ['about:blank', 'allow', 'unsupported-scheme'],
+  ['mailto:hello@example.org', 'allow', 'unsupported-scheme'],
+  ['file:///bad%ZZ', 'allow', 'invalid-encoding'],
+  ['file:///private%20name%0Asecret', 'allow', 'control-character'],
+  ['https://example.org/a\nb', 'deny', 'control-character'],
+  ['HtTp://example.org/\u009B', 'deny', 'control-character'],
+  ['https://[invalid', 'deny', 'malformed-url'],
+  ['ht\ttps://example.org', 'deny', 'control-character'],
+  ['\0https://example.org', 'deny', 'control-character']
 ] as const) {
   test(`refused navigation ${JSON.stringify(url)} keeps the session and returns ${action} for opens`, () => {
-    const {navigate, open, events} = windowFixture();
+    const {navigate, open, events, warnings} = windowFixture();
     navigate({preventDefault: () => events.push('prevented')}, url);
+    const navigation = {operation: 'dropped-link', handler: 'will-navigate', category};
+    expect(warnings).toStrictEqual([navigation]);
     expect(open({url})).toEqual({action});
+    expect(warnings).toStrictEqual([navigation, {operation: 'dropped-link', handler: 'window-open', category}]);
     expect(events).toEqual(['prevented']);
   });
 }
