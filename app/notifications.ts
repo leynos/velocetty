@@ -23,6 +23,20 @@ const notificationSchema = z
   .loose();
 const notificationMessageSchema = z.union([z.literal(''), notificationSchema]);
 
+/** Example: receiveNotification({text: 'Update'}, show) delivers a message without a link. */
+export function receiveNotification(input: unknown, show: (message: z.output<typeof notificationSchema>) => void) {
+  const message = notificationMessageSchema.parse(input || '');
+  if (message === '') {
+    console.log('No matching notification messages');
+    return;
+  }
+  const original = z.object({url: z.unknown().optional()}).parse(input).url;
+  if (!message.url && !absentLinks.has(original)) {
+    console.warn('[notification]', {category: 'invalid-web-link'});
+  }
+  show(message);
+}
+
 export default function fetchNotifications(win: BrowserWindow) {
   const {rpc} = win;
   const retry = (err?: Error) => {
@@ -40,17 +54,7 @@ export default function fetchNotifications(win: BrowserWindow) {
   })
     .then((res) => res.json())
     .then((data) => {
-      const message = notificationMessageSchema.parse(data.message || '');
-      if (message === '') {
-        console.log('No matching notification messages');
-      } else {
-        const original: unknown = data.message.url;
-        if (!message.url && !absentLinks.has(original)) {
-          console.warn('[notification]', {category: 'invalid-web-link'});
-        }
-        rpc.emit('add notification', message);
-      }
-
+      receiveNotification(data.message, (message) => rpc.emit('add notification', message));
       retry();
     })
     .catch(retry);

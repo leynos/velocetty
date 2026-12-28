@@ -18,7 +18,7 @@ function desktop(platform: string, args: string[], fail = false) {
     webContents: contents,
     rpc: {emit: () => received.push('file')}
   });
-  const bind = () => {
+  const bind = (initial?: (window: Electron.BrowserWindow) => void) => {
     app.getLastFocusedWindow = () => window;
     return queue.bind(
       window,
@@ -29,12 +29,12 @@ function desktop(platform: string, args: string[], fail = false) {
         },
         failed: () => received.push('failed')
       },
-      undefined,
+      initial,
       () => received.push('default')
     );
   };
   const open = (url: string) => app.emit('open-url', {preventDefault() {}}, url);
-  return {app, received, bind, open, contents};
+  return {app, received, bind, open, contents, window};
 }
 
 for (const platform of ['win32', 'linux']) {
@@ -97,4 +97,19 @@ test('a PTY factory failure does not discard the next file', () => {
   } finally {
     warn.mockRestore();
   }
+});
+
+test('a desktop activation creates a window when the last one has closed', () => {
+  const {app, received, bind, open, window} = desktop('darwin', []);
+  let ready: (() => void) | undefined;
+  app.getLastFocusedWindow = () => null;
+  app.createWindow = (initial) => {
+    ready = bind(initial);
+    return window;
+  };
+  open('ssh://host.invalid');
+  expect(received).toEqual([]);
+  expect(ready).toBeDefined();
+  ready?.();
+  expect(received).toEqual(['host.invalid']);
 });
