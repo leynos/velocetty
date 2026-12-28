@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
 
 import {droppedInput} from '../../app/utils/dropped-url';
-import {submitDroppedPath} from '../../app/utils/shell-literal';
+import {insertDroppedPath} from '../../app/ui/session-input';
 
 const url = "https://example.org/O'Brien?a=1&b=$name;more";
 
@@ -11,7 +11,12 @@ function writesFor(value: string, foreground: string) {
   const writes: string[] = [];
   const session = {shell: 'bash', pty: {process: foreground}, write: (data: string) => writes.push(data)};
   const input = droppedInput(value);
-  if (input?.escaped) submitDroppedPath(session, input.data, 'darwin');
+  if (input?.escaped)
+    insertDroppedPath(session, input.data, {
+      platform: 'darwin',
+      foregroundExecutable: () => foreground,
+      report: () => {}
+    });
   return writes;
 }
 
