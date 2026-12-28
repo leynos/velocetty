@@ -69,7 +69,11 @@ export async function retainContextEvidence<T>(
   } catch (error) {
     // Keep this independent of concurrent image journal writes and off the measured path.
     const peak = sampledPeak(data.initial ?? 0, data.delivery.peak, data.restore.peak, data.pairs);
-    await writeFile(path.join(destination, `${mode}-contexts.json`), JSON.stringify({...data, sampledPeak: peak}));
+    try {
+      await writeFile(path.join(destination, `${mode}-contexts.json`), JSON.stringify({...data, sampledPeak: peak}));
+    } catch {
+      console.warn('Could not retain recovery context evidence', {mode});
+    }
     throw error;
   }
 }

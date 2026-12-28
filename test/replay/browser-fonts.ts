@@ -7,7 +7,7 @@ import {createFontSampleEvaluator, createFontSampleSession, withFontSample} from
 import {readFontOptions} from './probe';
 
 /** Example: measure the mounted terminal before comparing its glyphs with the baseline. */
-export async function mountAndMeasureTerminalFonts(page: Page) {
+export async function mountMeasureAndRemoveFontSample(page: Page) {
   const {fontFamily, fontSize} = await readFontOptions(page);
   if (!fontFamily || !fontSize) throw new Error('Missing mounted terminal font settings');
   return withFontSample({

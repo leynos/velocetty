@@ -6,9 +6,9 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ReplayMismatch} from './compare';
 import {retainFrame} from './retain-frame';
-import type {captureFrame} from './presentation';
+import type {paintAndCaptureUntilCurrent} from './presentation';
 
-type Frame = Awaited<ReturnType<typeof captureFrame>>;
+type Frame = Awaited<ReturnType<typeof paintAndCaptureUntilCurrent>>;
 
 /** Example: buildVisibleReport({samples: []}, [], {}) adds fonts and controls without reading a page. */
 export const buildVisibleReport = <T extends object, Fonts, Controls>(

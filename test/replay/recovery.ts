@@ -13,7 +13,7 @@ import {recoveryEvidence, retainContextEvidence, type ContextJournal} from './re
 import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
 import {metadata} from './metrics';
-import {mountAndMeasureTerminalFonts} from './browser-fonts';
+import {mountMeasureAndRemoveFontSample} from './browser-fonts';
 import {digest} from './digest';
 import {paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
@@ -36,6 +36,10 @@ type Input = {
 
 async function paintAndReadFrame(page: Page) {
   await paint(page);
+  return readPresentedFrame(page);
+}
+
+async function readPresentedFrame(page: Page) {
   const image = await picture(page);
   const state = await snapshot(page);
   return {image, state, signature: fingerprint(state, digest(image))};
@@ -137,7 +141,7 @@ const browserRecovery = {
   retain: retainContextEvidence,
   drive: driveScenario,
   reference: (input: Input) => runReferenceReplay(input, resetProbe, deliverSchedule),
-  fonts: mountAndMeasureTerminalFonts,
+  fonts: mountMeasureAndRemoveFontSample,
   measure: buildRecoveryReport,
   verify: verifyRecoveryVerdict
 };

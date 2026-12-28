@@ -12,7 +12,7 @@ type WriteSample = {data: string; lag: number};
 type Probe = {term: Terminal; inject: Terminal['write']; writes: WriteSample[]; frames: number[]};
 // Each replay owns an isolated Electron profile and renderer. Playwright
 // serializes callbacks across that process boundary, so a Node closure cannot
-// hold the terminal through tab changes. Only installProbe publishes this
+// hold the terminal through tab changes. Only publishProbe publishes this
 // renderer-local value. Reads use withProbe and release its handle afterwards.
 declare global {
   var __baudProbe: Probe;
@@ -21,15 +21,25 @@ declare global {
 /** Example: installProbe(page) observes the original terminal across tab changes. */
 export async function installProbe(page: Page, size: {columns: number; rows: number} | null = manifest.geometry) {
   await installTerminalObserver(page);
-  await page.evaluate((geometry) => {
+  await publishProbe(page);
+  if (size) await resizeProbeTerminal(page, size);
+  await resetProbe(page);
+}
+
+/** Example: apply the pinned grid only for fixed-size replay scenarios. */
+async function resizeProbeTerminal(page: Page, size: {columns: number; rows: number}) {
+  await page.evaluate(({columns, rows}) => globalThis.__baudProbe.term.resize(columns, rows), size);
+}
+
+/** Publish the observer and bind the original writer once per disposable document. */
+async function publishProbe(page: Page) {
+  await page.evaluate(() => {
     const terminal: unknown = globalThis.__velocettyRestoreCapture?.terminal;
     if (!terminal) throw new Error('No active terminal');
     // SAFETY: The existing restore fixture returns a mounted xterm instance.
     const term = terminal as Terminal;
     const state: Probe = {term, inject: term.write.bind(term), writes: [], frames: []};
     globalThis.__baudProbe = state;
-    if (geometry) term.resize(geometry.columns, geometry.rows);
-    term.reset();
     const write = term.write.bind(term);
     term.write = (chunk, callback) => {
       const started = performance.now();
@@ -47,7 +57,7 @@ export async function installProbe(page: Page, size: {columns: number; rows: num
       requestAnimationFrame(record);
     };
     requestAnimationFrame(record);
-  }, size);
+  });
 }
 
 async function withProbe<T>(page: Page, read: (probe: Probe) => T | Promise<T>) {

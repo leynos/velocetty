@@ -4,7 +4,7 @@
  */
 import {type fingerprint, mismatch} from './compare';
 import type {RecoveryMode} from './surfaces';
-import type {mountAndMeasureTerminalFonts} from './browser-fonts';
+import type {mountMeasureAndRemoveFontSample} from './browser-fonts';
 
 type Signature = ReturnType<typeof fingerprint>;
 /** Example: no sampled match gives null latency even when the later settled frame matches. */
@@ -44,7 +44,7 @@ type RecordedScenario = {
 /** Example: buildRecoveryReport uses only completed observations and never starts a browser probe. */
 export function buildRecoveryReport<S extends RecordedScenario, R extends RecordedFrame>(
   mode: RecoveryMode,
-  platformFonts: Awaited<ReturnType<typeof mountAndMeasureTerminalFonts>>,
+  platformFonts: Awaited<ReturnType<typeof mountMeasureAndRemoveFontSample>>,
   scenario: S & {recovered: R},
   reference: R
 ) {

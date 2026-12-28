@@ -363,3 +363,21 @@ test('first observed current image is independent of the settled comparison', ()
     recoveryDecision(expected, {cells: 'bad', picture: 'stale'}, [stale, current, {...current, elapsed: 30}])
   ).toEqual({latency: 16, firstCurrentSample: 1, difference: {cells: true, picture: true}});
 });
+
+test('presentation commands precede each capture and the reader only supplies bytes', async () => {
+  const order: string[] = [];
+  const fresh = Buffer.from('fresh');
+  const pictures = [Buffer.from('stale'), fresh];
+  const frame = await captureUntilCurrent(
+    async () => {
+      order.push('read');
+      return pictures.shift() ?? Buffer.alloc(0);
+    },
+    [digest(fresh)],
+    async () => {
+      order.push('paint');
+    }
+  );
+  expect(frame.attempts).toBe(2);
+  expect(order).toEqual(['paint', 'read', 'paint', 'read']);
+});

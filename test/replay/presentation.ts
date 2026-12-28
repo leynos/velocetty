@@ -43,12 +43,13 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>, now: () =
   return {schedule, filmstrip};
 }
 
-/** Example: captureFrame(page, hash) reads the settled frame and any preceding delayed image. */
-export async function captureFrame(page: Page, accepted: readonly string[]) {
-  return captureUntilCurrent(async () => {
-    await paint(page);
-    return picture(page);
-  }, accepted);
+/** Example: paintAndCaptureUntilCurrent(page, hash) reads the settled frame and any preceding delayed image. */
+export async function paintAndCaptureUntilCurrent(page: Page, accepted: readonly string[]) {
+  return captureUntilCurrent(
+    () => picture(page),
+    accepted,
+    () => paint(page)
+  );
 }
 
 /** Sample bounded paint opportunities immediately after a pane becomes visible. */

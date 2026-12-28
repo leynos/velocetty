@@ -202,11 +202,14 @@ predate the timed writer and should be kept separate.
 
 Block promotion on any other cell, cursor, prefix or settled picture mismatch,
 missing sentinel, or excess live context. Investigate delayed first frames.
-Repeat three times on the same idle host before acting on performance. Roll
-back a candidate if median p95 lag, frame interval, restore time or working set
-rises by more than 20% across paired runs. Keep the prior lockfile and build
-available for a direct rerun. Hardware and packaged qualification remain
-separate requirements under #322.
+Each checkpoint allows at most twelve captures. A delay means the first capture
+missed both calibrated images. The fast lane checks the attempt count and delay
+flag together and always requires a calibrated settled picture. Repeat three
+times on the same idle host before acting on performance. Roll back a candidate
+if median p95 lag, frame interval, restore time or working set rises by more
+than 20% across paired runs. Keep the prior lockfile and build available for a
+direct rerun. Hardware and packaged qualification remain separate requirements
+under #322.
 
 ## Keep fault injection separate from delivery
 

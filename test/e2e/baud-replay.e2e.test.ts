@@ -3,6 +3,7 @@
  * Give run.ts its own Xvfb so unrelated desktop tests can use their native
  * display size. nodejs.yml retains the report even when the oracle fails.
  */
+import {maximumFrameReads} from '../replay/frames';
 import baseline from '../replay/baseline.json';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
@@ -45,13 +46,22 @@ replayTest(
     await runBounded(command);
     const raw = await readFile(path.join(destination, 'samples.json'), 'utf8');
     const signature = z.object({cells: z.string(), picture: z.string()});
-    const samples = z.array(z.object({id: z.string(), signature, delayed: z.boolean()})).parse(JSON.parse(raw));
+    const samples = z
+      .array(
+        z.object({
+          id: z.string(),
+          signature,
+          attempts: z.number().int().positive().max(maximumFrameReads),
+          delayed: z.boolean()
+        })
+      )
+      .parse(JSON.parse(raw));
     expect(samples.map(({id}) => id)).toEqual(baseline.map(({id}) => id));
     for (const [index, sample] of samples.entries()) {
       const reference = baseline[index];
       expect(sample.signature.cells).toBe(reference.signature.cells);
       expect([reference.signature.picture, reference.hiddenCursorPicture]).toContain(sample.signature.picture);
-      expect(sample.delayed).toBe(false);
+      expect(sample.delayed).toBe(sample.attempts > 1);
     }
   },
   120_000

@@ -8,7 +8,7 @@ import {writeFinalNegativeControls} from './fault-controls';
 import {corruptCell, snapshot} from './probe';
 import {picture, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
-import {mountAndMeasureTerminalFonts} from './browser-fonts';
+import {mountMeasureAndRemoveFontSample} from './browser-fonts';
 import {metadata, verifyVisualEnvironment} from './metrics';
 import type {ElectronApplication, Page} from 'playwright';
 import {checkpointPictures, verifiedVisiblePass} from './visible-verdict';
@@ -146,6 +146,7 @@ async function measureCheckpoint(page: Page, point: Checkpoint, input: Awaited<R
     ...delivery,
     signature,
     contexts,
+    attempts: frame.attempts,
     delayed: frame.delayed,
     picture: frame.picture
   };
@@ -189,14 +190,16 @@ async function runSoak({session, options, evidence}: Pass) {
   await repeatSoak(session.now, options.soakDurationMs, cycle, evidence.soak);
 }
 
-async function retainAndVerifyEnvironment(
-  {page, app, rendererUtilsPath}: Session,
-  evidence: ReturnType<typeof replayEvidence>
-) {
+async function readVisualEnvironment({page, app, rendererUtilsPath}: Session) {
   const {display, viewport, angle} = await metadata(app, rendererUtilsPath);
-  const fonts = await mountAndMeasureTerminalFonts(page);
   const scale = await page.evaluate(() => devicePixelRatio);
-  const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
+  return {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale};
+}
+
+async function retainAndVerifyEnvironment(session: Session, evidence: ReturnType<typeof replayEvidence>) {
+  const environment = await readVisualEnvironment(session);
+  const fonts = await mountMeasureAndRemoveFontSample(session.page);
+  const visual = {...environment, fonts};
   await evidence.visualEnvironment(visual);
   verifyVisualEnvironment(visual);
   return fonts;
