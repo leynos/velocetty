@@ -39,3 +39,13 @@ test('cap the displayed selector list without hiding changed findings', () => {
   expect(calls[0][1]).toBe('Retired CSS selectors: ' + hooks.slice(0, 5).join(', ') + ' and 1 more. See ' + guide);
   expect(calls).toHaveLength(2);
 });
+
+test('profile findings share one notification history per plug-in', () => {
+  const {calls, reporter} = setup();
+  reporter.reportPluginHooks('alpha', ['tab_tab', 'header_header', 'tab_tab']);
+  reporter.reportPluginHooks('alpha', ['header_header', 'tab_tab']);
+  reporter.reportPluginHooks('alpha', []);
+  reporter.reportPluginHooks('alpha', ['tab_tab']);
+  expect(calls).toHaveLength(2);
+  expect(calls[0][1]).toBe('Retired CSS selectors: .header_header, .tab_tab. See ' + guide);
+});

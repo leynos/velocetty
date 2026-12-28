@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 
 import {initialize as remoteInitialize} from '@electron/remote/main';
-import {app, BrowserWindow, Menu, screen, session} from 'electron';
+import {app, BrowserWindow, ipcMain, Menu, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
 import parseUrl from 'parse-url';
@@ -15,6 +15,8 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
+import {pluginCssAdvice} from './plugin-css-composition';
+import {registerPluginCssReader} from './plugin-css-advice';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
@@ -55,6 +57,7 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
+registerPluginCssReader(ipcMain, pluginCssAdvice.read);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
@@ -245,6 +248,18 @@ function configureProtocolClient(): void {
   });
 }
 
+/**
+ * Initialize plug-in hooks before the first menu and CSS inspection.
+ * Example: initializePluginViews(makeMenu) registers the menu for configuration changes.
+ */
+function initializePluginViews(makeMenu: () => void) {
+  plugins.onApp(app);
+  makeMenu();
+  plugins.subscribe(plugins.onApp.bind(undefined, app));
+  pluginCssAdvice.start(plugins.pluginCssPorts(notify));
+  config.subscribe(makeMenu);
+}
+
 /** What the shared start-up sequence supplies once the configuration is ready. */
 export type StartMainProcessOptions = Readonly<{
   /**
@@ -404,11 +419,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           Menu.setApplicationMenu(AppMenu.buildMenu(menu));
         };
 
-        plugins.onApp(app);
-        makeMenu();
-        plugins.subscribe(plugins.onApp.bind(undefined, app));
-        plugins.watchPluginCss(notify);
-        config.subscribe(makeMenu);
+        initializePluginViews(makeMenu);
         configureProtocolClient();
       })
       .catch((error) => {

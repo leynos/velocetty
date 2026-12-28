@@ -17,12 +17,12 @@ import type {IpcMainWithCommands} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
-import {describeError} from './utils/error-code';
-import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
+import {createPluginSettingsPersistence} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
-import {startPluginCssAdvice, type PluginCssPorts} from './plugin-css-advice';
+import type {PluginCssPorts} from './plugin-css-advice';
+import {pluginCssAdvice} from './plugin-css-composition';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
 import {install} from './plugins/install';
@@ -512,22 +512,23 @@ function decorateClass(base: any, key: string) {
   return decorateEntity(base, key, 'function');
 }
 
-let readCssFindings: ReturnType<typeof startPluginCssAdvice> = () => ({});
-
-/** Start the notification command once, after onApp. Example: watchPluginCss(notify). */
-export function watchPluginCss(notifyUser: PluginCssPorts['notify']) {
-  readCssFindings = startPluginCssAdvice({
-    getConfig: config.getConfig,
+/** Example: pluginCssPorts(notify) supplies merged profiles and the latest module list. */
+export function pluginCssPorts(notifyUser: PluginCssPorts['notify']): PluginCssPorts {
+  return {
+    getConfigs: () => {
+      const profiles = new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)]);
+      return Array.from(profiles, (profile) => config.decorateProfileConfig(profile, (base) => base));
+    },
     getModules: () => modules,
     deprecatedClasses: config.getDeprecatedCSS,
     notify: notifyUser,
     onConfigChange: config.subscribe,
     onPluginChange: subscribe
-  });
+  };
 }
 
-/** Query the last completed inspection. Example: getDeprecatedConfig() returns {} for clean CSS. */
-export const getDeprecatedConfig = () => readCssFindings();
+/** The remote module exposes the same reader as IPC. Before startup it throws a pending error. */
+export const getDeprecatedConfig = pluginCssAdvice.read;
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');
@@ -607,7 +608,6 @@ ipcMain.handle('child_process.execFile', (_event, file, args, options) => {
 ipcMain.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
 ipcMain.handle('getPaths', () => getPaths());
 ipcMain.handle('getBasePaths', () => getBasePaths());
-ipcMain.handle('getDeprecatedConfig', () => getDeprecatedConfig());
 ipcMain.handle('getDecoratedConfig', (_e, profile) => getDecoratedConfig(profile));
 ipcMain.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
 ipcMain.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());
