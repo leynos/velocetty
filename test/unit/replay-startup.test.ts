@@ -12,6 +12,12 @@ import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 import {runReplay} from '../replay/run';
 import {localPtyFiles} from '../replay/pty-files';
+import {visiblePorts} from '../replay/visible-ports';
+import {prepare} from '../replay/pty';
+import {resetProbe} from '../replay/probe';
+import {recovery} from '../replay/recovery';
+import {captureAndRetainPass} from '../replay/replay-checkpoints';
+import {assertFinalSentinel, verify} from '../replay/compare';
 
 import {afterFailure} from '../replay/replay-profile';
 
@@ -34,6 +40,7 @@ type Options = Ports['launch'] &
   Ports['evidence'] &
   Ports['clock'] &
   Ports['fixture'] & {ptyFiles: Ports['pty']} & Request['config'] &
+  Pick<Ports, 'visible' | 'commands' | 'soak'> &
   Omit<Request['launch'], 'seed'> &
   Pick<Request, 'observe'>;
 
@@ -51,6 +58,9 @@ function options(destination: string, overrides: Partial<Options>): Request {
     fontConfigPath: 'unused-fonts.conf',
     rendererUtilsPath: 'unused-renderer-utils.js',
     ptyFiles: localPtyFiles,
+    visible: visiblePorts,
+    commands: {prepare, resetProbe, recovery},
+    soak: {capture: captureAndRetainPass, verify, assertFinalSentinel},
     now: () => 0,
     launchApp: async () => {
       throw new Error('Unexpected launch');
@@ -83,7 +93,16 @@ function options(destination: string, overrides: Partial<Options>): Request {
     launch: {executablePath, entry, locale, fontConfigPath, seed: '{}'},
     config: {destination: folder, dependencies, mode, rendererUtilsPath, soakDurationMs},
     observe,
-    ports: {launch, clock: {now}, fixture: {readFixture}, evidence: {createEvidence}, pty: ptyFiles}
+    ports: {
+      launch,
+      clock: {now},
+      fixture: {readFixture},
+      evidence: {createEvidence},
+      pty: ptyFiles,
+      visible: values.visible,
+      commands: values.commands,
+      soak: values.soak
+    }
   };
 }
 

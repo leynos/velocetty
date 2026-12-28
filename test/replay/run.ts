@@ -3,7 +3,6 @@
  * The fast lane drives pty.ts and probe.ts through visible checkpoints. Manual runs
  * use recovery.ts or soak.ts for longer investigations.
  */
-import {visiblePorts} from './replay-visible';
 import {digest} from './digest';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import type {replayEvidence} from './run-evidence';
@@ -26,6 +25,9 @@ export type ReplayRequest = {
     fixture: {readFixture: () => Promise<Buffer>};
     clock: {now: () => number};
     pty: PtyFiles;
+    visible: import('./replay-visible').VisiblePorts;
+    commands: import('./replay-passes').Session['commands'];
+    soak: import('./replay-passes').Session['soak'];
     evidence: {createEvidence: typeof replayEvidence};
   };
   observe: Observers;
@@ -55,7 +57,9 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
   try {
     const page = await app.firstWindow();
     const session = {
-      visible: visiblePorts,
+      visible: ports.visible,
+      commands: ports.commands,
+      soak: ports.soak,
       app,
       page,
       home: profile.tempHome,

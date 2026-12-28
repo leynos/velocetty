@@ -1,0 +1,195 @@
+/** @file Prove replay and soak orchestration uses the supplied ports. */
+import {expect, test} from 'bun:test';
+import {readFile} from 'node:fs/promises';
+import type {ElectronApplication, Page} from 'playwright';
+import type {ReplayRequest} from '../replay/run';
+import {runReplay} from '../replay/run';
+import type {Pass, Session} from '../replay/replay-passes';
+import {runSoak} from '../replay/replay-soak';
+import type {replayEvidence} from '../replay/run-evidence';
+
+const uncalled = async () => {
+  throw new Error('Unexpected real adapter call');
+};
+type InjectedPorts = Pick<ReplayRequest['ports'], 'visible' | 'commands' | 'soak' | 'pty'>;
+
+function asTestDouble<T>(value: unknown): T {
+  // SAFETY: These fixtures expose only the ports exercised by each test; any omitted call fails immediately.
+  return value as T;
+}
+
+function fakeEvidence(): ReturnType<typeof replayEvidence> {
+  return {
+    prepare: async () => '',
+    checkpoint: async () => {},
+    sample: async () => {},
+    visualEnvironment: async () => {},
+    startSoak: async () => {},
+    soak: async () => {},
+    visibleReport: async () => {},
+    failure: async () => {}
+  };
+}
+
+function replayTestRequest(ports: InjectedPorts, events: string[]): ReplayRequest {
+  const page = asTestDouble<Page>({});
+  const app = asTestDouble<ElectronApplication>({
+    firstWindow: async () => page,
+    close: async () => {
+      events.push('app-close');
+    }
+  });
+  const profile = {
+    env: {},
+    tempHome: 'fake-home',
+    velocettyConfigDir: 'fake-config',
+    hyperConfigDir: 'fake-hyper',
+    seedFile: async () => 'fake-config/config.json5',
+    cleanup: async () => {
+      events.push('profile-cleanup');
+    }
+  };
+  return {
+    launch: {seed: '{}', executablePath: 'unused', entry: 'unused', locale: 'C', fontConfigPath: 'unused'},
+    config: {
+      dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
+      destination: 'unused-evidence',
+      rendererUtilsPath: 'unused-renderer-utils',
+      soakDurationMs: 0
+    },
+    ports: {
+      launch: {createProfile: async () => profile, launchApp: async () => app},
+      fixture: {readFixture: () => readFile(new URL('../replay/fixtures/synthetic-v1/trace.bin', import.meta.url))},
+      clock: {now: () => 0},
+      pty: ports.pty,
+      visible: ports.visible,
+      commands: ports.commands,
+      soak: ports.soak,
+      evidence: {createEvidence: fakeEvidence}
+    },
+    observe: {visible: () => {}, recovery: () => {}}
+  };
+}
+
+function soakSamples(): Awaited<ReturnType<Session['soak']['capture']>> {
+  return [
+    {
+      id: 'last',
+      state: {
+        lines: [{wrapped: false, text: 'FINAL', cells: []}],
+        columns: 1,
+        rows: 1,
+        buffer: 'normal',
+        cursor: [0, 0],
+        scrollback: 0,
+        writes: [{data: 'done', lag: 4}],
+        frames: [16],
+        font: 'test',
+        scale: 1
+      },
+      schedule: {requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}},
+      filmstrip: [],
+      signature: {cells: 'cells', picture: 'picture'},
+      contexts: 0,
+      attempts: 1,
+      delayed: false,
+      picture: 'picture'
+    }
+  ];
+}
+
+function soakTestSession(events: string[]): Session {
+  const metadata = async () => {
+    events.push('memory-metadata');
+    return asTestDouble<Awaited<ReturnType<Session['visible']['reader']['metadata']>>>({memory: [123]});
+  };
+  const times = [0, 0, 0, 1];
+  return asTestDouble<Session>({
+    app: asTestDouble<Session['app']>({}),
+    page: asTestDouble<Session['page']>({}),
+    rendererUtilsPath: 'fake-utils',
+    lang: 'C',
+    now: () => times.shift() ?? 1,
+    commands: {resetProbe: async () => events.push('reset')},
+    visible: asTestDouble<Session['visible']>({
+      reader: {metadata},
+      references: {baseline: [], fixture: {finalSentinel: 'FINAL'}}
+    }),
+    soak: {
+      capture: async () => {
+        events.push('capture');
+        return soakSamples();
+      },
+      verify: () => events.push('verify'),
+      assertFinalSentinel: (state: {lines: readonly {text: string}[]}, sentinel: string) => {
+        events.push(`sentinel:${sentinel}`);
+        if (!state.lines.some((line) => line.text.includes(sentinel))) throw new Error('Sentinel missing');
+      }
+    }
+  });
+}
+
+function soakEvidence(events: string[], retained: unknown[]): Pass['evidence'] {
+  return asTestDouble<Pass['evidence']>({
+    startSoak: async () => {
+      events.push('start');
+    },
+    soak: async (runs: unknown) => {
+      retained.push(runs);
+    }
+  });
+}
+
+test('runReplay passes the injected visible, command and soak ports to its pass', async () => {
+  const events: string[] = [];
+  const ports = {
+    visible: asTestDouble<ReplayRequest['ports']['visible']>({label: 'fake visible'}),
+    commands: {prepare: uncalled, resetProbe: uncalled, recovery: uncalled},
+    soak: {capture: uncalled, verify: uncalled, assertFinalSentinel: uncalled},
+    pty: asTestDouble<ReplayRequest['ports']['pty']>({})
+  } satisfies InjectedPorts;
+  const request = replayTestRequest(ports, events);
+
+  await runReplay(request, {
+    visible: async (pass) => {
+      expect(pass.session.visible).toBe(ports.visible);
+      expect(pass.session.commands).toBe(ports.commands);
+      expect(pass.session.soak).toBe(ports.soak);
+      events.push('visible-pass');
+    },
+    soak: uncalled,
+    recover: uncalled
+  });
+
+  expect(events).toEqual(['visible-pass', 'app-close', 'profile-cleanup']);
+});
+
+test('runSoak uses supplied memory and reset adapters for repeated cycles', async () => {
+  const events: string[] = [];
+  const retained: unknown[] = [];
+
+  await runSoak({
+    session: soakTestSession(events),
+    soakDurationMs: 1,
+    evidence: soakEvidence(events, retained),
+    onVisible: () => {}
+  });
+
+  expect(events).toEqual([
+    'start',
+    'capture',
+    'verify',
+    'sentinel:FINAL',
+    'memory-metadata',
+    'reset',
+    'capture',
+    'verify',
+    'sentinel:FINAL',
+    'memory-metadata'
+  ]);
+  expect(retained).toHaveLength(2);
+  expect(retained[1]).toMatchObject([
+    {memory: [123], lag: [4], pictures: ['picture']},
+    {memory: [123], lag: [4], pictures: ['picture']}
+  ]);
+});

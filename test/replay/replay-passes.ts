@@ -4,7 +4,6 @@ import {
   type VisiblePorts,
   captureAndVerifyVisiblePass,
   runVisibleControls,
-  type captureAndRetainPass,
   retainAndVerifyEnvironment,
   finishVisible
 } from './replay-visible';
@@ -12,18 +11,28 @@ import {runSoak} from './replay-soak';
 import type {RecoveryMode} from './surfaces';
 import type {ElectronApplication, Page} from 'playwright';
 import type {replayEvidence} from './run-evidence';
-import {recovery} from './recovery';
-import {resetProbe} from './probe';
-import {prepare} from './pty';
-import manifest from './fixtures/synthetic-v1/manifest.json';
 
 import type {PtyFiles} from './pty-files';
+
+type ReplayCommands = Readonly<{
+  prepare: typeof import('./pty').prepare;
+  resetProbe: typeof import('./probe').resetProbe;
+  recovery: typeof import('./recovery').recovery;
+}>;
+type SoakPorts = Readonly<{
+  capture: typeof import('./replay-checkpoints').captureAndRetainPass;
+  verify: typeof import('./compare').verify;
+  assertFinalSentinel: typeof import('./compare').assertFinalSentinel;
+}>;
+
 export type Observers = {
-  visible: (samples: Awaited<ReturnType<typeof captureAndRetainPass>>) => void;
+  visible: (samples: Awaited<ReturnType<SoakPorts['capture']>>) => void;
   recovery: (report: {mode: RecoveryMode; latency: number | null; after: {cursor: unknown}}) => void;
 };
 export type Session = {
   visible: VisiblePorts;
+  commands: ReplayCommands;
+  soak: SoakPorts;
   dependencies: Readonly<{xterm: string; nodePty: string; electronMksnapshot: string}>;
   app: ElectronApplication;
   page: Page;
@@ -39,8 +48,12 @@ export type Session = {
 type Evidence = ReturnType<typeof replayEvidence>;
 
 export type Pass = {session: Session; evidence: Evidence; soakDurationMs: number; onVisible: Observers['visible']};
-async function withProbe<T>(session: Session, size: typeof manifest.geometry | null, work: () => Promise<T>) {
-  const uninstall = await prepare(session.page, session.home, size, session.ptyFiles);
+async function withInstalledProbe<T>(
+  session: Session,
+  size: Session['visible']['references']['fixture']['geometry'] | null,
+  work: () => Promise<T>
+) {
+  const uninstall = await session.commands.prepare(session.page, session.home, size, session.ptyFiles);
   let value: T;
   try {
     value = await work();
@@ -53,13 +66,13 @@ async function withProbe<T>(session: Session, size: typeof manifest.geometry | n
 }
 
 async function runVisible(pass: Pass, soak: boolean) {
-  return withProbe(pass.session, manifest.geometry, async () => {
+  return withInstalledProbe(pass.session, pass.session.visible.references.fixture.geometry, async () => {
     const fonts = await retainAndVerifyEnvironment(pass.session, pass.evidence);
     if (soak) {
       await runSoak(pass);
-      await resetProbe(pass.session.page);
+      await pass.session.commands.resetProbe(pass.session.page);
     }
-    const report = await captureAndVerifyVisiblePass(pass.session, pass.evidence);
+    const report = await captureAndVerifyVisiblePass(pass);
     const controls = await runVisibleControls(pass.session);
     await finishVisible(pass, report, fonts, controls);
   });
@@ -69,7 +82,7 @@ export const replayPasses = {
   visible: (pass: Pass) => runVisible(pass, false),
   soak: (pass: Pass) => runVisible(pass, true),
   recover({session}: Pass, mode: RecoveryMode): Promise<Parameters<Observers['recovery']>[0]> {
-    return withProbe(session, null, () => recovery({...session, mode}));
+    return withInstalledProbe(session, null, () => session.commands.recovery({...session, mode}));
   }
 };
 

@@ -6,7 +6,7 @@
 import {resetProbe} from './probe-commands';
 import type {Terminal} from 'xterm';
 import type {Page} from 'playwright';
-import {installTerminalObserver} from '../e2e/terminal-restore-probe';
+import {installTerminalObserver} from '../testUtils/terminal-observer';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};

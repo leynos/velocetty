@@ -13,6 +13,12 @@ import path from 'node:path';
 import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import {localPtyFiles} from './pty-files';
+import {visiblePorts} from './visible-ports';
+import {prepare} from './pty';
+import {resetProbe} from './probe';
+import {recovery} from './recovery';
+import {captureAndRetainPass} from './replay-checkpoints';
+import {verify, assertFinalSentinel} from './compare';
 
 /** Example: bun test/replay/run.ts dist/replay hidden runs a hidden-tab restore. */
 export function replayOptions(): ReplayRequest {
@@ -52,6 +58,9 @@ export function replayOptions(): ReplayRequest {
       evidence: {createEvidence: replayEvidence},
       pty: localPtyFiles,
       clock: {now: () => performance.now()},
+      visible: visiblePorts,
+      commands: {prepare, resetProbe, recovery},
+      soak: {capture: captureAndRetainPass, verify, assertFinalSentinel},
       launch: {launchApp: (options) => _electron.launch(options), createProfile: createIsolatedE2EEnvironment},
       fixture: {readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url))}
     },

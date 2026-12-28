@@ -4,6 +4,10 @@ import type {Session} from '../replay/replay-passes';
 import {captureAndRetainPass, retainAndVerifyEnvironment, visiblePorts} from '../replay/replay-visible';
 import {replayEvidence} from '../replay/run-evidence';
 import {localPtyFiles} from '../replay/pty-files';
+import {prepare} from '../replay/pty';
+import {resetProbe} from '../replay/probe';
+import {recovery} from '../replay/recovery';
+import {assertFinalSentinel, verify} from '../replay/compare';
 
 function session(): Session {
   // SAFETY: Injected ports replace every browser call. A direct Playwright operation fails this test.
@@ -20,14 +24,26 @@ function session(): Session {
     trace: Buffer.alloc(0),
     now: () => 0,
     ptyFiles: localPtyFiles,
+    commands: {prepare, resetProbe, recovery},
+    soak: {capture: captureAndRetainPass, verify, assertFinalSentinel},
     dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
     visible: {
       ...visiblePorts,
-      paint: async () => {},
-      deliver: async () => ({requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}}),
-      sampleDelivery: async (_page, pending) => ({schedule: await pending, filmstrip: []}),
+      commands: {
+        ...visiblePorts.commands,
+        paint: async () => {},
+        deliver: async () => ({requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}}),
+        sampleDelivery: async (_page, pending) => ({schedule: await pending, filmstrip: []}),
+        fonts: async () => []
+      },
+      // SAFETY: The environment reader only projects these four metadata fields.
       reader: {
         ...visiblePorts.reader,
+        metadata: async () =>
+          ({display: {size: {width: 10, height: 5}, scaleFactor: 1}, viewport: [10, 5], angle: 'test'}) as Awaited<
+            ReturnType<typeof visiblePorts.reader.metadata>
+          >,
+        scale: async () => 2,
         snapshot: async () => ({
           lines: [],
           columns: 1,
@@ -39,15 +55,11 @@ function session(): Session {
           frames: [],
           font: 'test',
           scale: 2
-        })
-      },
-      // SAFETY: The environment reader only projects these four metadata fields.
-      metadata: async () =>
-        ({display: {size: {width: 10, height: 5}, scaleFactor: 1}, viewport: [10, 5], angle: 'test'}) as Awaited<
-          ReturnType<typeof visiblePorts.metadata>
-        >,
-      fonts: async () => [],
-      scale: async () => 2
+        }),
+        picture: async () => Buffer.alloc(0),
+        frame: visiblePorts.reader.frame,
+        contexts: visiblePorts.reader.contexts
+      }
     }
   };
 }
