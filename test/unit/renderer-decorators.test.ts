@@ -21,7 +21,7 @@ const makeEntry = (root: string, name: string, source?: string): RendererEntry =
 const installPluginMocks = (readEntries: () => RendererEntry[], notices: PluginNotice[]) => {
   registerModuleMock('../../lib/transport/window-bridge', () => ({
     hasBridge: () => true,
-    readWindow: () => ({entries: readEntries(), deprecated: {}})
+    readWindowOrThrow: () => ({entries: readEntries(), deprecated: {}})
   }));
   registerModuleMock('../../lib/utils/config', () => ({getConfig: () => ({}), subscribe: () => () => {}}));
   registerModuleMock('../../lib/utils/notify', () => ({

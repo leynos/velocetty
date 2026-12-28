@@ -44,8 +44,8 @@ export function createRendererWarnings(
   return {warn, snapshot: () => new Map(counts)};
 }
 
-export const {warn: warnRenderer, snapshot: rendererWarningCounts} = createRendererWarnings(
-  (channel, category, senderId, count) => console.warn('[renderer-request]', {channel, category, senderId, count})
+export const {warn: warnRenderer} = createRendererWarnings((channel, category, senderId, count) =>
+  console.warn('[renderer-request]', {channel, category, senderId, count})
 );
 
 /** Example: retain a numeric identifier even if the sender closes during a file read. */

@@ -107,7 +107,7 @@ const componentHooks = [
 type ComponentHook = (typeof componentHooks)[number];
 type BrowserPluginModule = hyperPlugin & Partial<Record<ComponentHook, PluginHook>>;
 
-import {readWindow, hasBridge} from '../transport/window-bridge';
+import {readWindowOrThrow, hasBridge} from '../transport/window-bridge';
 let modules: StagedDecorator<BrowserPluginModule>[] = [];
 
 // cache of decorated components
@@ -560,7 +560,7 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
 /** Example: await loadDecorators() before mounting the renderer. */
 export const loadDecorators = serialDecoratorLoader(async () => {
   if (!hasBridge()) return;
-  const {entries, deprecated} = readWindow();
+  const {entries, deprecated} = readWindowOrThrow();
   const batch = await stageDecorators<BrowserPluginModule>(entries, notify);
   commitDecorators(batch);
   for (const [name, details] of Object.entries(deprecated)) {

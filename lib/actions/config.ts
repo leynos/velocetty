@@ -1,12 +1,12 @@
 /** @file Attach host metadata to configuration changes before entering the reducer. */
-import {hasBridge, platform, readWindow} from '../transport/window-bridge';
+import {hasBridge, platform, readWindowOrThrow} from '../transport/window-bridge';
 import type {configOptions} from '@shared/types/config';
 import {CONFIG_LOAD, CONFIG_RELOAD} from '@shared/constants/config';
 import type {HyperActions} from '../../typings/hyper';
 
 function windowsMetadata() {
   if (!hasBridge() || platform() !== 'win32') return {};
-  return {windowsBuild: Number(readWindow().release.split('.').at(-1))};
+  return {windowsBuild: Number(readWindowOrThrow().release.split('.').at(-1))};
 }
 
 export function loadConfig(config: configOptions): HyperActions {

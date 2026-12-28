@@ -44,7 +44,7 @@ test('existing consumers use the committed batch and omit a failed window hook',
     Reflect.set(globalThis, '__registeredComponents', calls);
     registerModuleMock('../../lib/transport/window-bridge', () => ({
       hasBridge: () => true,
-      readWindow: () => ({entries, deprecated: {}})
+      readWindowOrThrow: () => ({entries, deprecated: {}})
     }));
     registerModuleMock('../../lib/utils/config', () => ({getConfig: () => ({}), subscribe: () => () => {}}));
     registerModuleMock('../../lib/utils/notify', () => ({

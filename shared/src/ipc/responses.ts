@@ -89,6 +89,7 @@ const profileConfigSchema = z
     termCSS: z.string(),
     uiFontFamily: z.string().optional(),
     webGLRenderer: z.boolean(),
+    webGLRendererMaxContexts: z.int().min(1),
     webLinksActivationKey: z.enum(['ctrl', 'alt', 'meta', 'shift', '']),
     windowSize: z.tuple([z.number(), z.number()]).optional(),
     workingDirectory: z.string()

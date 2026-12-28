@@ -239,8 +239,7 @@ function createWindowFactory(
   markerSink: E2EMarkerSink,
   diagnostics: BackpressureDiagnostics,
   execCommand: CommandDispatcher,
-  permissions: OpenPermissionStore<BrowserWindow['webContents']>,
-  opens: OpenQueue
+  {permissions, opens}: Pick<StartMainProcessOptions, 'permissions' | 'opens'>
 ): CreateWindow {
   return function createWindow(
     fn?: (win: BrowserWindow) => void,
@@ -251,12 +250,7 @@ function createWindowFactory(
     const window = newWindow(
       createWindowBounds(options, cfg),
       cfg,
-      execCommand,
-      markerSink,
-      {diagnostics},
-      ownsDocument,
-      permissions,
-      opens,
+      {execCommand, markerSink, outputDependencies: {diagnostics}, ownsDocument, permissions, opens},
       fn,
       profileName
     );
@@ -323,7 +317,7 @@ function startReadyApplication(
   // Create the stable dispatcher first, then install its first table before a window loads.
   const commands = createReloadableDispatcher({});
   const execCommand = commands.dispatch;
-  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, permissions, opens);
+  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, {permissions, opens});
   commands.refresh(buildMainCommandTable(createWindow, markerSink));
 
   createWindow();

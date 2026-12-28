@@ -228,9 +228,13 @@ export function windowGeometryChange() {
   return refreshFontSmoothing({});
 }
 
-function launchPath(route: OpenRoute, dispatch: HyperDispatch, createRequestId: () => string) {
+type OpenActions = {dispatch: HyperDispatch; getState: () => HyperState; createRequestId: () => string};
+function launchPath(route: OpenRoute, {dispatch, getState, createRequestId}: OpenActions) {
   if (!route.ok) {
     notify('Unable to open file', 'The file name contains a control character or line separator.');
+    // The cold activation replaced the default session. Inspection may have
+    // finished after another request already populated this window.
+    if (Object.keys(getState().sessions.sessions).length === 0) dispatch(requestSession());
     return;
   }
   if (route.kind === 'directory') {
@@ -260,7 +264,8 @@ function fallbackToDefaultSession(result: OpenPathResult, dispatch: HyperDispatc
   dispatch(requestSession());
 }
 
-async function inspectThenOpenPath(path: string, dispatch: HyperDispatch, createRequestId: () => string) {
+async function inspectThenOpenPath(path: string, actions: OpenActions) {
+  const {dispatch} = actions;
   let route: Awaited<ReturnType<typeof resolveOpenPath>>;
   try {
     route = await resolveOpenPath(path, inspectOpenPath, openPermittedPath);
@@ -269,17 +274,17 @@ async function inspectThenOpenPath(path: string, dispatch: HyperDispatch, create
     fallbackToDefaultSession({kind: 'unavailable'}, dispatch);
     return;
   }
-  if ('ok' in route) launchPath(route, dispatch, createRequestId);
+  if ('ok' in route) launchPath(route, actions);
   else fallbackToDefaultSession(route, dispatch);
 }
 
 /** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */
 export function openFile(path: string, createRequestId: () => string = () => crypto.randomUUID()) {
-  return (dispatch: HyperDispatch) => {
+  return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        void inspectThenOpenPath(path, dispatch, createRequestId);
+        void inspectThenOpenPath(path, {dispatch, getState, createRequestId});
       }
     });
   };

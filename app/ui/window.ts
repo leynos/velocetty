@@ -24,7 +24,8 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
-import {type OpenQueue, reportLaunchFailure} from '../window-opens';
+import type {OpenQueue} from '../window-opens';
+import {reportLaunchFailure} from '../launch-failure';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
@@ -107,57 +108,16 @@ function registerWindowEvents(
   rpc.win.on('leave-full-screen', () => rpc.emit('leave full screen'));
 }
 
-/**
- * Creates a window and the RPC server that serves it.
- *
- * @param options_ - The window constructor options the caller chose.
- * @param cfg - The decorated configuration for the window's profile.
- * @param execCommand - The dispatcher the window and its menus send commands to.
- * @param markerSink - Receives the renderer markers; it discards them outside
- *   the lane and writes them when the lane started this process.
- * @param outputDependencies - The output services supplied by the process root.
- *   Keep these named services separate from options_ because the window options
- *   are passed to Electron and plugins. Only the router needs diagnostics.
- * @param ownsDocument - The process registry's owner check for renderer events.
- * @param permissions - The process-owned grants for this window's web contents.
- * @param fn - Replaces the default session on first renderer initialization.
- * @param profileName - The profile whose configuration the window uses.
- * @returns The window, ready to load its page.
- *
- * @example
- * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, ownsDocument, permissions);
- * ```
- */
-export function newWindow(
-  options_: BrowserWindowConstructorOptions,
-  cfg: configOptions,
-  execCommand: CommandDispatcher,
-  markerSink: E2EMarkerSink,
-  outputDependencies: WindowOutputDependencies,
-  ownsDocument: RendererDocumentOwner,
-  permissions: OpenPermissionStore<BrowserWindow['webContents']>,
-  opens: OpenQueue,
-  fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile()
-): BrowserWindow {
-  const classOpts = Object.assign({uid: uuidv4()});
-  app.plugins.decorateWindowClass(classOpts);
+function trackFocus(window: BrowserWindow) {
+  const update = () => {
+    window.focusTime = process.uptime();
+  };
+  window.on('focus', update);
+  // Opening from the dock can skip the initial focus event.
+  update();
+}
 
-  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
-  const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
-
-  window.profileName = profileName;
-
-  window.uid = classOpts.uid;
-
-  app.plugins.onWindowClass(window);
-  window.uid = classOpts.uid;
-
-  const rpc = createRPC(window, markerSink, ownsDocument);
-  const sessions = new Map<string, Session>();
-  const outputRouter = createOutputRouter(rpc, outputDependencies);
-
+function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: configOptions) {
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);
     window.setBackgroundColor(toElectronBackgroundColor(cfg_.backgroundColor || '#000'));
@@ -181,12 +141,54 @@ export function newWindow(
     cfg = cfg_;
   });
 
+  return {configuration: () => cfg, updateBackgroundColor, cfgUnsubscribe};
+}
+
+type WindowServices = {
+  execCommand: CommandDispatcher;
+  markerSink: E2EMarkerSink;
+  outputDependencies: WindowOutputDependencies;
+  ownsDocument: RendererDocumentOwner;
+  permissions: OpenPermissionStore<BrowserWindow['webContents']>;
+  opens: OpenQueue;
+};
+
+/**
+ * Create an isolated terminal window. Keep main-process services separate from
+ * the options passed through plug-ins to the Electron constructor.
+ * Example: newWindow({width,height}, cfg, services, undefined, 'default').
+ */
+export function newWindow(
+  options_: BrowserWindowConstructorOptions,
+  cfg: configOptions,
+  {execCommand, markerSink, outputDependencies, ownsDocument, permissions, opens}: WindowServices,
+  fn?: (win: BrowserWindow) => void,
+  profileName: string = getDefaultProfile()
+): BrowserWindow {
+  const classOpts = Object.assign({uid: uuidv4()});
+  app.plugins.decorateWindowClass(classOpts);
+
+  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
+  const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
+
+  window.profileName = profileName;
+
+  window.uid = classOpts.uid;
+
+  app.plugins.onWindowClass(window);
+  window.uid = classOpts.uid;
+
+  const rpc = createRPC(window, markerSink, ownsDocument);
+  const sessions = new Map<string, Session>();
+  const outputRouter = createOutputRouter(rpc, outputDependencies);
+
+  const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
   const launch = registerWindowSessions({
     rpc,
     sessions,
     outputRouter,
     profileName,
-    configuration: () => cfg,
+    configuration,
     warn: windowWarning(window.webContents.id),
     ports: windowSessionPorts(window.webContents, permissions)
   });
@@ -255,17 +257,6 @@ export function newWindow(
     }
   });
 
-  // Keep track of focus time of every window, to figure out
-  // which one of the existing window is the last focused.
-  // Works nicely even if a window is closed and removed.
-  const updateFocusTime = () => {
-    window.focusTime = process.uptime();
-  };
-
-  window.on('focus', () => {
-    updateFocusTime();
-  });
-
   // the window can be closed by the browser process itself
   window.clean = () => {
     app.config.winRecord(window);
@@ -274,9 +265,6 @@ export function newWindow(
     cfgUnsubscribe();
     pluginsUnsubscribe();
   };
-  // Ensure focusTime is set on window open. The focus event doesn't
-  // fire from the dock (see bug #583)
-  updateFocusTime();
-
+  trackFocus(window);
   return window;
 }

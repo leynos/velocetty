@@ -7,20 +7,14 @@ type SessionPort = {launch: (request: SshLaunch) => void; failed: () => void};
 type Target = {waiting?: Open[]; sessions: SessionPort};
 type Windows = Partial<Pick<Electron.App, 'createWindow' | 'getLastFocusedWindow'>>;
 
-// Arbitrary error names and messages can contain connection details.
-function failureKind(error: unknown) {
-  if (!(error instanceof Error)) return 'unknown';
-  return ['Error', 'TypeError', 'RangeError', 'SystemError'].includes(error.name) ? error.name : 'other';
-}
-
-/** Example: notify the window and request a local session only for an empty window. */
-export function reportLaunchFailure(rpc: Pick<BrowserWindow['rpc'], 'emit'>, empty: boolean) {
-  if (empty) rpc.emit('termgroup add req', {});
-  rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
-}
+type Diagnostics = {
+  failed: (error: unknown) => void;
+  queued: (count: number) => void;
+  delivered: (count: number) => void;
+};
 
 /** Example: register a window before loading its page and drain early opens on RPC init. */
-export function createOpenQueue(app: Windows) {
+export function createOpenQueue(app: Windows, diagnostics?: Diagnostics) {
   const cold: Open[] = [];
   const targets = new WeakMap<BrowserWindow, Target>();
 
@@ -30,11 +24,16 @@ export function createOpenQueue(app: Windows) {
     return target;
   }
 
+  function enqueueCold(open: Open) {
+    cold.push(open);
+    diagnostics?.queued(cold.length);
+  }
+
   function route(open: Open) {
     const window = app.getLastFocusedWindow?.();
     if (!window) {
       if (app.createWindow) app.createWindow(open);
-      else cold.push(open);
+      else enqueueCold(open);
       return;
     }
     const {waiting} = targetFor(window);
@@ -48,10 +47,17 @@ export function createOpenQueue(app: Windows) {
       try {
         sessions.launch(request);
       } catch (error) {
-        console.warn('[desktop-open]', {category: 'ssh-launch-failed', kind: failureKind(error)});
+        diagnostics?.failed(error);
         sessions.failed();
       }
     });
+  }
+
+  function drainCold(fallback: Open) {
+    if (cold.length === 0) return [fallback];
+    const queued = cold.splice(0);
+    diagnostics?.delivered(queued.length);
+    return queued;
   }
 
   function bind(window: BrowserWindow, sessions: SessionPort, initial: Open | undefined, defaultSession: Open) {
@@ -62,7 +68,7 @@ export function createOpenQueue(app: Windows) {
       if (mainFrame && !inPlace) target.waiting ??= [];
     });
     return () => {
-      const first = cold.length > 0 ? cold.splice(0) : [next];
+      const first = drainCold(next);
       next = defaultSession;
       const waiting = target.waiting ?? [];
       target.waiting = undefined;

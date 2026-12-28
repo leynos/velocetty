@@ -9,7 +9,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {z} from 'zod';
-import {asSessionId} from '@shared/types/common';
+import {asSessionId, asProfileId} from '@shared/types/common';
 import {createSessionInputHandler} from '../../app/ui/session-input';
 import {
   createOpenStore,
@@ -46,9 +46,10 @@ test.serial('opening an existing directory requests its cwd without sending cd',
   expect(state.listenersByEvent).toEqual({});
 });
 
-test.serial('a refused filename produces a bounded notification and no session or input', async () => {
+test.serial('a refused cold filename requests a local session without sending input', async () => {
   await openThroughStore(invalid);
-  expect(transportMock.emit.mock.calls).toEqual([]);
+  expect(transportMock.emit.mock.calls).toEqual([['new', expect.any(Object)]]);
+  expect(input()).toEqual([]);
   expect(notification.mock.calls).toEqual([
     ['Unable to open file', 'The file name contains a control character or line separator.']
   ]);
@@ -131,4 +132,17 @@ test.serial('requestSession uses a launch override without changing the UI cwd f
     ['new', {cwd: 'override', profile: undefined}],
     ['new', {cwd: 'default-cwd', profile: undefined}]
   ]);
+});
+
+test.serial('a refused filename leaves an existing terminal alone', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const {addSession} = await import('../../lib/actions/sessions');
+  store.dispatch(addSession({uid, shell: '/bin/bash', pid: 42, profile: asProfileId('default')}));
+  transportMock.emit.mockClear();
+  const {promise, resolve} = Promise.withResolvers<void>();
+  notification.mockImplementation(() => resolve());
+  store.dispatch(openFile(invalid));
+  await promise;
+  expect(transportMock.emit.mock.calls).toEqual([]);
 });

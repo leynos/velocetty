@@ -34,29 +34,32 @@ test('window invalidation subscribes explicitly and only known events dispatch',
   };
   Object.defineProperty(globalThis, 'velocetty', {configurable: true, value: preload});
   try {
-    const {initializeWindowBridge, readWindow, windowPort} = await importFresh<
+    const {initializeWindowBridge, readWindowOrThrow, windowPort} = await importFresh<
       typeof import('../../lib/transport/window-bridge')
     >('../../lib/transport/window-bridge', 'window_bridge_explicit_initialization');
     expect(subscriptions).toEqual({config: 0, plugins: 0});
     initializeWindowBridge();
     initializeWindowBridge();
     expect(subscriptions).toEqual({config: 1, plugins: 1});
-    const initial = readWindow();
+    const initial = readWindowOrThrow();
     name = 'configured';
-    expect(readWindow()).toBe(initial);
+    expect(readWindowOrThrow()).toBe(initial);
     configChanged();
-    const configured = readWindow();
+    const configured = readWindowOrThrow();
     expect(configured.name).toBe('configured');
     name = 'reloaded';
-    expect(readWindow()).toBe(configured);
+    expect(readWindowOrThrow()).toBe(configured);
     pluginsChanged();
-    expect(readWindow().name).toBe('reloaded');
+    expect(readWindowOrThrow().name).toBe('reloaded');
+    config = {...defaults.config, webGLRendererMaxContexts: 0};
+    configChanged();
+    expect(() => readWindowOrThrow()).toThrow();
     config = 'invalid config';
     configChanged();
-    expect(() => readWindow()).toThrow();
+    expect(() => readWindowOrThrow()).toThrow();
     config = defaults.config;
     configChanged();
-    expect(readWindow().name).toBe('reloaded');
+    expect(readWindowOrThrow().name).toBe('reloaded');
     for (const ev of ['unknown', 'toString'])
       expect(() => windowPort.send('rpc', {ev, data: 'rejected'})).toThrow('Unknown window event');
     windowPort.send('rpc', {ev: 'command', data: 'accepted'});

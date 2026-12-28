@@ -275,6 +275,10 @@ Scope notes:
   1.1.2 and 1.2.1. See [velocetty-design.md](velocetty-design.md) §Command
   registry and dispatcher.
   - [ ] Validate args again server-side.
+  - IPC tracing remains deferred until a command correlation contract can
+    distinguish validation time from existing operation spans. The restricted
+    bridge counts rejected requests by channel and category without recording
+    arguments. See [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
   - [ ] Return structured errors with codes and messages.
   - [ ] Success criteria: privileged commands are rejected without proper
     capability, and errors are surfaced in the UI.

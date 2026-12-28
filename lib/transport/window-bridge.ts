@@ -8,24 +8,31 @@ declare global {
   var velocetty: RendererBridge | undefined;
 }
 
-let current: z.infer<typeof snapshot> | undefined;
-const invalidate = () => {
-  current = undefined;
-};
-let unsubscribeChanges: (() => void)[] | undefined;
-
-/** Example: initialize once before reading window state or loading decorators. */
-export function initializeWindowBridge() {
-  if (unsubscribeChanges) return;
-  const api = bridge();
-  unsubscribeChanges = [api.onConfig(invalidate), api.onPlugins(invalidate)];
+// Each renderer owns one bootstrap cache. Tests can create independent readers.
+export function createWindowReader(source: () => RendererBridge) {
+  let current: z.infer<typeof snapshot> | undefined;
+  let subscribed = false;
+  const invalidate = () => {
+    current = undefined;
+  };
+  function initializeWindowBridge() {
+    if (subscribed) return;
+    const api = source();
+    api.onConfig(invalidate);
+    api.onPlugins(invalidate);
+    subscribed = true;
+  }
+  function readWindowOrThrow() {
+    current ??= snapshot.parse(source().readBootstrap());
+    return current;
+  }
+  return {initializeWindowBridge, readWindowOrThrow};
 }
 
-/** Read a validated profile after reload. Throws on missing or invalid bootstrap data. */
-export function readWindow() {
-  current ??= snapshot.parse(bridge().readBootstrap());
-  return current;
-}
+export const {initializeWindowBridge, readWindowOrThrow} = createWindowReader(bridge);
+
+/** Example: a split without an active session uses the window profile. */
+export const windowProfileName = () => (hasBridge() ? readWindowOrThrow().name : undefined);
 
 /** Example: obtain the named preload functions from a mounted renderer. */
 export function bridge() {

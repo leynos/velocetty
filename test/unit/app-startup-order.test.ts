@@ -156,7 +156,7 @@ test('Finder listeners are installed synchronously before the first configuratio
 
   const main = await readSource('app/start.ts');
   expect(main).toContain('windowBootstrapPorts(ownsDocument, permissions)');
-  expect(main).toContain('createWindowFactory(markerSink, diagnostics, execCommand, permissions, opens)');
+  expect(main).toContain('createWindowFactory(markerSink, diagnostics, execCommand, {permissions, opens})');
   expect(main).not.toContain('registerDesktopOpens(app');
 
   const window = await readSource('app/ui/window.ts');

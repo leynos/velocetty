@@ -200,14 +200,12 @@ Create every terminal window through `createTerminalWindow` in
 selects `preload.cjs`. See
 [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 
-Read `rendererWarningCounts()` in `app/renderer-warning.ts` for rejection
-counts by channel and category. In the renderer, use
-`decoratorCounters.snapshot()` in `lib/utils/renderer-diagnostics.ts` for
-failures by phase and category. Both return process-local copies without paths,
-sender identifiers or plug-in names. Rejected calls end at the validation guard
-before a trusted operation starts. Count those decisions there and keep timing
-spans around the underlying operations, such as configuration reads, to avoid
-counting the same work twice.
+Read the main-process `[renderer-request]` warnings for cumulative counts per
+channel and category. In the renderer, use `decoratorCounters.snapshot()` in
+`lib/utils/renderer-diagnostics.ts` for failures by phase and category.
+Rejected calls end at the validation guard before a trusted operation starts.
+Count those decisions there and keep timing spans around the underlying
+operations, such as configuration reads, to avoid counting the same work twice.
 
 `app/renderer-requests.ts` accepts calls only from the registered top frame at
 its expected document URL. Add argument tuples to `shared/src/ipc/requests.ts`
@@ -973,6 +971,11 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The desktop adapter reports cold queue counts when adding and draining
+requests. Invalid SSH links are rejected before queueing. The queue does not
+discard accepted cold requests. `app/launch-failure.ts` owns the local session
+fallback and the failure notification.
+
 The main-process `notificationLink` schema in `app/utils/notification-link.ts`
 accepts only HTTP and HTTPS links. A rejected link leaves the notification text
 visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
@@ -980,8 +983,9 @@ visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
 
 The SSH activation path starts in `app/desktop-opens.ts` before asynchronous
 configuration. Windows and Linux start separate processes. Each checks its own
-final launch argument with `sshArgument` in `app/utils/ssh-arguments.ts`. There
-is no single-instance lock. macOS delivers `open-url`. In
+final launch argument for an `ssh://` prefix with `sshArgument` in
+`app/utils/ssh-arguments.ts`. The URL parser rejects more than 2048 characters.
+There is no single-instance lock. macOS delivers `open-url`. In
 `app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
 platform and system root. `sshLaunch` validates the URL and supplies separate
 arguments for the selected executable. A refusal leaves the default session
@@ -1014,18 +1018,22 @@ directory. Neither helper changes the output flow policy.
 The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
-  and its context menu to the dispatcher. The required `outputDependencies`
-  argument supplies the diagnostics port described in
+  and its context menu to the dispatcher. The required
+  `services.outputDependencies` argument supplies the diagnostics port
+  described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
   full parameter order is shown below.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  newWindow(options_, cfg, services, fn?, profileName)
   ```
 
 - `registerWindowSessions` in `app/ui/window-sessions.ts` receives its ports
   from `newWindow`. It owns the per-window `new`, `exit`, `resize`, `data` and
-  `info renderer` events.
+  `info renderer` events. The `services.opens` queue comes from
+  `createOpenQueue` in `app/window-opens.ts`. Passing it into `newWindow` binds
+  queued desktop activations to the window before the renderer initializes.
+
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -1344,19 +1352,15 @@ for non-empty output from the matching UID and cancels on an early exit. Both
 outcomes remove the listeners. Output is a readiness signal and does not
 establish the shell's editing context.
 
-OS-provided `ssh://` URLs follow a main-process path. `app/window-opens.ts`
-validates and routes each URL through `sshLaunch` in `app/utils/ssh-launch.ts`,
-which selects the SSH executable and constructs the login, port, and host
-arguments. The owning `BrowserWindow` passes this main-owned launch to
-`window.launchSsh`, registered by `registerWindowSessions`; the renderer cannot
-choose an executable or supply command arguments. Keep URL parsing and launch
-arguments in main when extending this flow.
+A refused filename never reaches the PTY. If the window still has no session
+when inspection completes, the renderer requests a local terminal. A populated
+window keeps its existing sessions.
 
-Windows and Linux supply a final launch argument to each process. `sshArgument`
-also handles subsequent single-instance events. macOS sends `open-url`.
-Register both paths before loading configuration. Main sets `kind: 'ssh'` after
-decoration. AppImage environment discovery uses the default shell and a quick
-SSH failure cannot trigger a local shell retry.
+For an OS-provided `ssh://` URL, `app/desktop-opens.ts` validates the request
+with `sshLaunch` before queueing it. Each Windows or Linux activation starts
+its own process. macOS supplies `open-url`. The queue binds directly to the
+factory returned by `registerWindowSessions`. Main sets `kind: 'ssh'` after
+decoration. The renderer cannot supply an executable or arguments.
 
 The `fileInput(data, kind)` adapter sets `MainEvents['data'].escaped` to `true`
 for ordinary insertion or `'executable'` for submission. The receiving session
