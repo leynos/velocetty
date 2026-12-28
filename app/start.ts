@@ -4,11 +4,11 @@ import {pathToFileURL} from 'node:url';
 import {registerWindowBootstrap, windowBootstrapPorts} from './window-bootstrap';
 import {createRendererDocumentRegistry} from './renderer-requests';
 
-import {app, BrowserWindow, Menu, clipboard, ipcMain, screen} from 'electron';
-import type {BrowserWindowConstructorOptions} from 'electron';
+import {app, BrowserWindow, Menu, clipboard, ipcMain, session} from 'electron';
+import {createWindowBounds, type WindowPlacement} from './ui/window-placement';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
-import {installDevExtensions} from './dev-extensions';
+import {developmentTools, installDevExtensions} from './dev-extensions';
 
 import {createCommandTable, createReloadableDispatcher, type CommandDispatcher} from './commands';
 import * as config from './config';
@@ -17,13 +17,11 @@ import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
-import type {configOptions} from '@shared/types/config';
 import {BackpressureDiagnostics} from './runtime/output-diagnostics';
 import {installCLI} from './utils/cli-install';
 import {configureSshProtocolClient} from './utils/ssh-protocol-client';
 import {configureGpuMode} from './utils/configure-gpu';
 import * as systemContextMenu from './utils/system-context-menu';
-import * as windowUtils from './utils/window-utils';
 
 // Configuration is already initialized by the entry point, `index.mts`, which
 // runs `config.setup()` before importing this module. It cannot be done here:
@@ -205,36 +203,11 @@ function configureProtocolClient(): void {
   });
 }
 
-type WindowPlacement = Readonly<{size?: [number, number]; position?: [number, number]}>;
 type CreateWindow = (
   fn?: (win: BrowserWindow) => void,
   options?: WindowPlacement,
   profileName?: string
 ) => BrowserWindow;
-
-/** Places a new window beside the focused window when the requested bounds fit. */
-function createWindowBounds(options: WindowPlacement, cfg: configOptions): BrowserWindowConstructorOptions {
-  const winSet = config.getWin();
-  let [startX, startY] = winSet.position;
-  const [width, height] = options.size ?? cfg.windowSize ?? winSet.size;
-  const focusedWindow = BrowserWindow.getFocusedWindow() || app.getLastFocusedWindow();
-
-  if (options.position !== undefined) {
-    [startX, startY] = options.position;
-  } else if (focusedWindow) {
-    const points = focusedWindow.getPosition();
-    const currentScreen = screen.getDisplayNearestPoint({x: points[0], y: points[1]});
-    const biggestX = points[0] + 100 + width - currentScreen.bounds.x;
-    const biggestY = points[1] + 100 + height - currentScreen.bounds.y;
-    startX = biggestX > currentScreen.size.width ? 50 : points[0] + 34;
-    startY = biggestY > currentScreen.size.height ? 50 : points[1] + 34;
-  }
-
-  if (!windowUtils.positionIsValid([startX, startY])) {
-    [startX, startY] = config.windowDefaults.windowPosition;
-  }
-  return {width, height, x: startX, y: startY};
-}
 
 /** Window-scoped adapters installed by startup before the first window is built. */
 type WindowActivationPorts = Pick<
@@ -396,7 +369,13 @@ export const startMainProcess = ({
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
-    installDevExtensions(isDev)
+    installDevExtensions({
+      isDev,
+      forceDownload: Boolean(process.env.UPGRADE_EXTENSIONS),
+      source: () => developmentTools(app.getAppPath()),
+      registry: () => session.defaultSession.extensions,
+      warn: (error) => console.warn('DevTools extension install failed:', error)
+    })
       .then(() =>
         startReadyApplication(markerSink, backpressureDiagnostics, {
           permissions,

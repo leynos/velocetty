@@ -11,6 +11,7 @@ import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
 import type {E2EMarkerSink} from '../config/e2e-marker-sink';
 import {icon} from '../config/paths';
+import {createWindowOptions} from './window-options';
 import fetchNotifications from '../notifications';
 import notify from '../notify';
 import {windowWarning} from '../renderer-warning';
@@ -35,28 +36,6 @@ import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
-
-/** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
-function createWindowOptions(
-  cfg: configOptions,
-  options: BrowserWindowConstructorOptions,
-  platform: NodeJS.Platform
-): BrowserWindowConstructorOptions {
-  return {
-    minWidth: 370,
-    minHeight: 190,
-    backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
-    titleBarStyle: 'hiddenInset',
-    title: 'Hyper.app',
-    // we want to go frameless on Windows and Linux
-    frame: platform === 'darwin',
-    transparent: platform === 'darwin',
-    icon,
-    show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
-    acceptFirstMouse: true,
-    ...options
-  };
-}
 
 /** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
 function createOutputRouter(
@@ -184,7 +163,9 @@ export function newWindow(
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
 
-  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_, sessionRuntime.platform));
+  const debug = Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG);
+  const options = createWindowOptions(cfg, options_, {platform: sessionRuntime.platform, debug, isDev, icon});
+  const decorated = app.plugins.getDecoratedBrowserOptions(options);
   const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
 
   window.profileName = profileName;

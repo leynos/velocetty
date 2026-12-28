@@ -75,3 +75,9 @@ test('successful parses expose only session option keys', () => {
     runs
   );
 });
+
+test('keeps profile and active session identifiers when splitting a pane', () => {
+  const options = {profile: 'local', activeUid: 'pane-1', splitDirection: 'VERTICAL', rows: 24};
+  expect(parseUntrusted(options)).toMatchObject(options);
+  expect(parseSessionExtraOptions()).toEqual({});
+});

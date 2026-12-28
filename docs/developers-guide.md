@@ -1075,10 +1075,12 @@ the window-specific session and UI callbacks.
 `parseSessionExtraOptions` in `app/ui/session-options.ts` validates session
 options before window creation. An AppImage discovers the environment using the
 default shell, and the session exit policy reports a quick SSH failure without
-retrying it as a shell. `createWindowOptions` in `app/ui/window-setup.ts`
-combines the configuration and requested window values before plug-in
-decoration. `installDevExtensions` in `app/dev-extensions.ts` installs optional
-development tools before the initial window; it does nothing in production.
+retrying it as a shell. `createWindowOptions` in `app/ui/window-options.ts`
+combines the platform, debug flags, configuration and requested window values
+before plug-in decoration. In `app/start.ts`, the startup adapter reads
+`UPGRADE_EXTENSIONS` and supplies the downloader, session registry and warning
+sink to `installDevExtensions` in `app/dev-extensions.ts`. Production startup
+skips both the download and registry access.
 
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
