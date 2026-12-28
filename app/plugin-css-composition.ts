@@ -20,3 +20,18 @@ export function registerPluginCssReader(
 ) {
   ipc.handle('getDeprecatedConfig', read);
 }
+
+/** Example: attach the cached reader and refresh after a window hook changes theme state. */
+export function windowCssCommands<Window>(
+  onWindowClass: (window: Window) => void,
+  inspect: () => void,
+  getDeprecatedConfig: PluginCssReader
+) {
+  return {
+    getDeprecatedConfig,
+    onWindowClass(window: Window) {
+      onWindowClass(window);
+      inspect();
+    }
+  };
+}

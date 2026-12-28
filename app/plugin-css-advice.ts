@@ -90,33 +90,11 @@ function deliverChanges(
   for (const name of removed) forgetPlugin(name);
 }
 
-function mergeHooks(snapshot: Findings, name: string, added: string[]) {
-  const previous = Object.hasOwn(snapshot, name) ? snapshot[name] : undefined;
-  const retiredHooks = [...new Set([...(previous?.retiredHooks ?? []), ...added])].toSorted();
-  return {css: previous?.css ?? [], retiredHooks};
-}
-
 /** Example: read() reports pending, then returns a fresh snapshot after start(ports). */
 export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
   let snapshot: Findings | undefined;
   function read(): PluginCssSnapshot {
     return snapshot ? {kind: 'ready', findings: structuredClone(snapshot)} : {kind: 'pending'};
-  }
-  // Window hooks can change a decorator after inspection. Accumulate actual
-  // contributions across windows until the next all-profile refresh.
-  let warn: PluginCssPorts['warnPlugin'] | undefined;
-  function observeDecoration(baseCss: string) {
-    const inherited = new Set(hookNames(baseCss));
-    return (name: string, before: string, after: string) => {
-      if (!snapshot || !warn) return;
-      if (before === after) return;
-      const added = introducedHooks(before, after).filter((hook) => !inherited.has(hook));
-      if (added.length === 0) return;
-      const finding = mergeHooks(snapshot, name, added);
-      snapshot = {...snapshot, [name]: finding};
-      const advisory = reporter.reportPluginHooks(name, finding.retiredHooks);
-      if (advisory) warn(advisory);
-    };
   }
   let started = false;
   function inspect(ports: PluginCssPorts) {
@@ -124,7 +102,6 @@ export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCs
     for (const [name, error] of failures) ports.reportFailure(name, error);
     deliverChanges(reporter, ports.warnPlugin, snapshot, next);
     snapshot = next;
-    warn = ports.warnPlugin;
   }
   function start(ports: PluginCssPorts) {
     if (started) throw new Error('Plug-in CSS inspection already started');
@@ -134,5 +111,5 @@ export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCs
     ports.onConfigChange(refresh);
     ports.onPluginChange(refresh);
   }
-  return {start, inspect, read, observeDecoration};
+  return {start, inspect, read};
 }

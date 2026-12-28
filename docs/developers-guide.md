@@ -536,10 +536,9 @@ still ignores tokens inside strings and comments. The reporter combines names
 across profiles before notifying. The `getDeprecatedConfig` query reads the
 snapshot without running decorators or sending notifications.
 
-A window hook can enable CSS after the initial inspection. The live decoration
-path records those contributions without invoking the decorator again. The
-snapshot retains additions across windows until the next full inspection of all
-profiles.
+Window hooks can enable CSS after initial inspection. The window command
+refreshes findings after those hooks run and before renderer startup. Reads of
+decorated configuration cannot change the snapshot or send CSS warnings.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
@@ -2365,18 +2364,21 @@ to the default for any missing key. When adding new labels:
    (`test/unit/search-box-css-modules.test.tsx`) to ensure the label is
    rendered and attached correctly in the SearchBox component.
 
-### Preserving legacy plugin-targeted class names
+### Supported styling hooks
 
-When migrating styled-jsx blocks to CSS Modules, class names that external
-plugins or user custom CSS may target must remain attached to the same
-elements. Apply both the CSS Module token and the legacy string:
+Keep each selector in `SUPPORTED_STYLE_HOOKS` on its documented element
+alongside the CSS Module class. For example:
 
 ```tsx
 <div className={`${styles.termFit} term_fit`}>
 ```
 
-Document intentionally retired legacy class names in the migration ExecPlan
-under `Decision log`.
+Record retired names in `RETIRED_STYLE_HOOKS` in
+`app/config/custom-css/retired-style-hooks.ts` and update the
+[migration guide](migration-custom-css.md). The migration decision log alone
+cannot drive warnings. Follow
+[ADR 012](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md) and run
+the registry and packaged selector tests after changing a hook.
 
 ### Label-threading with translation wrappers
 

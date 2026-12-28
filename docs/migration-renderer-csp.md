@@ -2,7 +2,12 @@
 
 A plug-in can still load while its controls stop working. The renderer blocks
 inline script bodies, event attributes such as `onclick`, and `javascript:`
-URLs. Custom CSS remains available.
+URLs. It also blocks `<object>` embeds, base URL overrides and form
+submissions. Custom CSS remains available.
+
+Use application controls in place of embedded objects and resolve resource URLs
+explicitly. Handle a form's `submit` event in the bundle and call
+`event.preventDefault()` before invoking the plug-in command.
 
 Move the code into the plug-in bundle. Attach listeners after mounting the
 control and remove them when the control unmounts. Use a button for an action

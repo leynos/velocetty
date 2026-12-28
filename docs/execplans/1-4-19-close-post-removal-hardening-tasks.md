@@ -935,9 +935,9 @@ roadmap item.
 - Delivery note (28 December 2026). The scanner examples now share
   `test/unit/css-class-tokens.property.test.ts` with the generated cases. This
   keeps #431 at 45 counted files. The combined review at #431 revision
-  `aaf97f14` covers 81 files and 3,909 net lines after exclusions. Live
-  decoration records additional findings enabled by window hooks without
-  repeating the decoration. Cached reads remain free of side effects.
+  `6126db99` covers 81 files and 3,926 net lines after exclusions. The window
+  command refreshes findings after window hooks. Reading decorated settings
+  does not deliver CSS warnings or write to the cached snapshot.
 - Red: add `test/unit/css-class-tokens.test.ts` (one named example per
   lexical rule, plus the specification examples),
   `test/unit/retired-style-hooks.test.ts` (REG-WELLFORMED and ADVISE-EXACT

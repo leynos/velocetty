@@ -16,7 +16,7 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
-import {registerPluginCssReader, requirePluginCssSnapshot} from './plugin-css-composition';
+import {registerPluginCssReader, requirePluginCssSnapshot, windowCssCommands} from './plugin-css-composition';
 import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from './plugin-css-lifecycle';
 import {createPluginCssAdvice} from './plugin-css-advice';
 import notify from './notify';
@@ -61,7 +61,7 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 registerClipboardIpcHandlers();
 const pluginCssAdvice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
 const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);
-plugins.bindPluginCssReader(readPluginCss, pluginCssAdvice.observeDecoration);
+const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
 registerPluginCssReader(ipcMain, readPluginCss);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
@@ -69,7 +69,7 @@ const logSettingsLine = (message: string): void => console.error(message);
 
 // expose to plugins
 app.config = config;
-app.plugins = plugins;
+app.plugins = {...plugins, ...windowCssCommands(plugins.onWindowClass, inspectPluginCss, readPluginCss)};
 app.getWindows = () => new Set(windowSet); // return a clone
 
 // function to retrieve the last focused window in windowSet;
@@ -209,10 +209,7 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
 function initializeWindows(createWindow: NonNullable<typeof app.createWindow>, makeMenu: () => void) {
   initializePluginCssBeforeFirstWindow({
     bindInspectingWindowFactory: () => {
-      app.createWindow = inspectingWindowFactory(
-        () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify)),
-        createWindow
-      );
+      app.createWindow = inspectingWindowFactory(inspectPluginCss, createWindow);
     },
     bindWindowFactory: () => {
       app.createWindow = createWindow;
