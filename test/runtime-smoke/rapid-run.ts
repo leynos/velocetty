@@ -38,97 +38,131 @@ type Input = {
   nodePtyVersion: string;
 };
 
-type Trial = Omit<Input, 'artifacts' | 'destination'> & {
-  page: Page;
-  workload: ReturnType<typeof rapidTrace>;
+type Workload = ReturnType<typeof rapidTrace>;
+
+function electronReplayPorts(app: ElectronApplication, page: Page, home: string, workload: Workload) {
+  return {
+    reset: () => resetProbe(page),
+    paint: () => paint(page),
+    capture: () => readCapture(page),
+    bounds: () => screenBounds(page),
+    opacity: () => terminalCapture.opacity(page),
+    runtime: () => runtimeSample(app, page),
+    hide: (mode: Exclude<RapidMode, 'visible'>) => hide(page, app, mode),
+    hideExisting: () => hideInExistingTab(page),
+    restore: (restore: () => Promise<void>, mode: RapidMode) => restoreSurface(page, restore, mode),
+    present: (bounds: Awaited<ReturnType<typeof screenBounds>>, opacity: string) =>
+      waitForReferencePresentation(page, bounds, opacity),
+    fit: () => waitForFit(page, defaultPtyTimeouts.fitDebounceMs),
+    deliver: async () => {
+      await replayPtyCommands.deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
+    },
+    barrier: async () => {
+      await replayPtyCommands.waitForParser(page, workload.bytes.length);
+    }
+  };
+}
+
+type ReplayPorts = ReturnType<typeof electronReplayPorts>;
+type Trial = Pick<Input, 'mode' | 'now' | 'xtermVersion' | 'nodePtyVersion'> & {
+  ports: ReplayPorts;
+  workload: Workload;
   stage: (name: string) => void;
 };
 
-async function recordReference({app, page, home, mode, workload, stage}: Trial) {
+async function captureReference({ports, mode, workload, stage}: Pick<Trial, 'ports' | 'mode' | 'workload' | 'stage'>) {
   if (mode !== 'visible') {
     stage('reference-surface-setup');
-    const restoreReferenceSurface = await hide(page, app, mode);
-    await restoreSurface(page, restoreReferenceSurface, mode);
+    const restoreReferenceSurface = await ports.hide(mode);
+    await ports.restore(restoreReferenceSurface, mode);
   }
   stage('reference-start');
-  await resetProbe(page);
-  await paint(page);
-  const blank = await readCapture(page);
+  await ports.reset();
+  await ports.paint();
+  const blank = await ports.capture();
   stage('reference-delivery');
-  await replayPtyCommands.deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
-  await replayPtyCommands.waitForParser(page, workload.bytes.length);
-  await paint(page);
-  const reference = await readCapture(page);
-  const referenceBounds = await screenBounds(page);
-  const referenceOpacity = await terminalCapture.opacity(page);
+  await ports.deliver();
+  await ports.barrier();
+  await ports.paint();
+  const reference = await ports.capture();
+  const referenceBounds = await ports.bounds();
+  const referenceOpacity = await ports.opacity();
   requireDistinctStart(blank, reference.image, workload);
   const referenceParser = requireRapidParserState(reference.state);
-  const referenceRuntime = await runtimeSample(app, page);
+  const referenceRuntime = await ports.runtime();
 
   return {blank, reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime};
 }
 
-async function prepareScenario({app, page, mode, stage, workload}: Trial, final: Buffer) {
+async function resetAndHideScenario(
+  {ports, mode, stage, workload}: Pick<Trial, 'ports' | 'mode' | 'workload' | 'stage'>,
+  final: Buffer
+) {
   stage('confirm-blank-start');
-  await resetProbe(page);
-  await paint(page);
-  const start = await readCapture(page);
+  await ports.reset();
+  await ports.paint();
+  const start = await ports.capture();
   requireDistinctStart(start, final, workload);
-  const initialRuntime = await runtimeSample(app, page);
+  const initialRuntime = await ports.runtime();
   let restore: (() => Promise<void>) | undefined;
   if (mode !== 'visible') {
     stage('hide-surface');
-    restore = mode === 'hidden' ? await hideInExistingTab(page) : await hide(page, app, mode);
+    restore = mode === 'hidden' ? await ports.hideExisting() : await ports.hide(mode);
   }
-  const hiddenRuntime = await runtimeSample(app, page);
+  const hiddenRuntime = await ports.runtime();
 
   return {initialRuntime, hiddenRuntime, restore, start};
 }
 
-async function driveBurst(
-  {home, page, mode, workload, stage, now}: Trial,
-  {referenceBounds, referenceOpacity}: Awaited<ReturnType<typeof recordReference>>,
-  restore: Awaited<ReturnType<typeof prepareScenario>>['restore']
+type BurstPorts = Pick<ReplayPorts, 'deliver' | 'barrier' | 'fit' | 'present'>;
+/** Example: a hidden burst begins waiting for fit before restoring its pane. */
+export async function driveBurst(
+  {ports, mode, stage, now}: Pick<Trial, 'mode' | 'stage' | 'now'> & {ports: BurstPorts},
+  {
+    referenceBounds,
+    referenceOpacity
+  }: Pick<Awaited<ReturnType<typeof captureReference>>, 'referenceBounds' | 'referenceOpacity'>,
+  restore: Awaited<ReturnType<typeof resetAndHideScenario>>['restore']
 ) {
   stage('scenario-delivery');
   const deliveryStarted = now();
-  await replayPtyCommands.deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
+  await ports.deliver();
   const writerAcknowledged = now();
 
   let restoreStarted: number | null = null;
-  const fit = restore && mode === 'hidden' ? waitForFit(page, defaultPtyTimeouts.fitDebounceMs) : Promise.resolve();
+  const fit = restore && mode === 'hidden' ? ports.fit() : Promise.resolve();
   if (restore) {
     stage('restore-surface');
     restoreStarted = now();
     await restore();
   }
   stage('parser-barrier');
-  const parserReady = await replayPtyCommands.waitForParser(page, workload.bytes.length).then(() => now());
+  const parserReady = await ports.barrier().then(() => now());
   await fit;
-  if (restore) await waitForReferencePresentation(page, referenceBounds, referenceOpacity);
+  if (restore) await ports.present(referenceBounds, referenceOpacity);
 
   stage('present-final-frame');
 
   return {parserReady, restoreStarted, writerAcknowledged, deliveryStarted};
 }
 
-async function paintAndObserve({app, page, now}: Trial) {
-  await paint(page);
-  const observed = await readCapture(page);
+async function paintAndObserve({ports, now}: Pick<Trial, 'ports' | 'now'>) {
+  await ports.paint();
+  const observed = await ports.capture();
   const captureCompleted = now();
-  const observedBounds = await screenBounds(page);
-  const observedOpacity = await terminalCapture.opacity(page);
+  const observedBounds = await ports.bounds();
+  const observedOpacity = await ports.opacity();
   const observedParser = requireRapidParserState(observed.state);
-  const afterRuntime = await runtimeSample(app, page);
+  const afterRuntime = await ports.runtime();
 
   return {observed, observedBounds, observedOpacity, captureCompleted, observedParser, afterRuntime};
 }
 
 async function recordTrial(trial: Trial) {
-  const {page, mode, workload, xtermVersion, nodePtyVersion} = trial;
-  const referenceSample = await recordReference(trial);
+  const {mode, workload, xtermVersion, nodePtyVersion} = trial;
+  const referenceSample = await captureReference(trial);
   const {reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime} = referenceSample;
-  const {initialRuntime, hiddenRuntime, restore, start} = await prepareScenario(trial, reference.image);
+  const {initialRuntime, hiddenRuntime, restore, start} = await resetAndHideScenario(trial, reference.image);
   const {parserReady, restoreStarted, writerAcknowledged, deliveryStarted} = await driveBurst(
     trial,
     referenceSample,
@@ -152,7 +186,7 @@ async function recordTrial(trial: Trial) {
     observedBounds,
     referenceOpacity,
     observedOpacity,
-    devicePixelRatio: await page.evaluate(() => devicePixelRatio),
+    devicePixelRatio: observed.devicePixelRatio ?? 1,
     xtermVersion,
     nodePtyVersion,
     timings: {deliveryStarted, writerAcknowledged, parserReady, restoreStarted, captureCompleted}
@@ -167,10 +201,11 @@ async function recordTrial(trial: Trial) {
   };
 }
 
-async function persistTrial(
+/** Example: persistTrial writes the four frames and their report to the selected sink. */
+export async function persistTrial<Report>(
   destination: string,
   artifacts: RapidArtifactSink,
-  trial: Awaited<ReturnType<typeof recordTrial>>
+  trial: {report: Report; blank: Buffer; reference: Buffer; start: Buffer; observed: Buffer}
 ) {
   await artifacts.writePng(path.join(destination, 'rapid-reference-start.png'), trial.blank);
   await artifacts.writePng(path.join(destination, 'rapid-reference.png'), trial.reference);
@@ -210,7 +245,15 @@ export async function runRapidReplay({
       persistTrial(
         destination,
         artifacts,
-        await recordTrial({app, page, home, mode, workload, now, stage, xtermVersion, nodePtyVersion})
+        await recordTrial({
+          ports: electronReplayPorts(app, page, home, workload),
+          mode,
+          workload,
+          now,
+          stage,
+          xtermVersion,
+          nodePtyVersion
+        })
       )
   });
 }

@@ -6,8 +6,11 @@ import {snapshot} from '../replay/probe';
 import type {RapidCapture} from './rapid-observation';
 
 /** Example: readCapture(page) pairs parser state with its screen image. */
-export async function readCapture(page: Page): Promise<RapidCapture<Awaited<ReturnType<typeof snapshot>>>> {
-  const state = await snapshot(page);
+export async function readCapture(
+  page: Page,
+  readState = snapshot
+): Promise<RapidCapture<Awaited<ReturnType<typeof snapshot>>>> {
+  const state = await readState(page);
   const devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
   const clip = await page.locator('[data-e2e-restore-terminal="original"] .xterm-screen').boundingBox();
   if (!clip) throw new Error('Original terminal has no visible bounds');

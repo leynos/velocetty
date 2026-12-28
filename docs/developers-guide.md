@@ -2017,11 +2017,34 @@ Install Xvfb, `python3`, `icewm`, DejaVu Sans Mono and Bitstream Vera. The
 )
 ```
 
-Under `test/runtime-smoke/`, `rapid-cli.ts` starts the isolated app and calls
-`runRapidReplay` in `rapid-run.ts`. The driver sends the bytes defined by
-`rapid-trace.ts` and passes the reference and observed frames to
-`compareRapidCaptures` in `rapid-observation.ts`. The comparison tests live in
-`test/unit/runtime-rapid.test.ts`. See the
+In `test/runtime-smoke/`, `rapid-cli.ts` starts an isolated Electron app.
+`parseRapidArguments` in `rapid-arguments.ts` accepts a directory and an
+optional mode (`visible`, `hidden`, `minimized` or `over-pool`). The default is
+`visible`. Any extra argument, even an empty one, fails before launch.
+
+The driver keeps surface control, observation and report assembly separate.
+Only the Electron adapter accesses the page. The comparison and report builder
+consume observations without accessing a browser or writing files.
+
+- `rapid-run.ts` wires `runRapidReplay`, `runRapidTrial` and `driveBurst`.
+  It applies `requireRapidMatch` after `persistTrial` writes the four frames
+  and report through `RapidArtifactSink`. The launcher supplies package
+  versions. `rapid-trace.ts` defines `rapidTrace` and `requireRapidParserState`.
+- `rapid-surface.ts` supplies `hideInExistingTab`, `restoreSurface` and
+  `waitForReferencePresentation`. The driver starts the fit wait before
+  restoring a hidden pane and awaits it after the parser barrier.
+- `rapid-capture.ts` supplies `readCapture`, `screenBounds` and `runtimeSample`.
+  `rapid-observation.ts` checks the blank start with `requireDistinctStart` and
+  compares frames with `compareRapidCaptures`. `rapid-report.ts` exposes
+  `buildRapidReport` for pure report assembly.
+- `rapid-image.ts` maps glyphs with `cellBounds` and checks the supplied text
+  with `requireRapidGlyphs`. `decodeRapidPng` in `rapid-png.ts` uses
+  `readRapidPngParts` in `rapid-png-container.ts`, `readRapidPngHeader` in
+  `rapid-png-header.ts` and `decodePngPixels` in `rapid-png-pixels.ts`.
+
+Run `bun test --isolate test/unit/runtime-rapid*.test.ts` for the driver and
+comparison checks. Only the live recipe above exercises real Electron
+presentation and PTY delivery. See the
 [measurements and timing limits](xterm-runtime-smoke.md#short-xterm-53-rapid-pty-comparison).
 
 ### Real Electron terminal replay
