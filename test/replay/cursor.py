@@ -10,7 +10,7 @@ import tty
 from pathlib import Path
 
 
-def measure(text: str, rate: int = 0) -> list[int]:
+def measure(key: str, text: str, rate: int) -> list[int]:
     """Report the one-based cursor position after a reset and a test string."""
     frame = f"\033[0m\033[?6l\033[r\033[2J\033[H{text}\033[6n".encode()
     if rate:
@@ -20,7 +20,19 @@ def measure(text: str, rate: int = 0) -> list[int]:
             time.sleep(max(0, start + count / rate - time.monotonic()))
     else:
         os.write(1, frame)
-    return read_position()
+    position = read_position()
+    await_screen(key, rate)
+    return position
+
+
+def await_screen(key: str, rate: int) -> None:
+    """Hold the next reset until the driver acknowledges a screen such as 120-wrap."""
+    Path(f"{rate}-{key}.ready").touch()
+    deadline = time.monotonic() + 10
+    while not Path(f"{rate}-{key}.ack").exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"No screen acknowledgement for {key} at {rate}")
+        time.sleep(0.01)
 
 
 def read_position() -> list[int]:
@@ -57,7 +69,7 @@ cases = {
     "smooth": "\033[?4h\033[24;1H\n",
     "origin": "\033[2;8r\033[?6h\033[3;4H",
     "erase": "abcd\033[2K",
-    "insert": "abcd\033[2@",
+    "insert": "abCD\033[3G\033[2@",
     "graphics": "\033(0qq\033(B",
 }
 saved = termios.tcgetattr(0)
@@ -67,7 +79,7 @@ try:
         raise ValueError(f"Expected 80 columns and 24 rows, got {os.get_terminal_size()}")
     Path("checksum.json").write_text(json.dumps({"reply": checksum_reply()}))
     result = {
-        str(rate): {key: measure(value, rate) for key, value in cases.items()}
+        str(rate): {key: measure(key, value, rate) for key, value in cases.items()}
         for rate in (0, 120, 960)
     }
     Path("cursor.json").write_text(json.dumps(result))

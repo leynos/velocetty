@@ -1,0 +1,2267 @@
+{
+  "builds": {
+    "5.3-canvas": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "d2118ea47cd9da5f436aebd95fca1b0c667cd5f98e577d8eb6f18cf9f24de9d3"
+      },
+      "xterm": {
+        "generation": "5.3",
+        "capabilities": {
+          "hasInput": false,
+          "hasSynchronizedOutputMode": false
+        }
+      },
+      "sourceCommit": "15bfc8d0f9ba44b808468c185ade052a40669c8a",
+      "sha256": {
+        "v8_context_snapshot.bin": "d98d06299bb447b23a6cd2ec0949347b7375000d572b2ef06c224e27f29fe2a6",
+        "snapshot_blob.bin": "9b5e979642e8429d2e9e4cda8d4384ff20d1a585f4019140dcbdbe52638c96fa",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    },
+    "5.3-webgl": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "d2118ea47cd9da5f436aebd95fca1b0c667cd5f98e577d8eb6f18cf9f24de9d3"
+      },
+      "xterm": {
+        "generation": "5.3",
+        "capabilities": {
+          "hasInput": false,
+          "hasSynchronizedOutputMode": false
+        }
+      },
+      "sourceCommit": "15bfc8d0f9ba44b808468c185ade052a40669c8a",
+      "sha256": {
+        "v8_context_snapshot.bin": "d98d06299bb447b23a6cd2ec0949347b7375000d572b2ef06c224e27f29fe2a6",
+        "snapshot_blob.bin": "9b5e979642e8429d2e9e4cda8d4384ff20d1a585f4019140dcbdbe52638c96fa",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    },
+    "5.5-canvas": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366"
+      },
+      "xterm": {
+        "generation": "5.5",
+        "capabilities": {
+          "hasInput": true,
+          "hasSynchronizedOutputMode": false
+        }
+      },
+      "sourceCommit": "fe2b31a9601b7d5770e4abd9101e7a60f94b1370",
+      "sha256": {
+        "v8_context_snapshot.bin": "86715280b7d644aeaa89468ed71cf1c40dd5b946254cf825e8f8cd9ccc744024",
+        "snapshot_blob.bin": "2413a68c60756672be3ef975514bfa7285d3dfe51cfb67a0c7541aec2b6aea7e",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    },
+    "5.5-dom": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "55bf71f5703755752fa42d6b30ec41cd1e1a7ee51cba858ac3367e8bf98c947a"
+      },
+      "xterm": {
+        "generation": "5.5",
+        "capabilities": {
+          "hasInput": true,
+          "hasSynchronizedOutputMode": false
+        }
+      },
+      "sourceCommit": "fa13807981202a1362768d4be8d417239f060f17",
+      "sha256": {
+        "v8_context_snapshot.bin": "85ac2620f506f9178ed20c837021441569b2c64d0c05e09466d3d325959749dc",
+        "snapshot_blob.bin": "967957da3e19897fca78de11f3b2daa8a225f52d39ed32564fec9138ef318168",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    },
+    "5.5-webgl": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366"
+      },
+      "xterm": {
+        "generation": "5.5",
+        "capabilities": {
+          "hasInput": true,
+          "hasSynchronizedOutputMode": false
+        }
+      },
+      "sourceCommit": "fe2b31a9601b7d5770e4abd9101e7a60f94b1370",
+      "sha256": {
+        "v8_context_snapshot.bin": "86715280b7d644aeaa89468ed71cf1c40dd5b946254cf825e8f8cd9ccc744024",
+        "snapshot_blob.bin": "2413a68c60756672be3ef975514bfa7285d3dfe51cfb67a0c7541aec2b6aea7e",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    },
+    "6.0-dom": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c"
+      },
+      "xterm": {
+        "generation": "6.0",
+        "capabilities": {
+          "hasInput": true,
+          "hasSynchronizedOutputMode": true
+        }
+      },
+      "sourceCommit": "5ab00c5528fcca0a55187bef8070ebf7482e8dbf",
+      "sha256": {
+        "v8_context_snapshot.bin": "55fb4cf3271e0befc0f91328a42493797fc533e7453569e251c80fbeb1b77ece",
+        "snapshot_blob.bin": "42636e93cc2e74851c027b4c73d82b1f35d95a0d1fb9b72fb3e68e3de0dde3d9",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    },
+    "6.0-webgl": {
+      "packaged": true,
+      "artifact": {
+        "kind": "app.asar",
+        "sha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c"
+      },
+      "xterm": {
+        "generation": "6.0",
+        "capabilities": {
+          "hasInput": true,
+          "hasSynchronizedOutputMode": true
+        }
+      },
+      "sourceCommit": "5ab00c5528fcca0a55187bef8070ebf7482e8dbf",
+      "sha256": {
+        "v8_context_snapshot.bin": "55fb4cf3271e0befc0f91328a42493797fc533e7453569e251c80fbeb1b77ece",
+        "snapshot_blob.bin": "42636e93cc2e74851c027b4c73d82b1f35d95a0d1fb9b72fb3e68e3de0dde3d9",
+        "hyper": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3"
+      }
+    }
+  },
+  "trials": [
+    {
+      "actual": "canvas",
+      "revision": "5.3",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463549114.3516,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4183.664619,
+          "captureCompletedAtMs": 4342.501393,
+          "deadlineAtMs": 5342.557968,
+          "finalFrameObserved": false,
+          "hash": "da76a7a4cb3693cd8714c7caea05cb5a435b18abb3431eb3783aa205f1d71a0c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4348.214807,
+          "captureCompletedAtMs": 4427.708272,
+          "deadlineAtMs": 5342.557968,
+          "finalFrameObserved": false,
+          "hash": "359cc7c950f00ee3ee9ae34c27d3b80e98cec4fee90cf9dd70945409e803d6c9",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4432.019235,
+          "captureCompletedAtMs": 4595.681353,
+          "deadlineAtMs": 5342.557968,
+          "finalFrameObserved": false,
+          "hash": "4370bec5e843591716c34a08372455827d124a64b331d7f3a94a5eae74d6f5e6",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 4678.724852,
+          "captureCompletedAtMs": 4761.962191,
+          "deadlineAtMs": 5342.557968,
+          "finalFrameObserved": true,
+          "hash": "129839c396d7a6ac1e2d6c6df1eb4a77b06de3930271ededb9840ebfdf12e882",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4600.817944,
+          "captureCompletedAtMs": 4678.589349
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 4678.724852,
+          "captureCompletedAtMs": 4761.962191
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 4765.530691,
+          "captureCompletedAtMs": 4844.105328,
+          "deadlineAtMs": 5844.130565,
+          "finalFrameObserved": false,
+          "hash": "da76a7a4cb3693cd8714c7caea05cb5a435b18abb3431eb3783aa205f1d71a0c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4848.455193,
+          "captureCompletedAtMs": 4927.632657,
+          "deadlineAtMs": 5844.130565,
+          "finalFrameObserved": false,
+          "hash": "359cc7c950f00ee3ee9ae34c27d3b80e98cec4fee90cf9dd70945409e803d6c9",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4931.706179,
+          "captureCompletedAtMs": 5016.511028,
+          "deadlineAtMs": 5844.130565,
+          "finalFrameObserved": false,
+          "hash": "4370bec5e843591716c34a08372455827d124a64b331d7f3a94a5eae74d6f5e6",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5110.614028,
+          "captureCompletedAtMs": 5210.575163,
+          "deadlineAtMs": 5844.130565,
+          "finalFrameObserved": true,
+          "hash": "129839c396d7a6ac1e2d6c6df1eb4a77b06de3930271ededb9840ebfdf12e882",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 5020.693101,
+          "captureCompletedAtMs": 5110.578522
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5110.614028,
+          "captureCompletedAtMs": 5210.575163
+        }
+      }
+    },
+    {
+      "actual": "canvas",
+      "revision": "5.3",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463549114.3516,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 5979.242582,
+          "captureCompletedAtMs": 6061.817242,
+          "deadlineAtMs": 7061.866474,
+          "finalFrameObserved": false,
+          "hash": "97d7cf02697e811881501150148e9bb8e2418cc44fbe13408733592be10308c6",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6065.543404,
+          "captureCompletedAtMs": 6144.060058,
+          "deadlineAtMs": 7061.866474,
+          "finalFrameObserved": false,
+          "hash": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6147.214871,
+          "captureCompletedAtMs": 6227.676995,
+          "deadlineAtMs": 7061.866474,
+          "finalFrameObserved": false,
+          "hash": "37ead9016db53bd64a4de6b8634e567d75b565d865e99b89a25cf3f35df7d4a1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6310.932709,
+          "captureCompletedAtMs": 6394.994023,
+          "deadlineAtMs": 7061.866474,
+          "finalFrameObserved": true,
+          "hash": "27b12cab642bf31164b0870df8cce2f17aefb6617d2b0eeebbe42e091b640ada",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6231.687077,
+          "captureCompletedAtMs": 6310.894618
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6310.932709,
+          "captureCompletedAtMs": 6394.994023
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6398.445494,
+          "captureCompletedAtMs": 6476.328272,
+          "deadlineAtMs": 7476.35402,
+          "finalFrameObserved": false,
+          "hash": "97d7cf02697e811881501150148e9bb8e2418cc44fbe13408733592be10308c6",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6479.810821,
+          "captureCompletedAtMs": 6561.56685,
+          "deadlineAtMs": 7476.35402,
+          "finalFrameObserved": false,
+          "hash": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6565.779559,
+          "captureCompletedAtMs": 6643.698921,
+          "deadlineAtMs": 7476.35402,
+          "finalFrameObserved": false,
+          "hash": "37ead9016db53bd64a4de6b8634e567d75b565d865e99b89a25cf3f35df7d4a1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6727.986212,
+          "captureCompletedAtMs": 6810.304925,
+          "deadlineAtMs": 7476.35402,
+          "finalFrameObserved": true,
+          "hash": "27b12cab642bf31164b0870df8cce2f17aefb6617d2b0eeebbe42e091b640ada",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6647.540669,
+          "captureCompletedAtMs": 6727.940988
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6727.986212,
+          "captureCompletedAtMs": 6810.304925
+        }
+      }
+    },
+    {
+      "actual": "canvas",
+      "revision": "5.3",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463549114.3516,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 8682.838564,
+          "captureCompletedAtMs": 8766.884119,
+          "deadlineAtMs": 9766.927099,
+          "finalFrameObserved": false,
+          "hash": "edb36d6e19917cecb5c3a2441995a1f2e363d29b28a912da9f4c29e29c1a9095",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 8770.60705,
+          "captureCompletedAtMs": 8861.914712,
+          "deadlineAtMs": 9766.927099,
+          "finalFrameObserved": false,
+          "hash": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 8865.391059,
+          "captureCompletedAtMs": 8944.568896,
+          "deadlineAtMs": 9766.927099,
+          "finalFrameObserved": false,
+          "hash": "9c7da4e9c0f4b7fdf693ff19df1a5495841dec69c9ad8f7127704d0c70b65993",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9028.397296,
+          "captureCompletedAtMs": 9110.728539,
+          "deadlineAtMs": 9766.927099,
+          "finalFrameObserved": true,
+          "hash": "82c919e7e720984744cd3027e2375a28cdaa8016271d775ac5cad5bd6f810dcd",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 8948.190764,
+          "captureCompletedAtMs": 9028.347804
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9028.397296,
+          "captureCompletedAtMs": 9110.728539
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9113.449553,
+          "captureCompletedAtMs": 9193.32065,
+          "deadlineAtMs": 10193.345336,
+          "finalFrameObserved": false,
+          "hash": "edb36d6e19917cecb5c3a2441995a1f2e363d29b28a912da9f4c29e29c1a9095",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9196.418321,
+          "captureCompletedAtMs": 9278.031785,
+          "deadlineAtMs": 10193.345336,
+          "finalFrameObserved": false,
+          "hash": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9281.02992,
+          "captureCompletedAtMs": 9360.924513,
+          "deadlineAtMs": 10193.345336,
+          "finalFrameObserved": false,
+          "hash": "9c7da4e9c0f4b7fdf693ff19df1a5495841dec69c9ad8f7127704d0c70b65993",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9444.288147,
+          "captureCompletedAtMs": 9527.422155,
+          "deadlineAtMs": 10193.345336,
+          "finalFrameObserved": true,
+          "hash": "82c919e7e720984744cd3027e2375a28cdaa8016271d775ac5cad5bd6f810dcd",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9364.053273,
+          "captureCompletedAtMs": 9444.250307
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9444.288147,
+          "captureCompletedAtMs": 9527.422155
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "5.3",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463561844.9695,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4536.417502,
+          "captureCompletedAtMs": 4694.828314,
+          "deadlineAtMs": 5694.898014,
+          "finalFrameObserved": false,
+          "hash": "da76a7a4cb3693cd8714c7caea05cb5a435b18abb3431eb3783aa205f1d71a0c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4700.78926,
+          "captureCompletedAtMs": 4780.798484,
+          "deadlineAtMs": 5694.898014,
+          "finalFrameObserved": false,
+          "hash": "359cc7c950f00ee3ee9ae34c27d3b80e98cec4fee90cf9dd70945409e803d6c9",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4786.410126,
+          "captureCompletedAtMs": 4880.695098,
+          "deadlineAtMs": 5694.898014,
+          "finalFrameObserved": false,
+          "hash": "4370bec5e843591716c34a08372455827d124a64b331d7f3a94a5eae74d6f5e6",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 4965.281322,
+          "captureCompletedAtMs": 5048.21836,
+          "deadlineAtMs": 5694.898014,
+          "finalFrameObserved": true,
+          "hash": "129839c396d7a6ac1e2d6c6df1eb4a77b06de3930271ededb9840ebfdf12e882",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4885.691507,
+          "captureCompletedAtMs": 4965.154956
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 4965.281322,
+          "captureCompletedAtMs": 5048.21836
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 5051.542243,
+          "captureCompletedAtMs": 5131.056269,
+          "deadlineAtMs": 6131.081947,
+          "finalFrameObserved": false,
+          "hash": "da76a7a4cb3693cd8714c7caea05cb5a435b18abb3431eb3783aa205f1d71a0c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 5135.893994,
+          "captureCompletedAtMs": 5213.567942,
+          "deadlineAtMs": 6131.081947,
+          "finalFrameObserved": false,
+          "hash": "359cc7c950f00ee3ee9ae34c27d3b80e98cec4fee90cf9dd70945409e803d6c9",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 5218.169215,
+          "captureCompletedAtMs": 5297.375403,
+          "deadlineAtMs": 6131.081947,
+          "finalFrameObserved": false,
+          "hash": "4370bec5e843591716c34a08372455827d124a64b331d7f3a94a5eae74d6f5e6",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5379.801459,
+          "captureCompletedAtMs": 5463.036034,
+          "deadlineAtMs": 6131.081947,
+          "finalFrameObserved": true,
+          "hash": "129839c396d7a6ac1e2d6c6df1eb4a77b06de3930271ededb9840ebfdf12e882",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 5301.350378,
+          "captureCompletedAtMs": 5379.767145
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5379.801459,
+          "captureCompletedAtMs": 5463.036034
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "5.3",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463561844.9695,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 6229.278185,
+          "captureCompletedAtMs": 6313.756867,
+          "deadlineAtMs": 7313.800809,
+          "finalFrameObserved": false,
+          "hash": "97d7cf02697e811881501150148e9bb8e2418cc44fbe13408733592be10308c6",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6317.242663,
+          "captureCompletedAtMs": 6396.13861,
+          "deadlineAtMs": 7313.800809,
+          "finalFrameObserved": false,
+          "hash": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6399.376589,
+          "captureCompletedAtMs": 6480.375016,
+          "deadlineAtMs": 7313.800809,
+          "finalFrameObserved": false,
+          "hash": "37ead9016db53bd64a4de6b8634e567d75b565d865e99b89a25cf3f35df7d4a1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6562.725639,
+          "captureCompletedAtMs": 6648.249264,
+          "deadlineAtMs": 7313.800809,
+          "finalFrameObserved": true,
+          "hash": "27b12cab642bf31164b0870df8cce2f17aefb6617d2b0eeebbe42e091b640ada",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6485.306205,
+          "captureCompletedAtMs": 6562.691395
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6562.725639,
+          "captureCompletedAtMs": 6648.249264
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6651.437338,
+          "captureCompletedAtMs": 6729.816812,
+          "deadlineAtMs": 7729.896591,
+          "finalFrameObserved": false,
+          "hash": "97d7cf02697e811881501150148e9bb8e2418cc44fbe13408733592be10308c6",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6733.332153,
+          "captureCompletedAtMs": 6813.290313,
+          "deadlineAtMs": 7729.896591,
+          "finalFrameObserved": false,
+          "hash": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6817.292119,
+          "captureCompletedAtMs": 6896.302883,
+          "deadlineAtMs": 7729.896591,
+          "finalFrameObserved": false,
+          "hash": "37ead9016db53bd64a4de6b8634e567d75b565d865e99b89a25cf3f35df7d4a1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6979.779048,
+          "captureCompletedAtMs": 7063.135975,
+          "deadlineAtMs": 7729.896591,
+          "finalFrameObserved": true,
+          "hash": "27b12cab642bf31164b0870df8cce2f17aefb6617d2b0eeebbe42e091b640ada",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6900.354192,
+          "captureCompletedAtMs": 6979.738873
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6979.779048,
+          "captureCompletedAtMs": 7063.135975
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "5.3",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463561844.9695,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 8972.900411,
+          "captureCompletedAtMs": 9084.126584,
+          "deadlineAtMs": 10084.169384,
+          "finalFrameObserved": false,
+          "hash": "a91cdfff7a466a99b92d3b8bb797c0bcb1aaafe4568f64bf2ceb0ba7d53c1f56",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9086.774297,
+          "captureCompletedAtMs": 9179.488662,
+          "deadlineAtMs": 10084.169384,
+          "finalFrameObserved": false,
+          "hash": "2fdb2d79342ab53b3e93d364a0aec57fd50bc2dd09958b8ba0208b6830b7d71c",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9182.738758,
+          "captureCompletedAtMs": 9263.65519,
+          "deadlineAtMs": 10084.169384,
+          "finalFrameObserved": false,
+          "hash": "2d1a9cff8eed814d544d9528327ded16c1f5fa8c225ed749ae18fe5125fe2457",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9346.553975,
+          "captureCompletedAtMs": 9431.169422,
+          "deadlineAtMs": 10084.169384,
+          "finalFrameObserved": true,
+          "hash": "cc0c8babc400d350375e7f04db881f22a9388986a77f089e742c106ee4092c94",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9268.055345,
+          "captureCompletedAtMs": 9346.51387
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9346.553975,
+          "captureCompletedAtMs": 9431.169422
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9434.096827,
+          "captureCompletedAtMs": 9512.740359,
+          "deadlineAtMs": 10512.768271,
+          "finalFrameObserved": false,
+          "hash": "a91cdfff7a466a99b92d3b8bb797c0bcb1aaafe4568f64bf2ceb0ba7d53c1f56",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9517.262804,
+          "captureCompletedAtMs": 9597.117963,
+          "deadlineAtMs": 10512.768271,
+          "finalFrameObserved": false,
+          "hash": "2fdb2d79342ab53b3e93d364a0aec57fd50bc2dd09958b8ba0208b6830b7d71c",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9601.006368,
+          "captureCompletedAtMs": 9679.758964,
+          "deadlineAtMs": 10512.768271,
+          "finalFrameObserved": false,
+          "hash": "2d1a9cff8eed814d544d9528327ded16c1f5fa8c225ed749ae18fe5125fe2457",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9762.605859,
+          "captureCompletedAtMs": 9845.440796,
+          "deadlineAtMs": 10512.768271,
+          "finalFrameObserved": true,
+          "hash": "cc0c8babc400d350375e7f04db881f22a9388986a77f089e742c106ee4092c94",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9683.368638,
+          "captureCompletedAtMs": 9762.565654
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9762.605859,
+          "captureCompletedAtMs": 9845.440796
+        }
+      }
+    },
+    {
+      "actual": "canvas",
+      "revision": "5.5",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463575518.4297,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4089.613635,
+          "captureCompletedAtMs": 4255.658715,
+          "deadlineAtMs": 5255.717385,
+          "finalFrameObserved": false,
+          "hash": "3da6689734d69d4a0c26d5f21d73ae83bd14f0624fe120f19f64b1ae5d016503",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4260.843986,
+          "captureCompletedAtMs": 4423.873797,
+          "deadlineAtMs": 5255.717385,
+          "finalFrameObserved": false,
+          "hash": "e9ef6817dbe98fbfe720409656d923136d06d8346ec566b52ab94d581b072764",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4427.938944,
+          "captureCompletedAtMs": 4590.059271,
+          "deadlineAtMs": 5255.717385,
+          "finalFrameObserved": false,
+          "hash": "bb9d118476cfe7d9ba5eb544eecd4901bd3b1684e0d3491c84bdd3dd4a0d6734",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 4672.744312,
+          "captureCompletedAtMs": 4755.939794,
+          "deadlineAtMs": 5255.717385,
+          "finalFrameObserved": true,
+          "hash": "3be2d57e3f3e01ac63c58b036026bd1fb2fd4c12d4bc3bc9309bb6deea3ff25c",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4594.82443,
+          "captureCompletedAtMs": 4672.60892
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 4672.744312,
+          "captureCompletedAtMs": 4755.939794
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 4759.472712,
+          "captureCompletedAtMs": 4839.457603,
+          "deadlineAtMs": 5839.487007,
+          "finalFrameObserved": false,
+          "hash": "3da6689734d69d4a0c26d5f21d73ae83bd14f0624fe120f19f64b1ae5d016503",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4843.700628,
+          "captureCompletedAtMs": 4922.787065,
+          "deadlineAtMs": 5839.487007,
+          "finalFrameObserved": false,
+          "hash": "e9ef6817dbe98fbfe720409656d923136d06d8346ec566b52ab94d581b072764",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4926.297722,
+          "captureCompletedAtMs": 5011.935709,
+          "deadlineAtMs": 5839.487007,
+          "finalFrameObserved": false,
+          "hash": "bb9d118476cfe7d9ba5eb544eecd4901bd3b1684e0d3491c84bdd3dd4a0d6734",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5122.817052,
+          "captureCompletedAtMs": 5206.022477,
+          "deadlineAtMs": 5839.487007,
+          "finalFrameObserved": true,
+          "hash": "3be2d57e3f3e01ac63c58b036026bd1fb2fd4c12d4bc3bc9309bb6deea3ff25c",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 5017.199933,
+          "captureCompletedAtMs": 5122.776236
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5122.817052,
+          "captureCompletedAtMs": 5206.022477
+        }
+      }
+    },
+    {
+      "actual": "canvas",
+      "revision": "5.5",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463575518.4297,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 5972.861515,
+          "captureCompletedAtMs": 6056.114451,
+          "deadlineAtMs": 7056.166378,
+          "finalFrameObserved": false,
+          "hash": "688b3ec73e8657699c9c76fa1710900bf722229a8cb33e316ede6f3f23e5bc4f",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6060.040025,
+          "captureCompletedAtMs": 6138.912949,
+          "deadlineAtMs": 7056.166378,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6143.351795,
+          "captureCompletedAtMs": 6222.676355,
+          "deadlineAtMs": 7056.166378,
+          "finalFrameObserved": false,
+          "hash": "abd61cd500ee3f4d2a5978f75a501ea4ac643fe3948b6ee6c987fa06f99da143",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6307.321544,
+          "captureCompletedAtMs": 6389.092234,
+          "deadlineAtMs": 7056.166378,
+          "finalFrameObserved": true,
+          "hash": "7e005991691cf622d0d321ff2323bb621335a8c1761f5b2e61fc5cc183849d10",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6226.288475,
+          "captureCompletedAtMs": 6307.28748
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6307.321544,
+          "captureCompletedAtMs": 6389.092234
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6392.353774,
+          "captureCompletedAtMs": 6471.927518,
+          "deadlineAtMs": 7471.95507,
+          "finalFrameObserved": false,
+          "hash": "688b3ec73e8657699c9c76fa1710900bf722229a8cb33e316ede6f3f23e5bc4f",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6475.056734,
+          "captureCompletedAtMs": 6556.147066,
+          "deadlineAtMs": 7471.95507,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6560.256241,
+          "captureCompletedAtMs": 6640.194245,
+          "deadlineAtMs": 7471.95507,
+          "finalFrameObserved": false,
+          "hash": "abd61cd500ee3f4d2a5978f75a501ea4ac643fe3948b6ee6c987fa06f99da143",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6721.616346,
+          "captureCompletedAtMs": 6804.687387,
+          "deadlineAtMs": 7471.95507,
+          "finalFrameObserved": true,
+          "hash": "7e005991691cf622d0d321ff2323bb621335a8c1761f5b2e61fc5cc183849d10",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6644.452749,
+          "captureCompletedAtMs": 6721.573026
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6721.616346,
+          "captureCompletedAtMs": 6804.687387
+        }
+      }
+    },
+    {
+      "actual": "canvas",
+      "revision": "5.5",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463575518.4297,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 8676.256078,
+          "captureCompletedAtMs": 8761.325859,
+          "deadlineAtMs": 9761.368688,
+          "finalFrameObserved": false,
+          "hash": "6066b345bcbe5833686660301e4bf6c57046b1edd4428e0cddbbd10e49b36181",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 8765.611693,
+          "captureCompletedAtMs": 8854.689234,
+          "deadlineAtMs": 9761.368688,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 8857.651564,
+          "captureCompletedAtMs": 8938.828982,
+          "deadlineAtMs": 9761.368688,
+          "finalFrameObserved": false,
+          "hash": "ffe08a41d8d51466cd68deea11425639ef526a92fbf89809f6929a3801735610",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9025.625531,
+          "captureCompletedAtMs": 9104.617164,
+          "deadlineAtMs": 9761.368688,
+          "finalFrameObserved": true,
+          "hash": "98b8443de22ce7474d4653f8b3bd24b0eb457a3c43d440fdbd20355066405653",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 8942.286875,
+          "captureCompletedAtMs": 9025.587209
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9025.625531,
+          "captureCompletedAtMs": 9104.617164
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9107.077088,
+          "captureCompletedAtMs": 9189.005098,
+          "deadlineAtMs": 10189.068767,
+          "finalFrameObserved": false,
+          "hash": "6066b345bcbe5833686660301e4bf6c57046b1edd4428e0cddbbd10e49b36181",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9192.142455,
+          "captureCompletedAtMs": 9270.604273,
+          "deadlineAtMs": 10189.068767,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9274.382336,
+          "captureCompletedAtMs": 9355.655154,
+          "deadlineAtMs": 10189.068767,
+          "finalFrameObserved": false,
+          "hash": "ffe08a41d8d51466cd68deea11425639ef526a92fbf89809f6929a3801735610",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9439.982956,
+          "captureCompletedAtMs": 9522.552461,
+          "deadlineAtMs": 10189.068767,
+          "finalFrameObserved": true,
+          "hash": "98b8443de22ce7474d4653f8b3bd24b0eb457a3c43d440fdbd20355066405653",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9359.069966,
+          "captureCompletedAtMs": 9439.946367
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9439.982956,
+          "captureCompletedAtMs": 9522.552461
+        }
+      }
+    },
+    {
+      "actual": "dom",
+      "revision": "5.5",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463605574.5015,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4226.144865,
+          "captureCompletedAtMs": 4403.93681,
+          "deadlineAtMs": 5403.988185,
+          "finalFrameObserved": false,
+          "hash": "d8204de1119e316ab19423cc3c6d12351bcf1f6f97e3b0b123a8419e8fae7d02",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4409.034426,
+          "captureCompletedAtMs": 4498.993791,
+          "deadlineAtMs": 5403.988185,
+          "finalFrameObserved": false,
+          "hash": "9a9224c3d34b407ee79d20706ce3061ffbc44c8df2e6c2a907903fc82c248851",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4504.409141,
+          "captureCompletedAtMs": 4599.202912,
+          "deadlineAtMs": 5403.988185,
+          "finalFrameObserved": false,
+          "hash": "fce68d79fe78b3afe41757320a4e06eebc3f51b667d783058a9e39cf432d87f3",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 4700.313198,
+          "captureCompletedAtMs": 4782.550619,
+          "deadlineAtMs": 5403.988185,
+          "finalFrameObserved": true,
+          "hash": "1e467425bfb5eb28f0f8c6bc4e3e438c58a2a864dbddc3ba3fff626da155fc90",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4605.280606,
+          "captureCompletedAtMs": 4700.183506
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 4700.313198,
+          "captureCompletedAtMs": 4782.550619
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 4793.196436,
+          "captureCompletedAtMs": 4882.53212,
+          "deadlineAtMs": 5882.565903,
+          "finalFrameObserved": false,
+          "hash": "d8204de1119e316ab19423cc3c6d12351bcf1f6f97e3b0b123a8419e8fae7d02",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4887.455252,
+          "captureCompletedAtMs": 4965.239931,
+          "deadlineAtMs": 5882.565903,
+          "finalFrameObserved": false,
+          "hash": "9a9224c3d34b407ee79d20706ce3061ffbc44c8df2e6c2a907903fc82c248851",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4970.499331,
+          "captureCompletedAtMs": 5049.079032,
+          "deadlineAtMs": 5882.565903,
+          "finalFrameObserved": false,
+          "hash": "fce68d79fe78b3afe41757320a4e06eebc3f51b667d783058a9e39cf432d87f3",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5131.989523,
+          "captureCompletedAtMs": 5214.980794,
+          "deadlineAtMs": 5882.565903,
+          "finalFrameObserved": true,
+          "hash": "1e467425bfb5eb28f0f8c6bc4e3e438c58a2a864dbddc3ba3fff626da155fc90",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 5054.196047,
+          "captureCompletedAtMs": 5131.953596
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5131.989523,
+          "captureCompletedAtMs": 5214.980794
+        }
+      }
+    },
+    {
+      "actual": "dom",
+      "revision": "5.5",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463605574.5015,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 5983.510461,
+          "captureCompletedAtMs": 6066.036289,
+          "deadlineAtMs": 7066.092384,
+          "finalFrameObserved": false,
+          "hash": "bb3dc2df51a55429593504c9f829bd9ea2b475bac7813d9656a3aa20879b925c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6071.320363,
+          "captureCompletedAtMs": 6148.362856,
+          "deadlineAtMs": 7066.092384,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6153.911884,
+          "captureCompletedAtMs": 6233.107313,
+          "deadlineAtMs": 7066.092384,
+          "finalFrameObserved": false,
+          "hash": "af4ab0d419994b02776af53e1ce8c99d96286bec997ff57baeabec280416b48b",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6316.248948,
+          "captureCompletedAtMs": 6397.076757,
+          "deadlineAtMs": 7066.092384,
+          "finalFrameObserved": true,
+          "hash": "49c16786390fe402b7ebe1ffbafb6ba47822a13b8ae51cbe51f4a66c26a26a3b",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6238.078833,
+          "captureCompletedAtMs": 6316.203112
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6316.248948,
+          "captureCompletedAtMs": 6397.076757
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6400.855768,
+          "captureCompletedAtMs": 6481.588487,
+          "deadlineAtMs": 7481.61167,
+          "finalFrameObserved": false,
+          "hash": "bb3dc2df51a55429593504c9f829bd9ea2b475bac7813d9656a3aa20879b925c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6485.82262,
+          "captureCompletedAtMs": 6565.800487,
+          "deadlineAtMs": 7481.61167,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6569.704099,
+          "captureCompletedAtMs": 6648.108626,
+          "deadlineAtMs": 7481.61167,
+          "finalFrameObserved": false,
+          "hash": "af4ab0d419994b02776af53e1ce8c99d96286bec997ff57baeabec280416b48b",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6732.383199,
+          "captureCompletedAtMs": 6815.299902,
+          "deadlineAtMs": 7481.61167,
+          "finalFrameObserved": true,
+          "hash": "49c16786390fe402b7ebe1ffbafb6ba47822a13b8ae51cbe51f4a66c26a26a3b",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6652.739605,
+          "captureCompletedAtMs": 6732.321995
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6732.383199,
+          "captureCompletedAtMs": 6815.299902
+        }
+      }
+    },
+    {
+      "actual": "dom",
+      "revision": "5.5",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463605574.5015,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 8699.45011,
+          "captureCompletedAtMs": 8793.128343,
+          "deadlineAtMs": 9793.196961,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 8797.123869,
+          "captureCompletedAtMs": 8881.753327,
+          "deadlineAtMs": 9793.196961,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 8886.530307,
+          "captureCompletedAtMs": 8966.061052,
+          "deadlineAtMs": 9793.196961,
+          "finalFrameObserved": false,
+          "hash": "6c8d2c0e73dea7f907b4e81c72d6f973e612376f08d54d8c5900492f49bb14c1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9047.535586,
+          "captureCompletedAtMs": 9131.555985,
+          "deadlineAtMs": 9793.196961,
+          "finalFrameObserved": true,
+          "hash": "cba1b1f5bb471cc0a2321b9307b95f28afce07c4c3021538c27a84b28ff03c47",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 8969.888081,
+          "captureCompletedAtMs": 9047.493337
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9047.535586,
+          "captureCompletedAtMs": 9131.555985
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9135.629345,
+          "captureCompletedAtMs": 9215.545887,
+          "deadlineAtMs": 10215.579169,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9220.0377,
+          "captureCompletedAtMs": 9298.405972,
+          "deadlineAtMs": 10215.579169,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9301.783345,
+          "captureCompletedAtMs": 9382.152073,
+          "deadlineAtMs": 10215.579169,
+          "finalFrameObserved": false,
+          "hash": "6c8d2c0e73dea7f907b4e81c72d6f973e612376f08d54d8c5900492f49bb14c1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9465.275648,
+          "captureCompletedAtMs": 9548.878179,
+          "deadlineAtMs": 10215.579169,
+          "finalFrameObserved": true,
+          "hash": "cba1b1f5bb471cc0a2321b9307b95f28afce07c4c3021538c27a84b28ff03c47",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9386.306513,
+          "captureCompletedAtMs": 9465.23889
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9465.275648,
+          "captureCompletedAtMs": 9548.878179
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "5.5",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463588260.5066,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4539.478845,
+          "captureCompletedAtMs": 4693.280533,
+          "deadlineAtMs": 5693.329444,
+          "finalFrameObserved": false,
+          "hash": "d89397d0b34eaba635f97eb19f2e09d1ccb893e048d51a0d7c01e92326ae48ae",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4699.281561,
+          "captureCompletedAtMs": 4781.393588,
+          "deadlineAtMs": 5693.329444,
+          "finalFrameObserved": false,
+          "hash": "e9ef6817dbe98fbfe720409656d923136d06d8346ec566b52ab94d581b072764",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4786.336438,
+          "captureCompletedAtMs": 4863.921106,
+          "deadlineAtMs": 5693.329444,
+          "finalFrameObserved": false,
+          "hash": "5ef0a2ced132e7eeec487e1ba95d1ae0e5e01815c57dd25ec5ac2ed2523af4c3",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 4947.4019,
+          "captureCompletedAtMs": 5031.537053,
+          "deadlineAtMs": 5693.329444,
+          "finalFrameObserved": true,
+          "hash": "848eb27a18e9bb422e89eea04713ae100e8eae20a90b8e7e47147c3ba98f19eb",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4869.455948,
+          "captureCompletedAtMs": 4947.257291
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 4947.4019,
+          "captureCompletedAtMs": 5031.537053
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 5035.565107,
+          "captureCompletedAtMs": 5129.866212,
+          "deadlineAtMs": 6129.891599,
+          "finalFrameObserved": false,
+          "hash": "d89397d0b34eaba635f97eb19f2e09d1ccb893e048d51a0d7c01e92326ae48ae",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 5135.11414,
+          "captureCompletedAtMs": 5214.034701,
+          "deadlineAtMs": 6129.891599,
+          "finalFrameObserved": false,
+          "hash": "e9ef6817dbe98fbfe720409656d923136d06d8346ec566b52ab94d581b072764",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 5218.569558,
+          "captureCompletedAtMs": 5296.584685,
+          "deadlineAtMs": 6129.891599,
+          "finalFrameObserved": false,
+          "hash": "5ef0a2ced132e7eeec487e1ba95d1ae0e5e01815c57dd25ec5ac2ed2523af4c3",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5380.851542,
+          "captureCompletedAtMs": 5462.464696,
+          "deadlineAtMs": 6129.891599,
+          "finalFrameObserved": true,
+          "hash": "848eb27a18e9bb422e89eea04713ae100e8eae20a90b8e7e47147c3ba98f19eb",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 5301.724425,
+          "captureCompletedAtMs": 5380.80788
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5380.851542,
+          "captureCompletedAtMs": 5462.464696
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "5.5",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463588260.5066,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 6230.519957,
+          "captureCompletedAtMs": 6313.635501,
+          "deadlineAtMs": 7313.692998,
+          "finalFrameObserved": false,
+          "hash": "6fd100804ba8ede01c6542255de7effcf84e1de351a0db9e77a86b4a97beef56",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6317.759304,
+          "captureCompletedAtMs": 6397.879034,
+          "deadlineAtMs": 7313.692998,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6401.851005,
+          "captureCompletedAtMs": 6478.868466,
+          "deadlineAtMs": 7313.692998,
+          "finalFrameObserved": false,
+          "hash": "ff7110b00bf901d0ffbfa1fb97ce929f4e9e596d8734800e94ffc0583dc1ea09",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6563.508282,
+          "captureCompletedAtMs": 6647.038066,
+          "deadlineAtMs": 7313.692998,
+          "finalFrameObserved": true,
+          "hash": "69d637975c31f325c2371f8801847f90c2cf0bc25d8491d6d678d70ebdae7b69",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6483.397694,
+          "captureCompletedAtMs": 6563.46981
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6563.508282,
+          "captureCompletedAtMs": 6647.038066
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6651.029383,
+          "captureCompletedAtMs": 6730.597146,
+          "deadlineAtMs": 7730.630098,
+          "finalFrameObserved": false,
+          "hash": "6fd100804ba8ede01c6542255de7effcf84e1de351a0db9e77a86b4a97beef56",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6734.501761,
+          "captureCompletedAtMs": 6812.813313,
+          "deadlineAtMs": 7730.630098,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6817.178225,
+          "captureCompletedAtMs": 6897.69763,
+          "deadlineAtMs": 7730.630098,
+          "finalFrameObserved": false,
+          "hash": "ff7110b00bf901d0ffbfa1fb97ce929f4e9e596d8734800e94ffc0583dc1ea09",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6981.041581,
+          "captureCompletedAtMs": 7063.930328,
+          "deadlineAtMs": 7730.630098,
+          "finalFrameObserved": true,
+          "hash": "69d637975c31f325c2371f8801847f90c2cf0bc25d8491d6d678d70ebdae7b69",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6902.177068,
+          "captureCompletedAtMs": 6980.998321
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6981.041581,
+          "captureCompletedAtMs": 7063.930328
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "5.5",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463588260.5066,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 9175.522738,
+          "captureCompletedAtMs": 9290.388044,
+          "deadlineAtMs": 10290.465679,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9295.23485,
+          "captureCompletedAtMs": 9380.409142,
+          "deadlineAtMs": 10290.465679,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9384.66932,
+          "captureCompletedAtMs": 9465.296907,
+          "deadlineAtMs": 10290.465679,
+          "finalFrameObserved": false,
+          "hash": "6c8d2c0e73dea7f907b4e81c72d6f973e612376f08d54d8c5900492f49bb14c1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9547.191955,
+          "captureCompletedAtMs": 9631.383573,
+          "deadlineAtMs": 10290.465679,
+          "finalFrameObserved": true,
+          "hash": "cba1b1f5bb471cc0a2321b9307b95f28afce07c4c3021538c27a84b28ff03c47",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9469.673752,
+          "captureCompletedAtMs": 9547.144266
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9547.191955,
+          "captureCompletedAtMs": 9631.383573
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9634.456218,
+          "captureCompletedAtMs": 9714.723634,
+          "deadlineAtMs": 10714.751466,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9718.665698,
+          "captureCompletedAtMs": 9796.008695,
+          "deadlineAtMs": 10714.751466,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9800.524951,
+          "captureCompletedAtMs": 9880.386733,
+          "deadlineAtMs": 10714.751466,
+          "finalFrameObserved": false,
+          "hash": "6c8d2c0e73dea7f907b4e81c72d6f973e612376f08d54d8c5900492f49bb14c1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9962.225245,
+          "captureCompletedAtMs": 10046.684764,
+          "deadlineAtMs": 10714.751466,
+          "finalFrameObserved": true,
+          "hash": "cba1b1f5bb471cc0a2321b9307b95f28afce07c4c3021538c27a84b28ff03c47",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9884.219184,
+          "captureCompletedAtMs": 9962.189268
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9962.225245,
+          "captureCompletedAtMs": 10046.684764
+        }
+      }
+    },
+    {
+      "actual": "dom",
+      "revision": "6.0",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463601720.5598,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4221.010443,
+          "captureCompletedAtMs": 4353.279715,
+          "deadlineAtMs": 5353.324498,
+          "finalFrameObserved": false,
+          "hash": "d8204de1119e316ab19423cc3c6d12351bcf1f6f97e3b0b123a8419e8fae7d02",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4358.809603,
+          "captureCompletedAtMs": 4438.264265,
+          "deadlineAtMs": 5353.324498,
+          "finalFrameObserved": false,
+          "hash": "9a9224c3d34b407ee79d20706ce3061ffbc44c8df2e6c2a907903fc82c248851",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4443.672066,
+          "captureCompletedAtMs": 4535.905268,
+          "deadlineAtMs": 5353.324498,
+          "finalFrameObserved": false,
+          "hash": "fce68d79fe78b3afe41757320a4e06eebc3f51b667d783058a9e39cf432d87f3",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 4620.77259,
+          "captureCompletedAtMs": 4703.766687,
+          "deadlineAtMs": 5353.324498,
+          "finalFrameObserved": true,
+          "hash": "1e467425bfb5eb28f0f8c6bc4e3e438c58a2a864dbddc3ba3fff626da155fc90",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4541.363613,
+          "captureCompletedAtMs": 4620.646104
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 4620.77259,
+          "captureCompletedAtMs": 4703.766687
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 4710.038514,
+          "captureCompletedAtMs": 4803.421387,
+          "deadlineAtMs": 5803.449099,
+          "finalFrameObserved": false,
+          "hash": "d8204de1119e316ab19423cc3c6d12351bcf1f6f97e3b0b123a8419e8fae7d02",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4808.305277,
+          "captureCompletedAtMs": 4887.85219,
+          "deadlineAtMs": 5803.449099,
+          "finalFrameObserved": false,
+          "hash": "d8204de1119e316ab19423cc3c6d12351bcf1f6f97e3b0b123a8419e8fae7d02",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4892.482326,
+          "captureCompletedAtMs": 4970.978742,
+          "deadlineAtMs": 5803.449099,
+          "finalFrameObserved": false,
+          "hash": "d8204de1119e316ab19423cc3c6d12351bcf1f6f97e3b0b123a8419e8fae7d02",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5070.73965,
+          "captureCompletedAtMs": 5157.950501,
+          "deadlineAtMs": 5803.449099,
+          "finalFrameObserved": true,
+          "hash": "1e467425bfb5eb28f0f8c6bc4e3e438c58a2a864dbddc3ba3fff626da155fc90",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4976.240556,
+          "captureCompletedAtMs": 5070.684938
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5070.73965,
+          "captureCompletedAtMs": 5157.950501
+        }
+      }
+    },
+    {
+      "actual": "dom",
+      "revision": "6.0",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463601720.5598,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 5945.256186,
+          "captureCompletedAtMs": 6046.074033,
+          "deadlineAtMs": 7046.173108,
+          "finalFrameObserved": false,
+          "hash": "bb3dc2df51a55429593504c9f829bd9ea2b475bac7813d9656a3aa20879b925c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6050.883305,
+          "captureCompletedAtMs": 6136.596307,
+          "deadlineAtMs": 7046.173108,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6141.549856,
+          "captureCompletedAtMs": 6226.732026,
+          "deadlineAtMs": 7046.173108,
+          "finalFrameObserved": false,
+          "hash": "af4ab0d419994b02776af53e1ce8c99d96286bec997ff57baeabec280416b48b",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6320.059662,
+          "captureCompletedAtMs": 6403.482848,
+          "deadlineAtMs": 7046.173108,
+          "finalFrameObserved": true,
+          "hash": "49c16786390fe402b7ebe1ffbafb6ba47822a13b8ae51cbe51f4a66c26a26a3b",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6231.367169,
+          "captureCompletedAtMs": 6320.020128
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6320.059662,
+          "captureCompletedAtMs": 6403.482848
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6409.570995,
+          "captureCompletedAtMs": 6504.654779,
+          "deadlineAtMs": 7504.694744,
+          "finalFrameObserved": false,
+          "hash": "bb3dc2df51a55429593504c9f829bd9ea2b475bac7813d9656a3aa20879b925c",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6509.946525,
+          "captureCompletedAtMs": 6605.82964,
+          "deadlineAtMs": 7504.694744,
+          "finalFrameObserved": false,
+          "hash": "bb3dc2df51a55429593504c9f829bd9ea2b475bac7813d9656a3aa20879b925c",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6611.309461,
+          "captureCompletedAtMs": 6742.29838,
+          "deadlineAtMs": 7504.694744,
+          "finalFrameObserved": false,
+          "hash": "bb3dc2df51a55429593504c9f829bd9ea2b475bac7813d9656a3aa20879b925c",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6892.398997,
+          "captureCompletedAtMs": 6988.581928,
+          "deadlineAtMs": 7504.694744,
+          "finalFrameObserved": true,
+          "hash": "49c16786390fe402b7ebe1ffbafb6ba47822a13b8ae51cbe51f4a66c26a26a3b",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6754.053408,
+          "captureCompletedAtMs": 6892.346489
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6892.398997,
+          "captureCompletedAtMs": 6988.581928
+        }
+      }
+    },
+    {
+      "actual": "dom",
+      "revision": "6.0",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463601720.5598,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 8909.964624,
+          "captureCompletedAtMs": 9020.422091,
+          "deadlineAtMs": 10020.526495,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9024.308761,
+          "captureCompletedAtMs": 9101.088271,
+          "deadlineAtMs": 10020.526495,
+          "finalFrameObserved": false,
+          "hash": "133e76a39437343878c6a639729f7a402865326d60ac39c9d8782232c28472f2",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9105.061929,
+          "captureCompletedAtMs": 9185.714508,
+          "deadlineAtMs": 10020.526495,
+          "finalFrameObserved": false,
+          "hash": "6c8d2c0e73dea7f907b4e81c72d6f973e612376f08d54d8c5900492f49bb14c1",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9269.701162,
+          "captureCompletedAtMs": 9352.886475,
+          "deadlineAtMs": 10020.526495,
+          "finalFrameObserved": true,
+          "hash": "cba1b1f5bb471cc0a2321b9307b95f28afce07c4c3021538c27a84b28ff03c47",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9190.257592,
+          "captureCompletedAtMs": 9269.659475
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9269.701162,
+          "captureCompletedAtMs": 9352.886475
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9356.017459,
+          "captureCompletedAtMs": 9435.277318,
+          "deadlineAtMs": 10435.308346,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9438.858355,
+          "captureCompletedAtMs": 9518.759682,
+          "deadlineAtMs": 10435.308346,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9522.803748,
+          "captureCompletedAtMs": 9601.510005,
+          "deadlineAtMs": 10435.308346,
+          "finalFrameObserved": false,
+          "hash": "7a8c12727c6014e879becf19cdeea4eab877b38cb2cabec63a74c24ecc223fbe",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9685.848095,
+          "captureCompletedAtMs": 9770.412508,
+          "deadlineAtMs": 10435.308346,
+          "finalFrameObserved": true,
+          "hash": "cba1b1f5bb471cc0a2321b9307b95f28afce07c4c3021538c27a84b28ff03c47",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9605.742611,
+          "captureCompletedAtMs": 9685.812469
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9685.848095,
+          "captureCompletedAtMs": 9770.412508
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "6.0",
+      "mode": "initial",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463614750.4634,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 4692.560549,
+          "captureCompletedAtMs": 4818.987011,
+          "deadlineAtMs": 5819.031304,
+          "finalFrameObserved": false,
+          "hash": "d89397d0b34eaba635f97eb19f2e09d1ccb893e048d51a0d7c01e92326ae48ae",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 4825.143091,
+          "captureCompletedAtMs": 4905.959489,
+          "deadlineAtMs": 5819.031304,
+          "finalFrameObserved": false,
+          "hash": "e9ef6817dbe98fbfe720409656d923136d06d8346ec566b52ab94d581b072764",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 4911.096516,
+          "captureCompletedAtMs": 4990.553237,
+          "deadlineAtMs": 5819.031304,
+          "finalFrameObserved": false,
+          "hash": "5ef0a2ced132e7eeec487e1ba95d1ae0e5e01815c57dd25ec5ac2ed2523af4c3",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5090.459946,
+          "captureCompletedAtMs": 5188.219333,
+          "deadlineAtMs": 5819.031304,
+          "finalFrameObserved": true,
+          "hash": "848eb27a18e9bb422e89eea04713ae100e8eae20a90b8e7e47147c3ba98f19eb",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 4995.771359,
+          "captureCompletedAtMs": 5090.309626
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5090.459946,
+          "captureCompletedAtMs": 5188.219333
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 5192.804547,
+          "captureCompletedAtMs": 5272.688569,
+          "deadlineAtMs": 6272.711161,
+          "finalFrameObserved": false,
+          "hash": "d89397d0b34eaba635f97eb19f2e09d1ccb893e048d51a0d7c01e92326ae48ae",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 5277.625799,
+          "captureCompletedAtMs": 5356.075298,
+          "deadlineAtMs": 6272.711161,
+          "finalFrameObserved": false,
+          "hash": "d89397d0b34eaba635f97eb19f2e09d1ccb893e048d51a0d7c01e92326ae48ae",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 5361.303464,
+          "captureCompletedAtMs": 5440.137583,
+          "deadlineAtMs": 6272.711161,
+          "finalFrameObserved": false,
+          "hash": "d89397d0b34eaba635f97eb19f2e09d1ccb893e048d51a0d7c01e92326ae48ae",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 5524.121811,
+          "captureCompletedAtMs": 5605.604632,
+          "deadlineAtMs": 6272.711161,
+          "finalFrameObserved": true,
+          "hash": "848eb27a18e9bb422e89eea04713ae100e8eae20a90b8e7e47147c3ba98f19eb",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 5445.103775,
+          "captureCompletedAtMs": 5524.074923
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 5524.121811,
+          "captureCompletedAtMs": 5605.604632
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "6.0",
+      "mode": "resize",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463614750.4634,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 6372.713436,
+          "captureCompletedAtMs": 6456.134102,
+          "deadlineAtMs": 7456.176872,
+          "finalFrameObserved": false,
+          "hash": "6fd100804ba8ede01c6542255de7effcf84e1de351a0db9e77a86b4a97beef56",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6460.209175,
+          "captureCompletedAtMs": 6539.259158,
+          "deadlineAtMs": 7456.176872,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6543.850248,
+          "captureCompletedAtMs": 6621.256612,
+          "deadlineAtMs": 7456.176872,
+          "finalFrameObserved": false,
+          "hash": "ff7110b00bf901d0ffbfa1fb97ce929f4e9e596d8734800e94ffc0583dc1ea09",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 6705.040942,
+          "captureCompletedAtMs": 6788.649001,
+          "deadlineAtMs": 7456.176872,
+          "finalFrameObserved": true,
+          "hash": "69d637975c31f325c2371f8801847f90c2cf0bc25d8491d6d678d70ebdae7b69",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 6625.429106,
+          "captureCompletedAtMs": 6704.971473
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 6705.040942,
+          "captureCompletedAtMs": 6788.649001
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 6792.915009,
+          "captureCompletedAtMs": 6873.716002,
+          "deadlineAtMs": 7873.754705,
+          "finalFrameObserved": false,
+          "hash": "6fd100804ba8ede01c6542255de7effcf84e1de351a0db9e77a86b4a97beef56",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 6877.188672,
+          "captureCompletedAtMs": 6955.77453,
+          "deadlineAtMs": 7873.754705,
+          "finalFrameObserved": false,
+          "hash": "6fd100804ba8ede01c6542255de7effcf84e1de351a0db9e77a86b4a97beef56",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 6959.857958,
+          "captureCompletedAtMs": 7038.667475,
+          "deadlineAtMs": 7873.754705,
+          "finalFrameObserved": false,
+          "hash": "6fd100804ba8ede01c6542255de7effcf84e1de351a0db9e77a86b4a97beef56",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 7122.274337,
+          "captureCompletedAtMs": 7205.128487,
+          "deadlineAtMs": 7873.754705,
+          "finalFrameObserved": true,
+          "hash": "69d637975c31f325c2371f8801847f90c2cf0bc25d8491d6d678d70ebdae7b69",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 7042.751799,
+          "captureCompletedAtMs": 7122.226207
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 7122.274337,
+          "captureCompletedAtMs": 7205.128487
+        }
+      }
+    },
+    {
+      "actual": "webgl",
+      "revision": "6.0",
+      "mode": "restored",
+      "expected": ["STABLE A", "", "READY ", "READY é B"],
+      "timebase": {
+        "clock": "performance.now()",
+        "epochMs": 1798463614750.4634,
+        "deadlineMs": 1000
+      },
+      "control": [
+        {
+          "captureStartedAtMs": 9112.846626,
+          "captureCompletedAtMs": 9215.88247,
+          "deadlineAtMs": 10215.935489,
+          "finalFrameObserved": false,
+          "hash": "6066b345bcbe5833686660301e4bf6c57046b1edd4428e0cddbbd10e49b36181",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9220.693519,
+          "captureCompletedAtMs": 9305.175952,
+          "deadlineAtMs": 10215.935489,
+          "finalFrameObserved": false,
+          "hash": "0c9bcea9066aa202b246f0898c0df24fea86f49b3260f617bbf3649386072784",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9309.780423,
+          "captureCompletedAtMs": 9388.567611,
+          "deadlineAtMs": 10215.935489,
+          "finalFrameObserved": false,
+          "hash": "ffe08a41d8d51466cd68deea11425639ef526a92fbf89809f6929a3801735610",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9472.664663,
+          "captureCompletedAtMs": 9554.89416,
+          "deadlineAtMs": 10215.935489,
+          "finalFrameObserved": true,
+          "hash": "98b8443de22ce7474d4653f8b3bd24b0eb457a3c43d440fdbd20355066405653",
+          "text": "READY é B"
+        }
+      ],
+      "controlFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9393.413469,
+          "captureCompletedAtMs": 9472.617425
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9472.664663,
+          "captureCompletedAtMs": 9554.89416
+        }
+      },
+      "sync": [
+        {
+          "captureStartedAtMs": 9558.461077,
+          "captureCompletedAtMs": 9639.531784,
+          "deadlineAtMs": 10639.568693,
+          "finalFrameObserved": false,
+          "hash": "6066b345bcbe5833686660301e4bf6c57046b1edd4428e0cddbbd10e49b36181",
+          "text": "STABLE A"
+        },
+        {
+          "captureStartedAtMs": 9644.312375,
+          "captureCompletedAtMs": 9722.347474,
+          "deadlineAtMs": 10639.568693,
+          "finalFrameObserved": false,
+          "hash": "6066b345bcbe5833686660301e4bf6c57046b1edd4428e0cddbbd10e49b36181",
+          "text": ""
+        },
+        {
+          "captureStartedAtMs": 9727.158636,
+          "captureCompletedAtMs": 9806.134504,
+          "deadlineAtMs": 10639.568693,
+          "finalFrameObserved": false,
+          "hash": "6066b345bcbe5833686660301e4bf6c57046b1edd4428e0cddbbd10e49b36181",
+          "text": "READY "
+        },
+        {
+          "captureStartedAtMs": 9888.28616,
+          "captureCompletedAtMs": 9972.079356,
+          "deadlineAtMs": 10639.568693,
+          "finalFrameObserved": true,
+          "hash": "98b8443de22ce7474d4653f8b3bd24b0eb457a3c43d440fdbd20355066405653",
+          "text": "READY é B"
+        }
+      ],
+      "syncFinalObservation": {
+        "stableBeforeDeadline": true,
+        "firstMatchingCapture": {
+          "captureStartedAtMs": 9810.816056,
+          "captureCompletedAtMs": 9888.2433
+        },
+        "lastCapture": {
+          "captureStartedAtMs": 9888.28616,
+          "captureCompletedAtMs": 9972.079356
+        }
+      }
+    }
+  ]
+}

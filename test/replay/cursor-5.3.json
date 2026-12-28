@@ -17,6 +17,6 @@
   "smooth": [24, 1],
   "origin": [4, 4],
   "erase": [1, 5],
-  "insert": [1, 5],
+  "insert": [1, 3],
   "graphics": [1, 3]
 }

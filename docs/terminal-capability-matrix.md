@@ -27,27 +27,61 @@ reply after writing a small independent sequence unpaced, at 120 bytes per
 second and at 960 bytes per second. The harness saves all replies in
 `cursor.json` before comparing them with the pinned expectations.
 
-The pinned alternative to Kermit's `torture.vt` is the original eight-frame
+The pinned alternative to Kermit's `torture.vt` is the original eleven-frame
 arrow sequence in `test/replay/vt-frames.ts`. It avoids redistributing artwork
 with unclear licensing. At each rate the driver feeds the same bytes directly
 to the parser in batches of up to one sixtieth of a second. It compares the
 contents of all visible rows after every write callback that ends a frame. The
 checkpoints cover insertion, DEC graphics, erase, relative origin, scrolling
-within margins, line wrap and a double-width request. The harness saves
-`frames.json` before checking the result.
+within margins, line wrap, double width and both halves of double height. The
+final frame checks bold, italic, underline, inverse, strike and both RGB
+colours on one cell. The buffer exposes text and attributes but no
+double-height row flag. The harness saves `frames.json` before checking the
+result.
+
+## Live screen checkpoints
+
+After each reply the PTY waits up to ten seconds for the driver to read the
+visible grid and acknowledge it. A timeout fails the run. In `screens.json`
+each non-empty or wrapped row records its zero-based row number and wrap flag.
+Each cell gives its zero-based column, text and width. Ordinary empty cells of
+width one are implicit. A wide glyph's trailing cell has width zero.
+
+The selected [vttest](https://invisible-island.net/vttest/) behaviours are
+cursor movement and reports (CUP and DSR), screen features (DECOM, DECSTBM and
+DECAWM), special graphics (SCS), and editing (EL and ICH). These original
+probes use the following assertion patterns from
+[esctest2](https://github.com/ThomasDickey/esctest2/tree/82893b9fcf97cedc5c856d70dc2fbfde8a3bc6bb/esctest/tests).
+The harness runs its own sequences independently of either suite.
+
+- `test_CUP_RespectsOriginMode` checks relative addressing. Here row three
+  inside a region beginning at row two produces a report at row four.
+- `test_DECSTBM_ScrollsOnNewline` checks scrolling inside margins. The
+  animation retains the first row and moves BOTTOM up one row.
+- `test_EL_2` clears the complete line without moving the cursor.
+- `test_ICH_ExplicitParam` shifts CD right by two columns and preserves ab.
+
+The SCS probe expects two horizontal lines. The wrap probe requires 80 X cells
+and a wrapped continuation with one X. The driver compares all 20 screens at
+each rate even when the terminal does not implement rectangular checksums.
 
 ## Linux results
 
 The application selects Unicode 11. These are one-based row and column pairs.
 All three packaged builds used Electron 45.2.1 under Xvfb. The 5.3 baseline
-uses the #318 runtime dependencies packaged by #405. The scoped builds come
-from #319 and #321. All three rates agreed within each revision. The driver
-recorded the renderer and active Unicode version in `runtime.json`.
+uses the runtime packaged by #424. The scoped builds come from #319 and #321.
+All three rates agreed within each revision. The driver checked the running
+generation against the requested label and recorded the renderer, active
+Unicode version and SHA-256 of the loaded application archive in
+`runtime.json`. The [structured reports](evidence/issue-353/) retain each build
+identity, width samples and failed code points, checksum reply, cursor
+positions, frames and screens. Identical rates share one set of observations
+per build. Timing and timestamps are omitted.
 
 | Capability                                | 5.3    | 5.5    | 6.0   |
 | ----------------------------------------- | ------ | ------ | ----- |
 | Renderer with WebGL disabled              | Canvas | Canvas | DOM   |
-| Intermediate cell checks across all rates | 24/24  | 24/24  | 24/24 |
+| Intermediate cell checks across all rates | 33/33  | 33/33  | 33/33 |
 | DECRQCRA reply within one second          | None   | None   | None  |
 | Double-width line wraps after 40 columns  | No     | No     | No    |
 | Narrow width differences against wcwidth  | 5/12   | 0/12   | 0/12  |
@@ -71,7 +105,8 @@ within one second. The driver checks the cells even when the request times out.
 | U+0600 after A and cyan SGR                           | 1, 2  | 1, 3        |
 | 81 ASCII cells                                        | 2, 2  | 2, 2        |
 | Relative origin inside margins                        | 4, 4  | 4, 4        |
-| Insert or erase after four cells                      | 1, 5  | 1, 5        |
+| Erase a line after four cells                         | 1, 5  | 1, 5        |
+| Insert two cells before CD                            | 1, 3  | 1, 3        |
 | Two graphic or double-width characters                | 1, 3  | 1, 3        |
 | Smooth scroll request at bottom                       | 24, 1 | 24, 1       |
 

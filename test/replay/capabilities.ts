@@ -1,6 +1,9 @@
 /** @file Run width and cursor probes inside a built Electron checkout. */
+import assert from 'node:assert/strict';
+import {captureScreens, expectedScreens} from './pty-screens';
 import {replayFrames, verifyFrames} from './vt-frames';
-import {verifyCursor, verifyWidths} from './width-policy';
+import {identifyBuild, digestArtifact} from './filmstrip-build-identity';
+import {generation, verifyCursor, verifyWidths} from './width-policy';
 import {installProbe} from './probe';
 import {copyFile, mkdir, symlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -11,6 +14,7 @@ import {waitForCondition} from '../e2e/terminal-restore-probe';
 const [destination, entry, binary, revision] = process.argv.slice(2);
 if (!destination || !entry || !binary || !revision)
   throw new Error('Supply evidence directory, built entry matching Electron executable and revision');
+const expectedGeneration = generation.parse(revision);
 await mkdir(destination);
 const profile = await createIsolatedE2EEnvironment();
 const home = (file: string) => path.join(profile.tempHome, file);
@@ -62,7 +66,12 @@ try {
     unicode: globalThis.__baudProbe.term.unicode.activeVersion,
     renderer: document.querySelector('.term_active .xterm-rows') ? 'dom' : 'canvas'
   }));
-  await writeFile(path.join(destination, 'runtime.json'), JSON.stringify({revision, ...runtime}));
+  const build = await identifyBuild({app, page, entry, expectedGeneration, digest: digestArtifact});
+  const {kind, sha256} = build.artifact;
+  await writeFile(
+    path.join(destination, 'runtime.json'),
+    JSON.stringify({revision, ...runtime, artifact: {kind, sha256}, xterm: build.xterm})
+  );
   if (runtime.unicode !== '11') throw new Error('Expected Unicode 11');
   const frames = await replayFrames(page);
   await writeFile(path.join(destination, 'frames.json'), JSON.stringify(frames));
@@ -70,6 +79,9 @@ try {
   await page.locator('.xterm').first().click();
   await page.keyboard.insertText('bash "$HOME/measure"');
   await page.keyboard.press('Enter');
+  const screens = await captureScreens(page, home);
+  await writeFile(path.join(destination, 'screens.json'), JSON.stringify(screens));
+  assert.deepEqual(screens, expectedScreens(expectedGeneration));
   await waitForCondition(() => Bun.file(home('done')).exists(), 180_000, 'Width probe failed');
 } finally {
   for (const file of ['widths.json', 'cursor.json', 'checksum.json', 'status', 'cursor-error']) {

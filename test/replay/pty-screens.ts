@@ -1,0 +1,86 @@
+/** @file Read the live PTY buffer between a cursor report and the next reset. */
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import type {Page} from 'playwright';
+import {waitForCondition} from '../e2e/terminal-restore-probe';
+import baseline from './cursor-5.3.json';
+
+async function readScreen(page: Page) {
+  const result = await page.evaluate(() => {
+    const {buffer, cols, rows} = globalThis.__baudProbe.term;
+    function readRow(y: number) {
+      const line = buffer.active.getLine(buffer.active.baseY + y);
+      if (!line) throw new Error('Missing visible line');
+      const cells = Array.from({length: cols}, (_, x) => {
+        const cell = line.getCell(x);
+        if (!cell) throw new Error('Missing visible cell');
+        return [x, cell.getChars(), cell.getWidth()] as const;
+      }).filter(([, text, width]) => text || width !== 1);
+      return {y, wrapped: line.isWrapped, cells};
+    }
+    const visible = Array.from({length: rows}, (_, y) => readRow(y)).filter(
+      (row) => row.cells.length > 0 || row.wrapped
+    );
+    return {cols, rows, visible};
+  });
+  assert.deepEqual([result.cols, result.rows], [80, 24]);
+  return result.visible;
+}
+
+/** Example: captureScreens(page, home) records the erase before the next PTY write. */
+export async function captureScreens(page: Page, home: (file: string) => string) {
+  const screens: Record<string, Awaited<ReturnType<typeof readScreen>>> = {};
+  for (const rate of [0, 120, 960]) {
+    for (const name of Object.keys(baseline)) {
+      const key = `${rate}-${name}`;
+      await waitForCondition(() => Bun.file(home(`${key}.ready`)).exists(), 15_000, `Missing checkpoint ${key}`);
+      screens[key] = await readScreen(page);
+      await writeFile(home(`${key}.ack`), '');
+    }
+  }
+  return screens;
+}
+
+type Cell = [number, string, number];
+
+function firstRow(...cells: Cell[]) {
+  return [{y: 0, wrapped: false, cells}];
+}
+
+const wide = (value: string): Cell[] => [
+  [0, value, 2],
+  [1, '', 0]
+];
+
+/** Example: the insert checkpoint keeps CD two cells to the right of ab. */
+export function expectedScreens(revision: string) {
+  const prefixed = firstRow([0, 'A\u0600', 1]);
+  const arabic = Array.from({length: 5}, (_, i): [string, ReturnType<typeof firstRow>] => [
+    `U+060${i}`,
+    firstRow([0, String.fromCodePoint(0x6_00 + i), 0])
+  ]);
+  const screen = {
+    combining: firstRow([0, 'e\u0301', 1]),
+    zwj: firstRow(...wide('👩\u200D'), [2, '💻', 2], [3, '', 0]),
+    flag: firstRow([0, '🇬', 1], [1, '🇧', 1]),
+    text: firstRow([0, '♥\uFE0E', 1]),
+    emoji: firstRow([0, '♥\uFE0F', 1]),
+    wide: firstRow(...wide('界')),
+    ...Object.fromEntries(arabic),
+    prefixed,
+    isolated: revision === '5.3' ? prefixed : firstRow([0, 'A', 1], [1, '\u0600', 0]),
+    wrap: [
+      ...firstRow(...Array.from({length: 80}, (_, x): Cell => [x, 'X', 1])),
+      {y: 1, wrapped: true, cells: [[0, 'X', 1]]}
+    ],
+    'double-width': firstRow([0, 'A', 1], [1, 'B', 1]),
+    smooth: [],
+    origin: [],
+    erase: [],
+    insert: firstRow([0, 'a', 1], [1, 'b', 1], [4, 'C', 1], [5, 'D', 1]),
+    graphics: firstRow([0, '─', 1], [1, '─', 1])
+  } satisfies Record<string, ReturnType<typeof firstRow>>;
+  return Object.fromEntries(
+    [0, 120, 960].flatMap((rate) => Object.entries(screen).map(([key, value]) => [`${rate}-${key}`, value] as const))
+  );
+}
