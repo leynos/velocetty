@@ -1,6 +1,6 @@
 /** @file Connect the terminal window to RPC, session launch and queued open requests. */
 
-import {buildLaunch, sshExecutable} from '../utils/ssh-launch';
+import {buildLaunch} from '../utils/ssh-launch';
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
@@ -25,7 +25,7 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
-import type {OpenQueue} from '../window-opens';
+import type {DesktopOpens} from '../desktop-opens';
 import {createLaunchFailureReporter} from '../launch-failure';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
@@ -151,7 +151,7 @@ type WindowServices = {
   outputDependencies: WindowOutputDependencies;
   ownsDocument: RendererDocumentOwner;
   permissions: OpenPermissionStore<BrowserWindow['webContents']>;
-  opens: OpenQueue;
+  opens: DesktopOpens;
 };
 
 /**
@@ -193,15 +193,19 @@ export function newWindow(
     warn: windowWarning(window.webContents.id),
     ports: windowSessionPorts(window.webContents, permissions)
   });
-  const executable = sshExecutable(process.platform, {SystemRoot: process.env.SystemRoot});
+
   const deliver = opens.bind(
     window,
     {
-      launch: (destination) => launch(buildLaunch(destination, executable)),
+      launch: (destination) => {
+        const session = launch(buildLaunch(destination, opens.executable));
+        session.once('ssh startup exit', opens.diagnostics.startupExit);
+      },
       failed: createLaunchFailureReporter({
         rpc,
         hasLiveSession: () => sessions.size > 0,
-        startLocalSession: () => launch()
+        reportRecovery: opens.diagnostics.recovery,
+        startLocalSession: () => opens.diagnostics.measure('recovery', () => launch())
       })
     },
     fn,

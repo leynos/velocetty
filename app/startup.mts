@@ -1,4 +1,6 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
+import {createLaunchDiagnostics} from './utils/launch-diagnostics.js';
+import {sshExecutable} from './utils/ssh-launch.js';
 import {registerDesktopOpens} from './desktop-opens.js';
 import {app, type WebContents} from 'electron';
 
@@ -51,7 +53,17 @@ export const startApplication = async ({
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
     const permissions = createOpenPermissionStore<WebContents>();
-    const opens = registerDesktopOpens(app, {platform: process.platform, argv: process.argv}, permissions);
+    const diagnostics = createLaunchDiagnostics(
+      () => performance.now(),
+      (sample, totals) => {
+        console.debug('[desktop-open]', {sample, totals});
+      }
+    );
+    const executable = sshExecutable(process.platform, {SystemRoot: process.env.SystemRoot});
+    const opens = registerDesktopOpens(app, {platform: process.platform, argv: process.argv}, permissions, {
+      diagnostics,
+      executable
+    });
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the

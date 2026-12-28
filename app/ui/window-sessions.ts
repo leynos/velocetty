@@ -155,6 +155,7 @@ function addSession<S extends WindowPty>(window: WindowSessions<S>, request: ses
     window.warn ?? warnRenderer
   );
   announceSession(window, session, launch);
+  return session;
 }
 
 function sessionDetails(options: SessionOptions, session: WindowPty) {

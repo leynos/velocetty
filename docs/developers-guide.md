@@ -1007,9 +1007,12 @@ the default session available.
 `createLaunchFailureReporter` in `app/launch-failure.ts` coalesces requests for
 local recovery. In `app/utils/launch-diagnostics.ts`, `failureKind` classifies
 errors and `reportRecovery` records bounded recovery outcomes. Read process
-totals with `readLaunchCounts()`. The fixed keys distinguish accepted and
-rejected destinations, launch failures, early exits and local recovery starts,
-successes and failures. No destination or user data enters the counters.
+totals with `diagnostics.readLaunchCounts()`. The startup adapter owns the
+diagnostics instance. It supplies a monotonic clock and logs the duration of
+each launch, recovery attempt and early exit with a snapshot of counters. The
+fixed keys distinguish accepted and rejected destinations, launch failures,
+early exits and local recovery starts, successes and failures. No destination
+or user data enters the counters.
 
 `app/window-opens.ts` owns the process queue. Its `bind` method associates a
 window with the main-process session factory. Window creation, full navigation

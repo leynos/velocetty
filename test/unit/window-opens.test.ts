@@ -1,4 +1,5 @@
 /** @file Verify open-event ordering across application launch, decorator import and reload. */
+import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
 import {buildLaunch} from '../../app/utils/ssh-launch';
 import type {SshDestination} from '../../app/utils/ssh-address';
 import {EventEmitter} from 'node:events';
@@ -60,7 +61,13 @@ test('file and URL events before configuration wait for window routing', () => {
   // oxlint-disable-next-line unicorn/prefer-event-target -- Electron.App exposes Node event names and positional arguments.
   const app = new EventEmitter() as Electron.App;
   const permissions = createOpenPermissionStore<Electron.WebContents>();
-  const queue = registerDesktopOpens(app, {platform: 'linux', argv: []}, permissions);
+  const queue = registerDesktopOpens(app, {platform: 'linux', argv: []}, permissions, {
+    diagnostics: createLaunchDiagnostics(
+      () => 0,
+      () => {}
+    ),
+    executable: '/usr/bin/ssh'
+  });
   let acknowledgements = 0;
   const event = {
     preventDefault() {

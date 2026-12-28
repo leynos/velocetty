@@ -8,6 +8,7 @@ type Target = {waiting?: Open[]; sessions: SessionPort};
 type Windows = Partial<Pick<Electron.App, 'createWindow' | 'getLastFocusedWindow'>>;
 
 type Diagnostics = {
+  measureLaunch: (command: () => void) => void;
   failed: (error: unknown) => void;
   queued: (count: number) => void;
   delivered: (count: number) => void;
@@ -44,12 +45,16 @@ export function createOpenQueue(app: Windows, diagnostics?: Diagnostics) {
   function ssh(request: SshDestination) {
     route((window) => {
       const {sessions} = targetFor(window);
-      try {
-        sessions.launch(request);
-      } catch (error) {
-        diagnostics?.failed(error);
-        sessions.failed();
-      }
+      const launch = () => {
+        try {
+          sessions.launch(request);
+        } catch (error) {
+          diagnostics?.failed(error);
+          sessions.failed();
+        }
+      };
+      if (diagnostics) diagnostics.measureLaunch(launch);
+      else launch();
     });
   }
 

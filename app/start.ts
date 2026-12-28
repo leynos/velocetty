@@ -39,7 +39,7 @@ import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
-import type {OpenQueue} from './window-opens';
+import type {DesktopOpens} from './desktop-opens';
 import type {OpenPermissionStore} from './open-permissions';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
@@ -312,7 +312,7 @@ function startReadyApplication(
   markerSink: E2EMarkerSink,
   diagnostics: BackpressureDiagnostics,
   permissions: OpenPermissionStore<BrowserWindow['webContents']>,
-  opens: OpenQueue
+  opens: DesktopOpens
 ): void {
   // Create the stable dispatcher first, then install its first table before a window loads.
   const commands = createReloadableDispatcher({});
@@ -340,7 +340,7 @@ export type StartMainProcessOptions = Readonly<{
   /** The one file-system port the process shares; start-up created it. */
   readonly fileSystem: ConfigFileSystemPort;
   /** The process-owned permits shared by OS opens, bootstrap and sessions. */
-  readonly opens: OpenQueue;
+  readonly opens: DesktopOpens;
   readonly permissions: OpenPermissionStore<BrowserWindow['webContents']>;
 }>;
 
