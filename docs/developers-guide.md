@@ -1576,11 +1576,13 @@ Linux runtime reliability baseline after roadmap item `1.4.15` Linux scope:
 ### Build Linux packages with nFPM
 
 For the Debian and RPM packages alone, use the following commands on Linux. The
-first installs the pinned Go packager in the worktree. The second stages
-Electron with the same directory build used in CI and packages its contents.
+first downloads nFPM 2.49.0 for Linux x86-64 or Arm64 and checks the archive
+against the pinned SHA-256 digest before extracting it. It requires curl, tar
+and GNU coreutils. The second stages Electron with the same directory build
+used in CI and packages its contents.
 
 ```sh
-GOBIN="$PWD/target/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.4
+sh bin/install-nfpm.sh
 PATH="$PWD/target/bin:$PATH" make package-linux
 ```
 
