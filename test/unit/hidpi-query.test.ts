@@ -5,41 +5,95 @@ import {inspectPane, inspectWindow, type ElectronWindowEvaluationPort} from '../
 import {observeWayland} from '../replay/hidpi/wayland';
 import {xOwnership, type Lookup} from '../replay/hidpi/x11-ownership';
 
-function read<T>(calls: string[], name: string, value: T) {
+enum ReadOperation {
+  ElectronEvaluate = 'electron.evaluate',
+  WindowBounds = 'window.getBounds',
+  NativeWindowHandle = 'window.getNativeWindowHandle',
+  ContentSize = 'window.getContentSize',
+  ZoomFactor = 'window.webContents.getZoomFactor',
+  GpuStatus = 'electron.getGPUFeatureStatus',
+  BrowserWindowList = 'BrowserWindow.getAllWindows',
+  DisplayMatching = 'screen.getDisplayMatching',
+  X11Lookup = 'xprop.lookup',
+  PageEvaluate = 'page.evaluate',
+  ContextLost = 'gl.isContextLost',
+  CanvasBounds = 'canvas.getBoundingClientRect',
+  ScreenBounds = 'screen.getBoundingClientRect',
+  ScreenQuerySelectorAll = 'screen.querySelectorAll',
+  DocumentQuerySelector = 'document.querySelector',
+  DocumentQuerySelectorAll = 'document.querySelectorAll'
+}
+
+enum WriteOperation {
+  SetContentSize = 'window.setContentSize',
+  SendWebContents = 'window.webContents.send',
+  GetCanvasContext = 'canvas.getContext',
+  ResizeTerm = 'term.resize',
+  ResetTerm = 'term.reset',
+  WriteTerm = 'term.write'
+}
+
+enum GlobalSlot {
+  Document = 'document',
+  WebGL2RenderingContext = 'WebGL2RenderingContext',
+  DevicePixelRatio = 'devicePixelRatio',
+  InnerWidth = 'innerWidth',
+  InnerHeight = 'innerHeight',
+  BaudProbe = '__baudProbe'
+}
+
+enum QuerySelector {
+  Canvas = 'canvas',
+  TerminalScreen = '.xterm-screen',
+  TermWrapper = '.term_wrapper'
+}
+
+type ReadEvent = Readonly<{
+  operation: ReadOperation;
+  selector?: QuerySelector;
+  xid?: number;
+}>;
+
+type QueryTrace = {readonly calls: ReadEvent[]; readonly writes: WriteOperation[]};
+
+function trace(): QueryTrace {
+  return {calls: [], writes: []};
+}
+
+function read<T>(queryTrace: QueryTrace, operation: ReadOperation, value: T) {
   return () => {
-    calls.push(name);
+    queryTrace.calls.push({operation});
     return value;
   };
 }
 
-function forbid(writes: string[], name: string) {
+function forbid(queryTrace: QueryTrace, operation: WriteOperation) {
   return (..._args: unknown[]) => {
-    writes.push(name);
-    throw new Error(`Read-only query called mutation ${name}`);
+    queryTrace.writes.push(operation);
+    throw new Error(`Read-only query called mutation ${operation}`);
   };
 }
 
 function windowFixture(nativeHandle: Buffer) {
-  const calls: string[] = [];
-  const writes: string[] = [];
+  const queryTrace = trace();
   const window = {
-    getBounds: read(calls, 'window.getBounds', {x: 0, y: 0, width: 800, height: 600}),
-    getNativeWindowHandle: read(calls, 'window.getNativeWindowHandle', nativeHandle),
-    getContentSize: read(calls, 'window.getContentSize', [800, 600]),
-    setContentSize: forbid(writes, 'window.setContentSize'),
+    getBounds: read(queryTrace, ReadOperation.WindowBounds, {x: 0, y: 0, width: 800, height: 600}),
+    getNativeWindowHandle: read(queryTrace, ReadOperation.NativeWindowHandle, nativeHandle),
+    getContentSize: read(queryTrace, ReadOperation.ContentSize, [800, 600]),
+    setContentSize: forbid(queryTrace, WriteOperation.SetContentSize),
     webContents: {
-      getZoomFactor: read(calls, 'window.webContents.getZoomFactor', 1),
-      send: forbid(writes, 'window.webContents.send')
+      getZoomFactor: read(queryTrace, ReadOperation.ZoomFactor, 1),
+      send: forbid(queryTrace, WriteOperation.SendWebContents)
     }
   };
   const context = {
     app: {
       isPackaged: false,
-      getGPUFeatureStatus: read(calls, 'electron.getGPUFeatureStatus', {gpu_compositing: 'enabled'})
+      getGPUFeatureStatus: read(queryTrace, ReadOperation.GpuStatus, {gpu_compositing: 'enabled'})
     },
-    BrowserWindow: {getAllWindows: read(calls, 'BrowserWindow.getAllWindows', [window])},
+    BrowserWindow: {getAllWindows: read(queryTrace, ReadOperation.BrowserWindowList, [window])},
     screen: {
-      getDisplayMatching: read(calls, 'screen.getDisplayMatching', {
+      getDisplayMatching: read(queryTrace, ReadOperation.DisplayMatching, {
         scaleFactor: 2,
         size: {width: 1920, height: 1080}
       })
@@ -48,14 +102,14 @@ function windowFixture(nativeHandle: Buffer) {
   // SAFETY: inspectWindow uses only evaluate, and this fake supplies the exact objects its callback reads.
   const app: ElectronWindowEvaluationPort = {
     evaluate: async (callback) => {
-      calls.push('electron.evaluate');
+      queryTrace.calls.push({operation: ReadOperation.ElectronEvaluate});
       return callback(context);
     }
   };
-  return {app, calls, writes};
+  return {app, queryTrace};
 }
 
-function replaceGlobal(name: string, value: unknown) {
+function replaceGlobal(name: GlobalSlot, value: unknown) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, name);
   Object.defineProperty(globalThis, name, {configurable: true, enumerable: true, writable: true, value});
   return () => {
@@ -68,15 +122,15 @@ class FakeWebGL2RenderingContext {
   readonly drawingBufferWidth = 1200;
   readonly drawingBufferHeight = 640;
 
-  constructor(private readonly calls: string[]) {}
+  constructor(private readonly queryTrace: QueryTrace) {}
 
   isContextLost() {
-    this.calls.push('gl.isContextLost');
+    this.queryTrace.calls.push({operation: ReadOperation.ContextLost});
     return false;
   }
 }
 
-function paneDocument(calls: string[], writes: string[], gl: FakeWebGL2RenderingContext) {
+function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext) {
   const termWrapper = {};
   Object.defineProperty(termWrapper, '__reactFiber$query-test', {
     value: {stateNode: {webglAddon: {_renderer: {_gl: gl}}}}
@@ -85,65 +139,63 @@ function paneDocument(calls: string[], writes: string[], gl: FakeWebGL2Rendering
     className: 'xterm-text-layer',
     width: 1200,
     height: 640,
-    getBoundingClientRect: read(calls, 'canvas.getBoundingClientRect', {width: 600, height: 320}),
-    getContext: forbid(writes, 'canvas.getContext')
+    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320}),
+    getContext: forbid(queryTrace, WriteOperation.GetCanvasContext)
   };
   const screen = {
     getBoundingClientRect: () => {
-      calls.push('screen.getBoundingClientRect');
+      queryTrace.calls.push({operation: ReadOperation.ScreenBounds});
       return {
         width: 600,
         height: 320,
         toJSON: () => ({x: 0, y: 0, width: 600, height: 320, top: 0, right: 600, bottom: 320, left: 0})
       };
     },
-    querySelectorAll: (selector: string) => {
-      calls.push(`screen.querySelectorAll:${selector}`);
-      return selector === 'canvas' ? [canvas] : [];
+    querySelectorAll: (selector: QuerySelector) => {
+      queryTrace.calls.push({operation: ReadOperation.ScreenQuerySelectorAll, selector});
+      return selector === QuerySelector.Canvas ? [canvas] : [];
     }
   };
   return {
-    querySelector: (selector: string) => {
-      calls.push(`document.querySelector:${selector}`);
-      return selector === '.xterm-screen' ? screen : null;
+    querySelector: (selector: QuerySelector) => {
+      queryTrace.calls.push({operation: ReadOperation.DocumentQuerySelector, selector});
+      return selector === QuerySelector.TerminalScreen ? screen : null;
     },
-    querySelectorAll: (selector: string) => {
-      calls.push(`document.querySelectorAll:${selector}`);
-      return selector === '.term_wrapper' ? [termWrapper] : [];
+    querySelectorAll: (selector: QuerySelector) => {
+      queryTrace.calls.push({operation: ReadOperation.DocumentQuerySelectorAll, selector});
+      return selector === QuerySelector.TermWrapper ? [termWrapper] : [];
     }
   };
 }
 
 function paneFixture() {
-  const calls: string[] = [];
-  const writes: string[] = [];
+  const queryTrace = trace();
   const term = {
     cols: 80,
     rows: 24,
     options: {fontFamily: 'Example Mono', fontSize: 12},
-    resize: forbid(writes, 'term.resize'),
-    reset: forbid(writes, 'term.reset'),
-    write: forbid(writes, 'term.write')
+    resize: forbid(queryTrace, WriteOperation.ResizeTerm),
+    reset: forbid(queryTrace, WriteOperation.ResetTerm),
+    write: forbid(queryTrace, WriteOperation.WriteTerm)
   };
   const evaluate = async <Result>(callback: () => Result): Promise<Result> => {
-    calls.push('page.evaluate');
+    queryTrace.calls.push({operation: ReadOperation.PageEvaluate});
     return callback();
   };
   // SAFETY: inspectPane uses only evaluate; the fake executes its read callback with these globals installed.
   const page = {evaluate} as Page;
-  const gl = new FakeWebGL2RenderingContext(calls);
+  const gl = new FakeWebGL2RenderingContext(queryTrace);
   const restore = [
-    replaceGlobal('document', paneDocument(calls, writes, gl)),
-    replaceGlobal('WebGL2RenderingContext', FakeWebGL2RenderingContext),
-    replaceGlobal('devicePixelRatio', 2),
-    replaceGlobal('innerWidth', 900),
-    replaceGlobal('innerHeight', 600),
-    replaceGlobal('__baudProbe', {term})
+    replaceGlobal(GlobalSlot.Document, paneDocument(queryTrace, gl)),
+    replaceGlobal(GlobalSlot.WebGL2RenderingContext, FakeWebGL2RenderingContext),
+    replaceGlobal(GlobalSlot.DevicePixelRatio, 2),
+    replaceGlobal(GlobalSlot.InnerWidth, 900),
+    replaceGlobal(GlobalSlot.InnerHeight, 600),
+    replaceGlobal(GlobalSlot.BaudProbe, {term})
   ];
 
   return {
-    calls,
-    writes,
+    queryTrace,
     page,
     restore: () => {
       while (restore.length > 0) restore.pop()?.();
@@ -168,37 +220,37 @@ test('only zero or null handles are foreign while missing handles retain their c
 test('inspectWindow reports a truncated native handle as unconfirmed without querying X11', async () => {
   const fixture = windowFixture(Buffer.from([5, 0, 0]));
   const result = await inspectWindow(fixture.app, observeWayland(null), async (id) => {
-    fixture.calls.push(`xprop.lookup:${id}`);
+    fixture.queryTrace.calls.push({operation: ReadOperation.X11Lookup, xid: id});
     return `_NET_WM_PID(CARDINAL) = ${process.pid}`;
   });
 
   expect(result.backend).toBe('unconfirmed');
   expect(result.x11).toBeNull();
-  expect(fixture.calls).not.toContain('xprop.lookup:5');
-  expect(fixture.writes).toEqual([]);
+  expect(fixture.queryTrace.calls).not.toContainEqual({operation: ReadOperation.X11Lookup, xid: 5});
+  expect(fixture.queryTrace.writes).toEqual([]);
 });
 
 test('inspectWindow makes only read calls through its application and X11 ports', async () => {
   const fixture = windowFixture(Buffer.from([5, 0, 0, 0]));
   const result = await inspectWindow(fixture.app, observeWayland(null), async (id) => {
-    fixture.calls.push(`xprop.lookup:${id}`);
+    fixture.queryTrace.calls.push({operation: ReadOperation.X11Lookup, xid: id});
     return `_NET_WM_PID(CARDINAL) = ${process.pid}`;
   });
 
   expect(result.x11).toBe(true);
   expect(result.backend).toBe('x11');
-  expect(fixture.calls).toEqual([
-    'electron.evaluate',
-    'BrowserWindow.getAllWindows',
-    'window.getBounds',
-    'screen.getDisplayMatching',
-    'window.getNativeWindowHandle',
-    'window.getContentSize',
-    'window.webContents.getZoomFactor',
-    'electron.getGPUFeatureStatus',
-    'xprop.lookup:5'
+  expect(fixture.queryTrace.calls).toEqual([
+    {operation: ReadOperation.ElectronEvaluate},
+    {operation: ReadOperation.BrowserWindowList},
+    {operation: ReadOperation.WindowBounds},
+    {operation: ReadOperation.DisplayMatching},
+    {operation: ReadOperation.NativeWindowHandle},
+    {operation: ReadOperation.ContentSize},
+    {operation: ReadOperation.ZoomFactor},
+    {operation: ReadOperation.GpuStatus},
+    {operation: ReadOperation.X11Lookup, xid: 5}
   ]);
-  expect(fixture.writes).toEqual([]);
+  expect(fixture.queryTrace.writes).toEqual([]);
 });
 
 test('inspectPane reads mounted renderer state without resizing, resetting or writing', async () => {
@@ -214,17 +266,17 @@ test('inspectPane reads mounted renderer state without resizing, resetting or wr
       cssCell: {width: 7.5, height: 13.333333333333334},
       font: {family: 'Example Mono', size: 12}
     });
-    expect(fixture.calls).toEqual([
-      'page.evaluate',
-      'document.querySelectorAll:.term_wrapper',
-      'gl.isContextLost',
-      'page.evaluate',
-      'document.querySelector:.xterm-screen',
-      'screen.getBoundingClientRect',
-      'screen.querySelectorAll:canvas',
-      'canvas.getBoundingClientRect'
+    expect(fixture.queryTrace.calls).toEqual([
+      {operation: ReadOperation.PageEvaluate},
+      {operation: ReadOperation.DocumentQuerySelectorAll, selector: QuerySelector.TermWrapper},
+      {operation: ReadOperation.ContextLost},
+      {operation: ReadOperation.PageEvaluate},
+      {operation: ReadOperation.DocumentQuerySelector, selector: QuerySelector.TerminalScreen},
+      {operation: ReadOperation.ScreenBounds},
+      {operation: ReadOperation.ScreenQuerySelectorAll, selector: QuerySelector.Canvas},
+      {operation: ReadOperation.CanvasBounds}
     ]);
-    expect(fixture.writes).toEqual([]);
+    expect(fixture.queryTrace.writes).toEqual([]);
   } finally {
     fixture.restore();
   }
