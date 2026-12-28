@@ -293,17 +293,58 @@ the original comparison shows full-height central strips. Its third strip
 deliberately restores the zero-height rule on the otherwise corrected renderer
 to isolate CSS-06.
 
-| ID     | Observation                                                                                                                                                                                                 | Classification and disposition                                                   |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| CSS-01 | Two tabs at 900 × 600 measured 369 and 368 CSS px in the original audit. With the shorter fixture title the first measured 362 px. After correction both round to 352 px, as in Hyper and before migration. | Regression. Process Tailwind utilities and preserve local class maps.            |
-| CSS-02 | The misplaced close icon overflows its tab. The corrected hover crop shows a small centred cross and the tab boundary.                                                                                      | Regression. The CSS-01 repair restores absolute positioning.                     |
-| CSS-03 | Search fell to the bottom of the right pane. Its corrected absolute offset is 4 CSS px from the top.                                                                                                        | Regression. Apply the same build repair to search.                               |
-| CSS-04 | At 450 × 317 the original first tab started at −1727 CSS px and spanned 301 px. All seven corrected tabs fit at 47 px each.                                                                                 | Regression. Restore the flex utilities through CSS-01.                           |
-| CSS-05 | Split chrome drifted with the missing utilities. The earlier header error fell from 5.366 to 0.528 mean absolute RGB units.                                                                                 | Regression. Retain the shared CSS-01 repair.                                     |
-| CSS-06 | With Preflight the accessible divider shrank from 11 × 430 to 11 × 0 CSS px. Explicit height restores 11 × 430.                                                                                             | Regression. Keep the accessible separator and verify both ends after resize.     |
-| DIV-01 | Golden Path prefixes, search controls and the Settings tab differ from Hyper.                                                                                                                               | Intentional. Preserve keyboard operation and Velocetty features.                 |
-| RT-01  | Text antialiasing varies across Chromium releases.                                                                                                                                                          | Runtime difference. Pin geometric assertions and use text-free raster crops.     |
-| ENV-01 | Xvfb did not yield an unfocused window or real fullscreen transition.                                                                                                                                       | Unverified. Require native desktop review, including macOS and Windows controls. |
+| ID     | Observation                                                                                                                                                                                                 | Classification and disposition                                                                                        |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| CSS-01 | Two tabs at 900 × 600 measured 369 and 368 CSS px in the original audit. With the shorter fixture title the first measured 362 px. After correction both round to 352 px, as in Hyper and before migration. | Regression. Process Tailwind utilities and preserve local class maps.                                                 |
+| CSS-02 | The misplaced close icon overflows its tab. The corrected hover crop shows a small centred cross and the tab boundary.                                                                                      | Regression. The CSS-01 repair restores absolute positioning.                                                          |
+| CSS-03 | Search fell to the bottom of the right pane. Its corrected absolute offset is 4 CSS px from the top.                                                                                                        | Regression. Apply the same build repair to search.                                                                    |
+| CSS-04 | At 450 × 317 the original first tab started at −1727 CSS px and spanned 301 px. All seven corrected tabs fit at 47 px each.                                                                                 | Regression. Restore the flex utilities through CSS-01.                                                                |
+| CSS-05 | Split chrome drifted with the missing utilities. The earlier header error fell from 5.366 to 0.528 mean absolute RGB units.                                                                                 | Regression. Retain the shared CSS-01 repair.                                                                          |
+| CSS-06 | With Preflight the accessible divider shrank from 11 × 430 to 11 × 0 CSS px. Explicit height restores 11 × 430.                                                                                             | Regression. Keep the accessible separator and verify both ends after resize.                                          |
+| CSS-07 | The badge shrank from 57.71 × 31.16 to 37.62 × 16 CSS px when the reset removed spacing.                                                                                                                    | Regression. Restore module spacing. Both settings match the 69 × 37 reference crop.                                   |
+| CSS-08 | The search field inherited 12 px text and a 4 px radius. Resetting the font also selected Arial despite the configured family.                                                                              | Regression. Restore native metrics and a 2 px radius. Retain configured text. The 484 changed pixels are intentional. |
+| DIV-01 | Golden Path prefixes, search controls and the Settings tab differ from Hyper.                                                                                                                               | Intentional. Preserve keyboard operation and Velocetty features.                                                      |
+| RT-01  | Text antialiasing varies across Chromium releases.                                                                                                                                                          | Runtime difference. Pin geometric assertions and use text-free raster crops.                                          |
+| ENV-01 | Xvfb did not yield an unfocused window or real fullscreen transition.                                                                                                                                       | Unverified. Require native desktop review, including macOS and Windows controls.                                      |
+
+### Measurements behind the register
+
+For CSS-07 and CSS-08 see
+[the control runs and pixel bounds](#notification-and-search-controls-on-28-december-2026).
+The single-terminal screen measured 712.99 × 426.99 CSS px in all four
+captures. Its top left moved as follows in the 750 × 500 viewport.
+
+| Capture       | Left (CSS px) | Top (CSS px) |
+| ------------- | ------------: | -----------: |
+| Hyper         | 14.99         | 46.98        |
+| Pre-migration | 14.83         | 46.82        |
+| Uncorrected   | 14.00         | 45.99        |
+| Corrected     | 14.83         | 46.82        |
+
+The Linux interaction probes measured matching first-tab widths on the
+pre-migration and corrected builds, rounded to two decimals.
+
+| Requested window | CSS viewport | First tab (CSS px) |
+| ---------------- | ------------ | -----------------: |
+| 800 × 600        | 667 × 500    | 310.01             |
+| 1280 × 800       | 1067 × 667   | 510.01             |
+| 1920 × 1080      | 1600 × 900   | 776.68             |
+
+At the largest size the corrected build exposed one labelled resize control
+after a right split, two after splitting down and one after closing a pane. The
+earlier build lacked that label, so its zero count cannot establish a missing
+divider. Opening Settings increased the corrected tab count from two to three.
+The probe found no tab panel by role in either Settings sample. Neither the
+count nor that selector establishes terminal isolation. Screen bounds alone
+leave cell metrics, rows, columns, selection and scrollbar behaviour unverified.
+
+The
+[hosted run at 184474d7](https://github.com/leynos/velocetty/actions/runs/52336367923)
+recorded focus, blur, fullscreen and restore. The first tab started at 77, 77,
+0 and 77 CSS px on macOS (artefact 18066254156) and 1 CSS px in all four
+Windows samples (18066359953). Both viewports returned to 900 × 600 after 1024
+× 768. Masked crops exclude native window controls. Human appearance review
+remains open.
 
 ### Capture provenance
 
