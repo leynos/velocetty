@@ -293,6 +293,8 @@ jobs:
           sudo apt-get install --yes --no-install-recommends rpm rpm2cpio cpio desktop-file-utils
           sh bin/install-nfpm.sh
           bash test/e2e/linux-packages.sh
+      - name: Smoke installed Debian and RPM packages in disposable containers
+        run: bash test/e2e/linux-package-installed.sh
       - name: Install Xvfb
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends xvfb
       - name: Run deep-lane E2E tests

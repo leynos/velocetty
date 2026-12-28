@@ -24,6 +24,11 @@ If you have a trusted
 package for your distribution and processor. In the directory containing the
 package, replace the example filename with the actual filename.
 
+For x64, choose `Hyper-version-x64.deb` or `Hyper-version-x64.rpm`. For Arm64,
+choose `Hyper-version-arm64.deb` or `Hyper-version-arm64.rpm`. See the
+[4.0.0 migration guide](migration-linux-packages.md) if you already have a
+local CLI.
+
 On Debian or Ubuntu, run `sudo apt install ./Hyper-version-x64.deb`. On Fedora
 or Rocky Linux, run `sudo dnf install ./Hyper-version-x64.rpm`. The package
 installs the application in `/opt/Hyper` and registers a desktop entry for SSH

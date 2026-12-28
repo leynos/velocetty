@@ -1,5 +1,8 @@
 /** @file Exercise CLI installation without writing system links or prompting for sudo. */
 import {beforeAll, expect, mock, test} from 'bun:test';
+import {mkdtemp, readlink, rm, symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {createRequire} from 'node:module';
 import {registerModuleMock} from '../testUtils/mock-module';
 
@@ -86,4 +89,31 @@ test('macOS skips the Linux package lookup', async () => {
   await installCLI(false, {...ports, platform: 'darwin'});
   expect(ports.readLink).not.toHaveBeenCalled();
   expect(ports.addSymlink.mock.calls).toEqual([[true]]);
+});
+
+test.skipIf(process.platform !== 'linux')('a real package symlink suppresses the local installer', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'hyper-package-'));
+  const link = path.join(directory, 'hyper');
+  const ports = installer(cliScriptPath);
+  try {
+    await symlink(cliScriptPath, link);
+    await installCLI(false, {...ports, readLink: () => readlink(link)});
+    expect(ports.addSymlink).not.toHaveBeenCalled();
+    expect(await readlink(link)).toBe(cliScriptPath);
+    expect(ports.report.mock.calls).toEqual([
+      [false, {title: 'Hyper CLI installed', body: 'The system package provides /usr/bin/hyper.'}]
+    ]);
+  } finally {
+    await rm(directory, {recursive: true, force: true});
+  }
+});
+
+test('unsupported platforms report a failure without reading or writing links', async () => {
+  const ports = installer(cliScriptPath);
+  await installCLI(true, {...ports, platform: 'aix'});
+  expect(ports.readLink).not.toHaveBeenCalled();
+  expect(ports.addSymlink).not.toHaveBeenCalled();
+  expect(ports.report.mock.calls).toEqual([
+    [true, {title: 'Hyper CLI installation failed', body: 'Unsupported platform aix'}]
+  ]);
 });

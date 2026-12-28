@@ -1634,6 +1634,17 @@ It rebuilds both packages, extracts them into temporary directories under
 bash test/e2e/linux-packages.sh
 ```
 
+The deep Linux job then runs `bash test/e2e/linux-package-installed.sh`. Use
+Docker with access to the distribution images and package repositories. Keep
+the current build in `dist/app` alongside its unpacked stage and both archives.
+The script compares the staged CLI installer with the local build before
+copying the packages into disposable containers.
+
+The test installs the Debian package on Ubuntu 24.04 and the RPM on Fedora 43.
+It checks the system link, runs the CLI, starts the installed application under
+Xvfb and verifies that a writable local directory gains no competing link. It
+removes each package and checks both link locations again.
+
 On a disposable target system, install the native package and check that
 `gio mime x-scheme-handler/ssh` lists `hyper.desktop`. Launch Hyper and run a
 command in its terminal to confirm that the PTY module loads on the target's
