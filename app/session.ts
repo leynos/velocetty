@@ -3,7 +3,6 @@
  * Session creates the PTY, batches its output, handles startup fallback shells,
  * and delivers exit after the final batch is flushed.
  */
-import {recordLaunchOutcome} from './utils/launch-diagnostics';
 import {EventEmitter} from 'node:events';
 import {createRequire} from 'node:module';
 import path from 'node:path';
@@ -164,7 +163,7 @@ export default class Session extends EventEmitter {
       return;
     }
 
-    if (outcome.reason === 'ssh-failed') recordLaunchOutcome('ssh-exit-during-startup');
+    if (outcome.reason === 'ssh-failed') this.emit('ssh startup exit', outcome.runDuration);
     const message = formatSessionExitMessage(outcome, options);
     this.runtime.warn(message);
     this.batcher?.write(message.replaceAll('\n', '\r\n'));

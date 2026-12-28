@@ -1,11 +1,12 @@
 /** @file Deliver desktop file and SSH activations to the current or next window. */
-import {failureKind, recordLaunchOutcome} from './utils/launch-diagnostics';
+import {failureKind, type LaunchDiagnostics} from './utils/launch-diagnostics';
 import {inspectSshAddress} from './utils/ssh-address';
 import {sshArgument} from './utils/ssh-arguments';
 import {createOpenQueue} from './window-opens';
 
-function desktopDiagnostics() {
+function desktopDiagnostics({recordLaunchOutcome, measure}: LaunchDiagnostics) {
   return {
+    measureLaunch: (command: () => void) => measure('launch', command),
     failed(error: unknown) {
       recordLaunchOutcome('ssh-launch-failed');
       console.warn('[desktop-open]', {category: 'ssh-launch-failed', kind: failureKind(error)});
@@ -20,11 +21,17 @@ function desktopDiagnostics() {
 }
 
 /** Example: Linux launches one application process per desktop activation. */
-export function registerDesktopOpens(app: Electron.App, platform: string, argv: string[]) {
-  const queue = createOpenQueue(app, desktopDiagnostics());
+export function registerDesktopOpens(
+  app: Electron.App,
+  platform: string,
+  argv: string[],
+  services: {diagnostics: LaunchDiagnostics; executable: string}
+) {
+  const {diagnostics} = services;
+  const queue = createOpenQueue(app, desktopDiagnostics(diagnostics));
   const open = (url: string) => {
     const launch = inspectSshAddress(url);
-    recordLaunchOutcome(launch.kind === 'destination' ? 'ssh-accepted' : 'ssh-rejected');
+    diagnostics.recordLaunchOutcome(launch.kind === 'destination' ? 'ssh-accepted' : 'ssh-rejected');
     if (launch.kind === 'destination') queue.ssh(launch);
     else console.warn('[desktop-open]', {category: 'invalid-ssh-url', reason: launch.reason});
   };
@@ -35,5 +42,7 @@ export function registerDesktopOpens(app: Electron.App, platform: string, argv: 
     open(url);
   });
   app.on('open-file', (_event, path) => queue.route((window) => window.rpc.emit('open file', {path})));
-  return queue;
+  return {...queue, ...services};
 }
+
+export type DesktopOpens = ReturnType<typeof registerDesktopOpens>;

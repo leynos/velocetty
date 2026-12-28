@@ -1,6 +1,6 @@
 /** @file Keep connection details out of desktop launch diagnostics. */
 import {expect, spyOn, test} from 'bun:test';
-import {reportRecovery, readLaunchCounts} from '../../app/utils/launch-diagnostics';
+import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
 import {inspectSshLaunch} from '../../app/utils/ssh-launch';
 
 test('a rejected link supplies only a fixed reason', () => {
@@ -20,6 +20,10 @@ test('fallback events omit arbitrary exception names and messages', () => {
   const warn = spyOn(console, 'warn').mockImplementation(() => {});
   const debug = spyOn(console, 'debug').mockImplementation(() => {});
   try {
+    const {recovery: reportRecovery, readLaunchCounts} = createLaunchDiagnostics(
+      () => 0,
+      () => {}
+    );
     const before = readLaunchCounts();
     reportRecovery('started');
     reportRecovery('succeeded');
@@ -48,4 +52,30 @@ test('accepted destinations have no executable or URL representation', () => {
     login: 'me',
     port: '2222'
   });
+});
+
+test('durations use the supplied clock and publish isolated process snapshots', () => {
+  let time = 100;
+  const samples: unknown[] = [];
+  const diagnostics = createLaunchDiagnostics(
+    () => time,
+    (sample, totals) => samples.push({sample, totals})
+  );
+  const initial = diagnostics.readLaunchCounts();
+  diagnostics.measure('launch', () => {
+    time += 8;
+  });
+  const failure = new Error('private');
+  expect(() =>
+    diagnostics.measure('recovery', () => {
+      time += 5;
+      throw failure;
+    })
+  ).toThrow(failure);
+  diagnostics.startupExit(13);
+  expect(samples).toEqual([
+    {sample: {span: 'launch', elapsedMs: 8}, totals: initial},
+    {sample: {span: 'recovery', elapsedMs: 5}, totals: initial},
+    {sample: {span: 'startup-exit', elapsedMs: 13}, totals: {...initial, 'ssh-exit-during-startup': 1}}
+  ]);
 });

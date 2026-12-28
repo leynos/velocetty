@@ -1,6 +1,6 @@
 /** @file Creates and manages the main application window. */
-import {buildLaunch, sshExecutable, type SshLaunch} from '../utils/ssh-launch';
-import type {OpenQueue} from '../window-opens';
+import {buildLaunch, type SshLaunch} from '../utils/ssh-launch';
+import type {DesktopOpens} from '../desktop-opens';
 import {createLaunchFailureReporter} from '../launch-failure';
 import {URL, fileURLToPath} from 'node:url';
 
@@ -151,18 +151,13 @@ function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: con
  * @param execCommand - The dispatcher the window and its menus send commands to.
  * @param markerSink - Receives the renderer markers; it discards them outside
  *   the lane and writes them when the lane started this process.
- * @param outputDependencies - The output services supplied by the process root.
- *   Keep these named services separate from options_ because the window options
- *   are passed to Electron and plugins. Only the router needs diagnostics.
+ * @param outputDependencies - Keep services out of options exposed to plug-ins.
  * @param opens - The process queue for desktop activations.
  * @param fn - Runs once the window exists, before it is returned.
  * @param profileName - The profile whose configuration the window uses.
  * @returns The window, ready to load its page.
  *
- * @example
- * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics},opens);
- * ```
+ * Example: newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, opens).
  */
 export function newWindow(
   options_: BrowserWindowConstructorOptions,
@@ -170,7 +165,7 @@ export function newWindow(
   execCommand: CommandDispatcher,
   markerSink: E2EMarkerSink,
   outputDependencies: WindowOutputDependencies,
-  opens: OpenQueue,
+  opens: DesktopOpens,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
@@ -180,16 +175,16 @@ export function newWindow(
   const reportLaunchFailure = createLaunchFailureReporter({
     rpc,
     hasLiveSession: () => sessions.size > 0,
-    startLocalSession: () => addSession({})
+    reportRecovery: opens.diagnostics.recovery,
+    startLocalSession: () => opens.diagnostics.measure('recovery', () => addLocalSession({}))
   });
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
-  const executable = sshExecutable(process.platform, {SystemRoot: process.env.SystemRoot});
   const deliver = opens.bind(
     window,
     {
-      launch: (destination) => addSession({}, buildLaunch(destination, executable)),
+      launch: (destination) => attachSession({}, buildLaunch(destination, opens.executable)),
       failed: reportLaunchFailure
     },
     fn,
@@ -238,34 +233,37 @@ export function newWindow(
     const options = ssh ? {...decorated, ...ssh} : decorated;
     const DecoratedSession = decorateSessionClass(Session);
     const session = new DecoratedSession(options);
-    sessions.set(uid, session);
+    if (ssh) session.once('ssh startup exit', opens.diagnostics.startupExit);
     return {session, options};
   }
 
-  function addSession(extraOptions: sessionExtraOptions, ssh?: SshLaunch) {
+  function attachSession(extraOptions: sessionExtraOptions, ssh?: SshLaunch) {
+    const {session, options} = createSession(extraOptions, ssh);
+
+    sessions.set(options.uid, session);
+    outputRouter.attach(options.uid, session);
+    rpc.emit('session add', {
+      rows: options.rows,
+      cols: options.cols,
+      uid: asSessionId(options.uid),
+      splitDirection: options.splitDirection,
+      shell: session.shell,
+      pid: session.pty ? session.pty.pid : null,
+      activeUid: options.activeUid ? asSessionId(options.activeUid) : undefined,
+      profile: asProfileId(options.profile)
+    });
+
+    session.on('exit', () => {
+      rpc.emit('session exit', {uid: asSessionId(options.uid)});
+      unsetRendererType(asRendererUid(options.uid));
+      sessions.delete(options.uid);
+    });
+  }
+
+  function addLocalSession(extraOptions: sessionExtraOptions) {
     try {
-      const {session, options} = createSession(extraOptions, ssh);
-
-      sessions.set(options.uid, session);
-      outputRouter.attach(options.uid, session);
-      rpc.emit('session add', {
-        rows: options.rows,
-        cols: options.cols,
-        uid: asSessionId(options.uid),
-        splitDirection: options.splitDirection,
-        shell: session.shell,
-        pid: session.pty ? session.pty.pid : null,
-        activeUid: options.activeUid ? asSessionId(options.activeUid) : undefined,
-        profile: asProfileId(options.profile)
-      });
-
-      session.on('exit', () => {
-        rpc.emit('session exit', {uid: asSessionId(options.uid)});
-        unsetRendererType(asRendererUid(options.uid));
-        sessions.delete(options.uid);
-      });
+      attachSession(extraOptions);
     } catch (error) {
-      if (ssh) throw error;
       if (error instanceof InvalidSessionExtraOptionsError) {
         rpc.emit('add notification', {
           text: `Unable to create session: ${error.message}`,
@@ -278,7 +276,7 @@ export function newWindow(
       throw error;
     }
   }
-  rpc.on('new', (options) => addSession(options));
+  rpc.on('new', (options) => addLocalSession(options));
 
   rpc.on('exit', ({uid}) => {
     const session = sessions.get(uid);

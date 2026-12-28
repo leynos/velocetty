@@ -2,7 +2,7 @@
 import {EventEmitter} from 'node:events';
 import {expect, spyOn, test} from 'bun:test';
 import {registerDesktopOpens} from '../../app/desktop-opens';
-import {readLaunchCounts} from '../../app/utils/launch-diagnostics';
+import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
 import {buildLaunch} from '../../app/utils/ssh-launch';
 import {sshArgument} from '../../app/utils/ssh-arguments';
 
@@ -11,7 +11,11 @@ function desktop(platform: string, args: string[], fail = false) {
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const app = new EventEmitter() as Electron.App;
   const received: string[] = [];
-  const queue = registerDesktopOpens(app, platform, args);
+  const diagnostics = createLaunchDiagnostics(
+    () => 0,
+    () => {}
+  );
+  const queue = registerDesktopOpens(app, platform, args, {diagnostics, executable: '/usr/bin/ssh'});
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const contents = new EventEmitter();
   // SAFETY: Desktop routing needs only webContents and the file delivery port.
@@ -36,7 +40,7 @@ function desktop(platform: string, args: string[], fail = false) {
     );
   };
   const open = (url: string) => app.emit('open-url', {preventDefault() {}}, url);
-  return {app, received, bind, open, contents, window};
+  return {app, received, bind, open, contents, window, readLaunchCounts: diagnostics.readLaunchCounts};
 }
 
 for (const platform of ['win32', 'linux']) {
@@ -117,7 +121,7 @@ test('a desktop activation creates a window when the last one has closed', () =>
 });
 
 test('desktop counters distinguish receipt from an unsuccessful launch', () => {
-  const {bind, open} = desktop('darwin', [], true);
+  const {bind, open, readLaunchCounts} = desktop('darwin', [], true);
   bind()();
   const before = readLaunchCounts();
   open('ssh://example.invalid/path');

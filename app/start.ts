@@ -1,5 +1,5 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
-import type {OpenQueue} from './window-opens';
+import type {DesktopOpens} from './desktop-opens';
 import {installDevExtensions} from './dev-extensions';
 import path from 'node:path';
 
@@ -219,7 +219,7 @@ export type StartMainProcessOptions = Readonly<{
    */
   readonly markerSink: E2EMarkerSink;
   /** The one file-system port the process shares; start-up created it. */
-  readonly opens: OpenQueue;
+  readonly opens: DesktopOpens;
   readonly fileSystem: ConfigFileSystemPort;
 }>;
 

@@ -1,5 +1,7 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
 import {app} from 'electron';
+import {createLaunchDiagnostics} from './utils/launch-diagnostics.js';
+import {sshExecutable} from './utils/ssh-launch.js';
 import {registerDesktopOpens} from './desktop-opens.js';
 
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink.js';
@@ -49,7 +51,14 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
-    const opens = registerDesktopOpens(app, process.platform, process.argv);
+    const diagnostics = createLaunchDiagnostics(
+      () => performance.now(),
+      (sample, totals) => {
+        console.debug('[desktop-open]', {sample, totals});
+      }
+    );
+    const executable = sshExecutable(process.platform, {SystemRoot: process.env.SystemRoot});
+    const opens = registerDesktopOpens(app, process.platform, process.argv, {diagnostics, executable});
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the
