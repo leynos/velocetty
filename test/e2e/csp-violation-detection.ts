@@ -9,3 +9,7 @@ export const detectCspViolations = (output: string): string[] =>
   output
     .split(/\r?\n/)
     .filter((line) => line.includes('[e2e][renderer-error]') && /content security policy/i.test(line));
+
+/** Example: a console warning on stderr cannot interrupt a stdout CSP marker. */
+export const detectSpawnCspViolations = (tracker: {getDiagnosticOutput(): string}) =>
+  detectCspViolations(tracker.getDiagnosticOutput());

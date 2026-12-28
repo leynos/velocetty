@@ -10,14 +10,9 @@ import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 
 import {spawnConsoleProbe} from './spawn-console-probe';
-import {detectCspViolations} from './csp-violation-detection';
-import {
-  cleanupSpawnedProcess,
-  createSpawnOutputTracker,
-  setupSpawnOutputHandlers,
-  waitForSpawnLaunch,
-  waitForStability
-} from './spawn-output';
+import {detectSpawnCspViolations} from './csp-violation-detection';
+import {cleanupSpawnedProcess, waitForSpawnLaunch, waitForStability} from './spawn-lifecycle';
+import {createSpawnOutputTracker, setupSpawnOutputHandlers} from './spawn-output';
 import {
   createIsolatedE2EEnvironment,
   resolveLaunchConfig,
@@ -41,8 +36,10 @@ const launchTarget = () => {
 e2eTest(
   'spawn forwards exactly one CSP violation for an inline script in the test window',
   async () => {
-    const tracker = await spawnConsoleProbe('csp');
-    const violations = detectCspViolations(tracker.getOutput());
+    const {code, signal, tracker} = await spawnConsoleProbe('csp');
+    expect({code, signal}, tracker.getOutput().slice(-2000)).toEqual({code: 0, signal: null});
+    expect(tracker.getDiagnosticOutput()).toContain('[e2e] renderer-ready');
+    const violations = detectSpawnCspViolations(tracker);
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatch(/inline script.*script-src/i);
   },
@@ -63,13 +60,13 @@ e2eTest(
         env: {...isolated.env, RUN_E2E: '1'},
         stdio: ['ignore', 'pipe', 'pipe']
       });
-      setupSpawnOutputHandlers(child, tracker);
+      setupSpawnOutputHandlers(child, tracker, process.env.E2E_DEBUG === '1');
       await waitForSpawnLaunch(child, timeoutMs);
       await tracker.waitForSpawnOutput(/\[e2e\] renderer-ready/, timeoutMs - 5000);
       await waitForStability(2000);
       expect(child.exitCode).toBeNull();
       expect(child.signalCode).toBeNull();
-      expect(detectCspViolations(tracker.getOutput())).toEqual([]);
+      expect(detectSpawnCspViolations(tracker)).toEqual([]);
       expect(tracker.extractCriticalRendererErrors()).toEqual([]);
     } finally {
       await cleanupSpawnedProcess(child).finally(isolated.cleanup);

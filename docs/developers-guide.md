@@ -2016,12 +2016,14 @@ CSS and plug-ins still rely on inline styles. The parsed HTML contract in
 `test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run
 `bun bin/ensure-e2e-dev-target.mjs` before using `E2E_CSP_DEV_TARGET=1` to
 launch `dist/app/e2e-entry.mjs` instead of the package. The test calls
-`detectCspViolations` from `test/e2e/csp-violation-detection.ts` to check
-forwarded markers and `cleanupSpawnedProcess` from `test/e2e/spawn-output.ts`
-to close the child. The normal launch must produce no CSP diagnostics. The
-`total init time` log is a diagnostic for local profiling. Its value varies
-with host load, and no consumer relies on the message or timing. Tests check
-renderer readiness instead of asserting that log.
+`detectSpawnCspViolations` from `test/e2e/csp-violation-detection.ts`. It
+passes the tracker's per-stream lines to `detectCspViolations` so an unrelated
+stderr warning cannot split a stdout marker. The test calls
+`cleanupSpawnedProcess` from `test/e2e/spawn-lifecycle.ts` to close the child.
+The normal launch must produce no CSP diagnostics. The `total init time` log is
+a diagnostic for local profiling. Its value varies with host load, and no
+consumer relies on the message or timing. Tests check renderer readiness
+instead of asserting that log.
 
 The positive control runs in a separate development window, even when the
 normal launch uses the packaged app. `test/e2e/spawn-console-probe.ts` starts
