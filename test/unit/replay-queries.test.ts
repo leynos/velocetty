@@ -10,8 +10,14 @@ import type {ElectronApplication, Page} from 'playwright';
 import {setupHappyDom} from '../testUtils/happy-dom';
 import {snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
-import {metadata, probeTemporaryFontSample, verifyVisualEnvironment} from '../replay/metrics';
-import {getRendererWebGLContextCounts, getRendererFallbackReasonCounts} from '../../app/utils/renderer-utils';
+import {metadata, mountAndRemoveFontSample, verifyVisualEnvironment} from '../replay/metrics';
+import {asRendererUid} from '@shared/types/common';
+import {
+  setRendererType,
+  resetRendererTracking,
+  getRendererWebGLContextCounts,
+  getRendererFallbackReasonCounts
+} from '../../app/utils/renderer-utils';
 
 const visual = {
   display: {width: 640, height: 480, scaleFactor: 1},
@@ -84,9 +90,9 @@ test('snapshot and context queries preserve the mounted terminal and font probes
     const original = document.body.innerHTML;
     expect(await snapshot(page)).toMatchObject({columns: 12, rows: 4});
     expect(await liveContexts(page)).toBe(0);
-    expect(await probeTemporaryFontSample(page)).toEqual(visual.fonts);
+    expect(await mountAndRemoveFontSample(page)).toEqual(visual.fonts);
     expect(document.body.innerHTML).toBe(original);
-    await expect(probeTemporaryFontSample(fakePage(true))).rejects.toThrow('font read failed');
+    await expect(mountAndRemoveFontSample(fakePage(true))).rejects.toThrow('font read failed');
     expect(document.body.innerHTML).toBe(original);
     expect(probe).toEqual(before);
   } finally {
@@ -98,28 +104,66 @@ test('snapshot and context queries preserve the mounted terminal and font probes
   }
 });
 
+class Context {
+  constructor(private readonly lost: boolean) {}
+  isContextLost() {
+    return this.lost;
+  }
+}
+
+const rendererNode = (gl: Context) => ({webglAddon: {_renderer: {_gl: gl}}});
+
+test('mounted fibres count a shared live context once and ignore a lost context', async () => {
+  const cleanup = await setupHappyDom();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'WebGL2RenderingContext');
+  const shared = new Context(false);
+  try {
+    Object.defineProperty(globalThis, 'WebGL2RenderingContext', {value: Context, configurable: true});
+    for (const extra of [new Context(true), new Context(false)]) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'term_wrapper';
+      const fibre = {stateNode: rendererNode(shared), return: {stateNode: rendererNode(extra)}};
+      Object.defineProperty(wrapper, '__reactFiber$test', {value: fibre});
+      document.body.append(wrapper);
+    }
+    expect(await liveContexts(fakePage(false))).toBe(2);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'WebGL2RenderingContext', previous);
+    else Reflect.deleteProperty(globalThis, 'WebGL2RenderingContext');
+    cleanup();
+  }
+});
+
 const state = () => ({contexts: getRendererWebGLContextCounts(), fallbacks: getRendererFallbackReasonCounts()});
 
 test('metadata reads the renderer counters without changing them', async () => {
-  const before = structuredClone(state());
-  const runtime = {
-    app: {
-      getAppMetrics: () => [],
-      getLocale: () => 'en-US',
-      commandLine: {getSwitchValue: () => visual.angle},
-      getGPUFeatureStatus: () => ({})
-    },
-    screen: {getPrimaryDisplay: () => visual.display},
-    BrowserWindow: {getAllWindows: () => [{getContentSize: () => visual.viewport}]}
-  };
-  // SAFETY: Only the main-process evaluate callback is needed in this unit test.
-  const app = {
-    evaluate: async <R>(read: (source: typeof runtime, modulePath: string) => R) =>
-      read(runtime, path.resolve('app/utils/renderer-utils.ts'))
-  };
-  const application = z
-    .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
-    .parse(app);
-  expect(await metadata(application)).toMatchObject(before);
-  expect(state()).toEqual(before);
+  resetRendererTracking();
+  try {
+    setRendererType(asRendererUid('first'), 'WebGL');
+    setRendererType(asRendererUid('second'), 'WebGL');
+    setRendererType(asRendererUid('second'), 'Canvas', 'context-loss');
+    const before = {contexts: {current: 1, peak: 2}, fallbacks: {'context-loss': 1}};
+    const runtime = {
+      app: {
+        getAppMetrics: () => [],
+        getLocale: () => 'en-US',
+        commandLine: {getSwitchValue: () => visual.angle},
+        getGPUFeatureStatus: () => ({})
+      },
+      screen: {getPrimaryDisplay: () => visual.display},
+      BrowserWindow: {getAllWindows: () => [{getContentSize: () => visual.viewport, sessions: new Map()}]}
+    };
+    // SAFETY: Only the main-process evaluate callback is needed in this unit test.
+    const app = {
+      evaluate: async <R>(read: (source: typeof runtime, modulePath: string) => R) =>
+        read(runtime, path.resolve('app/utils/renderer-utils.ts'))
+    };
+    const application = z
+      .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
+      .parse(app);
+    expect(await metadata(application)).toMatchObject({...before, unownedWebGL: 1});
+    expect(state()).toEqual(before);
+  } finally {
+    resetRendererTracking();
+  }
 });

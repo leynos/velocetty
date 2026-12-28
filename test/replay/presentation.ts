@@ -8,6 +8,7 @@ import type {Page} from 'playwright';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {assertFrame, fingerprint, ReplayMismatch} from './compare';
+import type {Sample} from './recovery-evidence';
 import {snapshot, corruptCell, countWrites} from './probe';
 
 /** Example: digest(frame) computes a stable picture identifier. */
@@ -30,8 +31,8 @@ export async function picture(page: Page) {
   return page.screenshot({clip, timeout: 5000});
 }
 
-/** Example: sampleDelivery(page, write) observes the compositor while the writer is running. */
-export async function sampleDelivery<T>(page: Page, write: Promise<T>) {
+/** Example: sampleDelivery(page, write, now) observes the compositor while the writer is running. */
+export async function sampleDelivery<T>(page: Page, write: Promise<T>, now: () => number) {
   let done = false;
   const settled = write.finally(() => {
     done = true;
@@ -41,12 +42,12 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>) {
     do {
       const frame = await picture(page);
       const writeCount = await countWrites(page);
-      samples.push({hash: digest(frame), writeCount, elapsed: performance.now() - started});
+      samples.push({hash: digest(frame), writeCount, elapsed: now() - started});
       if (done && samples.length >= 2) break;
     } while (samples.length < 8);
     return samples;
   };
-  const started = performance.now();
+  const started = now();
   const [schedule, filmstrip] = await Promise.all([settled, frames()]);
   return {schedule, filmstrip};
 }
@@ -69,12 +70,19 @@ export async function captureFrame(page: Page, accepted: readonly string[]) {
 }
 
 /** Sample bounded paint opportunities immediately after a pane becomes visible. */
-export async function sampleRestoreFrames(page: Page, started: number) {
+export async function sampleRestoreFrames(
+  page: Page,
+  started: number,
+  retain: (sample: Sample) => Promise<void>,
+  now: () => number
+) {
   const frames = [];
   for (let index = 0; index < 8; index += 1) {
     await paint(page);
     const image = await picture(page);
-    frames.push({image, hash: digest(image), elapsed: performance.now() - started});
+    const frame = {image, hash: digest(image), elapsed: now() - started};
+    await retain(frame);
+    frames.push(frame);
   }
   return frames;
 }

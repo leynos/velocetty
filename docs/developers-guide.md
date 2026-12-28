@@ -1982,8 +1982,13 @@ The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0
 trace, calibration and qualification limits. Install locked dependencies and
 build the Electron end-to-end entry and Electron native modules. Use Bash, Bun,
 Xvfb (`xvfb-run`), DejaVu Sans Mono and the reference fallback, Bitstream Vera
-Sans. Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the
-rule in `.gitattributes` so that Git preserves every byte.
+Sans. The replay-only Fontconfig rules disable LCD subpixel colouring because
+the virtual screen has no physical subpixel layout. RGB subpixel rendering
+changes the checkpoint pixels even when glyph names and terminal cells match.
+The rules leave the desktop and normal application launches unchanged.
+
+Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the rule in
+`.gitattributes` so that Git preserves every byte.
 
 Run the harness directly without a package script. Set `REPORT` to a fresh
 absolute scratch evidence directory. The offline command uses `unshare` and
@@ -2012,7 +2017,49 @@ done
 
 Inspect `report.json` for successful measurements, `failure.json` for a
 rejected checkpoint and `soak.json` for completed cycles. Each recovery mode
-produces its own JSON report, recovered image and reference image.
+produces its own JSON report, recovered image and reference image. During
+recovery, `<mode>-progress.json` identifies the current stage and lists each
+completed sample's hash and elapsed time. The harness writes each crop before
+replacing the progress file. A parser timeout or failed reference run leaves
+the earlier crops in place. Inspect up to eight `<mode>-sample-<index>.png`
+files, starting at zero.
+
+The recovery report distinguishes observed live contexts from registrations in
+Electron. During over-pool delivery and through restoration, the harness
+samples mounted contexts on animation frames. `counts` and `restoreCounts`
+retain the first 120 readings per phase. `sampledPeak` includes later readings
+and the settled checks. A sampled excess fails the one-slot test. Allocations
+between samples can escape detection.
+
+Before starting the foreground reference, the harness requests mounted and
+main-process counts concurrently after each pair of paint opportunities. Three
+consecutive identical pairs establish a stable observation. Twelve attempts
+without stability fail the run. Inspect `pairs` when `telemetryMismatch` is
+true. A non-zero `unownedWebGL` counts registrations whose session ID is
+missing from every open window. It can explain excess registrations without
+establishing that extra live contexts exist.
+
+On 28 December 2026, two IceWM runs per mode on Ibara with SwiftShader matched
+the settled foreground cells and pixels. Both split restores showed one mounted
+context, two WebGL registrations and one registration without a live session in
+all three settled pairs. Hidden and minimized counts agreed. Session exit
+removes its registration in `app/ui/window.ts`, but the `info renderer`
+listener accepts later reports without checking membership. The observations do
+not establish the order of those events.
+
+Two more IceWM runs per mode after the Fontconfig and observation changes
+matched the settled cells and pixels. All six sampled at most one live context.
+Each settled with one registration and no unowned registrations. The earlier
+mismatch is intermittent. Keep checking both counts. The first matching samples
+arrived after 524 and 484 ms for hidden windows, 199 and 187 ms for minimized
+windows, and 3,027 and 7,641 ms after exceeding the pool. These timings include
+contention on the shared host.
+
+The ten-minute repeat on the same host completed 355 cycles in 602.156 seconds.
+All 1,420 checkpoints matched on the first picture and each cycle returned its
+final sentinel. Across 31,268 frame intervals, p95 was 16.8 ms and the maximum
+was 216.7 ms. Keep this software-rendered observation separate from native GPU
+qualification.
 
 The harness in `test/replay/` uses these contracts.
 

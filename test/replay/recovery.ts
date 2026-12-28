@@ -7,9 +7,11 @@ import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
 import {assertFrame, fingerprint, mismatch} from './compare';
+import {recoveryEvidence} from './recovery-evidence';
+import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
 import manifest from './fixtures/synthetic-v1/manifest.json';
-import {metadata, probeTemporaryFontSample} from './metrics';
+import {metadata, mountAndRemoveFontSample} from './metrics';
 import {digest, paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
 import {deliverSchedule, waitForParser} from './pty';
@@ -23,6 +25,7 @@ type Input = {
   mode: RecoveryMode;
   trace: Buffer;
   destination: string;
+  now: () => number;
 };
 
 async function readFrame(page: Page) {
@@ -51,22 +54,52 @@ function checkDelivery(state: Awaited<ReturnType<typeof snapshot>>) {
     throw new Error('Missing sentinel');
 }
 
-async function driveScenario({app, page, home, mode, trace}: Input) {
+type Journal = ReturnType<typeof recoveryEvidence>;
+async function driveScenario(input: Input, journal: Journal) {
+  const {app, page, home, mode, trace} = input;
+  await journal.stage('hide');
   const restore = await hide(page, app, mode);
   const contexts = await liveContexts(page);
   const panes = await page.locator('.term_wrapper .xterm-screen:visible').count();
   // Restore on PTY writer completion. Parser backlog and the production
   // presentation deadline must remain observable during recovery.
+  await journal.stage('delivery', {contexts, panes});
   const delivery = deliverSchedule(page, home, trace, {start: 0, end: trace.length, barrier: 'writer'});
-  const pressure = mode === 'over-pool' ? await sampleContexts(page, delivery) : {schedule: await delivery, counts: []};
+  const pressure =
+    mode === 'over-pool'
+      ? await sampleContexts(page, delivery)
+      : {schedule: await delivery, counts: [], peak: 0, observations: 0};
   const before = await snapshot(page);
-  const start = performance.now();
-  const frames = await observeRestore(
+  await journal.stage('restore');
+  const start = input.now();
+  const restoring = observeRestore(
     restore,
-    () => sampleRestoreFrames(page, start),
+    () => sampleRestoreFrames(page, start, journal.sample, input.now),
     () => waitForParser(page, trace.length)
   );
-  return {start, frames, contexts, panes, pressure, before};
+  const recovery = sampleContexts(page, settle(input, restoring, start, journal));
+  const {schedule, counts: restoreCounts, peak, observations: restoreObservations} = await recovery;
+  const sampledPeak = Math.max(contexts, pressure.peak, peak, ...schedule.pairs.map(({mounted}) => mounted));
+  return {...schedule, contexts, panes, pressure, before, restoreCounts, restoreObservations, sampledPeak};
+}
+
+async function settle(
+  {page, app, now}: Input,
+  restoring: ReturnType<typeof sampleRestoreFrames>,
+  start: number,
+  journal: Journal
+) {
+  const frames = await restoring;
+  await journal.stage('settled-capture');
+  const recovered = await readFrame(page);
+  const settledLatency = now() - start;
+  await journal.image('', recovered.image);
+  await journal.stage('telemetry');
+  const counts = await settledContexts(
+    () => Promise.all([liveContexts(page), metadata(app)]),
+    () => paint(page)
+  );
+  return {frames, recovered, settledLatency, ...counts};
 }
 
 /** Example: sampling starts alongside the split close, before its fit debounce finishes. */
@@ -95,45 +128,33 @@ export function recoveryDecision(
 }
 
 type Scenario = Awaited<ReturnType<typeof driveScenario>>;
-async function measureRecovery(input: Input, {start, frames, contexts, panes, pressure, before}: Scenario) {
-  const {app, page, mode} = input;
-  const recovered = await readFrame(page);
-  const settledLatency = performance.now() - start;
-  const restoredContexts = await liveContexts(page);
-  const reference = await runReferenceReplay(input, resetProbe, deliverSchedule);
-  const environment = await metadata(app);
+async function measureRecovery(
+  input: Input,
+  scenario: Scenario,
+  reference: Awaited<ReturnType<typeof runReferenceReplay>>
+) {
+  const {page, mode} = input;
+  const {frames, recovered, pressure, ...observations} = scenario;
+  const {environment, restoredContexts} = observations;
   const report = {
     mode,
-    contexts,
-    panes,
-    restoredContexts,
-    ...pressure,
-    before,
+    ...observations,
+    schedule: pressure.schedule,
+    counts: pressure.counts,
+    deliveryObservations: pressure.observations,
     after: recovered.state,
     ...recoveryDecision(reference.signature, recovered.signature, frames),
-    settledLatency,
     presentationSamples: frames.map(({hash, elapsed}) => ({hash, elapsed})),
     evictions: environment.fallbacks['pool-evicted'] ?? 0,
     telemetryMismatch: environment.contexts.current !== restoredContexts,
     signature: recovered.signature,
     reference: reference.signature,
-    environment,
-    platformFonts: await probeTemporaryFontSample(page)
+    platformFonts: await mountAndRemoveFontSample(page)
   };
-  return {report, recovered, reference, frames};
+  return {report, recovered, reference};
 }
 
 type Measurement = Awaited<ReturnType<typeof measureRecovery>>;
-async function retainRecovery(destination: string, {report, recovered, reference, frames}: Measurement) {
-  const {mode} = report;
-  await writeFile(path.join(destination, `${mode}.json`), JSON.stringify(report));
-  await writeFile(path.join(destination, `${mode}.png`), recovered.image);
-  for (const [index, frame] of frames.entries()) {
-    await writeFile(path.join(destination, `${mode}-sample-${index}.png`), frame.image);
-  }
-  await writeFile(path.join(destination, `${mode}-reference.png`), reference.image);
-}
-
 function checkRecovery({report, recovered, reference}: Measurement) {
   const {mode, latency} = report;
   checkDelivery(recovered.state);
@@ -145,8 +166,15 @@ function checkRecovery({report, recovered, reference}: Measurement) {
 
 /** Example: recovery(input) retains the comparison before enforcing recovery invariants. */
 export async function recovery(input: Input) {
-  const scenario = await driveScenario(input);
-  const measurement = await measureRecovery(input, scenario);
-  await retainRecovery(input.destination, measurement);
+  const journal = recoveryEvidence(input.destination, input.mode);
+  const scenario = await driveScenario(input, journal);
+  const {restoreCounts, pairs, sampledPeak} = scenario;
+  await journal.stage('reference', {restoreCounts, pairs, sampledPeak});
+  const reference = await runReferenceReplay(input, resetProbe, deliverSchedule);
+  await journal.image('-reference', reference.image);
+  await journal.stage('comparison', {restoreCounts, pairs});
+  const measurement = await measureRecovery(input, scenario, reference);
+  await writeFile(path.join(input.destination, `${input.mode}.json`), JSON.stringify(measurement.report));
   checkRecovery(measurement);
+  await journal.stage('complete');
 }

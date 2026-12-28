@@ -10,6 +10,10 @@ import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};
 type Probe = {term: Terminal; writes: WriteSample[]; frames: number[]};
+// Each replay owns an isolated Electron profile and renderer. Playwright
+// serializes callbacks across that process boundary, so a Node closure cannot
+// hold the terminal through tab changes. Only installProbe publishes this
+// renderer-local value. Reads use withProbe and release its handle afterwards.
 declare global {
   var __baudProbe: Probe;
 }

@@ -13,7 +13,12 @@ export function metadata(app: ElectronApplication) {
   return app.evaluate(({app: electron, screen, BrowserWindow}, modulePath) => {
     const load = process.getBuiltinModule('node:module').createRequire(modulePath);
     const metrics: typeof import('../../app/utils/renderer-utils') = load(modulePath);
+    const windows = BrowserWindow.getAllWindows();
+    const unownedWebGL = Object.entries(metrics.getRendererTypes()).filter(
+      ([id, type]) => type === 'WebGL' && !windows.some((window) => window.sessions.has(id))
+    ).length;
     return {
+      unownedWebGL,
       versions: process.versions,
       memory: electron.getAppMetrics().map((item) => item.memory.workingSetSize),
       locale: electron.getLocale(),
@@ -30,8 +35,8 @@ export function metadata(app: ElectronApplication) {
   }, path.resolve('dist/app/utils/renderer-utils.js'));
 }
 
-/** Example: probeTemporaryFontSample(page) resolves the terminal font stack against representative trace glyphs. */
-export async function probeTemporaryFontSample(page: Page) {
+/** Example: mountAndRemoveFontSample(page) resolves the terminal font stack against representative trace glyphs. */
+export async function mountAndRemoveFontSample(page: Page) {
   const session = await page.context().newCDPSession(page);
   try {
     await page.evaluate(

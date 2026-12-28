@@ -5,7 +5,7 @@
  */
 import {captureFrame, retainFrame, digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
-import {metadata, probeTemporaryFontSample, verifyVisualEnvironment} from './metrics';
+import {metadata, mountAndRemoveFontSample, verifyVisualEnvironment} from './metrics';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {_electron} from 'playwright';
@@ -33,7 +33,14 @@ type RunOptions = {
   now: () => number;
   launchApp: typeof _electron.launch;
 };
-type Session = {app: ElectronApplication; page: Page; home: string; trace: Buffer; destination: string};
+type Session = {
+  app: ElectronApplication;
+  page: Page;
+  home: string;
+  trace: Buffer;
+  now: () => number;
+  destination: string;
+};
 
 async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
   const profile = await createIsolatedE2EEnvironment();
@@ -72,12 +79,12 @@ async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
 }
 
 /** Example: captureSamples(session) records images in memory until the caller archives them. */
-async function* captureSamples({page, home, trace}: Session, record: (value: unknown) => Promise<void>) {
+async function* captureSamples({page, home, trace, now}: Session, record: (value: unknown) => Promise<void>) {
   await paint(page);
   let start = 0;
   for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
     await record({id, stage: 'delivery'});
-    const delivery = await sampleDelivery(page, deliverSchedule(page, home, trace, {start, end: byteOffset}));
+    const delivery = await sampleDelivery(page, deliverSchedule(page, home, trace, {start, end: byteOffset}), now);
     const state = await snapshot(page);
     await record({id, stage: 'capture', delivery, state});
     const delivered = Buffer.from(state.writes.map((sample) => sample.data).join(''));
@@ -94,7 +101,9 @@ async function* captureSamples({page, home, trace}: Session, record: (value: unk
   }
 }
 
-async function runPass(session: Session) {
+// Persist each completed checkpoint before asking the generator for the next
+// one. A later writer failure must not discard the frames already observed.
+async function captureAndRetainPass(session: Session) {
   const {destination} = session;
   const record = (value: unknown) =>
     writeFile(path.join(destination, 'checkpoint-in-progress.json'), JSON.stringify(value));
@@ -104,7 +113,6 @@ async function runPass(session: Session) {
     samples.push({...sample, delayed: frame.delayed, picture: frame.picture});
     await writeFile(path.join(destination, 'samples.json'), JSON.stringify(samples));
   }
-  verify(samples, baseline);
   return samples;
 }
 
@@ -118,7 +126,8 @@ async function runSoak(session: Session, now: () => number) {
     async (elapsedMs) => {
       // installProbe already reset the terminal before the first cycle.
       if (hasCompletedCycle) await resetProbe(page);
-      const samples = await runPass(session);
+      const samples = await captureAndRetainPass(session);
+      verify(samples, baseline);
       hasCompletedCycle = true;
       const final = samples.at(-1)?.state;
       if (
@@ -146,9 +155,9 @@ async function runSoak(session: Session, now: () => number) {
   );
 }
 
-async function checkEnvironment({page, app, destination}: Session) {
+async function retainAndVerifyEnvironment({page, app, destination}: Session) {
   const {display, viewport, angle} = await metadata(app);
-  const fonts = await probeTemporaryFontSample(page);
+  const fonts = await mountAndRemoveFontSample(page);
   const scale = await page.evaluate(() => devicePixelRatio);
   const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
   await writeFile(path.join(destination, 'visual-environment.json'), JSON.stringify(visual));
@@ -156,8 +165,9 @@ async function checkEnvironment({page, app, destination}: Session) {
   return fonts;
 }
 
-async function visibleMeasurements(session: Session) {
-  const samples = await runPass(session);
+async function captureAndVerifyVisiblePass(session: Session) {
+  const samples = await captureAndRetainPass(session);
+  verify(samples, baseline);
   const environment = await metadata(session.app);
   return {
     samples,
@@ -169,8 +179,8 @@ async function visibleMeasurements(session: Session) {
 
 async function saveVisibleReport(
   destination: string,
-  report: Awaited<ReturnType<typeof visibleMeasurements>>,
-  platformFonts: Awaited<ReturnType<typeof checkEnvironment>>,
+  report: Awaited<ReturnType<typeof captureAndVerifyVisiblePass>>,
+  platformFonts: Awaited<ReturnType<typeof retainAndVerifyEnvironment>>,
   controls: Awaited<ReturnType<typeof writeFinalNegativeControls>>
 ) {
   await writeFile(path.join(destination, 'report.json'), JSON.stringify({...report, platformFonts, controls}, null, 2));
@@ -199,19 +209,19 @@ export async function runReplay(options: RunOptions) {
   const {app, profile} = await setup(options);
   try {
     const page = await app.firstWindow();
-    const session = {app, page, home: profile.tempHome, trace, destination};
+    const session = {app, page, home: profile.tempHome, trace, destination, now};
     if (mode && mode !== '--soak') {
       await prepare(page, session.home, null);
       await recovery({...session, mode});
       return;
     }
     await prepare(page, session.home, manifest.geometry);
-    const platformFonts = await checkEnvironment(session);
+    const platformFonts = await retainAndVerifyEnvironment(session);
     if (mode === '--soak') {
       await runSoak(session, now);
       await resetProbe(page);
     }
-    const report = await visibleMeasurements(session);
+    const report = await captureAndVerifyVisiblePass(session);
     const controls = await writeFinalNegativeControls(page);
     await saveVisibleReport(destination, report, platformFonts, controls);
   } catch (error) {
