@@ -77,7 +77,9 @@ test('a refused activation leaves the default terminal available and never logs 
       bind()();
       expect(received).toEqual(['default']);
     }
-    expect(warn.mock.calls).toEqual(Array.from({length: 3}, () => ['[desktop-open]', {category: 'invalid-ssh-url'}]));
+    expect(warn.mock.calls).toEqual(
+      Array.from({length: 3}, () => ['[desktop-open]', {category: 'invalid-ssh-url', reason: 'syntax'}])
+    );
   } finally {
     warn.mockRestore();
   }

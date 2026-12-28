@@ -7,19 +7,84 @@ import {notificationLink} from '../../app/utils/notification-link';
 
 const field = fc.stringMatching(/^[a-z][a-z0-9]{0,18}$/);
 const options = {numRuns: fastCheckRunCount()};
+const hostLabel = fc.stringMatching(/^[a-z][a-z0-9]{0,12}$/);
+const login = fc.stringMatching(/^[a-z0-9_][a-z0-9_.-]{0,15}$/);
+const loginPrefix = fc.oneof(
+  fc.constant(''),
+  login.map((value) => `${value}@`)
+);
+const portSuffix = fc.oneof(
+  fc.constant(''),
+  fc.integer({min: 1, max: 65_535}).map((value) => `:${value}`)
+);
+const validSshAddress = fc
+  .tuple(loginPrefix, hostLabel, hostLabel, portSuffix, fc.boolean())
+  .map(
+    ([prefix, first, second, port, trailingSlash]) =>
+      `ssh://${prefix}${first}.${second}.example${port}${trailingSlash ? '/' : ''}`
+  );
+const arbitrarySshInput = fc.oneof(
+  fc.string({unit: 'binary', maxLength: 4096}),
+  validSshAddress,
+  validSshAddress.map((value) => `${value}/private-path`),
+  validSshAddress.map((value) => `${value}?token=private`),
+  validSshAddress.map((value) => `${value}#private-fragment`),
+  validSshAddress.map((value) => value.replace('ssh://', 'ssh://user%2dname@')),
+  hostLabel.map((value) => `ssh://-${value}.example`),
+  login.map((value) => `ssh://-${value}@safe.example`),
+  login.map((value) => `ssh://${value}:private@safe.example`)
+);
 
 test('connection fields stay separate and a path invalidates the launch', () => {
   fc.assert(
     fc.property(field, field, fc.integer({min: 1, max: 65_535}), (login, host, port) => {
-      const destination = host + '.example';
+      const destination = `${host}.example`;
       const url = `ssh://${login}@${destination}:${port}`;
       expect(sshLaunch(url, '/usr/bin/ssh')).toEqual({
         kind: 'ssh',
         shell: '/usr/bin/ssh',
         shellArgs: ['-l', login, '-p', String(port), destination]
       });
-      expect(sshLaunch(url + '/file', '/usr/bin/ssh')).toBeUndefined();
+      expect(sshLaunch(`${url}/file`, '/usr/bin/ssh')).toBeUndefined();
       expect(notificationLink.parse(url)).toBeNull();
+    }),
+    options
+  );
+});
+
+test('any accepted arbitrary SSH input has a bounded, option-safe argument shape', () => {
+  const shell = '/usr/bin/ssh';
+  fc.assert(
+    fc.property(arbitrarySshInput, (raw) => {
+      const launch = sshLaunch(raw, shell);
+      if (!launch) return;
+
+      const address = new URL(raw);
+      const shellArgs = [...launch.shellArgs];
+      let hostIndex = 0;
+      if (address.username) {
+        expect(shellArgs.slice(hostIndex, hostIndex + 2)).toEqual(['-l', address.username]);
+        expect(address.username.startsWith('-')).toBe(false);
+        hostIndex += 2;
+      }
+      if (address.port) {
+        expect(shellArgs.slice(hostIndex, hostIndex + 2)).toEqual(['-p', address.port]);
+        hostIndex += 2;
+      }
+
+      const expectedHost = address.hostname.startsWith('[') ? address.hostname.slice(1, -1) : address.hostname;
+      const host = shellArgs[hostIndex];
+      expect(launch).toMatchObject({kind: 'ssh', shell});
+      expect(raw.length).toBeLessThanOrEqual(2048);
+      expect(raw).not.toContain('%');
+      expect(address.protocol).toBe('ssh:');
+      expect(address.password).toBe('');
+      expect(['', '/']).toContain(address.pathname);
+      expect(address.search).toBe('');
+      expect(address.hash).toBe('');
+      expect(host).toBe(expectedHost);
+      expect(host.startsWith('-')).toBe(false);
+      expect(shellArgs).toHaveLength(hostIndex + 1);
     }),
     options
   );
