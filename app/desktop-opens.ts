@@ -1,12 +1,13 @@
 /** @file Deliver desktop file and SSH activations to the current or next window. */
-import {failureKind} from './utils/launch-diagnostics';
-import {inspectSshLaunch, sshExecutable} from './utils/ssh-launch';
+import {failureKind, recordLaunchOutcome} from './utils/launch-diagnostics';
+import {inspectSshAddress} from './utils/ssh-address';
 import {sshArgument} from './utils/ssh-arguments';
 import {createOpenQueue} from './window-opens';
 
 function desktopDiagnostics() {
   return {
     failed(error: unknown) {
+      recordLaunchOutcome('ssh-launch-failed');
       console.warn('[desktop-open]', {category: 'ssh-launch-failed', kind: failureKind(error)});
     },
     queued(count: number) {
@@ -19,17 +20,12 @@ function desktopDiagnostics() {
 }
 
 /** Example: Linux launches one application process per desktop activation. */
-export function registerDesktopOpens(
-  app: Electron.App,
-  platform: string,
-  argv: string[],
-  env: Readonly<{SystemRoot?: string}>
-) {
+export function registerDesktopOpens(app: Electron.App, platform: string, argv: string[]) {
   const queue = createOpenQueue(app, desktopDiagnostics());
-  const executable = sshExecutable(platform, env);
   const open = (url: string) => {
-    const launch = inspectSshLaunch({raw: url, shell: executable});
-    if (launch.kind === 'ssh') queue.ssh(launch);
+    const launch = inspectSshAddress(url);
+    recordLaunchOutcome(launch.kind === 'destination' ? 'ssh-accepted' : 'ssh-rejected');
+    if (launch.kind === 'destination') queue.ssh(launch);
     else console.warn('[desktop-open]', {category: 'invalid-ssh-url', reason: launch.reason});
   };
   const launch = sshArgument(platform, argv);

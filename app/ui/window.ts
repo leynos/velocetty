@@ -1,5 +1,5 @@
 /** @file Creates and manages the main application window. */
-import type {SshLaunch} from '../utils/ssh-launch';
+import {buildLaunch, sshExecutable, type SshLaunch} from '../utils/ssh-launch';
 import type {OpenQueue} from '../window-opens';
 import {createLaunchFailureReporter} from '../launch-failure';
 import {URL, fileURLToPath} from 'node:url';
@@ -185,10 +185,11 @@ export function newWindow(
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
+  const executable = sshExecutable(process.platform, {SystemRoot: process.env.SystemRoot});
   const deliver = opens.bind(
     window,
     {
-      launch: (launch) => addSession({}, launch),
+      launch: (destination) => addSession({}, buildLaunch(destination, executable)),
       failed: reportLaunchFailure
     },
     fn,

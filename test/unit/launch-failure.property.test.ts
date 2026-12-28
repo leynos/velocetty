@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {createLaunchFailureReporter} from '../../app/launch-failure';
 import type {RecoveryOutcome} from '../../app/utils/launch-diagnostics';
-import type {SshLaunch} from '../../app/utils/ssh-launch';
+import type {SshDestination} from '../../app/utils/ssh-address';
 import {createOpenQueue} from '../../app/window-opens';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -36,8 +36,8 @@ const localNotice = ['add notification', {text: 'Unable to start a local termina
 const MAX_COMMANDS = 40;
 const options = {numRuns: fastCheckRunCount()};
 
-function sshRequest(outcome: LaunchOutcome): SshLaunch {
-  return {kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: [outcome]};
+function sshRequest(outcome: LaunchOutcome): SshDestination {
+  return {kind: 'destination', host: outcome, login: '', port: ''};
 }
 
 function createWindow(): Electron.BrowserWindow {
@@ -74,7 +74,7 @@ function setup(): Setup {
     window,
     {
       launch: (request) => {
-        if (request.shellArgs[0] === 'failure') throw new Error('private SSH launch detail');
+        if (request.host === 'failure') throw new Error('private SSH launch detail');
         liveSessions += 1;
       },
       failed: reportFailure

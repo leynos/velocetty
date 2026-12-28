@@ -1,9 +1,9 @@
 /** @file Buffer desktop activations for the selected window until its renderer is listening. */
 import type {BrowserWindow} from 'electron';
-import type {SshLaunch} from './utils/ssh-launch';
+import type {SshDestination} from './utils/ssh-address';
 
 type Open = (window: BrowserWindow) => void;
-type SessionPort = {launch: (request: SshLaunch) => void; failed: () => void};
+type SessionPort = {launch: (request: SshDestination) => void; failed: () => void};
 type Target = {waiting?: Open[]; sessions: SessionPort};
 type Windows = Partial<Pick<Electron.App, 'createWindow' | 'getLastFocusedWindow'>>;
 
@@ -41,7 +41,7 @@ export function createOpenQueue(app: Windows, diagnostics?: Diagnostics) {
     else open(window);
   }
 
-  function ssh(request: SshLaunch) {
+  function ssh(request: SshDestination) {
     route((window) => {
       const {sessions} = targetFor(window);
       try {

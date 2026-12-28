@@ -17,12 +17,17 @@ const portSuffix = fc.oneof(
   fc.constant(''),
   fc.integer({min: 1, max: 65_535}).map((value) => `:${value}`)
 );
-const validSshAddress = fc
+const ipv6Host = fc.ipV6().filter((host) => URL.parse(`ssh://[${host}]`) instanceof URL);
+const validDnsSshAddress = fc
   .tuple(loginPrefix, hostLabel, hostLabel, portSuffix, fc.boolean())
   .map(
     ([prefix, first, second, port, trailingSlash]) =>
       `ssh://${prefix}${first}.${second}.example${port}${trailingSlash ? '/' : ''}`
   );
+const validIpv6SshAddress = fc
+  .tuple(loginPrefix, ipv6Host, portSuffix, fc.boolean())
+  .map(([prefix, host, port, trailingSlash]) => `ssh://${prefix}[${host}]${port}${trailingSlash ? '/' : ''}`);
+const validSshAddress = fc.oneof(validDnsSshAddress, validIpv6SshAddress);
 const arbitrarySshInput = fc.oneof(
   fc.string({unit: 'binary', maxLength: 4096}),
   validSshAddress,
@@ -105,6 +110,28 @@ test('dotted IPv4 literals preserve all octets', () => {
   fc.assert(
     fc.property(fc.ipV4(), (address) => {
       expect(sshLaunch(`ssh://${address}`, '/usr/bin/ssh')?.shellArgs).toEqual([address]);
+    }),
+    options
+  );
+});
+
+test('bracketed IPv6 literals become unbracketed host arguments', () => {
+  fc.assert(
+    fc.property(ipv6Host, loginPrefix, portSuffix, (host, prefix, port) => {
+      const raw = `ssh://${prefix}[${host}]${port}`;
+      const address = URL.parse(raw);
+      expect(address).toBeInstanceOf(URL);
+      if (!(address instanceof URL)) return;
+      const expectedArgs: string[] = [];
+      if (address.username) expectedArgs.push('-l', address.username);
+      if (address.port) expectedArgs.push('-p', address.port);
+
+      const expectedHost = address.hostname.slice(1, -1);
+      expectedArgs.push(expectedHost);
+
+      expect(sshLaunch(raw, '/usr/bin/ssh')?.shellArgs).toEqual(expectedArgs);
+      expect(expectedHost).not.toContain('[');
+      expect(expectedHost).not.toContain(']');
     }),
     options
   );

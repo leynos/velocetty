@@ -864,12 +864,17 @@ final launch argument for an `ssh://` prefix with `sshArgument` in
 There is no single-instance lock. macOS delivers `open-url`. In
 `app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
 platform and system root. `inspectSshAddress` in `app/utils/ssh-address.ts`
-validates the URL. `inspectSshLaunch` supplies separate arguments for the
-selected executable. A refusal leaves the default session available.
+validates the URL and returns a destination containing only host, login and
+port. The queue holds that destination. Only the window's session adapter calls
+`buildLaunch` to construct arguments for the selected client. A refusal leaves
+the default session available.
 
 `createLaunchFailureReporter` in `app/launch-failure.ts` coalesces requests for
 local recovery. In `app/utils/launch-diagnostics.ts`, `failureKind` classifies
-errors and `reportRecovery` records bounded recovery outcomes.
+errors and `reportRecovery` records bounded recovery outcomes. Read process
+totals with `readLaunchCounts()`. The fixed keys distinguish accepted and
+rejected destinations, launch failures, early exits and local recovery starts,
+successes and failures. No destination or user data enters the counters.
 
 `app/window-opens.ts` owns the process queue. Its `bind` method associates a
 window with the main-process session factory. Window creation, full navigation

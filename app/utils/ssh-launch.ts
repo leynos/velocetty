@@ -1,22 +1,21 @@
 /** @file Turn an SSH URL into arguments for a direct PTY launch. */
 import path from 'node:path';
 
-import {inspectSshAddress} from './ssh-address';
+import {inspectSshAddress, type SshDestination} from './ssh-address';
 
 /** Example: inspectSshLaunch returns a fixed diagnostic category for an invalid link. */
 export function inspectSshLaunch({raw, shell}: {raw: string; shell: string}) {
   const address = inspectSshAddress(raw);
-  if (!(address instanceof URL)) return address;
+  if (address.kind === 'rejected') return address;
   return buildLaunch(address, shell);
 }
 
-function buildLaunch(address: URL, shell: string) {
-  const {username, hostname, port} = address;
-  const ipv6 = hostname.startsWith('[');
+/** Example: buildLaunch(destination, '/usr/bin/ssh') translates a validated destination at the PTY boundary. */
+export function buildLaunch({login, host, port}: SshDestination, shell: string) {
   const shellArgs: string[] = [];
-  if (username) shellArgs.push('-l', username);
+  if (login) shellArgs.push('-l', login);
   if (port) shellArgs.push('-p', port);
-  shellArgs.push(ipv6 ? hostname.slice(1, -1) : hostname);
+  shellArgs.push(host);
   return {kind: 'ssh' as const, shell, shellArgs};
 }
 

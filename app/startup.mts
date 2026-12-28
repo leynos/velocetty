@@ -49,7 +49,7 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
-    const opens = registerDesktopOpens(app, process.platform, process.argv, {SystemRoot: process.env.SystemRoot});
+    const opens = registerDesktopOpens(app, process.platform, process.argv);
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the
