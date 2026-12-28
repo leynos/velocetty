@@ -3,8 +3,11 @@ import {expect, test} from 'bun:test';
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {z} from 'zod';
 import {version} from '../../app/package.json';
 
+const packageSource = z.object({src: z.string(), type: z.string().optional()});
+const manifestSchema = z.object({contents: z.array(packageSource)});
 const linuxTest = test.skipIf(process.platform !== 'linux');
 const script = path.resolve('bin/package-linux.ts');
 const stub = `#!/bin/sh
@@ -28,6 +31,8 @@ function stage(root: string, directory: string, electron: number, bun = electron
 function withFixture(check: (root: string) => void) {
   const root = mkdtempSync(path.join(tmpdir(), 'linux-package-'));
   try {
+    mkdirSync(path.join(root, 'app'));
+    symlinkSync(path.resolve('app/static'), path.join(root, 'app/static'));
     symlinkSync(path.resolve('build'), path.join(root, 'build'));
     mkdirSync(path.join(root, 'target/bin'), {recursive: true});
     writeFileSync(path.join(root, 'nfpm'), '#!/bin/sh\nexit 77\n', {mode: 0o755});
@@ -56,7 +61,13 @@ for (const [label, arch, directory] of [
       const result = run(root, label);
       expect(result.exitCode).toBe(0);
       const config = `dist/nfpm-${label}.yaml`;
-      expect(readFileSync(path.join(root, config), 'utf8')).toContain(`src: dist/${directory}/`);
+      const yaml = readFileSync(path.join(root, config), 'utf8');
+      expect(yaml).toContain(`src: dist/${directory}/`);
+      const manifest = manifestSchema.parse(Bun.YAML.parse(yaml));
+      // The stub records calls but does not open icons or the desktop entry.
+      for (const {src, type} of manifest.contents) {
+        if (type !== 'symlink') expect(existsSync(path.join(root, src)), src).toBe(true);
+      }
       const calls = readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n');
       const expected = ['deb', 'rpm'].map((format) => {
         const target = `dist/Hyper-${version}-${label}.${format}`;
@@ -108,6 +119,21 @@ linuxTest('checks the native runtime behind the executable WSLg launcher', () =>
     expect(run(root, 'x64').exitCode).not.toBe(0);
     chmodSync(entry, 0o755);
     expect(run(root, 'x64').exitCode).toBe(0);
+    function expectRefusal(reason: string) {
+      const result = run(root, 'x64');
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr.toString()).toContain(reason);
+    }
+    writeFileSync(entry, `${launcher}# changed`);
+    expectRefusal('Unexpected Linux launcher');
+    writeFileSync(entry, launcher);
+    chmodSync(runtime, 0o644);
+    expectRefusal('hyper-electron');
+    chmodSync(runtime, 0o755);
+    const ozone = path.join(bin, 'hyper-ozone.mjs');
+    rmSync(ozone);
+    expectRefusal('hyper-ozone.mjs');
+    writeFileSync(ozone, 'export {};');
     const foreign = readFileSync(runtime);
     foreign[18] = 183;
     writeFileSync(runtime, foreign);

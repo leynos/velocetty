@@ -1598,6 +1598,17 @@ inspect a specific staged build, append `x64` or `arm64` to the command. The
 driver checks both Electron and Bun ELF headers against that selection and
 rejects mixed architectures.
 
+For a staged Wayland build, the presence of `hyper-electron` selects the
+launcher checks. Both `hyper` and `hyper-electron` must be executable. In
+`resources/bin`, the driver requires readable `hyper-start.mjs` and
+`hyper-ozone.mjs` files. The public `hyper` entry must match the non-empty
+`resources/bin/hyper-launch` script. The driver checks the ELF architecture of
+`hyper-electron` and `resources/bin/bun` against the selected target.
+
+The runtime dependencies in `build/linux/nfpm.yaml` include `alsa-lib` and
+`mesa-libgbm` for RPM, and `libasound2` and `libgbm1` for deb. Check both
+formats on clean systems whenever either dependency list changes.
+
 The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
 separator as a tilde for package ordering. Both formats install the staged tree
@@ -1607,10 +1618,11 @@ uses the same `app-builder-bin` icon conversion as electron-builder for 16, 32,
 package-owned `/usr/bin/hyper` link replaces install and removal scripts. This
 leaves user-managed links in `/usr/local/bin` alone.
 
-For the opt-in archive test, install `dpkg-deb`, `rpm`, `rpm2cpio`, `cpio`, GNU
-diffutils and desktop-file-utils. Run the following from the repository root.
-It rebuilds both packages, extracts them into temporary directories under
-`dist` and checks the payload, executable bits, link and desktop files.
+The archive test supplies manual evidence outside CI. Install `dpkg-deb`, `rpm`,
+`rpm2cpio`, `cpio`, GNU diffutils and desktop-file-utils. Run the following
+from the repository root. It rebuilds both packages, extracts them into
+temporary directories under `dist` and checks the payload, executable bits,
+link and desktop files.
 
 ```sh
 bash test/e2e/linux-packages.sh
