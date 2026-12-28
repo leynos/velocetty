@@ -214,6 +214,18 @@ explicit extension points.
 
 
 
+### Windows arm64 build
+
+The Windows arm64 CI lane uses native Node and Bun throughout because the
+installer ships the build host's Bun executable. Use node-gyp 12.x to discover
+Visual Studio 18 for native modules. Skip optional V8 snapshot generation and
+copying because the linker requires a missing arm64 build of `leveldown`.
+Bundle the renderer dependencies normally supplied by the snapshot. Load
+Parcel's WebAssembly source-map binding before PostCSS on this platform because
+the native binding is unavailable. The
+[build guide](developers-guide.md#esbuild-build-pipeline-and-safeguards)
+records the registration order and platform checks.
+
 ## Proposed target architecture
 
 

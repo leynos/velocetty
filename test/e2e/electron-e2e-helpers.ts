@@ -311,6 +311,23 @@ const macBundle = (arch = process.arch) => (arch === 'arm64' ? 'mac-arm64' : 'ma
 // The Windows lanes each build only the native installer and unpacked app.
 const windowsBundle = (arch = process.arch) => (arch === 'arm64' ? 'win-arm64-unpacked' : 'win-unpacked');
 
+function packagedBinary(platform: SupportedPlatform, baseDir: string, arch?: NodeJS.Architecture) {
+  switch (platform) {
+    case 'linux': {
+      return path.join(baseDir, '../../dist/linux-unpacked/hyper');
+    }
+    case 'darwin': {
+      return path.join(baseDir, '../../dist', macBundle(arch), 'Hyper.app/Contents/MacOS/Hyper');
+    }
+    case 'win32': {
+      return path.join(baseDir, '../../dist', windowsBundle(arch), 'Hyper.exe');
+    }
+    default: {
+      return assertNever(platform);
+    }
+  }
+}
+
 /**
  * Resolves the packaged Electron binary path and platform-specific arguments.
  */
@@ -323,26 +340,7 @@ export const resolveLaunchConfig = (options: ResolveLaunchConfigOptions = {}) =>
   const electronDisableSandbox = options.electronDisableSandbox ?? process.env.ELECTRON_DISABLE_SANDBOX;
   const baseDir = options.baseDir ?? moduleDirectory;
 
-  let pathToBinary: string;
-
-  switch (platform) {
-    case 'linux': {
-      pathToBinary = path.join(baseDir, '../../dist/linux-unpacked/hyper');
-      break;
-    }
-    case 'darwin': {
-      pathToBinary = path.join(baseDir, '../../dist', macBundle(options.arch), 'Hyper.app/Contents/MacOS/Hyper');
-      break;
-    }
-    case 'win32': {
-      pathToBinary = path.join(baseDir, '../../dist', windowsBundle(options.arch), 'Hyper.exe');
-      break;
-    }
-    default: {
-      return assertNever(platform);
-    }
-  }
-
+  const pathToBinary = packagedBinary(platform, baseDir, options.arch);
   const launchArgs: readonly string[] =
     platform === 'linux' && (ci === 'true' || electronDisableSandbox === '1')
       ? ['--no-sandbox', '--disable-setuid-sandbox']

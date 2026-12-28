@@ -340,19 +340,20 @@ test('removeDirectoryWithRetry() rejects non-finite baseDelayMs values', async (
   );
 });
 
+function requiredPath(value: string | undefined, name: string): string {
+  if (!value) throw new Error(`Expected an isolated ${name} directory`);
+  return value;
+}
+
 test('createIsolatedE2EEnvironment() creates and cleans temp home paths', async () => {
   const isolated = await createIsolatedE2EEnvironment();
-  const {HOME, APPDATA, LOCALAPPDATA} = isolated.env;
-  if (!HOME || !APPDATA || !LOCALAPPDATA) {
-    throw new Error('Expected isolated E2E environment paths to be defined');
-  }
+  const home = requiredPath(isolated.env.HOME, 'HOME');
+  expect(isolated.env.XDG_CONFIG_HOME).toBe(home);
+  expect(isolated.env.USERPROFILE).toBe(home);
 
-  expect(isolated.env.XDG_CONFIG_HOME).toBe(HOME);
-  expect(isolated.env.USERPROFILE).toBe(HOME);
-
-  await fs.access(HOME);
-  await fs.access(APPDATA);
-  await fs.access(LOCALAPPDATA);
+  await fs.access(home);
+  await fs.access(requiredPath(isolated.env.APPDATA, 'APPDATA'));
+  await fs.access(requiredPath(isolated.env.LOCALAPPDATA, 'LOCALAPPDATA'));
   await isolated.cleanup();
-  await expect(fs.access(HOME)).rejects.toThrow();
+  await expect(fs.access(home)).rejects.toThrow();
 });

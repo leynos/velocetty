@@ -1448,6 +1448,12 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
+Only on `win32` with `arm64`, `build/esbuild/run-esbuild.ts` must await
+`registerParcelWasm()` from `build/esbuild/parcel-wasm.ts` before importing
+`@chialab/esbuild-plugin-postcss`. The plugin loads Parcel transitively, so a
+static import would try the unavailable native binding before registration. See
+the [Windows arm64 build decisions](velocetty-design.md#windows-arm64-build).
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build
@@ -1639,18 +1645,19 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   `.mts` file in the repository checked out as CRLF even though its committed
   blob was LF-clean. When adding a file with an extension absent from
   `.gitattributes`, add the rule in the same change.
-- Node CI runs the same Windows install, lint, test, and build steps on
-  `windows-2022` (x64) and `windows-11-arm` (arm64). Each lane verifies that
-  Node and Bun match the runner architecture. It builds a native NSIS installer
-  because the package includes the host Bun executable. The fast E2E tests
-  launch Electron from `win-unpacked` on x64 and `win-arm64-unpacked` on arm64.
-  The pinned Bun 1.4.3 includes a native Windows aarch64 build.
-- As on Linux arm64, the Windows arm64 lane skips optional V8 snapshot
-  generation and copying. The snapshot linker loads `leveldown`, which lacks a
-  Windows arm64 binary. The PostCSS build uses Parcel’s bundled WebAssembly
-  source maps on Windows arm64 because Parcel lacks a native binding there.
-- The workspace uses node-gyp 12.4.0 for native dependencies and the Electron
-  node-pty rebuild because node-gyp 10 cannot detect Visual Studio 18.
+- Node CI runs Windows x64 on `windows-2022` and arm64 on `windows-11-arm`.
+  Each lane checks that both Node and Bun match the runner architecture. Bun
+  1.4.3 provides the native Windows aarch64 archive used by setup-bun.
+- The arm64 lane sets `SKIP_V8_SNAPSHOT=1` to skip snapshot generation.
+  It sets `SKIP_V8_SNAPSHOT_COPY=1` to skip copying the snapshot. The snapshot
+  linker loads `leveldown`, which lacks a Windows arm64 binary.
+- Use the workspace's node-gyp 12.4.0 for native dependencies and the Electron
+  node-pty rebuild. Version 10 cannot discover Visual Studio 18.
+- On Windows arm64, PostCSS uses Parcel's bundled WebAssembly source maps
+  because Parcel ships no native binding for this target.
+- Each Windows lane builds a native NSIS installer because the package
+  includes the host Bun executable. Fast E2E tests launch Electron from
+  `win-unpacked` on x64 and `win-arm64-unpacked` on arm64.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.

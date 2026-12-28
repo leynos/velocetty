@@ -1,14 +1,15 @@
 /** @file Select Parcel's bundled WebAssembly bindings on Windows arm64. */
 import {plugin} from 'bun';
 
-/** Register before importing the PostCSS plugin, which loads Parcel transitively.
- * @example await registerParcelWasm() // subsequent Parcel imports use WebAssembly
- */
-export const registerParcelWasm = async () => {
-  const wasm: typeof import('@parcel/source-map') = await import(
-    Bun.resolveSync('@parcel/source-map/dist/wasm.js', import.meta.dir)
-  );
-  await wasm.init;
+type ParcelBinding = typeof import('@parcel/source-map');
+
+/** Example: shouldRegisterParcelWasm('win32', 'arm64') selects the bundled fallback. */
+export const shouldRegisterParcelWasm = (platform: NodeJS.Platform, arch: NodeJS.Architecture) =>
+  platform === 'win32' && arch === 'arm64';
+
+const resolveBinding = () => Bun.resolveSync('@parcel/source-map/dist/wasm.js', import.meta.dir);
+
+async function installBinding(wasm: ParcelBinding) {
   await plugin({
     name: 'parcel-source-map-wasm',
     setup(build) {
@@ -18,4 +19,14 @@ export const registerParcelWasm = async () => {
       }));
     }
   });
-};
+}
+
+/**
+ * Register before importing the PostCSS plugin, which loads Parcel transitively.
+ * @example await registerParcelWasm() // subsequent Parcel imports use WebAssembly
+ */
+export async function registerParcelWasm({resolve = resolveBinding, install = installBinding} = {}) {
+  const wasm: ParcelBinding = await import(resolve());
+  await wasm.init;
+  await install(wasm);
+}
