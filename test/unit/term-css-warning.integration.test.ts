@@ -87,3 +87,21 @@ test.serial('deprecated CSS queries do not consume a finding introduced on reloa
     mock.restore();
   }
 });
+
+test.serial('a throwing subscriber cannot suppress or prevent rearming an applied CSS warning', async () => {
+  const harness = await createWatchHarness();
+  try {
+    harness.configModule.setup();
+    const subscriber = mock(() => {
+      throw new Error('subscriber failure');
+    });
+    harness.configModule.subscribe(subscriber);
+    await reload(harness, '.first {}');
+    await reload(harness, '');
+    await reload(harness, '.second {}');
+    expect(subscriber).toHaveBeenCalledTimes(3);
+    expect(warnings(harness)).toEqual([warning, warning]);
+  } finally {
+    mock.restore();
+  }
+});
