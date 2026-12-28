@@ -1,4 +1,8 @@
-/** @file Verify replay metadata uses explicit inputs and rejects a missing window. */
+/**
+ * @file Verify metadata reads use explicit inputs and reject a missing window.
+ * These tests exercise the main-process adapter and renderer-snapshot path in
+ * `metrics.ts`, protecting the replay's metadata query boundary.
+ */
 import {expect, test} from 'bun:test';
 import {fileURLToPath} from 'node:url';
 import type {ElectronApplication} from 'playwright';

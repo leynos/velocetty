@@ -1,4 +1,8 @@
-/** @file Compose injected PTY waits with checkpoint scheduling and terminal preparation. */
+/**
+ * @file Compose PTY waits with fixture scheduling and terminal preparation.
+ * This module builds the replay's PTY command port from protocol, schedule and
+ * session helpers; `pty-runtime.ts` supplies the Electron wait adapters.
+ */
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {parseLocale} from './writer-locale';

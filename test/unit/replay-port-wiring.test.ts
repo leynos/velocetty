@@ -1,4 +1,8 @@
-/** @file Prove replay and soak orchestration uses the supplied ports. */
+/**
+ * @file Prove replay and soak orchestration uses its supplied ports.
+ * Fake adapters exercise `runReplay` and `runSoak` without launching Electron,
+ * checking the wiring between the runner, pass and soak modules.
+ */
 import {expect, test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import type {ElectronApplication, Page} from 'playwright';
@@ -52,6 +56,7 @@ function replayTestRequest(ports: InjectedPorts, events: string[]): ReplayReques
   return {
     launch: {seed: '{}', executablePath: 'unused', entry: 'unused', locale: 'C', fontConfigPath: 'unused'},
     config: {
+      pass: {kind: 'visible'},
       dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
       destination: 'unused-evidence',
       rendererUtilsPath: 'unused-renderer-utils',

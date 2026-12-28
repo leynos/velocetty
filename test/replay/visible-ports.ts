@@ -1,4 +1,8 @@
-/** @file Compose the browser adapters and calibrated references for a visible replay. */
+/**
+ * @file Compose browser adapters and calibrated references for the visible replay.
+ * The checkpoint pass consumes this port set to connect PTY delivery, visual
+ * capture, environment measurement and the pinned baseline and fixture.
+ */
 import {corruptCell} from './probe';
 import {metadata} from './metrics';
 import {referenceVisualEnvironment} from './environment-verdict';

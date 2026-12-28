@@ -1,4 +1,8 @@
-/** @file Establish the disposable shell writer handshake through injected waits and file operations. */
+/**
+ * @file Establish the disposable shell writer handshake through injected ports.
+ * It starts and confirms the shell-side writer loop using file and wait
+ * operations; `pty-session.ts` calls it before preparing terminal delivery.
+ */
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {files} from './protocol';

@@ -1,4 +1,7 @@
-/** @file Drive hidden-pane recovery and return browser observations without storage calls. */
+/**
+ * @file Drive hidden-pane recovery for recovery.ts without owning evidence storage.
+ * The observer records delivery, restore images and paired context counts in event order.
+ */
 import type {ElectronApplication, Page} from 'playwright';
 import {fingerprint} from './compare';
 import {assertPacing} from './protocol';
@@ -163,26 +166,33 @@ async function captureSettledRestore({
   observe: RecoveryObserver;
   driver: FramePorts & Pick<RecoveryBrowserPorts, 'telemetry'>;
 }>) {
-  const {page, app, now, rendererUtilsPath, lang} = input;
+  const {page, now} = input;
   const frames = await restoring;
   await observe({type: 'stage', stage: 'settled-capture'});
   const recovered = await paintAndReadFrame(page, driver);
   const settledLatency = now() - start;
   await observe({type: 'image', suffix: '', image: recovered.image});
+  const counts = await measureSettledContexts(input, observe, driver);
+  return {frames, recovered, settledLatency, ...counts};
+}
+
+async function measureSettledContexts(
+  {page, app, rendererUtilsPath, lang}: RecoveryInput,
+  observe: RecoveryObserver,
+  driver: TerminalPorts<'paint'> & Pick<RecoveryBrowserPorts, 'telemetry'>
+) {
   await observe({type: 'stage', stage: 'telemetry'});
-  const counts = await driver.telemetry.settledContexts(
+  return driver.telemetry.settledContexts(
     () => Promise.all([driver.telemetry.liveContexts(page), driver.telemetry.metadata(app, {rendererUtilsPath, lang})]),
     () => driver.terminal.paint(page),
     (pair) => void observe({type: 'pair', pair})
   );
-  return {frames, recovered, settledLatency, ...counts};
 }
 
-/** Example: driveRecoveryScenario hides the pane, delivers the trace, restores it and returns measurements. */
-export async function driveRecoveryScenario(
+async function hideAndDeliver(
   input: RecoveryInput,
   observe: RecoveryObserver,
-  driver: RecoveryBrowserPorts = browserRecoveryPorts
+  driver: SurfacePorts & TerminalPorts<'deliverSchedule' | 'snapshot'> & Pick<RecoveryBrowserPorts, 'queries'>
 ) {
   await observe({type: 'stage', stage: 'hide'});
   const {contexts, panes, restore, read} = await hideSurface(input, driver);
@@ -195,6 +205,15 @@ export async function driveRecoveryScenario(
     ...deliveredPressure,
     schedule: {...deliveredPressure.schedule, shellLocale}
   };
+  return {contexts, panes, restore, read, pressure, before};
+}
+
+async function captureRestore(
+  input: RecoveryInput,
+  observe: RecoveryObserver,
+  driver: FramePorts & TerminalPorts<'waitForParser' | 'sampleRestoreFrame'> & Pick<RecoveryBrowserPorts, 'telemetry'>,
+  {restore, read}: Pick<Awaited<ReturnType<typeof hideAndDeliver>>, 'restore' | 'read'>
+) {
   await observe({type: 'stage', stage: 'restore'});
   const {page, trace} = input;
   const start = input.now();
@@ -203,13 +222,24 @@ export async function driveRecoveryScenario(
     () => retainRestoreFrames({page, start, now: input.now, driver, observe}),
     () => driver.terminal.waitForParser(page, trace.length)
   );
-  const recovery = sampleContexts(
+  return sampleContexts(
     captureSettledRestore({input, restoring, start, observe, driver}),
     (count) => {
       void observe({type: 'context', channel: 'restore', count});
     },
     read
   );
+}
+
+/** Example: driveRecoveryScenario hides the pane, delivers the trace, restores it and returns measurements. */
+export async function driveRecoveryScenario(
+  input: RecoveryInput,
+  observe: RecoveryObserver,
+  driver: RecoveryBrowserPorts = browserRecoveryPorts
+) {
+  const hidden = await hideAndDeliver(input, observe, driver);
+  const {contexts, panes, pressure, before} = hidden;
+  const recovery = captureRestore(input, observe, driver, hidden);
   const {schedule, counts: restoreCounts, peak, observations: restoreObservations} = await recovery;
   const maximum = sampledPeak(contexts, pressure.peak, peak, schedule.pairs);
   return {...schedule, contexts, panes, pressure, before, restoreCounts, restoreObservations, sampledPeak: maximum};

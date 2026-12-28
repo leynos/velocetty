@@ -1,4 +1,8 @@
-/** @file Wait for the mounted terminal pane's resize debounce to finish. */
+/**
+ * @file Wait for the mounted terminal pane's resize debounce to finish.
+ * `pty-session.ts` uses this before installing the probe so fixture delivery
+ * starts after the terminal has settled to its measured grid.
+ */
 import type {Page} from 'playwright';
 
 /** Example: waitForFit(page, 500) waits for the pane's configured resize debounce. */

@@ -1,4 +1,9 @@
-/** @file Install the shared renderer-side observer for replay and restore tests. */
+/**
+ * @file Install the shared renderer-side observer for replay and restore tests.
+ * It resolves the mounted terminal and records parser progress with rendered
+ * frame state for replay probe and terminal-restore helpers. An optional stall
+ * callback lets a restore test add controlled parser or presentation delays.
+ */
 import type {JSHandle, Page} from 'playwright';
 
 export interface CapturedTerminal {

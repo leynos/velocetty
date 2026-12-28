@@ -1,4 +1,8 @@
-/** @file Verify PTY waits, file transport and locale reads stay behind injected ports. */
+/**
+ * @file Verify PTY waits, file transport and locale reads stay behind ports.
+ * The tests exercise handshake, session preparation and fixture delivery in
+ * `pty.ts` without requiring a live shell or Electron process.
+ */
 import path from 'node:path';
 import {expect, test} from 'bun:test';
 import type {Page} from 'playwright';

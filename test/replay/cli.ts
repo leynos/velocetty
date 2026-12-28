@@ -7,7 +7,7 @@ import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {replayEvidence} from './run-evidence';
 import {z} from 'zod';
-import type {ReplayRequest} from './run';
+import {selectPass, type ReplayRequest} from './run';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {_electron} from 'playwright';
@@ -50,7 +50,7 @@ export function replayOptions(): ReplayRequest {
     config: {
       dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
       destination,
-      mode,
+      pass: selectPass(mode),
       soakDurationMs: 600_000,
       rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js')
     },

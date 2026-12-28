@@ -1,4 +1,9 @@
-/** @file Capture parser, input and visible-frame state for terminal restore E2E cases. */
+/**
+ * @file Capture parser, input and visible-frame state for terminal restore E2E cases.
+ * Its `capture.install` path supplies a restore-specific stall hook to the
+ * shared observer, allowing tests to hold and release expiry or parser work.
+ * The re-exported installer remains available without those stall controls.
+ */
 import type {Page} from 'playwright';
 import {
   installTerminalObserver as installObserver,
@@ -6,6 +11,7 @@ import {
   type RestoreCapture
 } from '../testUtils/terminal-observer';
 
+/** Call this shared observer directly when a restore-specific stall is not needed. */
 export {installTerminalObserver} from '../testUtils/terminal-observer';
 
 interface RestoreProbe {

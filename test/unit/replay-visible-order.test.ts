@@ -1,8 +1,11 @@
-/** @file Prove failed replay checks retain their preceding observations. */
+/**
+ * @file Check replay evidence ordering with injected browser and file ports.
+ * The visible pass must retain delivery and environment observations before reporting a failed verdict.
+ */
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import type {Session} from '../replay/replay-passes';
-import {retainAndVerifyEnvironment, visiblePorts} from '../replay/replay-visible';
+import {readDisplay, retainAndVerifyEnvironment, visiblePorts} from '../replay/replay-visible';
 import {replayEvidence} from '../replay/run-evidence';
 import {localPtyFiles} from '../replay/pty-files';
 import {replayPtyCommands} from '../replay/pty-runtime';
@@ -212,6 +215,12 @@ test('the pass delivers, reads and retains each checkpoint through separate port
   ]);
 });
 
+test('the display query does not mount a font sample', async () => {
+  const input = session();
+  const display = await readDisplay({...input, visible: {reader: input.visible.reader}});
+  expect(display).toMatchObject({viewport: [10, 5], scale: 2});
+});
+
 test('retain the visual environment before rejecting the viewport', async () => {
   const observations: unknown[] = [];
   const evidence = {
@@ -220,6 +229,10 @@ test('retain the visual environment before rejecting the viewport', async () => 
       observations.push(value);
     }
   };
-  await expect(retainAndVerifyEnvironment(session(), evidence)).rejects.toThrow('Unexpected replay environment');
+  const input = session();
+  const visual = {...(await readDisplay(input)), fonts: []};
+  await expect(
+    retainAndVerifyEnvironment(visual, input.visible.references.visualEnvironment, evidence)
+  ).rejects.toThrow('Unexpected replay environment');
   expect(observations).toMatchObject([{viewport: [10, 5], scale: 2}]);
 });

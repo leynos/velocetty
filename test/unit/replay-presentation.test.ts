@@ -1,4 +1,8 @@
-/** @file Verify presentation timing through injected read and paint ports. */
+/**
+ * @file Verify presentation timing through injected read and paint ports.
+ * The cases exercise `presentation.ts` to ensure delivery sampling and
+ * checkpoint capture use their declared browser boundaries.
+ */
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import type {Page} from 'playwright';

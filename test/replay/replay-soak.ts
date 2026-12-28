@@ -1,4 +1,8 @@
-/** @file Repeat verified visible checkpoints and measure timing and memory per cycle. */
+/**
+ * @file Repeat verified visible checkpoints and measure each soak cycle.
+ * `runReplay` supplies the pass session and duration; this adapter combines
+ * checkpoint delivery with the timing and memory loop in `soak.ts`.
+ */
 import type {SoakPass} from './replay-passes';
 import {deliverAndRetainPass} from './replay-checkpoints';
 import {repeatSoak, soakCycle} from './soak';

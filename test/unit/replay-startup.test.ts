@@ -10,14 +10,15 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
-import {runReplay} from '../replay/run';
+import {runReplay, selectPass} from '../replay/run';
 import {localPtyFiles} from '../replay/pty-files';
 import {visiblePorts} from '../replay/visible-ports';
 import {replayPtyCommands} from '../replay/pty-runtime';
 import {resetProbe} from '../replay/probe';
 import {recovery} from '../replay/recovery';
+import {createRecoveryObserver} from '../replay/recovery-observer';
+import {recoveryEvidence, retainContextEvidence} from '../replay/recovery-evidence';
 import {checkpointPassSteps} from '../replay/replay-checkpoints';
-import {retainContextEvidence} from '../replay/recovery-evidence';
 import {ReplayMismatch, assertFinalSentinel, verify} from '../replay/compare';
 
 import {afterFailure} from '../replay/replay-profile';
@@ -37,11 +38,13 @@ test('a secondary cleanup failure retains its original error in the warning', as
 
 type Request = Parameters<typeof runReplay>[0];
 type Ports = Request['ports'];
+type RecoveryPorts = NonNullable<Parameters<typeof recovery>[1]>;
 type Options = Ports['launch'] &
   Ports['evidence'] &
   Ports['clock'] &
-  Ports['fixture'] & {ptyFiles: Ports['pty']} & Request['config'] &
-  Pick<Ports, 'visible' | 'commands' | 'soak'> &
+  Ports['fixture'] & {ptyFiles: Ports['pty']} & Omit<Request['config'], 'pass'> & {
+    mode?: Parameters<typeof selectPass>[0];
+  } & Pick<Ports, 'visible' | 'commands' | 'soak'> &
   Omit<Request['launch'], 'seed'> &
   Pick<Request, 'observe'>;
 
@@ -92,7 +95,7 @@ function options(destination: string, overrides: Partial<Options>): Request {
   } = values;
   return {
     launch: {executablePath, entry, locale, fontConfigPath, seed: '{}'},
-    config: {destination: folder, dependencies, mode, rendererUtilsPath, soakDurationMs},
+    config: {destination: folder, dependencies, pass: selectPass(mode), rendererUtilsPath, soakDurationMs},
     observe,
     ports: {
       launch,
@@ -133,6 +136,19 @@ async function expectProfileRemoved(home: string) {
   expect(home).not.toBe('');
   await expect(stat(home)).rejects.toThrow();
 }
+
+async function rejectionOf(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error('Expected replay to reject');
+}
+
+const unexpectedRecoveryPort = (): never => {
+  throw new Error('Recovery should fail before using browser or report ports');
+};
 
 test('a missing fixture creates the evidence directory and records the read failure', async () => {
   await withEvidence(async (destination) => {
@@ -294,8 +310,29 @@ for (const stage of ['startup', 'replay'] as const) {
   });
 }
 
-async function unexpectedVisiblePass(): Promise<never> {
-  throw new Error('Unexpected visible pass');
+function unexpectedBrowser(): RecoveryPorts['scenario']['browser'] {
+  return {
+    surface: {
+      hide: unexpectedRecoveryPort,
+      visiblePaneCount: unexpectedRecoveryPort,
+      nextFrame: unexpectedRecoveryPort
+    },
+    terminal: {
+      snapshot: unexpectedRecoveryPort,
+      deliverSchedule: unexpectedRecoveryPort,
+      waitForParser: unexpectedRecoveryPort,
+      resetProbe: unexpectedRecoveryPort,
+      sampleRestoreFrame: unexpectedRecoveryPort,
+      paint: unexpectedRecoveryPort,
+      picture: unexpectedRecoveryPort
+    },
+    queries: {readLocale: unexpectedRecoveryPort},
+    telemetry: {
+      liveContexts: unexpectedRecoveryPort,
+      metadata: unexpectedRecoveryPort,
+      settledContexts: unexpectedRecoveryPort
+    }
+  };
 }
 
 test('the runner retains the recovery mismatch when its context journal cannot be written', async () => {
@@ -304,32 +341,52 @@ test('the runner retains the recovery mismatch when its context journal cannot b
     const actual = {...expected, picture: 'stale'};
     const difference = {cells: false, picture: true};
     const mismatch = new ReplayMismatch('cleanup', expected, actual, difference);
+    await mkdir(destination, {recursive: true});
+    // A directory at the journal filename makes the real writeFile operation fail on every platform.
+    await mkdir(path.join(destination, 'hidden-contexts.json'));
     const app: Pick<ElectronApplication, 'firstWindow' | 'close'> = {
-      // SAFETY: The injected recovery pass uses the real journal but never accesses the page.
+      // SAFETY: The injected scenario fails before the recovery composition calls a browser port.
       firstWindow: async () => ({}) as Page,
       close: async () => {}
+    };
+    const recoveryPorts: RecoveryPorts = {
+      evidence: {
+        createJournal: recoveryEvidence,
+        retain: retainContextEvidence,
+        createObserver: createRecoveryObserver
+      },
+      scenario: {
+        browser: unexpectedBrowser(),
+        drive: async () => {
+          throw mismatch;
+        },
+        reference: unexpectedRecoveryPort,
+        fonts: unexpectedRecoveryPort
+      },
+      report: {measure: unexpectedRecoveryPort, verify: unexpectedRecoveryPort}
     };
     const input = options(destination, {
       mode: 'hidden',
       createProfile: () => createIsolatedE2EEnvironment(),
-      // SAFETY: Only firstWindow and close are used by this pass.
-      launchApp: async () => app as ElectronApplication
-    });
-    const run = runReplay(input, {
-      visible: unexpectedVisiblePass,
-      soak: unexpectedVisiblePass,
-      recover: async (surface, mode) => {
-        // A directory blocks just the journal write, leaving failure.json writable.
-        await mkdir(path.join(surface.destination, `${mode}-contexts.json`));
-        return retainContextEvidence(surface.destination, mode, async () => {
-          throw mismatch;
-        });
+      // SAFETY: The injected scenario fails before any Electron page API is used.
+      launchApp: async () => app as ElectronApplication,
+      commands: {
+        prepare: async () => async () => {},
+        resetProbe,
+        recovery: (request) => recovery(request, recoveryPorts)
       }
     });
-    await expect(run).rejects.toMatchObject({cause: mismatch});
+    const thrown = await rejectionOf(runReplay(input));
+    expect(thrown).toBeInstanceOf(AggregateError);
+    if (!(thrown instanceof AggregateError)) throw new Error('Expected aggregate recovery and journal errors');
+    expect(thrown.cause).toBe(mismatch);
+    expect(thrown.errors[0]).toBe(mismatch);
+    const journalError = thrown.errors[1];
+    if (!(journalError instanceof Error)) throw new Error('Expected a real context journal write error');
+
     const report = await failure(destination);
     expect(report.mode).toBe('hidden');
-    expect(report.errors).toEqual([mismatch.message, expect.stringContaining('hidden-contexts.json')]);
+    expect(report.errors).toEqual([mismatch.message, journalError.message.slice(0, 1000)]);
     expect(report.mismatch).toMatchObject({checkpoint: 'cleanup', expected, actual, difference});
   });
 });

@@ -1,4 +1,8 @@
-/** @file Verify the recovery observer preserves evidence operation order and failures. */
+/**
+ * @file Verify the recovery observer preserves evidence order and failures.
+ * Fake journals exercise `recovery-observer.ts` so the recovery driver can
+ * retain stage and context observations without hiding journal errors.
+ */
 import {expect, test} from 'bun:test';
 import {createRecoveryObserver, type RecoveryJournal} from '../replay/recovery-observer';
 import type {ContextJournal} from '../replay/recovery-evidence';

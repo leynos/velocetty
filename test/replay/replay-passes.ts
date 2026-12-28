@@ -1,9 +1,13 @@
-/** @file Drive visible, repeated and recovery passes against a running Electron session. */
+/**
+ * @file Drive the visible, soak and recovery passes selected by run.ts.
+ * Own the PTY probe lifetime across setup, measurement and evidence failures.
+ */
 import {afterFailure} from './replay-profile';
 import {
   type VisiblePorts,
   captureAndVerifyVisiblePass,
   runVisibleControls,
+  readDisplay,
   retainAndVerifyEnvironment,
   finishVisible
 } from './replay-visible';
@@ -71,7 +75,14 @@ async function withInstalledProbe<T>(
   return value;
 }
 
-async function finishPass(pass: Pass, fonts: Awaited<ReturnType<typeof retainAndVerifyEnvironment>>) {
+async function prepareEnvironment({session, evidence}: Pass) {
+  const display = await readDisplay(session);
+  const fonts = await session.visible.commands.fonts(session.page);
+  await retainAndVerifyEnvironment({...display, fonts}, session.visible.references.visualEnvironment, evidence);
+  return fonts;
+}
+
+async function finishPass(pass: Pass, fonts: Awaited<ReturnType<typeof prepareEnvironment>>) {
   const report = await captureAndVerifyVisiblePass(pass);
   const controls = await runVisibleControls(pass.session);
   await finishVisible(pass, report, fonts, controls);
@@ -79,14 +90,14 @@ async function finishPass(pass: Pass, fonts: Awaited<ReturnType<typeof retainAnd
 
 async function runVisible(pass: Pass) {
   return withInstalledProbe(pass.session, pass.session.visible.references.fixture.geometry, async () => {
-    const fonts = await retainAndVerifyEnvironment(pass.session, pass.evidence);
+    const fonts = await prepareEnvironment(pass);
     await finishPass(pass, fonts);
   });
 }
 
 async function runRepeated(pass: SoakPass) {
   return withInstalledProbe(pass.session, pass.session.visible.references.fixture.geometry, async () => {
-    const fonts = await retainAndVerifyEnvironment(pass.session, pass.evidence);
+    const fonts = await prepareEnvironment(pass);
     await runSoak(pass);
     await pass.session.commands.resetProbe(pass.session.page);
     await finishPass(pass, fonts);

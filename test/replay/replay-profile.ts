@@ -1,4 +1,8 @@
-/** @file Seed a disposable profile and start its Electron instance, removing the profile on failed startup. */
+/**
+ * @file Seed an isolated profile and start Electron with failure cleanup.
+ * Replay orchestration uses `setup` before a pass begins; its injected launch
+ * and profile ports keep startup failure paths independently testable.
+ */
 import type {_electron} from 'playwright';
 import type {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 

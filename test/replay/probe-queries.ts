@@ -1,4 +1,8 @@
-/** @file Observe the terminal recorder without changing its buffers or counters. */
+/**
+ * @file Read parser, delivery and font state from the mounted terminal probe.
+ * Replay checks use these non-mutating queries through `withProbe`; `probe.ts`
+ * exposes them with the probe lifecycle and deliberate fault commands.
+ */
 import type {Page} from 'playwright';
 import {withProbe} from './probe-handle';
 

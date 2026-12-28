@@ -1,4 +1,8 @@
-/** @file Verify replay probe clock injection and explicit teardown. */
+/**
+ * @file Verify replay probe clock injection and explicit teardown.
+ * These tests exercise the lifecycle exposed by `probe.ts`, including cleanup
+ * after publication and rejection when the mounted terminal is unavailable.
+ */
 import {expect, test} from 'bun:test';
 import type {Terminal} from 'xterm';
 import {z} from 'zod';

@@ -1,4 +1,7 @@
-/** @file Deliver, capture and retain each calibrated visible checkpoint. */
+/**
+ * @file Deliver the calibrated byte ranges for visible replay and soak runs.
+ * Preserve delivery screenshots and terminal measurements before enforcing the verdict.
+ */
 import {verifyDeliveredCheckpoint, checkpointPictures, verifiedVisiblePass} from './visible-verdict';
 import {assertPacing} from './protocol';
 import {previousDeadline} from './schedule';
@@ -32,7 +35,7 @@ type CheckpointMeasurementPorts = Readonly<{
   reader: Pick<VisiblePorts['reader'], 'paintAndCaptureFrame' | 'contexts'>;
 }>;
 
-/** Example: deliverCheckpoint(session, 0, point) returns writer timing without reading terminal state. */
+/** Example: deliverCheckpoint(session, 0, point) samples screenshots during writing and returns the filmstrip and writer timing. */
 export async function deliverCheckpoint(
   {page, home, trace, now, ptyFiles, visible}: CheckpointDeliverySession,
   start: number,

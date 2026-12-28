@@ -1,4 +1,8 @@
-/** @file Prepare the terminal probe after the disposable writer handshake. */
+/**
+ * @file Prepare a terminal probe after the disposable writer handshake.
+ * The PTY command adapter uses this sequence to wait for writer readiness,
+ * settle terminal geometry and then install the browser probe.
+ */
 import type {Page} from 'playwright';
 import {installProbe} from './probe';
 import {establishHandshake} from './pty-handshake';

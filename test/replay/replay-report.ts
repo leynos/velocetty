@@ -1,10 +1,14 @@
-/** @file Run visible fault controls and assemble the retained replay report. */
+/**
+ * @file Run visible fault controls and assemble the retained replay report.
+ * The visible pass calls these helpers after checkpoint and environment
+ * capture; report construction stays in `run-evidence.ts`.
+ */
 import {writeFinalNegativeControls} from './fault-controls';
 import {buildVisibleReport} from './run-evidence';
 import type {Pass} from './replay-passes';
 import type {Session} from './replay-passes';
 import type {captureAndVerifyVisiblePass} from './replay-checkpoints';
-import type {retainAndVerifyEnvironment} from './replay-environment';
+import type {VisiblePorts} from './visible-ports';
 
 export function runVisibleControls({page, visible}: Session) {
   return writeFinalNegativeControls({
@@ -19,7 +23,7 @@ export function runVisibleControls({page, visible}: Session) {
 export async function finishVisible(
   {evidence, onVisible}: Pass,
   report: Awaited<ReturnType<typeof captureAndVerifyVisiblePass>>,
-  fonts: Awaited<ReturnType<typeof retainAndVerifyEnvironment>>,
+  fonts: Awaited<ReturnType<VisiblePorts['commands']['fonts']>>,
   controls: Awaited<ReturnType<typeof runVisibleControls>>
 ) {
   await evidence.visibleReport(buildVisibleReport(report, fonts, controls));

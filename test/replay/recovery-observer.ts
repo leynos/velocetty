@@ -1,4 +1,9 @@
-/** @file Adapt recovery observations to the bounded evidence journal. */
+/**
+ * @file Route typed recovery observations to the evidence journal.
+ * The recovery driver reports stages, samples, images and summaries through
+ * this adapter, which writes to the recovery and context journals supplied by
+ * `recovery.ts`.
+ */
 import type {recoveryEvidence} from './recovery-evidence';
 import type {ContextJournal} from './recovery-evidence';
 import type {Sample} from './sample';

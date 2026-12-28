@@ -1,4 +1,8 @@
-/** @file Compose browser recovery, evidence retention and the final verdict. */
+/**
+ * @file Compose browser recovery, evidence retention and the final verdict.
+ * Callers use this boundary to run a recovery scenario and retain its report;
+ * it joins the browser driver, observer, journal and verdict modules.
+ */
 import type {RecoveryInput, RecoveryBrowserPorts} from './recovery-driver';
 import {browserRecoveryPorts, runReferenceReplay, driveRecoveryScenario} from './recovery-driver';
 import {createRecoveryObserver, type RecoveryObserver} from './recovery-observer';

@@ -1,7 +1,7 @@
 /**
  * @file Run the pinned CC0 trace through the real Electron PTY. See docs/baud-to-the-bone-baseline.md.
  * The fast lane drives pty.ts and probe.ts through visible checkpoints. Manual runs
- * use recovery.ts or soak.ts for longer investigations.
+ * use recovery.ts or replay-soak.ts for longer investigations.
  */
 import {digest} from './digest';
 import manifest from './fixtures/synthetic-v1/manifest.json';
@@ -25,10 +25,25 @@ type MeasurementPorts = Readonly<{
   soak: import('./replay-passes').SoakPorts;
 }>;
 
+export type ReplaySelection = {kind: 'visible'} | {kind: 'soak'} | {kind: 'recovery'; mode: RecoveryMode};
+
+/** Example: selectPass('--soak') chooses a repeated run, never a recovery mode. */
+export function selectPass(mode?: RecoveryMode | '--soak'): ReplaySelection {
+  if (mode === undefined) return {kind: 'visible'};
+  if (mode === '--soak') return {kind: 'soak'};
+  return {kind: 'recovery', mode};
+}
+
+// Preserve the original CLI label in failure.json for existing evidence readers.
+function failureLabel(pass: ReplaySelection) {
+  if (pass.kind === 'recovery') return pass.mode;
+  return pass.kind === 'soak' ? '--soak' : undefined;
+}
+
 export type ReplayRequest = {
   launch: LaunchSettings;
   config: {
-    mode?: RecoveryMode | '--soak' | undefined;
+    pass: ReplaySelection;
     dependencies: import('./replay-passes').Session['dependencies'];
     destination: string;
     rendererUtilsPath: string;
@@ -44,7 +59,7 @@ async function startReplay(
     ports
   }: {
     launch: LaunchSettings;
-    config: Pick<ReplayRequest['config'], 'mode'>;
+    config: Pick<ReplayRequest['config'], 'pass'>;
     ports: Pick<StartupPorts, 'fixture' | 'launch'>;
   },
   evidence: ReturnType<typeof replayEvidence>
@@ -54,7 +69,7 @@ async function startReplay(
     if (digest(trace) !== manifest.rawBytes.sha256) throw new Error('Fixture hash changed');
     return {...(await setup(launch, ports.launch)), trace};
   } catch (error) {
-    await afterFailure('write report', () => evidence.failure(config.mode, manifest.rawBytes, error));
+    await afterFailure('write report', () => evidence.failure(failureLabel(config.pass), manifest.rawBytes, error));
     throw error;
   }
 }
@@ -62,7 +77,7 @@ async function startReplay(
 /** Example: runReplay(options) closes the app and temporary profile after the selected pass. */
 export async function runReplay(options: ReplayRequest, passes = replayPasses) {
   const {config, ports, observe} = options;
-  const {destination, mode, soakDurationMs} = config;
+  const {destination, pass, soakDurationMs} = config;
   const {now} = ports.clock;
   const evidence = ports.evidence.createEvidence(destination);
   await evidence.prepare();
@@ -80,13 +95,13 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
       ptyFiles: ports.pty
     };
     const {prepare} = ports.commands;
-    if (mode && mode !== '--soak') {
+    if (pass.kind === 'recovery') {
       const commands = {prepare, recovery: ports.commands.recovery};
-      observe.recovery(await passes.recover({...surface, destination, commands}, mode));
+      observe.recovery(await passes.recover({...surface, destination, commands}, pass.mode));
     } else {
       const visible = {...surface, visible: ports.visible, dependencies: config.dependencies};
       const output = {evidence, onVisible: observe.visible};
-      if (mode === '--soak') {
+      if (pass.kind === 'soak') {
         const commands = {prepare, resetProbe: ports.commands.resetProbe};
         await passes.soak({...output, session: {...visible, commands, soak: ports.soak}, soakDurationMs});
       } else {
@@ -103,7 +118,7 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
       }
     }
   } catch (error) {
-    await afterFailure('write report', () => evidence.failure(mode, manifest.rawBytes, error));
+    await afterFailure('write report', () => evidence.failure(failureLabel(pass), manifest.rawBytes, error));
     await afterFailure('close Electron', () => app.close());
     await afterFailure('remove profile', () => profile.cleanup());
     throw error;

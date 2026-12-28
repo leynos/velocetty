@@ -1,4 +1,8 @@
-/** @file Define injected waits and bounded defaults for replay PTY operations. */
+/**
+ * @file Define injected waits and bounded defaults for replay PTY operations.
+ * `pty.ts` supplies the default timeouts at composition, while
+ * `pty-session.ts` receives the readiness ports for focused tests.
+ */
 import type {Page} from 'playwright';
 
 export type PtyWaitPorts = Readonly<{

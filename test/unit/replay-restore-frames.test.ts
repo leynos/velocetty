@@ -1,4 +1,8 @@
-/** @file Verify bounded restore queries without a browser or an evidence writer. */
+/**
+ * @file Verify bounded restore-frame queries without a browser or evidence writer.
+ * These cases exercise `sampleRestoreFrame` in `presentation.ts` to preserve
+ * the restore read boundary independently of painting and evidence output.
+ */
 import {expect, test} from 'bun:test';
 import type {Page} from 'playwright';
 import {sampleRestoreFrame} from '../replay/presentation';

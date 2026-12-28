@@ -1,4 +1,8 @@
-/** @file Scope renderer probe handles to one operation, including failed calls. */
+/**
+ * @file Scope renderer probe handles to one operation, including failed calls.
+ * `probe-queries.ts` and `probe-commands.ts` share this boundary so every
+ * browser handle is disposed when evaluation succeeds or rejects.
+ */
 import type {Page} from 'playwright';
 import type {Probe} from './probe-lifecycle';
 

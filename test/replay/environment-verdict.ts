@@ -1,4 +1,8 @@
-/** @file Compare measured display and font metadata against the reference capture. */
+/**
+ * @file Validate measured display and font metadata against the replay reference.
+ * This gate rejects incompatible visual inputs before baseline comparisons can
+ * be trusted; `replay-environment.ts` calls it after collecting measurements.
+ */
 import {z} from 'zod';
 
 const sampleFont = z.object({postScriptName: z.literal('BitstreamVeraSans-Roman'), glyphCount: z.literal(15)});

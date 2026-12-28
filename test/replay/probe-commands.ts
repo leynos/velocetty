@@ -1,4 +1,8 @@
-/** @file Reset a trial or inject a deliberate cell fault after collecting evidence. */
+/**
+ * @file Reset a browser probe or inject a deliberate cell fault.
+ * Replay runs use these commands to isolate trials and prove that measured
+ * corruption is detected; `probe.ts` re-exports them beside probe queries.
+ */
 import type {Page} from 'playwright';
 import {withProbe} from './probe-handle';
 
