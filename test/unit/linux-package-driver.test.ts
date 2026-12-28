@@ -156,6 +156,9 @@ linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
     const installed = path.join(root, 'target/bin/nfpm-fixture');
     writeFileSync(installed, stub.replace('2.49.0', '2.48.0'));
     expect(run(root, 'x64').stderr.toString()).toContain('Expected nFPM 2.49.0');
+    chmodSync(installed, 0o644);
+    expect(run(root, 'x64').stderr.toString()).toContain('Could not start nFPM version probe');
+    expect(existsSync(path.join(root, 'dist/nfpm-x64.yaml'))).toBe(false);
     rmSync(installed);
     expect(run(root, 'x64').stderr.toString()).toContain('Missing nFPM');
     expect(existsSync(path.join(root, 'calls'))).toBe(false);

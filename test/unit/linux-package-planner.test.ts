@@ -101,9 +101,13 @@ function fixture(success: boolean) {
     write: async (file) => {
       manifests.push(file);
     },
-    spawn: (command) => {
+    build: ({command}) => {
       commands.push(command);
-      return {success, stdout: 'GitVersion: 2.49.0'};
+      return {kind: 'completed', result: success};
+    },
+    probe: (command) => {
+      commands.push(command);
+      return {kind: 'completed', result: {success, stdout: 'GitVersion: 2.49.0'}};
     }
   };
   const staging: PackageStaging = {
@@ -163,4 +167,12 @@ test('a failed manifest write removes the private stage before returning', async
   expect(manifests).toEqual(['dist/nfpm-x64.yaml']);
   expect(commands).toEqual([[nfpmBinaryPath, '--version']]);
   expect(stages).toEqual(['copy', 'chmod:fixture-stage', 'remove-helper:fixture-stage', 'cleanup']);
+});
+
+test('an unavailable builder preserves its cause and releases the private stage', async () => {
+  const {options, ports, stages} = fixture(true);
+  const cause = new Error('executable removed after probe');
+  const build = () => ({kind: 'unavailable', cause}) as const;
+  await expect(packageLinux('x64', {...options, ports: {...ports, build}})).rejects.toMatchObject({cause});
+  expect(stages.at(-1)).toBe('cleanup');
 });

@@ -13,11 +13,22 @@ import {linuxTarget, planPackages} from './package-linux/plan';
 
 export {packageArchitecture} from './package-linux/plan';
 
+type LaunchResult<T> = {kind: 'completed'; result: T} | {kind: 'unavailable'; cause: unknown};
+
+function launch<T>(run: () => T): LaunchResult<T> {
+  try {
+    return {kind: 'completed', result: run()};
+  } catch (error) {
+    return {kind: 'unavailable', cause: error};
+  }
+}
+
 export type PackagePorts = LauncherFiles &
   Readonly<{
     header: (file: string) => Promise<Uint8Array>;
     write: (file: string, contents: string) => Promise<void>;
-    spawn: (command: string[], env?: Record<string, string>) => ProcessResult;
+    probe: (command: string[]) => LaunchResult<ProcessResult>;
+    build: (job: {command: string[]; env: Record<string, string>}) => LaunchResult<boolean>;
   }>;
 
 type PackageStage = Readonly<{packageStage: string; cleanup: () => Promise<void>}>;
@@ -103,20 +114,36 @@ const bunPorts: PackagePorts = {
   write: async (file, contents) => {
     await Bun.write(file, contents);
   },
-  spawn: (command, env) => {
-    if (env) {
-      const {success} = Bun.spawnSync(command, {env: {...process.env, ...env}, stdout: 'inherit', stderr: 'inherit'});
-      return {success, stdout: ''};
-    }
-    const {success, stdout} = Bun.spawnSync(command);
-    return {success, stdout: stdout.toString()};
-  }
+  probe: (command) =>
+    launch(() => {
+      const {success, stdout} = Bun.spawnSync(command);
+      return {success, stdout: stdout.toString()};
+    }),
+  build: ({command, env}) =>
+    launch(() => Bun.spawnSync(command, {env: {...process.env, ...env}, stdout: 'inherit', stderr: 'inherit'}).success)
 };
 
 /** Example: probeNfpm(ports, paths) rejects missing or unexpected nFPM versions. */
-async function probeNfpm(ports: Pick<PackagePorts, 'exists' | 'spawn'>, {nfpmBinaryPath}: PackagePaths) {
+async function probeNfpm(ports: Pick<PackagePorts, 'exists' | 'probe'>, {nfpmBinaryPath}: PackagePaths) {
   if (!(await ports.exists(nfpmBinaryPath))) throw new Error('Missing nFPM. Run sh bin/install-nfpm.sh.');
-  verifyNfpmVersion(ports.spawn([nfpmBinaryPath, '--version']));
+  const probe = ports.probe([nfpmBinaryPath, '--version']);
+  if (probe.kind === 'unavailable') throw new Error('Could not start nFPM version probe', {cause: probe.cause});
+  verifyNfpmVersion(probe.result);
+}
+
+function buildPackages(
+  ports: Pick<PackagePorts, 'build'>,
+  {nfpmBinaryPath}: PackagePaths,
+  plan: ReturnType<typeof planPackages>
+) {
+  for (const {format, output} of plan.jobs) {
+    const build = ports.build({
+      command: [nfpmBinaryPath, 'package', '-f', plan.config, '-p', format, '-t', output],
+      env: plan.env
+    });
+    if (build.kind === 'unavailable') throw new Error(`Could not start nFPM for ${output}`, {cause: build.cause});
+    if (!build.result) throw new Error(`nFPM failed to create ${output}`);
+  }
 }
 
 /** Example: packageLinux('arm64') builds both formats from linux-arm64-unpacked. */
@@ -141,13 +168,7 @@ export async function packageLinux(label: string = process.arch, options: Packag
     await staging.removePackageStageSandboxHelper(packageStage);
     const plan = planPackages({target, packageStage, sandboxHelper, electron, chromeSandbox, bun, template, version});
     await ports.write(plan.config, plan.manifest);
-    for (const {format, output} of plan.jobs) {
-      const result = ports.spawn(
-        [paths.nfpmBinaryPath, 'package', '-f', plan.config, '-p', format, '-t', output],
-        plan.env
-      );
-      if (!result.success) throw new Error(`nFPM failed to create ${output}`);
-    }
+    buildPackages(ports, paths, plan);
   } finally {
     await cleanup();
   }
