@@ -1,5 +1,6 @@
 /** @file Run width and cursor probes inside a built Electron checkout. */
-import {verifyCursor} from './width-policy';
+import {replayFrames, verifyFrames} from './vt-frames';
+import {verifyCursor, verifyWidths} from './width-policy';
 import {installProbe} from './probe';
 import {copyFile, mkdir, symlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -42,7 +43,7 @@ await writeFile(
 );
 const app = await _electron.launch({
   executablePath: path.resolve(binary),
-  args: ['--no-sandbox', '--use-angle=swiftshader', path.resolve(entry)],
+  args: ['--no-sandbox', '--use-angle=swiftshader', ...(entry === 'packaged' ? [] : [path.resolve(entry)])],
   env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'}
 });
 try {
@@ -57,18 +58,26 @@ try {
     term.resize = () => resize(80, 24);
   });
   await page.waitForTimeout(1000);
+  const runtime = await page.evaluate(() => ({
+    unicode: globalThis.__baudProbe.term.unicode.activeVersion,
+    renderer: document.querySelector('.term_active .xterm-rows') ? 'dom' : 'canvas'
+  }));
+  await writeFile(path.join(destination, 'runtime.json'), JSON.stringify({revision, ...runtime}));
+  if (runtime.unicode !== '11') throw new Error('Expected Unicode 11');
+  const frames = await replayFrames(page);
+  await writeFile(path.join(destination, 'frames.json'), JSON.stringify(frames));
+  verifyFrames(frames);
   await page.locator('.xterm').first().click();
   await page.keyboard.insertText('bash "$HOME/measure"');
   await page.keyboard.press('Enter');
   await waitForCondition(() => Bun.file(home('done')).exists(), 180_000, 'Width probe failed');
 } finally {
-  for (const file of ['widths.json', 'cursor.json', 'diagnostics', 'status', 'cursor-error']) {
+  for (const file of ['widths.json', 'cursor.json', 'checksum.json', 'status', 'cursor-error']) {
     if (await Bun.file(home(file)).exists()) await copyFile(home(file), path.join(destination, file));
   }
   await app.close();
   await profile.cleanup();
 }
-const report = await Bun.file(path.join(destination, 'widths.json')).json();
-if (!report.test_results || report.error || report.width !== 80 || report.height !== 24)
-  throw new Error('Incomplete width probe');
+if (await Bun.file(path.join(destination, 'status')).exists()) throw new Error('ucs-detect failed');
 verifyCursor(revision, await Bun.file(path.join(destination, 'cursor.json')).json());
+verifyWidths(revision, await Bun.file(path.join(destination, 'widths.json')).json());

@@ -34,6 +34,14 @@ def read_position() -> list[int]:
     raise ValueError("Missing cursor report")
 
 
+def checksum_reply() -> str | None:
+    """Request a one-cell DECRQCRA and report support independently of DSR."""
+    os.write(1, b"\033[1;1;1;1;1;1*y")
+    if not select.select([0], [], [], 1)[0]:
+        return None
+    return os.read(0, 128).decode("ascii")
+
+
 cases = {
     "combining": "e\u0301",
     "zwj": "👩\u200d💻",
@@ -57,6 +65,7 @@ try:
     tty.setraw(0)
     if os.get_terminal_size() != (80, 24):
         raise ValueError(f"Expected 80 columns and 24 rows, got {os.get_terminal_size()}")
+    Path("checksum.json").write_text(json.dumps({"reply": checksum_reply()}))
     result = {
         str(rate): {key: measure(value, rate) for key, value in cases.items()}
         for rate in (0, 120, 960)
