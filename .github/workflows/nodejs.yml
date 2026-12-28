@@ -248,6 +248,38 @@ jobs:
         with:
           name: pr_num
           path: ./pr_num.txt
+      - name: Build Debian package for sandboxed launch smoke
+        if: runner.os == 'Linux' && matrix.os == 'ubuntu-latest'
+        run: |
+          sh bin/install-nfpm.sh
+          bun bin/package-linux.ts x64
+      - name: Upload Debian package for sandboxed launch smoke
+        if: runner.os == 'Linux' && matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-package-sandbox-smoke
+          path: dist/Hyper-*-x64.deb
+          if-no-files-found: error
+
+  linux-package-sandboxed-launch:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    needs: build
+    # Keep package generation and installation on separate disposable runners:
+    # the launch exercises the installed setuid helper on a normal host.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - name: Download Debian package
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: linux-package-sandbox-smoke
+          path: ${{ runner.temp }}/linux-package-sandbox-smoke
+      - name: Install and launch package with Chromium sandbox enabled
+        run: |
+          mapfile -t packages < <(find "$RUNNER_TEMP/linux-package-sandbox-smoke" -maxdepth 1 -type f -name '*.deb' -print)
+          test "${#packages[@]}" -eq 1
+          bash test/e2e/linux-package-installed-vm.sh "${packages[0]}"
 
   e2e-deep-linux:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/canary'

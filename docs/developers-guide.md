@@ -1579,8 +1579,9 @@ For the Debian and RPM packages alone, use the following commands on Linux. The
 first downloads nFPM 2.49.0 for Linux x86-64 or Arm64 and checks the archive
 against the pinned SHA-256 digest before extracting it. It requires curl, tar
 and GNU coreutils. Stage Electron with the same directory build used in CI. The
-final command packages that existing directory. It can run on a separate
-packaging host without electron-builder or its bundled helpers.
+final command packages that existing directory. The packaging host needs this
+checkout's installed Electron runtime for `nativeImage`, but does not need
+electron-builder or an external image converter.
 
 ```sh
 sh bin/install-nfpm.sh
@@ -1617,41 +1618,51 @@ root `chrome-sandbox` from that copy. nFPM adds the staged Electron helper as a
 separate file with owner and group `root` and mode `04755`. The original
 staging tree is unchanged. Archive checks confirm that this is the only setuid
 or setgid entry in either format. The disposable-container smoke test checks
-the installed ownership and mode, then launches Hyper without disabling
-Chromium's sandbox.
+the installed ownership and mode. A separate VM launches Hyper with Chromium's
+sandbox enabled.
 
 The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
 separator as a tilde for package ordering. Both formats install the staged tree
 in `/opt/Hyper` and a desktop entry declaring the SSH URL scheme. The manifest
-uses the checked-in desktop icons in `build/linux/icons` and the 96-pixel PNG in
-`app/static`. The Linux set preserves the bytes from the previous export of
-`build/icon.icns`. Packaging needs no icon converter. When changing the
-artwork, refresh the 16, 32, 48, 64, 128, 256, 512 and 1,024 pixel PNG files
-together and compare both archives. A package-owned `/usr/bin/hyper` link
-replaces install and removal scripts. This leaves user-managed links in
-`/usr/local/bin` alone.
+uses the artwork selected in `build/icon.icns`, including the canary source
+when the workflow selects it. The package retains all nine hicolor sizes: 16,
+32, 48, 64, 96, 128, 256, 512 and 1,024 pixels. It copies the six available PNG
+chunks from ICNS and uses Electron `nativeImage` to create the 16, 48 and
+96-pixel variants at package time. The deep archive check builds standard and
+canary packages and compares every installed icon with the rendered source set.
+A package-owned `/usr/bin/hyper` link replaces install and removal scripts.
+This leaves user-managed links in `/usr/local/bin` alone.
 
-The deep Linux workflow checks both archives after staging the app. To repeat
-that check locally, install `dpkg-deb`, `rpm`, `rpm2cpio`, `cpio`, GNU
-diffutils and desktop-file-utils. Run the following from the repository root.
-It rebuilds both packages, extracts them into temporary directories under
-`dist` and checks the payload, executable bits, link and desktop files.
+The deep Linux workflow checks both archive formats with standard and canary
+artwork after staging the app. To repeat that check locally, install `dpkg-deb`,
+`rpm`, `rpm2cpio`, `cpio`, GNU diffutils and desktop-file-utils. Run the
+following from the repository root. It builds both variants, extracts each
+archive into temporary directories under `dist` and checks the payload,
+executable bits, link, desktop files and all nine packaged icons.
 
 ```sh
 bash test/e2e/linux-packages.sh
 ```
 
-The deep Linux job then runs `bash test/e2e/linux-package-installed.sh`. Use
+For pull requests and pushes, the Linux build also creates an x64 Debian
+package and uploads it to `linux-package-sandboxed-launch`. That job runs on a
+separate GitHub-hosted Ubuntu VM. `test/e2e/linux-package-installed-vm.sh`
+installs the package, checks the root-owned mode-04755 sandbox helper, launches
+the installed app as the unprivileged runner under Xvfb, checks the renderer
+and package-owned CLI markers, then removes the package. The app launch keeps
+Chromium's sandbox enabled.
+
+The deep Linux job also runs `bash test/e2e/linux-package-installed.sh`. Use
 Docker with access to the distribution images and package repositories. Keep
 the current build in `dist/app` alongside its unpacked stage and both archives.
 The script compares the staged CLI installer with the local build before
 copying the packages into disposable containers.
 
-The test installs the Debian package on Ubuntu 24.04 and the RPM on Fedora 43.
-It checks the system link, runs the CLI, starts the installed application under
-Xvfb and verifies that a writable local directory gains no competing link. It
-removes each package and checks both link locations again.
+The container test installs the Debian package on Ubuntu 24.04 and the RPM on
+Fedora 43. It checks the system link, runs the CLI and verifies that a writable
+local directory gains no competing link. It removes each package and checks
+both link locations again.
 
 On a disposable target system, install the native package and check that
 `gio mime x-scheme-handler/ssh` lists `hyper.desktop`. Launch Hyper and run a

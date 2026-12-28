@@ -27,6 +27,7 @@ export function linuxTarget(label: string) {
 type PlanInput = Readonly<{
   target: ReturnType<typeof linuxTarget>;
   packageStage: string;
+  iconStage: string;
   sandboxHelper: string;
   electron: Uint8Array;
   chromeSandbox: Uint8Array;
@@ -40,6 +41,7 @@ type PlanInput = Readonly<{
 export function planPackages({
   target,
   packageStage,
+  iconStage,
   sandboxHelper,
   electron,
   chromeSandbox,
@@ -60,9 +62,10 @@ export function planPackages({
   const jobs = packageJobs({label, version, weeklyTag});
   return {
     config: `dist/nfpm-${label}.yaml`,
-    manifest: template.replace(`\${PACKAGE_STAGE}`, packageStage),
+    manifest: template.replaceAll(`\${PACKAGE_STAGE}`, packageStage).replaceAll(`\${PACKAGE_ICON_STAGE}`, iconStage),
     env: {
       PACKAGE_STAGE: packageStage,
+      PACKAGE_ICON_STAGE: iconStage,
       PACKAGE_SANDBOX_HELPER: sandboxHelper,
       PACKAGE_ARCH: arch,
       PACKAGE_VERSION: version
