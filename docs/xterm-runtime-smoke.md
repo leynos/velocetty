@@ -84,7 +84,7 @@ is available on `PATH`:
 
 ```bash
 (
-  OUT=/path/to/velocetty.scratch/evidence/rapid-run
+  : "${OUT:?Set OUT to a new scratch evidence directory}"
   mkdir -p "$OUT" || exit 1
   for trial in 1 2; do
     for mode in visible hidden minimized over-pool; do

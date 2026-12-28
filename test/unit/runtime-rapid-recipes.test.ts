@@ -10,10 +10,11 @@ function recipe(guide: string) {
     .map((part) => part.split('```')[0])
     .find((code) => code.includes('exec bun --no-install test/runtime-smoke/rapid-cli.ts'));
   if (!block) throw new Error(`Missing rapid replay recipe in ${guide}`);
-  return block.replace('/path/to/velocetty.scratch/evidence/rapid-run', '$OUT');
+  return block;
 }
 
 const stub = `
+readonly OUT
 nice() { shift 2; "$@"; }
 python3() { printf '%s\\n' "\${!#}" >&3; [[ "\${!#}" != "$FAIL" ]]; }
 exec 3>&1
@@ -25,6 +26,9 @@ for (const [guide, repeats] of [
 ] as const) {
   test.skipIf(process.platform === 'win32')(`${guide} stops on the first failed rapid trial`, () => {
     const command = stub + recipe(guide);
+    const missing = Bun.spawnSync(['bash', '-c', command], {env: {...process.env, OUT: ''}});
+    expect(missing.exitCode).not.toBe(0);
+    expect(missing.stderr.toString()).toContain('Set OUT');
     const modes = ['visible', 'hidden', 'minimized', 'over-pool'];
     for (const failure of [...modes, 'none']) {
       const output = Bun.spawnSync(['bash', '-c', command], {

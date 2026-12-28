@@ -2003,6 +2003,7 @@ Install Xvfb, `python3`, `icewm`, DejaVu Sans Mono and Bitstream Vera. The
 
 ```bash
 (
+  : "${OUT:?Set OUT to a new scratch evidence directory}"
   mkdir -p "$OUT" || exit 1
   for mode in visible hidden minimized over-pool; do
     mkdir -p "$OUT/$mode" || exit 1
