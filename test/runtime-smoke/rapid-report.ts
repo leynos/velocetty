@@ -3,7 +3,7 @@
  * The builder is pure so report fields can be checked without starting Electron.
  */
 import {digest} from '../replay/digest';
-import {rapidComparisonMatches, compareRapidCaptures, type RapidCapture} from './rapid-observation';
+import {compareRapidCaptures, type RapidCapture} from './rapid-observation';
 import type {RapidMode} from './rapid-arguments';
 import type {RapidParserState} from './rapid-trace';
 
@@ -36,7 +36,7 @@ function normalizeParserState(state: RapidParserState) {
 
 type RapidReportInput = {
   mode: RapidMode;
-  workload: {bytes: Uint8Array; sha256: string; redrawCount: number};
+  workload: {bytes: Uint8Array; sha256: string; redrawCount: number; finalSentinel: string};
   startImageSha256: string;
   reference: RapidCapture<MeasuredParserState>;
   observed: RapidCapture<MeasuredParserState>;
@@ -66,13 +66,13 @@ function totalWorkingSet(memory: RapidReportRuntime['memory']) {
   return memory.reduce((total, process) => total + process.workingSetSize, 0);
 }
 
-function reportWorkload(workload: RapidReportInput['workload'], parser: ParserReport) {
+function reportWorkload(workload: RapidReportInput['workload']) {
   return {
     id: 'rapid-synchronized-redraw-v1',
     bytes: workload.bytes.length,
     sha256: workload.sha256,
     redraws: workload.redrawCount,
-    finalSentinel: parser.lines[1]
+    finalSentinel: workload.finalSentinel
   };
 }
 
@@ -131,7 +131,7 @@ export function buildRapidReport(input: RapidReportInput) {
     schemaVersion: 2,
     startImageSha256,
     mode,
-    workload: reportWorkload(input.workload, observedParser),
+    workload: reportWorkload(input.workload),
     environment: reportEnvironment(input),
     reference: {surfaceMode: mode, parser: referenceParser, imageSha256: digest(reference.image)},
     observed: {parser: observedParser, imageSha256: digest(observed.image)},
@@ -146,11 +146,4 @@ export function buildRapidReport(input: RapidReportInput) {
     memory: reportMemory(input),
     contexts: reportContexts(input)
   };
-}
-
-/** Example: requireRapidMatch(report.comparison) rejects even a single differing field. */
-export function requireRapidMatch(comparison: ReturnType<typeof compareRapidCaptures>) {
-  if (!rapidComparisonMatches(comparison)) {
-    throw new Error(`Rapid PTY comparison failed: ${JSON.stringify(comparison)}`);
-  }
 }

@@ -179,9 +179,9 @@ SHA-256 digests of all 24 saved images matched their reports.
 At `e3eaede1`, the revised harness from `893363be` completed 546 cycles in
 600.195 seconds. All 2,184 checkpoints matched. No frames were delayed and the
 p95 interval was 17.7 ms. Both rapid redraw trials in each of four visibility
-modes matched the parser, grid, cursor, buffer, cell state and image. We
-verified all 24 PNG digests against the retained files. These observations
-cover Ibara under Xvfb with software rendering.
+modes matched the parser, grid, cursor, buffer, cell state and image. All 24
+PNG digests matched the retained files. These observations cover Ibara under
+Xvfb with software rendering.
 
 The frozen trace includes DEC private mode 2026 bytes. xterm.js 5.3 lacks
 synchronized presentation semantics. Replaying the trace checks delivery,

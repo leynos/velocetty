@@ -11,6 +11,9 @@ import {runRapidReplay, type RapidArtifactSink} from './rapid-run';
 
 export {parseRapidArguments} from './rapid-arguments';
 
+import xterm from '../../node_modules/xterm/package.json';
+import nodePty from '../../app/node_modules/node-pty/package.json';
+
 const fileArtifacts: RapidArtifactSink = {
   async writePng(target, image) {
     await writeFile(target, image);
@@ -65,6 +68,8 @@ async function main() {
       destination,
       mode,
       artifacts: fileArtifacts,
+      xtermVersion: xterm.version,
+      nodePtyVersion: nodePty.version,
       now: () => performance.now()
     });
     console.log(JSON.stringify({mode: report.mode, comparison: report.comparison, timingMs: report.timingMs}));

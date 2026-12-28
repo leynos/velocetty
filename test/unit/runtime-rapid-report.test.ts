@@ -4,6 +4,7 @@
 import {describe, expect, test} from 'bun:test';
 import {digest} from '../replay/digest';
 import path from 'node:path';
+import {compareRapidCaptures} from '../runtime-smoke/rapid-observation';
 import {runRapidTrial} from '../runtime-smoke/rapid-run';
 import {buildRapidReport, type RapidReportRuntime} from '../runtime-smoke/rapid-report';
 import {rapidFinalSentinel, rapidTrace} from '../runtime-smoke/rapid-trace';
@@ -74,9 +75,23 @@ function trial(): Parameters<typeof buildRapidReport>[0] {
     }
   };
 }
+const forbidden = () => {
+  throw new Error('Unexpected I/O in a pure comparison');
+};
+
 describe('rapid report builder', () => {
+  test('records the expected sentinel independently of the observed parser lines', () => {
+    const input = trial();
+    input.observedParser.lines[1] = 'wrong';
+    expect(buildRapidReport(input).workload.finalSentinel).toBe(rapidFinalSentinel);
+  });
   test('assembles exact capture comparison and measured report fields without side effects', () => {
-    const report = buildRapidReport(trial());
+    const ports = {now: forbidden, artifacts: {writePng: forbidden, writeJson: forbidden}};
+    const input = {...trial(), ...ports};
+    const report = buildRapidReport(input);
+    expect(compareRapidCaptures({...input.reference, ...ports}, {...input.observed, ...ports})).toEqual(
+      report.comparison
+    );
     expect(report.comparison).toMatchObject({
       parserTextMatch: true,
       cursorMatch: true,

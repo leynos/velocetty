@@ -9,9 +9,8 @@ import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {readRapidPngHeader} from '../runtime-smoke/rapid-png-header';
 import {readRapidPngParts} from '../runtime-smoke/rapid-png-container';
 import {decodePngPixels} from '../runtime-smoke/rapid-png-pixels';
-import {cellBounds, requireRapidGlyphs} from '../runtime-smoke/rapid-image';
+import {cellBounds, requireRapidGlyphs, type RapidGlyphLines} from '../runtime-smoke/rapid-image';
 import {rapidFinalSentinel, rapidTrace, type RapidParserState} from '../runtime-smoke/rapid-trace';
-import {digest} from '../replay/digest';
 
 const terminalGrid = {columns: 57, rows: 16, cellWidth: 3, cellHeight: 4};
 const width = terminalGrid.columns * terminalGrid.cellWidth;
@@ -26,6 +25,7 @@ const colors = {
   glyph: {red: 240, green: 240, blue: 240, alpha: 255},
   cursor: {red: 255, green: 20, blue: 20, alpha: 255}
 } satisfies {background: PixelColor; glyph: PixelColor; cursor: PixelColor};
+const defaultWorkload = rapidTrace();
 
 function crc32(bytes: Buffer) {
   let crc = crcMask;
@@ -160,9 +160,9 @@ function blankPixels() {
   return pixels;
 }
 
-function pixelsWithRapidGlyphs(grid: PixelGrid = {}) {
+function pixelsWithRapidGlyphs(grid: PixelGrid = {}, workload: RapidGlyphLines = defaultWorkload) {
   const pixels = blankPixels();
-  const lines = [rapidTrace().finalLine, rapidFinalSentinel];
+  const lines = [workload.finalLine, workload.finalSentinel];
   for (const [row, text] of lines.entries()) {
     for (const [column, character] of [...text].entries()) {
       if (character === ' ') continue;
@@ -190,8 +190,11 @@ describe('rapid image qualification', () => {
       {startImage: pngFromRgb(blank), finalImage: pngFromRgb(final)}
     ]) {
       const start = {state: blankParserState, image: capture.startImage};
-      expect(requireDistinctStart(start, capture.finalImage)).toBe(digest(capture.startImage));
-      expect(() => requireDistinctStart(start, capture.startImage)).toThrow('Starting image still shows the reference');
+      expect(defaultWorkload.finalSentinel).toBe(rapidFinalSentinel);
+      requireDistinctStart(start, capture.finalImage, defaultWorkload);
+      expect(() => requireDistinctStart(start, capture.startImage, defaultWorkload)).toThrow(
+        'Starting image still shows the reference'
+      );
     }
   });
 
@@ -201,16 +204,16 @@ describe('rapid image qualification', () => {
     const blank = pngFromRgba(blankPixels());
     const start = {state: blankParserState, image: blank, devicePixelRatio};
 
-    expect(requireDistinctStart(start, pngFromRgba(finalPixels))).toBe(digest(blank));
+    requireDistinctStart(start, pngFromRgba(finalPixels), defaultWorkload);
 
     const paintedControl = Buffer.from(finalPixels);
-    setCellPixel(paintedControl, {row: 0, column: rapidTrace().finalLine.length}, colors.glyph, {devicePixelRatio});
-    expect(() => requireDistinctStart(start, pngFromRgba(paintedControl))).toThrow(
+    setCellPixel(paintedControl, {row: 0, column: defaultWorkload.finalLine.length}, colors.glyph, {devicePixelRatio});
+    expect(() => requireDistinctStart(start, pngFromRgba(paintedControl), defaultWorkload)).toThrow(
       'Rapid reference image changed the blank control cell at row 0, column 9'
     );
 
     const unscaledStart = {state: blankParserState, image: blank};
-    expect(() => requireDistinctStart(unscaledStart, pngFromRgba(finalPixels))).toThrow(
+    expect(() => requireDistinctStart(unscaledStart, pngFromRgba(finalPixels), defaultWorkload)).toThrow(
       'Rapid reference image lacks glyph at row 0, column 4'
     );
   });
@@ -222,31 +225,36 @@ describe('rapid image qualification', () => {
     const blank = pngFromRgba(blankPixels());
     const start = {state: blankParserState, image: blank, devicePixelRatio, clipOrigin};
 
-    expect(requireDistinctStart(start, pngFromRgba(finalPixels))).toBe(digest(blank));
+    requireDistinctStart(start, pngFromRgba(finalPixels), defaultWorkload);
 
     const unshiftedStart = {state: blankParserState, image: blank, devicePixelRatio};
-    expect(() => requireDistinctStart(unshiftedStart, pngFromRgba(finalPixels))).toThrow(
+    expect(() => requireDistinctStart(unshiftedStart, pngFromRgba(finalPixels), defaultWorkload)).toThrow(
       'Rapid reference image lacks glyph at row 0, column 0'
     );
 
     const paintedControl = Buffer.from(finalPixels);
-    setCellPixel(paintedControl, {row: 0, column: rapidTrace().finalLine.length}, colors.glyph, {
+    setCellPixel(paintedControl, {row: 0, column: defaultWorkload.finalLine.length}, colors.glyph, {
       devicePixelRatio,
       clipOrigin
     });
-    expect(() => requireDistinctStart(start, pngFromRgba(paintedControl))).toThrow(
+    expect(() => requireDistinctStart(start, pngFromRgba(paintedControl), defaultWorkload)).toThrow(
       'Rapid reference image changed the blank control cell at row 0, column 9'
     );
   });
 
   test('fails closed when the terminal grid has no blank control cell', () => {
     const start = pngFromRgba(blankPixels());
-    const columnsWithoutControl = rapidFinalSentinel.length;
+    const columnsWithoutControl = defaultWorkload.finalSentinel.length;
     const final = pngFromRgba(pixelsWithRapidGlyphs({columns: columnsWithoutControl}));
 
-    expect(() => requireRapidGlyphs(start, final, {columns: columnsWithoutControl, rows: terminalGrid.rows})).toThrow(
-      'Rapid terminal screenshot has no blank control cell at row 1'
-    );
+    expect(() =>
+      requireRapidGlyphs(start, final, {
+        columns: columnsWithoutControl,
+        rows: terminalGrid.rows,
+        finalLine: defaultWorkload.finalLine,
+        finalSentinel: defaultWorkload.finalSentinel
+      })
+    ).toThrow('Rapid terminal screenshot has no blank control cell at row 1');
   });
 
   test('rejects a changed PNG when only cursor-row pixels differ', () => {
@@ -256,7 +264,9 @@ describe('rapid image qualification', () => {
     setPixel(pixels, cursorOffset, colors.cursor);
     const start = {state: blankParserState, image: pngFromRgba(blankPixels())};
 
-    expect(() => requireDistinctStart(start, pngFromRgba(pixels))).toThrow('lacks glyph at row 0, column 0');
+    expect(() => requireDistinctStart(start, pngFromRgba(pixels), defaultWorkload)).toThrow(
+      'lacks glyph at row 0, column 0'
+    );
   });
 
   test('rejects a parser start that already contains terminal text', () => {
@@ -265,7 +275,7 @@ describe('rapid image qualification', () => {
       image: pngFromRgba(blankPixels())
     };
 
-    expect(() => requireDistinctStart(start, pngFromRgba(pixelsWithRapidGlyphs()))).toThrow(
+    expect(() => requireDistinctStart(start, pngFromRgba(pixelsWithRapidGlyphs()), defaultWorkload)).toThrow(
       'Expected a blank starting terminal'
     );
   });
@@ -273,9 +283,26 @@ describe('rapid image qualification', () => {
   test('rejects malformed images instead of trusting their byte digest', () => {
     const start = {state: blankParserState, image: Buffer.from('not a png')};
 
-    expect(() => requireDistinctStart(start, Buffer.from('different bytes'))).toThrow(
+    expect(() => requireDistinctStart(start, Buffer.from('different bytes'), defaultWorkload)).toThrow(
       'Expected a PNG terminal capture'
     );
+  });
+
+  test('qualifies the caller supplied final line and sentinel', () => {
+    const workload = {finalLine: 'CUSTOM-TRACE-LONG', finalSentinel: 'CUSTOM-FINAL'};
+    const startImage = pngFromRgba(blankPixels());
+    const finalImage = pngFromRgba(pixelsWithRapidGlyphs({}, workload));
+    const start = {state: blankParserState, image: startImage};
+
+    expect(() => requireDistinctStart(start, finalImage, workload)).not.toThrow();
+    expect(() =>
+      requireRapidGlyphs(startImage, finalImage, {
+        columns: terminalGrid.columns,
+        rows: terminalGrid.rows,
+        finalLine: defaultWorkload.finalLine,
+        finalSentinel: defaultWorkload.finalSentinel
+      })
+    ).toThrow('changed the blank control cell at row 0, column 9');
   });
 });
 

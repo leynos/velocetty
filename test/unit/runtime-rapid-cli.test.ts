@@ -17,10 +17,12 @@ describe('rapid replay arguments', () => {
     expect(() => parseRapidArguments([])).toThrow('Pass an evidence directory');
   });
 
-  test('rejects extra arguments', () => {
-    expect(() => parseRapidArguments(['evidence/rapid', 'visible', 'extra'])).toThrow(
-      'Pass an evidence directory and at most one mode'
-    );
+  test('rejects extra arguments even when the first extra is empty', () => {
+    for (const extra of [['extra'], [''], ['', 'unexpected']]) {
+      expect(() => parseRapidArguments(['evidence/rapid', 'visible', ...extra])).toThrow(
+        'Pass an evidence directory and at most one mode'
+      );
+    }
   });
 
   test('rejects an unknown mode', () => {

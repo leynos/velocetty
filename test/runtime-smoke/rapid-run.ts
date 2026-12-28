@@ -5,22 +5,21 @@
 import {afterFailure} from '../replay/replay-profile';
 import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
-import {capture as terminalCapture, waitForCondition} from '../e2e/terminal-restore-probe';
-import {liveContexts} from '../replay/contexts';
-import {paint, picture} from '../replay/presentation';
-import {snapshot, resetProbe} from '../replay/probe';
+import {capture as terminalCapture} from '../e2e/terminal-restore-probe';
+import {digest} from '../replay/digest';
+import {readCapture, screenBounds, runtimeSample} from './rapid-capture';
+import {hideInExistingTab, restoreSurface, waitForReferencePresentation} from './rapid-surface';
+import {paint} from '../replay/presentation';
+import {resetProbe} from '../replay/probe';
 import {replayPtyCommands} from '../replay/pty-runtime';
 import {waitForFit} from '../replay/pty-fit';
 import {defaultPtyTimeouts} from '../replay/pty-options';
 import {hide} from '../replay/surfaces';
 import {localPtyFiles} from '../replay/pty-files';
-import {requireDistinctStart, type RapidCapture} from './rapid-observation';
+import {requireDistinctStart, rapidComparisonMatches, type compareRapidCaptures} from './rapid-observation';
 import type {RapidMode} from './rapid-arguments';
-import {requireRapidMatch, buildRapidReport} from './rapid-report';
+import {buildRapidReport} from './rapid-report';
 import {requireRapidParserState, rapidTrace} from './rapid-trace';
-import xterm from '../../node_modules/xterm/package.json';
-import nodePty from '../../app/node_modules/node-pty/package.json';
-
 export type {RapidMode} from './rapid-arguments';
 
 export type RapidArtifactSink = {
@@ -35,91 +34,17 @@ type Input = {
   mode: RapidMode;
   artifacts: RapidArtifactSink;
   now: () => number;
+  xtermVersion: string;
+  nodePtyVersion: string;
 };
 
-async function readCapture(page: Page): Promise<RapidCapture<Awaited<ReturnType<typeof snapshot>>>> {
-  const state = await snapshot(page);
-  const devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
-  const clip = await page.locator('[data-e2e-restore-terminal="original"] .xterm-screen').boundingBox();
-  if (!clip) throw new Error('Original terminal is not captureCompleted');
-  const image = await picture(page);
-  return {state, image, devicePixelRatio, clipOrigin: {x: clip.x, y: clip.y}};
-}
+type Trial = Omit<Input, 'artifacts' | 'destination'> & {
+  page: Page;
+  workload: ReturnType<typeof rapidTrace>;
+  stage: (name: string) => void;
+};
 
-async function screenBounds(page: Page) {
-  const bounds = await page.locator('[data-e2e-restore-terminal="original"] .xterm-screen').boundingBox();
-  if (!bounds) throw new Error('Original terminal is not captureCompleted');
-  return {x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height};
-}
-
-async function waitForReferencePresentation(
-  page: Page,
-  expected: Awaited<ReturnType<typeof screenBounds>>,
-  expectedOpacity: string
-) {
-  await waitForCondition(
-    async () => {
-      const actual = await screenBounds(page);
-      return (
-        Math.abs(expected.x - actual.x) < 0.5 &&
-        Math.abs(expected.y - actual.y) < 0.5 &&
-        Math.abs(expected.width - actual.width) < 0.5 &&
-        Math.abs(expected.height - actual.height) < 0.5
-      );
-    },
-    10_000,
-    'Original terminal did not return to its reference bounds'
-  );
-  await waitForCondition(
-    async () => (await terminalCapture.opacity(page)) === expectedOpacity,
-    10_000,
-    'Original terminal opacity did not return to its reference value'
-  );
-}
-
-async function hideInExistingTab(page: Page) {
-  await page.keyboard.press('Control+2');
-  await waitForCondition(
-    async () => !(await terminalCapture.isActive(page)),
-    10_000,
-    'Original pane stayed active in its existing-tab hidden replay'
-  );
-  return async () => {
-    await page.keyboard.press('Control+1');
-    await waitForCondition(
-      () => terminalCapture.isActive(page),
-      10_000,
-      'Original pane did not reactivate from its existing-tab hidden replay'
-    );
-  };
-}
-
-async function restoreSurface(page: Page, restore: () => Promise<void>, mode: RapidMode) {
-  if (mode === 'hidden') {
-    const fit = waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
-    await restore();
-    await fit;
-    return;
-  }
-  await restore();
-}
-
-async function runtimeSample(app: ElectronApplication, page: Page) {
-  const main = await app.evaluate(({app: electron, screen, BrowserWindow}) => {
-    const window = BrowserWindow.getAllWindows().at(0);
-    return {
-      versions: process.versions,
-      display: screen.getPrimaryDisplay(),
-      viewport: window?.getContentSize() ?? null,
-      memory: electron.getAppMetrics().map(({type, memory}) => ({type, workingSetSize: memory.workingSetSize}))
-    };
-  });
-  return {...main, mountedWebGLContexts: await liveContexts(page)};
-}
-
-type Trial = Input & {page: Page; workload: ReturnType<typeof rapidTrace>; stage: (name: string) => void};
-
-async function recordReference({app, page, home, mode, destination, artifacts, workload, stage}: Trial) {
+async function recordReference({app, page, home, mode, workload, stage}: Trial) {
   if (mode !== 'visible') {
     stage('reference-surface-setup');
     const restoreReferenceSurface = await hide(page, app, mode);
@@ -129,7 +54,6 @@ async function recordReference({app, page, home, mode, destination, artifacts, w
   await resetProbe(page);
   await paint(page);
   const blank = await readCapture(page);
-  await artifacts.writePng(path.join(destination, 'rapid-reference-start.png'), blank.image);
   stage('reference-delivery');
   await replayPtyCommands.deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
   await replayPtyCommands.waitForParser(page, workload.bytes.length);
@@ -137,21 +61,19 @@ async function recordReference({app, page, home, mode, destination, artifacts, w
   const reference = await readCapture(page);
   const referenceBounds = await screenBounds(page);
   const referenceOpacity = await terminalCapture.opacity(page);
-  await artifacts.writePng(path.join(destination, 'rapid-reference.png'), reference.image);
-  requireDistinctStart(blank, reference.image);
+  requireDistinctStart(blank, reference.image, workload);
   const referenceParser = requireRapidParserState(reference.state);
   const referenceRuntime = await runtimeSample(app, page);
 
-  return {reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime};
+  return {blank, reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime};
 }
 
-async function prepareScenario({app, page, mode, stage, destination, artifacts}: Trial, final: Buffer) {
+async function prepareScenario({app, page, mode, stage, workload}: Trial, final: Buffer) {
   stage('confirm-blank-start');
   await resetProbe(page);
   await paint(page);
   const start = await readCapture(page);
-  await artifacts.writePng(path.join(destination, 'rapid-start.png'), start.image);
-  const startImageSha256 = requireDistinctStart(start, final);
+  requireDistinctStart(start, final, workload);
   const initialRuntime = await runtimeSample(app, page);
   let restore: (() => Promise<void>) | undefined;
   if (mode !== 'visible') {
@@ -160,7 +82,7 @@ async function prepareScenario({app, page, mode, stage, destination, artifacts}:
   }
   const hiddenRuntime = await runtimeSample(app, page);
 
-  return {initialRuntime, hiddenRuntime, restore, startImageSha256};
+  return {initialRuntime, hiddenRuntime, restore, start};
 }
 
 async function driveBurst(
@@ -190,13 +112,12 @@ async function driveBurst(
   return {parserReady, restoreStarted, writerAcknowledged, deliveryStarted};
 }
 
-async function compareTrial({app, page, destination, now, artifacts}: Trial) {
+async function paintAndObserve({app, page, now}: Trial) {
   await paint(page);
   const observed = await readCapture(page);
   const captureCompleted = now();
   const observedBounds = await screenBounds(page);
   const observedOpacity = await terminalCapture.opacity(page);
-  await artifacts.writePng(path.join(destination, 'rapid-observed.png'), observed.image);
   const observedParser = requireRapidParserState(observed.state);
   const afterRuntime = await runtimeSample(app, page);
 
@@ -204,21 +125,21 @@ async function compareTrial({app, page, destination, now, artifacts}: Trial) {
 }
 
 async function recordTrial(trial: Trial) {
-  const {page, destination, mode, workload, artifacts} = trial;
+  const {page, mode, workload, xtermVersion, nodePtyVersion} = trial;
   const referenceSample = await recordReference(trial);
   const {reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime} = referenceSample;
-  const {initialRuntime, hiddenRuntime, restore, startImageSha256} = await prepareScenario(trial, reference.image);
+  const {initialRuntime, hiddenRuntime, restore, start} = await prepareScenario(trial, reference.image);
   const {parserReady, restoreStarted, writerAcknowledged, deliveryStarted} = await driveBurst(
     trial,
     referenceSample,
     restore
   );
   const {observed, observedBounds, observedOpacity, captureCompleted, observedParser, afterRuntime} =
-    await compareTrial(trial);
+    await paintAndObserve(trial);
   const report = buildRapidReport({
     mode,
     workload,
-    startImageSha256,
+    startImageSha256: digest(start.image),
     reference,
     observed,
     referenceParser,
@@ -232,17 +153,51 @@ async function recordTrial(trial: Trial) {
     referenceOpacity,
     observedOpacity,
     devicePixelRatio: await page.evaluate(() => devicePixelRatio),
-    xtermVersion: xterm.version,
-    nodePtyVersion: nodePty.version,
+    xtermVersion,
+    nodePtyVersion,
     timings: {deliveryStarted, writerAcknowledged, parserReady, restoreStarted, captureCompleted}
   });
-  await artifacts.writeJson(path.join(destination, 'rapid-report.json'), JSON.stringify(report, null, 2));
 
-  return report;
+  return {
+    report,
+    blank: referenceSample.blank.image,
+    reference: reference.image,
+    start: start.image,
+    observed: observed.image
+  };
+}
+
+async function persistTrial(
+  destination: string,
+  artifacts: RapidArtifactSink,
+  trial: Awaited<ReturnType<typeof recordTrial>>
+) {
+  await artifacts.writePng(path.join(destination, 'rapid-reference-start.png'), trial.blank);
+  await artifacts.writePng(path.join(destination, 'rapid-reference.png'), trial.reference);
+  await artifacts.writePng(path.join(destination, 'rapid-start.png'), trial.start);
+  await artifacts.writePng(path.join(destination, 'rapid-observed.png'), trial.observed);
+  await artifacts.writeJson(path.join(destination, 'rapid-report.json'), JSON.stringify(trial.report, null, 2));
+  return trial.report;
+}
+
+/** Example: requireRapidMatch(report.comparison) rejects even a single differing field. */
+function requireRapidMatch(comparison: ReturnType<typeof compareRapidCaptures>) {
+  if (!rapidComparisonMatches(comparison)) {
+    throw new Error(`Rapid PTY comparison failed: ${JSON.stringify(comparison)}`);
+  }
 }
 
 /** Example: runRapidReplay({mode: 'hidden', ...}) records and compares the restored PTY image. */
-export async function runRapidReplay({app, home, destination, mode, artifacts, now}: Input) {
+export async function runRapidReplay({
+  app,
+  home,
+  destination,
+  mode,
+  artifacts,
+  now,
+  xtermVersion,
+  nodePtyVersion
+}: Input) {
   const page = await app.firstWindow();
   const workload = rapidTrace();
   return runRapidTrial({
@@ -251,7 +206,12 @@ export async function runRapidReplay({app, home, destination, mode, artifacts, n
     artifacts,
     workload,
     prepare: () => replayPtyCommands.prepare(page, home, null, localPtyFiles),
-    record: (stage) => recordTrial({app, page, home, mode, workload, destination, artifacts, now, stage})
+    record: async (stage) =>
+      persistTrial(
+        destination,
+        artifacts,
+        await recordTrial({app, page, home, mode, workload, now, stage, xtermVersion, nodePtyVersion})
+      )
   });
 }
 

@@ -28,6 +28,7 @@ export function rapidTrace() {
     sha256: createHash('sha256').update(bytes).digest('hex'),
     redrawCount: rapidRedrawCount,
     finalLine: `REDRAW-${String(rapidRedrawCount - 1).padStart(2, '0')}`,
+    finalSentinel: rapidFinalSentinel,
     cursor: [6, 3] as const
   };
 }

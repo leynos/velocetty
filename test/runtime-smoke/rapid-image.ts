@@ -2,7 +2,6 @@
  * @file Verify the rapid trace's known glyph cells in decoded terminal captures.
  * The checked rows exclude the trace's cursor row, so cursor-only changes cannot qualify.
  */
-import {rapidFinalSentinel, rapidTrace} from './rapid-trace';
 import type {DecodedPng} from './rapid-png-pixels';
 import {decodeRapidPng} from './rapid-png';
 
@@ -10,6 +9,7 @@ type PixelRegion = {left: number; right: number; top: number; bottom: number};
 type GridCell = {columns: number; rows: number; column: number; row: number};
 type RenderGrid = Omit<GridCell, 'column' | 'row'>;
 type ClipOrigin = {x: number; y: number};
+export type RapidGlyphLines = Readonly<{finalLine: string; finalSentinel: string}>;
 const zeroClipOrigin: ClipOrigin = {x: 0, y: 0};
 
 /** Example: cellBounds(image, cell, 1, origin) returns half-open device pixel bounds. */
@@ -121,9 +121,11 @@ export function requireRapidGlyphs(
   {
     columns,
     rows,
+    finalLine,
+    finalSentinel,
     devicePixelRatio = 1,
     clipOrigin = zeroClipOrigin
-  }: RenderGrid & {devicePixelRatio?: number; clipOrigin?: ClipOrigin}
+  }: RenderGrid & RapidGlyphLines & {devicePixelRatio?: number; clipOrigin?: ClipOrigin}
 ) {
   const start = decodeRapidPng(startPng);
   const final = decodeRapidPng(finalPng);
@@ -135,7 +137,7 @@ export function requireRapidGlyphs(
   }
 
   const grid = {columns, rows};
-  const expectedLines = [rapidTrace().finalLine, rapidFinalSentinel];
+  const expectedLines = [finalLine, finalSentinel];
   for (const [row, text] of expectedLines.entries()) {
     const line = {start, final, grid, devicePixelRatio, clipOrigin, row, text};
     requireGlyphCells(line);

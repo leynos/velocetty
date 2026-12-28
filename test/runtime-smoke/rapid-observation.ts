@@ -4,7 +4,7 @@
  */
 import {digest} from '../replay/digest';
 import {fingerprint} from '../replay/compare';
-import {requireRapidGlyphs} from './rapid-image';
+import {requireRapidGlyphs, type RapidGlyphLines} from './rapid-image';
 import type {RapidParserState} from './rapid-trace';
 
 export type RapidCapture<State extends RapidParserState = RapidParserState> = {
@@ -47,15 +47,16 @@ export function rapidComparisonMatches(comparison: ReturnType<typeof compareRapi
   );
 }
 
-/** Example: reject an unchanged final screenshot after the parser returned to a blank terminal. */
-export function requireDistinctStart(start: RapidCapture, final: Buffer) {
+/** Example: reject a final image missing the caller's expected workload glyphs. */
+export function requireDistinctStart(start: RapidCapture, final: Buffer, workload: RapidGlyphLines): void {
   if (start.state.lines.some(({text}) => text.trim())) throw new Error('Expected a blank starting terminal');
   if (start.image.equals(final)) throw new Error('Starting image still shows the reference');
   requireRapidGlyphs(start.image, final, {
     columns: start.state.columns,
     rows: start.state.rows,
+    finalLine: workload.finalLine,
+    finalSentinel: workload.finalSentinel,
     devicePixelRatio: start.devicePixelRatio ?? 1,
     clipOrigin: start.clipOrigin
   });
-  return digest(start.image);
 }
