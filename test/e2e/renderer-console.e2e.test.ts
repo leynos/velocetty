@@ -1,14 +1,11 @@
 /** @file Confirm that a real renderer error reaches the spawn driver's critical-error filter. */
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {expect, test} from 'bun:test';
 import electron from 'electron';
 
-import {
-  createIsolatedE2EEnvironment,
-  extractRendererErrorMessage,
-  isNonCriticalRendererError
-} from './electron-e2e-helpers';
+import {createIsolatedE2EEnvironment} from './electron-e2e-helpers';
+import {createSpawnOutputTracker, setupSpawnOutputHandlers} from './spawn-output';
 
 const e2eTest = process.env.RUN_E2E === '1' ? test : test.skip;
 
@@ -20,19 +17,19 @@ e2eTest(
       process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1');
     const args = disableSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
     try {
-      const {stdout} = await promisify(execFile)(String(electron), [...args, 'test/e2e/console-probe.mjs'], {
+      const child = spawn(String(electron), [...args, 'test/e2e/console-probe.mjs'], {
         env: {...home.env, RUN_E2E: '1'},
         timeout: 30_000,
         killSignal: 'SIGKILL'
       });
-      expect(stdout).toContain('[e2e] renderer-ready');
-      const markers = stdout.split('\n').filter((line) => line.includes('[e2e][renderer-error]'));
-      const critical = markers
-        .map((line) => extractRendererErrorMessage(line))
-        .filter((message) => !isNonCriticalRendererError(message));
-      expect(critical).toEqual(['probe failure']);
+      const tracker = createSpawnOutputTracker();
+      setupSpawnOutputHandlers(child, tracker);
+      const [code] = await once(child, 'close');
+      expect(code).toBe(0);
+      expect(tracker.getOutput()).toContain('[e2e] renderer-ready');
+      expect(tracker.extractCriticalRendererErrors()).toEqual(['probe failure']);
       // A development extension may wrap console.error and supply its own source URL.
-      expect(markers.join('\n')).toMatch(/\[e2e\]\[renderer-error\] \S+:\d+ probe failure/);
+      expect(tracker.getOutput()).toMatch(/\[e2e\]\[renderer-error\] \S+:\d+ probe failure/);
     } finally {
       await home.cleanup();
     }

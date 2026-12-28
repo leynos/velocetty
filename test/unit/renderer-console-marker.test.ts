@@ -20,3 +20,20 @@ type ConsoleDetails = Parameters<typeof rendererConsoleErrorMarker>[0];
 // @ts-expect-error Electron's structured event cannot have a numeric severity.
 const numericSeverity: ConsoleDetails = {level: 3, message: 'boom', lineNumber: 42, sourceId: 'app.js'};
 void numericSeverity;
+
+type ListenerWindow = ConstructorParameters<typeof import('../../app/rpc').Server>[0];
+
+// The installed Electron version still declares deprecated positional parameters.
+// Check our RPC port directly so a future widening of that port fails this test.
+function checkConsoleContract(window: ListenerWindow) {
+  // @ts-expect-error A line number is required for the spawn marker.
+  rendererConsoleErrorMarker({level: 'error', message: 'boom', sourceId: 'app.js'});
+  // @ts-expect-error A source identifier is required for the spawn marker.
+  rendererConsoleErrorMarker({level: 'error', message: 'boom', lineNumber: 42});
+  window.webContents.on(
+    'console-message',
+    // @ts-expect-error The RPC listener consumes a single structured event.
+    (_event: Electron.Event, _level: number, _message: string, _line: number, _source: string) => {}
+  );
+}
+void checkConsoleContract;
