@@ -1,4 +1,5 @@
 /** @file Connects terminal state and actions to the Terms component. */
+import {asSessionId} from '@shared/types/common';
 import {CURSOR_STYLE_CONFIG_KEY} from '@shared/types/config';
 import type {HyperState, HyperDispatch} from '../../typings/hyper';
 import {
@@ -69,7 +70,7 @@ const mapDispatchToProps = (dispatch: HyperDispatch) => {
     },
 
     onTitle(uid: string, title: string) {
-      dispatch(setSessionXtermTitle(uid, title));
+      dispatch(setSessionXtermTitle({uid: asSessionId(uid), title}));
     },
 
     onResize(uid: string, cols: number, rows: number) {

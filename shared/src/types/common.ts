@@ -96,7 +96,7 @@ export type RendererRuntimeMetrics = {
 export type MainEvents = {
   close: never;
   command: CommandId;
-  data: {uid: SessionId | null; data: string; escaped?: boolean; inputSentAtMs?: number};
+  data: {uid: SessionId | null; data: string; escaped?: boolean | 'executable'; inputSentAtMs?: number};
   exit: {uid: SessionId};
   'info renderer': {
     uid: SessionId;
