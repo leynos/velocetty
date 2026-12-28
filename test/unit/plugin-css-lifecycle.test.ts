@@ -1,5 +1,7 @@
 /** @file Keep the first decorated window aligned with plug-in CSS inspection. */
 import {expect, test} from 'bun:test';
+import {createRemoteCssBinding, registerPluginCssReader, PluginCssPendingError} from '../../app/plugin-css-composition';
+import {reportPluginCss} from '../../lib/utils/plugin-css-warnings';
 
 import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from '../../app/plugin-css-lifecycle';
 
@@ -90,4 +92,29 @@ test('onApp can create a window before removing its retired rule', () => {
     createInitialWindow: () => open()
   });
   expect(seen).toEqual(['inspection .tab_tab{}', 'window .tab_tab{}', 'start ', 'window ']);
+});
+
+test('remote and IPC share the injected reader while another process stays pending', () => {
+  const remote = createRemoteCssBinding();
+  const other = createRemoteCssBinding();
+  const findings = {theme: {css: ['legacy']}};
+  const read = () => findings;
+  const handlers: Array<typeof remote.read> = [];
+  registerPluginCssReader({handle: (_, handler) => handlers.push(handler)}, read);
+  remote.bind(read);
+  expect(remote.read()).toBe(findings);
+  expect(handlers[0]?.()).toBe(findings);
+  expect(other.read).toThrow(PluginCssPendingError);
+  expect(() => remote.bind(() => ({}))).toThrow('already bound');
+});
+
+test('a pending remote read warns once without interrupting loading and can retry', () => {
+  const remote = createRemoteCssBinding();
+  const warnings: unknown[][] = [];
+  const warn = (...fields: unknown[]) => warnings.push(fields);
+  reportPluginCss(remote.read, warn);
+  expect(warnings).toEqual([['Plug-in CSS findings unavailable. The next plug-in reload will retry.']]);
+  remote.bind(() => ({theme: {css: ['legacy']}}));
+  reportPluginCss(remote.read, warn);
+  expect(warnings[1]).toEqual(['Warning: "theme" plugin uses some deprecated CSS classes (legacy).']);
 });
