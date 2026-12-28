@@ -19,6 +19,8 @@
 
 ## Sharper Linux text on Windows Subsystem for Linux
 
+See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
+
 On Windows Subsystem for Linux with graphical support (WSLg), the desktop
 shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
 native Wayland when the local Wayland socket accepts connections. This lets the
@@ -500,9 +502,10 @@ The terminal search box and notification badge use **UI font family**
 reloads your configuration. If you leave the setting empty or the font is
 unavailable, the search box falls back to the default font.
 
-The search box and badge now follow your font choice. Tabs and split pane
-dividers retain the spacing of the earlier Hyper layout. On Windows, the
-Maximize button shows a square when the window is at its normal size.
+See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
+Tabs and split pane dividers retain the spacing of the earlier Hyper layout. On
+Windows, the Maximize button shows a square when the window is at its normal
+size.
 
 ## Commands and keybindings
 

@@ -57,3 +57,16 @@ edited in the file as before. See
 There is nothing to roll back: the tab only edits the existing file. A build
 without the tab opens the same file from **Preferences…** and ignores no
 settings the tab wrote.
+
+## Window appearance
+
+Version 4.0.0 prefers native Wayland on WSLg for sharper text. To restore the
+earlier X11 path for one launch, run `hyper --ozone-platform=x11`. Run
+`VELOCETTY_DISPLAY_DIAGNOSTICS=1 hyper` to check the selected backend and
+scale. See the
+[display guide](users-guide.md#sharper-linux-text-on-windows-subsystem-for-linux).
+
+The search box and notification badge follow `uiFontFamily`. On Windows, the
+Maximize button displays an outlined square when the window is at its normal
+size. Switching back from Settings keeps the first terminal row clear of the
+tabs.

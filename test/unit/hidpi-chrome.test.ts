@@ -31,6 +31,8 @@ test('a blurred edge or enlarged bitmap fails even at the expected dimensions', 
   const check = calibrateTitle([native, native, native]);
   expect(check.compare(native).accepted).toBe(true);
   const blurred = doubled(strip(52, 168));
+  expect(() => calibrateTitle([blurred, blurred, blurred], native)).toThrow('pinned title');
+  expect(calibrateTitle([native, native, native], native).tolerance).toBe(0);
   const result = check.compare(blurred);
   expect(result.accepted).toBe(false);
   expect(result.strength).toBeLessThan(Math.min(...check.edges));

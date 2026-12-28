@@ -4,7 +4,7 @@ import {app} from 'electron';
 import packageMetadata from './package.json' with {type: 'json'};
 import {createMarkerSink} from './config/e2e-marker-sink.js';
 import {cfgPath, configTree, keybindingsPath} from './config/paths.js';
-import {startApplication} from './startup.mjs';
+import {shouldEnableDisplayDiagnostics, startApplication} from './startup.mjs';
 
 const informationalArguments = ['--help', '-v', '--version'];
 const requestedArgument = process.argv[1];
@@ -26,5 +26,9 @@ if (requestedArgument && informationalArguments.includes(requestedArgument)) {
     () => process.env.RUN_E2E === '1',
     (line) => console.log(line)
   );
-  await startApplication({markerSink});
+  const displayDiagnostics = shouldEnableDisplayDiagnostics(
+    process.platform,
+    process.env.VELOCETTY_DISPLAY_DIAGNOSTICS
+  );
+  await startApplication({markerSink, displayDiagnostics});
 }

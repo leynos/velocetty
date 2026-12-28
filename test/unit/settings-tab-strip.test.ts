@@ -7,6 +7,7 @@
  * group or its session.
  */
 import {beforeAll, describe, expect, test} from 'bun:test';
+import fc from 'fast-check';
 import {applyMiddleware, legacy_createStore as createStore, type Store} from 'redux';
 import {thunk} from 'redux-thunk';
 
@@ -16,10 +17,11 @@ import {asProfileId, asSessionId} from '@shared/types/common';
 import rootReducer from '../../lib/reducers/index';
 import {selectActiveSurface, selectTabStrip, sharesTerminalTitleRow} from '../../lib/selectors/tab-strip';
 import effects from '../../lib/utils/effects';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {registerModuleMock} from '../testUtils/mock-module';
 import {createTransportMock} from '../testUtils/transport-mock';
 
-import type {HyperActions, HyperState} from '../../typings/hyper';
+import type {HyperActions, HyperState, ITab} from '../../typings/hyper';
 
 const {transportMock} = createTransportMock();
 
@@ -88,7 +90,87 @@ const activeTabUids = (store: TestStore): string[] =>
     .filter((tab) => tab.isActive)
     .map((tab) => tab.uid);
 
+// Choose from the current strip so every generated step is executable.
+// Closing a terminal requests a real session exit and is outside navigation.
+function navigate(store: TestStore, choice: number, index: number) {
+  const tabs = selectTabStrip(store.getState());
+  const transitions: Array<() => void> = [
+    () => addTerminal(store, `added-${index}`),
+    () => store.dispatch(actions.openSettingsTab())
+  ];
+  if (store.getState().settingsTab.isOpen) {
+    transitions.push(() => store.dispatch(actions.closeTab(SETTINGS_TAB_UID)));
+  }
+  if (tabs.length > 1) {
+    transitions.push(
+      () => store.dispatch(actions.moveLeft()),
+      () => store.dispatch(actions.moveRight())
+    );
+  }
+  tabs.forEach((tab, position) => {
+    if (tab.isActive) return;
+    transitions.push(
+      () => store.dispatch(actions.changeTab(tab.uid)),
+      () => store.dispatch(actions.moveTo(position))
+    );
+  });
+  transitions[choice % transitions.length]();
+}
+
+function expectNavigationInvariants(before: HyperState, state: HyperState) {
+  const tabs = selectTabStrip(state);
+  const active = tabs.filter((tab) => tab.isActive);
+  expect(active).toHaveLength(1);
+  const [{uid}] = active;
+  expect(selectActiveSurface(state)).toEqual(uid === SETTINGS_TAB_UID ? {kind: 'settings'} : {kind: 'terminal', uid});
+  const groups = Object.keys(state.termGroups.termGroups);
+  expect(groups).toEqual(expect.arrayContaining(Object.keys(before.termGroups.termGroups)));
+  expect(Object.keys(state.sessions.sessions)).toEqual(expect.arrayContaining(Object.keys(before.sessions.sessions)));
+  const loneTerminal = groups.length === 1 && state.settingsTab.isOpen && !state.settingsTab.isActive;
+  expect(sharesTerminalTitleRow(tabs, false)).toBe(loneTerminal);
+  expect(sharesTerminalTitleRow(tabs, true)).toBe(false);
+}
+
+const tabDescriptor = fc.record({
+  uid: fc.string(),
+  title: fc.string(),
+  hasActivity: fc.boolean(),
+  isActive: fc.boolean(),
+  tabType: fc.constantFrom('terminal' as const, 'settings' as const)
+});
+
+function expectedSharedRow(tabs: readonly ITab[], onMac: boolean) {
+  if (onMac || tabs.length !== 2) return false;
+  const [first, second] = tabs;
+  return first.tabType === 'terminal' && first.isActive && second.tabType === 'settings';
+}
+
 describe('tab strip', () => {
+  test('navigation preserves sessions and a single active surface at every step', () => {
+    const choices = fc.array(fc.nat(), {minLength: 1, maxLength: 25});
+    fc.assert(
+      fc.property(choices, (steps) => {
+        const store = createTestStore();
+        addTerminal(store, 'initial');
+        steps.forEach((step, index) => {
+          const before = store.getState();
+          navigate(store, step, index);
+          expectNavigationInvariants(before, store.getState());
+        });
+      }),
+      {numRuns: fastCheckRunCount()}
+    );
+  });
+
+  test('title sharing requires an active terminal followed by Settings outside macOS', () => {
+    fc.assert(
+      fc.property(fc.array(tabDescriptor, {maxLength: 5}), fc.boolean(), (tabs, onMac) => {
+        expect(sharesTerminalTitleRow(tabs, onMac)).toBe(expectedSharedRow(tabs, onMac));
+      }),
+      {numRuns: fastCheckRunCount()}
+    );
+  });
+
   test('settings clears the tab row only when the first terminal adds one outside macOS', async () => {
     const {mapStateToProps, settingsNeedsSeparateTabRow} = await import('../../lib/containers/settings');
     const store = createTestStore();

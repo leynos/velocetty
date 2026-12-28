@@ -56,9 +56,10 @@ build leg without changing the product's cross-platform toolchain matrix.
   `uiFontFamily`. In `lib/components/notifications.module.css`, use
   `var(--notification-font, inherit)` for the indicator so it follows the
   configured interface font.
-- With one active terminal and Settings open, Linux and Windows share the
-  title row between the tabs and window controls. Keep the first terminal row
-  clickable without resizing the terminal when switching tabs.
+- `sharesTerminalTitleRow(tabs, onMac)` takes the ordered tab descriptors and
+  a macOS flag. With one active terminal and Settings open, Linux and Windows
+  share the title row between the tabs and window controls. Keep the first
+  terminal row clickable without resizing the terminal when switching tabs.
 - Import local classes with typed CSS modules from component directories:
   `import * as styles from './<name>.module.css';`
 - Use `styles.<className>` through `className={styles.value}` and keep dynamic
@@ -1507,6 +1508,13 @@ keyboard shortcuts and cannot establish that they work.
 The packaged profile menu test in `test/e2e-deep/profile-menu.e2e.ts` opens a
 second tab and checks that the long title clips while the first menu item
 remains clickable below the strip. Run it with the deep suite.
+
+The [display decision](velocetty-design.md#linux-display-selection-on-wslg)
+applies to `build/linux/hyper-launch`, which starts the packaged executable, and
+`bin/run-app.mjs`, which starts the development runner.
+`build/linux/hyper-start.mjs` applies the shared socket policy before replacing
+the launcher with Electron. On Linux, `VELOCETTY_DISPLAY_DIAGNOSTICS=1` enables
+`app/utils/display-diagnostics.ts` for the first window only.
 
 ### Packaged WSLg result on 28 December 2026
 

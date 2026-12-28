@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Keep the desktop entry, AppImage and unpacked GUI on the same path.
+# Launch the adjacent hyper-electron for desktop, AppImage and unpacked builds.
+# On WSLg, hyper-start.mjs applies the shared hyper-ozone.mjs display policy.
 set -eu
 root=$(dirname -- "$(readlink -f -- "$0")")
 # Avoid starting Node for non-WSLg launches. The JS policy owns socket and flag selection.

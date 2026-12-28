@@ -55,8 +55,9 @@ function edgeStrength({width, height, data}: Pixels) {
 }
 
 /** Example: calibrateTitle([a,b,c]) measures noise before checking a deliberately blurred title. */
-export function calibrateTitle(frames: readonly [Pixels, Pixels, Pixels]) {
+export function calibrateTitle(frames: readonly [Pixels, Pixels, Pixels], pinned?: Pixels) {
   const [reference, b, c] = frames;
+  if (pinned && changedPixels(pinned, reference) !== 0) throw new Error('Frame differs from pinned title');
   const tolerance = Math.max(changedPixels(reference, b), changedPixels(reference, c));
   const edges = frames.map((frame) => edgeStrength(frame));
   const minimum = Math.min(...edges);

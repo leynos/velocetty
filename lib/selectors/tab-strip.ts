@@ -76,4 +76,4 @@ export const selectActiveSurface = (state: HyperState): ActiveSurface =>
  * existing title row on Linux. Multiple terminals already reserve a tab row.
  */
 export const sharesTerminalTitleRow = (tabs: readonly ITab[], onMac: boolean): boolean =>
-  !onMac && tabs.length === 2 && tabs[0].isActive && tabs[1].tabType === 'settings';
+  !onMac && tabs.length === 2 && tabs[0].tabType === 'terminal' && tabs[0].isActive && tabs[1].tabType === 'settings';

@@ -31,6 +31,12 @@ HIDPI_FORCE_SCALE=1.25 xvfb-run -a -s '-screen 0 2800x1900x24' \
   bun "$probe" "$OUT/125" x11
 ```
 
+At 2× the first title frame must match the committed
+[reference](evidence/hidpi-chrome/title.png) pixel for pixel. The probe pins
+Electron 45.2.1, zoom 1.2, the fixture digest and the image digest. Review a
+new capture before changing any pin. This catches stable blur across all three
+frames. Other scales check repeatability and deliberate damage only.
+
 ## What to compare
 
 The probe requests 900 × 600 logical pixels, keeps the Linux zoom of 1.2 and

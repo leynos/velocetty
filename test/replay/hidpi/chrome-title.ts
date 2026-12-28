@@ -82,6 +82,20 @@ async function enlargementControl(trial: TitleTrial, check: Calibration) {
   return enlarged;
 }
 
+// Repeated frames alone would accept a consistently blurred build.
+async function pinnedTitle({app, display, fixtureId}: TitleTrial) {
+  if (display.scaleFactor !== 2) return;
+  const png = await readFile(new URL('../../../docs/evidence/hidpi-chrome/title.png', import.meta.url));
+  const reference = z.object({
+    electron: z.literal('45.2.1'),
+    zoom: z.literal(1.2),
+    fixture: z.literal('199e617fa834a9ef2bc75e04fac656cb70cc1446fc8740ac2a7a5e4324f056f5'),
+    sha256: z.literal('bec49b4fc9f0c4099b9aac1f2247c8af00c93f0257ab4c89e39ff58941383555')
+  });
+  reference.parse({electron: display.versions.electron, zoom: display.zoom, fixture: fixtureId, sha256: digest(png)});
+  return decodeInApp(app, png);
+}
+
 /**
  * Compare the first inactive tab label with deliberate damage.
  * Example: titleCheck(trial) also checks a doubled reference when supplied.
@@ -101,7 +115,8 @@ export async function titleCheck(trial: TitleTrial) {
   const png = await encode(app, reference);
   await save('title.png', png);
   const capture = async () => crop(await decodeInApp(app, await captureFrame(app, page)), area);
-  const check = calibrateTitle([reference, await capture(), await capture()]);
+  const pinned = await pinnedTitle(trial);
+  const check = calibrateTitle([reference, await capture(), await capture()], pinned);
   const blur = await blurControl(trial, capture, check);
   const enlarged = await enlargementControl(trial, check);
   return {
@@ -110,6 +125,7 @@ export async function titleCheck(trial: TitleTrial) {
     area,
     fixture: fixtureId,
     sha256: digest(png),
+    pinnedReference: Boolean(pinned),
     tolerance: check.tolerance,
     edges: check.edges,
     blur,
