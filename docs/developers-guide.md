@@ -1617,8 +1617,8 @@ root `chrome-sandbox` from that copy. nFPM adds the staged Electron helper as a
 separate file with owner and group `root` and mode `04755`. The original
 staging tree is unchanged. Archive checks confirm that this is the only setuid
 or setgid entry in either format. The disposable-container smoke test checks
-the installed ownership and mode, then launches Hyper without disabling
-Chromium's sandbox.
+the installed ownership and mode. A separate VM launches Hyper with Chromium's
+sandbox enabled.
 
 The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
@@ -1642,16 +1642,24 @@ It rebuilds both packages, extracts them into temporary directories under
 bash test/e2e/linux-packages.sh
 ```
 
-The deep Linux job then runs `bash test/e2e/linux-package-installed.sh`. Use
+For pull requests and pushes, the Linux build also creates an x64 Debian
+package and uploads it to `linux-package-sandboxed-launch`. That job runs on a
+separate GitHub-hosted Ubuntu VM. `test/e2e/linux-package-installed-vm.sh`
+installs the package, checks the root-owned mode-04755 sandbox helper, launches
+the installed app as the unprivileged runner under Xvfb, checks the renderer
+and package-owned CLI markers, then removes the package. The app launch keeps
+Chromium's sandbox enabled.
+
+The deep Linux job also runs `bash test/e2e/linux-package-installed.sh`. Use
 Docker with access to the distribution images and package repositories. Keep
 the current build in `dist/app` alongside its unpacked stage and both archives.
 The script compares the staged CLI installer with the local build before
 copying the packages into disposable containers.
 
-The test installs the Debian package on Ubuntu 24.04 and the RPM on Fedora 43.
-It checks the system link, runs the CLI, starts the installed application under
-Xvfb and verifies that a writable local directory gains no competing link. It
-removes each package and checks both link locations again.
+The container test installs the Debian package on Ubuntu 24.04 and the RPM on
+Fedora 43. It checks the system link, runs the CLI and verifies that a writable
+local directory gains no competing link. It removes each package and checks
+both link locations again.
 
 On a disposable target system, install the native package and check that
 `gio mime x-scheme-handler/ssh` lists `hyper.desktop`. Launch Hyper and run a

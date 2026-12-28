@@ -36,20 +36,8 @@ test ! -e /usr/local/bin/hyper && test ! -L /usr/local/bin/hyper
 # The installed CLI script must dispatch through its package-owned link.
 test "$(runuser -u packagecheck -- /usr/bin/hyper version)" = "$version"
 
-# The shipped production entry emits this marker after the renderer loads.
-# Its normal startup also calls installCLI(false), whose report proves that
-# the package-owned link took precedence while a local link was writable.
-status=0
-runuser -u packagecheck -- env -u ELECTRON_IS_DEV -u APPIMAGE RUN_E2E=1 \
-  timeout --kill-after=5s 25s xvfb-run -a /opt/Hyper/hyper \
-  --disable-gpu > /package-app.log 2>&1 || status=$?
-test "$status" = 124 || { cat /package-app.log; exit 1; }
-grep -F '[e2e] renderer-ready' /package-app.log
-grep -F 'The system package provides /usr/bin/hyper.' /package-app.log
-if grep -F '[e2e][renderer-error]' /package-app.log; then
-  cat /package-app.log
-  exit 1
-fi
+# Chromium needs namespaces unavailable in the package containers.
+# The dedicated hosted VM tests the installed GUI with its sandbox enabled.
 test ! -e /usr/local/bin/hyper && test ! -L /usr/local/bin/hyper
 
 case "$format" in
@@ -59,4 +47,4 @@ esac
 test ! -e /opt/Hyper/resources/bin/hyper
 test ! -e /usr/bin/hyper && test ! -L /usr/bin/hyper
 test ! -e /usr/local/bin/hyper && test ! -L /usr/local/bin/hyper
-echo "Installed $format package passed CLI, startup and removal smoke"
+echo "Installed $format package passed CLI and removal smoke"
