@@ -46,5 +46,7 @@ const rpc = {
     forward(input);
   }
 };
-registerWindowDrops(contents, rpc, 'linux');
+registerWindowDrops(contents, rpc, 'linux', ({category}) =>
+  assert.fail(`Unexpected dropped link refusal: ${category}`)
+);
 process.stdout.write(JSON.stringify(messages));

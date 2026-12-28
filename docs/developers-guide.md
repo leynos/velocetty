@@ -1219,7 +1219,15 @@ since the URL parser can discard tabs and line breaks. For HTTP(S), forward
 `parsed.href`. For a file URL, validate percent escapes and UTF-8 strictly with
 `decodeURIComponent`, checking for controls in the decoded path. Pass the
 original parsed URL to `fileURLToPath` with the selected platform and check the
-converted path again. Never log a dropped URL or a parser error.
+converted path again.
+
+On refusal, the window reports one warning through its injected sink. The
+operation is `dropped-link`, the handler is `will-navigate` or `window-open`,
+and the category is `control-character`, `invalid-encoding`, `malformed-url` or
+`unsupported-scheme`. The warning describes refusal as session input, even if
+the window-open handler allows the open. Never log a URL, path, decoded text or
+parser error. The exact field checks in `test/unit/window-drops.test.ts` cover
+both handlers.
 
 On success, the window emits `session data send` once with `uid: null`, the
 validated `data` and `escaped: true`. The renderer selects the session. Its

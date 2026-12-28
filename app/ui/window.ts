@@ -245,7 +245,9 @@ export function newWindow(
     }
   });
 
-  registerWindowDrops(window.webContents, rpc, process.platform);
+  registerWindowDrops(window.webContents, rpc, process.platform, (warning) =>
+    console.warn('[Window] Refused dropped link', warning)
+  );
 
   // expose internals to extension authors
   window.rpc = rpc;
