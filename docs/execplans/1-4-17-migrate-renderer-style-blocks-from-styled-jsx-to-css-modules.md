@@ -134,6 +134,11 @@ files will contain `<style jsx>` tags.
 
 ### Retrospective
 
+On 28 December 2026 the compatibility review identified 49 retired names.
+[ADR 012](../adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md)
+records the supported hooks and migration policy. The packaged selector test
+checks the emitted classes against `SUPPORTED_STYLE_HOOKS`.
+
 - The migration pattern worked well: static styles to modules, dynamic values
   to CSS custom properties, platform conditionals to modifier classes.
 - Preserving legacy class names added some verbosity but ensured compatibility.

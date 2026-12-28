@@ -3,6 +3,8 @@
  * The scanner is deliberately lexical: live declaration values can be reported,
  * while escaped selectors and selectors assembled at runtime cannot be seen.
  */
+//@ option string-semantics javascript-utf16
+//@ option dafny-library local
 
 /** Source text and coordinates use UTF-16 throughout, including the proof. */
 type CodeUnit = number;

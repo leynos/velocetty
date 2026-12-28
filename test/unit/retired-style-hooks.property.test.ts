@@ -35,15 +35,21 @@ const place = (name: string, placement: Placement): PlacedFragment => {
   }
 };
 
-test('reports exactly the lexically live placements of every retired name', () => {
-  const choices = fc.array(fc.constantFrom(...placements), {minLength: names.length, maxLength: names.length});
+// Shuffle the whole registry and a balanced set of contexts independently.
+// Every case exercises the full vocabulary, including negative placements.
+const shuffled = <T>(items: readonly T[]) =>
+  fc.shuffledSubarray([...items], {minLength: items.length, maxLength: items.length});
+const contexts = names.map((_, index) => placements[index % placements.length] ?? 'selector');
+
+test('reports each live retired name once in order of first occurrence', () => {
   fc.assert(
-    fc.property(choices, (selection) => {
-      expect(selection).toHaveLength(names.length);
-      const fragments = names.map((name, index) => place(name, selection[index] ?? 'selector'));
+    fc.property(shuffled(names), shuffled(contexts), (order, selection) => {
+      expect(new Set(selection)).toEqual(new Set(placements));
+      const fragments = order.map((name, index) => place(name, selection[index] ?? 'selector'));
       const css = fragments.map(({fragment}) => fragment).join(';\n');
-      const expected = names.filter((_, index) => fragments[index]?.isLive);
-      expect(findRetiredStyleHooks(css).map(({hook}) => hook.className)).toEqual(expected);
+      const expected = order.filter((_, index) => fragments[index]?.isLive);
+      // Repeating the sheet makes every live name a duplicate.
+      expect(findRetiredStyleHooks(`${css};\n${css}`).map(({hook}) => hook.className)).toEqual(expected);
     }),
     {numRuns: process.env.CSS_SCANNER_STRESS === '1' ? 10_000 : 100, seed: 20_261_227}
   );
