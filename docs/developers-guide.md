@@ -1976,6 +1976,32 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Linux HiDPI baseline
+
+Use a Linux desktop with Bash, Bun, `xprop` and a Wayland compositor. Run
+`bun run test:e2e:prepare` first. Set `OUT` to a private evidence directory.
+Run a separate launch for each combination of backend and renderer.
+
+```bash
+bun test/replay/hidpi/run.ts "$OUT/default-canvas" default canvas
+bun test/replay/hidpi/run.ts "$OUT/wayland-webgl" wayland webgl
+```
+
+The driver accepts `default`, `x11` or `wayland` and `canvas` or `webgl`. In
+the same directory, `launch.ts` configures the disposable profile, `display.ts`
+inspects surface and renderer evidence, `grid.ts` checks terminal contents and
+`raster.ts` compares captured pixels.
+
+- Set `HIDPI_EXECUTABLE` to the absolute packaged executable path to replace
+  the development entry.
+- Set `HIDPI_FORCE_SCALE` to `1` or `2` only for synthetic scale controls.
+- Set `HIDPI_SWIFTSHADER=1` to request software ANGLE rendering.
+- Set `HIDPI_REFERENCE_1X` to a comparable 1× run directory when checking
+  whether a 2× trial rejects a doubled bitmap.
+- Set `HIDPI_HOST_CAPTURE=1` to request an external capture of the disposable
+  window. Follow the [HiDPI baseline procedure](hidpi-baseline.md) to supply
+  the image and interpret the observations.
+
 ### Real Electron terminal replay
 
 The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0

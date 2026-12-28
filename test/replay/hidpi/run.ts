@@ -1,29 +1,26 @@
 /** @file Measure a single Linux application launch. Example: bun test/replay/hidpi/run.ts "$REPORT" default canvas */
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {_electron, type ElectronApplication, type Page} from 'playwright';
+import type {ElectronApplication, Page} from 'playwright';
 import xterm from '../../../node_modules/xterm/package.json';
-import {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
+import {configuration, launch, type Configuration} from './launch';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {fingerprint} from '../compare';
 import {snapshot} from '../probe';
 import {deliver, prepare, waitForFit} from '../pty';
+import {localPtyFiles} from '../pty-files';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
-import {changedPixels, decode, digest, hasImageTile, negativeControl} from './raster';
+import {controlDecision, changedPixels, decode, digest, hasImageTile, negativeControl} from './raster';
 
-const [directory, backend, renderer] = process.argv.slice(2);
-if (!directory || !['default', 'x11', 'wayland'].includes(backend) || !['canvas', 'webgl'].includes(renderer))
-  throw new Error('Expected a new evidence folder, default|x11|wayland and canvas|webgl');
-const binary = process.env.HIDPI_EXECUTABLE;
-const scale = process.env.HIDPI_FORCE_SCALE;
-if (scale && scale !== '1' && scale !== '2') throw new Error('Only synthetic 1× and 2× controls are supported');
-const args = [
-  ...(backend === 'default' ? [] : [`--ozone-platform=${backend}`]),
-  ...(scale ? [`--force-device-scale-factor=${scale}`] : []),
-  ...(process.env.HIDPI_SWIFTSHADER === '1' ? ['--use-angle=swiftshader'] : []),
-  ...(binary ? [] : ['dist/app/e2e-entry.mjs'])
-];
+const config = configuration(process.argv.slice(2), process.env);
+const {directory} = config;
+const lookup = async (id: number) => {
+  const result = await promisify(execFile)('xprop', ['-id', String(id), '_NET_WM_PID'], {timeout: 3000});
+  return result.stdout;
+};
 const save = (name: string, data: Buffer | string) => writeFile(path.join(directory, name), data, {flag: 'wx'});
 const saveJson = (name: string, data: unknown) => save(name, JSON.stringify(data, null, 2));
 
@@ -67,7 +64,7 @@ async function frames(app: ElectronApplication, page: Page) {
 }
 
 async function hostCapture(app: ElectronApplication) {
-  if (process.env.HIDPI_HOST_CAPTURE !== '1') return null;
+  if (!config.hostCapture) return null;
   // Target only this disposable window when capturing from the host.
   const title = `Velocetty-HiDPI-${app.process().pid}`;
   await app.evaluate(({BrowserWindow}, label) => BrowserWindow.getAllWindows()[0].setTitle(label), title);
@@ -80,7 +77,7 @@ async function hostCapture(app: ElectronApplication) {
 }
 
 async function prepareGrid(app: ElectronApplication, page: Page, home: string) {
-  await prepare(page, home);
+  await prepare(page, home, null, localPtyFiles);
   // Wait for the debounced application fit after an actual viewport change.
   await app.evaluate(({BrowserWindow}) => {
     const win = BrowserWindow.getAllWindows()[0];
@@ -101,7 +98,7 @@ async function prepareGrid(app: ElectronApplication, page: Page, home: string) {
   }, geometry);
   await paint(page);
   await waitForCondition(faded, 8000, 'Resize notification remains visible');
-  await deliver(page, home, grid, grid.length);
+  await deliver(page, home, grid, {offset: grid.length, io: localPtyFiles});
 }
 
 async function checkGrid(page: Page) {
@@ -118,27 +115,68 @@ async function checkGrid(page: Page) {
 }
 
 async function measure(app: ElectronApplication, home: string) {
-  const protocol = observeWayland(app);
-  const page = await app.firstWindow();
-  await prepareGrid(app, page, home);
-  const {first, deviations, hashes} = await frames(app, page);
-  const cells = await checkGrid(page);
-  const pane = await inspectPane(page);
-  const window = await inspectWindow(app, protocol);
-  const tolerance = Math.max(...deviations);
-  let control = null;
-  if (process.env.HIDPI_REFERENCE_1X) {
-    if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
-    const {image, png} = await negativeControl(app, process.env.HIDPI_REFERENCE_1X, {
+  const protocol = observeWayland(app.process().stderr);
+  try {
+    const page = await app.firstWindow();
+    await prepareGrid(app, page, home);
+    const {first, deviations, hashes} = await frames(app, page);
+    const cells = await checkGrid(page);
+    const pane = await inspectPane(page);
+    const window = await inspectWindow(app, protocol, lookup);
+    let changed = null;
+    if (config.reference) {
+      if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
+      const {image, png} = await negativeControl(app, config.reference, {
+        cells,
+        renderer: pane.renderer,
+        zoom: window.zoom
+      });
+      await save('enlarged.png', png);
+      changed = changedPixels(first, image);
+    }
+    const report = buildReport({
+      config,
+      window,
+      pane,
       cells,
-      renderer: pane.renderer,
-      zoom: window.zoom
+      first,
+      hashes,
+      deviations,
+      changed,
+      host: await hostCapture(app)
     });
-    await save('enlarged.png', png);
-    const changed = changedPixels(first, image);
-    control = {changed, rejected: changed > tolerance};
+    await saveJson('report.json', report);
+    console.log(JSON.stringify(report));
+    if (report.control && !report.control.rejected) throw new Error('The raster oracle accepted a bitmap enlargement');
+  } finally {
+    protocol.dispose();
   }
-  const report = {
+}
+
+type Observations = {
+  config: Configuration;
+  window: Awaited<ReturnType<typeof inspectWindow>>;
+  pane: Awaited<ReturnType<typeof inspectPane>>;
+  cells: string;
+  first: {width: number; height: number};
+  hashes: string[];
+  deviations: number[];
+  changed: number | null;
+  host: Awaited<ReturnType<typeof hostCapture>>;
+};
+
+function buildReport({
+  config: {backend, renderer, args},
+  window,
+  pane,
+  cells,
+  first,
+  hashes,
+  deviations,
+  changed,
+  host
+}: Observations) {
+  return {
     requested: {backend, renderer, args},
     workspaceXterm: xterm.version,
     window,
@@ -148,45 +186,10 @@ async function measure(app: ElectronApplication, home: string) {
     physical: {width: first.width, height: first.height},
     frames: hashes,
     deviations,
-    tolerance,
-    control,
-    host: await hostCapture(app)
+    ...controlDecision(deviations, changed),
+    host
   };
-  await saveJson('report.json', report);
-  console.log(JSON.stringify(report));
-  if (control && !control.rejected) throw new Error('The raster oracle accepted a bitmap enlargement');
 }
 
 await mkdir(directory);
-const profile = await createIsolatedE2EEnvironment();
-try {
-  await profile.seedFile({
-    configDir: profile.velocettyConfigDir,
-    fileName: 'config.json5',
-    contents: JSON.stringify({
-      config: {
-        shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc'],
-        fontFamily: 'DejaVu Sans Mono',
-        fontSize: 14,
-        imageSupport: true,
-        webGLRenderer: renderer === 'webgl',
-        webGLRendererMaxContexts: 1
-      },
-      plugins: [],
-      localPlugins: []
-    })
-  });
-  const app = await _electron.launch({
-    executablePath: path.resolve(binary ?? 'node_modules/electron/dist/electron'),
-    args,
-    env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1', SHELL: '/bin/bash', WAYLAND_DEBUG: 'client'}
-  });
-  try {
-    await measure(app, profile.tempHome);
-  } finally {
-    await app.close();
-  }
-} finally {
-  await profile.cleanup();
-}
+await launch(config, measure);

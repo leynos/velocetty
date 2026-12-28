@@ -86,3 +86,10 @@ export async function negativeControl(app: ElectronApplication, directory: strin
   );
   return {image, png: Buffer.from(encoded, 'base64')};
 }
+
+/** Example: a change equal to the largest observed deviation is inconclusive. */
+export function controlDecision(deviations: readonly number[], changed: number | null) {
+  if (deviations.length === 0) throw new Error('Missing repeated frame comparisons');
+  const tolerance = Math.max(...deviations);
+  return {tolerance, control: changed === null ? null : {changed, rejected: changed > tolerance}};
+}

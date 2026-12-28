@@ -1,41 +1,74 @@
 /** @file Observe the synthetic pane's existing drawing surfaces and compositor evidence. */
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import type {Readable} from 'node:stream';
 import type {ElectronApplication, Page} from 'playwright';
 import {drawingBuffers} from '../contexts';
 
-/** Example: observeWayland(app) retains protocol facts, never surface titles or user data. */
-export function observeWayland(app: ElectronApplication) {
-  const result = {attached: false, scales: new Set<number>(), protocols: new Set<string>()};
-  let tail = '';
-  app.process().stderr?.on('data', (chunk: Buffer) => {
-    const lines = (tail + chunk.toString()).split('\n');
-    tail = (lines.pop() ?? '').slice(-1024);
-    for (const line of lines) {
-      if (/wl_surface[@#]\d+\.attach\(wl_buffer/.test(line)) result.attached = true;
-      const scale = /(?:wl_output[@#]\d+\.scale|wl_surface[@#]\d+\.set_buffer_scale)\((\d+)\)/.exec(line);
-      if (scale) result.scales.add(Number(scale[1]));
-      const protocol =
-        /"(wl_output|wl_compositor|wp_fractional_scale_manager_v1|wp_viewporter|xdg_wm_base)", (\d+)/.exec(line);
-      if (protocol) result.protocols.add(`${protocol[1]} v${protocol[2]}`);
-    }
-  });
-  return () => ({attached: result.attached, scales: [...result.scales], protocols: [...result.protocols]});
+type Evidence = {attached: boolean; scales: Set<number>; protocols: Set<string>};
+
+/** Example: retainProtocol records the integer in wl_output@2.scale(2), never a window title. */
+export function retainProtocol(result: Evidence, line: string) {
+  if (/wl_surface[@#]\d+\.attach\(wl_buffer/.test(line)) result.attached = true;
+  const scale = /(?:wl_output[@#]\d+\.scale|wl_surface[@#]\d+\.set_buffer_scale)\((\d+)\)/.exec(line);
+  if (scale) result.scales.add(Number(scale[1]));
+  const protocol = /"(wl_output|wl_compositor|wp_fractional_scale_manager_v1|wp_viewporter|xdg_wm_base)", (\d+)/.exec(
+    line
+  );
+  if (protocol) result.protocols.add(`${protocol[1]} v${protocol[2]}`);
 }
 
-async function ownsXWindow(id: number, pid: number) {
-  if (!id) return false;
+/** Example: subscribe to Electron stderr before the first window and dispose after capture. */
+export function observeWayland(stream: Readable | null) {
+  const result = {attached: false, scales: new Set<number>(), protocols: new Set<string>()};
+  let tail = '';
+  const onChunk = (chunk: Buffer) => {
+    const lines = (tail + chunk.toString()).split('\n');
+    tail = (lines.pop() ?? '').slice(-1024);
+    for (const line of lines) retainProtocol(result, line);
+  };
+  stream?.on('data', onChunk);
+  return {
+    read: () => ({attached: result.attached, scales: [...result.scales], protocols: [...result.protocols]}),
+    dispose: () => {
+      stream?.off('data', onChunk);
+    }
+  };
+}
+
+type Lookup = (id: number) => Promise<string>;
+type Ownership = {kind: 'owned' | 'foreign'} | {kind: 'unavailable'; cause: unknown};
+
+/** Example: a failed xprop lookup cannot prove that the application uses Wayland. */
+export async function xOwnership(id: number, pid: number, lookup: Lookup): Promise<Ownership> {
+  // A null native handle supplies no XID to query on native Wayland.
+  if (!id) return {kind: 'foreign'};
   try {
-    const {stdout} = await promisify(execFile)('xprop', ['-id', String(id), '_NET_WM_PID'], {timeout: 3000});
-    return stdout.trim() === `_NET_WM_PID(CARDINAL) = ${pid}`;
-  } catch {
-    // Missing X11 utilities or a compositor with no Xwayland leave the backend unconfirmed.
-    return false;
+    const result = await lookup(id);
+    const owner = /^_NET_WM_PID\(CARDINAL\) = (\d+)$/.exec(result.trim());
+    if (!owner) throw new Error('Missing X11 owner property');
+    return {kind: Number(owner[1]) === pid ? 'owned' : 'foreign'};
+  } catch (error) {
+    return {kind: 'unavailable', cause: error};
   }
 }
 
-/** Example: inspectWindow(app, protocol) validates an X11 window ID against the application PID. */
-export async function inspectWindow(app: ElectronApplication, protocol: ReturnType<typeof observeWayland>) {
+/** Example: conflicting positive evidence from both compositors is unconfirmed. */
+export function backendFor(ownership: Ownership['kind'], attached: boolean) {
+  if (ownership === 'unavailable' || (ownership === 'owned') === attached) return 'unconfirmed';
+  return attached ? 'wayland' : 'x11';
+}
+
+/** Example: two observed buffers do not uniquely identify a single pane's renderer. */
+export function rendererFor(buffers: number, textLayer: boolean) {
+  if (buffers === 1) return 'webgl';
+  return buffers === 0 && textLayer ? 'canvas' : 'unconfirmed';
+}
+
+/** Example: inspectWindow(app, protocol, lookup) checks an XID against the application PID. */
+export async function inspectWindow(
+  app: ElectronApplication,
+  protocol: ReturnType<typeof observeWayland>,
+  lookup: Lookup
+) {
   const {handle, pid, ...info} = await app.evaluate(({app: electron, BrowserWindow, screen}) => {
     const window = BrowserWindow.getAllWindows()[0];
     const display = screen.getDisplayMatching(window.getBounds());
@@ -52,10 +85,10 @@ export async function inspectWindow(app: ElectronApplication, protocol: ReturnTy
       gpu: electron.getGPUFeatureStatus()
     };
   });
-  const x11 = await ownsXWindow(handle, pid);
-  const wayland = protocol();
-  const connected = x11 ? 'x11' : 'wayland';
-  const backend = x11 === wayland.attached ? 'unconfirmed' : connected;
+  const ownership = await xOwnership(handle, pid, lookup);
+  const wayland = protocol.read();
+  const backend = backendFor(ownership.kind, wayland.attached);
+  const x11 = ownership.kind === 'unavailable' ? null : ownership.kind === 'owned';
   return {...info, backend, x11, wayland};
 }
 
@@ -85,7 +118,6 @@ export async function inspectPane(page: Page) {
     };
   });
   const canvas = metrics.canvases.some((item) => item.layer === 'xterm-text-layer');
-  const fallback = canvas ? 'canvas' : 'unconfirmed';
-  const renderer = buffers.length === 1 ? 'webgl' : fallback;
+  const renderer = rendererFor(buffers.length, canvas);
   return {...metrics, renderer, drawingBuffers: buffers};
 }

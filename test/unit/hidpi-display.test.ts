@@ -1,0 +1,71 @@
+/**
+ * @file Exercise the Linux backend, renderer and launch decisions without opening a window.
+ * Model streamed protocol evidence and distinguish failed lookups from foreign windows.
+ */
+import {expect, test} from 'bun:test';
+import {PassThrough} from 'node:stream';
+import {backendFor, observeWayland, rendererFor, xOwnership} from '../replay/hidpi/display';
+import {configuration} from '../replay/hidpi/launch';
+import {controlDecision} from '../replay/hidpi/raster';
+
+test('only one positive backend signal identifies the compositor', () => {
+  for (const [state, absent, present] of [
+    ['owned', 'x11', 'unconfirmed'],
+    ['foreign', 'unconfirmed', 'wayland'],
+    ['unavailable', 'unconfirmed', 'unconfirmed']
+  ] as const) {
+    expect(backendFor(state, false)).toBe(absent);
+    expect(backendFor(state, true)).toBe(present);
+  }
+});
+
+test('failed owner lookup retains its cause and cannot attest Wayland', async () => {
+  const failure = new Error('xprop unavailable');
+  const result = await xOwnership(1, 15, async () => {
+    throw failure;
+  });
+  expect(result).toEqual({kind: 'unavailable', cause: failure});
+  const missing = await xOwnership(1, 15, async () => 'no property');
+  expect(missing.kind).toBe('unavailable');
+  for (const pid of [15, 16]) {
+    const owner = await xOwnership(1, 15, async () => `_NET_WM_PID(CARDINAL) = ${pid}\n`);
+    expect(owner.kind).toBe(pid === 15 ? 'owned' : 'foreign');
+  }
+});
+
+test('renderer evidence distinguishes Canvas from ambiguous buffer counts', () => {
+  for (const layer of [true, false]) {
+    expect(rendererFor(1, layer)).toBe('webgl');
+    expect(rendererFor(2, layer)).toBe('unconfirmed');
+    expect(rendererFor(0, layer)).toBe(layer ? 'canvas' : 'unconfirmed');
+  }
+});
+
+test('the protocol reader retains bounded facts across partial lines and detaches', () => {
+  const input = new PassThrough();
+  const listener = observeWayland(input);
+  input.write('wl_registry@2.global(3, "wl_output", 4)\nxdg_toplevel@3.set_title("private")\nwl_surface@3.set_buffer_');
+  input.write('scale(2)\nwl_output#6.scale(2)\nwl_surface#3.attach(wl_buffer#2, 0, 0)\n');
+  listener.dispose();
+  input.end('wl_output#6.scale(1)\n');
+  expect(listener.read()).toEqual({attached: true, scales: [2], protocols: ['wl_output v4']});
+  expect(input.listenerCount('data')).toBe(0);
+});
+
+test('synthetic launch overrides require supported scales and an explicit backend', () => {
+  expect(configuration(['out', 'default', 'canvas'], {}).args).toEqual(['dist/app/e2e-entry.mjs']);
+  const env = {HIDPI_FORCE_SCALE: '2', HIDPI_EXECUTABLE: 'hyper'};
+  expect(configuration(['out', 'wayland', 'webgl'], env).args).toEqual([
+    '--ozone-platform=wayland',
+    '--force-device-scale-factor=2'
+  ]);
+  expect(() => configuration(['out', 'wayland', 'webgl'], {HIDPI_FORCE_SCALE: '3'})).toThrow('synthetic');
+  expect(() => configuration(['out', 'invalid', 'webgl'], {})).toThrow('Expected');
+});
+
+test('an enlargement must exceed the largest repeated-frame deviation', () => {
+  expect(controlDecision([2, 4, 1], 4)).toEqual({tolerance: 4, control: {changed: 4, rejected: false}});
+  expect(controlDecision([4, 1], 5).control?.rejected).toBe(true);
+  expect(controlDecision([4, 1], null).control).toBeNull();
+  expect(() => controlDecision([], 3)).toThrow('Missing');
+});

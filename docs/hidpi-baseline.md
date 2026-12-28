@@ -48,6 +48,21 @@ Compare RGB at native size, then against the deliberately doubled control.
 Reject occluded captures. The driver records the host image dimensions and
 digest. Pixel alignment is a separate check.
 
+## Interpret missing evidence
+
+The probe identifies X11 by matching the native window's process ID. An
+unavailable lookup or conflicting evidence yields `unconfirmed`. The probe
+accepts a Wayland buffer attachment when there is no X11 handle or another
+process owns that X11 window. An ambiguous buffer count also leaves the
+renderer unconfirmed. Retain these outcomes as gaps in coverage.
+
+Live Electron runs exercise the `waitForFit` barrier in `prepareGrid`. The
+setup resizes the disposable terminal before writing the fixture. Subsequent
+calls to `inspectPane`, `snapshot` and `drawingBuffers` read existing state.
+They must never acquire a new context or resize the terminal. The Wayland
+observer detaches after measurement and records only attachment, scales and
+protocol versions.
+
 ## Measurements on 28 December 2026
 
 The development and packaged renderer bundles matched at SHA-256
@@ -96,3 +111,13 @@ and 1516 × 545. Its doubled control differed by 72,268 pixels. Native GPU
 WebGL, Windows at an explicitly verified 200% setting, matched Manday
 typography at both scales, fractional and mixed displays, and native Linux
 desktop comparisons remain open. Keep these gaps visible in #453 and #458.
+
+## Synthetic X11 control after the probe changes
+
+On 28 December 2026 the Electron 45.2.1 development entry ran under Xvfb with
+SwiftShader selected and the Canvas renderer confirmed. Forced scales 1 and 2
+yielded 800 × 400 and 1600 × 800 application images. Neither trial showed any
+changed pixels between its three frames. The doubled 1× image differed from the
+2× capture by 72,368 pixels. Both trials had the same terminal cell
+fingerprint. This checks the comparison algorithm independently of WSLg scale
+negotiation.
