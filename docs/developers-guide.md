@@ -1000,9 +1000,21 @@ There is no single-instance lock. macOS delivers `open-url`. In
 `app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
 platform and system root. `inspectSshAddress` in `app/utils/ssh-address.ts`
 validates the URL and returns a destination containing only host, login and
-port. The queue holds that destination. Only the window's session adapter calls
-`buildLaunch` to construct arguments for the selected client. A refusal leaves
-the default session available.
+port. The queue holds that destination. The desktop launch adapter in
+`app/desktop-ssh-launch.ts` calls the injected builder to construct arguments
+for the selected client. It applies those main-owned SSH options to the
+decorated session options, then uses the session factory and announcement path
+from `app/ui/window-sessions.ts`. A refusal leaves the default session
+available.
+
+The same queue delivers operating-system file opens. When `open-file` reaches a
+window, `app/desktop-activation.ts` records the path permit against that
+window's `webContents` before emitting `open file`. `window-bootstrap.ts`
+checks the sending document and the process-owned permit for file inspection
+and consumes it for an explicit open. `window-sessions.ts` consumes the
+resulting one-shot directory grant when it creates a session, and restores the
+grant if the PTY factory fails. Window creation and desktop activation share
+the same permission store.
 
 `createLaunchFailureReporter` in `app/launch-failure.ts` coalesces requests for
 local recovery. In `app/utils/launch-diagnostics.ts`, `failureKind` classifies
@@ -1015,10 +1027,11 @@ early exits and local recovery starts, successes and failures. No destination
 or user data enters the counters.
 
 `app/window-opens.ts` owns the process queue. Its `bind` method associates a
-window with the main-process session factory. Window creation, full navigation
+window with its main-process activation ports. Window creation, full navigation
 and RPC initialization delimit the queue lifetime. In-page navigation keeps the
-receiver. Each SSH request reaches the bound factory directly, with its
-executable and arguments applied after decoration. A synchronous failure reports
+receiver. Each SSH request reaches the per-window launch port. It uses the same
+session factory as local sessions, with the system executable and SSH arguments
+applied after option decoration. A synchronous failure reports
 `ssh-launch-failed` with an allowlisted error `kind` and continues to the next
 activation. An empty window requests a default session. An existing SSH process
 that exits quickly never triggers a shell retry.
@@ -1053,9 +1066,11 @@ The dispatcher reaches every surface that runs a command:
 
 - `registerWindowSessions` in `app/ui/window-sessions.ts` receives its ports
   from `newWindow`. It owns the per-window `new`, `exit`, `resize`, `data` and
-  `info renderer` events. The `services.opens` queue comes from
-  `createOpenQueue` in `app/window-opens.ts`. Passing it into `newWindow` binds
-  queued desktop activations to the window before the renderer initializes.
+  `info renderer` events. It also supplies the prepared session factory and
+  announcement port used by the separate SSH launch adapter. The
+  `services.opens` binding comes from `createOpenQueue` in
+  `app/window-opens.ts`. Passing it into `newWindow` binds queued desktop
+  activations to the window before the renderer initializes.
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.

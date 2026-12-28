@@ -9,7 +9,8 @@ import path from 'node:path';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {registerWindowSessions, type SessionPorts, type SessionRpc} from '../../app/ui/window-sessions';
-import {sshLaunch} from '../../app/utils/ssh-launch';
+import {createDesktopSshLaunchPortFactory} from '../../app/desktop-ssh-launch';
+import {buildLaunch} from '../../app/utils/ssh-launch';
 import {asSessionId} from '../../app/utils/shared-ids';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -26,6 +27,7 @@ function fakeSession() {
     on: (_event: 'exit', handler: () => void) => {
       onExit = handler;
     },
+    once: (_event: 'ssh startup exit', _listener: (elapsedMs: number) => void) => {},
     exit: () => onExit?.(),
     resize: (size: {cols: number; rows: number}) => sizes.push(size),
     write: (value: string) => writes.push(value)
@@ -112,7 +114,7 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     forgetRenderer: (uid) => forgotten.push(uid)
   };
   const warnings: string[][] = [];
-  const launchSsh = registerWindowSessions({
+  const sessionFactory = registerWindowSessions({
     warn: (channel, category) => warnings.push([channel, category]),
     rpc,
     sessions,
@@ -121,7 +123,7 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     profileName: 'default',
     outputRouter: {attach: (uid, session) => attached.push([uid, session])}
   });
-  return {launchSsh, bus, events, sessions, created, attached, forgotten, samples, restoredDirectories, warnings};
+  return {sessionFactory, bus, events, sessions, created, attached, forgotten, samples, restoredDirectories, warnings};
 }
 
 function dispatchSessionStep(
@@ -322,17 +324,35 @@ test('an unapproved directory cannot override main-process session selection', (
 });
 
 test('overlapping SSH opens own distinct PTYs without waiting for file-session output', () => {
-  const {launchSsh, bus, created, sessions} = fixture();
-  const first = sshLaunch('ssh://alice@first.example:2222', '/usr/bin/ssh');
-  const second = sshLaunch('ssh://second.example', '/usr/bin/ssh');
-  if (!first || !second) throw new Error('Missing SSH fixture');
-  launchSsh(first);
+  const {sessionFactory, bus, created, sessions} = fixture();
+  const ssh = createDesktopSshLaunchPortFactory({
+    build: (destination) => buildLaunch(destination, '/usr/bin/ssh'),
+    startupExit: () => {}
+  })({
+    createOptions: sessionFactory.createOptions,
+    createSession: sessionFactory.createSession,
+    attachSession: sessionFactory.attachSession,
+    failed: () => {}
+  });
+  const first = {kind: 'destination', host: 'first.example', login: 'alice', port: '2222'} as const;
+  const second = {kind: 'destination', host: 'second.example', login: '', port: ''} as const;
+  ssh.launch(first);
   bus.emit('new', {cwd: '/chosen'});
-  launchSsh(second);
+  ssh.launch(second);
   expect(created).toHaveLength(3);
-  expect(created[0]).toMatchObject({...first, uid: 'generated-0'});
+  expect(created[0]).toMatchObject({
+    kind: 'ssh',
+    shell: '/usr/bin/ssh',
+    shellArgs: ['-l', 'alice', '-p', '2222', 'first.example'],
+    uid: 'generated-0'
+  });
   expect(created[1]).toMatchObject({cwd: '/chosen', shell: 'bash', uid: 'generated-1'});
-  expect(created[2]).toMatchObject({...second, uid: 'generated-2'});
+  expect(created[2]).toMatchObject({
+    kind: 'ssh',
+    shell: '/usr/bin/ssh',
+    shellArgs: ['second.example'],
+    uid: 'generated-2'
+  });
   expect([...sessions.values()].map((session) => session.writes)).toEqual([[], [], []]);
 });
 

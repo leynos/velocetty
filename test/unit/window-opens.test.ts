@@ -66,7 +66,7 @@ test('file and URL events before configuration wait for window routing', () => {
       () => 0,
       () => {}
     ),
-    executable: '/usr/bin/ssh'
+    log: {warn: () => {}, debug: () => {}}
   });
   let acknowledgements = 0;
   const event = {

@@ -1,21 +1,27 @@
 /** @file Schedule one main-process local-session recovery after failed desktop launches. */
-import {reportRecovery as logRecovery} from './utils/launch-diagnostics';
+import type {RecoveryOutcome} from './utils/launch-diagnostics';
 import type {BrowserWindow} from 'electron';
+
+type RecoveryReporter = (outcome: RecoveryOutcome, error?: unknown) => void;
 
 type LaunchFailurePorts = Readonly<{
   rpc: Pick<BrowserWindow['rpc'], 'emit'>;
   hasLiveSession: () => boolean;
   startLocalSession: () => void;
-  reportRecovery?: typeof logRecovery;
+  reportRecovery: RecoveryReporter;
   scheduleMicrotask?: (task: () => void) => void;
 }>;
+export type WindowLaunchFailureContext = Omit<LaunchFailurePorts, 'reportRecovery' | 'scheduleMicrotask'>;
+export type WindowLaunchFailureFactory = (context: WindowLaunchFailureContext) => () => void;
 
 /**
  * Creates a reporter that coalesces failures until the synchronous open queue drains.
  *
  * @example
  * ```ts
- * const reportFailure = createLaunchFailureReporter({rpc, hasLiveSession, startLocalSession});
+ * const reportFailure = createLaunchFailureReporter({
+ *   rpc, hasLiveSession, startLocalSession, reportRecovery: () => {}
+ * });
  * reportFailure();
  * ```
  */
@@ -23,7 +29,7 @@ export function createLaunchFailureReporter({
   rpc,
   hasLiveSession,
   startLocalSession,
-  reportRecovery = logRecovery,
+  reportRecovery,
   scheduleMicrotask = queueMicrotask
 }: LaunchFailurePorts) {
   let recoveryPending = false;

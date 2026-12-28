@@ -2,8 +2,9 @@
  * @file Register one window's session RPC handlers and own the session registry.
  *
  * window.ts supplies the registry and the adapters from window-session-ports.ts.
- * Session creation uses the decorated identifier consistently for output,
- * renderer events and cleanup. Session input follows the same registry.
+ * The returned factory is shared by local sessions and the main-process SSH
+ * launch adapter; both paths announce and clean up the same decorated session.
+ * Session input follows the same registry.
  */
 import type {SshLaunch} from '../utils/ssh-launch';
 import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
@@ -130,24 +131,19 @@ function createSessionWithDirectoryGrant<S extends WindowPty>(
   }
 }
 
-function requestedSession<S extends WindowPty>(
-  window: WindowSessions<S>,
-  request: sessionExtraOptions,
-  ssh?: SshLaunch
-) {
+function requestedSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
   const {sessions} = window;
   // Correlation belongs to the renderer request, outside decorated PTY options.
   const {requestId, ...launch} = parseSessionExtraOptions(request);
   const decorated = sessionOptions(window, launch);
-  // The main process owns the SSH executable and its arguments even after option decoration.
-  const options = ssh ? {...decorated, ...ssh} : decorated;
+  const options = decorated;
   const {uid} = options;
   if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
   return {options, directory: launch.cwd, requestId};
 }
 
-function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions, ssh?: SshLaunch) {
-  const launch = requestedSession(window, request, ssh);
+function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
+  const launch = requestedSession(window, request);
   const session = createSessionWithDirectoryGrant(
     window.ports,
     launch.options,
@@ -214,5 +210,11 @@ export function registerWindowSessions<S extends WindowPty>(window: WindowSessio
   rpc.on('resize', ({uid, cols, rows}) => sessions.get(uid)?.resize({cols, rows}));
   rpc.on('data', createSessionInputHandler({sessions, ...ports.input}));
   rpc.on('info renderer', ports.rendererInfo);
-  return (launch?: SshLaunch) => addSession(window, {}, launch);
+  return {
+    startLocalSession: () => start({}),
+    createOptions: () => requestedSession(window, {}).options,
+    createSession: (options: SessionOptions & SshLaunch) => ports.create(options),
+    attachSession: (session: S, options: SessionOptions & SshLaunch) =>
+      announceSession(window, session, {options, directory: undefined, requestId: undefined})
+  };
 }

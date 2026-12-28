@@ -152,13 +152,18 @@ test('Finder listeners are installed synchronously before the first configuratio
 
   expect(permissionStore).toBeLessThan(listener);
   expect(listener).toBeLessThan(firstAwait);
-  expect(start).toContain('startMainProcess({markerSink, fileSystem, permissions, opens});');
+  expect(start).toContain('startMainProcess({');
+  expect(start).toContain('createSshLaunchPort');
+  expect(start).toContain('createLaunchFailureReporter');
+  expect(start).toContain('sessionRuntime');
 
   const main = await readSource('app/start.ts');
   expect(main).toContain('windowBootstrapPorts(ownsDocument, permissions)');
-  expect(main).toContain('createWindowFactory(markerSink, diagnostics, execCommand, {permissions, opens})');
+  expect(main).toContain('type WindowActivationPorts = Pick<');
+  expect(main).toContain('windowPorts: WindowActivationPorts');
+  expect(main).toContain('createWindowFactory(markerSink, diagnostics, execCommand, windowPorts)');
   expect(main).not.toContain('registerDesktopOpens(app');
 
   const window = await readSource('app/ui/window.ts');
-  expect(window).toContain('windowSessionPorts(window.webContents, permissions)');
+  expect(window).toContain('windowSessionPorts(window.webContents, permissions, sessionRuntime)');
 });

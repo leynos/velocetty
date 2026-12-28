@@ -39,8 +39,10 @@ import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
-import type {DesktopOpens} from './desktop-opens';
+import type {DesktopWindowOpenBinding} from './desktop-opens';
 import type {OpenPermissionStore} from './open-permissions';
+import type {DesktopSshLaunchPortFactory} from './desktop-ssh-launch';
+import type {WindowLaunchFailureFactory} from './launch-failure';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
@@ -234,12 +236,18 @@ function createWindowBounds(options: WindowPlacement, cfg: configOptions): Brows
   return {width, height, x: startX, y: startY};
 }
 
+/** Window-scoped adapters installed by startup before the first window is built. */
+type WindowActivationPorts = Pick<
+  StartMainProcessOptions,
+  'permissions' | 'opens' | 'createSshLaunchPort' | 'createLaunchFailureReporter' | 'sessionRuntime'
+>;
+
 /** Builds the process-owned window factory after its stable command dispatcher exists. */
 function createWindowFactory(
   markerSink: E2EMarkerSink,
   diagnostics: BackpressureDiagnostics,
   execCommand: CommandDispatcher,
-  {permissions, opens}: Pick<StartMainProcessOptions, 'permissions' | 'opens'>
+  {permissions, opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime}: WindowActivationPorts
 ): CreateWindow {
   return function createWindow(
     fn?: (win: BrowserWindow) => void,
@@ -250,7 +258,17 @@ function createWindowFactory(
     const window = newWindow(
       createWindowBounds(options, cfg),
       cfg,
-      {execCommand, markerSink, outputDependencies: {diagnostics}, ownsDocument, permissions, opens},
+      {
+        execCommand,
+        markerSink,
+        outputDependencies: {diagnostics},
+        ownsDocument,
+        permissions,
+        opens,
+        createSshLaunchPort,
+        createLaunchFailureReporter,
+        sessionRuntime
+      },
       fn,
       profileName
     );
@@ -311,13 +329,12 @@ function registerMainProcessMenus(
 function startReadyApplication(
   markerSink: E2EMarkerSink,
   diagnostics: BackpressureDiagnostics,
-  permissions: OpenPermissionStore<BrowserWindow['webContents']>,
-  opens: DesktopOpens
+  windowPorts: WindowActivationPorts
 ): void {
   // Create the stable dispatcher first, then install its first table before a window loads.
   const commands = createReloadableDispatcher({});
   const execCommand = commands.dispatch;
-  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, {permissions, opens});
+  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, windowPorts);
   commands.refresh(buildMainCommandTable(createWindow, markerSink));
 
   createWindow();
@@ -340,8 +357,11 @@ export type StartMainProcessOptions = Readonly<{
   /** The one file-system port the process shares; start-up created it. */
   readonly fileSystem: ConfigFileSystemPort;
   /** The process-owned permits shared by OS opens, bootstrap and sessions. */
-  readonly opens: DesktopOpens;
+  readonly opens: DesktopWindowOpenBinding;
   readonly permissions: OpenPermissionStore<BrowserWindow['webContents']>;
+  readonly createSshLaunchPort: DesktopSshLaunchPortFactory;
+  readonly createLaunchFailureReporter: WindowLaunchFailureFactory;
+  readonly sessionRuntime: Readonly<{argv: readonly string[]; platform: NodeJS.Platform}>;
 }>;
 
 /**
@@ -357,10 +377,18 @@ export type StartMainProcessOptions = Readonly<{
  *
  * @example
  * ```ts
- * startMainProcess({markerSink: silentMarkerSink, fileSystem, permissions, opens});
+ * startMainProcess({markerSink: silentMarkerSink, fileSystem, permissions, opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime});
  * ```
  */
-export const startMainProcess = ({markerSink, fileSystem, permissions, opens}: StartMainProcessOptions): void => {
+export const startMainProcess = ({
+  markerSink,
+  fileSystem,
+  permissions,
+  opens,
+  createSshLaunchPort,
+  createLaunchFailureReporter,
+  sessionRuntime
+}: StartMainProcessOptions): void => {
   registerWindowBootstrap(windowBootstrapPorts(ownsDocument, permissions));
   const backpressureDiagnostics = createBackpressureDiagnostics();
   configureSettingsRuntime(fileSystem);
@@ -368,7 +396,15 @@ export const startMainProcess = ({markerSink, fileSystem, permissions, opens}: S
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
     installDevExtensions(isDev)
-      .then(() => startReadyApplication(markerSink, backpressureDiagnostics, permissions, opens))
+      .then(() =>
+        startReadyApplication(markerSink, backpressureDiagnostics, {
+          permissions,
+          opens,
+          createSshLaunchPort,
+          createLaunchFailureReporter,
+          sessionRuntime
+        })
+      )
       .catch((error) => {
         console.error('Error while loading devtools extensions', error);
       })

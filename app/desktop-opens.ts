@@ -1,55 +1,34 @@
-/** @file Deliver desktop file and SSH activations to the current or next window. */
+/** @file Register OS activation events and compose their process-queue routes. */
+import {
+  createDesktopActivationRoutes,
+  createDesktopQueueDiagnostics,
+  type DesktopOpenLogger
+} from './desktop-activation';
 import type {OpenPermissionStore} from './open-permissions';
-import {failureKind, type LaunchDiagnostics} from './utils/launch-diagnostics';
-import {inspectSshAddress} from './utils/ssh-address';
+import type {LaunchDiagnostics} from './utils/launch-diagnostics';
 import {sshArgument} from './utils/ssh-arguments';
-import {createOpenQueue} from './window-opens';
+import {createOpenQueue, type OpenQueue} from './window-opens';
 
-function desktopDiagnostics({recordLaunchOutcome, measure}: LaunchDiagnostics) {
-  return {
-    measureLaunch: (command: () => void) => measure('launch', command),
-    failed(error: unknown) {
-      recordLaunchOutcome('ssh-launch-failed');
-      console.warn('[desktop-open]', {category: 'ssh-launch-failed', kind: failureKind(error)});
-    },
-    queued(count: number) {
-      console.debug('[desktop-open]', {category: 'queued', count});
-    },
-    delivered(count: number) {
-      console.debug('[desktop-open]', {category: 'delivered', count});
-    }
-  };
-}
+export type DesktopWindowOpenBinding = Readonly<Pick<OpenQueue, 'bind'>>;
 
 /** Example: Linux launches one application process per desktop activation. */
 export function registerDesktopOpens(
   app: Electron.App,
-  {platform, argv}: Readonly<{platform: string; argv: string[]}>,
+  {platform, argv}: Readonly<{platform: string; argv: readonly string[]}>,
   permissions: Pick<OpenPermissionStore<Electron.WebContents>, 'permitOpen'>,
-  services: {diagnostics: LaunchDiagnostics; executable: string}
-) {
-  const {diagnostics} = services;
-  const queue = createOpenQueue(app, desktopDiagnostics(diagnostics));
-  const open = (url: string) => {
-    const launch = inspectSshAddress(url);
-    diagnostics.recordLaunchOutcome(launch.kind === 'destination' ? 'ssh-accepted' : 'ssh-rejected');
-    if (launch.kind === 'destination') queue.ssh(launch);
-    else console.warn('[desktop-open]', {category: 'invalid-ssh-url', reason: launch.reason});
-  };
+  services: Readonly<{diagnostics: LaunchDiagnostics; log: DesktopOpenLogger}>
+): DesktopWindowOpenBinding {
+  const queue = createOpenQueue(app, createDesktopQueueDiagnostics(services));
+  const routes = createDesktopActivationRoutes({queue, permissions, ...services});
   const launch = sshArgument(platform, argv);
-  if (launch) open(launch);
+  if (launch) routes.openSsh(launch);
   app.on('open-url', (event, url) => {
     event.preventDefault();
-    open(url);
+    routes.openSsh(url);
   });
   app.on('open-file', (event, path) => {
     event.preventDefault();
-    queue.route((window) => {
-      permissions.permitOpen(window.webContents, path);
-      window.rpc.emit('open file', {path});
-    });
+    routes.openFile(path);
   });
-  return {...queue, ...services};
+  return {bind: queue.bind};
 }
-
-export type DesktopOpens = ReturnType<typeof registerDesktopOpens>;

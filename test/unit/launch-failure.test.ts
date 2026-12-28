@@ -2,6 +2,7 @@
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {createLaunchFailureReporter} from '../../app/launch-failure';
+import type {RecoveryOutcome} from '../../app/utils/launch-diagnostics';
 import type {SshDestination} from '../../app/utils/ssh-address';
 import {createOpenQueue} from '../../app/window-opens';
 
@@ -19,6 +20,7 @@ function recorder() {
 function recoveryFixture() {
   const rpc = recorder();
   const microtasks: (() => void)[] = [];
+  const recoveryOutcomes: RecoveryOutcome[] = [];
   let liveSessions = 0;
   let localSessions = 0;
   const reportFailure = createLaunchFailureReporter({
@@ -28,12 +30,14 @@ function recoveryFixture() {
       liveSessions += 1;
       localSessions += 1;
     },
+    reportRecovery: (outcome) => recoveryOutcomes.push(outcome),
     scheduleMicrotask: (task) => microtasks.push(task)
   });
 
   return {
     rpc,
     microtasks,
+    recoveryOutcomes,
     reportFailure,
     addLiveSession: () => {
       liveSessions += 1;
@@ -72,6 +76,7 @@ test('an empty window is notified immediately and recovers in a main-process mic
 
   expect(recovery.localSessions).toBe(1);
   expect(recovery.liveSessions).toBe(1);
+  expect(recovery.recoveryOutcomes).toEqual(['started', 'succeeded']);
 });
 
 test('a populated window reports the failure without requesting another local session', () => {
@@ -137,12 +142,14 @@ test('a later queued SSH success cancels an earlier local recovery', () => {
 test('a failed local fallback reports a bounded notice and allows later recovery', () => {
   const rpc = recorder();
   const tasks: (() => void)[] = [];
+  const recoveryOutcomes: RecoveryOutcome[] = [];
   const failed = createLaunchFailureReporter({
     rpc,
     hasLiveSession: () => false,
     startLocalSession: () => {
       throw new Error('private local PTY details');
     },
+    reportRecovery: (outcome) => recoveryOutcomes.push(outcome),
     scheduleMicrotask: (task) => tasks.push(task)
   });
   const queue = createOpenQueue({});
@@ -157,6 +164,7 @@ test('a failed local fallback reports a bounded notice and allows later recovery
     notice,
     ['add notification', {text: 'Unable to start a local terminal.', url: '', dismissable: true}]
   ]);
+  expect(recoveryOutcomes).toEqual(['started', 'failed']);
   failed();
   expect(tasks).toHaveLength(2);
 });

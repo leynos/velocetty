@@ -1,6 +1,5 @@
 /** @file Connect the terminal window to RPC, session launch and queued open requests. */
 
-import {buildLaunch} from '../utils/ssh-launch';
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
@@ -25,8 +24,9 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
-import type {DesktopOpens} from '../desktop-opens';
-import {createLaunchFailureReporter} from '../launch-failure';
+import type {DesktopWindowOpenBinding} from '../desktop-opens';
+import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
+import type {WindowLaunchFailureFactory} from '../launch-failure';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
@@ -38,7 +38,8 @@ export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagno
 /** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
 function createWindowOptions(
   cfg: configOptions,
-  options: BrowserWindowConstructorOptions
+  options: BrowserWindowConstructorOptions,
+  platform: NodeJS.Platform
 ): BrowserWindowConstructorOptions {
   return {
     minWidth: 370,
@@ -47,8 +48,8 @@ function createWindowOptions(
     titleBarStyle: 'hiddenInset',
     title: 'Hyper.app',
     // we want to go frameless on Windows and Linux
-    frame: process.platform === 'darwin',
-    transparent: process.platform === 'darwin',
+    frame: platform === 'darwin',
+    transparent: platform === 'darwin',
     icon,
     show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
     acceptFirstMouse: true,
@@ -151,7 +152,10 @@ type WindowServices = {
   outputDependencies: WindowOutputDependencies;
   ownsDocument: RendererDocumentOwner;
   permissions: OpenPermissionStore<BrowserWindow['webContents']>;
-  opens: DesktopOpens;
+  opens: DesktopWindowOpenBinding;
+  createSshLaunchPort: DesktopSshLaunchPortFactory;
+  createLaunchFailureReporter: WindowLaunchFailureFactory;
+  sessionRuntime: Readonly<{argv: readonly string[]; platform: NodeJS.Platform}>;
 };
 
 /**
@@ -162,14 +166,24 @@ type WindowServices = {
 export function newWindow(
   options_: BrowserWindowConstructorOptions,
   cfg: configOptions,
-  {execCommand, markerSink, outputDependencies, ownsDocument, permissions, opens}: WindowServices,
+  {
+    execCommand,
+    markerSink,
+    outputDependencies,
+    ownsDocument,
+    permissions,
+    opens,
+    createSshLaunchPort,
+    createLaunchFailureReporter,
+    sessionRuntime
+  }: WindowServices,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
 
-  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
+  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_, sessionRuntime.platform));
   const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
 
   window.profileName = profileName;
@@ -184,35 +198,30 @@ export function newWindow(
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
-  const launch = registerWindowSessions({
+  const sessionFactory = registerWindowSessions({
     rpc,
     sessions,
     outputRouter,
     profileName,
     configuration,
     warn: windowWarning(window.webContents.id),
-    ports: windowSessionPorts(window.webContents, permissions)
+    ports: windowSessionPorts(window.webContents, permissions, sessionRuntime)
   });
 
-  const deliver = opens.bind(
-    window,
-    {
-      launch: (destination) => {
-        const session = launch(buildLaunch(destination, opens.executable));
-        session.once('ssh startup exit', opens.diagnostics.startupExit);
-      },
-      failed: createLaunchFailureReporter({
-        rpc,
-        hasLiveSession: () => sessions.size > 0,
-        reportRecovery: opens.diagnostics.recovery,
-        startLocalSession: () => opens.diagnostics.measure('recovery', () => launch())
-      })
-    },
-    fn,
-    (win) => {
-      win.rpc.emit('termgroup add req', {});
-    }
-  );
+  const reportLaunchFailure = createLaunchFailureReporter({
+    rpc,
+    hasLiveSession: () => sessions.size > 0,
+    startLocalSession: sessionFactory.startLocalSession
+  });
+  const sshLaunchPort = createSshLaunchPort({
+    createOptions: sessionFactory.createOptions,
+    createSession: sessionFactory.createSession,
+    attachSession: sessionFactory.attachSession,
+    failed: reportLaunchFailure
+  });
+  const deliver = opens.bind(window, sshLaunchPort, fn, (win) => {
+    win.rpc.emit('termgroup add req', {});
+  });
   rpc.on('init', () => {
     window.show();
     updateBackgroundColor();
@@ -244,7 +253,7 @@ export function newWindow(
     }
   });
 
-  registerWindowDrops(window.webContents, rpc, process.platform, (warning) =>
+  registerWindowDrops(window.webContents, rpc, sessionRuntime.platform, (warning) =>
     console.warn('[Window] Refused dropped link', warning)
   );
 
