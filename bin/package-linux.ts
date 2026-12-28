@@ -3,7 +3,7 @@
  * Supply the verified launcher and binary headers to the planner, then execute its jobs in order.
  */
 import {constants} from 'node:fs';
-import {access, chmod, cp, lstat, mkdtemp, rm, unlink} from 'node:fs/promises';
+import {access, chmod, cp, lstat, mkdir, mkdtemp, rm, unlink} from 'node:fs/promises';
 import path from 'node:path';
 
 import {version} from '../app/package.json';
@@ -31,15 +31,19 @@ export type PackagePorts = LauncherFiles &
     build: (job: {command: string[]; env: Record<string, string>}) => LaunchResult<boolean>;
   }>;
 
-type PackageStage = Readonly<{packageStage: string; cleanup: () => Promise<void>}>;
+type PackageStage = Readonly<{packageStage: string; iconStage: string; cleanup: () => Promise<void>}>;
 
 /** Example: copyPackageStage(target) returns a copied stage and its cleanup action. */
 async function copyPackageStage(target: ReturnType<typeof linuxTarget>): Promise<PackageStage> {
-  const packageStage = await mkdtemp(path.join('dist', `nfpm-${target.label}-`));
-  const cleanup = () => rm(packageStage, {recursive: true, force: true});
+  const stagingRoot = await mkdtemp(path.join('dist', `nfpm-${target.label}-`));
+  const packageStage = path.join(stagingRoot, 'app');
+  const iconStage = path.join(stagingRoot, 'icons');
+  const cleanup = () => rm(stagingRoot, {recursive: true, force: true});
   try {
+    await mkdir(packageStage);
+    await mkdir(iconStage);
     await cp(target.stage, packageStage, {recursive: true});
-    return {packageStage, cleanup};
+    return {packageStage, iconStage, cleanup};
   } catch (error) {
     await cleanup();
     throw error;
@@ -84,7 +88,13 @@ export type PackageStaging = Readonly<{
   removePackageStageSandboxHelper: typeof removePackageStageSandboxHelper;
 }>;
 
-export type PackagePaths = Readonly<{nfpmBinaryPath: string; templatePath: string}>;
+export type PackagePaths = Readonly<{
+  nfpmBinaryPath: string;
+  templatePath: string;
+  electronBinaryPath: string;
+  iconSourcePath: string;
+  iconRendererPath: string;
+}>;
 
 /** Paths, I/O ports and staging operations injected into packageLinux. */
 export type PackageOptions = Readonly<{
@@ -96,7 +106,10 @@ export type PackageOptions = Readonly<{
 /** Example: defaultPaths() locates the repository nFPM binary and template. */
 const defaultPaths = (): PackagePaths => ({
   nfpmBinaryPath: path.resolve('target/bin/nfpm'),
-  templatePath: path.resolve('build/linux/nfpm.yaml')
+  templatePath: path.resolve('build/linux/nfpm.yaml'),
+  electronBinaryPath: path.resolve('node_modules/electron/dist/electron'),
+  iconSourcePath: path.resolve('build/icon.icns'),
+  iconRendererPath: path.resolve('bin/package-linux/render-icons.mjs')
 });
 
 const bunStaging: PackageStaging = {
@@ -162,11 +175,37 @@ export async function packageLinux(label: string = process.arch, options: Packag
     ports.text(paths.templatePath)
   ]);
   await probeNfpm(ports, paths);
-  const {packageStage, cleanup} = await staging.copyPackageStage(target);
+  const {packageStage, iconStage, cleanup} = await staging.copyPackageStage(target);
   try {
     await staging.makePackageStageAccessible(packageStage);
     await staging.removePackageStageSandboxHelper(packageStage);
-    const plan = planPackages({target, packageStage, sandboxHelper, electron, chromeSandbox, bun, template, version});
+    const iconRender = ports.build({
+      command: [
+        paths.electronBinaryPath,
+        '--no-sandbox',
+        '--disable-gpu',
+        '--ozone-platform=headless',
+        paths.iconRendererPath,
+        paths.iconSourcePath,
+        iconStage
+      ],
+      env: {}
+    });
+    if (iconRender.kind === 'unavailable') {
+      throw new Error('Could not start Linux icon renderer', {cause: iconRender.cause});
+    }
+    if (!iconRender.result) throw new Error(`Could not render Linux icons from ${paths.iconSourcePath}`);
+    const plan = planPackages({
+      target,
+      packageStage,
+      iconStage,
+      sandboxHelper,
+      electron,
+      chromeSandbox,
+      bun,
+      template,
+      version
+    });
     await ports.write(plan.config, plan.manifest);
     buildPackages(ports, paths, plan);
   } finally {

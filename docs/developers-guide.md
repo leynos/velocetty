@@ -1579,8 +1579,9 @@ For the Debian and RPM packages alone, use the following commands on Linux. The
 first downloads nFPM 2.49.0 for Linux x86-64 or Arm64 and checks the archive
 against the pinned SHA-256 digest before extracting it. It requires curl, tar
 and GNU coreutils. Stage Electron with the same directory build used in CI. The
-final command packages that existing directory. It can run on a separate
-packaging host without electron-builder or its bundled helpers.
+final command packages that existing directory. The packaging host needs this
+checkout's installed Electron runtime for `nativeImage`, but does not need
+electron-builder or an external image converter.
 
 ```sh
 sh bin/install-nfpm.sh
@@ -1624,19 +1625,21 @@ The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
 separator as a tilde for package ordering. Both formats install the staged tree
 in `/opt/Hyper` and a desktop entry declaring the SSH URL scheme. The manifest
-uses the checked-in desktop icons in `build/linux/icons` and the 96-pixel PNG in
-`app/static`. The Linux set preserves the bytes from the previous export of
-`build/icon.icns`. Packaging needs no icon converter. When changing the
-artwork, refresh the 16, 32, 48, 64, 128, 256, 512 and 1,024 pixel PNG files
-together and compare both archives. A package-owned `/usr/bin/hyper` link
-replaces install and removal scripts. This leaves user-managed links in
-`/usr/local/bin` alone.
+uses the artwork selected in `build/icon.icns`, including the canary source
+when the workflow selects it. The package retains all nine hicolor sizes: 16,
+32, 48, 64, 96, 128, 256, 512 and 1,024 pixels. It copies the six available PNG
+chunks from ICNS and uses Electron `nativeImage` to create the 16, 48 and
+96-pixel variants at package time. The deep archive check builds standard and
+canary packages and compares every installed icon with the rendered source set.
+A package-owned `/usr/bin/hyper` link replaces install and removal scripts.
+This leaves user-managed links in `/usr/local/bin` alone.
 
-The deep Linux workflow checks both archives after staging the app. To repeat
-that check locally, install `dpkg-deb`, `rpm`, `rpm2cpio`, `cpio`, GNU
-diffutils and desktop-file-utils. Run the following from the repository root.
-It rebuilds both packages, extracts them into temporary directories under
-`dist` and checks the payload, executable bits, link and desktop files.
+The deep Linux workflow checks both archive formats with standard and canary
+artwork after staging the app. To repeat that check locally, install `dpkg-deb`,
+`rpm`, `rpm2cpio`, `cpio`, GNU diffutils and desktop-file-utils. Run the
+following from the repository root. It builds both variants, extracts each
+archive into temporary directories under `dist` and checks the payload,
+executable bits, link, desktop files and all nine packaged icons.
 
 ```sh
 bash test/e2e/linux-packages.sh

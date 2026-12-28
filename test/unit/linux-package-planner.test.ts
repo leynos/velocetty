@@ -9,7 +9,7 @@ import {packageLinux, type PackageOptions, type PackagePorts, type PackageStagin
 import {linuxTarget, planPackages} from '../../bin/package-linux/plan';
 import {verifyNfpmVersion} from '../../bin/package-linux/nfpm';
 
-const template = `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\ncontents:\n  - src: \${PACKAGE_STAGE}/\n    dst: /opt/Hyper\n    type: tree\n  - src: \${PACKAGE_SANDBOX_HELPER}\n    dst: /opt/Hyper/chrome-sandbox\n    expand: true\n    file_info:\n      owner: root\n      group: root\n      mode: 04755`;
+const template = `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\ncontents:\n  - src: \${PACKAGE_STAGE}/\n    dst: /opt/Hyper\n    type: tree\n  - src: \${PACKAGE_ICON_STAGE}/icon_32.png\n    dst: /usr/share/icons/hicolor/32x32/apps/hyper.png\n  - src: \${PACKAGE_SANDBOX_HELPER}\n    dst: /opt/Hyper/chrome-sandbox\n    expand: true\n    file_info:\n      owner: root\n      group: root\n      mode: 04755`;
 
 function header(machine: number) {
   const bytes = new Uint8Array(20);
@@ -26,10 +26,12 @@ for (const [label, stage, arch, machine] of [
     const target = linuxTarget(label);
     const bytes = header(machine);
     const packageStage = `dist/nfpm-${label}-test`;
+    const iconStage = `${packageStage}/icons`;
     const sandboxHelper = `${stage}/chrome-sandbox`;
     const plan = planPackages({
       target,
       packageStage,
+      iconStage,
       sandboxHelper,
       electron: bytes,
       chromeSandbox: bytes,
@@ -38,10 +40,11 @@ for (const [label, stage, arch, machine] of [
       version: '1.2.3'
     });
     expect(plan.manifest).toBe(
-      `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\ncontents:\n  - src: ${packageStage}/\n    dst: /opt/Hyper\n    type: tree\n  - src: \${PACKAGE_SANDBOX_HELPER}\n    dst: /opt/Hyper/chrome-sandbox\n    expand: true\n    file_info:\n      owner: root\n      group: root\n      mode: 04755`
+      `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\ncontents:\n  - src: ${packageStage}/\n    dst: /opt/Hyper\n    type: tree\n  - src: ${iconStage}/icon_32.png\n    dst: /usr/share/icons/hicolor/32x32/apps/hyper.png\n  - src: \${PACKAGE_SANDBOX_HELPER}\n    dst: /opt/Hyper/chrome-sandbox\n    expand: true\n    file_info:\n      owner: root\n      group: root\n      mode: 04755`
     );
     expect(plan.env).toEqual({
       PACKAGE_ARCH: arch,
+      PACKAGE_ICON_STAGE: iconStage,
       PACKAGE_STAGE: packageStage,
       PACKAGE_SANDBOX_HELPER: sandboxHelper,
       PACKAGE_VERSION: '1.2.3'
@@ -58,6 +61,7 @@ test('rejects an unsupported target, mixed staged runtimes and a mismatched tree
   const input = {
     target: linuxTarget('x64'),
     packageStage: 'dist/nfpm-x64-test',
+    iconStage: 'dist/nfpm-x64-test/icons',
     sandboxHelper: 'dist/linux-unpacked/chrome-sandbox',
     electron: header(183),
     chromeSandbox: header(62),
@@ -84,6 +88,9 @@ test('requires a successful nFPM probe and an exact release version line', () =>
 function fixture(success: boolean) {
   const nfpmBinaryPath = '/fixture/tools/nfpm';
   const templatePath = '/fixture/templates/nfpm.yaml';
+  const electronBinaryPath = '/fixture/electron';
+  const iconSourcePath = '/fixture/build/icon.icns';
+  const iconRendererPath = '/fixture/bin/package-linux/render-icons.mjs';
   const commands: string[][] = [];
   const manifests: string[] = [];
   const stages: string[] = [];
@@ -116,6 +123,7 @@ function fixture(success: boolean) {
       stages.push('copy');
       return {
         packageStage: 'fixture-stage',
+        iconStage: 'fixture-icons',
         cleanup: async () => {
           stages.push('cleanup');
         }
@@ -131,21 +139,62 @@ function fixture(success: boolean) {
   const options: PackageOptions = {
     ports,
     staging,
-    paths: {nfpmBinaryPath, templatePath}
+    paths: {nfpmBinaryPath, templatePath, electronBinaryPath, iconSourcePath, iconRendererPath}
   };
-  return {commands, manifests, options, ports, stages, templateReads, nfpmBinaryPath, templatePath};
+  return {
+    commands,
+    manifests,
+    options,
+    ports,
+    stages,
+    templateReads,
+    nfpmBinaryPath,
+    templatePath,
+    electronBinaryPath
+  };
 }
 
-test('the only subprocesses are the local nFPM probe and the two package builds', async () => {
-  const {commands, manifests, options, stages, templateReads, nfpmBinaryPath, templatePath} = fixture(true);
+test('renders selected Linux icons before creating the native archives', async () => {
+  const {commands, manifests, options, stages, templateReads, nfpmBinaryPath, templatePath, electronBinaryPath} =
+    fixture(true);
   await packageLinux('x64', options);
   expect(commands.map(([file, operation]) => [file, operation])).toEqual([
     [nfpmBinaryPath, '--version'],
+    [electronBinaryPath, '--no-sandbox'],
     [nfpmBinaryPath, 'package'],
     [nfpmBinaryPath, 'package']
   ]);
+  expect(commands[1]).toEqual([
+    electronBinaryPath,
+    '--no-sandbox',
+    '--disable-gpu',
+    '--ozone-platform=headless',
+    '/fixture/bin/package-linux/render-icons.mjs',
+    '/fixture/build/icon.icns',
+    'fixture-icons'
+  ]);
   expect(manifests).toEqual(['dist/nfpm-x64.yaml']);
   expect(templateReads).toEqual([templatePath]);
+  expect(stages).toEqual(['copy', 'chmod:fixture-stage', 'remove-helper:fixture-stage', 'cleanup']);
+});
+
+test('an icon render failure prevents manifest writes and releases the private stage', async () => {
+  const {options, ports, commands, manifests, stages, nfpmBinaryPath} = fixture(true);
+  const build: PackagePorts['build'] = ({command, env}) => {
+    if (command[0] === '/fixture/electron') {
+      commands.push(command);
+      return {kind: 'completed', result: false};
+    }
+    return ports.build({command, env});
+  };
+  await expect(packageLinux('x64', {...options, ports: {...ports, build}})).rejects.toThrow(
+    'Could not render Linux icons from /fixture/build/icon.icns'
+  );
+  expect(commands.map(([file, operation]) => [file, operation])).toEqual([
+    [nfpmBinaryPath, '--version'],
+    ['/fixture/electron', '--no-sandbox']
+  ]);
+  expect(manifests).toEqual([]);
   expect(stages).toEqual(['copy', 'chmod:fixture-stage', 'remove-helper:fixture-stage', 'cleanup']);
 });
 
@@ -165,14 +214,20 @@ test('a failed manifest write removes the private stage before returning', async
   };
   await expect(packageLinux('x64', {...options, ports: {...ports, write}})).rejects.toThrow('No space for manifest');
   expect(manifests).toEqual(['dist/nfpm-x64.yaml']);
-  expect(commands).toEqual([[nfpmBinaryPath, '--version']]);
+  expect(commands.map(([file, operation]) => [file, operation])).toEqual([
+    [nfpmBinaryPath, '--version'],
+    ['/fixture/electron', '--no-sandbox']
+  ]);
   expect(stages).toEqual(['copy', 'chmod:fixture-stage', 'remove-helper:fixture-stage', 'cleanup']);
 });
 
 test('an unavailable builder preserves its cause and releases the private stage', async () => {
   const {options, ports, stages} = fixture(true);
   const cause = new Error('executable removed after probe');
-  const build = () => ({kind: 'unavailable', cause}) as const;
+  const build = ({command}: {command: string[]}) =>
+    command[0] === '/fixture/tools/nfpm'
+      ? ({kind: 'unavailable', cause} as const)
+      : ({kind: 'completed', result: true} as const);
   await expect(packageLinux('x64', {...options, ports: {...ports, build}})).rejects.toMatchObject({cause});
   expect(stages.at(-1)).toBe('cleanup');
 });
