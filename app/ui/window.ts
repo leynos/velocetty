@@ -107,6 +107,42 @@ function registerWindowGeometry(window: BrowserWindow, rpc: ReturnType<typeof cr
   });
 }
 
+function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: configOptions) {
+  const updateBackgroundColor = () => {
+    const cfg_ = app.plugins.getDecoratedConfig(profileName);
+    window.setBackgroundColor(toElectronBackgroundColor(cfg_.backgroundColor || '#000'));
+  };
+
+  const cfgUnsubscribe = app.config.subscribe(() => {
+    const cfg_ = app.plugins.getDecoratedConfig(profileName);
+
+    window.webContents.send('config change');
+
+    // notify user that shell changes require new sessions
+    if (cfg_.shell !== cfg.shell || JSON.stringify(cfg_.shellArgs) !== JSON.stringify(cfg.shellArgs)) {
+      notify('Shell configuration changed!', 'Open a new tab or window to start using the new shell');
+    }
+
+    updateBackgroundColor();
+
+    cfg = cfg_;
+  });
+
+  return {configuration: () => cfg, updateBackgroundColor, cfgUnsubscribe};
+}
+
+function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: configOptions, profileName: string) {
+  const classOpts = Object.assign({uid: uuidv4()});
+  app.plugins.decorateWindowClass(classOpts);
+  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
+  window.profileName = profileName;
+  remoteEnable(window.webContents);
+  window.uid = classOpts.uid;
+  app.plugins.onWindowClass(window);
+  window.uid = classOpts.uid;
+  return window;
+}
+
 /**
  * Creates a window and the RPC server that serves it.
  *
@@ -138,21 +174,7 @@ export function newWindow(
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
-  const classOpts = Object.assign({uid: uuidv4()});
-  app.plugins.decorateWindowClass(classOpts);
-
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
-
-  window.profileName = profileName;
-
-  // Enable remote module on this window
-  remoteEnable(window.webContents);
-
-  window.uid = classOpts.uid;
-
-  app.plugins.onWindowClass(window);
-  window.uid = classOpts.uid;
-
+  const window = createProfileWindow(options_, cfg, profileName);
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
   const reportLaunchFailure = createLaunchFailureReporter({
@@ -162,29 +184,7 @@ export function newWindow(
   });
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
-  const updateBackgroundColor = () => {
-    const cfg_ = app.plugins.getDecoratedConfig(profileName);
-    window.setBackgroundColor(toElectronBackgroundColor(cfg_.backgroundColor || '#000'));
-  };
-
-  // config changes
-  const cfgUnsubscribe = app.config.subscribe(() => {
-    const cfg_ = app.plugins.getDecoratedConfig(profileName);
-
-    // notify renderer
-    window.webContents.send('config change');
-
-    // notify user that shell changes require new sessions
-    if (cfg_.shell !== cfg.shell || JSON.stringify(cfg_.shellArgs) !== JSON.stringify(cfg.shellArgs)) {
-      notify('Shell configuration changed!', 'Open a new tab or window to start using the new shell');
-    }
-
-    // update background colour if necessary
-    updateBackgroundColor();
-
-    cfg = cfg_;
-  });
-
+  const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
   const deliver = opens.bind(
     window,
     {
@@ -202,7 +202,6 @@ export function newWindow(
 
     deliver();
     fetchNotifications(window);
-    // auto updates
     if (isDev) {
       console.log('ignoring auto updates during dev');
     } else {
@@ -216,7 +215,7 @@ export function newWindow(
 
     const profile = extraOptionsFiltered.profile || profileName;
     const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
-    const cwd = preservedWorkingDirectory(cfg, activeSession, profile);
+    const cwd = preservedWorkingDirectory(configuration(), activeSession, profile);
     const profileCfg = app.plugins.getDecoratedConfig(profile);
     const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory, process.argv, process.platform);
 
@@ -378,7 +377,6 @@ export function newWindow(
     app.plugins.onWindow(window);
   };
 
-  // load plugins
   load();
 
   const pluginsUnsubscribe = app.plugins.subscribe((err: any) => {
