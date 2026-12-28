@@ -22,7 +22,11 @@ export const resolveRendererExternalPath = (moduleName: string): string | null =
  * Reproduces webpack renderer externals via virtual modules that call
  * `require()` with the same runtime paths used today.
  */
-export const createRendererExternalsPlugin = (useSnapshot = true): Plugin => {
+export const createRendererExternalsPlugin = ({
+  snapshotDependencies = 'external'
+}: {
+  snapshotDependencies?: 'bundle' | 'external';
+} = {}): Plugin => {
   return {
     name: 'renderer-externals',
     setup(build) {
@@ -31,7 +35,7 @@ export const createRendererExternalsPlugin = (useSnapshot = true): Plugin => {
         // The snapshot supplies relative virtual paths. Keep bare imports such as
         // React external so plugins and the renderer share the same instance.
         if (!runtimeRequirePath) return null;
-        if (!useSnapshot && runtimeRequirePath.startsWith('./')) {
+        if (snapshotDependencies === 'bundle' && runtimeRequirePath.startsWith('./')) {
           return null;
         }
         return {

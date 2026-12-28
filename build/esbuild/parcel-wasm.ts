@@ -1,4 +1,8 @@
-/** @file Select Parcel's bundled WebAssembly bindings on Windows arm64. */
+/**
+ * @file Select Parcel's WebAssembly source map binding for native Windows arm64.
+ * The renderer target in run-esbuild awaits registration before importing
+ * PostCSS. The Bun plugin then supplies that binding to transitive imports.
+ */
 import {plugin} from 'bun';
 
 type ParcelBinding = typeof import('@parcel/source-map');

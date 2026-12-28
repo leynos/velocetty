@@ -67,15 +67,23 @@ const createBaseBuildOptions = (mode: BuildMode, rootDir: string): BuildOptions 
   };
 };
 
-export const createRendererBuildOptions = async (
+/** Example: await initializeRendererPostcss(process) before creating renderer options. */
+export async function initializeRendererPostcss(
+  host: BuildHost,
+  ports: RendererPorts = rendererPorts
+): Promise<Plugin> {
+  if (shouldRegisterParcelWasm(host.platform, host.arch)) await ports.register();
+  return ports.load();
+}
+
+/** Example: createRendererBuildOptions('production', root, host, postcss) uses an initialized plugin. */
+export const createRendererBuildOptions = (
   mode: BuildMode,
   rootDir: string,
   host: BuildHost,
-  ports: RendererPorts = rendererPorts
-): Promise<BuildOptions> => {
+  postcss: Plugin
+): BuildOptions => {
   const windowsArm = shouldRegisterParcelWasm(host.platform, host.arch);
-  if (windowsArm) await ports.register();
-  const postcss = await ports.load();
   const baseBuildOptions = createBaseBuildOptions(mode, rootDir);
 
   return {
@@ -95,7 +103,7 @@ export const createRendererBuildOptions = async (
     },
     plugins: [
       createPostcssPluginWithoutModules(postcss),
-      createRendererExternalsPlugin(!windowsArm),
+      createRendererExternalsPlugin({snapshotDependencies: windowsArm ? 'bundle' : 'external'}),
       createNodeBuiltinsPlugin(),
       createIgnoreImportsPlugin()
     ]
@@ -166,6 +174,23 @@ const mirrorRendererBundleToDistLib = async (rootDir: string) => {
   );
 };
 
+/** Example: createRendererTarget(process).runWatch(context) initializes only the selected renderer. */
+export function createRendererTarget(host: BuildHost, ports: RendererPorts = rendererPorts): TargetDescriptor {
+  return {
+    runOneShot: async ({mode, rootDir}) => {
+      const postcss = await initializeRendererPostcss(host, ports);
+      await copyRendererArtifacts({rootDir});
+      await build(createRendererBuildOptions(mode, rootDir, host, postcss));
+      await mirrorRendererBundleToDistLib(rootDir);
+    },
+    runWatch: async ({mode, rootDir}) => {
+      const postcss = await initializeRendererPostcss(host, ports);
+      await copyRendererArtifacts({rootDir});
+      return watchBuild(createRendererBuildOptions(mode, rootDir, host, postcss));
+    }
+  };
+}
+
 const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
   return {
     'hyper-app': {
@@ -177,17 +202,7 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
         return null;
       }
     },
-    renderer: {
-      runOneShot: async ({mode, rootDir}) => {
-        await copyRendererArtifacts({rootDir});
-        await build(await createRendererBuildOptions(mode, rootDir, process));
-        await mirrorRendererBundleToDistLib(rootDir);
-      },
-      runWatch: async ({mode, rootDir}) => {
-        await copyRendererArtifacts({rootDir});
-        return watchBuild(await createRendererBuildOptions(mode, rootDir, process));
-      }
-    },
+    renderer: createRendererTarget(process),
     cli: {
       runOneShot: async ({mode, rootDir}) => {
         await build(createCliBuildOptions(mode, rootDir));

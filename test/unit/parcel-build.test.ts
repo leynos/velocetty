@@ -1,4 +1,8 @@
-/** @file Guard the native platform decision and Parcel registration order in the build entry. */
+/**
+ * @file Check platform selection and failure propagation in the Parcel binding adapter.
+ * The renderer entry uses this decision before loading PostCSS. A missing or
+ * rejected binding must stop initialization before Bun installs the plugin.
+ */
 import {expect, test} from 'bun:test';
 import {registerParcelWasm, shouldRegisterParcelWasm} from '../../build/esbuild/parcel-wasm';
 

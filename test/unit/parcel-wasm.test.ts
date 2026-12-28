@@ -1,4 +1,8 @@
-/** @file Verify the Windows arm64 build adapter in a fresh Bun process. */
+/**
+ * @file Exercise the real Parcel WebAssembly adapter in an isolated Bun process.
+ * PostCSS loads the source map binding transitively. The child verifies that
+ * registration supplies a usable map without changing other tests' imports.
+ */
 import {expect, test} from 'bun:test';
 
 test('PostCSS can load with Parcel WebAssembly source maps', async () => {
