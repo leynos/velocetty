@@ -2199,6 +2199,14 @@ wrong renderer. Start from this replay checkout. Use a fresh sibling worktree
 for the migration and build its Electron entry. The runner passes
 `--disable-gpu` and checks for mounted rows.
 
+Install the [git-donkey Git extension](https://github.com/leynos/git-donkey)
+with uv if `git donkey --help` is unavailable. Put the uv tool directory on your
+`PATH` before creating the worktree.
+
+```bash
+uv tool install git+https://github.com/leynos/git-donkey@ec5fcda752933ff5c584b6faf9240b0edb6c7112
+```
+
 ```bash
 SCRIPT="$PWD/test/replay/run.ts"
 git fetch origin pull/434/head:refs/remotes/origin/issue-344-dom-source
