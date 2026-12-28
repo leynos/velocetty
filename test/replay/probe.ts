@@ -1,7 +1,8 @@
 /** @file Measure input delivered to xterm and capture cells after parser callbacks. */
 import type {Terminal} from 'xterm';
 import type {Page} from 'playwright';
-import {capture} from '../e2e/terminal-restore-probe';
+import {observeTerminal} from '../e2e/terminal-restore-probe';
+import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};
 declare global {
@@ -9,16 +10,16 @@ declare global {
 }
 
 /** Example: installProbe(page) observes the original terminal across tab changes. */
-export async function installProbe(page: Page) {
-  await capture.install(page);
-  await page.evaluate(() => {
+export async function installProbe(page: Page, size: {columns: number; rows: number} | null = manifest.geometry) {
+  await observeTerminal(page);
+  await page.evaluate((geometry) => {
     const terminal: unknown = globalThis.__velocettyRestoreCapture?.terminal;
     if (!terminal) throw new Error('No active terminal');
     // SAFETY: The existing restore fixture returns a mounted xterm instance.
     const term = terminal as Terminal;
     const state: typeof globalThis.__baudProbe = {term, writes: [], frames: []};
     globalThis.__baudProbe = state;
-    term.resize(12, 4);
+    if (geometry) term.resize(geometry.columns, geometry.rows);
     term.reset();
     const write = term.write.bind(term);
     term.write = (chunk, callback) => {
@@ -37,7 +38,7 @@ export async function installProbe(page: Page) {
       requestAnimationFrame(record);
     };
     requestAnimationFrame(record);
-  });
+  }, size);
 }
 
 /** Example: snapshot(page) captures parser state independently of screenshots. */
@@ -59,7 +60,14 @@ export function snapshot(page: Page) {
           cell.isBold(),
           cell.isItalic(),
           cell.isUnderline(),
-          cell.isInverse()
+          cell.isInverse(),
+          cell.getFgColorMode(),
+          cell.getBgColorMode(),
+          cell.isDim(),
+          cell.isBlink(),
+          cell.isInvisible(),
+          cell.isStrikethrough(),
+          cell.isOverline()
         ];
       });
       return {wrapped: line.isWrapped, text: line.translateToString(true), cells};

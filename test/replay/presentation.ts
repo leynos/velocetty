@@ -1,0 +1,82 @@
+/** @file Compare a settled screenshot and sample earlier paint opportunities independently. */
+import {createHash} from 'node:crypto';
+import type {Page} from 'playwright';
+import {writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {assertFrame, fingerprint, ReplayMismatch} from './compare';
+import {snapshot} from './probe';
+
+/** Example: digest(frame) computes a stable picture identifier. */
+export const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+
+/** Example: paint(page) gives Chromium a presentation opportunity. */
+export async function paint(page: Page) {
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  );
+}
+
+/** Example: picture(page) captures only the original pane, including its opacity. */
+export async function picture(page: Page) {
+  const clip = await page.locator('[data-e2e-restore-terminal="original"] .xterm-screen').boundingBox();
+  if (!clip) throw new Error('Original terminal is not presented');
+  return page.screenshot({clip, timeout: 5000});
+}
+
+/** Example: sampleDelivery(page, write) observes the compositor while the writer is running. */
+export async function sampleDelivery<T>(page: Page, write: Promise<T>) {
+  let done = false;
+  const settled = write.finally(() => {
+    done = true;
+  });
+  const frames = async () => {
+    const samples = [];
+    do {
+      const frame = await picture(page);
+      const writeCount = await page.evaluate(() => globalThis.__baudProbe.writes.length);
+      samples.push({hash: digest(frame), writeCount, elapsed: performance.now() - started});
+      if (done && samples.length >= 2) break;
+    } while (samples.length < 8);
+    return samples;
+  };
+  const started = performance.now();
+  const [schedule, filmstrip] = await Promise.all([settled, frames()]);
+  return {schedule, filmstrip};
+}
+
+/** Example: captureFrame(page, dir, 'cleanup', hash) retains one early and one settled image. */
+export async function captureFrame(page: Page, directory: string, id: string, expected: string) {
+  await paint(page);
+  const first = await picture(page);
+  const delayed = digest(first) !== expected;
+  if (delayed) await writeFile(path.join(directory, `${id}-first.png`), first);
+  const latest = delayed ? await picture(page) : first;
+  await writeFile(path.join(directory, `${id}.png`), latest);
+  return {delayed, picture: digest(latest)};
+}
+
+function rejectFault(id: string, expected: ReturnType<typeof fingerprint>, actual: ReturnType<typeof fingerprint>) {
+  try {
+    assertFrame(id, expected, actual);
+  } catch (error) {
+    if (error instanceof ReplayMismatch) return error.difference;
+    throw error;
+  }
+  throw new Error(`Fault escaped at ${id}`);
+}
+
+/** Example: negativeControls(page) must detect both a changed cell and a retained pre-write frame. */
+export async function negativeControls(page: Page) {
+  const state = await snapshot(page);
+  const old = await picture(page);
+  const reference = fingerprint(state, digest(old));
+  await page.evaluate(() => new Promise<void>((resolve) => globalThis.__baudProbe.term.write('\x1B[H!', resolve)));
+  const changed = await snapshot(page);
+  await paint(page);
+  const fresh = await picture(page);
+  const corrupted = rejectFault('corrupt-cell', reference, fingerprint(changed, digest(old)));
+  const stale = rejectFault('stale-frame', fingerprint(changed, digest(fresh)), fingerprint(changed, digest(old)));
+  if (!corrupted.cells || corrupted.picture) throw new Error('Corrupted cell escaped');
+  if (stale.cells || !stale.picture) throw new Error('Stale frame escaped');
+  return {corrupted, stale};
+}

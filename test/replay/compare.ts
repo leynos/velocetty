@@ -24,3 +24,21 @@ export function fingerprint(
 export function mismatch(expected: Fingerprint, actual: Fingerprint) {
   return {cells: expected.cells !== actual.cells, picture: expected.picture !== actual.picture};
 }
+
+/** Preserve the failed barrier and the two independent oracles for the evidence report. */
+export class ReplayMismatch extends Error {
+  constructor(
+    readonly checkpoint: string,
+    readonly expected: Fingerprint,
+    readonly actual: Fingerprint,
+    readonly difference: ReturnType<typeof mismatch>
+  ) {
+    super(`${checkpoint} mismatch ${JSON.stringify(difference)}`);
+  }
+}
+
+/** Example: assertFrame('cleanup', reference, observed) rejects stale pixels even if all cells match. */
+export function assertFrame(id: string, expected: Fingerprint, actual: Fingerprint) {
+  const difference = mismatch(expected, actual);
+  if (difference.cells || difference.picture) throw new ReplayMismatch(id, expected, actual, difference);
+}

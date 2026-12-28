@@ -1,6 +1,8 @@
 /** @file Exercise output recovery without rebuilding the xterm parser. */
 import type {ElectronApplication, Page} from 'playwright';
 import {capture, waitForCondition} from '../e2e/terminal-restore-probe';
+import {liveContexts} from './contexts';
+import {waitForFit} from './pty';
 
 async function tab(page: Page) {
   const count = await page.locator('nav ul li').count();
@@ -19,12 +21,34 @@ export async function hide(page: Page, app: ElectronApplication, mode: string) {
     );
     return async () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
   }
-  if (mode !== 'hidden' && mode !== 'over-pool') throw new Error('Unknown replay mode');
+  if (mode === 'over-pool') return split(page);
+  if (mode !== 'hidden') throw new Error('Unknown replay mode');
   await tab(page);
-  if (mode === 'over-pool') await tab(page);
   await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Pane stayed active');
   return async () => {
     await page.keyboard.press('Control+1');
     await waitForCondition(() => capture.isActive(page), 10_000, 'Original pane did not activate');
+  };
+}
+
+async function split(page: Page) {
+  await page.keyboard.press('Control+Shift+E');
+  await waitForCondition(
+    async () => (await page.locator('.term_wrapper .xterm-screen:visible').count()) === 2,
+    10_000,
+    'Expected two visible panes'
+  );
+  await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Split did not take focus');
+  await waitForFit(page);
+  await waitForCondition(async () => (await liveContexts(page)) === 1, 5000, 'Expected a saturated single-slot pool');
+  return async () => {
+    await page.keyboard.press('Control+Shift+W');
+    await waitForCondition(
+      async () => (await page.locator('.term_wrapper').count()) === 1,
+      10_000,
+      'Split stayed open'
+    );
+    await waitForFit(page);
+    await waitForCondition(() => capture.isActive(page), 10_000, 'Original pane did not regain focus');
   };
 }
