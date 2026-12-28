@@ -475,10 +475,18 @@ function cssText(value: unknown) {
   return isString(value) ? value : '';
 }
 
-// decorates the base entity by calling plugin[key]
-// for all the available plugins
-function decorateEntity(base: any, key: string, type: 'object' | 'function') {
-  const observe = key === 'decorateConfig' ? observeDecoration?.(cssText(base.css)) : undefined;
+function acceptsDecoration(result: unknown, type: 'object' | 'function') {
+  return Boolean(result) && (type === 'object' ? isObject(result) : isFunction(result));
+}
+
+// Only configuration decoration supplies an observer. Other hooks can operate
+// on classes or objects whose properties should never be read as CSS.
+function decorateEntity(
+  base: any,
+  key: string,
+  type: 'object' | 'function',
+  observe?: ReturnType<NonNullable<typeof observeDecoration>>
+) {
   let decorated = base;
   modules.forEach((plugin) => {
     if (plugin[key]) {
@@ -494,8 +502,7 @@ function decorateEntity(base: any, key: string, type: 'object' | 'function') {
         });
         return;
       }
-      const matchesExpectedType = type === 'object' ? isObject(res) : isFunction(res);
-      if (res && matchesExpectedType) {
+      if (acceptsDecoration(res, type)) {
         decorated = res;
         observe?.(plugin._name, cssText(before), cssText(decorated.css));
       } else {
@@ -571,7 +578,7 @@ export const getDecoratedConfig = (profile: string) => {
   // The composition helper copies the imported palette before decoration, so
   // in-place plugin edits cannot remove the colours decoration falls back to.
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) =>
-    decorateObject(baseConfig, 'decorateConfig')
+    decorateEntity(baseConfig, 'decorateConfig', 'object', observeDecoration?.(cssText(baseConfig.css)))
   );
   return config.htermConfigTranslate(fixedConfig);
 };
