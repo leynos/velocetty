@@ -932,6 +932,12 @@ roadmap item.
 - Outcome: pure modules in `app/config/custom-css/` with unit and property
   tests.
 - Requirements and gaps: RM-1.4.19-b, D-4, D-5, D-6.
+- Delivery note (28 December 2026). The scanner examples now share
+  `test/unit/css-class-tokens.property.test.ts` with the generated cases. This
+  keeps #431 at 45 counted files. The combined review at #431 revision
+  `aaf97f14` covers 81 files and 3,909 net lines after exclusions. Live
+  decoration records additional findings enabled by window hooks without
+  repeating the decoration. Cached reads remain free of side effects.
 - Red: add `test/unit/css-class-tokens.test.ts` (one named example per
   lexical rule, plus the specification examples),
   `test/unit/retired-style-hooks.test.ts` (REG-WELLFORMED and ADVISE-EXACT

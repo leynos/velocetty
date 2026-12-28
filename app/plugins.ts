@@ -18,10 +18,10 @@ import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
 import {createPluginSettingsPersistence} from './runtime/plugin-settings-persistence';
-import {isFunction, isObject} from './utils/runtime-guards';
+import {isFunction, isObject, isString} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
-import type {PluginCssPorts} from './plugin-css-advice';
+import type {createPluginCssAdvice, PluginCssPorts} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import type {PluginCssReader} from './plugin-css-composition';
 import {createPluginLoader} from './plugins-load';
@@ -471,12 +471,18 @@ export const onWindow = (win: BrowserWindow) => {
   });
 };
 
+function cssText(value: unknown) {
+  return isString(value) ? value : '';
+}
+
 // decorates the base entity by calling plugin[key]
 // for all the available plugins
 function decorateEntity(base: any, key: string, type: 'object' | 'function') {
+  const observe = key === 'decorateConfig' ? observeDecoration?.(cssText(base.css)) : undefined;
   let decorated = base;
   modules.forEach((plugin) => {
     if (plugin[key]) {
+      const before = observe && decorated.css;
       let res: unknown;
       try {
         res = plugin[key](decorated);
@@ -491,6 +497,7 @@ function decorateEntity(base: any, key: string, type: 'object' | 'function') {
       const matchesExpectedType = type === 'object' ? isObject(res) : isFunction(res);
       if (res && matchesExpectedType) {
         decorated = res;
+        observe?.(plugin._name, cssText(before), cssText(decorated.css));
       } else {
         // The user-facing text names the plugin and hook; the log records only
         // the bounded category, because a plugin's name may be user data.
@@ -528,8 +535,11 @@ export let getDeprecatedConfig: PluginCssReader = () => {
   throw new Error('Plug-in CSS inspection is pending');
 };
 
-/** Example: bindPluginCssReader(reader) shares the IPC query without exposing lifecycle commands. */
-export function bindPluginCssReader(reader: PluginCssReader) {
+let observeDecoration: ReturnType<typeof createPluginCssAdvice>['observeDecoration'] | undefined;
+
+/** Example: bindPluginCssReader(reader, advice.observeDecoration) keeps reads independent of decoration. */
+export function bindPluginCssReader(reader: PluginCssReader, observe: NonNullable<typeof observeDecoration>) {
+  observeDecoration = observe;
   getDeprecatedConfig = reader;
 }
 
