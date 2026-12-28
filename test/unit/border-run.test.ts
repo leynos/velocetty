@@ -252,7 +252,12 @@ test('retains and stops on a failure in a later stress pass', async () => {
   expect(events.slice(-3)).toEqual(['write:margin', 'evidence:margin', 'close']);
 });
 
-test('fails a requested WebGL run when loss and recovery occur between checkpoints', async () => {
+test.each([
+  'matching',
+  'mismatch',
+  'closing'
+])('records context loss and recovery during %s observation', async (scenario) => {
+  const retained: number[] = [];
   const transitions: BorderBackendTransition[] = [
     {kind: 'context-lost', backend: 'WebGL'},
     {kind: 'backend', from: 'WebGL', to: 'Canvas'},
@@ -269,12 +274,14 @@ test('fails a requested WebGL run when loss and recovery occur between checkpoin
     transitions: async () => (changed ? transitions : []),
     close: async () => {
       closedMonitor += 1;
-      return changed ? transitions : [];
+      return transitions;
     }
   };
   const ports: BorderRunPorts = {
     evidence: {
-      difference: async () => {},
+      difference: async ({record}) => {
+        retained.push(record.observed.length);
+      },
       report: async () => {
         reports += 1;
       }
@@ -288,7 +295,8 @@ test('fails a requested WebGL run when loss and recovery occur between checkpoin
           const step = readNextStep();
           expect(input).toBe(step.input);
           steps += 1;
-          changed = true;
+          changed = scenario !== 'closing';
+          if (scenario === 'mismatch') return {...step.expected, base: step.expected.base + 1};
           return step.expected;
         },
         close: async () => {
@@ -302,8 +310,10 @@ test('fails a requested WebGL run when loss and recovery occur between checkpoin
     runBorderWithPorts({page: fakePage(), destination: '/unused', passes: 1, requested: 'webgl', ports})
   ).rejects.toThrow(/context-lost.*context-restored/);
 
-  expect(steps).toBe(1);
-  expect(closedProbe).toBe(1);
+  expect(retained).toEqual(scenario === 'mismatch' ? [1] : []);
+  if (scenario === 'closing') expect(steps).toBeGreaterThan(32);
+  else expect(steps).toBe(1);
+  expect(closedProbe).toBe(scenario === 'closing' ? 32 : 1);
   expect(closedMonitor).toBe(1);
   expect(reports).toBe(0);
 });

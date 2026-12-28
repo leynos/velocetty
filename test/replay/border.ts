@@ -197,11 +197,18 @@ async function checkCheckpoint({
 }>): Promise<Readonly<{observation: BorderObservation; record: BorderTrialRecord}>> {
   await assertRendererStable({monitor, requested});
   const observation = await probe.step(step.input);
-  await assertRendererStable({monitor, requested});
   const prefix = trace.slice(0, index + 1);
   const observed = [...observations, observation];
   const record = {trial, trace: prefix, observed};
-  const comparison = compareTrial(prefix, observed);
+  let comparison = compareTrial(prefix, observed);
+  // Keep the observed checkpoint even when a context change invalidates the run.
+  const transitions = await monitor.transitions();
+  if (transitions.length > 0) {
+    const failure = rendererTransitionError(requested, transitions);
+    if (comparison.passed) throw failure;
+    const error = new AggregateError([comparison.error, failure], `${comparison.error.message}. ${failure.message}`);
+    comparison = {...comparison, error};
+  }
   await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
   return {observation, record};
 }

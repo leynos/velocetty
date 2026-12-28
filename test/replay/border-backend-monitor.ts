@@ -24,7 +24,8 @@ type PageMonitor = {
   close: () => BorderBackendTransition[];
 };
 
-function openBorderBackendMonitorInPage(): PageMonitor {
+/** Example: openBorderBackendMonitorInPage().close() returns the final transition history. */
+export function openBorderBackendMonitorInPage(): PageMonitor {
   type Fiber = {stateNode?: {webglAddon?: {_renderer?: {_gl?: WebGL2RenderingContext}}}; return?: Fiber};
   const transitions: BorderBackendTransition[] = [];
   let currentBackend = readBackend();
@@ -60,14 +61,14 @@ function openBorderBackendMonitorInPage(): PageMonitor {
   }
 
   function onContextLost(event: Event) {
-    if (event.target instanceof HTMLCanvasElement && event.target.closest('.term_wrapper') !== null) {
+    if (event.target instanceof globalThis.window.HTMLCanvasElement && event.target.closest('.term_wrapper') !== null) {
       transitions.push({kind: 'context-lost', backend: 'WebGL'});
     }
     recordBackend();
   }
 
   function onContextRestored(event: Event) {
-    if (event.target instanceof HTMLCanvasElement && event.target.closest('.term_wrapper') !== null) {
+    if (event.target instanceof globalThis.window.HTMLCanvasElement && event.target.closest('.term_wrapper') !== null) {
       transitions.push({kind: 'context-restored', backend: 'WebGL'});
     }
     recordBackend();
@@ -75,7 +76,7 @@ function openBorderBackendMonitorInPage(): PageMonitor {
 
   let isClosed = false;
   let frame = 0;
-  const observer = new MutationObserver(recordBackend);
+  const observer = new globalThis.window.MutationObserver(recordBackend);
   observer.observe(document.documentElement, {childList: true, subtree: true});
   document.addEventListener('webglcontextlost', onContextLost, true);
   document.addEventListener('webglcontextrestored', onContextRestored, true);
@@ -83,9 +84,9 @@ function openBorderBackendMonitorInPage(): PageMonitor {
   function sampleFrame() {
     if (isClosed) return;
     recordBackend();
-    frame = requestAnimationFrame(sampleFrame);
+    frame = globalThis.window.requestAnimationFrame(sampleFrame);
   }
-  frame = requestAnimationFrame(sampleFrame);
+  frame = globalThis.window.requestAnimationFrame(sampleFrame);
 
   return {
     backend: currentBackend,
@@ -93,7 +94,7 @@ function openBorderBackendMonitorInPage(): PageMonitor {
     close: () => {
       if (isClosed) return [...transitions];
       isClosed = true;
-      cancelAnimationFrame(frame);
+      globalThis.window.cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener('webglcontextlost', onContextLost, true);
       document.removeEventListener('webglcontextrestored', onContextRestored, true);
