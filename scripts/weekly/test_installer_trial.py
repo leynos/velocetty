@@ -248,7 +248,27 @@ class LinuxTransactionTests(unittest.TestCase):
             )
         self.assertEqual(calls, [])
 
-    def test_qualification_compares_all_trees_and_launches_only_installed_deb(self):
+    def test_export_uses_the_verified_installed_helper_and_restores_on_failure(self):
+        with TemporaryDirectory() as folder:
+            installed, exported = Path(folder) / "installed", Path(folder) / "exported"
+            write_install_tree(installed)
+            write_install_tree(exported)
+            helper = exported / "chrome-sandbox"
+            helper.chmod(0o755)
+            original = helper.stat()
+
+            def launch(args, **kwargs):
+                if args[-1] == exported / "hyper":
+                    self.assertTrue(helper.samefile(installed / "chrome-sandbox"))
+                    raise RuntimeError("smoke failed")
+
+            with self.assertRaisesRegex(RuntimeError, "smoke failed"):
+                linux._launch_payloads(launch, (installed, exported))
+            self.assertFalse(helper.is_symlink())
+            self.assertEqual(original.st_ino, helper.stat().st_ino)
+            self.assertEqual(original.st_mode, helper.stat().st_mode)
+
+    def test_qualification_compares_and_launches_all_three_trees(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             dist = Path(os.path.relpath(root / "dist"))

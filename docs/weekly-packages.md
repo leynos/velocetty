@@ -20,7 +20,9 @@ distribution explicitly and retain the unmodified Electron snapshots. Compare
 these with the matching files under `node_modules/electron/dist`. All other
 targets must match the job's architecture-specific `cache` directory, including
 the architecture suffix on the macOS V8 context snapshot. Missing, empty or
-mismatched snapshots fail qualification.
+mismatched snapshots fail qualification. When `SKIP_V8_SNAPSHOT_COPY=1`, the
+renderer bundles dependencies normally supplied by the custom snapshot. Shared
+imports such as React stay external.
 
 Linux builds use the [nFPM packaging path](developers-guide.md) from #300. The
 RPM and portable archive share electron-builder's native staging tree. Keep
@@ -36,6 +38,15 @@ weekly build. The weekly Git tag and the Debian package version remain
 unchanged. Locally, `make package-linux` consumes the existing
 `make build-fast` stage and keeps the application version. The nFPM path uses
 the checked-in icon export in `build/linux/icons`.
+
+The Linux trial launches the Debian installation, the upgraded RPM tree
+exported from Fedora and the extracted tarball on the disposable Ubuntu VM. The
+latter two extractions belong to the runner. After comparing the trees, the
+trial temporarily links each extracted Chromium helper to the verified,
+byte-identical root-owned Debian helper. It restores the extracted file even on
+failure. This verifies the application with the installed sandbox. It does not
+demonstrate standalone portable launch on hosts that restrict unprivileged user
+namespaces.
 
 Windows on Arm requires #367 for #35's native toolchain and renderer without
 custom snapshots. Keep publication disabled until both changes have landed. The

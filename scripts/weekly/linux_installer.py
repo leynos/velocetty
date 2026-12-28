@@ -231,12 +231,30 @@ def compare_trees(
         )
 
 
+def _launch_terminal(process: ProcessRunner, root: Path) -> None:
+    """Exercise a terminal through the normal sandboxed entry point."""
+    run_command(
+        process, "xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", root / "hyper"
+    )
+
+
 def _launch_payloads(process: ProcessRunner, roots: tuple[Path, ...]) -> None:
-    """Launch each distinct tree on the disposable VM before its removal."""
-    for root in roots:
-        run_command(
-            process, "xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", root / "hyper"
-        )
+    """Use the installed helper for byte-identical, user-owned extractions."""
+    installed, *exports = roots
+    _launch_terminal(process, installed)
+    installed_helper = installed / "chrome-sandbox"
+    for root in exports:
+        helper = root / "chrome-sandbox"
+        # Docker exports and ordinary tar extraction cannot preserve root
+        # ownership. Never grant a new privilege to a user-owned file.
+        _compare_regular_file(Path("chrome-sandbox"), helper, installed_helper, True)
+        with tempfile.TemporaryDirectory(dir=root.parent) as backup:
+            saved = helper.rename(Path(backup) / helper.name)
+            try:
+                helper.symlink_to(installed_helper)
+                _launch_terminal(process, root)
+            finally:
+                saved.replace(helper)
 
 
 def _install_debian_trial(

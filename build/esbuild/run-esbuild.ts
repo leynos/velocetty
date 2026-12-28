@@ -12,7 +12,9 @@ import {createNodeBuiltinsPlugin} from './esbuild-plugins/node-builtins-plugin';
 import {createRendererExternalsPlugin} from './esbuild-plugins/renderer-externals-plugin';
 import {registerParcelWasm, shouldRegisterParcelWasm} from './parcel-wasm';
 
-type BuildHost = Pick<NodeJS.Process, 'platform' | 'arch'>;
+type BuildHost = Pick<NodeJS.Process, 'platform' | 'arch'> & {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+};
 type RendererPorts = {register: () => Promise<void>; load: () => Promise<Plugin>};
 const rendererPorts: RendererPorts = {
   register: () => registerParcelWasm(),
@@ -83,7 +85,9 @@ export const createRendererBuildOptions = (
   host: BuildHost,
   postcss: Plugin
 ): BuildOptions => {
-  const windowsArm = shouldRegisterParcelWasm(host.platform, host.arch);
+  // Stock Electron snapshots lack the virtual relative modules. Keep shared
+  // bare imports external so plug-ins use the same React instance.
+  const stockSnapshot = host.env?.SKIP_V8_SNAPSHOT_COPY === '1' || (host.platform === 'win32' && host.arch === 'arm64');
   const baseBuildOptions = createBaseBuildOptions(mode, rootDir);
 
   return {
@@ -103,7 +107,7 @@ export const createRendererBuildOptions = (
     },
     plugins: [
       createPostcssPluginWithoutModules(postcss),
-      createRendererExternalsPlugin({snapshotDependencies: windowsArm ? 'bundle' : 'external'}),
+      createRendererExternalsPlugin({snapshotDependencies: stockSnapshot ? 'bundle' : 'external'}),
       createNodeBuiltinsPlugin(),
       createIgnoreImportsPlugin()
     ]
