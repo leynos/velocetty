@@ -2,7 +2,7 @@
  * @file Persist replay evidence without coupling capture and soak policy to files.
  * run.ts injects the writer at startup so even early errors leave a bounded report for the CI artefact.
  */
-import {mkdir, writeFile} from 'node:fs/promises';
+import {mkdir, rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ReplayMismatch} from './compare';
 import {retainFrame} from './retain-frame';
@@ -22,7 +22,11 @@ export const replayEvidence = (destination: string) => {
   const file = (name: string) => path.join(destination, name);
   return {
     prepare: () => mkdir(destination, {recursive: true}),
-    checkpoint: (value: unknown) => writeFile(file('checkpoint-in-progress.json'), JSON.stringify(value)),
+    checkpoint: async (value: unknown) => {
+      const progress = file('checkpoint-in-progress.json');
+      await writeFile(`${progress}.new`, JSON.stringify(value));
+      await rename(`${progress}.new`, progress);
+    },
     sample: async (id: string, frame: Frame, samples: unknown) => {
       await retainFrame(destination, id, frame);
       await writeFile(file('samples.json'), JSON.stringify(samples));
@@ -31,15 +35,17 @@ export const replayEvidence = (destination: string) => {
     startSoak: () => writeFile(file('soak.json'), '[]'),
     soak: (runs: unknown) => writeFile(file('soak.json'), JSON.stringify(runs)),
     visibleReport: (report: unknown) => writeFile(file('report.json'), JSON.stringify(report, null, 2)),
-    failure: (mode: string | undefined, fixture: unknown, error: unknown) => {
-      const message = error instanceof Error ? error.message.slice(0, 1000) : 'Unknown replay failure';
-      const failure = {
-        message,
-        mode: mode ?? 'short',
-        fixture,
-        mismatch: error instanceof ReplayMismatch ? error : undefined
-      };
-      return writeFile(file('failure.json'), JSON.stringify(failure, null, 2));
-    }
+    failure: (mode: string | undefined, fixture: unknown, error: unknown) =>
+      writeFile(file('failure.json'), JSON.stringify(failureReport(mode, fixture, error), null, 2))
   };
 };
+
+/** Example: failureReport(undefined, fixture, error) labels the default short pass. */
+export function failureReport(mode: string | undefined, fixture: unknown, error: unknown) {
+  return {
+    message: error instanceof Error ? error.message.slice(0, 1000) : 'Unknown replay failure',
+    mode: mode ?? 'short',
+    fixture,
+    mismatch: error instanceof ReplayMismatch ? error : undefined
+  };
+}

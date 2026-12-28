@@ -8,7 +8,7 @@ import path from 'node:path';
 import {z} from 'zod';
 import type {ElectronApplication, Page} from 'playwright';
 import {setupHappyDom} from '../testUtils/happy-dom';
-import {corruptCell, snapshot} from '../replay/probe';
+import {corruptCell, countWrites, parsedThrough, snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
 import {queryPlatformFonts, createFontSampleEvaluator, type FontSampleCdpSession} from '../replay/font-sample';
 import {metadata, verifyVisualEnvironment} from '../replay/metrics';
@@ -94,7 +94,14 @@ test('snapshot, context and platform-font queries preserve browser state', async
     buffer: {active: {length: 0, cursorX: 0, cursorY: 0, baseY: 0, type: 'normal'}},
     options: {fontFamily: 'monospace', fontSize: 14}
   };
-  const probe = {term, writes: [], frames: []};
+  const probe = {
+    term,
+    writes: [
+      {data: 'é', lag: 0},
+      {data: 'pending', lag: -1}
+    ],
+    frames: []
+  };
   const before = structuredClone(probe);
   try {
     const page = fakePage(false);
@@ -104,6 +111,10 @@ test('snapshot, context and platform-font queries preserve browser state', async
     Object.defineProperty(globalThis, '__baudProbe', {value: probe, configurable: true});
     Object.defineProperty(globalThis, 'devicePixelRatio', {value: 1, configurable: true});
     expect(await snapshot(page)).toMatchObject({columns: 12, rows: 4});
+    expect(await parsedThrough(page, 2)).toBe(true);
+    expect(await parsedThrough(page, 3)).toBe(false);
+    expect(await countWrites(page)).toBe(2);
+    expect(probe).toEqual(before);
     expect(await liveContexts(page)).toBe(0);
     const sample = document.createElement('span');
     sample.id = 'baud-font-sample';

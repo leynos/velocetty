@@ -1,0 +1,156 @@
+/**
+ * @file Prove recovery telemetry and restore observations use injected browser ports.
+ * The fake page and application have no browser methods, so a direct adapter
+ * call fails instead of silently bypassing the supplied ports.
+ */
+import {expect, test} from 'bun:test';
+import type {ElectronApplication, Page} from 'playwright';
+import {z} from 'zod';
+import {
+  driveRecoveryScenario,
+  runReferenceReplay,
+  type RecoveryBrowserPorts,
+  type RecoveryInput
+} from '../replay/recovery-driver';
+import type {ContextJournal} from '../replay/recovery-evidence';
+import {settledContexts} from '../replay/settled-contexts';
+import type {snapshot} from '../replay/probe';
+import type {PtyFiles} from '../replay/pty-files';
+import type {RecoveryObserver} from '../replay/recovery-observer';
+
+type ReplayState = Awaited<ReturnType<typeof snapshot>>;
+
+function makeState(): ReplayState {
+  return {
+    writes: [],
+    lines: [],
+    cursor: [0, 0],
+    columns: 80,
+    rows: 24,
+    buffer: 'normal',
+    scrollback: 0,
+    frames: [],
+    font: 'fixture',
+    scale: 1
+  };
+}
+
+function makePtyFiles(): PtyFiles {
+  return {
+    copyFile: async () => {},
+    symlink: async () => {},
+    writeFile: async () => {},
+    readText: async () => '',
+    exists: async () => false,
+    executablePath: 'bun'
+  };
+}
+
+function makeInput(): RecoveryInput {
+  return {
+    // SAFETY: Every browser and application operation is intercepted by the injected fakes.
+    app: z.custom<ElectronApplication>(() => true).parse({}),
+    // SAFETY: Every browser and application operation is intercepted by the injected fakes.
+    page: z.custom<Page>(() => true).parse({}),
+    home: '/unused',
+    mode: 'over-pool',
+    trace: Buffer.from('trace'),
+    destination: '/unused',
+    now: () => 42,
+    rendererUtilsPath: '/unused/renderer-utils.js',
+    lang: 'C.UTF-8',
+    ptyFiles: makePtyFiles()
+  };
+}
+
+function makeJournal(): ContextJournal {
+  return {initial: () => {}, delivery: () => {}, restore: () => {}, pair: () => {}};
+}
+
+function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
+  const count = (name: string) => {
+    calls[name] = (calls[name] ?? 0) + 1;
+  };
+  const schedule = {requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}};
+  const state = makeState();
+  return {
+    hide: async () => {
+      count('hide');
+      return async () => count('restore');
+    },
+    liveContexts: async () => {
+      count('liveContexts');
+      return 1;
+    },
+    snapshot: async () => {
+      count('snapshot');
+      return state;
+    },
+    deliverSchedule: async () => {
+      count('deliverSchedule');
+      return schedule;
+    },
+    waitForParser: async () => count('waitForParser'),
+    resetProbe: async () => count('resetProbe'),
+    visiblePaneCount: async () => {
+      count('visiblePaneCount');
+      return 1;
+    },
+    nextFrame: async () => count('nextFrame'),
+    sampleRestoreFrames: async function* () {
+      count('sampleRestoreFrames');
+      for (let index = 0; index < 8; index += 1) {
+        yield {image: Buffer.from(`frame-${index}`), hash: `frame-${index}`, elapsed: index};
+      }
+    },
+    paint: async () => count('paint'),
+    picture: async () => {
+      count('picture');
+      return Buffer.from('restored-picture');
+    },
+    metadata: async () => {
+      count('metadata');
+      return {contexts: {current: 1, peak: 1}, fallbacks: {}, unownedWebGL: 0};
+    },
+    settledContexts: (...args) => {
+      count('settledContexts');
+      return settledContexts(...args);
+    }
+  };
+}
+
+test('restore telemetry reads use the injected browser ports throughout recovery', async () => {
+  const calls: Record<string, number> = {};
+  const observations: string[] = [];
+  const observe: RecoveryObserver = async (entry) => {
+    if (entry.type === 'stage') observations.push(entry.stage);
+  };
+
+  const scenario = await driveRecoveryScenario(makeInput(), observe, makeJournal(), makePorts(calls));
+
+  expect(observations).toEqual(['hide', 'delivery', 'restore', 'settled-capture', 'telemetry']);
+  expect(calls).toMatchObject({
+    hide: 1,
+    restore: 1,
+    visiblePaneCount: 1,
+    deliverSchedule: 1,
+    waitForParser: 1,
+    sampleRestoreFrames: 1,
+    picture: 1,
+    snapshot: 2,
+    settledContexts: 1
+  });
+  expect(calls.liveContexts).toBeGreaterThanOrEqual(5);
+  expect(calls.metadata).toBe(3);
+  expect(calls.paint).toBeGreaterThanOrEqual(4);
+  expect(calls.nextFrame).toBeGreaterThanOrEqual(1);
+  expect(scenario.restoredContexts).toBe(1);
+});
+
+test('reference replay uses the same injected browser ports for reset, delivery and capture', async () => {
+  const calls: Record<string, number> = {};
+
+  await runReferenceReplay(makeInput(), makePorts(calls));
+
+  expect(calls).toMatchObject({resetProbe: 1, paint: 2, deliverSchedule: 1, picture: 1, snapshot: 1});
+});

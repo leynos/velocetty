@@ -64,7 +64,7 @@ function makeScenario(trace: Buffer, recovered: Frame): Scenario {
     sampledPeak: 1,
     restoredContexts: 1,
     // SAFETY: The verdict reads only context counts and the fallback journal from browser metadata.
-    environment: {fallbacks: {}, contexts: {current: 1, peak: 1}} as Scenario['environment']
+    environment: {fallbacks: {}, contexts: {current: 1, peak: 1}, unownedWebGL: 0} as Scenario['environment']
   };
 }
 
@@ -123,7 +123,21 @@ function makePorts(scenario: Scenario, reference: Frame, journal: Journal, event
       createObserver: createRecoveryObserver
     },
     scenario: {
-      browser: {hide: unexpected, liveContexts: unexpected, snapshot: unexpected, deliverSchedule: unexpected},
+      browser: {
+        hide: unexpected,
+        liveContexts: unexpected,
+        snapshot: unexpected,
+        deliverSchedule: unexpected,
+        waitForParser: unexpected,
+        resetProbe: unexpected,
+        visiblePaneCount: unexpected,
+        nextFrame: unexpected,
+        sampleRestoreFrames: unexpected,
+        paint: unexpected,
+        picture: unexpected,
+        metadata: unexpected,
+        settledContexts: unexpected
+      },
       drive: async (_input, observe) => {
         await observe({type: 'stage', stage: 'hide'});
         return scenario;

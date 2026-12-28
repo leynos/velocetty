@@ -1,12 +1,10 @@
 /** @file Compose browser recovery, evidence retention and the final verdict. */
-import type {RecoveryInput, RecoveryFrame, RecoveryBrowserPorts} from './recovery-driver';
+import type {RecoveryInput, RecoveryBrowserPorts} from './recovery-driver';
 import {browserRecoveryPorts, runReferenceReplay, driveRecoveryScenario} from './recovery-driver';
 import {createRecoveryObserver, type RecoveryObserver} from './recovery-observer';
 import {recoveryEvidence, retainContextEvidence, type ContextJournal} from './recovery-evidence';
 import {buildRecoveryReport} from './recovery-report';
 import {verifyRecoveryVerdict} from './recovery-verdict';
-import {resetProbe} from './probe';
-import {deliverSchedule} from './pty';
 import {mountMeasureAndRemoveFontSample} from './browser-fonts';
 
 export {buildRecoveryReport, recoveryDecision, recoveryTelemetry} from './recovery-report';
@@ -22,7 +20,7 @@ type RecoveryPorts = Readonly<{
   scenario: Readonly<{
     browser: RecoveryBrowserPorts;
     drive: typeof driveRecoveryScenario;
-    reference: (input: RecoveryInput) => Promise<RecoveryFrame>;
+    reference: typeof runReferenceReplay;
     fonts: typeof mountMeasureAndRemoveFontSample;
   }>;
   report: Readonly<{
@@ -40,7 +38,7 @@ const browserRecovery: RecoveryPorts = {
   scenario: {
     browser: browserRecoveryPorts,
     drive: driveRecoveryScenario,
-    reference: (input) => runReferenceReplay(input, resetProbe, deliverSchedule),
+    reference: runReferenceReplay,
     fonts: mountMeasureAndRemoveFontSample
   },
   report: {measure: buildRecoveryReport, verify: verifyRecoveryVerdict}
@@ -78,7 +76,7 @@ async function measureRecovery({
       await observe({type: 'stage', stage: 'reference', details: {restoreCounts, pairs, sampledPeak}});
       return observed;
     },
-    () => ports.scenario.reference(input)
+    () => ports.scenario.reference(input, ports.scenario.browser)
   );
   const {restoreCounts, pairs} = scenario;
   await observe({type: 'image', suffix: '-reference', image: reference.image});

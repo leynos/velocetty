@@ -1996,7 +1996,12 @@ collects timing and memory for each repeated cycle. `run-evidence.ts` writes
 evidence independently of the observer callbacks. The caller groups launch,
 fixture, clock, PTY and evidence adapters by purpose and supplies dependency
 versions as configuration. The PTY completes its shell handshake before
-installing the terminal probe.
+installing the terminal probe. The visible pass receives the reference visual
+environment, checkpoint reader, delivery and browser operations from the
+runner. The evidence writer replaces the progress file by renaming a completed
+temporary file. A delivery mismatch therefore leaves the captured parser state
+available. Fault controls run separately after comparison and before the
+assembled report is saved.
 
 `recovery-driver.ts` drives the surface and PTY through browser ports.
 `recovery-observer.ts` records stages and saves each restore frame before
@@ -2129,10 +2134,13 @@ The harness in `test/replay/` uses these contracts.
 - `visible-verdict.ts` checks the delivered prefix and selects the calibrated
   frame set before capture. It rejects missing, reordered or stale samples
   before the driver publishes the visible report.
-- `probe.ts` observes writes, parser callbacks, frames and cells through the
-  mounted terminal. In `test/e2e/terminal-restore-probe.ts`,
-  `installTerminalObserver` preserves production timing. The restore tests use
-  `capture.install` to add the deliberate parser stall.
+- `probe.ts` exposes the installed recorder. `probe-lifecycle.ts` owns
+  installation and teardown. `probe-queries.ts` reads frames, cells and write
+  acknowledgements. `probe-commands.ts` resets the recorder or deliberately
+  corrupts a cell. `probe-handle.ts` releases the renderer handle after each
+  operation. In `test/e2e/terminal-restore-probe.ts`, `installTerminalObserver`
+  preserves production timing. The restore tests use `capture.install` to add
+  the deliberate parser stall.
 - `compare.ts` compares state and frame fingerprints independently.
   `presentation.ts` samples crops during delivery and checks the settled image
   against calibrated hashes. The final negative controls mutate the terminal

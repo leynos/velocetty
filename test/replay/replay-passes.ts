@@ -1,6 +1,13 @@
 /** @file Drive visible, repeated and recovery passes against a running Electron session. */
 import {afterFailure} from './replay-profile';
-import {captureAndRetainPass, retainAndVerifyEnvironment, finishVisible} from './replay-visible';
+import {
+  type VisiblePorts,
+  captureAndVerifyVisiblePass,
+  runVisibleControls,
+  type captureAndRetainPass,
+  retainAndVerifyEnvironment,
+  finishVisible
+} from './replay-visible';
 import {runSoak} from './replay-soak';
 import type {RecoveryMode} from './surfaces';
 import type {ElectronApplication, Page} from 'playwright';
@@ -16,6 +23,7 @@ export type Observers = {
   recovery: (report: {mode: RecoveryMode; latency: number | null; after: {cursor: unknown}}) => void;
 };
 export type Session = {
+  visible: VisiblePorts;
   dependencies: Readonly<{xterm: string; nodePty: string; electronMksnapshot: string}>;
   app: ElectronApplication;
   page: Page;
@@ -51,7 +59,9 @@ async function runVisible(pass: Pass, soak: boolean) {
       await runSoak(pass);
       await resetProbe(pass.session.page);
     }
-    await finishVisible(pass, fonts);
+    const report = await captureAndVerifyVisiblePass(pass.session, pass.evidence);
+    const controls = await runVisibleControls(pass.session);
+    await finishVisible(pass, report, fonts, controls);
   });
 }
 
