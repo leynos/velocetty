@@ -4,15 +4,14 @@
  */
 import fc from 'fast-check';
 import {describe, expect, test} from 'bun:test';
-import {compareRapidCaptures, requireDistinctStart, type RapidCapture} from '../runtime-smoke/rapid-observation';
+import {compareRapidCaptures, rapidComparisonMatches, type RapidCapture} from '../runtime-smoke/rapid-observation';
 import {
   rapidFinalSentinel,
-  rapidParserState,
+  requireRapidParserState,
   rapidRedrawCount,
   rapidTrace,
   type RapidParserState
 } from '../runtime-smoke/rapid-trace';
-import {digest} from '../replay/digest';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -46,7 +45,9 @@ const rapidCaptureArbitrary: fc.Arbitrary<RapidCapture> = fc.record({
   image: fc.uint8Array({maxLength: 64}).map((bytes) => Buffer.from(bytes))
 });
 
-type ParserOutcome = {accepted: true; value: ReturnType<typeof rapidParserState>} | {accepted: false; error: string};
+type ParserOutcome =
+  | {accepted: true; value: ReturnType<typeof requireRapidParserState>}
+  | {accepted: false; error: string};
 
 function expectedParserOutcome(state: RapidParserState): ParserOutcome {
   const lines = state.lines.map(({text}) => text.trimEnd());
@@ -71,7 +72,7 @@ function expectedParserOutcome(state: RapidParserState): ParserOutcome {
 
 function observeParserState(state: RapidParserState): ParserOutcome {
   try {
-    return {accepted: true, value: rapidParserState(state)};
+    return {accepted: true, value: requireRapidParserState(state)};
   } catch (error) {
     return {accepted: false, error: error instanceof Error ? error.message : String(error)};
   }
@@ -181,22 +182,22 @@ describe('rapid PTY trace', () => {
   });
 
   test('requires the final parser text, alternate buffer and cursor', () => {
-    expect(rapidParserState(parserState())).toMatchObject({
+    expect(requireRapidParserState(parserState())).toMatchObject({
       buffer: 'alternate',
       cursor: [6, 3],
       lines: ['REDRAW-31', rapidFinalSentinel]
     });
-    expect(() => rapidParserState(parserState({cursor: [5, 3]}))).toThrow('Unexpected rapid PTY cursor');
-    expect(() => rapidParserState(parserState({buffer: 'normal'}))).toThrow('Expected alternate screen');
-    expect(() => rapidParserState(parserState({lines: [{text: 'REDRAW-30'}, {text: rapidFinalSentinel}]}))).toThrow(
-      'Missing final redraw'
-    );
-    expect(() => rapidParserState(parserState({lines: [{text: 'REDRAW-31'}, {text: 'WRONG'}]}))).toThrow(
+    expect(() => requireRapidParserState(parserState({cursor: [5, 3]}))).toThrow('Unexpected rapid PTY cursor');
+    expect(() => requireRapidParserState(parserState({buffer: 'normal'}))).toThrow('Expected alternate screen');
+    expect(() =>
+      requireRapidParserState(parserState({lines: [{text: 'REDRAW-30'}, {text: rapidFinalSentinel}]}))
+    ).toThrow('Missing final redraw');
+    expect(() => requireRapidParserState(parserState({lines: [{text: 'REDRAW-31'}, {text: 'WRONG'}]}))).toThrow(
       'Missing rapid PTY final sentinel'
     );
   });
 
-  test('rapidParserState accepts only valid states and returns the matching failure for every other state', () => {
+  test('requireRapidParserState accepts only valid states and returns the matching failure for every other state', () => {
     fc.assert(
       fc.property(rapidStateArbitrary, (state) => {
         expect(observeParserState(state)).toEqual(expectedParserOutcome(state));
@@ -243,18 +244,6 @@ describe('rapid PTY trace', () => {
     );
   });
 
-  test('requires a blank starting parser and a distinct starting image', () => {
-    const blankStart = {state: parserState({lines: [{text: '  \t'}, {text: ''}]}), image: Buffer.from('blank-frame')};
-    const finalImage = Buffer.from('final-frame');
-    expect(requireDistinctStart(blankStart, finalImage)).toBe(digest(blankStart.image));
-    expect(() => requireDistinctStart({state: parserState(), image: blankStart.image}, finalImage)).toThrow(
-      'Expected a blank starting terminal'
-    );
-    expect(() => requireDistinctStart(blankStart, blankStart.image)).toThrow(
-      'Starting image still shows the reference'
-    );
-  });
-
   test('reports parser and presented-image mismatches independently in examples', () => {
     const reference = {state: parserState(), image: Buffer.from('same-frame')};
     const examples: ReadonlyArray<{name: string; observed: RapidCapture; expected: ComparisonFlags}> = [
@@ -282,6 +271,14 @@ describe('rapid PTY trace', () => {
         expected: {...allComparisonFlags, parserTextMatch: false, cellStateMatch: false}
       },
       {
+        name: 'changed only a later parser line',
+        observed: {
+          state: parserState({lines: [{text: 'REDRAW-31'}, {text: `${rapidFinalSentinel}!`}]}),
+          image: Buffer.from('same-frame')
+        },
+        expected: {...allComparisonFlags, parserTextMatch: false, cellStateMatch: false}
+      },
+      {
         name: 'changed columns',
         observed: {state: parserState({columns: 58}), image: Buffer.from('same-frame')},
         expected: {...allComparisonFlags, gridMatch: false, cellStateMatch: false}
@@ -304,7 +301,14 @@ describe('rapid PTY trace', () => {
     ];
 
     for (const example of examples) {
-      expect(comparisonFlags(compareRapidCaptures(reference, example.observed))).toEqual(example.expected);
+      const comparison = compareRapidCaptures(reference, example.observed);
+      expect(comparisonFlags(comparison)).toEqual(example.expected);
+      expect(rapidComparisonMatches(comparison)).toBe(Object.values(example.expected).every(Boolean));
     }
+
+    const laterLine = examples.find(({name}) => name === 'changed only a later parser line');
+    if (!laterLine) throw new Error('Missing later-line regression example');
+    expect(laterLine.observed.state.lines[0]?.text).toBe(reference.state.lines[0]?.text);
+    expect(laterLine.observed.state.lines[1]?.text).not.toBe(reference.state.lines[1]?.text);
   });
 });

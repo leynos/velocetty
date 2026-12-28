@@ -47,8 +47,8 @@ function verifyCursor(state: RapidParserState, trace: ReturnType<typeof rapidTra
   }
 }
 
-/** Example: rapidParserState(state) rejects a trace missing its last redraw or sentinel. */
-export function rapidParserState(state: RapidParserState) {
+/** Example: requireRapidParserState(state) rejects a trace missing its last redraw or sentinel. */
+export function requireRapidParserState(state: RapidParserState) {
   const trace = rapidTrace();
   const lines = state.lines.map(({text}) => text.trimEnd());
   if (state.buffer !== 'alternate') throw new Error(`Expected alternate screen, got ${state.buffer}`);

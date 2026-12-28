@@ -91,8 +91,10 @@ done
 
 Each trial checks that the visible reference changed from a blank screen. It
 then resets the terminal and records a blank parser state and a PNG that
-differs from the reference before hiding the surface. After delivery and
-restoration, the final parser state, cursor, cells and image must match the
+differs from the reference before hiding the surface. Glyph and adjacent blank
+control checks use the captured device-pixel ratio and screen clip origin to
+map each parser cell to its raster region. After delivery and restoration, the
+final parser state, cursor, grid, buffer, cell state and image must match the
 reference. A stale reference image at the start fails the trial.
 
 Schema version 2 reports upper bounds. The driver observes the parser after
@@ -101,22 +103,22 @@ the completed capture before saving the PNG. These observations may lag the
 parser callback and the first current frame. The report also records writer
 acknowledgement, callback lag, frame intervals, working sets and WebGL contexts.
 
-On Ibara, eight short runs passed on xterm 5.3.0, node-pty 1.1.0, Electron
-45.2.1 and Chromium 156.0.8078.75. Xvfb reported a 640 × 480 display at scale
-1; the application viewport was 540 × 380 with device-pixel ratio 1.2. Each
-mode passed its parser text, cursor, grid, cell-state and exact image checks
-twice. The observed timing ranges, in milliseconds, were:
+The final eight-run comparison on Ibara used xterm 5.3.0, node-pty 1.1.0,
+Electron 45.2.1 and Chromium 156.0.8078.75. Xvfb reported a 640 × 480 display
+at scale 1; the application viewport was 540 × 380 with device-pixel ratio 1.2.
+Each mode passed its parser text, cursor, grid, buffer, cell-state and exact
+image checks twice. The observed timing ranges, in milliseconds, were:
 
 | Mode       | Delivery to parser observation | Restore to parser observation | Restore to capture completion |
 | ---------- | -----------------------------: | ----------------------------: | ----------------------------: |
-| Visible    | 35.4–62.0                      | —                             | —                             |
-| Hidden tab | 95.0–97.4                      | 62.9–67.3                     | 736.1–737.2                   |
-| Minimized  | 35.7–64.8                      | 9.7–38.8                      | 152.1–185.1                   |
-| Over pool  | 628.9–631.0                    | 602.9–605.2                   | 743.1–747.4                   |
+| Visible    | 62.5–63.2                      | —                             | —                             |
+| Hidden tab | 91.1–96.2                      | 65.1–70.2                     | 742.7–760.6                   |
+| Minimized  | 34.1–39.6                      | 8.3–13.8                      | 151.1–169.0                   |
+| Over pool  | 613.5–631.8                    | 587.8–606.0                   | 743.1–759.1                   |
 
 These two trials per mode describe this host. They cannot establish a
 regression threshold. The working-set sum across Electron processes ranged from
-919,732 to 973,232 KiB at the before and after samples. Peaks between samples
+922,756 to 977,140 KiB at the before and after samples. Peaks between samples
 remain unknown. The mounted WebGL context count was one at each recorded point,
 including while the pool was saturated.
 

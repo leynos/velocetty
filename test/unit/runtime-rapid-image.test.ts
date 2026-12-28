@@ -1,0 +1,275 @@
+/**
+ * @file Verify glyph qualification against decoded terminal pixels rather than PNG hashes.
+ */
+import {deflateSync} from 'node:zlib';
+import {describe, expect, test} from 'bun:test';
+import {requireDistinctStart} from '../runtime-smoke/rapid-observation';
+import {requireRapidGlyphs} from '../runtime-smoke/rapid-image';
+import {rapidFinalSentinel, rapidTrace, type RapidParserState} from '../runtime-smoke/rapid-trace';
+import {digest} from '../replay/digest';
+
+const terminalGrid = {columns: 57, rows: 16, cellWidth: 3, cellHeight: 4};
+const width = terminalGrid.columns * terminalGrid.cellWidth;
+const height = terminalGrid.rows * terminalGrid.cellHeight;
+const crcMask = 4_294_967_295;
+const crcPolynomial = 3_988_292_384;
+const pngFormats = {rgb: {channels: 3, colorType: 2}, rgba: {channels: 4, colorType: 6}} as const;
+type PixelColor = {red: number; green: number; blue: number; alpha: number};
+const zeroClipOrigin = {x: 0, y: 0};
+const colors = {
+  background: {red: 20, green: 20, blue: 20, alpha: 255},
+  glyph: {red: 240, green: 240, blue: 240, alpha: 255},
+  cursor: {red: 255, green: 20, blue: 20, alpha: 255}
+} satisfies {background: PixelColor; glyph: PixelColor; cursor: PixelColor};
+
+function crc32(bytes: Buffer) {
+  let crc = crcMask;
+  for (const byte of bytes) {
+    crc = (crc ^ byte) >>> 0;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? crcPolynomial : 0);
+  }
+  return (crc ^ crcMask) >>> 0;
+}
+
+function chunk(name: string, data: Buffer) {
+  const type = Buffer.from(name, 'ascii');
+  const checksumInput = Buffer.concat([type, data]);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(checksumInput));
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  return Buffer.concat([length, type, data, checksum]);
+}
+
+function paeth(left: number, above: number, upperLeft: number) {
+  const estimate = left + above - upperLeft;
+  let nearest = left;
+  for (const candidate of [above, upperLeft]) {
+    if (Math.abs(estimate - candidate) < Math.abs(estimate - nearest)) nearest = candidate;
+  }
+  return nearest;
+}
+
+function filterPredictor(filter: number, left: number, above: number, upperLeft: number) {
+  switch (filter) {
+    case 0: {
+      return 0;
+    }
+    case 1: {
+      return left;
+    }
+    case 2: {
+      return above;
+    }
+    case 3: {
+      return Math.floor((left + above) / 2);
+    }
+    default: {
+      return paeth(left, above, upperLeft);
+    }
+  }
+}
+
+function encodeRow(
+  source: Buffer,
+  prior: Buffer,
+  filter: number,
+  format: (typeof pngFormats)[keyof typeof pngFormats]
+) {
+  const encoded = Buffer.alloc(source.length + 1);
+  encoded[0] = filter;
+  for (let index = 0; index < source.length; index++) {
+    const left = index >= format.channels ? (source[index - format.channels] ?? 0) : 0;
+    const above = prior[index] ?? 0;
+    const upperLeft = index >= format.channels ? (prior[index - format.channels] ?? 0) : 0;
+    const predictor = filterPredictor(filter, left, above, upperLeft);
+    encoded[index + 1] = ((source[index] ?? 0) - predictor) & 255;
+  }
+  return encoded;
+}
+
+function pngFromPixels(pixels: Buffer, format: (typeof pngFormats)[keyof typeof pngFormats]) {
+  const filtered: Buffer[] = [];
+  const stride = width * format.channels;
+  for (let row = 0; row < height; row++) {
+    const filter = row % 5;
+    const source = pixels.subarray(row * stride, (row + 1) * stride);
+    const prior = row === 0 ? Buffer.alloc(stride) : pixels.subarray((row - 1) * stride, row * stride);
+    filtered.push(encodeRow(source, prior, filter, format));
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = format.colorType;
+  const filteredData = Buffer.concat(filtered);
+  const compressedData = deflateSync(filteredData);
+  const chunks = [chunk('IHDR', header), chunk('IDAT', compressedData), chunk('IEND', Buffer.alloc(0))];
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ...chunks]);
+}
+
+function rgbPixels(rgba: Buffer) {
+  const rgb = Buffer.alloc((rgba.length / 4) * 3);
+  for (let source = 0, target = 0; source < rgba.length; source += 4, target += 3) {
+    rgb[target] = rgba[source] ?? 0;
+    rgb[target + 1] = rgba[source + 1] ?? 0;
+    rgb[target + 2] = rgba[source + 2] ?? 0;
+  }
+  return rgb;
+}
+
+function pngFromRgba(pixels: Buffer) {
+  return pngFromPixels(pixels, pngFormats.rgba);
+}
+
+function pngFromRgb(pixels: Buffer) {
+  return pngFromPixels(rgbPixels(pixels), pngFormats.rgb);
+}
+
+function setPixel(pixels: Buffer, offset: number, color: PixelColor) {
+  pixels[offset] = color.red;
+  pixels[offset + 1] = color.green;
+  pixels[offset + 2] = color.blue;
+  pixels[offset + 3] = color.alpha;
+}
+
+type PixelGrid = {columns?: number; devicePixelRatio?: number; clipOrigin?: typeof zeroClipOrigin};
+
+function setCellPixel(
+  pixels: Buffer,
+  {row, column}: {row: number; column: number},
+  color: PixelColor,
+  {columns = terminalGrid.columns, devicePixelRatio = 1, clipOrigin = zeroClipOrigin}: PixelGrid
+) {
+  const rasterOriginX = Math.floor(clipOrigin.x * (devicePixelRatio - 1));
+  const rasterOriginY = Math.floor(clipOrigin.y * (devicePixelRatio - 1));
+  const x = rasterOriginX + Math.floor((column * width * devicePixelRatio) / columns) + 1;
+  const y = rasterOriginY + Math.floor((row * height * devicePixelRatio) / terminalGrid.rows) + 1;
+  setPixel(pixels, (y * width + x) * pngFormats.rgba.channels, color);
+}
+
+function blankPixels() {
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let offset = 0; offset < pixels.length; offset += 4) setPixel(pixels, offset, colors.background);
+  return pixels;
+}
+
+function pixelsWithRapidGlyphs(grid: PixelGrid = {}) {
+  const pixels = blankPixels();
+  const lines = [rapidTrace().finalLine, rapidFinalSentinel];
+  for (const [row, text] of lines.entries()) {
+    for (const [column, character] of [...text].entries()) {
+      if (character === ' ') continue;
+      setCellPixel(pixels, {row, column}, colors.glyph, grid);
+    }
+  }
+  return pixels;
+}
+
+const blankParserState: RapidParserState = {
+  lines: [{text: '  \t'}, {text: ''}],
+  cursor: [0, 3],
+  columns: terminalGrid.columns,
+  rows: terminalGrid.rows,
+  buffer: 'alternate',
+  scrollback: 0
+};
+
+describe('rapid image qualification', () => {
+  test('requires final glyph pixels in every expected cell while blank controls stay unchanged', () => {
+    const blank = blankPixels();
+    const final = pixelsWithRapidGlyphs();
+    for (const capture of [
+      {startImage: pngFromRgba(blank), finalImage: pngFromRgba(final)},
+      {startImage: pngFromRgb(blank), finalImage: pngFromRgb(final)}
+    ]) {
+      const start = {state: blankParserState, image: capture.startImage};
+      expect(requireDistinctStart(start, capture.finalImage)).toBe(digest(capture.startImage));
+      expect(() => requireDistinctStart(start, capture.startImage)).toThrow('Starting image still shows the reference');
+    }
+  });
+
+  test('maps glyph and blank control cells using the renderer device pixel ratio', () => {
+    const devicePixelRatio = 1.2;
+    const finalPixels = pixelsWithRapidGlyphs({devicePixelRatio});
+    const blank = pngFromRgba(blankPixels());
+    const start = {state: blankParserState, image: blank, devicePixelRatio};
+
+    expect(requireDistinctStart(start, pngFromRgba(finalPixels))).toBe(digest(blank));
+
+    const paintedControl = Buffer.from(finalPixels);
+    setCellPixel(paintedControl, {row: 0, column: rapidTrace().finalLine.length}, colors.glyph, {devicePixelRatio});
+    expect(() => requireDistinctStart(start, pngFromRgba(paintedControl))).toThrow(
+      'Rapid reference image changed the blank control cell at row 0, column 9'
+    );
+
+    const unscaledStart = {state: blankParserState, image: blank};
+    expect(() => requireDistinctStart(unscaledStart, pngFromRgba(finalPixels))).toThrow(
+      'Rapid reference image lacks glyph at row 0, column 4'
+    );
+  });
+
+  test('accounts for the CSS clip origin in DPR-scaled cell raster positions', () => {
+    const devicePixelRatio = 1.2;
+    const clipOrigin = {x: 14, y: 80};
+    const finalPixels = pixelsWithRapidGlyphs({devicePixelRatio, clipOrigin});
+    const blank = pngFromRgba(blankPixels());
+    const start = {state: blankParserState, image: blank, devicePixelRatio, clipOrigin};
+
+    expect(requireDistinctStart(start, pngFromRgba(finalPixels))).toBe(digest(blank));
+
+    const unshiftedStart = {state: blankParserState, image: blank, devicePixelRatio};
+    expect(() => requireDistinctStart(unshiftedStart, pngFromRgba(finalPixels))).toThrow(
+      'Rapid reference image lacks glyph at row 0, column 0'
+    );
+
+    const paintedControl = Buffer.from(finalPixels);
+    setCellPixel(paintedControl, {row: 0, column: rapidTrace().finalLine.length}, colors.glyph, {
+      devicePixelRatio,
+      clipOrigin
+    });
+    expect(() => requireDistinctStart(start, pngFromRgba(paintedControl))).toThrow(
+      'Rapid reference image changed the blank control cell at row 0, column 9'
+    );
+  });
+
+  test('fails closed when the terminal grid has no blank control cell', () => {
+    const start = pngFromRgba(blankPixels());
+    const columnsWithoutControl = rapidFinalSentinel.length;
+    const final = pngFromRgba(pixelsWithRapidGlyphs({columns: columnsWithoutControl}));
+
+    expect(() => requireRapidGlyphs(start, final, {columns: columnsWithoutControl, rows: terminalGrid.rows})).toThrow(
+      'Rapid terminal screenshot has no blank control cell at row 1'
+    );
+  });
+
+  test('rejects a changed PNG when only cursor-row pixels differ', () => {
+    const pixels = blankPixels();
+    const cursorOffset =
+      ((3 * terminalGrid.cellHeight + 1) * width + 6 * terminalGrid.cellWidth + 1) * pngFormats.rgba.channels;
+    setPixel(pixels, cursorOffset, colors.cursor);
+    const start = {state: blankParserState, image: pngFromRgba(blankPixels())};
+
+    expect(() => requireDistinctStart(start, pngFromRgba(pixels))).toThrow('lacks glyph at row 0, column 0');
+  });
+
+  test('rejects a parser start that already contains terminal text', () => {
+    const start = {
+      state: {...blankParserState, lines: [{text: 'REDRAW-31'}, {text: rapidFinalSentinel}]},
+      image: pngFromRgba(blankPixels())
+    };
+
+    expect(() => requireDistinctStart(start, pngFromRgba(pixelsWithRapidGlyphs()))).toThrow(
+      'Expected a blank starting terminal'
+    );
+  });
+
+  test('rejects malformed images instead of trusting their byte digest', () => {
+    const start = {state: blankParserState, image: Buffer.from('not a png')};
+
+    expect(() => requireDistinctStart(start, Buffer.from('different bytes'))).toThrow(
+      'Expected a PNG terminal capture'
+    );
+  });
+});

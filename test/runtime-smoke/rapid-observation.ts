@@ -4,9 +4,15 @@
  */
 import {digest} from '../replay/digest';
 import {fingerprint} from '../replay/compare';
+import {requireRapidGlyphs} from './rapid-image';
 import type {RapidParserState} from './rapid-trace';
 
-export type RapidCapture<State extends RapidParserState = RapidParserState> = {state: State; image: Buffer};
+export type RapidCapture<State extends RapidParserState = RapidParserState> = {
+  state: State;
+  image: Buffer;
+  devicePixelRatio?: number;
+  clipOrigin?: {x: number; y: number};
+};
 
 /** Example: compareRapidCaptures reports a stale picture even when parsed cells match. */
 export function compareRapidCaptures<Reference extends RapidParserState, Observed extends RapidParserState>(
@@ -29,9 +35,27 @@ export function compareRapidCaptures<Reference extends RapidParserState, Observe
   };
 }
 
+/** Example: rapidComparisonMatches is false when any parser, cell, or image field differs. */
+export function rapidComparisonMatches(comparison: ReturnType<typeof compareRapidCaptures>) {
+  return (
+    comparison.parserTextMatch &&
+    comparison.cursorMatch &&
+    comparison.gridMatch &&
+    comparison.bufferMatch &&
+    comparison.cellStateMatch &&
+    comparison.imageMatch
+  );
+}
+
 /** Example: reject an unchanged final screenshot after the parser returned to a blank terminal. */
 export function requireDistinctStart(start: RapidCapture, final: Buffer) {
   if (start.state.lines.some(({text}) => text.trim())) throw new Error('Expected a blank starting terminal');
   if (start.image.equals(final)) throw new Error('Starting image still shows the reference');
+  requireRapidGlyphs(start.image, final, {
+    columns: start.state.columns,
+    rows: start.state.rows,
+    devicePixelRatio: start.devicePixelRatio ?? 1,
+    clipOrigin: start.clipOrigin
+  });
   return digest(start.image);
 }

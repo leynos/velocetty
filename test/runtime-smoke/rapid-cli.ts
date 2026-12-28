@@ -3,25 +3,26 @@
  * The visible case is the reference; recovery cases deliver the same bytes while hidden.
  */
 import path from 'node:path';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
-import {runRapidReplay, type RapidMode} from './rapid-run';
+import {parseRapidArguments} from './rapid-arguments';
+import {runRapidReplay, type RapidArtifactSink} from './rapid-run';
 
-const modes = ['visible', 'hidden', 'minimized', 'over-pool'] as const;
-function isRapidMode(value: string): value is RapidMode {
-  return modes.some((mode) => mode === value);
-}
+export {parseRapidArguments} from './rapid-arguments';
 
-/** Example: parseRapidArguments(['evidence/rapid', 'hidden']) selects a hidden-tab run. */
-export function parseRapidArguments(args: readonly string[]) {
-  const [destination, requestedMode = 'visible', extra] = args;
-  if (!destination || extra) throw new Error('Pass an evidence directory and at most one mode');
-  if (!isRapidMode(requestedMode)) throw new Error(`Unknown rapid mode: ${requestedMode}`);
-  return {destination, mode: requestedMode};
-}
+const fileArtifacts: RapidArtifactSink = {
+  async writePng(target, image) {
+    await writeFile(target, image);
+  },
+  async writeJson(target, json) {
+    await writeFile(target, json);
+  }
+};
 
 async function main() {
   const {destination, mode} = parseRapidArguments(process.argv.slice(2));
+  await mkdir(destination, {recursive: true});
   const profile = await createIsolatedE2EEnvironment();
   let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
   try {
@@ -63,6 +64,7 @@ async function main() {
       home: profile.tempHome,
       destination,
       mode,
+      artifacts: fileArtifacts,
       now: () => performance.now()
     });
     console.log(JSON.stringify({mode: report.mode, comparison: report.comparison, timingMs: report.timingMs}));
