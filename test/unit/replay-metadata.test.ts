@@ -1,6 +1,6 @@
 /** @file Verify replay metadata uses explicit inputs and rejects a missing window. */
 import {expect, test} from 'bun:test';
-import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import type {ElectronApplication} from 'playwright';
 import {z} from 'zod';
 import {metadata, type MetadataInput} from '../replay/metrics';
@@ -35,7 +35,7 @@ function applicationDouble(runtime: MetadataRuntime) {
   return {application, receivedInput: () => receivedInput};
 }
 
-const rendererUtilsPath = path.resolve('dist/app/utils/renderer-utils.js');
+const rendererUtilsPath = fileURLToPath(new URL('../../app/utils/renderer-utils.ts', import.meta.url));
 
 const runtime = {
   app: {

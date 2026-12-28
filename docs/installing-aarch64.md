@@ -38,6 +38,7 @@ sudo apt-get \
   -o Dir::Etc::sourcelist=/tmp/velocetty-aarch64-bootstrap.sources.list \
   -o Dir::Etc::sourceparts=- \
   install -y --no-install-recommends \
+  fontconfig ttf-bitstream-vera \
   qemu-user-static \
   libc6:amd64 \
   libstdc++6:amd64 \

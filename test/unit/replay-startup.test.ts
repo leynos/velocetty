@@ -3,7 +3,7 @@
  * The runner must publish bounded errors and close partially created resources even before its first visible checkpoint.
  */
 import {replayEvidence} from '../replay/run-evidence';
-import {expect, test} from 'bun:test';
+import {expect, spyOn, test} from 'bun:test';
 import type {Page, ElectronApplication} from 'playwright';
 import {mkdtemp, readFile, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,6 +13,21 @@ import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 import {runReplay} from '../replay/run';
 import {localPtyFiles} from '../replay/pty-files';
 
+import {afterFailure} from '../replay/replay-profile';
+
+test('a secondary cleanup failure retains its original error in the warning', async () => {
+  const failure = new Error('cleanup failed');
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    await afterFailure('close Electron', async () => {
+      throw failure;
+    });
+    expect(warning).toHaveBeenCalledWith('Secondary replay failure', {step: 'close Electron'}, failure);
+  } finally {
+    warning.mockRestore();
+  }
+});
+
 type Request = Parameters<typeof runReplay>[0];
 type Options = Request['ports'] & Request['config'] & Omit<Request['launch'], 'seed'> & Pick<Request, 'observe'>;
 
@@ -21,6 +36,7 @@ const validFixture = () => readFile(new URL('../replay/fixtures/synthetic-v1/tra
 function options(destination: string, overrides: Partial<Options>): Request {
   const values: Options = {
     destination,
+    dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
     executablePath: 'unused-electron',
     entry: 'unused-entry',
     locale: 'C.UTF-8',

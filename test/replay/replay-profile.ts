@@ -18,8 +18,8 @@ export async function afterFailure(
 ) {
   try {
     await command();
-  } catch {
-    console.warn('Secondary replay failure', {step});
+  } catch (error) {
+    console.warn('Secondary replay failure', {step}, error);
   }
 }
 

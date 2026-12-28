@@ -109,11 +109,16 @@ function makeInput(trace: Buffer): Input {
   };
 }
 
+function unexpected(): never {
+  throw new Error('Unexpected browser operation in a recorded scenario');
+}
+
 function makePorts(scenario: Scenario, reference: Frame, journal: Journal, events: string[]): RecoveryPorts {
   return {
     createJournal: () => journal,
     retain: async (_destination, _mode, run) =>
       run({initial: () => {}, delivery: () => {}, restore: () => {}, pair: () => {}}),
+    driver: {hide: unexpected, liveContexts: unexpected, snapshot: unexpected, deliverSchedule: unexpected},
     drive: async () => scenario,
     reference: async () => reference,
     fonts: async () => [],

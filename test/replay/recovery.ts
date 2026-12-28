@@ -58,21 +58,24 @@ async function runReferenceReplay(
 }
 
 type Journal = ReturnType<typeof recoveryEvidence>;
-async function driveScenario(input: Input, journal: Journal, data: ContextJournal) {
-  const {app, page, home, mode, trace} = input;
-  await journal.stage('hide');
-  const restore = await hide(page, app, mode);
-  const contexts = await liveContexts(page);
-  data.initial(contexts);
+const browserDriver = {hide, liveContexts, snapshot, deliverSchedule};
+type Driver = typeof browserDriver;
+
+async function hideSurface({page, app, mode}: Input, driver: Driver) {
+  const restore = await driver.hide(page, app, mode);
+  const contexts = await driver.liveContexts(page);
   const read = async () => {
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-    return liveContexts(page);
+    return driver.liveContexts(page);
   };
   const panes = await page.locator('.term_wrapper .xterm-screen:visible').count();
-  // Restore on PTY writer completion. Parser backlog and the production
-  // presentation deadline must remain observable during recovery.
-  await journal.stage('delivery', {contexts, panes});
-  const delivery = deliverSchedule(page, home, trace, {
+  return {contexts, panes, restore, read};
+}
+
+// Stop at writer completion so parser backlog remains observable on restore.
+async function deliverHidden(input: Input, driver: Driver, read: () => Promise<number>, data: ContextJournal) {
+  const {page, home, trace, mode} = input;
+  const delivery = driver.deliverSchedule(page, home, trace, {
     start: 0,
     end: trace.length,
     barrier: 'writer',
@@ -82,8 +85,17 @@ async function driveScenario(input: Input, journal: Journal, data: ContextJourna
     mode === 'over-pool'
       ? await sampleContexts(delivery, data.delivery, read)
       : {schedule: await delivery, counts: [], peak: 0, observations: 0};
-  const before = await snapshot(page);
+  return {pressure, before: await driver.snapshot(page)};
+}
+
+async function recordScenario(input: Input, journal: Journal, data: ContextJournal, driver: Driver) {
+  await journal.stage('hide');
+  const {contexts, panes, restore, read} = await hideSurface(input, driver);
+  data.initial(contexts);
+  await journal.stage('delivery', {contexts, panes});
+  const {pressure, before} = await deliverHidden(input, driver, read, data);
   await journal.stage('restore');
+  const {page, trace} = input;
   const start = input.now();
   const restoring = observeRestore(
     restore,
@@ -150,7 +162,8 @@ export async function beforeReference<S, R>(observe: () => Promise<S>, resetAndR
 const browserRecovery = {
   createJournal: recoveryEvidence,
   retain: retainContextEvidence,
-  drive: driveScenario,
+  drive: recordScenario,
+  driver: browserDriver,
   reference: (input: Input) => runReferenceReplay(input, resetProbe, deliverSchedule),
   fonts: mountMeasureAndRemoveFontSample,
   measure: buildRecoveryReport,
@@ -161,7 +174,7 @@ type RecoveryPorts = typeof browserRecovery;
 async function measureRecovery(input: Input, journal: Journal, data: ContextJournal, ports: RecoveryPorts) {
   const {scenario, reference} = await beforeReference(
     async () => {
-      const observed = await ports.drive(input, journal, data);
+      const observed = await ports.drive(input, journal, data, ports.driver);
       const {restoreCounts, pairs, sampledPeak} = observed;
       await journal.stage('reference', {restoreCounts, pairs, sampledPeak});
       return observed;

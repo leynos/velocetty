@@ -186,5 +186,8 @@ export async function createFontSampleSession(page: Page): Promise<FontSampleCdp
 }
 
 function reportCleanupFailure(failures: readonly unknown[]): void {
-  console.warn(`Font sample cleanup failed after a primary operation error (${failures.length} cleanup error(s)).`);
+  console.warn(
+    `Font sample cleanup failed after a primary operation error (${failures.length} cleanup error(s)).`,
+    failures
+  );
 }

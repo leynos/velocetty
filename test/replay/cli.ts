@@ -2,6 +2,9 @@
  * @file Resolve the manual or CI replay arguments and local adapters.
  * The entry point in run.ts consumes these options. Tests can substitute a clock and profile without launching Electron.
  */
+import xterm from '../../node_modules/xterm/package.json';
+import pty from '../../app/node_modules/node-pty/package.json';
+import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {replayEvidence} from './run-evidence';
 import {z} from 'zod';
 import type {ReplayRequest} from './run';
@@ -45,6 +48,7 @@ export function replayOptions(): ReplayRequest {
       rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js')
     },
     ports: {
+      dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
       createEvidence: replayEvidence,
       ptyFiles: localPtyFiles,
       now: () => performance.now(),

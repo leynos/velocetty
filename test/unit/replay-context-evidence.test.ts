@@ -2,7 +2,7 @@
  * @file Verify that context evidence survives failure before comparison and stays bounded.
  * The journal exercises failure retention so an interrupted recovery still identifies the last completed stage.
  */
-import {expect, test} from 'bun:test';
+import {expect, spyOn, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -81,13 +81,20 @@ test('a failure to settle retains all twelve alternating pairs', async () => {
 
 test('failure to retain context evidence cannot replace a replay failure', async () => {
   const original = new Error('stale restore picture');
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
   const directory = await mkdtemp(path.join(tmpdir(), 'missing-recovery-'));
   try {
     const run = retainContextEvidence(path.join(directory, 'missing'), 'hidden', async () => {
       throw original;
     });
     await expect(run).rejects.toBe(original);
+    expect(warning).toHaveBeenCalledWith(
+      'Could not retain recovery context evidence',
+      {mode: 'hidden'},
+      expect.objectContaining({code: 'ENOENT'})
+    );
   } finally {
+    warning.mockRestore();
     await rm(directory, {recursive: true, force: true});
   }
 });

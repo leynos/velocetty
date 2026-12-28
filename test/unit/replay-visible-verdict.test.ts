@@ -4,7 +4,7 @@
  * independently of the timing of the Electron compositor.
  */
 import {expect, test} from 'bun:test';
-import {checkpointPictures, verifiedVisiblePass} from '../replay/visible-verdict';
+import {verifyDeliveredCheckpoint, checkpointPictures, verifiedVisiblePass} from '../replay/visible-verdict';
 import {digest} from '../replay/digest';
 
 const point = {id: 'cleanup', prefixSha256: digest(Buffer.from('ok'))};
@@ -14,10 +14,10 @@ const match = {id: point.id, signature};
 const baseline = [{...match, hiddenCursorPicture: 'hidden'}];
 
 test('picture selection requires delivered bytes and a matching baseline', () => {
-  expect(checkpointPictures(state, point, baseline)).toEqual(['current', 'hidden']);
-  expect(() => checkpointPictures(state, {...point, prefixSha256: 'wrong'}, baseline)).toThrow('Delivery mismatch');
-  expect(() => checkpointPictures(state, point, [])).toThrow('Missing baseline');
-  expect(() => checkpointPictures(state, {...point, id: 'absent'}, baseline)).toThrow('Missing baseline');
+  expect(checkpointPictures(point.id, baseline)).toEqual(['current', 'hidden']);
+  expect(() => verifyDeliveredCheckpoint(state, {...point, prefixSha256: 'wrong'})).toThrow('Delivery mismatch');
+  expect(() => checkpointPictures(point.id, [])).toThrow('Missing baseline');
+  expect(() => checkpointPictures('absent', baseline)).toThrow('Missing baseline');
 });
 
 test('the visible pass requires every checkpoint in order', async () => {

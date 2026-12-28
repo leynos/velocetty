@@ -9,12 +9,15 @@ type References = Parameters<typeof verify>[1];
 type Observed = Parameters<typeof verify>[0];
 
 /** Example: a truncated write fails before the checkpoint can request a picture. */
-export function checkpointPictures(
+export function verifyDeliveredCheckpoint(
   state: Parameters<typeof assertDeliveredPrefix>[0],
-  {id, prefixSha256}: {id: string; prefixSha256: string},
-  baseline: References
+  {id, prefixSha256}: {id: string; prefixSha256: string}
 ) {
   assertDeliveredPrefix(state, prefixSha256, id);
+}
+
+/** Example: a cursor transition can have two calibrated pictures for one checkpoint. */
+export function checkpointPictures(id: string, baseline: References) {
   const expected = baseline.find((entry) => entry.id === id);
   if (!expected) throw new Error(`Missing baseline for ${id}`);
   return [expected.signature.picture, ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])];

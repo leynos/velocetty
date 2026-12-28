@@ -2,7 +2,7 @@
  * @file Verify the temporary font-sample command owns DOM and CDP cleanup.
  * browser-fonts.ts uses the same command to measure a temporary node. The doubles make competing cleanup failures repeatable.
  */
-import {expect, test} from 'bun:test';
+import {expect, spyOn, test} from 'bun:test';
 import {z} from 'zod';
 import type {Page} from 'playwright';
 
@@ -105,7 +105,7 @@ test('a failed removal is reported without replacing the original query error', 
   const removeDescriptor = Object.getOwnPropertyDescriptor(samplePrototype, 'remove');
   const queryFailure = new Error('font read failed');
   const removeFailure = new Error('font sample removal failed');
-  const cleanupReports: ReadonlyArray<unknown>[] = [];
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
   const evaluate = createEvaluator();
   const sampleSession = createSession({fontFailure: queryFailure});
 
@@ -120,15 +120,15 @@ test('a failed removal is reported without replacing the original query error', 
     const result = withFontSample({
       evaluate,
       createSession: async () => sampleSession.session,
-      fontOptions,
-      reportCleanupFailure: (failures) => cleanupReports.push(failures)
+      fontOptions
     });
 
     await expect(result).rejects.toBe(queryFailure);
-    expect(cleanupReports).toEqual([[removeFailure]]);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('Font sample cleanup failed'), [removeFailure]);
     expect(sampleSession.detached()).toBe(true);
     expect(document.querySelector('#baud-font-sample')).not.toBeNull();
   } finally {
+    warning.mockRestore();
     if (removeDescriptor) Object.defineProperty(samplePrototype, 'remove', removeDescriptor);
     else Reflect.deleteProperty(samplePrototype, 'remove');
     document.body.innerHTML = '';

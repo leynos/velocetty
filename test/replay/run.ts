@@ -20,6 +20,7 @@ export type ReplayRequest = {
     soakDurationMs: number;
   };
   ports: LaunchPorts & {
+    dependencies: import('./replay-passes').Session['dependencies'];
     now: () => number;
     ptyFiles: PtyFiles;
     readFixture: () => Promise<Buffer>;
@@ -55,6 +56,7 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
       app,
       page,
       home: profile.tempHome,
+      dependencies: ports.dependencies,
       trace,
       destination,
       now,

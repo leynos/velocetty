@@ -1990,9 +1990,18 @@ The rules leave the desktop and normal application launches unchanged.
 The replay entry point in `test/replay/run.ts` owns the application lifetime.
 `cli.ts` supplies the profile seed and adapters. `replay-profile.ts` launches
 Electron and removes the profile if launch fails. `replay-passes.ts` runs the
-selected pass. `run-evidence.ts` writes evidence independently of the observer
-callbacks. `recovery.ts` persists each restore frame before requesting another
-from the read-only iterator in `presentation.ts`.
+selected pass. `replay-visible.ts` validates delivered prefixes and assembles
+the visible report using package versions supplied by the CLI. `replay-soak.ts`
+collects timing and memory for each repeated cycle. `run-evidence.ts` writes
+evidence independently of the observer callbacks. `recovery.ts` persists each
+restore frame before requesting another from the read-only iterator in
+`presentation.ts`.
+
+The Linux aarch64 job installs `fontconfig` and `ttf-bitstream-vera` during x64
+snapshot sysroot preparation. These host packages let the replay checks resolve
+the calibrated Bitstream Vera Sans face. They are independent of the amd64
+libraries needed to run the snapshot tool under QEMU. See
+[the package-backed installation](installing-aarch64.md).
 
 The mounted page owns `__baudProbe` only while the pass runs. It records write
 callbacks and frame intervals against a browser clock. Tests can supply a
