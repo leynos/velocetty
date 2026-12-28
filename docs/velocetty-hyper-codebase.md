@@ -6907,12 +6907,12 @@ ______________________________________________________________________
 
 Velocetty registers as the handler for `ssh://` protocol URLs:
 
-| Attribute        | Specification                                                                                                                                                   |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Protocol**     | `ssh://`                                                                                                                                                        |
-| **Registration** | `electron-builder.json`                                                                                                                                         |
-| **Handler**      | Main-process `app/desktop-opens.ts` validates via `app/utils/ssh-launch.ts` and queues through `app/window-opens.ts` for system OpenSSH with separate arguments |
-| **Fallback**     | A refused link leaves the initial local terminal available. If OpenSSH cannot start, an empty window requests a local terminal.                                 |
+| Attribute        | Specification                                                                                                                                                                          |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Protocol**     | `ssh://`                                                                                                                                                                               |
+| **Registration** | `electron-builder.json`                                                                                                                                                                |
+| **Handler**      | `app/desktop-opens.ts` validates and routes through `app/desktop-activation.ts` and `app/window-opens.ts` to system OpenSSH arguments                                                  |
+| **Fallback**     | Refused links leave the initial terminal available. Startup requests queue until the creator is ready; later creation failures are reported. Launch failures request a local terminal. |
 
 ______________________________________________________________________
 

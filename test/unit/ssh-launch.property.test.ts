@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
-import {sshLaunch} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch} from '../../app/utils/ssh-launch';
 import {notificationLink} from '../../app/utils/notification-link';
 
 const field = fc.stringMatching(/^[a-z][a-z0-9]{0,18}$/);
@@ -45,12 +45,12 @@ test('connection fields stay separate and a path invalidates the launch', () => 
     fc.property(field, field, fc.integer({min: 1, max: 65_535}), (login, host, port) => {
       const destination = `${host}.example`;
       const url = `ssh://${login}@${destination}:${port}`;
-      expect(sshLaunch(url, '/usr/bin/ssh')).toEqual({
+      expect(inspectSshLaunch({raw: url, shell: '/usr/bin/ssh'})).toEqual({
         kind: 'ssh',
         shell: '/usr/bin/ssh',
         shellArgs: ['-l', login, '-p', String(port), destination]
       });
-      expect(sshLaunch(`${url}/file`, '/usr/bin/ssh')).toBeUndefined();
+      expect(inspectSshLaunch({raw: `${url}/file`, shell: '/usr/bin/ssh'}).kind).toBe('rejected');
       expect(notificationLink.parse(url)).toBeNull();
     }),
     options
@@ -61,8 +61,8 @@ test('any accepted arbitrary SSH input has a bounded, option-safe argument shape
   const shell = '/usr/bin/ssh';
   fc.assert(
     fc.property(arbitrarySshInput, (raw) => {
-      const launch = sshLaunch(raw, shell);
-      if (!launch) return;
+      const launch = inspectSshLaunch({raw, shell});
+      if (launch.kind === 'rejected') return;
 
       const address = new URL(raw);
       const shellArgs = [...launch.shellArgs];
@@ -109,7 +109,8 @@ test('only parsed web destinations survive notification validation', () => {
 test('dotted IPv4 literals preserve all octets', () => {
   fc.assert(
     fc.property(fc.ipV4(), (address) => {
-      expect(sshLaunch(`ssh://${address}`, '/usr/bin/ssh')?.shellArgs).toEqual([address]);
+      const launch = inspectSshLaunch({raw: `ssh://${address}`, shell: '/usr/bin/ssh'});
+      expect(launch).toMatchObject({kind: 'ssh', shellArgs: [address]});
     }),
     options
   );
@@ -129,7 +130,8 @@ test('bracketed IPv6 literals become unbracketed host arguments', () => {
       const expectedHost = address.hostname.slice(1, -1);
       expectedArgs.push(expectedHost);
 
-      expect(sshLaunch(raw, '/usr/bin/ssh')?.shellArgs).toEqual(expectedArgs);
+      const launch = inspectSshLaunch({raw, shell: '/usr/bin/ssh'});
+      expect(launch).toMatchObject({kind: 'ssh', shellArgs: expectedArgs});
       expect(expectedHost).not.toContain('[');
       expect(expectedHost).not.toContain(']');
     }),

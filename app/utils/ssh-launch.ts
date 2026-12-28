@@ -19,13 +19,7 @@ export function buildLaunch({login, host, port}: SshDestination, shell: string) 
   return {kind: 'ssh' as const, shell, shellArgs};
 }
 
-/** Example: sshLaunch('ssh://me@host:22', '/usr/bin/ssh') supplies separate login, port and host arguments. */
-export function sshLaunch(raw: string, shell: string) {
-  const launch = inspectSshLaunch({raw, shell});
-  return launch.kind === 'ssh' ? launch : undefined;
-}
-
-export type SshLaunch = NonNullable<ReturnType<typeof sshLaunch>>;
+export type SshLaunch = Extract<ReturnType<typeof inspectSshLaunch>, {kind: 'ssh'}>;
 
 /** Example: the Windows client lives under the supplied system root. */
 export function sshExecutable(platform: string, env: Readonly<{SystemRoot?: string}>) {

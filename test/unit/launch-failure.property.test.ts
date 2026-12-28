@@ -60,7 +60,7 @@ function setup(): Setup {
         return true;
       }
     },
-    hasLiveSession: () => liveSessions > 0,
+    readLiveSessionCount: () => liveSessions,
     startLocalSession: () => {
       localAttempts += 1;
       if (localOutcome === 'failure') throw new Error('private PTY startup detail');
@@ -69,7 +69,16 @@ function setup(): Setup {
     reportRecovery: (outcome) => recoveryOutcomes.push(outcome),
     scheduleMicrotask: (task) => microtasks.push(task)
   });
-  const queue = createOpenQueue({getLastFocusedWindow: () => window});
+  const queue = createOpenQueue({
+    getLastFocusedWindow: () => window,
+    createWindow: () => ({kind: 'unavailable'}),
+    diagnostics: {
+      measureLaunch: (command) => command(),
+      failed: () => {},
+      queued: () => {},
+      delivered: () => {}
+    }
+  });
   const ready = queue.bind(
     window,
     {

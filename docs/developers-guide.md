@@ -838,17 +838,23 @@ performs more than one.
 
 The desktop adapter reports cold queue counts when adding and draining
 requests. Invalid SSH links are rejected before queueing. The queue does not
-discard accepted cold requests. `app/launch-failure.ts` owns the local session
-fallback and the failure notification. Each failure notifies immediately. A
-single microtask checks the live session registry after the synchronous queue
-drains. Only an empty window starts a local session, so a later successful
-launch suppresses recovery and multiple failures share one terminal. If that
-terminal also fails to start, a second notification reports the failure without
-exposing process details. Recovery can run again on a later request. Desktop
-diagnostics record a bounded link rejection reason, the start and outcome of
-local recovery, and an allowlisted error kind on failure. They omit link
-contents and exception messages. The desktop adapter emits individual events
-for troubleshooting. It does not aggregate connection rates.
+discard accepted cold requests. Before the window factory is ready, the explicit
+`not-ready` result keeps activations in the startup queue. Once the factory is
+ready, an unavailable factory or a thrown creation error is reported as a route
+failure; it is not turned into another cold queue entry.
+
+`app/launch-failure.ts` separates the live-session query, notification command
+and local recovery policy. Each failed launch notifies immediately. A single
+microtask checks the live session registry after the synchronous queue drains.
+Only an empty window starts a local session, so a later successful launch
+suppresses recovery and multiple failures share one terminal. If that terminal
+also fails to start, a second notification reports the failure without exposing
+process details. Recovery can run again on a later request. Desktop diagnostics
+record a bounded link rejection reason, the start and outcome of local
+recovery, and an allowlisted error kind on failure. The recovery logger is
+injected from the startup composition root. Diagnostics omit link contents and
+exception messages. The desktop adapter emits individual events for
+troubleshooting. It does not aggregate connection rates.
 
 The main-process `notificationLink` schema in `app/utils/notification-link.ts`
 accepts only HTTP and HTTPS links. A rejected link leaves the notification text
@@ -869,24 +875,29 @@ port. The queue holds that destination. The desktop launch adapter in
 `app/desktop-ssh-launch.ts` calls the injected builder to construct arguments
 for the selected client. A refusal leaves the default session available.
 
-`createLaunchFailureReporter` in `app/launch-failure.ts` coalesces requests for
-local recovery. In `app/utils/launch-diagnostics.ts`, `failureKind` classifies
-errors and `reportRecovery` records bounded recovery outcomes. Read process
-totals with `diagnostics.readLaunchCounts()`. The startup adapter owns the
-diagnostics instance. It supplies a monotonic clock and logs the duration of
-each launch, recovery attempt and early exit with a snapshot of counters. The
-fixed keys distinguish accepted and rejected destinations, launch failures,
-early exits and local recovery starts, successes and failures. No destination
-or user data enters the counters.
+`createLaunchFailureReporter` in `app/launch-failure.ts` composes the live
+session query, notification command and coalescing recovery policy. In
+`app/utils/launch-diagnostics.ts`, `failureKind` classifies errors and
+`createRecoveryLogCommand` sends bounded recovery outcomes through an injected
+log sink. Read process totals with `diagnostics.readLaunchCounts()`. The
+startup adapter owns the diagnostics instance. It supplies a monotonic clock
+and logs the duration of each launch, recovery attempt and early exit with a
+snapshot of counters. The fixed keys distinguish accepted and rejected
+destinations, launch failures, early exits and local recovery starts, successes
+and failures. No destination or user data enters the counters.
 
-`app/window-opens.ts` owns the process queue. Its `bind` method associates a
-window with the main-process session factory. Window creation, full navigation
-and RPC initialization delimit the queue lifetime. In-page navigation keeps the
-receiver. Each SSH request reaches the bound factory directly, with its
-executable and arguments applied after decoration. A synchronous failure reports
-`ssh-launch-failed` with an allowlisted error `kind` and continues to the next
-activation. An empty window requests a default session. An existing SSH process
-that exits quickly never triggers a shell retry.
+`app/window-opens.ts` owns the process queue. Its required window-creation and
+diagnostics ports make creation state and observability explicit. Its `bind`
+method associates a window with the main-process session factory. Window
+creation, full navigation and RPC initialization delimit the queue lifetime.
+In-page navigation keeps the receiver. Each SSH request reaches the bound
+factory directly, with its executable and arguments applied after decoration. A
+synchronous failure reports `ssh-launch-failed` with an allowlisted error
+`kind` and continues to the next activation. An empty window requests a default
+session. An existing SSH process that exits quickly never triggers a shell
+retry. `app/ui/window-activation.ts` composes the per-window launch port,
+process-queue binding and ordered RPC-init delivery; `newWindow` supplies the
+window-specific session and UI callbacks.
 
 `app/ui/session-options.ts` validates session options. An AppImage discovers
 the environment using the default shell, and the session exit policy reports a
@@ -912,12 +923,12 @@ The dispatcher reaches every surface that runs a command:
   full parameter order is shown below.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, opens, fn?, profileName)
+  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, activation, fn?, profileName)
   ```
 
-  The `opens: OpenQueue` argument comes from `createOpenQueue` in
-  `app/window-opens.ts`. Passing it into `newWindow` binds queued desktop
-  activations to the window before the renderer initializes.
+  The `activation` argument supplies the process queue and launch factories.
+  `newWindow` passes them into `app/ui/window-activation.ts`, which binds
+  queued desktop activations to the window before the renderer initializes.
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.

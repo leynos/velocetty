@@ -15,7 +15,11 @@ function desktop(platform: string, args: string[], fail = false) {
   const debug: unknown[][] = [];
   const diagnostics = createLaunchDiagnostics(
     () => 0,
-    () => {}
+    () => {},
+    {
+      warn: (event, fields) => warnings.push([event, fields]),
+      debug: (event, fields) => debug.push([event, fields])
+    }
   );
   const queue = registerDesktopOpens(app, platform, args, {
     diagnostics,
@@ -33,6 +37,7 @@ function desktop(platform: string, args: string[], fail = false) {
   });
   const bind = (initial?: (window: Electron.BrowserWindow) => void) => {
     app.getLastFocusedWindow = () => window;
+    queue.markWindowCreationReady(() => window);
     return queue.bind(
       window,
       {
@@ -48,7 +53,18 @@ function desktop(platform: string, args: string[], fail = false) {
     );
   };
   const open = (url: string) => app.emit('open-url', {preventDefault() {}}, url);
-  return {app, received, warnings, debug, bind, open, contents, window, readLaunchCounts: diagnostics.readLaunchCounts};
+  return {
+    app,
+    received,
+    warnings,
+    debug,
+    bind,
+    open,
+    contents,
+    window,
+    markWindowCreationReady: queue.markWindowCreationReady,
+    readLaunchCounts: diagnostics.readLaunchCounts
+  };
 }
 
 for (const platform of ['win32', 'linux']) {
@@ -106,18 +122,31 @@ test('a PTY factory failure does not discard the next file', () => {
 });
 
 test('a desktop activation creates a window when the last one has closed', () => {
-  const {app, received, bind, open, window} = desktop('darwin', []);
+  const {app, received, bind, open, window, markWindowCreationReady} = desktop('darwin', []);
   let ready: (() => void) | undefined;
   app.getLastFocusedWindow = () => null;
-  app.createWindow = (initial) => {
+  markWindowCreationReady((initial) => {
     ready = bind(initial);
     return window;
-  };
+  });
   open('ssh://host.invalid');
   expect(received).toEqual([]);
   expect(ready).toBeDefined();
   ready?.();
   expect(received).toEqual(['host.invalid']);
+});
+
+test('a ready process reports unavailable window creation instead of cold-queueing', () => {
+  const {app, received, warnings, open, markWindowCreationReady} = desktop('darwin', []);
+  app.getLastFocusedWindow = () => null;
+  markWindowCreationReady(null);
+
+  open('ssh://host.invalid');
+
+  expect(received).toEqual([]);
+  expect(warnings).toEqual([
+    ['[desktop-open]', {category: 'window-open-failed', reason: 'window-creation-unavailable', kind: 'unavailable'}]
+  ]);
 });
 
 test('desktop counters distinguish receipt from an unsuccessful launch', () => {

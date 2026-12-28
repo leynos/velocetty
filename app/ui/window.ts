@@ -1,7 +1,4 @@
 /** @file Creates and manages the main application window. */
-import type {DesktopWindowOpenBinding} from '../desktop-opens';
-import type {WindowLaunchFailureFactory} from '../launch-failure';
-import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -11,6 +8,7 @@ import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
 import {v4 as uuidv4} from 'uuid';
 import {parseSessionExtraOptions, InvalidSessionExtraOptionsError} from './session-options';
+import {bindWindowActivation, type WindowActivationPorts, type WindowSessionOptions} from './window-activation';
 import {createWindowOptions, launchWorkingDirectory, preservedWorkingDirectory} from './window-setup';
 
 import type {sessionExtraOptions} from '@shared/types/common';
@@ -35,14 +33,6 @@ import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
-type SessionOptions = ConstructorParameters<typeof Session>[0] & Omit<sessionExtraOptions, 'profile'>;
-type WindowActivationPorts = Readonly<{
-  opens: DesktopWindowOpenBinding;
-  createSshLaunchPort: DesktopSshLaunchPortFactory;
-  createLaunchFailureReporter: WindowLaunchFailureFactory;
-  sessionRuntime: Readonly<{argv: readonly string[]; platform: string}>;
-}>;
-
 const handleDroppedURL = (url: string) => {
   const protocol = new URL(url).protocol;
   if (protocol === 'file:') {
@@ -150,7 +140,7 @@ function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: con
   return window;
 }
 
-function createSession(options: SessionOptions): Session {
+function createSession(options: WindowSessionOptions): Session {
   const DecoratedSession = decorateSessionClass(Session);
   return new DecoratedSession(options);
 }
@@ -184,37 +174,35 @@ export function newWindow(
   const window = createProfileWindow(options_, cfg, profileName);
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const reportLaunchFailure = activation.createLaunchFailureReporter({
-    rpc,
-    hasLiveSession: () => sessions.size > 0,
-    startLocalSession: () => addLocalSession({})
-  });
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
-  const sshLaunchPort = activation.createSshLaunchPort({
-    createOptions: () => createSessionOptions(),
+  bindWindowActivation({
+    window,
+    rpc,
+    activation,
+    readLiveSessionCount: () => sessions.size,
+    startLocalSession: () => addLocalSession({}),
+    createSessionOptions: () => createSessionOptions(),
     createSession,
     attachSession: attachPreparedSession,
-    failed: reportLaunchFailure
-  });
-  const deliver = activation.opens.bind(window, sshLaunchPort, fn, (win) => {
-    win.rpc.emit('termgroup add req', {});
-  });
-  rpc.on('init', () => {
-    window.show();
-    updateBackgroundColor();
-
-    deliver();
-    fetchNotifications(window);
-    if (isDev) {
-      console.log('ignoring auto updates during dev');
-    } else {
-      updater(window);
+    initial: fn,
+    defaultSession: (win) => win.rpc.emit('termgroup add req', {}),
+    beforeDelivery: () => {
+      window.show();
+      updateBackgroundColor();
+    },
+    afterDelivery: () => {
+      fetchNotifications(window);
+      if (isDev) {
+        console.log('ignoring auto updates during dev');
+      } else {
+        updater(window);
+      }
     }
   });
 
-  function createSessionOptions(extraOptions: sessionExtraOptions = {}): SessionOptions {
+  function createSessionOptions(extraOptions: sessionExtraOptions = {}): WindowSessionOptions {
     const uid = uuidv4();
     const extraOptionsFiltered = parseSessionExtraOptions(extraOptions);
 
@@ -245,7 +233,7 @@ export function newWindow(
     return decorateSessionOptions(defaultOptions);
   }
 
-  function attachPreparedSession(session: Session, options: SessionOptions) {
+  function attachPreparedSession(session: Session, options: WindowSessionOptions) {
     sessions.set(options.uid, session);
     outputRouter.attach(options.uid, session);
     rpc.emit('session add', {

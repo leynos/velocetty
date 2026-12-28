@@ -354,6 +354,7 @@ export const startMainProcess = ({
         const execCommand = commands.dispatch;
 
         // when opening create a new window
+        opens.markWindowCreationReady(createWindow);
         createWindow();
 
         // expose to plugins

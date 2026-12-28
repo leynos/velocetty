@@ -16,7 +16,10 @@ Quoting a string for the configured shell cannot account for either case.
 The main process validates the address and launches the system OpenSSH client
 in a new pseudo-terminal (PTY). Login, port and host travel as separate
 arguments. Remove the renderer's `open ssh` handler and shell-text submission.
-Queue early activations until the destination can receive session events.
+Queue early activations until the destination can receive session events. The
+startup queue is used only while the window creator is not ready. After
+readiness, a missing or failed creator is an explicit routing failure, not a
+second startup queue.
 
 Keep notification navigation separate. Accept only HTTP and HTTPS when
 receiving a notification and again when following its link.

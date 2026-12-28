@@ -1,67 +1,123 @@
-/** @file Buffer desktop activations for the selected window until its renderer is listening. */
+/** @file Buffer desktop activations through explicit window-creation states. */
 import type {BrowserWindow} from 'electron';
 import type {SshDestination} from './utils/ssh-address';
 
 type Open = (window: BrowserWindow) => void;
 type SessionPort = {launch: (request: SshDestination) => void; failed: () => void};
 type Target = {waiting?: Open[]; sessions: SessionPort};
-type Windows = Partial<Pick<Electron.App, 'createWindow' | 'getLastFocusedWindow'>>;
 
-type Diagnostics = {
+export type WindowCreationResult =
+  | Readonly<{kind: 'created'}>
+  | Readonly<{kind: 'not-ready'}>
+  | Readonly<{kind: 'unavailable'}>
+  | Readonly<{kind: 'failed'; error: unknown}>;
+
+export type OpenRouteResult =
+  | Readonly<{kind: 'delivered'}>
+  | Readonly<{kind: 'queued'; phase: 'startup' | 'navigation'; count: number}>
+  | Readonly<{kind: 'window-created'}>
+  | Readonly<{
+      kind: 'failed';
+      reason:
+        | 'window-creation-unavailable'
+        | 'window-creation-failed'
+        | 'window-target-unregistered'
+        | 'activation-delivery-failed';
+      error?: unknown;
+    }>;
+
+export type OpenQueueDiagnostics = Readonly<{
   measureLaunch: (command: () => void) => void;
   failed: (error: unknown) => void;
   queued: (count: number) => void;
   delivered: (count: number) => void;
-};
+}>;
 
-/** Example: register a window before loading its page and drain early opens on RPC init. */
-export function createOpenQueue(app: Windows, diagnostics?: Diagnostics) {
+export type OpenQueueDependencies = Readonly<{
+  getLastFocusedWindow: () => BrowserWindow | null;
+  createWindow: (open: Open) => WindowCreationResult;
+  diagnostics: OpenQueueDiagnostics;
+}>;
+
+/** Example: an early request returns `queued/startup` until a window is available. */
+export function createOpenQueue({getLastFocusedWindow, createWindow, diagnostics}: OpenQueueDependencies) {
   const cold: Open[] = [];
   const targets = new WeakMap<BrowserWindow, Target>();
 
   function targetFor(window: BrowserWindow) {
-    const target = targets.get(window);
-    if (!target) throw new Error('Desktop target was not registered');
-    return target;
+    return targets.get(window);
   }
 
-  function enqueueCold(open: Open) {
+  function enqueueCold(open: Open): OpenRouteResult {
     cold.push(open);
-    diagnostics?.queued(cold.length);
+    diagnostics.queued(cold.length);
+    return {kind: 'queued', phase: 'startup', count: cold.length};
   }
 
-  function route(open: Open) {
-    const window = app.getLastFocusedWindow?.();
-    if (!window) {
-      if (app.createWindow) app.createWindow(open);
-      else enqueueCold(open);
-      return;
+  function createForOpen(open: Open): OpenRouteResult {
+    let result: WindowCreationResult;
+    try {
+      result = createWindow(open);
+    } catch (error) {
+      return {kind: 'failed', reason: 'window-creation-failed', error};
     }
-    const {waiting} = targetFor(window);
-    if (waiting) waiting.push(open);
-    else open(window);
+    switch (result.kind) {
+      case 'created': {
+        return {kind: 'window-created'};
+      }
+      case 'not-ready': {
+        return enqueueCold(open);
+      }
+      case 'unavailable': {
+        return {kind: 'failed', reason: 'window-creation-unavailable'};
+      }
+      case 'failed': {
+        return {kind: 'failed', reason: 'window-creation-failed', error: result.error};
+      }
+    }
   }
 
-  function ssh(request: SshDestination) {
-    route((window) => {
-      const {sessions} = targetFor(window);
+  function deliver(open: Open, window: BrowserWindow): OpenRouteResult {
+    const target = targetFor(window);
+    if (!target) return {kind: 'failed', reason: 'window-target-unregistered'};
+    if (target.waiting) {
+      target.waiting.push(open);
+      diagnostics.queued(target.waiting.length);
+      return {kind: 'queued', phase: 'navigation', count: target.waiting.length};
+    }
+    try {
+      open(window);
+      return {kind: 'delivered'};
+    } catch (error) {
+      return {kind: 'failed', reason: 'activation-delivery-failed', error};
+    }
+  }
+
+  function route(open: Open): OpenRouteResult {
+    const window = getLastFocusedWindow();
+    return window ? deliver(open, window) : createForOpen(open);
+  }
+
+  function ssh(request: SshDestination): OpenRouteResult {
+    return route((window) => {
+      const target = targetFor(window);
+      if (!target) throw new Error('Desktop target was not registered');
       const launch = () => {
         try {
-          sessions.launch(request);
+          target.sessions.launch(request);
         } catch (error) {
-          diagnostics?.failed(error);
-          sessions.failed();
+          diagnostics.failed(error);
+          target.sessions.failed();
         }
       };
-      if (diagnostics) diagnostics.measureLaunch(launch);
-      else launch();
+      diagnostics.measureLaunch(launch);
     });
   }
 
   function drainCold(fallback: Open) {
     if (cold.length === 0) return [fallback];
     const queued = cold.splice(0);
-    diagnostics?.delivered(queued.length);
+    diagnostics.delivered(queued.length);
     return queued;
   }
 
@@ -80,6 +136,8 @@ export function createOpenQueue(app: Windows, diagnostics?: Diagnostics) {
       for (const open of [...first, ...waiting]) open(window);
     };
   }
+
   return {bind, route, ssh};
 }
+
 export type OpenQueue = ReturnType<typeof createOpenQueue>;

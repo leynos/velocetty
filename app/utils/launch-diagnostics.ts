@@ -6,23 +6,31 @@ export function failureKind(error: unknown) {
 }
 
 export type RecoveryOutcome = 'started' | 'succeeded' | 'failed';
+export type RecoveryReporter = (outcome: RecoveryOutcome, error?: unknown) => void;
+export type RecoveryLogSink = Readonly<{
+  warn: (event: string, fields: Readonly<Record<string, string | number>>) => void;
+  debug: (event: string, fields: Readonly<Record<string, string | number>>) => void;
+}>;
 
-/** Example: reportRecovery('failed', error) records a safe class and omits the error message. */
-export function reportRecovery(outcome: RecoveryOutcome, error?: unknown) {
-  if (outcome === 'failed') {
-    console.warn('[desktop-open]', {category: 'local-session-failed', kind: failureKind(error)});
-  } else {
-    console.debug('[desktop-open]', {category: 'ssh-fallback', outcome});
-  }
+/** Example: the injected sink receives a bounded recovery event without its exception message. */
+export function createRecoveryLogCommand(log: RecoveryLogSink): RecoveryReporter {
+  return (outcome, error) => {
+    if (outcome === 'failed') {
+      log.warn('[desktop-open]', {category: 'local-session-failed', kind: failureKind(error)});
+    } else {
+      log.debug('[desktop-open]', {category: 'ssh-fallback', outcome});
+    }
+  };
 }
 
 type Span = 'launch' | 'recovery' | 'startup-exit';
 type Sample = Readonly<{span: Span; elapsedMs: number}>;
 
-/** Example: createLaunchDiagnostics(clock, publish) owns one process's counters and bounded timings. */
+/** Example: createLaunchDiagnostics(clock, publish, log) owns bounded timings, counts and recovery output. */
 export function createLaunchDiagnostics(
   now: () => number,
-  publish: (sample: Sample, totals: Readonly<Record<string, number>>) => void
+  publish: (sample: Sample, totals: Readonly<Record<string, number>>) => void,
+  log: RecoveryLogSink
 ) {
   const counts = {
     'ssh-accepted': 0,
@@ -33,6 +41,7 @@ export function createLaunchDiagnostics(
     'local-recovery-succeeded': 0,
     'local-recovery-failed': 0
   };
+  const reportRecovery = createRecoveryLogCommand(log);
 
   const readLaunchCounts = () => ({...counts});
   function recordLaunchOutcome(outcome: keyof typeof counts) {
