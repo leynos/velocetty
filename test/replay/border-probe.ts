@@ -4,11 +4,15 @@
  * receives its terminal explicitly and the pure reader shapes returned data.
  */
 import type {Page} from 'playwright';
-import {borderTrace, type BorderTrial} from './border-trace';
+import {borderTrace, type BorderTraceStep, type BorderTrial} from './border-trace';
 import {readBorderObservation, type BorderObservation, type BorderRawObservation} from './border-reader';
 
-/** Example: resetAndWriteBorderTrace returns both the margin and action observations for a trial. */
-export async function resetAndWriteBorderTrace(page: Page, trial: BorderTrial): Promise<BorderObservation[]> {
+/** Example: resetAndWriteBorderTrace(page, trial, prefix) observes only that failing prefix. */
+export async function resetAndWriteBorderTrace(
+  page: Page,
+  trial: BorderTrial,
+  steps: readonly BorderTraceStep[] = borderTrace(trial)
+): Promise<BorderObservation[]> {
   const raw = await page.evaluate(
     async ({steps, settings}) => {
       const {term, writes} = globalThis.__baudProbe;
@@ -55,20 +59,25 @@ export async function resetAndWriteBorderTrace(page: Page, trial: BorderTrial): 
 
       function readTerminalBuffer(terminal: typeof globalThis.__baudProbe.term): BorderRawObservation {
         const buffer = terminal.buffer.active;
-        const lines = Array.from({length: settings.rows}, (_, index) =>
-          buffer.getLine(buffer.baseY + index)?.translateToString(true)
+        const viewport = Array.from({length: settings.rows}, (_, index) =>
+          buffer.getLine(buffer.baseY + index)?.translateToString(false)
+        );
+        const scrollback = Array.from({length: buffer.baseY}, (_, index) =>
+          buffer.getLine(index)?.translateToString(false)
         );
         return {
           cursorX: buffer.cursorX,
           cursorY: buffer.cursorY,
           base: buffer.baseY,
           wrapped: buffer.getLine(buffer.baseY + buffer.cursorY)?.isWrapped,
-          lines,
+          wraparoundMode: terminal.modes.wraparoundMode,
+          viewport,
+          scrollback,
           region: settings.region
         };
       }
     },
-    {steps: borderTrace(trial), settings: trial}
+    {steps, settings: trial}
   );
   return raw.map((observation) => readBorderObservation(observation));
 }

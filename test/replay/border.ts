@@ -14,7 +14,8 @@ import {
   type BorderTrialRecord
 } from './border-evidence';
 import {resetAndWriteBorderTrace} from './border-probe';
-import {borderTrace, variations, type BorderTrial} from './border-trace';
+import type {BorderObservation} from './border-reader';
+import {borderTrace, variations, type BorderTraceStep, type BorderTrial} from './border-trace';
 
 export {borderTrace, variations} from './border-trace';
 export type {BorderAction, BorderCheckpoint, BorderTraceStep, BorderTrial} from './border-trace';
@@ -22,7 +23,18 @@ export {compareTrial} from './border-comparison';
 
 export type BorderBackend = 'WebGL' | 'DOM' | 'Canvas';
 export type BorderLogger = Pick<Console, 'log' | 'warn'>;
-export type BorderRunPorts = Readonly<{evidence: BorderEvidenceWriter; logger: BorderLogger}>;
+export type BorderTraceObserver = (
+  page: Page,
+  trial: BorderTrial,
+  steps: readonly BorderTraceStep[]
+) => Promise<BorderObservation[]>;
+export type BorderBackendDetector = (page: Page) => Promise<BorderBackend>;
+export type BorderRunPorts = Readonly<{
+  evidence: BorderEvidenceWriter;
+  logger: BorderLogger;
+  observe?: BorderTraceObserver;
+  detectBackend?: BorderBackendDetector;
+}>;
 export type BorderRunRequest = Readonly<{
   page: Page;
   destination: string;
@@ -92,11 +104,16 @@ async function checkTrial({
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord> {
   const trace = borderTrace(trial);
-  const observed = await resetAndWriteBorderTrace(page, trial);
-  const record = {trial, trace, observed};
-  const comparison = compareTrial(trace, observed);
-  await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
-  return record;
+  const observe = ports.observe ?? resetAndWriteBorderTrace;
+  for (let index = 0; index < trace.length; index += 1) {
+    const prefix = trace.slice(0, index + 1);
+    const observed = await observe(page, trial, prefix);
+    const record = {trial, trace: prefix, observed};
+    const comparison = compareTrial(prefix, observed);
+    await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
+    if (index === trace.length - 1) return record;
+  }
+  throw new Error('Delayed-wrap trace contained no checkpoints');
 }
 
 async function collectBorderTrials({
@@ -135,7 +152,7 @@ export async function runBorderWithPorts({
   requested,
   ports = defaultPorts
 }: BorderRunRequest): Promise<void> {
-  const backend = await detectBackend(page);
+  const backend = await (ports.detectBackend ?? detectBackend)(page);
   if (requested) assert.equal(backend.toLowerCase(), requested);
   const trials = await collectBorderTrials({page, destination, backend, passes, ports});
   await ports.evidence.report({destination, backend, passes, trials});

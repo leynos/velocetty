@@ -238,9 +238,12 @@ done
 
 Each pass covers 32 combinations of geometry, scrolling region, autowrap and
 next action. The report pins the margin and subsequent input with expected and
-actual cursor, wrap flag, scrollback, marker and guard rows. The stress command
-repeats the matrix 20 times. The driver writes to the mounted parser directly
-and suspends application refits only between the two writes. An early stress
+actual cursor, autowrap mode, line wrapping and every padded row in the
+viewport and scrollback. Carriage return, cursor-left and erase each precede a
+printable character so the next write exposes any pending wrap. The driver
+stops at the first mismatching prefix to capture the failing state. The stress
+command repeats the matrix 20 times. The driver writes to the mounted parser
+directly and suspends application refits during each sequence. An early stress
 probe allowed a refit between checkpoints, changing the scrollback by nine
 rows. That invalidated the geometry of the comparison.
 
