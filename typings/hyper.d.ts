@@ -37,7 +37,7 @@ export type ITermState = Immutable<{
 }>;
 
 export type CursorStyle = 'BEAM' | 'UNDERLINE' | 'BLOCK';
-import type {FontWeight, IWindowsPty, Terminal} from 'xterm';
+import type {FontWeight, IWindowsPty, Terminal} from '@xterm/xterm';
 import type {ColorMap, configOptions} from './config';
 import type {TabDecorationProvider} from '../lib/utils/tab-decoration-providers';
 
@@ -368,8 +368,8 @@ export type SearchBoxProps = {
   font: string;
 };
 
-import type {FitAddon} from 'xterm-addon-fit';
-import type {SearchAddon} from 'xterm-addon-search';
+import type {FitAddon} from '@xterm/addon-fit';
+import type {SearchAddon} from '@xterm/addon-search';
 export type TermProps = {
   isSettingsSurfaceActive?: boolean;
   outputVisibilityController?: import('../lib/utils/output-visibility-controller').OutputVisibilityController;

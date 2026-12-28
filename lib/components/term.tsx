@@ -1,20 +1,20 @@
 /** @file Terminal renderer component and xterm integration. */
+import {cursorFrame} from './cursor-frame';
 import * as electron from 'electron';
 import React from 'react';
 
 import Color from 'color';
 import isEqual from 'lodash/isEqual';
-import {Terminal} from 'xterm';
-import type {ITerminalOptions, IDisposable} from 'xterm';
-import {CanvasAddon} from 'xterm-addon-canvas';
-import {FitAddon} from 'xterm-addon-fit';
-import {ImageAddon} from 'xterm-addon-image';
-import {LigaturesAddon} from 'xterm-addon-ligatures';
-import {SearchAddon} from 'xterm-addon-search';
-import type {ISearchDecorationOptions} from 'xterm-addon-search';
-import {Unicode11Addon} from 'xterm-addon-unicode11';
-import {WebLinksAddon} from 'xterm-addon-web-links';
-import {WebglAddon} from 'xterm-addon-webgl';
+import {Terminal} from '@xterm/xterm';
+import type {ITerminalOptions, IDisposable} from '@xterm/xterm';
+import {FitAddon} from '@xterm/addon-fit';
+import {ImageAddon} from '@xterm/addon-image';
+import {LigaturesAddon} from '@xterm/addon-ligatures';
+import {SearchAddon} from '@xterm/addon-search';
+import type {ISearchDecorationOptions} from '@xterm/addon-search';
+import {Unicode11Addon} from '@xterm/addon-unicode11';
+import {WebLinksAddon} from '@xterm/addon-web-links';
+import {WebglAddon} from '@xterm/addon-webgl';
 
 import {createRuntimeLatencyMetrics} from '../../app/utils/renderer-utils';
 import type {TermProps} from '../../typings/hyper';
@@ -43,7 +43,7 @@ import {WebGLContextPool} from '../utils/webgl-context-pool';
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
 
-import 'xterm/css/xterm.css';
+import '@xterm/xterm/css/xterm.css';
 
 const {shell} = electron;
 
@@ -59,10 +59,6 @@ type RendererReportPayload = Readonly<{
 
 // SAFETY: This constructor is used only for durations already measured in milliseconds.
 const asTimeMs = (value: number): TimeMs => value as TimeMs;
-type TerminalRenderDimensions = {
-  _core: {_renderService: {dimensions: {actualCellWidth: number; actualCellHeight: number}}};
-};
-
 const SearchBox = decorate(_SearchBox, 'SearchBox');
 
 type TranslatedSearchBoxProps = Omit<
@@ -213,7 +209,7 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
       brightWhite: props.colors.lightWhite
     },
     screenReaderMode: props.screenReaderMode,
-    overviewRulerWidth: 20,
+    overviewRuler: {width: 20},
     allowProposedApi: true
   };
 };
@@ -252,7 +248,6 @@ export default class Term extends React.PureComponent<
   bellSound: HTMLAudioElement | null;
   fitAddon: FitAddon;
   searchAddon: SearchAddon;
-  canvasAddon: CanvasAddon | null;
   webglAddon: WebglAddon | null;
   ligaturesAddon: LigaturesAddon | null;
   static rendererTypes: Partial<Record<RendererUid, RendererType>> = {};
@@ -298,7 +293,6 @@ export default class Term extends React.PureComponent<
     this.bellSound = null;
     this.fitAddon = new FitAddon();
     this.searchAddon = new SearchAddon();
-    this.canvasAddon = null;
     this.webglAddon = null;
     this.ligaturesAddon = null;
     this.visibilityFrame = null;
@@ -440,18 +434,8 @@ export default class Term extends React.PureComponent<
     if (props.onCursorMove) {
       this.disposableListeners.push(
         this.term.onCursorMove(() => {
-          // SAFETY: Cursor geometry uses private cell dimensions exposed by the active xterm renderer.
-          const {actualCellWidth, actualCellHeight} = (this.term as typeof this.term & TerminalRenderDimensions)._core
-            ._renderService.dimensions;
-          const cursorFrame = {
-            x: this.term.buffer.active.cursorX * actualCellWidth,
-            y: this.term.buffer.active.cursorY * actualCellHeight,
-            width: actualCellWidth,
-            height: actualCellHeight,
-            col: this.term.buffer.active.cursorX,
-            row: this.term.buffer.active.cursorY
-          };
-          props.onCursorMove?.(cursorFrame);
+          const frame = cursorFrame(this.term);
+          if (frame) props.onCursorMove?.(frame);
         })
       );
     }
@@ -671,7 +655,7 @@ export default class Term extends React.PureComponent<
   closeSearchBox = () => {
     this.props.onCloseSearch();
     // `clearDecorations()` clears the active decoration too. The published
-    // typings for xterm-addon-search 0.13 declare `clearActiveDecoration()`,
+    // legacy typings for xterm-addon-search 0.13 declare `clearActiveDecoration()`,
     // but the shipped runtime does not implement it, so calling it threw and
     // aborted the teardown before the search results were reset.
     this.searchAddon.clearDecorations();
@@ -774,7 +758,7 @@ export default class Term extends React.PureComponent<
   }
 
   private getCurrentRendererType(): RendererType {
-    return Term.rendererTypes[asRendererUid(this.props.uid)] ?? 'Canvas';
+    return Term.rendererTypes[asRendererUid(this.props.uid)] ?? 'DOM';
   }
 
   private createRuntimeMetricsSnapshot(): RendererRuntimeMetrics {
@@ -881,10 +865,10 @@ export default class Term extends React.PureComponent<
   }
 
   onWebGLContextLoss = () => {
-    console.warn('WebGL context lost. Falling back to canvas-based rendering.');
+    console.warn('WebGL context lost. Falling back to DOM-based rendering.');
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
-    this.ensureCanvasRenderer('context-loss');
+    this.ensureDOMRenderer('context-loss');
     this.scheduleRendererVisibilitySync();
     this.scheduleDeterministicRendererRetry();
   };
@@ -892,7 +876,7 @@ export default class Term extends React.PureComponent<
   onWebGLEvicted = () => {
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
-    this.ensureCanvasRenderer('pool-evicted');
+    this.ensureDOMRenderer('pool-evicted');
     this.scheduleDeterministicRendererRetry();
   };
 
@@ -922,7 +906,7 @@ export default class Term extends React.PureComponent<
     if (!this.hasWarnedAboutTransparentWebGL) {
       console.warn(
         'WebGL Renderer has been disabled since it does not support transparent backgrounds yet. ' +
-          'Falling back to canvas-based rendering.'
+          'Falling back to DOM-based rendering.'
       );
       this.hasWarnedAboutTransparentWebGL = true;
     }
@@ -930,7 +914,7 @@ export default class Term extends React.PureComponent<
 
   private warnAboutUnsupportedWebGL() {
     if (!this.hasWarnedAboutUnsupportedWebGL) {
-      console.warn('WebGL2 is not supported on your machine. Falling back to canvas-based rendering.');
+      console.warn('WebGL2 is not supported on your machine. Falling back to DOM-based rendering.');
       this.hasWarnedAboutUnsupportedWebGL = true;
     }
   }
@@ -1016,12 +1000,7 @@ export default class Term extends React.PureComponent<
     });
   }
 
-  ensureCanvasRenderer(reason?: RendererFallbackReason) {
-    if (!this.canvasAddon) {
-      this.canvasAddon = new CanvasAddon();
-      this.term.loadAddon(this.canvasAddon);
-    }
-
+  ensureDOMRenderer(reason?: RendererFallbackReason) {
     if (this.props.disableLigatures) {
       this.ligaturesAddon?.dispose();
       this.ligaturesAddon = null;
@@ -1030,7 +1009,7 @@ export default class Term extends React.PureComponent<
       this.term.loadAddon(this.ligaturesAddon);
     }
 
-    Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'Canvas', reason});
+    Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'DOM', reason});
   }
 
   detachWebGLRenderer() {
@@ -1063,11 +1042,6 @@ export default class Term extends React.PureComponent<
         this.webglAddon.onContextLoss(this.onWebGLContextLoss);
       }
 
-      if (this.canvasAddon) {
-        this.canvasAddon.dispose();
-        this.canvasAddon = null;
-      }
-
       if (this.ligaturesAddon) {
         this.ligaturesAddon.dispose();
         this.ligaturesAddon = null;
@@ -1077,10 +1051,10 @@ export default class Term extends React.PureComponent<
       this.clearRendererRetryTimer();
       Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'WebGL'});
     } catch (error) {
-      console.warn('WebGL renderer initialization failed. Falling back to canvas-based rendering.', error);
+      console.warn('WebGL renderer initialization failed. Falling back to DOM-based rendering.', error);
       this.recordWebGLFailure();
       this.detachWebGLRenderer();
-      this.ensureCanvasRenderer('webgl-init-failed');
+      this.ensureDOMRenderer('webgl-init-failed');
       this.scheduleDeterministicRendererRetry();
     }
   }
@@ -1107,7 +1081,7 @@ export default class Term extends React.PureComponent<
     const hasFailureCooldown = this.hasWebGLFailureCooldown();
     if (!paneVisible || !this.canUseWebGLRenderer(hasFailureCooldown)) {
       this.detachWebGLRenderer();
-      this.ensureCanvasRenderer();
+      this.ensureDOMRenderer();
       if (paneVisible && hasFailureCooldown) {
         this.scheduleDeterministicRendererRetry();
       }
@@ -1253,8 +1227,6 @@ export default class Term extends React.PureComponent<
 
     this.maybeReportRuntimeMetrics(true);
     this.detachWebGLRenderer();
-    this.canvasAddon?.dispose();
-    this.canvasAddon = null;
     this.ligaturesAddon?.dispose();
     this.ligaturesAddon = null;
     if (this.visibilityFrame !== null) {

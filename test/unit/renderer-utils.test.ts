@@ -70,7 +70,7 @@ const createRuntimeMetrics = ({
 });
 
 const verifyRendererTypesAndFallbacks = (survivingUid: ReturnType<typeof asRendererUid>) => {
-  expect(getRendererTypes()).toEqual({[survivingUid]: 'Canvas'});
+  expect(getRendererTypes()).toEqual({[survivingUid]: 'DOM'});
   expect(getRendererFallbackReasonCounts()).toEqual({
     'webgl-init-failed': 1
   });
@@ -131,7 +131,7 @@ describe('renderer-utils', () => {
       const additionalUid = asRendererUid('uid-2');
 
       setRendererType(asRendererUid('uid-1'), 'WebGL');
-      setRendererType(additionalUid, 'Canvas', 'context-loss');
+      setRendererType(additionalUid, 'DOM', 'context-loss');
       setRendererType(asRendererUid('uid-3'), 'WebGL');
       setRendererRuntimeMetrics(
         uid,
@@ -141,7 +141,7 @@ describe('renderer-utils', () => {
 
       expect(getRendererTypes()).toEqual({
         'uid-1': 'WebGL',
-        'uid-2': 'Canvas',
+        'uid-2': 'DOM',
         'uid-3': 'WebGL'
       });
       expect(getRendererFallbackReasonCounts()).toEqual({
@@ -209,14 +209,14 @@ describe('renderer-utils', () => {
 
   test('tracks renderer type by uid and records WebGL current/peak context counts', () => {
     setRendererType(asRendererUid('uid-1'), 'WebGL');
-    setRendererType(asRendererUid('uid-2'), 'Canvas');
+    setRendererType(asRendererUid('uid-2'), 'DOM');
     setRendererType(asRendererUid('uid-3'), 'WebGL');
-    setRendererType(asRendererUid('uid-1'), 'Canvas');
+    setRendererType(asRendererUid('uid-1'), 'DOM');
     unsetRendererType(asRendererUid('uid-3'));
 
     expect(getRendererTypes()).toEqual({
-      'uid-1': 'Canvas',
-      'uid-2': 'Canvas'
+      'uid-1': 'DOM',
+      'uid-2': 'DOM'
     });
     expect(getRendererWebGLContextCounts()).toEqual({
       current: 0,
@@ -226,9 +226,9 @@ describe('renderer-utils', () => {
   });
 
   test('counts fallback reasons whenever a reason is provided', () => {
-    setRendererType(asRendererUid('uid-1'), 'Canvas', 'context-loss');
-    setRendererType(asRendererUid('uid-1'), 'Canvas', 'context-loss');
-    setRendererType(asRendererUid('uid-2'), 'Canvas', 'pool-evicted');
+    setRendererType(asRendererUid('uid-1'), 'DOM', 'context-loss');
+    setRendererType(asRendererUid('uid-1'), 'DOM', 'context-loss');
+    setRendererType(asRendererUid('uid-2'), 'DOM', 'pool-evicted');
 
     expect(getRendererFallbackReasonCounts()).toEqual({
       'context-loss': 2,
@@ -240,8 +240,8 @@ describe('renderer-utils', () => {
     const removedUid = asRendererUid('uid-1');
     const survivingUid = asRendererUid('uid-2');
 
-    setRendererType(removedUid, 'Canvas', 'webgl-init-failed');
-    setRendererType(survivingUid, 'Canvas');
+    setRendererType(removedUid, 'DOM', 'webgl-init-failed');
+    setRendererType(survivingUid, 'DOM');
     setRendererRuntimeMetrics(
       removedUid,
       createRuntimeMetrics({
@@ -293,8 +293,8 @@ describe('renderer-utils', () => {
   test('only updates WebGL counts when WebGL classification changes', () => {
     setRendererType(asRendererUid('uid-1'), 'WebGL');
     setRendererType(asRendererUid('uid-1'), 'WebGL');
-    setRendererType(asRendererUid('uid-1'), 'Canvas');
-    setRendererType(asRendererUid('uid-1'), 'Canvas');
+    setRendererType(asRendererUid('uid-1'), 'DOM');
+    setRendererType(asRendererUid('uid-1'), 'DOM');
 
     expect(getRendererWebGLContextCounts()).toEqual({
       current: 0,
