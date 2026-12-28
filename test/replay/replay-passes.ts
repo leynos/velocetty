@@ -16,12 +16,12 @@ import type {PtyFiles} from './pty-files';
 import type {PtyCommands} from './pty';
 import type {CheckpointPassSteps} from './replay-checkpoints';
 
-type ReplayCommands = Readonly<{
+export type ReplayCommands = Readonly<{
   prepare: PtyCommands['prepare'];
   resetProbe: typeof import('./probe').resetProbe;
   recovery: typeof import('./recovery').recovery;
 }>;
-type SoakPorts = CheckpointPassSteps &
+export type SoakPorts = CheckpointPassSteps &
   Readonly<{
     verify: typeof import('./compare').verify;
     assertFinalSentinel: typeof import('./compare').assertFinalSentinel;
@@ -31,27 +31,31 @@ export type Observers = {
   visible: (samples: Awaited<ReturnType<typeof import('./replay-checkpoints').deliverAndRetainPass>>) => void;
   recovery: (report: {mode: RecoveryMode; latency: number | null; after: {cursor: unknown}}) => void;
 };
-export type Session = {
-  visible: VisiblePorts;
-  commands: ReplayCommands;
-  soak: SoakPorts;
-  dependencies: Readonly<{xterm: string; nodePty: string; electronMksnapshot: string}>;
+export type ReplaySurface = {
+  commands: Pick<ReplayCommands, 'prepare'>;
   app: ElectronApplication;
   page: Page;
   home: string;
   trace: Buffer;
   now: () => number;
-  destination: string;
   rendererUtilsPath: string;
   lang: string;
   ptyFiles: PtyFiles;
 };
 
+export type Session = ReplaySurface & {
+  visible: VisiblePorts;
+  soak: CheckpointPassSteps;
+  dependencies: Readonly<{xterm: string; nodePty: string; electronMksnapshot: string}>;
+};
+export type SoakSession = Session & {commands: Pick<ReplayCommands, 'prepare' | 'resetProbe'>; soak: SoakPorts};
+type RecoverySession = ReplaySurface & {commands: Pick<ReplayCommands, 'prepare' | 'recovery'>; destination: string};
 type Evidence = ReturnType<typeof replayEvidence>;
 
-export type Pass = {session: Session; evidence: Evidence; soakDurationMs: number; onVisible: Observers['visible']};
+export type Pass = {session: Session; evidence: Evidence; onVisible: Observers['visible']};
+export type SoakPass = Pass & {session: SoakSession; soakDurationMs: number};
 async function withInstalledProbe<T>(
-  session: Session,
+  session: ReplaySurface,
   size: Session['visible']['references']['fixture']['geometry'] | null,
   work: () => Promise<T>
 ) {
@@ -67,10 +71,10 @@ async function withInstalledProbe<T>(
   return value;
 }
 
-async function runVisible(pass: Pass, soak: boolean) {
+async function runVisible(pass: Pass | SoakPass) {
   return withInstalledProbe(pass.session, pass.session.visible.references.fixture.geometry, async () => {
     const fonts = await retainAndVerifyEnvironment(pass.session, pass.evidence);
-    if (soak) {
+    if ('soakDurationMs' in pass) {
       await runSoak(pass);
       await pass.session.commands.resetProbe(pass.session.page);
     }
@@ -81,21 +85,10 @@ async function runVisible(pass: Pass, soak: boolean) {
 }
 
 export const replayPasses = {
-  visible: (pass: Pass) => runVisible(pass, false),
-  soak: (pass: Pass) => runVisible(pass, true),
-  recover({session}: Pass, mode: RecoveryMode): Promise<Parameters<Observers['recovery']>[0]> {
-    return withInstalledProbe(session, null, () => session.commands.recovery({...session, mode}));
+  visible: (pass: Pass) => runVisible(pass),
+  soak: (pass: SoakPass) => runVisible(pass),
+  recover(session: RecoverySession, mode: RecoveryMode): Promise<Parameters<Observers['recovery']>[0]> {
+    const {commands, ...input} = session;
+    return withInstalledProbe(session, null, () => commands.recovery({...input, mode}));
   }
 };
-
-/** Example: a hidden replay reports its recovery once the observation has finished. */
-export async function dispatchPass(
-  pass: Pass,
-  passes: typeof replayPasses,
-  mode: RecoveryMode | '--soak' | undefined,
-  onRecovery: Observers['recovery']
-) {
-  if (!mode) return passes.visible(pass);
-  if (mode === '--soak') return passes.soak(pass);
-  onRecovery(await passes.recover(pass, mode));
-}

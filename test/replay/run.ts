@@ -6,7 +6,7 @@
 import {digest} from './digest';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import type {replayEvidence} from './run-evidence';
-import {dispatchPass, replayPasses, type Observers} from './replay-passes';
+import {replayPasses, type Observers} from './replay-passes';
 import {setup, afterFailure, type LaunchPorts, type LaunchSettings} from './replay-profile';
 import type {PtyFiles} from './pty-files';
 import type {RecoveryMode} from './surfaces';
@@ -26,8 +26,8 @@ export type ReplayRequest = {
     clock: {now: () => number};
     pty: PtyFiles;
     visible: import('./replay-visible').VisiblePorts;
-    commands: import('./replay-passes').Session['commands'];
-    soak: import('./replay-passes').Session['soak'];
+    commands: import('./replay-passes').ReplayCommands;
+    soak: import('./replay-passes').SoakPorts;
     evidence: {createEvidence: typeof replayEvidence};
   };
   observe: Observers;
@@ -56,22 +56,32 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
   const {app, profile, trace} = await startReplay(options, evidence);
   try {
     const page = await app.firstWindow();
-    const session = {
-      visible: ports.visible,
-      commands: ports.commands,
-      soak: ports.soak,
+    const surface = {
       app,
       page,
       home: profile.tempHome,
-      dependencies: config.dependencies,
       trace,
-      destination,
       now,
       rendererUtilsPath: config.rendererUtilsPath,
       lang: options.launch.locale,
       ptyFiles: ports.pty
     };
-    await dispatchPass({session, evidence, soakDurationMs, onVisible: observe.visible}, passes, mode, observe.recovery);
+    const {prepare} = ports.commands;
+    if (mode && mode !== '--soak') {
+      const commands = {prepare, recovery: ports.commands.recovery};
+      observe.recovery(await passes.recover({...surface, destination, commands}, mode));
+    } else {
+      const visible = {...surface, visible: ports.visible, dependencies: config.dependencies};
+      const output = {evidence, onVisible: observe.visible};
+      if (mode === '--soak') {
+        const commands = {prepare, resetProbe: ports.commands.resetProbe};
+        await passes.soak({...output, session: {...visible, commands, soak: ports.soak}, soakDurationMs});
+      } else {
+        const {deliverCheckpoint, readCheckpoint, measureCheckpoint} = ports.soak;
+        const soak = {deliverCheckpoint, readCheckpoint, measureCheckpoint};
+        await passes.visible({...output, session: {...visible, commands: {prepare}, soak}});
+      }
+    }
   } catch (error) {
     await afterFailure('write report', () => evidence.failure(mode, manifest.rawBytes, error));
     await afterFailure('close Electron', () => app.close());

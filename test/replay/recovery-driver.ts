@@ -1,6 +1,7 @@
 /** @file Drive hidden-pane recovery and return browser observations without storage calls. */
 import type {ElectronApplication, Page} from 'playwright';
 import {fingerprint} from './compare';
+import {assertPacing} from './protocol';
 import {digest} from './digest';
 import {paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
@@ -19,7 +20,6 @@ export type RecoveryInput = Readonly<{
   home: string;
   mode: RecoveryMode;
   trace: Buffer;
-  destination: string;
   now: () => number;
   rendererUtilsPath: string;
   lang: string;
@@ -114,6 +114,7 @@ async function deliverHidden(
     mode === 'over-pool'
       ? await sampleContexts(delivery, (count) => void observe({type: 'context', channel: 'delivery', count}), read)
       : {schedule: await delivery, counts: [], peak: 0, observations: 0};
+  assertPacing(pressure.schedule.emitted, 0);
   const before = await driver.terminal.snapshot(page);
   const shellLocale = await driver.terminal.readLocale(home, input.ptyFiles);
   return {pressure: {...pressure, schedule: {...pressure.schedule, shellLocale}}, before};
@@ -214,6 +215,11 @@ export async function observeRestore<T>(
 export async function runReferenceReplay({page, home, trace, ptyFiles}: RecoveryInput, driver: RecoveryBrowserPorts) {
   await driver.terminal.resetProbe(page);
   await driver.terminal.paint(page);
-  await driver.terminal.deliverSchedule(page, home, trace, {start: 0, end: trace.length, io: ptyFiles});
+  const reference = await driver.terminal.deliverSchedule(page, home, trace, {
+    start: 0,
+    end: trace.length,
+    io: ptyFiles
+  });
+  assertPacing(reference.emitted, 0);
   return paintAndReadFrame(page, driver);
 }

@@ -11,7 +11,8 @@ import {setupHappyDom} from '../testUtils/happy-dom';
 import {corruptCell, countWrites, parsedThrough, snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
 import {queryPlatformFonts, createFontSampleEvaluator, type FontSampleCdpSession} from '../replay/font-sample';
-import {metadata, verifyVisualEnvironment} from '../replay/metrics';
+import {metadata} from '../replay/metrics';
+import {verifyVisualEnvironment} from '../replay/environment-verdict';
 import {asRendererUid} from '@shared/types/common';
 import {
   setRendererType,

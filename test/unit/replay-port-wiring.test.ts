@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import type {ElectronApplication, Page} from 'playwright';
 import type {ReplayRequest} from '../replay/run';
 import {runReplay} from '../replay/run';
-import type {Pass, Session} from '../replay/replay-passes';
+import type {Pass, SoakSession as Session} from '../replay/replay-passes';
 import {runSoak} from '../replay/replay-soak';
 import type {replayEvidence} from '../replay/run-evidence';
 
@@ -191,8 +191,9 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
   await runReplay(request, {
     visible: async (pass) => {
       expect(pass.session.visible).toBe(ports.visible);
-      expect(pass.session.commands).toBe(ports.commands);
-      expect(pass.session.soak).toBe(ports.soak);
+      expect(pass.session.commands).toEqual({prepare: ports.commands.prepare});
+      expect(pass.session.soak.deliverCheckpoint).toBe(ports.soak.deliverCheckpoint);
+      expect(pass.session).not.toHaveProperty('destination');
       events.push('visible-pass');
     },
     soak: uncalled,

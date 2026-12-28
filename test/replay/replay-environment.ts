@@ -1,5 +1,5 @@
 /** @file Capture the renderer environment and verify it against the calibrated reference. */
-import {verifyVisualEnvironment} from './metrics';
+import {verifyVisualEnvironment} from './environment-verdict';
 import type {Session} from './replay-passes';
 import type {replayEvidence} from './run-evidence';
 

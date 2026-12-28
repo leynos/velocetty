@@ -45,9 +45,12 @@ const browserRecovery: RecoveryPorts = {
 };
 
 /** Example: recovery(input) retains the comparison before enforcing recovery invariants. */
-export async function recovery(input: RecoveryInput, ports: RecoveryPorts = browserRecovery) {
-  const journal = ports.evidence.createJournal(input.destination, input.mode);
-  return ports.evidence.retain(input.destination, input.mode, async (data) => {
+export async function recovery(
+  {destination, ...input}: RecoveryInput & {destination: string},
+  ports: RecoveryPorts = browserRecovery
+) {
+  const journal = ports.evidence.createJournal(destination, input.mode);
+  return ports.evidence.retain(destination, input.mode, async (data) => {
     const observe = ports.evidence.createObserver(journal, data);
     const measurement = await measureRecovery({input, ports, observe});
     // Retain the measured report even when a later verdict rejects it.

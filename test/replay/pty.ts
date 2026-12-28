@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {parseLocale} from './writer-locale';
-import {files, parseEmissions, assertPacing, type Request} from './protocol';
+import {files, parseEmissions, type Request} from './protocol';
 import {parsedThrough} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import {cuts, previousDeadline} from './schedule';
@@ -49,7 +49,6 @@ export function createPtyCommands(waits: PtyWaitPorts, timeouts: PtyTimeouts = d
       deliver
     });
     const emitted = parseEmissions(reply, requested);
-    assertPacing(emitted, previousAtMs);
     return {requested, emitted};
   }
 

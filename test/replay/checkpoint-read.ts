@@ -1,5 +1,5 @@
 /**
- * @file Read checkpoint cells, frame and contexts without writing terminal input.
+ * @file Read checkpoint cells, paint and screenshot the terminal, then count contexts.
  * run.ts observes parser state before the compositor wait so both sides of the checkpoint remain available for diagnosis.
  */
 import type {Page} from 'playwright';
@@ -12,13 +12,13 @@ type State = Parameters<typeof fingerprint>[0];
 type Frame = Awaited<ReturnType<typeof paintAndCaptureUntilCurrent>>;
 type Reader<P, S extends State> = {
   snapshot: (page: P) => Promise<S>;
-  frame: (page: P, accepted: readonly string[]) => Promise<Frame>;
+  paintAndCaptureFrame: (page: P, accepted: readonly string[]) => Promise<Frame>;
   contexts: (page: P) => Promise<number>;
 };
 
 export const electronCheckpointReader: Reader<Page, Awaited<ReturnType<typeof snapshot>>> = {
   snapshot,
-  frame: paintAndCaptureUntilCurrent,
+  paintAndCaptureFrame: paintAndCaptureUntilCurrent,
   contexts: liveContexts
 };
 
@@ -32,7 +32,7 @@ export async function paintAndReadCheckpointFrame<P, S extends State>(
   accepted: readonly string[],
   reader: Reader<P, S>
 ) {
-  const frame = await reader.frame(page, accepted);
+  const frame = await reader.paintAndCaptureFrame(page, accepted);
   const signature = fingerprint(state, frame.picture);
   return {frame, signature, contexts: await reader.contexts(page)};
 }

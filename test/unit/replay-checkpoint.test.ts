@@ -25,8 +25,8 @@ test('checkpoint queries read cells and picture without writing input', async ()
       events.push('state');
       return state;
     },
-    frame: async (_page: typeof page, accepted: readonly string[]) => {
-      events.push('frame');
+    paintAndCaptureFrame: async (_page: typeof page, accepted: readonly string[]) => {
+      events.push('paint and capture');
       expect(accepted).toEqual([picture]);
       return {first: image, latest: image, delayed: false, attempts: 1, picture};
     },
@@ -37,7 +37,7 @@ test('checkpoint queries read cells and picture without writing input', async ()
   };
   const observed = await readCheckpointState(page, reader);
   const result = await paintAndReadCheckpointFrame(page, observed, [picture], reader);
-  expect(events).toEqual(['state', 'frame', 'contexts']);
+  expect(events).toEqual(['state', 'paint and capture', 'contexts']);
   expect(result.signature).toEqual(fingerprint(state, picture));
   expect(result.contexts).toBe(1);
 });

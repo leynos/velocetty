@@ -1,5 +1,8 @@
 /** @file Deliver, capture and retain each calibrated visible checkpoint. */
 import {verifyDeliveredCheckpoint, checkpointPictures, verifiedVisiblePass} from './visible-verdict';
+import {assertPacing} from './protocol';
+import {previousDeadline} from './schedule';
+import manifest from './fixtures/synthetic-v1/manifest.json';
 import {writeCheckpoint} from './checkpoint-delivery';
 import {paintAndReadCheckpointFrame, readCheckpointState} from './checkpoint-read';
 import type {Pass, Session} from './replay-passes';
@@ -22,6 +25,7 @@ export async function deliverCheckpoint(
     visible.commands.sampleDelivery,
     now
   );
+  assertPacing(delivery.schedule.emitted, previousDeadline(manifest.chunks, start));
   return {
     ...delivery,
     schedule: {

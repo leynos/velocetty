@@ -55,7 +55,6 @@ function makeInput(): RecoveryInput {
     home: '/unused',
     mode: 'over-pool',
     trace: Buffer.from('trace'),
-    destination: '/unused',
     now: () => 42,
     rendererUtilsPath: '/unused/renderer-utils.js',
     lang: 'C.UTF-8',

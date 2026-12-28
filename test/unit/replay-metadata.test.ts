@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {fileURLToPath} from 'node:url';
 import type {ElectronApplication} from 'playwright';
 import {z} from 'zod';
-import {metadata, type MetadataInput} from '../replay/metrics';
+import {metadata, createMetadataReader, readElectronMetrics, type MetadataInput} from '../replay/metrics';
 
 type MetadataRuntime = {
   app: {
@@ -69,4 +69,16 @@ test('metadata reports a named error when Electron has no BrowserWindow', async 
     name: 'ReplayMetadataWindowMissingError',
     message: 'No BrowserWindow available for replay metadata'
   });
+});
+
+test('metadata uses the supplied renderer snapshot without rereading Electron', async () => {
+  const {application} = applicationDouble(runtime);
+  const input = {rendererUtilsPath, lang: 'C.UTF-8'};
+  const snapshot = await readElectronMetrics(application, input);
+  const read = createMetadataReader(async () => ({
+    ...snapshot,
+    rendererTypes: {first: 'WebGL', second: 'WebGL'},
+    sessions: ['first']
+  }));
+  expect(await read(application, input)).toMatchObject({unownedWebGL: 1});
 });

@@ -1,9 +1,9 @@
 /** @file Repeat verified visible checkpoints and measure timing and memory per cycle. */
-import type {Pass} from './replay-passes';
+import type {SoakPass} from './replay-passes';
 import {deliverAndRetainPass} from './replay-checkpoints';
 import {repeatSoak, soakCycle} from './soak';
 
-export async function runSoak({session, soakDurationMs, evidence}: Pass) {
+export async function runSoak({session, soakDurationMs, evidence}: SoakPass) {
   const {page, app, rendererUtilsPath, lang} = session;
   await evidence.startSoak();
   const cycle = soakCycle({

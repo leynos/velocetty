@@ -1,6 +1,7 @@
 /** @file Compose the browser adapters and calibrated references for a visible replay. */
 import {corruptCell} from './probe';
-import {metadata, referenceVisualEnvironment} from './metrics';
+import {metadata} from './metrics';
+import {referenceVisualEnvironment} from './environment-verdict';
 import {picture, paint, sampleDelivery} from './presentation';
 import {mountMeasureAndRemoveFontSample} from './browser-fonts';
 import {replayPtyCommands} from './pty-runtime';
@@ -12,7 +13,7 @@ import type {Page} from 'playwright';
 export type VisiblePorts = Readonly<{
   reader: Readonly<{
     snapshot: typeof electronCheckpointReader.snapshot;
-    frame: typeof electronCheckpointReader.frame;
+    paintAndCaptureFrame: typeof electronCheckpointReader.paintAndCaptureFrame;
     contexts: typeof electronCheckpointReader.contexts;
     metadata: typeof metadata;
     picture: typeof picture;
@@ -36,7 +37,7 @@ export type VisiblePorts = Readonly<{
 export const visiblePorts: VisiblePorts = {
   reader: {
     snapshot: electronCheckpointReader.snapshot,
-    frame: electronCheckpointReader.frame,
+    paintAndCaptureFrame: electronCheckpointReader.paintAndCaptureFrame,
     contexts: electronCheckpointReader.contexts,
     metadata,
     picture,

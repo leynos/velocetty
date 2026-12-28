@@ -237,7 +237,12 @@ for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as 
         soak: async () => {
           events.push('soak');
         },
-        recover: async (_pass, selected) => ({mode: selected, latency: null, after: {cursor: []}})
+        recover: async (surface, selected) => {
+          expect(surface).not.toHaveProperty('visible');
+          expect(surface).not.toHaveProperty('soak');
+          expect(Object.keys(surface.commands).toSorted()).toEqual(['prepare', 'recovery']);
+          return {mode: selected, latency: null, after: {cursor: []}};
+        }
       });
       const expected = mode === '--soak' ? 'soak' : (mode ?? 'visible');
       expect(events).toEqual([expected, 'close', 'cleanup']);

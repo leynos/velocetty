@@ -62,8 +62,8 @@ export async function retainContextEvidence<T>(
     const peak = sampledPeak(data.initial ?? 0, data.delivery.peak, data.restore.peak, data.pairs);
     try {
       await writeFile(path.join(destination, `${mode}-contexts.json`), JSON.stringify({...data, sampledPeak: peak}));
-    } catch (error) {
-      console.warn('Could not retain recovery context evidence', {mode}, error);
+    } catch (writeError) {
+      throw new AggregateError([error, writeError], 'Recovery and context evidence retention failed', {cause: error});
     }
     throw error;
   }

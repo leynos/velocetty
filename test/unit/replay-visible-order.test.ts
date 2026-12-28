@@ -6,9 +6,6 @@ import {retainAndVerifyEnvironment, visiblePorts} from '../replay/replay-visible
 import {replayEvidence} from '../replay/run-evidence';
 import {localPtyFiles} from '../replay/pty-files';
 import {replayPtyCommands} from '../replay/pty-runtime';
-import {resetProbe} from '../replay/probe';
-import {recovery} from '../replay/recovery';
-import {assertFinalSentinel, verify} from '../replay/compare';
 import {checkpointPassSteps, deliverAndRetainPass} from '../replay/replay-checkpoints';
 import {digest} from '../replay/digest';
 
@@ -21,14 +18,13 @@ function session(): Session {
     page,
     app,
     home: '',
-    destination: '',
     lang: 'C',
     rendererUtilsPath: '',
     trace: Buffer.alloc(0),
     now: () => 0,
     ptyFiles: localPtyFiles,
-    commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery},
-    soak: {...checkpointPassSteps, verify, assertFinalSentinel},
+    commands: {prepare: replayPtyCommands.prepare},
+    soak: checkpointPassSteps,
     dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
     visible: {
       ...visiblePorts,
@@ -61,7 +57,7 @@ function session(): Session {
           scale: 2
         }),
         picture: async () => Buffer.alloc(0),
-        frame: visiblePorts.reader.frame,
+        paintAndCaptureFrame: visiblePorts.reader.paintAndCaptureFrame,
         contexts: visiblePorts.reader.contexts
       }
     }
@@ -117,7 +113,7 @@ function checkpointReader(
       events.push('read-state');
       return state;
     },
-    frame: async () => {
+    paintAndCaptureFrame: async () => {
       events.push('read-frame');
       return {first: Buffer.from(pixel), latest: Buffer.from(pixel), picture: pixel, delayed: false, attempts: 1};
     },
