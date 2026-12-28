@@ -11,3 +11,14 @@ test('reject exposed clear, missing positive control and late observation', () =
   atomic[2].elapsed = 1001;
   expect(() => verifyPair(control, atomic, true)).toThrow('window');
 });
+
+test('a commit first seen after the deadline is not an atomic pass', () => {
+  const sync = strip('AAAB');
+  sync[3].elapsed = 1000;
+  expect(() => verifyPair(strip('ACPB'), sync, true)).toThrow('window');
+  expect(verifyPair(strip('ACPB'), sync, false).beforeTimeout).toBe(false);
+});
+
+test('a control that jumps directly from A to B is insensitive', () => {
+  expect(() => verifyPair(strip('AABB'), strip('AAAB'), true)).toThrow('Insensitive');
+});

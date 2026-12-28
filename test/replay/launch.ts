@@ -32,7 +32,7 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
   });
   const app = await _electron.launch({
     executablePath: binary,
-    args: ['--no-sandbox', '--use-angle=swiftshader', entry],
+    args: ['--no-sandbox', '--use-angle=swiftshader', ...(entry === 'packaged' ? [] : [entry])],
     env: {...profile.env, RUN_E2E: '1'}
   });
   try {
@@ -41,7 +41,7 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
     await installProbe(page);
     await page.waitForTimeout(1500);
     const actual = await detect(page);
-    if (actual !== backend) throw new Error('Unexpected renderer ' + actual);
+    if (actual !== backend) throw new Error(`Unexpected renderer ${actual}`);
     await work({page, app, destination, actual});
   } finally {
     await app.close();
@@ -49,9 +49,10 @@ export async function runProbe(work: (probe: Probe) => Promise<void>) {
   }
 }
 
-async function detect(page: Page) {
-  const contexts = await liveContexts(page);
+/** Example: detect(page) identifies the active renderer again after a tab restore. */
+export async function detect(page: Page) {
+  const contexts = await liveContexts(page, 'active');
   if (contexts) return 'webgl';
-  const rows = await page.locator('.xterm-rows').count();
+  const rows = await page.locator('.term_active .xterm-rows').count();
   return rows ? 'dom' : 'canvas';
 }
