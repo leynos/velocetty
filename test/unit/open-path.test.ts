@@ -50,6 +50,26 @@ test('the receiving shell quotes one file and only submits accepted executables'
   expect(writes).toHaveLength(2);
 });
 
+test('an unverified ConPTY session cannot auto-submit a file', () => {
+  const uid = asSessionId('windows-session');
+  const writes: string[] = [];
+  const session = {shell: 'cmd.exe', pty: {process: 'terminal'}, write: (value: string) => writes.push(value)};
+  const receive = createSessionInputHandler({
+    sessions: new Map([[uid, session]]),
+    now: () => 0,
+    record: () => {},
+    report: () => {},
+    foregroundExecutable: () => {
+      throw new Error('Unexpected Linux lookup');
+    },
+    platform: 'win32'
+  });
+  receive({uid, ...fileInput('run.exe', true)});
+  expect(writes).toEqual([]);
+  receive({uid, ...fileInput('read me.txt', false)});
+  expect(writes).toEqual(['"read me.txt"']);
+});
+
 test('only the target session triggers insertion, exactly once and never after exit', () => {
   const uid = asSessionId('00000000-0000-4000-8000-000000000001');
   const other = asSessionId('00000000-0000-4000-8000-000000000002');
