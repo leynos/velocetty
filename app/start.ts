@@ -15,9 +15,9 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
-import {pluginCssAdvice} from './plugin-css-composition';
-import {initializePluginCssBeforeFirstWindow} from './plugin-css-lifecycle';
-import {registerPluginCssReader} from './plugin-css-advice';
+import {registerPluginCssReader, requirePluginCssSnapshot} from './plugin-css-composition';
+import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from './plugin-css-lifecycle';
+import {createPluginCssAdvice} from './plugin-css-advice';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
@@ -58,7 +58,10 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
-registerPluginCssReader(ipcMain, pluginCssAdvice.read);
+const pluginCssAdvice = createPluginCssAdvice();
+const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);
+plugins.bindPluginCssReader(readPluginCss);
+registerPluginCssReader(ipcMain, readPluginCss);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
@@ -204,12 +207,14 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
 
 function initializeWindows(createWindow: NonNullable<typeof app.createWindow>, makeMenu: () => void) {
   initializePluginCssBeforeFirstWindow({
-    inspectEarlyWindow: () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify)),
-    bindCreateWindow: (beforeOpen) => {
-      app.createWindow = (...args) => {
-        beforeOpen();
-        return createWindow(...args);
-      };
+    bindInspectingWindowFactory: () => {
+      app.createWindow = inspectingWindowFactory(
+        () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify)),
+        createWindow
+      );
+    },
+    bindWindowFactory: () => {
+      app.createWindow = createWindow;
     },
     registerWindowLifecycle: () => registerWindowLifecycle(createWindow),
     onApp: () => plugins.onApp(app),

@@ -8,12 +8,9 @@ import type {configOptions} from '@shared/types/config';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
-import {
-  createPluginCssAdvice,
-  registerPluginCssReader,
-  type PluginCssPorts,
-  type CssPlugin
-} from '../../app/plugin-css-advice';
+import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
+import {requirePluginCssSnapshot, registerPluginCssReader} from '../../app/plugin-css-composition';
+import {pluginCssNotifications} from '../../app/plugin-css-ports';
 import {warnPluginCss} from '../../lib/utils/plugin-css-warnings';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
 
@@ -48,7 +45,7 @@ function fixture(modules: CssPlugin[]) {
     getConfigs: () => [base],
     getModules: () => modules,
     deprecatedClasses: ({css}) => (css.includes('.x-screen') ? ['x-screen'] : []),
-    notify: (title, body) => notices.push([title, body]),
+    ...pluginCssNotifications((title, body) => notices.push([title, body])),
     onConfigChange: (refresh) => configChanges.push(refresh),
     onPluginChange: (refresh) => pluginChanges.push(refresh)
   };
@@ -57,7 +54,7 @@ function fixture(modules: CssPlugin[]) {
     notices,
     ports,
     advice,
-    getDeprecatedConfig: advice.read,
+    getDeprecatedConfig: requirePluginCssSnapshot(advice.read),
     reload: () => configChanges.forEach((refresh) => refresh()),
     reloadPlugins: () => pluginChanges.forEach((refresh) => refresh())
   };
@@ -71,7 +68,9 @@ function start(modules: CssPlugin[]) {
 
 test('the injected IPC reader distinguishes pending inspection from a clean snapshot', () => {
   const {advice, ports} = fixture([]);
-  const handlers: Array<typeof advice.read> = [];
+  expect(advice.read()).toEqual({kind: 'pending'});
+  const reader = requirePluginCssSnapshot(advice.read);
+  const handlers: Array<typeof reader> = [];
   registerPluginCssReader(
     {
       handle(channel, reader) {
@@ -79,7 +78,7 @@ test('the injected IPC reader distinguishes pending inspection from a clean snap
         handlers.push(reader);
       }
     },
-    advice.read
+    reader
   );
   expect(handlers).toHaveLength(1);
   expect(handlers[0]).toThrow('Plug-in CSS inspection is pending');
@@ -114,8 +113,9 @@ test('profiles chain decorators in order and merge findings once without inherit
     first: {css: ['x-screen'], retiredHooks: ['tabs_nav']},
     second: {css: [], retiredHooks: ['tab_tab']}
   };
-  const first = advice.read();
-  const second = advice.read();
+  const read = requirePluginCssSnapshot(advice.read);
+  const first = read();
+  const second = read();
   expect(first).toEqual(expected);
   expect(second).toEqual(expected);
   expect(first).not.toBe(second);
@@ -238,6 +238,17 @@ test('adding only a CSS comment leaves the first decorator as the sole contribut
     first: {decorateConfig: append},
     metadata: {decorateConfig: (config) => ({...config, css: '/* theme metadata */' + config.css})},
     notes: {decorateConfig: (config) => ({...config, css: config.css.replace('{}', '{/* note */}')})}
+  });
+  const {base, notices, advice, ports} = fixture(modules);
+  base.css = '';
+  advice.start(ports);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first']);
+});
+
+test('a layer declaration does not claim the following decorator’s selector', () => {
+  const modules = load({
+    first: {decorateConfig: append},
+    layer: {decorateConfig: (config) => ({...config, css: '@layer theme;' + config.css})}
   });
   const {base, notices, advice, ports} = fixture(modules);
   base.css = '';
