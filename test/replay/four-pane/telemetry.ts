@@ -2,7 +2,7 @@
 import type {Page} from 'playwright';
 import {registerPaneTerminals} from './observe';
 
-type Meter = {pending: number; peak: number; callbacks: number[]};
+type Meter = {pendingParserBytes: number; peakParserBytes: number; bytesSubmitted: number; callbackMs: number[]};
 declare global {
   var fourPaneStats: {frames: number[]; meters: Meter[]};
 }
@@ -28,18 +28,19 @@ export async function instrument(page: Page) {
 export function attach(element: Element) {
   const term = globalThis.measuredPanes?.get(element);
   if (!term) throw new Error('Missing parser');
-  const meter: Meter = {pending: 0, peak: 0, callbacks: []};
+  const meter: Meter = {pendingParserBytes: 0, peakParserBytes: 0, bytesSubmitted: 0, callbackMs: []};
   globalThis.fourPaneStats.meters.push(meter);
   const write = term.write.bind(term);
   const encoder = new TextEncoder();
   term.write = (data, callback) => {
     const size = data instanceof Uint8Array ? data.byteLength : encoder.encode(data).byteLength;
-    meter.pending += size;
-    meter.peak = Math.max(meter.peak, meter.pending);
+    meter.pendingParserBytes += size;
+    meter.peakParserBytes = Math.max(meter.peakParserBytes, meter.pendingParserBytes);
+    meter.bytesSubmitted += size;
     const start = performance.now();
     write(data, () => {
-      meter.callbacks.push(performance.now() - start);
-      meter.pending -= size;
+      meter.callbackMs.push(performance.now() - start);
+      meter.pendingParserBytes -= size;
       callback?.();
     });
   };
@@ -59,14 +60,25 @@ export async function takeIntervalSnapshot(page: Page) {
     const stats = globalThis.fourPaneStats;
     const frames = stats.frames.splice(0);
     const meters = stats.meters.map((meter) => {
-      const record = {pending: meter.pending, peak: meter.peak, lag: meter.callbacks.splice(0)};
-      meter.peak = meter.pending;
+      const record = {
+        pendingParserBytes: meter.pendingParserBytes,
+        peakParserBytes: meter.peakParserBytes,
+        bytesSubmitted: meter.bytesSubmitted,
+        callbackMs: meter.callbackMs.splice(0)
+      };
+      meter.peakParserBytes = meter.pendingParserBytes;
+      meter.bytesSubmitted = 0;
       return record;
     });
     return {frames, meters};
   });
   return {
     frames: distribution(snapshot.frames),
-    panes: snapshot.meters.map(({pending, peak, lag}) => ({pending, peak, lag: distribution(lag)}))
+    panes: snapshot.meters.map(({pendingParserBytes, peakParserBytes, bytesSubmitted, callbackMs}) => ({
+      pendingParserBytes,
+      peakParserBytes,
+      bytesSubmitted,
+      callbackLatencyMs: distribution(callbackMs)
+    }))
   };
 }

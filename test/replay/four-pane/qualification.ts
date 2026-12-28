@@ -22,10 +22,20 @@ export function requireTransition({minimized, divider}: Transition) {
 }
 
 const workloads = [/[▘▝▖▗]/u, /notcurses-demo/u, /BAUD-CHAFA-/u, /EffectRegistry Demo/u];
+const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
 
 /** Example: runningWorkloads(state) rejects four idle shells with echoed launch commands. */
 export function runningWorkloads(state: Pick<Pane, 'lines'>[]) {
   return workloads.every((marker, index) => marker.test(state[index]?.lines.join('\n') ?? ''));
+}
+
+/** Example: requireWorkloadCheckpoints(state) rejects a pane that lost its visible workload checkpoint. */
+export function requireWorkloadCheckpoints(state: Pick<Pane, 'lines'>[]) {
+  if (state.length !== workloads.length) throw new Error('Expected four visible workload checkpoints');
+  const missing = workloads.flatMap((marker, index) =>
+    marker.test(state[index]?.lines.join('\n') ?? '') ? [] : [workloadNames[index]]
+  );
+  if (missing.length > 0) throw new Error(`Missing visible workload checkpoint: ${missing.join(', ')}`);
 }
 
 /** Example: a 60-second run stops after step five even if the final timer wakes a fraction early. */

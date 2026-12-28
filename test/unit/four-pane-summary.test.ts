@@ -2,11 +2,12 @@
 import {expect, test} from 'bun:test';
 import {distribution} from '../replay/four-pane/telemetry';
 import {nativeArea} from '../replay/four-pane/captures';
-import {observedChange} from '../replay/four-pane/interaction';
+import {observedChange, rasterChangedCells} from '../replay/four-pane/interaction';
 import {
   requirePanes,
   requireRecovery,
   requireTransition,
+  requireWorkloadCheckpoints,
   runningWorkloads,
   sampleDue
 } from '../replay/four-pane/qualification';
@@ -30,17 +31,42 @@ test('browser zoom maps both edges of a crop to content coordinates', () => {
   expect(() => nativeArea({x: -10, y: 0, width: 10, height: 10}, 1)).toThrow('Negative');
 });
 
-test('a presentation requires changed pixels and stable geometry', () => {
-  const before = {sliding: false, area: {x: 20, y: 80, width: 100, height: 12}};
-  const after = {...before, sliding: true};
-  expect(observedChange(before, after, true)).toBe(true);
-  expect(observedChange(before, after, false)).toBe(false);
-  expect(observedChange(after, after, true)).toBe(false);
-  expect(observedChange(before, before, true)).toBe(false);
-  expect(observedChange(before, {...after, area: {...after.area, y: 81}}, true)).toBe(false);
+test('a presentation requires visible changes at every expected progress glyph', () => {
+  const before = {
+    sliding: false,
+    area: {x: 20, y: 80, width: 100, height: 12},
+    columns: 100,
+    screenWidth: 125,
+    progressCells: []
+  };
+  const after = {...before, sliding: true, progressCells: [60, 61, 62]};
+  expect(observedChange(before, after, [60, 61, 62])).toBe(true);
+  expect(observedChange(before, after, [4, 60, 61, 62])).toBe(true);
+  expect(observedChange(before, after, [4])).toBe(false);
+  expect(observedChange(before, after, [60, 61])).toBe(false);
+  expect(observedChange(after, after, [60, 61, 62])).toBe(false);
+  expect(observedChange(before, before, [60, 61, 62])).toBe(false);
+  expect(observedChange(before, {...after, area: {...after.area, y: 81}}, [60, 61, 62])).toBe(false);
+  expect(observedChange(before, {...after, columns: 99}, [60, 61, 62])).toBe(false);
 });
 
-test('counter mapping retains missing totals and each pane lag before summarization', () => {
+test('raster evidence rejects unchanged and one-pixel progress cells', () => {
+  const restingCell = Buffer.alloc(10 * 4);
+  const changedCell = Buffer.from(restingCell);
+  for (let pixel = 0; pixel < 4; pixel++) changedCell.fill(255, pixel * 4, pixel * 4 + 4);
+  const onePixelCell = Buffer.from(restingCell);
+  onePixelCell.fill(255, 0, 4);
+
+  expect(
+    rasterChangedCells([
+      {column: 60, before: restingCell.toString('base64'), after: changedCell.toString('base64')},
+      {column: 61, before: restingCell.toString('base64'), after: onePixelCell.toString('base64')},
+      {column: 62, before: restingCell.toString('base64'), after: restingCell.toString('base64')}
+    ])
+  ).toEqual([60]);
+});
+
+test('counter mapping retains missing totals and parser callback latency before summarization', () => {
   const memory = {
     processes: [],
     residentKiB: [10, null, 30],
@@ -52,24 +78,32 @@ test('counter mapping retains missing totals and each pane lag before summarizat
   const metrics = {
     frames: {count: 3, p50: 5, p95: 9, p99: 10},
     panes: [0, 1, 2, 3].map((index) => ({
-      pending: index,
-      peak: index + 5,
-      lag: {count: 2, p50: index, p95: index + 10, p99: index + 11}
+      pendingParserBytes: index,
+      peakParserBytes: index + 5,
+      bytesSubmitted: index + 10,
+      callbackLatencyMs: {count: 2, p50: index, p95: index + 10, p99: index + 11}
     }))
   };
   const missing = counters({memory, contexts: 2, metrics});
-  expect(missing).toMatchObject({residentKiB: null, workingSetKiB: null, batchBytes: null, frames: 9});
-  expect(missing.panes).toEqual([0, 1, 2, 3].map((index) => ({peak: index + 5, p95: index + 10})));
+  expect(missing).toMatchObject({
+    residentKiB: null,
+    workingSetKiB: null,
+    mainProcessPendingBatchBytes: null,
+    frameIntervalP95Ms: 9
+  });
+  expect(missing.panes).toEqual(
+    [0, 1, 2, 3].map((index) => ({parserPeakPendingBytes: index + 5, parserCallbackP95Ms: index + 10}))
+  );
   const complete = counters({
     memory: {...memory, residentKiB: [10, 20, 30], workingSetKiB: [20, 30, 40], batchBytes: [1, 2, 3]},
     contexts: 2,
     metrics
   });
-  expect(complete).toMatchObject({residentKiB: 60, workingSetKiB: 90, batchBytes: 6});
+  expect(complete).toMatchObject({residentKiB: 60, workingSetKiB: 90, mainProcessPendingBatchBytes: 6});
   const result = summarize([missing, complete]);
   expect(result.residentKiB).toEqual({count: 1, p50: 60, p95: 60, p99: 60});
-  expect(result.frameIntervalP95).toEqual({count: 2, p50: 9, p95: 9, p99: 9});
-  expect(result.panes[3].parserIntervalP95).toEqual({count: 2, p50: 13, p95: 13, p99: 13});
+  expect(result.frameIntervalP95Ms).toEqual({count: 2, p50: 9, p95: 9, p99: 9});
+  expect(result.panes[3].parserCallbackP95Ms).toEqual({count: 2, p50: 13, p95: 13, p99: 13});
 });
 
 test('reject missing work, unknown renderers, over-cap contexts and partial recovery', () => {
@@ -84,6 +118,15 @@ test('reject missing work, unknown renderers, over-cap contexts and partial reco
   expect(() => requirePanes(panes, 1)).toThrow('renderer');
   expect(() => requireRecovery([true, true, true, false])).toThrow('recover');
   expect(() => requireRecovery([true, true, true])).toThrow('recover');
+});
+
+test('each current pane state retains its expected workload checkpoint', () => {
+  const markers = ['▘▝▖▗', 'notcurses-demo', 'BAUD-CHAFA-2', 'EffectRegistry Demo'];
+  const panes = markers.map((line) => ({lines: [line]}));
+  expect(() => requireWorkloadCheckpoints(panes)).not.toThrow();
+  panes[1].lines = ['notcurses summary with no live workload marker'];
+  expect(() => requireWorkloadCheckpoints(panes)).toThrow('Notcurses');
+  expect(() => requireWorkloadCheckpoints(panes.slice(0, 3))).toThrow('four visible');
 });
 
 test('a wakeup just before the duration limit cannot trigger an extra transition', () => {
@@ -105,12 +148,12 @@ test('missing RSS and parser observations stay out of performance distributions'
     workingSetKiB: 100,
     mainHeap: 1,
     rendererHeap: 2,
-    batchBytes: 0,
-    frames: 21,
-    panes: Array.from({length: 4}, () => ({peak: 12, p95: undefined}))
+    mainProcessPendingBatchBytes: 0,
+    frameIntervalP95Ms: 21,
+    panes: Array.from({length: 4}, () => ({parserPeakPendingBytes: 12, parserCallbackP95Ms: undefined}))
   };
   const result = summarize([point]);
   expect(result.residentKiB).toEqual({count: 0});
-  expect(result.panes[3].parserIntervalP95).toEqual({count: 0});
-  expect(result.batchBytes).toEqual({count: 1, p50: 0, p95: 0, p99: 0});
+  expect(result.panes[3].parserCallbackP95Ms).toEqual({count: 0});
+  expect(result.mainProcessPendingBatchBytes).toEqual({count: 1, p50: 0, p95: 0, p99: 0});
 });

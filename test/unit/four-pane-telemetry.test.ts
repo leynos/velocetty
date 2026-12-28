@@ -16,7 +16,7 @@ function registeredTerm(host: Element) {
   return globalThis.measuredPanes?.get(host);
 }
 
-test('the interval snapshot resets lag entries and peak to current pending bytes', async () => {
+test('the interval snapshot resets callback latencies and peak parser bytes', async () => {
   const oldRegistry = globalThis.measuredPanes;
   const oldStats = globalThis.fourPaneStats;
   const callbacks: (() => void)[] = [];
@@ -37,18 +37,38 @@ test('the interval snapshot resets lag entries and peak to current pending bytes
     term.write(Uint8Array.of(1, 2, 3), () => completed++);
     const first = await takeIntervalSnapshot(fakePage());
     expect(first.frames).toMatchObject({count: 2, p95: 20});
-    expect(first.panes[0]).toMatchObject({pending: 5, peak: 5, lag: {count: 0}});
+    expect(first.panes[0]).toMatchObject({
+      pendingParserBytes: 5,
+      peakParserBytes: 5,
+      bytesSubmitted: 5,
+      callbackLatencyMs: {count: 0}
+    });
     expect(completed).toBe(0);
     callbacks.shift()?.();
     expect(completed).toBe(1);
     const second = await takeIntervalSnapshot(fakePage());
     expect(second.frames).toEqual({count: 0});
-    expect(second.panes[0]).toMatchObject({pending: 3, peak: 5, lag: {count: 1}});
+    expect(second.panes[0]).toMatchObject({
+      pendingParserBytes: 3,
+      peakParserBytes: 5,
+      bytesSubmitted: 0,
+      callbackLatencyMs: {count: 1}
+    });
     const empty = await takeIntervalSnapshot(fakePage());
-    expect(empty.panes[0]).toMatchObject({pending: 3, peak: 3, lag: {count: 0}});
+    expect(empty.panes[0]).toMatchObject({
+      pendingParserBytes: 3,
+      peakParserBytes: 3,
+      bytesSubmitted: 0,
+      callbackLatencyMs: {count: 0}
+    });
     callbacks.shift()?.();
     const complete = await takeIntervalSnapshot(fakePage());
-    expect(complete.panes[0]).toMatchObject({pending: 0, peak: 3, lag: {count: 1}});
+    expect(complete.panes[0]).toMatchObject({
+      pendingParserBytes: 0,
+      peakParserBytes: 3,
+      bytesSubmitted: 0,
+      callbackLatencyMs: {count: 1}
+    });
     expect(completed).toBe(2);
   } finally {
     globalThis.measuredPanes = oldRegistry;

@@ -27,9 +27,12 @@ export function counters({memory, contexts, metrics}: Sample) {
     workingSetKiB: sum(memory.workingSetKiB),
     mainHeap: memory.mainHeap,
     rendererHeap: memory.rendererHeap,
-    batchBytes: sum(memory.batchBytes),
-    frames: metrics.frames.p95,
-    panes: metrics.panes.map(({peak, lag}) => ({peak, p95: lag.p95}))
+    mainProcessPendingBatchBytes: sum(memory.batchBytes),
+    frameIntervalP95Ms: metrics.frames.p95,
+    panes: metrics.panes.map(({peakParserBytes, callbackLatencyMs}) => ({
+      parserPeakPendingBytes: peakParserBytes,
+      parserCallbackP95Ms: callbackLatencyMs.p95
+    }))
   };
 }
 
@@ -45,11 +48,11 @@ export function summarize(points: ReturnType<typeof counters>[]) {
     workingSetKiB: available(points.map((p) => p.workingSetKiB)),
     mainHeap: available(points.map((p) => p.mainHeap)),
     rendererHeap: available(points.map((p) => p.rendererHeap)),
-    batchBytes: available(points.map((p) => p.batchBytes)),
-    frameIntervalP95: available(points.map((p) => p.frames)),
+    mainProcessPendingBatchBytes: available(points.map((p) => p.mainProcessPendingBatchBytes)),
+    frameIntervalP95Ms: available(points.map((p) => p.frameIntervalP95Ms)),
     panes: [0, 1, 2, 3].map((i) => ({
-      parserIntervalP95: available(points.map((p) => p.panes[i].p95)),
-      peakPendingBytes: available(points.map((p) => p.panes[i].peak))
+      parserCallbackP95Ms: available(points.map((p) => p.panes[i].parserCallbackP95Ms)),
+      parserPeakPendingBytes: available(points.map((p) => p.panes[i].parserPeakPendingBytes))
     }))
   };
 }

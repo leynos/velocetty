@@ -1,7 +1,13 @@
 /** @file Run the packaged four-workload schedule with observable, bounded checkpoints. */
 import {summarize, counters} from './summary';
 import {interact} from './interaction';
-import {requirePanes, requireTransition, runningWorkloads, sampleDue} from './qualification';
+import {
+  requirePanes,
+  requireTransition,
+  requireWorkloadCheckpoints,
+  runningWorkloads,
+  sampleDue
+} from './qualification';
 import {resources} from './resources';
 import {appendFile} from 'node:fs/promises';
 import {loadavg} from 'node:os';
@@ -11,6 +17,7 @@ import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {samplePanes, captureEvidence} from './observe';
 import {distribution, takeIntervalSnapshot, instrument} from './telemetry';
+import {createWorkloadContinuity, recordWorkloadProgress} from './continuity';
 
 type Run = {
   page: Page;
@@ -117,21 +124,35 @@ async function persistSample(folder: string, record: SampleRecord) {
 
 function validateSample(sample: Sample, transition: Awaited<ReturnType<typeof exercise>> | null) {
   requirePanes(sample.state, sample.contexts);
+  requireWorkloadCheckpoints(sample.state);
   if (transition) requireTransition(transition);
+}
+
+function requireWorkloadProgress(
+  continuity: ReturnType<typeof createWorkloadContinuity>,
+  sample: Sample,
+  start: number
+) {
+  const stalled = recordWorkloadProgress(
+    continuity,
+    sample.metrics.panes.map(({bytesSubmitted}) => bytesSubmitted),
+    performance.now() - start
+  );
+  if (stalled.length > 0) throw new Error(`Workload output stalled for ${stalled.join(', ')}`);
 }
 
 function summarizeSamples(
   points: ReturnType<typeof counters>[],
   presentations: number[],
   timings: number[],
-  restores: number[]
+  paneReturnToViewportMs: number[]
 ) {
   return {
     summary: summarize(points),
     presentation: distribution(presentations),
     unobserved: timings.length - presentations.length,
     inputToTwoFrames: distribution(timings),
-    restores: distribution(restores)
+    paneReturnToViewportMs: distribution(paneReturnToViewportMs)
   };
 }
 
@@ -143,11 +164,11 @@ async function exercise(run: Run, step: number) {
   await page.keyboard.press(step % 2 === 0 ? 'Control+=' : 'Control+0');
   await theme(step % 2 === 0);
   const minimized = await minimize(app);
-  const restored = await restore(page);
+  const paneReturnToViewportMs = await restore(page);
   return {
     divider,
     minimized,
-    restored,
+    paneReturnToViewportMs,
     focus: step % 4,
     zoom: step % 2 === 0 ? 'in' : 'reset',
     requestedTheme: step % 2 === 0 ? '#102438' : '#171717',
@@ -174,6 +195,7 @@ async function waitUntil(deadline: number) {
 /** Example: pass seconds=1800 after the startup checks for a reference run. */
 export async function soak(run: Run) {
   const {page, folder, seconds} = run;
+  const continuity = createWorkloadContinuity();
   await instrument(page);
   await launchWorkloads(page);
   await waitForCondition(
@@ -183,14 +205,14 @@ export async function soak(run: Run) {
   );
   const start = performance.now();
   const timings: number[] = [];
-  const restores: number[] = [];
+  const paneReturnToViewportMs: number[] = [];
   const presentations: number[] = [];
   const points = [];
   for (let step = 0; sampleDue({step, elapsed: performance.now() - start, seconds}); step++) {
     console.log('Sampling', step);
     const elapsed = performance.now() - start;
     const transition = step % 6 === 0 ? await exercise(run, step / 6) : null;
-    if (transition) restores.push(transition.restored);
+    if (transition) paneReturnToViewportMs.push(transition.paneReturnToViewportMs);
     const response = await interact(run, step, folder);
     const {input, presentationMs} = response;
     if (presentationMs !== null) presentations.push(presentationMs);
@@ -203,6 +225,7 @@ export async function soak(run: Run) {
     const record = {step, elapsed, input, response, transition, hashes, ...sample};
     await persistSample(folder, record);
     validateSample(sample, transition);
+    requireWorkloadProgress(continuity, sample, start);
     const next = Math.min((step + 1) * 10_000, seconds * 1000);
     await waitUntil(start + next);
   }
@@ -210,8 +233,10 @@ export async function soak(run: Run) {
   const finalReadings = await readSample(run);
   const final = {...finalReadings, metrics: await takeIntervalSnapshot(page)};
   requirePanes(final.state, final.contexts);
+  requireWorkloadCheckpoints(final.state);
+  requireWorkloadProgress(continuity, final, start);
   const hashes = await captureEvidence(run, folder, 'final');
-  const aggregate = summarizeSamples(points, presentations, timings, restores);
+  const aggregate = summarizeSamples(points, presentations, timings, paneReturnToViewportMs);
   return {
     duration,
     summary: aggregate.summary,
@@ -219,7 +244,7 @@ export async function soak(run: Run) {
     presentation: aggregate.presentation,
     unobserved: aggregate.unobserved,
     inputToTwoFrames: aggregate.inputToTwoFrames,
-    restores: aggregate.restores,
+    paneReturnToViewportMs: aggregate.paneReturnToViewportMs,
     final
   };
 }

@@ -1,0 +1,43 @@
+/** @file Detect workloads that stop sending output while their shells survive. */
+
+export const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
+export const workloadIdleLimitMs = 30_000;
+
+type WorkloadContinuity = {lastOutputAtMs: number[]};
+
+/** Example: recordWorkloadProgress(tracker, [12, 0, 0, 0], 30_000) names the three stalled workloads. */
+export function createWorkloadContinuity(): WorkloadContinuity {
+  return {lastOutputAtMs: workloadNames.map(() => 0)};
+}
+
+function isValidElapsedTime(elapsedMs: number) {
+  return Number.isFinite(elapsedMs) && elapsedMs >= 0;
+}
+
+function hasInvalidByteCount(bytesSubmitted: readonly number[]) {
+  return bytesSubmitted.some((bytes) => !Number.isFinite(bytes) || bytes < 0);
+}
+
+function validateProgressSample(bytesSubmitted: readonly number[], elapsedMs: number) {
+  if (bytesSubmitted.length !== workloadNames.length) throw new Error('Expected progress for four workloads');
+  if (!isValidElapsedTime(elapsedMs)) throw new Error('Invalid workload observation time');
+  if (hasInvalidByteCount(bytesSubmitted)) throw new Error('Invalid workload byte count');
+}
+
+function isWorkloadStalled(tracker: WorkloadContinuity, index: number, bytes: number, elapsedMs: number) {
+  if (bytes > 0) tracker.lastOutputAtMs[index] = elapsedMs;
+  return elapsedMs - (tracker.lastOutputAtMs[index] ?? 0) >= workloadIdleLimitMs;
+}
+
+/** Return panes whose xterm parser has received no workload bytes within the idle limit. */
+export function recordWorkloadProgress(
+  tracker: WorkloadContinuity,
+  bytesSubmitted: readonly number[],
+  elapsedMs: number
+) {
+  validateProgressSample(bytesSubmitted, elapsedMs);
+  return workloadNames.filter((_name, index) => {
+    const bytes = bytesSubmitted[index] ?? 0;
+    return isWorkloadStalled(tracker, index, bytes, elapsedMs);
+  });
+}

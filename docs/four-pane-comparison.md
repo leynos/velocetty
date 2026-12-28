@@ -79,7 +79,13 @@ samples retain their elapsed times and can bunch up after a stall. Recovery
 quits the dashboard, interrupts each job and sends four fresh shell sentinels.
 Lost shells, ineffective drags, failed minimization, unknown pane renderers and
 excess sampled contexts fail the run. Inspect `events.json` and `samples.jsonl`
-for missing observations even on a completed run.
+for missing observations even on a completed run. Each sampled interval also
+counts the bytes submitted to each pane's xterm.js parser. If a pane has no
+output in the sampled intervals for 30 seconds, the runner reports it as
+stalled and fails, even if its shell remains responsive. The check uses sampled
+intervals, not exact write timestamps. It applies to runs made with the revised
+runner; historical samples were not checked retroactively and their recorded
+results are unchanged.
 
 ### Check the presentation separately
 
@@ -97,25 +103,40 @@ The original `inputToTwoFrames` timer remains available as a proxy. The new
 `presentation` distribution measures the elapsed time from sending the key
 through capture of the dashboard status animation. On the pinned registry the
 key starts a 300 ms slide on row nine (zero-based). After two animation frames,
-the probe polls for the slide for up to 900 ms from the keypress. It retains
-the left 80% of that row as `input-N-before.png` and `input-N-after.png`. A
-sample contributes only if the parser changed from a resting row to the slide,
-the region stayed fixed and the PNG changed. Missed responses remain `null` and
-increment `unobserved`. Inspect both crops. This is an application capture
-upper bound including automation overhead. It cannot measure physical scan-out.
-A missing observation is insufficient evidence of either success or dropped
-input.
+the probe polls for progress glyphs for up to 900 ms from the keypress. It
+retains the left 80% of that row as `input-N-before.png` and
+`input-N-after.png`. The parser identifies the exact progress-glyph cells; the
+capture is then decoded independently and compared cell by cell. Each expected
+glyph cell must have at least four pixels, covering at least 4% of its area,
+with a material RGB change from the before capture. Changes elsewhere in the
+crop do not count. `response.progressEvidence` records the parser's expected
+cells and the cells confirmed by the raster check. The sample also requires
+stable geometry and a resting-to-sliding parser transition. Missed responses
+remain `null` and increment `unobserved`. Inspect both crops. This is an
+application capture upper bound including automation overhead. It cannot
+measure physical scan-out or prove what a user perceived. A missing observation
+is insufficient evidence of either success or dropped input.
+
+At every recorded sample, each pane's visible xterm buffer must still contain
+its expected workload checkpoint. These four checks use terminal state; the
+dashboard progress check uses the separately captured raster. A missing marker
+or a slide with no matching raster change fails the run.
 
 ### Interpret the counters
 
 The event with `duration` stores nearest-rank p50, p95 and p99 alongside sample
 counts. `summary` aggregates each interval's frame and parser p95s. Those are
 distributions of interval p95s. The raw intervals include window transitions.
-Restore ends when the first pane is back on screen. Parser lag covers xterm
-submission through callback. Per-pane peaks count outstanding parser bytes.
-`batchBytes` counts decoded main-process PTY bytes awaiting flush across all
-mounted sessions, excluding the session identifiers. Neither counter covers
-kernel or IPC queues.
+`paneReturnToViewportMs` measures from pressing Control+1 until the first
+pane's bounding box has a non-negative x-coordinate. It measures viewport
+return, not current-output presentation. Parser callback latency measures from
+submitting bytes to xterm.js through its write callback.
+`parserPeakPendingBytes` is the largest outstanding byte count for that parser
+in an interval. The per-pane `bytesSubmitted` field counts bytes passed to
+`Terminal.write` during that interval. `mainProcessPendingBatchBytes` counts
+decoded main-process PTY bytes awaiting flush across mounted sessions,
+excluding session identifiers. These counters do not include kernel or IPC
+queues and do not measure total PTY backlog.
 
 `residentKiB` samples Linux process RSS from `/proc`. `workingSetKiB` uses
 Electron process metrics. Each sum can double count shared pages. Missing
@@ -138,28 +159,29 @@ effect registry. The box demo avoids the greater load of the full demo
 sequence. An earlier small-window control exited before rendering because
 `Notcurses` requires at least 76 columns and 24 rows.
 
-Times are milliseconds except for the duration column. Each input and restore
-cell gives p50 / p95 / p99 using nearest rank. The frame column is the median
-of interval p95s. Load gives the median and maximum one-minute host load. The
-first three launches started on 26 December, the last on 27 December.
+Times are milliseconds except for the duration column. Each input and pane
+return-to-viewport cell gives p50 / p95 / p99 using nearest rank. The frame
+column is the median of interval p95s. Load gives the median and maximum
+one-minute host load. The first three launches started on 26 December, the last
+on 27 December.
 
-| Package         | Start UTC | Seconds | Load        | Samples | Input                  | Frame | Restores | Restore            |
-| --------------- | --------- | ------- | ----------- | ------- | ---------------------- | ----- | -------- | ------------------ |
-| 5.3 Canvas #405 | 21:17     | 1807.8  | 31.8 / 64.7 | 169     | 39.7 / 1124.7 / 1948.6 | 433.4 | 29       | 1447 / 4464 / 6066 |
-| 5.5 Canvas #418 | 23:11     | 1818.1  | 26.8 / 36.2 | 181     | 37.0 / 1752.8 / 2379.5 | 366.7 | 31       | 1429 / 4134 / 6558 |
-| 5.5 DOM #423    | 23:45     | 1805.8  | 21.4 / 37.5 | 181     | 35.8 / 69.7 / 113.8    | 33.3  | 31       | 98 / 281 / 381     |
-| 6.0 DOM #434    | 00:22     | 1803.7  | 17.2 / 33.7 | 181     | 35.9 / 69.4 / 103.7    | 33.3  | 31       | 99 / 144 / 270     |
+| Package         | Start UTC | Seconds | Load        | Samples | Input                  | Frame | Viewport returns | Viewport return (ms) |
+| --------------- | --------- | ------- | ----------- | ------- | ---------------------- | ----- | ---------------- | -------------------- |
+| 5.3 Canvas #405 | 21:17     | 1807.8  | 31.8 / 64.7 | 169     | 39.7 / 1124.7 / 1948.6 | 433.4 | 29               | 1447 / 4464 / 6066   |
+| 5.5 Canvas #418 | 23:11     | 1818.1  | 26.8 / 36.2 | 181     | 37.0 / 1752.8 / 2379.5 | 366.7 | 31               | 1429 / 4134 / 6558   |
+| 5.5 DOM #423    | 23:45     | 1805.8  | 21.4 / 37.5 | 181     | 35.8 / 69.7 / 113.8    | 33.3  | 31               | 98 / 281 / 381       |
+| 6.0 DOM #434    | 00:22     | 1803.7  | 17.2 / 33.7 | 181     | 35.9 / 69.4 / 103.7    | 33.3  | 31               | 99 / 144 / 270       |
 
 Parser figures are median non-empty interval p95s in milliseconds, in recap,
 `Notcurses`, Chafa and dashboard order. Peak pending bytes are the largest
 single-pane high-water mark. Memory figures are p95 in MiB.
 
-| Package | Parser                     | Pending bytes | Summed working set | Main heap |
-| ------- | -------------------------- | ------------- | ------------------ | --------- |
-| #405    | 16.6 / 17.6 / 427.7 / 15.4 | 551028        | 1208.6             | 24.6      |
-| #418    | 12.5 / 13.7 / 58.1 / 12.2  | 556773        | 1209.9             | 24.4      |
-| #423    | 1.0 / 2.2 / 1.9 / 0.9      | 128752        | 944.3              | 24.7      |
-| #434    | 1.2 / 2.1 / 1.6 / 1.0      | 333585        | 1049.1             | 23.8      |
+| Package | Parser                     | Parser peak pending bytes | Summed working set | Main heap |
+| ------- | -------------------------- | ------------------------- | ------------------ | --------- |
+| #405    | 16.6 / 17.6 / 427.7 / 15.4 | 551028                    | 1208.6             | 24.6      |
+| #418    | 12.5 / 13.7 / 58.1 / 12.2  | 556773                    | 1209.9             | 24.4      |
+| #423    | 1.0 / 2.2 / 1.9 / 0.9      | 128752                    | 944.3              | 24.7      |
+| #434    | 1.2 / 2.1 / 1.6 / 1.0      | 333585                    | 1049.1             | 23.8      |
 
 All 122 transitions changed the divider value and confirmed minimization. All
 16 recovery sentinels returned. The observed fallback stayed constant within
@@ -245,54 +267,61 @@ every sample, Canvas on #405 and #418 and DOM on #423 and #434. No sample
 showed a live WebGL context. A non-blank crop alone cannot confirm cell
 fidelity or rule out stale content.
 
+These recorded runs predate the per-pane workload-checkpoint and per-cell
+raster checks described above. Their values remain as recorded; they were not
+retroactively checked with the new gates and do not establish that those gates
+pass. The release hold remains.
+
 ### Response and recovery
 
 Triples below give p50/p95/p99 in milliseconds. The presentation column
 includes only observed responses. The first gap is the zero-based sample index
-of the first missing observation. Each run supplied 30 restores, 180 two-frame
-measurements and 180 interval frame-time p95s.
+of the first missing observation. The packaged-results table gives each run's
+viewport-return count and timing. Each run supplied 180 two-frame measurements
+and 180 interval frame-time p95s.
 
-| Package | Samples | Observed | First gap | Presentation | Restore         | Two frames   | Frame p95     |
-| ------- | ------- | -------- | --------- | ------------ | --------------- | ------------ | ------------- |
-| #405    | 180     | 106      | 0         | 169/567/780  | 1465/3616/3911  | 79/1478/2166 | 250/1033/1317 |
-| #418    | 180     | 99       | 0         | 184/449/3206 | 1990/7077/10981 | 68/1304/3052 | 367/1383/1767 |
-| #423    | 180     | 174      | 88        | 160/367/439  | 119/347/361     | 42/134/250   | 33/83/183     |
-| #434    | 180     | 175      | 8         | 149/291/356  | 110/312/552     | 41/89/223    | 33/67/117     |
+| Package | Samples | Observed | First gap | Presentation | Viewport return (ms) | Two frames   | Frame p95     |
+| ------- | ------- | -------- | --------- | ------------ | -------------------- | ------------ | ------------- |
+| #405    | 180     | 106      | 0         | 169/567/780  | 1465/3616/3911       | 79/1478/2166 | 250/1033/1317 |
+| #418    | 180     | 99       | 0         | 184/449/3206 | 1990/7077/10981      | 68/1304/3052 | 367/1383/1767 |
+| #423    | 180     | 174      | 88        | 160/367/439  | 119/347/361          | 42/134/250   | 33/83/183     |
+| #434    | 180     | 175      | 8         | 149/291/356  | 110/312/552          | 41/89/223    | 33/67/117     |
 
 ### Memory and queues
 
 Each triple covers 180 samples. RSS and heaps are in MiB. The last column gives
-the outstanding main-process batch in bytes.
+main-process PTY batch bytes awaiting flush, not total PTY backlog.
 
-| Package | RSS            | Main heap | Renderer heap | Batch bytes     |
-| ------- | -------------- | --------- | ------------- | --------------- |
-| #405    | 1207/1262/1286 | 19/20/21  | 41/55/58      | 175/24909/37771 |
-| #418    | 1241/1300/1319 | 19/20/21  | 40/55/57      | 555/21747/36983 |
-| #423    | 993/1010/1017  | 19/20/31  | 33/42/49      | 545/28228/36195 |
-| #434    | 968/993/1002   | 17/19/22  | 33/43/48      | 547/29084/36544 |
+| Package | RSS            | Main heap | Renderer heap | Main-process batch bytes |
+| ------- | -------------- | --------- | ------------- | ------------------------ |
+| #405    | 1207/1262/1286 | 19/20/21  | 41/55/58      | 175/24909/37771          |
+| #418    | 1241/1300/1319 | 19/20/21  | 40/55/57      | 555/21747/36983          |
+| #423    | 993/1010/1017  | 19/20/31  | 33/42/49      | 545/28228/36195          |
+| #434    | 968/993/1002   | 17/19/22  | 33/43/48      | 547/29084/36544          |
 
 Pane numbers follow recap, box demo, Chafa and dashboard order. The count
-covers non-empty parser intervals. Parser triples summarize interval p95s in
-milliseconds. Pending triples cover interval high-water marks in bytes.
+covers non-empty parser intervals. Parser triples summarize callback-latency
+interval p95s in milliseconds. Pending triples cover per-parser outstanding
+byte high-water marks in bytes.
 
-| Package | Pane | Intervals | Parser p95   | Pending bytes        |
-| ------- | ---- | --------- | ------------ | -------------------- |
-| #405    | 1    | 180       | 13/868/1357  | 1891/5568/7277       |
-| #405    | 2    | 167       | 15/757/1403  | 162805/422626/559187 |
-| #405    | 3    | 172       | 25/1186/2014 | 5014/13910/17754     |
-| #405    | 4    | 180       | 13/1057/2405 | 21697/73279/92886    |
-| #418    | 1    | 180       | 18/1288/2017 | 1866/7277/11465      |
-| #418    | 2    | 167       | 19/1781/3181 | 137564/543286/552053 |
-| #418    | 3    | 175       | 27/1759/2385 | 5014/18914/28758     |
-| #418    | 4    | 180       | 17/1538/2368 | 17961/93270/101346   |
-| #423    | 1    | 180       | 2/20/125     | 157/936/1253         |
-| #423    | 2    | 180       | 3/23/92      | 40500/97731/128910   |
-| #423    | 3    | 180       | 4/92/258     | 5014/5014/5014       |
-| #423    | 4    | 180       | 1/27/104     | 3495/8038/12896      |
-| #434    | 1    | 180       | 1/16/90      | 157/817/1263         |
-| #434    | 2    | 180       | 2/16/91      | 39790/96218/152445   |
-| #434    | 3    | 180       | 3/39/151     | 5014/5014/5014       |
-| #434    | 4    | 180       | 1/13/92      | 3080/6148/9112       |
+| Package | Pane | Intervals | Parser callback p95 (ms) | Parser peak pending bytes |
+| ------- | ---- | --------- | ------------------------ | ------------------------- |
+| #405    | 1    | 180       | 13/868/1357              | 1891/5568/7277            |
+| #405    | 2    | 167       | 15/757/1403              | 162805/422626/559187      |
+| #405    | 3    | 172       | 25/1186/2014             | 5014/13910/17754          |
+| #405    | 4    | 180       | 13/1057/2405             | 21697/73279/92886         |
+| #418    | 1    | 180       | 18/1288/2017             | 1866/7277/11465           |
+| #418    | 2    | 167       | 19/1781/3181             | 137564/543286/552053      |
+| #418    | 3    | 175       | 27/1759/2385             | 5014/18914/28758          |
+| #418    | 4    | 180       | 17/1538/2368             | 17961/93270/101346        |
+| #423    | 1    | 180       | 2/20/125                 | 157/936/1253              |
+| #423    | 2    | 180       | 3/23/92                  | 40500/97731/128910        |
+| #423    | 3    | 180       | 4/92/258                 | 5014/5014/5014            |
+| #423    | 4    | 180       | 1/27/104                 | 3495/8038/12896           |
+| #434    | 1    | 180       | 1/16/90                  | 157/817/1263              |
+| #434    | 2    | 180       | 2/16/91                  | 39790/96218/152445        |
+| #434    | 3    | 180       | 3/39/151                 | 5014/5014/5014            |
+| #434    | 4    | 180       | 1/13/92                  | 3080/6148/9112            |
 
 ### Reproduce the first observation gaps
 

@@ -65,13 +65,18 @@ test('counter totals are absent exactly when an input member is absent', () => {
       };
       const metrics = {
         frames: {count: 0},
-        panes: Array.from({length: 4}, () => ({pending: 0, peak: 0, lag: {count: 0}}))
+        panes: Array.from({length: 4}, () => ({
+          pendingParserBytes: 0,
+          peakParserBytes: 0,
+          bytesSubmitted: 0,
+          callbackLatencyMs: {count: 0}
+        }))
       };
       const point = counters({memory, contexts: 0, metrics});
       const expected = values.includes(null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
       expect(point.residentKiB).toBe(expected);
       expect(point.workingSetKiB).toBe(expected);
-      expect(point.batchBytes).toBe(expected);
+      expect(point.mainProcessPendingBatchBytes).toBe(expected);
       expect(summarize([point]).residentKiB.count).toBe(expected === null ? 0 : 1);
     }),
     options
