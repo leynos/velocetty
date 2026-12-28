@@ -40,3 +40,17 @@ for (const [guide, repeats] of [
     }
   });
 }
+
+test('rapid-cli exits unsuccessfully when the Electron trial rejects', () => {
+  const result = Bun.spawnSync([
+    process.execPath,
+    '--no-install',
+    '--preload',
+    './test/unit/rapid-cli-failure-preload.ts',
+    'test/runtime-smoke/rapid-cli.ts',
+    'dist/tmp/rapid-cli-rejection',
+    'hidden'
+  ]);
+  expect(result.stderr.toString()).toContain('Injected rapid trial rejection');
+  expect(result.exitCode).toBe(1);
+});

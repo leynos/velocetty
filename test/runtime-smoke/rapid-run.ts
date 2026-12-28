@@ -238,7 +238,6 @@ async function recordTrial(trial: Trial) {
   });
   await artifacts.writeJson(path.join(destination, 'rapid-report.json'), JSON.stringify(report, null, 2));
 
-  requireRapidMatch(report.comparison);
   return report;
 }
 
@@ -246,25 +245,42 @@ async function recordTrial(trial: Trial) {
 export async function runRapidReplay({app, home, destination, mode, artifacts, now}: Input) {
   const page = await app.firstWindow();
   const workload = rapidTrace();
+  return runRapidTrial({
+    destination,
+    mode,
+    artifacts,
+    workload,
+    prepare: () => replayPtyCommands.prepare(page, home, null, localPtyFiles),
+    record: (stage) => recordTrial({app, page, home, mode, workload, destination, artifacts, now, stage})
+  });
+}
+
+type TrialPorts<Report> = Pick<Input, 'destination' | 'mode'> & {
+  artifacts: Pick<RapidArtifactSink, 'writeJson'>;
+  workload: ReturnType<typeof rapidTrace>;
+  prepare: () => Promise<() => Promise<void>>;
+  record: (stage: (name: string) => void) => Promise<Report>;
+};
+
+/** Example: a cursor mismatch in a hidden trial records a comparison failure before rejecting. */
+export async function runRapidTrial<Report extends Pick<ReturnType<typeof buildRapidReport>, 'comparison'>>({
+  destination,
+  mode,
+  artifacts,
+  workload,
+  prepare,
+  record
+}: TrialPorts<Report>) {
   let stage = 'prepare';
   try {
-    const uninstall = await replayPtyCommands.prepare(page, home, null, localPtyFiles);
-
+    const uninstall = await prepare();
     let report;
     try {
-      report = await recordTrial({
-        app,
-        page,
-        home,
-        mode,
-        workload,
-        destination,
-        artifacts,
-        now,
-        stage: (name) => {
-          stage = name;
-        }
+      report = await record((name) => {
+        stage = name;
       });
+      stage = 'compare';
+      requireRapidMatch(report.comparison);
     } catch (error) {
       await afterFailure('uninstall probe', uninstall);
       throw error;

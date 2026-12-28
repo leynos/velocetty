@@ -1995,16 +1995,20 @@ timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpa
 
 #### Rapid PTY redraws
 
-Set `OUT` to a new scratch evidence directory. Put `icewm` on `PATH` for the
-window manager used during recovery.
+Follow [Real Electron terminal replay](#real-electron-terminal-replay) to build
+`dist/app/e2e-entry.mjs` and install `node_modules/electron/dist/electron`.
+Install Xvfb, `python3`, `icewm`, DejaVu Sans Mono and Bitstream Vera. The
+`rapid-cli.ts` launcher sets `RUN_E2E=1` and uses `test/replay/fonts.conf`. Set
+`OUT` to a new scratch evidence directory for this single pass.
 
 ```bash
 (
   mkdir -p "$OUT" || exit 1
   for mode in visible hidden minimized over-pool; do
-    python3 test/replay/bounded_xvfb.py 130 sh -ec \
+    mkdir -p "$OUT/$mode" || exit 1
+    nice -n 15 python3 test/replay/bounded_xvfb.py 130 sh -ec \
       'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
-      rapid "$OUT/$mode" "$mode" || exit 1
+      rapid "$OUT/$mode" "$mode" > "$OUT/$mode/run.log" 2>&1 || exit 1
   done
 )
 ```

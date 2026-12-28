@@ -1,9 +1,11 @@
 /**
- * @file Verify pure report assembly for the rapid synchronized PTY replay.
+ * @file Verify report assembly and trial failure handling for the rapid synchronized PTY replay.
  */
 import {describe, expect, test} from 'bun:test';
 import {digest} from '../replay/digest';
-import {requireRapidMatch, buildRapidReport, type RapidReportRuntime} from '../runtime-smoke/rapid-report';
+import path from 'node:path';
+import {runRapidTrial} from '../runtime-smoke/rapid-run';
+import {buildRapidReport, type RapidReportRuntime} from '../runtime-smoke/rapid-report';
 import {rapidFinalSentinel, rapidTrace} from '../runtime-smoke/rapid-trace';
 
 const parser = {
@@ -98,9 +100,28 @@ describe('rapid report builder', () => {
   });
 });
 
-test('any failed comparison rejects the recorded trial', () => {
+test('any failed comparison rejects the recorded trial', async () => {
   const {comparison} = buildRapidReport(trial());
-  expect(() => requireRapidMatch(comparison)).not.toThrow();
+  const failures: [string, unknown][] = [];
+  let uninstalled = 0;
+  const run = (result: typeof comparison) =>
+    runRapidTrial({
+      mode: 'hidden',
+      destination: 'reports',
+      workload: rapidTrace(),
+      prepare: async () => async () => {
+        uninstalled += 1;
+      },
+      record: async () => ({comparison: result}),
+      artifacts: {
+        writeJson: async (target, json) => {
+          failures.push([target, JSON.parse(json)]);
+        }
+      }
+    });
+  expect(await run(comparison)).toEqual({comparison});
+  expect(uninstalled).toBe(1);
+  expect(failures).toEqual([]);
   for (const field of [
     'parserTextMatch',
     'cursorMatch',
@@ -109,7 +130,20 @@ test('any failed comparison rejects the recorded trial', () => {
     'cellStateMatch',
     'imageMatch'
   ] as const) {
-    expect(() => requireRapidMatch({...comparison, [field]: false})).toThrow('Rapid PTY comparison failed');
+    const before = uninstalled;
+    const message = expect.stringContaining(JSON.stringify(field) + ':false');
+    await expect(run({...comparison, [field]: false})).rejects.toThrow('Rapid PTY comparison failed');
+    expect(uninstalled).toBe(before + 1);
+    expect(failures.splice(0)).toEqual([
+      [
+        path.join('reports', 'rapid-failure.json'),
+        expect.objectContaining({
+          stage: 'compare',
+          mode: 'hidden',
+          message
+        })
+      ]
+    ]);
   }
 });
 

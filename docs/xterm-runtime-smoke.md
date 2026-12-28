@@ -1,6 +1,7 @@
 # Verify the Electron runtime before migrating xterm
 
-Use the [5.3 replay baseline](baud-to-the-bone-baseline.md) for parser and
+The `main.mjs` fixture and `packaged.ts` smoke checks are manual checks outside
+CI. Use the [5.3 replay baseline](baud-to-the-bone-baseline.md) for parser and
 presentation comparisons. Keep that checkout available. The disposable fixture
 below exercises xterm 6 independently of application integration. Run from the
 worktree root after preparing the locked Electron installation.
@@ -70,6 +71,12 @@ payload with 32 successive redraws inside one DEC private mode 2026 block. It
 then writes a final sentinel and leaves the cursor at a known position. The
 payload has its own SHA-256 in each report; it does not change
 `synthetic-v1/trace.bin` or its manifest.
+
+First complete the
+[replay setup](developers-guide.md#real-electron-terminal-replay). Check for
+`dist/app/e2e-entry.mjs`, `node_modules/electron/dist/electron`, Xvfb,
+`python3`, `icewm`, DejaVu Sans Mono and Bitstream Vera. The launcher sets
+`RUN_E2E=1` and loads `test/replay/fonts.conf`.
 
 Run two isolated trials per surface mode from the worktree root. Set `OUT` to a
 new evidence directory in the Velocetty scratch sidecar, and make sure `icewm`
