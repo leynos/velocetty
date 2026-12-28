@@ -72,6 +72,9 @@ function setup(): Setup {
       measureLaunch: (command) => command(),
       failed: () => {},
       queued: () => {},
+      deliveryFailed: (failure: unknown) => {
+        throw new Error('Unexpected delivery failure', {cause: failure});
+      },
       delivered: () => {}
     }
   });
