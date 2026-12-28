@@ -385,13 +385,14 @@ describe('bootstrap transport event wiring', () => {
   test('session add event dispatches SESSION_ADD actions', () => {
     clearDispatch();
 
-    getListener(TransportEvent.SessionAdd)(createMockSession({uid: 's-1', pid: 100}));
+    const requestId = crypto.randomUUID();
+    getListener(TransportEvent.SessionAdd)(createMockSession({uid: 's-1', pid: 100, requestId}));
     getListener(TransportEvent.SessionAdd)(createMockSession({uid: 's-2', pid: 101}));
 
     const sessionAdds = recordedCalls.filter(({creator}) => creator === 'addSession');
     expect(sessionAdds).toHaveLength(2);
     expect(sessionAdds.map(({args}) => args[0])).toEqual([
-      {uid: 's-1', shell: '/bin/bash', pid: 100, profile: 'default'},
+      {uid: 's-1', shell: '/bin/bash', pid: 100, profile: 'default', requestId},
       {uid: 's-2', shell: '/bin/bash', pid: 101, profile: 'default'}
     ]);
   });

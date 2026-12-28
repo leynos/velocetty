@@ -1,0 +1,124 @@
+/**
+ * @file Drive the openFile UI action from filesystem inspection to the receiving shell.
+ * Real temporary files distinguish directory starts, unsafe names and queued inputs.
+ * Run this fixture serially because the production action imports one transport
+ * and notification sink. Resetting them during another stat loses its listeners.
+ */
+import {afterAll, beforeEach, expect, test} from 'bun:test';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {z} from 'zod';
+import {asSessionId} from '@shared/types/common';
+import {createSessionInputHandler} from '../../app/ui/session-input';
+import {
+  createOpenStore,
+  notification,
+  openThroughStore,
+  resetTransportMock,
+  state,
+  transportMock
+} from '../testUtils/open-path-action';
+
+const directory = mkdtempSync(path.join(tmpdir(), 'open path-'));
+const file = path.join(directory, "O'Brien.txt");
+const executable = path.join(directory, 'run me');
+writeFileSync(executable, '', {mode: 0o700});
+const invalid = path.join(directory, 'private\u2029file');
+writeFileSync(file, '', {mode: 0o600});
+writeFileSync(invalid, '');
+afterAll(() => rmSync(directory, {recursive: true, force: true}));
+beforeEach(() => {
+  resetTransportMock();
+  notification.mockClear();
+});
+
+const uid = asSessionId('00000000-0000-4000-8000-000000000001');
+const other = asSessionId('00000000-0000-4000-8000-000000000002');
+const input = () => transportMock.emit.mock.calls.filter(([name]) => name === 'data');
+
+test.serial('opening an existing directory requests its cwd without sending cd', async () => {
+  await openThroughStore(directory);
+  expect(transportMock.emit.mock.calls).toEqual([['new', {cwd: directory, profile: undefined}]]);
+  transportMock.emit('session add', {uid});
+  transportMock.emit('session data', `${uid}prompt`);
+  expect(input()).toEqual([]);
+  expect(state.listenersByEvent).toEqual({});
+});
+
+test.serial('a refused filename produces a bounded notification and no session or input', async () => {
+  await openThroughStore(invalid);
+  expect(transportMock.emit.mock.calls).toEqual([]);
+  expect(notification.mock.calls).toEqual([
+    ['Unable to open file', 'The file name contains a control character or line separator.']
+  ]);
+});
+
+test.serial('stat errors do not expose the path or underlying exception', async () => {
+  await openThroughStore(path.join(directory, 'private-missing-file'));
+  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path could not be inspected.']]);
+  expect(transportMock.emit.mock.calls).toEqual([['new', expect.any(Object)]]);
+});
+
+async function launchFile(target = file) {
+  await openThroughStore(target);
+  const calls = transportMock.emit.mock.calls;
+  expect(calls).toEqual([['new', expect.objectContaining({requestId: expect.any(String)})]]);
+  const launch = z.object({requestId: z.uuid()}).parse(calls[0]?.[1]);
+  transportMock.emit('session add', {uid: other, requestId: crypto.randomUUID()});
+  transportMock.emit('session data', `${other}prompt`);
+  transportMock.emit('session add', {uid, requestId: launch.requestId});
+  expect(input()).toEqual([]);
+}
+
+test.serial('only matching session output triggers one write with quoting deferred to the receiver', async () => {
+  await launchFile();
+  const writes: string[] = [];
+  const session = {shell: 'bash', pty: {pid: 42, process: 'bash'}, write: (value: string) => writes.push(value)};
+  const receive = createSessionInputHandler({
+    sessions: new Map([[uid, session]]),
+    now: () => 0,
+    record: () => {},
+    report: () => {},
+    foregroundExecutable: () => 'bash',
+    platform: process.platform
+  });
+  transportMock.on('data', (payload) => {
+    // SAFETY: the production sendSessionData action constructs the typed payload.
+    receive(payload as Parameters<typeof receive>[0]);
+  });
+  transportMock.emit('session data', `${uid}prompt`);
+  transportMock.emit('session data', `${uid}echo`);
+  const windows = process.platform === 'win32';
+  expect(input()).toEqual([
+    ['data', {uid, data: file, escaped: windows ? 'executable' : true, inputSentAtMs: undefined}]
+  ]);
+  expect(writes).toEqual(windows ? [] : [`'${file.replaceAll("'", String.raw`'\''`)}'`]);
+});
+
+test.serial('early exit cancels once with no path in the notification', async () => {
+  await launchFile();
+  transportMock.emit('session exit', {uid});
+  transportMock.emit('session data', `${uid}late`);
+  expect(input()).toEqual([]);
+  expect(notification.mock.calls).toEqual([['Unable to open file', 'The session ended before producing output.']]);
+  expect(state.listenersByEvent).toEqual({});
+});
+
+test.serial('executable files explicitly request submission after the matching prompt', async () => {
+  await launchFile(executable);
+  transportMock.emit('session data', `${uid}prompt`);
+  expect(input()).toEqual([['data', {uid, data: executable, escaped: 'executable', inputSentAtMs: undefined}]]);
+});
+
+test.serial('requestSession uses a launch override without changing the UI cwd fallback', async () => {
+  const store = await createOpenStore();
+  const {requestSession} = await import('../../lib/actions/sessions');
+  store.dispatch({type: 'SESSION_SET_CWD', cwd: 'default-cwd'});
+  store.dispatch(requestSession(undefined, {cwd: 'override'}));
+  store.dispatch(requestSession());
+  expect(transportMock.emit.mock.calls).toEqual([
+    ['new', {cwd: 'override', profile: undefined}],
+    ['new', {cwd: 'default-cwd', profile: undefined}]
+  ]);
+});

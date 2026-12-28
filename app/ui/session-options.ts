@@ -19,6 +19,7 @@ export class InvalidSessionExtraOptionsError extends Error {
 
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   .object({
+    requestId: z.uuid().optional(),
     cwd: z.string().optional(),
     splitDirection: z.enum(['HORIZONTAL', 'VERTICAL']).optional(),
     activeUid: z.string().transform(asSessionId).nullable().optional(),

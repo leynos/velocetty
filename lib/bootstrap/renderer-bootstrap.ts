@@ -1,4 +1,5 @@
 /** @file Extracts renderer bootstrap wiring into injectable helpers for tests. */
+import {splitSessionOutput} from '../transport/session-output';
 import type {configOptions} from '@shared/types/config';
 import type {RendererEvents} from '@shared/types/common';
 import type {RendererCommandTransport} from '@shared/types/transport';
@@ -173,6 +174,7 @@ const rendererEventSchemas: RendererEventSchemaMap = {
   'settings open req': z.object({keepThroughInitialSession: z.boolean()}),
   'session add': asRendererEventSchema<'session add'>(
     z.object({
+      requestId: z.uuid().optional(),
       uid: sessionIdSchema,
       rows: z.number().nullable().optional(),
       cols: z.number().nullable().optional(),
@@ -277,8 +279,7 @@ const registerRendererTransportEventHandlers = (
     store.dispatch(actions.sessionActions.addSession(data));
   });
   register('session data', (data) => {
-    const uid = data.slice(0, 36);
-    const content = data.slice(36);
+    const {uid, content} = splitSessionOutput(data);
     const outputBytes = outputs.reserveSourceBytes(uid, content);
     store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
   });
