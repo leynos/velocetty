@@ -23,6 +23,8 @@ items=json.loads(source.read_text())
 args=sys.argv[1:]
 if args[0]=='api' and '--paginate' in args and '--slurp' in args:
     print(json.dumps([items[1::2],items[::2]]))
+elif args[0]=='api' and '/git/matching-refs/tags/' in args[1]:
+    print(sum(args[1].endswith('/'+r['tag_name']) for r in items))
 elif args[0]=='api' and '/git/ref/tags/' in args[1]:
     print(next(r['target_commitish'] for r in items if args[1].endswith('/'+r['tag_name'])))
 elif args[:2]==['release','delete'] and '--cleanup-tag' in args and '--yes' in args:

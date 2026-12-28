@@ -53,8 +53,8 @@ Weekly builds are experimental. Publication stays disabled during
 qualification, when packages are unsigned. Once maintainers enable
 `WEEKLY_PUBLISH`, look for the pre-release **Velocetty weekly-YYYY-MM-DD** on
 [GitHub Releases](https://github.com/leynos/velocetty/releases). Choose the
-stable **Latest** release for normal updates. Installing a weekly does not
-subscribe you to an update channel.
+stable **Latest** release for normal updates. Automatic updates default to the
+stable channel. Download subsequent weekly builds manually.
 
 Choose `x86_64` for Intel or AMD 64-bit machines, or `aarch64` for Arm64
 machines, including Apple silicon. Download the matching package and

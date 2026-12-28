@@ -89,6 +89,37 @@ class Publication(unittest.TestCase):
             publish.publish(api, root, TAG, BUILD)
             self.assertEqual(api.changes, [])
 
+    def test_replaced_tag_blocks_draft_and_published_retry(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            downloads(root)
+            api = FakeReleases([])
+            publish.publish(api, root, TAG, BUILD)
+            api.moved.add(TAG)
+            api.changes.clear()
+            with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
+                publish.publish(api, root, TAG, BUILD)
+            self.assertEqual(api.changes, [])
+            api.items[0] = replace(api.items[0], draft=True)
+            api.tag_exists = lambda tag: tag in api.moved
+            with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
+                publish.publish(api, root, TAG, BUILD)
+            self.assertEqual(api.changes, [])
+
+    def test_tag_moved_during_publication_prevents_confirmation(self):
+        api = FakeReleases([])
+        publish_original = api.publish
+
+        def move_on_publish(tag):
+            publish_original(tag)
+            api.moved.add(tag)
+
+        api.publish = move_on_publish
+        with TemporaryDirectory() as folder:
+            downloads(Path(folder))
+            with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
+                publish.publish(api, Path(folder), TAG, BUILD)
+
     def test_extra_files_or_links_prevent_remote_writes(self):
         api = FakeReleases([])
         with TemporaryDirectory() as folder:
@@ -214,6 +245,17 @@ class Retention(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Candidate changed.*" + release(6).tag):
             cleanup(self.api, TAG)
         self.assertEqual(self.api.changes, [])
+
+    def test_orphan_requires_recovery_from_the_verified_record(self):
+        old = release(6)
+        self.api.tag_exists = lambda tag: tag == old.tag
+        with self.assertRaisesRegex(ValueError, "orphaned weekly tag"):
+            cleanup(self.api, TAG)
+        self.assertIn(
+            f"{old.tag}: deleting release {old.identity} at {SHA}", self.log.getvalue()
+        )
+        cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [("remove", old.tag)])
 
     def test_cleanup_can_resume(self):
         self.api.items.append(release(7))

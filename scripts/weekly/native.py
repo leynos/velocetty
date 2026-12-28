@@ -121,6 +121,34 @@ def check_architectures(paths: list[Path], system: str, arch: str) -> None:
             raise ValueError(f"Wrong architecture in {path}")
 
 
+def verify_snapshots(binary: Path, system: str, arch: str) -> None:
+    """Compare both packaged blobs with this native job's intended inputs."""
+    target = {"x86_64": "x64", "aarch64": "arm64"}[arch]
+    source = Path("cache", target)
+    folder = binary.parent
+    context = "v8_context_snapshot.bin"
+    if system == "macos":
+        suffix = "arm64" if target == "arm64" else arch
+        context = f"v8_context_snapshot.{suffix}.bin"
+        folder = (
+            binary.parents[1]
+            / "Frameworks/Electron Framework.framework/Versions/A/Resources"
+        )
+    elif target == "arm64":
+        # The workflow skips both custom generation and copying on these hosts.
+        source = Path("node_modules/electron/dist")
+    for name in ("snapshot_blob.bin", context):
+        verify_blob(source / name, folder / name)
+
+
+def verify_blob(source: Path, installed: Path) -> None:
+    """A missing, empty or stale snapshot cannot qualify a package."""
+    if not source.is_file() or not installed.is_file():
+        raise ValueError(f"Missing snapshot: {source} or {installed}")
+    if not source.stat().st_size or digest(source) != digest(installed):
+        raise ValueError(f"Unexpected snapshot: {installed}")
+
+
 def smoke(package: Path, system: str, arch: str):
     """Check each executable architecture and wait for an actual terminal command."""
     executable = {"linux": "hyper", "windows": "Hyper.exe", "macos": "Hyper"}[system]
@@ -132,16 +160,16 @@ def smoke(package: Path, system: str, arch: str):
             p for p in root.rglob(executable) if p.is_file() and p.parent.name != "bin"
         ]
         (binary,) = binaries
-        ptys = [
-            p
-            for p in root.rglob("*.node")
-            if p.name in {"pty.node", "conpty.node"} and "prebuilds" not in p.parts
-        ]
+        modules = [p for p in root.rglob("*.node") if "prebuilds" not in p.parts]
         helpers = list(root.rglob("bun.exe" if system == "windows" else "bun"))
-        if not ptys or not helpers:
+        if (
+            not any(p.name in {"pty.node", "conpty.node"} for p in modules)
+            or not helpers
+        ):
             raise ValueError("Incomplete native payload")
         runtime = linux_runtime(binary) if system == "linux" else binary
-        check_architectures([runtime, *ptys, *helpers], system, arch)
+        check_architectures([runtime, *modules, *helpers], system, arch)
+        verify_snapshots(binary, system, arch)
         prefix = ["xvfb-run", "-a"] if system == "linux" else []
         run(*prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
 

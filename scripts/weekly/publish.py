@@ -34,7 +34,7 @@ class Build:
 
 
 def release_notes(tag: str, build: Build) -> str:
-    """Identify the build without opting users into automatic updates."""
+    """Identify the build and explain the default stable updater."""
     repo = f"{build.server}/{build.repository}"
     return (
         f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
@@ -42,7 +42,7 @@ def release_notes(tag: str, build: Build) -> str:
         "Select your OS and CPU. Extract the portable archive or use the native installer. "
         "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
         f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
-        "These packages do not opt you into an update channel."
+        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
     )
 
 
@@ -68,6 +68,8 @@ def ensure_draft(api: ReleaseApi, tag: str, build: Build) -> ReleaseRecord:
     if existing is None:
         raise ValueError(f"Missing draft: {tag}")
     validate_owner(existing, build.sha)
+    if existing.draft and api.tag_exists(tag):
+        require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
     return existing
 
 
@@ -94,8 +96,11 @@ def publish(api: ReleaseApi, root: Path, tag: str, build: Build):
             api.upload(tag, (*upload.files, sums))
         staged = checked_release(api, existing, upload.expected)
         require(staged.draft, f"Draft changed: {tag}")
+        if api.tag_exists(tag):
+            require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
         api.publish(tag)
     final = checked_release(api, existing, upload.expected)
+    require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
     require(managed(final), f"Publication not confirmed: {tag}")
 
 

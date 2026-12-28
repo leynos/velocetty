@@ -28,14 +28,18 @@ def confirmed_pages(api: ReleaseApi, tag: str):
     return pages
 
 
-def remove(api: ReleaseApi, old: ReleaseRecord, latest: str):
+def remove(api: ReleaseApi, old: ReleaseRecord, latest: str, summary: Path | None):
     """Recalculate eligibility to protect against concurrent edits and stale snapshots."""
     pages = confirmed_pages(api, latest)
     matches = [r for r in chain.from_iterable(pages) if r.tag == old.tag]
     require(matches == [old], f"Candidate changed: {old.tag}")
     require(old in retention(pages, latest), f"Retention changed: {old.tag}")
     require(api.target(old.tag) == old.target, f"Moved weekly tag: {old.tag}")
+    # A release can disappear before its tag. Preserve evidence for a
+    # maintainer even when the runner is interrupted between these writes.
+    report(f"{old.tag}: deleting release {old.identity} at {old.target}", summary)
     api.delete(old.tag)
+    require(not api.tag_exists(old.tag), f"Check orphaned weekly tag: {old.tag}")
 
 
 def preservation_reason(release: ReleaseRecord, latest: str) -> str:
@@ -56,5 +60,5 @@ def cleanup(api: ReleaseApi, tag: str, summary: Path | None = None):
         if release not in candidates:
             report(f"{release.tag}: {preservation_reason(release, tag)}", summary)
     for old in candidates:
-        remove(api, old, tag)
+        remove(api, old, tag, summary)
         report(f"{old.tag}: removed (older than six complete weeklies)", summary)

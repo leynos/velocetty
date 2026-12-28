@@ -70,7 +70,8 @@ def linux_payload(root: Path, wrapped: bool) -> Path:
 
 @unittest.skipUnless(sys.platform == "linux", "Requires Linux executable permissions")
 class LinuxSmoke(unittest.TestCase):
-    def test_checks_the_runtime_but_launches_the_public_entry(self):
+    @patch.object(native, "verify_snapshots")
+    def test_checks_the_runtime_but_launches_the_public_entry(self, verify):
         for wrapped in (False, True):
             with (
                 self.subTest(wrapped=wrapped),
@@ -82,6 +83,7 @@ class LinuxSmoke(unittest.TestCase):
             ):
                 entry = linux_payload(Path(folder), wrapped)
                 native.smoke(Path("test.rpm"), "linux", "x86_64")
+                verify.assert_called_with(entry, "linux", "x86_64")
                 run.assert_called_once_with(
                     "xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", entry
                 )

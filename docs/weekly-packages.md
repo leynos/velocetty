@@ -8,10 +8,17 @@ verify the workflow offline.
 The Weekly packages workflow is scheduled for 04:30 UTC each Monday. A manual
 dispatch from the default branch uses the Monday of the run's UTC creation
 week. Re-running a job retains the original run date and commit. Six native
-jobs produce ten packages. Each runner verifies the executable, built PTY
-module and bundled Bun architecture, then starts the extracted application,
-runs a shell command through its PTY and exits. The check ignores inactive
-vendor prebuilds for other platforms.
+jobs produce ten packages. Each runner verifies the architecture of Electron,
+bundled Bun and every built native Node module, including the PTY. It checks
+both V8 snapshot blobs before starting the extracted application. It then runs
+a shell command through its PTY and exits. The check ignores inactive vendor
+prebuilds for other platforms.
+
+Linux and Windows on Arm retain the unmodified Electron snapshots. Compare
+these with the matching files under `node_modules/electron/dist`. All other
+targets must match the job's architecture-specific `cache` directory, including
+the architecture suffix on the macOS V8 context snapshot. Missing, empty or
+mismatched snapshots fail qualification.
 
 Linux builds use the [nFPM packaging path](developers-guide.md) from #300. The
 RPM and portable archive share electron-builder's native staging tree. Keep
@@ -23,13 +30,13 @@ running `bun bin/package-linux.ts "$ARCH"`. Locally, `make package-linux`
 consumes the existing `make build-fast` stage. The nFPM path uses the
 checked-in icon export in `build/linux/icons`.
 
-Windows on Arm requires #35's native toolchain and snapshot-free renderer. Keep
-publication disabled until both changes have landed. Windows MSI uses
-administrative extraction and macOS uses expanded package contents. These
-probes do not establish installation, removal or successive upgrades. The macOS
-and Windows packages are unsigned during qualification. Validate the
-installers, signatures, snapshot policy and upgrade path on disposable hosts
-before enabling publication.
+Windows on Arm requires #367 for #35's native toolchain and renderer without
+custom snapshots. Keep publication disabled until both changes have landed.
+Windows MSI uses administrative extraction and macOS uses expanded package
+contents. These probes do not establish installation, removal or successive
+upgrades. The macOS and Windows packages are unsigned during qualification.
+Validate the installers, signatures, snapshot policy and upgrade path on
+disposable hosts before enabling publication.
 
 ## Download and verify
 
@@ -64,9 +71,25 @@ managed weeklies. It requires the automation author, a dedicated marker, a
 Monday tag, a complete asset set and an unchanged tag target. Manual releases,
 stable releases and drafts are excluded. A retry of an older week cannot prune
 newer releases. Use manual dispatch with `cleanup` checked to retry retention
-for the current week without building packages. Inspect the tag if release
-removal succeeded but tag removal failed. The job never infers ownership from a
-tag name alone.
+without building packages. Set `cleanup_tag` to the published Monday tag when
+retrying a previous week. Only cleanup accepts this override.
+
+Before deletion the summary records the release ID, tag and verified commit. If
+release deletion succeeds but the tag remains, the job fails. A retry cannot
+establish ownership from a tag alone. Check the failed run's summary and
+repository history. Confirm the original release has gone, no draft or new
+release uses the tag, and nobody has recreated or moved the ref. If any check
+is uncertain, keep the tag. Otherwise a maintainer can delete just that ref
+from a checkout of this repository with the recorded commit as a lease. Set
+`tag` and `sha` from that verified summary.
+
+```sh
+ref="refs/tags/${tag:?}"
+git push --force-with-lease="$ref:${sha:?}" origin ":$ref"
+```
+
+The lease rejects a change of target between inspection and deletion. Confirm
+the ref is absent before retrying cleanup for the original published week.
 
 Each cleanup decision appears on standard error in the retention job log and in
 the GitHub Actions step summary. Check the tag and reason on each kept, skipped
