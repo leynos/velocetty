@@ -1,6 +1,6 @@
 /** @file Exercise the native packaging command in isolated staging trees without downloading nFPM. */
 import {expect, test} from 'bun:test';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {version} from '../../app/package.json';
@@ -85,5 +85,28 @@ linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
     rmSync(path.join(root, 'nfpm'));
     expect(run(root, 'x64').stderr.toString()).toContain('Missing nFPM');
     expect(existsSync(path.join(root, 'calls'))).toBe(false);
+  });
+});
+
+linuxTest('checks the native runtime behind the executable WSLg launcher', () => {
+  withFixture((root) => {
+    stage(root, 'linux-unpacked', 62);
+    const entry = path.join(root, 'dist/linux-unpacked/hyper');
+    const runtime = `${entry}-electron`;
+    const launcher = '#!/usr/bin/env bash\nexec hyper-electron "$@"\n';
+    writeFileSync(runtime, readFileSync(entry), {mode: 0o755});
+    writeFileSync(entry, launcher);
+    const bin = path.join(root, 'dist/linux-unpacked/resources/bin');
+    writeFileSync(path.join(bin, 'hyper-launch'), launcher);
+    for (const helper of ['hyper-ozone.mjs', 'hyper-start.mjs']) writeFileSync(path.join(bin, helper), 'export {};');
+    expect(run(root, 'x64').exitCode).not.toBe(0);
+    chmodSync(entry, 0o755);
+    expect(run(root, 'x64').exitCode).toBe(0);
+    const foreign = readFileSync(runtime);
+    foreign[18] = 183;
+    writeFileSync(runtime, foreign);
+    expect(run(root, 'x64').stderr.toString()).toContain('architectures differ');
+    rmSync(path.join(bin, 'hyper-start.mjs'));
+    expect(run(root, 'x64').stderr.toString()).toContain('hyper-start.mjs');
   });
 });

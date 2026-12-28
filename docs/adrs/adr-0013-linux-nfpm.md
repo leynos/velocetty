@@ -1,4 +1,4 @@
-# ADR 012. Build Linux deb and rpm packages with nFPM
+# ADR 013. Build Linux deb and rpm packages with nFPM
 
 ## Status
 
@@ -20,6 +20,12 @@ the existing directory build and native Bun binary. Select the native staging
 tree and verify both executable headers before packaging. Use
 electron-builder's icon generator, preserve the SSH desktop association and
 include a package-owned CLI link.
+
+When a Wayland launcher is present, verify the architecture of `hyper-electron`
+and the bundled Bun runtime. Require the public `hyper` entry to match the
+staged launcher and check both launch helpers. Build the native modules on the
+oldest supported distribution. Architecture checks alone cannot establish C
+library compatibility.
 
 Pin nFPM 2.49.0 by SHA-256 for each supported Linux host. Generate a manifest
 from `build/linux/nfpm.yaml` with the selected staging directory. Supply the

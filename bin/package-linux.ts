@@ -1,4 +1,6 @@
 /** @file Package a staged Linux build with nFPM. Run bun bin/package-linux.ts after make build-fast. */
+import {constants} from 'node:fs';
+import {access} from 'node:fs/promises';
 import path from 'node:path';
 import {appBuilderPath} from 'app-builder-bin';
 import {version} from '../app/package.json';
@@ -43,9 +45,26 @@ async function stageManifest(stage: string, label: string) {
   return config;
 }
 
+// The native Linux launcher keeps the public path stable while moving the ELF beside it.
+async function electronEntry(stage: string) {
+  const runtime = path.join(stage, 'hyper-electron');
+  if (!(await Bun.file(runtime).exists())) return 'hyper';
+  const entry = path.join(stage, 'hyper');
+  const bin = path.join(stage, 'resources/bin');
+  await Promise.all([
+    access(entry, constants.X_OK),
+    access(runtime, constants.X_OK),
+    access(path.join(bin, 'hyper-start.mjs'), constants.R_OK),
+    access(path.join(bin, 'hyper-ozone.mjs'), constants.R_OK)
+  ]);
+  const launcher = await Bun.file(path.join(bin, 'hyper-launch')).text();
+  if (!launcher || (await Bun.file(entry).text()) !== launcher) throw new Error('Unexpected Linux launcher');
+  return 'hyper-electron';
+}
+
 async function checkBinaries(stage: string, arch: string) {
   const [electron, bun] = await Promise.all(
-    ['hyper', 'resources/bin/bun'].map((file) => readArchitecture(path.join(stage, file)))
+    [await electronEntry(stage), 'resources/bin/bun'].map((file) => readArchitecture(path.join(stage, file)))
   );
   if (electron !== bun) throw new Error('Bundled Bun and Electron architectures differ');
   if (electron !== arch) throw new Error('Staged Electron does not match the requested architecture');

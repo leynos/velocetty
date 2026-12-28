@@ -1480,7 +1480,7 @@ ______________________________________________________________________
 | **Performance Requirements**   | Native module rebuilding for each platform/architecture combination                                                  |
 | **Scalability Considerations** | x64 and arm64 builds for macOS and Windows; multiple Linux package formats                                           |
 | **Security Implications**      | Platform-specific security models (Gatekeeper on macOS, SmartScreen on Windows)                                      |
-| **Maintenance Requirements**   | Test default electron-builder targets and the [nFPM packages](adrs/adr-0012-linux-nfpm.md) on their native platforms |
+| **Maintenance Requirements**   | Test default electron-builder targets and the [nFPM packages](adrs/adr-0013-linux-nfpm.md) on their native platforms |
 
 ______________________________________________________________________
 

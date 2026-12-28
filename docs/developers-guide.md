@@ -1617,7 +1617,7 @@ command in its terminal to confirm that the PTY module loads on the target's
 glibc. Remove the package and verify that its files are gone. Repeat on each
 supported architecture before adopting this path for weekly releases. The
 default multi-format workflow still uses the RPM baseline below.
-[ADR 012](adrs/adr-0012-linux-nfpm.md) records the trade-offs.
+[ADR 013](adrs/adr-0013-linux-nfpm.md) records the trade-offs.
 
 ### RPM packaging baseline on RPM 6 hosts
 
