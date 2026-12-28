@@ -2024,6 +2024,13 @@ replacing the progress file. A parser timeout or failed reference run leaves
 the earlier crops in place. Inspect up to eight `<mode>-sample-<index>.png`
 files, starting at zero.
 
+When recovery rejects, `retainContextEvidence` in `recovery-evidence.ts` writes
+`<mode>-contexts.json` separately from the crop journal. It retains the initial
+reading if available, the bounded delivery and restore series, their running
+peaks, and the pairs collected before failure. Check each observation count
+before interpreting a zero peak. The file covers exceptions caught by the
+harness. Killing the process can prevent it from being written.
+
 The recovery report distinguishes observed live contexts from registrations in
 Electron. During over-pool delivery and through restoration, the harness
 samples mounted contexts on animation frames. `counts` and `restoreCounts`
@@ -2063,6 +2070,11 @@ qualification.
 
 The harness in `test/replay/` uses these contracts.
 
+- `run.ts` supplies the fixture reader, disposable profile factory, clock,
+  launcher and console observers at the command-line boundary.
+  `run-evidence.ts` handles persistence. `buildVisibleReport` and
+  `buildRecoveryReport` combine completed measurements, including the font
+  sample, without touching the page or opening a debugging session.
 - `schedule.ts` splits the trace at parser checkpoints and retains the prior
   deadline when input resumes. In the temporary home, `pty.ts` writes bytes to
   `block` and the schedule to `requests`. Creating `go` releases Bash to run
@@ -2079,9 +2091,11 @@ The harness in `test/replay/` uses these contracts.
   against calibrated hashes. The final negative controls mutate the terminal
   only after the visible measurements finish.
 - `recovery.ts` samples alongside restore. `pressure.ts` checks the one-context
-  limit, restoration and split-pane eviction. CI tests the decisions with
-  simulated observations. The IceWM scenarios and ten-minute soak are manual.
-  `soak.ts` persists each complete cycle before checking the elapsed time.
+  limit, restoration and split-pane eviction. `beforeReference` waits for the
+  settled readings before the reference replay resets the terminal. CI tests
+  the decisions with simulated observations. The IceWM scenarios and ten-minute
+  soak are manual. `soak.ts` persists each complete cycle before checking the
+  elapsed time.
 
 ### End-to-end (E2E) tests (layered strategy)
 

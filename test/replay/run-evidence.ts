@@ -1,0 +1,41 @@
+/** @file Persist replay evidence without coupling capture and soak policy to files. */
+import {mkdir, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {ReplayMismatch} from './compare';
+import {retainFrame, type captureFrame} from './presentation';
+
+type Frame = Awaited<ReturnType<typeof captureFrame>>;
+
+/** Example: buildVisibleReport({samples: []}, [], {}) adds fonts and controls without reading a page. */
+export const buildVisibleReport = <T extends object, Fonts, Controls>(
+  report: T,
+  platformFonts: Fonts,
+  controls: Controls
+) => ({...report, platformFonts, controls});
+
+/** Example: replayEvidence('evidence').checkpoint({stage: 'capture'}) records the active stage. */
+export const replayEvidence = (destination: string) => {
+  const file = (name: string) => path.join(destination, name);
+  return {
+    prepare: () => mkdir(destination, {recursive: true}),
+    checkpoint: (value: unknown) => writeFile(file('checkpoint-in-progress.json'), JSON.stringify(value)),
+    sample: async (id: string, frame: Frame, samples: unknown) => {
+      await retainFrame(destination, id, frame);
+      await writeFile(file('samples.json'), JSON.stringify(samples));
+    },
+    visualEnvironment: (visual: unknown) => writeFile(file('visual-environment.json'), JSON.stringify(visual)),
+    startSoak: () => writeFile(file('soak.json'), '[]'),
+    soak: (runs: unknown) => writeFile(file('soak.json'), JSON.stringify(runs)),
+    visibleReport: (report: unknown) => writeFile(file('report.json'), JSON.stringify(report, null, 2)),
+    failure: (mode: string | undefined, fixture: unknown, error: unknown) => {
+      const message = error instanceof Error ? error.message.slice(0, 1000) : 'Unknown replay failure';
+      const failure = {
+        message,
+        mode: mode ?? 'short',
+        fixture,
+        mismatch: error instanceof ReplayMismatch ? error : undefined
+      };
+      return writeFile(file('failure.json'), JSON.stringify(failure, null, 2));
+    }
+  };
+};

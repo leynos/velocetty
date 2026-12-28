@@ -1,13 +1,13 @@
 /** @file Pair mounted and main-process observations before any reference replay changes the pane. */
 type Contexts = {contexts: {current: number; peak: number}; unownedWebGL: number};
-type Pair = {mounted: number; reported: number; unownedWebGL: number};
+export type Pair = {mounted: number; reported: number; unownedWebGL: number};
 
 /** Example: repeated disagreement is stable evidence, whereas fluctuating counts invalidate the comparison. */
 export async function settledContexts<T extends Contexts>(
   read: () => Promise<[number, T]>,
-  pause: () => Promise<void>
+  pause: () => Promise<void>,
+  pairs: Pair[] = []
 ) {
-  const pairs: Pair[] = [];
   let consecutive = 0;
   for (let attempt = 0; attempt < 12; attempt++) {
     await pause();

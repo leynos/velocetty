@@ -3,10 +3,10 @@ import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {observeRestore} from '../replay/recovery';
+import {observeRestore, beforeReference, buildRecoveryReport, recoveryTelemetry} from '../replay/recovery';
 import {recoveryEvidence} from '../replay/recovery-evidence';
 import {settledContexts} from '../replay/settled-contexts';
-import {assertPressure, retainCount, type ContextSeries} from '../replay/pressure';
+import {assertPressure, sampledPeak, retainCount, type ContextSeries} from '../replay/pressure';
 
 test('an interrupted restore retains completed crops and the current recovery stage', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'restore-'));
@@ -98,4 +98,65 @@ test('the bounded series retains late peaks for the pressure check', () => {
     restoredContexts: 1
   };
   expect(() => assertPressure(report)).toThrow('cap exceeded');
+});
+
+test('a peak seen only by the restore sampler exceeds the cap', () => {
+  const peak = sampledPeak(1, 1, 2, [{mounted: 1, reported: 1, unownedWebGL: 0}]);
+  expect(peak).toBe(2);
+  expect(() =>
+    assertPressure({
+      mode: 'hidden',
+      panes: 1,
+      contexts: 1,
+      restoredContexts: 1,
+      counts: [1],
+      restoreCounts: [1],
+      sampledPeak: peak,
+      evictions: 0
+    })
+  ).toThrow('Live WebGL cap exceeded');
+});
+
+test('eviction counts and telemetry disagreement are independent', () => {
+  const environment = {fallbacks: {'pool-evicted': 3, other: 10}, contexts: {current: 2}};
+  expect(recoveryTelemetry(environment, 1)).toEqual({evictions: 3, telemetryMismatch: true});
+  expect(recoveryTelemetry({...environment, fallbacks: {}}, 2)).toEqual({evictions: 0, telemetryMismatch: false});
+});
+
+test('reference reset waits for the last settled reading', async () => {
+  const events: string[] = [];
+  const observed = Promise.withResolvers<void>();
+  const run = beforeReference(
+    async () => {
+      await observed.promise;
+      events.push('settled');
+      return 7;
+    },
+    async () => {
+      events.push('reference');
+      return 8;
+    }
+  );
+  expect(events).toEqual([]);
+  observed.resolve();
+  expect(await run).toEqual({scenario: 7, reference: 8});
+  expect(events).toEqual(['settled', 'reference']);
+});
+
+test('report construction uses supplied font observations without a live browser', () => {
+  const frame = {signature: {cells: 'abc', picture: 'xyz'}, state: {cursor: [1, 2]}};
+  // Provide only recorded values. A browser or CDP call has no usable receiver here.
+  const observed = {
+    frames: [{hash: 'xyz', elapsed: 4}],
+    recovered: frame,
+    pressure: {counts: [1], observations: 1, schedule: []},
+    environment: {fallbacks: {'pool-evicted': 2}, contexts: {current: 1}},
+    restoredContexts: 1
+  };
+  const fonts = [{familyName: 'Fixture', postScriptName: 'Fixture', glyphCount: 1, isCustomFont: false}];
+  const {report} = buildRecoveryReport('hidden', fonts, observed, frame);
+  expect(report.platformFonts).toBe(fonts);
+  expect(report.after.cursor).toEqual([1, 2]);
+  expect(report.latency).toBe(4);
+  expect(report.evictions).toBe(2);
 });

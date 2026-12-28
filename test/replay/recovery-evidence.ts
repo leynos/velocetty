@@ -2,6 +2,11 @@
 import {rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {RecoveryMode} from './surfaces';
+import {sampledPeak, type ContextSeries} from './pressure';
+import type {Pair} from './settled-contexts';
+
+const emptySeries = (): ContextSeries => ({counts: [], peak: 0, observations: 0});
+export type Observations = {initial?: number; delivery: ContextSeries; restore: ContextSeries; pairs: Pair[]};
 
 export type Sample = {hash: string; elapsed: number; image: Buffer};
 type Stage =
@@ -30,4 +35,21 @@ export function recoveryEvidence(destination: string, mode: RecoveryMode) {
     await stage('restore');
   };
   return {stage, sample, image};
+}
+
+/** Example: retainContextEvidence saves the latest bounded counts even when a parser timeout aborts recovery. */
+export async function retainContextEvidence<T>(
+  destination: string,
+  mode: RecoveryMode,
+  run: (observations: Observations) => Promise<T>
+) {
+  const data: Observations = {delivery: emptySeries(), restore: emptySeries(), pairs: []};
+  try {
+    return await run(data);
+  } catch (error) {
+    // Keep this independent of concurrent image journal writes and off the measured path.
+    const peak = sampledPeak(data.initial ?? 0, data.delivery.peak, data.restore.peak, data.pairs);
+    await writeFile(path.join(destination, `${mode}-contexts.json`), JSON.stringify({...data, sampledPeak: peak}));
+    throw error;
+  }
 }

@@ -3,15 +3,15 @@
  * The fast lane drives pty.ts and probe.ts through visible checkpoints. Manual runs
  * use recovery.ts or soak.ts for longer investigations.
  */
-import {captureFrame, retainFrame, digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
+import {captureFrame, digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
 import {metadata, mountAndRemoveFontSample, verifyVisualEnvironment} from './metrics';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {_electron} from 'playwright';
 import type {ElectronApplication, Page} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
-import {verify, fingerprint, ReplayMismatch} from './compare';
+import {verify, fingerprint} from './compare';
 import baseline from './baseline.json';
 import xterm from '../../node_modules/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
@@ -23,6 +23,7 @@ import {deliverSchedule, prepare} from './pty';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 import {repeatSoak} from './soak';
+import {buildVisibleReport, replayEvidence} from './run-evidence';
 
 type RunOptions = {
   destination: string;
@@ -32,6 +33,12 @@ type RunOptions = {
   locale: string;
   now: () => number;
   launchApp: typeof _electron.launch;
+  readFixture: () => Promise<Buffer>;
+  createProfile: typeof createIsolatedE2EEnvironment;
+  observe: {
+    visible: (samples: Awaited<ReturnType<typeof captureAndRetainPass>>) => void;
+    recovery: (report: {mode: RecoveryMode; latency: number | null; after: {cursor: unknown}}) => void;
+  };
 };
 type Session = {
   app: ElectronApplication;
@@ -42,8 +49,8 @@ type Session = {
   destination: string;
 };
 
-async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
-  const profile = await createIsolatedE2EEnvironment();
+async function setup({launchApp, executablePath, entry, locale, createProfile}: RunOptions) {
+  const profile = await createProfile();
   await profile.seedFile({
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
@@ -103,22 +110,18 @@ async function* captureSamples({page, home, trace, now}: Session, record: (value
 
 // Persist each completed checkpoint before asking the generator for the next
 // one. A later writer failure must not discard the frames already observed.
-async function captureAndRetainPass(session: Session) {
-  const {destination} = session;
-  const record = (value: unknown) =>
-    writeFile(path.join(destination, 'checkpoint-in-progress.json'), JSON.stringify(value));
+async function captureAndRetainPass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
   const samples = [];
-  for await (const {frame, ...sample} of captureSamples(session, record)) {
-    await retainFrame(destination, sample.id, frame);
+  for await (const {frame, ...sample} of captureSamples(session, evidence.checkpoint)) {
     samples.push({...sample, delayed: frame.delayed, picture: frame.picture});
-    await writeFile(path.join(destination, 'samples.json'), JSON.stringify(samples));
+    await evidence.sample(sample.id, frame, samples);
   }
   return samples;
 }
 
-async function runSoak(session: Session, now: () => number) {
-  const {page, app, destination} = session;
-  await writeFile(path.join(destination, 'soak.json'), '[]');
+async function runSoak(session: Session, now: () => number, evidence: ReturnType<typeof replayEvidence>) {
+  const {page, app} = session;
+  await evidence.startSoak();
   let hasCompletedCycle = false;
   await repeatSoak(
     now,
@@ -126,7 +129,7 @@ async function runSoak(session: Session, now: () => number) {
     async (elapsedMs) => {
       // installProbe already reset the terminal before the first cycle.
       if (hasCompletedCycle) await resetProbe(page);
-      const samples = await captureAndRetainPass(session);
+      const samples = await captureAndRetainPass(session, evidence);
       verify(samples, baseline);
       hasCompletedCycle = true;
       const final = samples.at(-1)?.state;
@@ -149,24 +152,22 @@ async function runSoak(session: Session, now: () => number) {
         pictures: samples.map((sample) => sample.picture)
       };
     },
-    async (runs) => {
-      await writeFile(path.join(destination, 'soak.json'), JSON.stringify(runs));
-    }
+    evidence.soak
   );
 }
 
-async function retainAndVerifyEnvironment({page, app, destination}: Session) {
+async function retainAndVerifyEnvironment({page, app}: Session, evidence: ReturnType<typeof replayEvidence>) {
   const {display, viewport, angle} = await metadata(app);
   const fonts = await mountAndRemoveFontSample(page);
   const scale = await page.evaluate(() => devicePixelRatio);
   const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
-  await writeFile(path.join(destination, 'visual-environment.json'), JSON.stringify(visual));
+  await evidence.visualEnvironment(visual);
   verifyVisualEnvironment(visual);
   return fonts;
 }
 
-async function captureAndVerifyVisiblePass(session: Session) {
-  const samples = await captureAndRetainPass(session);
+async function captureAndVerifyVisiblePass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
+  const samples = await captureAndRetainPass(session, evidence);
   verify(samples, baseline);
   const environment = await metadata(session.app);
   return {
@@ -177,55 +178,35 @@ async function captureAndVerifyVisiblePass(session: Session) {
   };
 }
 
-async function saveVisibleReport(
-  destination: string,
-  report: Awaited<ReturnType<typeof captureAndVerifyVisiblePass>>,
-  platformFonts: Awaited<ReturnType<typeof retainAndVerifyEnvironment>>,
-  controls: Awaited<ReturnType<typeof writeFinalNegativeControls>>
-) {
-  await writeFile(path.join(destination, 'report.json'), JSON.stringify({...report, platformFonts, controls}, null, 2));
-  console.log(
-    report.samples.map(({id, state}) => [id, state.buffer, state.cursor, state.lines.map((line) => line.text)])
-  );
-}
-
-async function retainFailure({destination, mode}: RunOptions, error: unknown) {
-  const message = error instanceof Error ? error.message.slice(0, 1000) : 'Unknown replay failure';
-  const failure = {
-    message,
-    mode: mode ?? 'short',
-    fixture: manifest.rawBytes,
-    mismatch: error instanceof ReplayMismatch ? error : undefined
-  };
-  await writeFile(path.join(destination, 'failure.json'), JSON.stringify(failure, null, 2));
-}
-
 /** Example: runReplay(options) launches an isolated probe and retains the final or failed evidence. */
 export async function runReplay(options: RunOptions) {
   const {destination, mode, now} = options;
-  const trace = await readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url));
+  const trace = await options.readFixture();
   if (digest(trace) !== manifest.rawBytes.sha256) throw new Error('Fixture hash changed');
-  await mkdir(destination, {recursive: true});
+  const evidence = replayEvidence(destination);
+  await evidence.prepare();
   const {app, profile} = await setup(options);
   try {
     const page = await app.firstWindow();
     const session = {app, page, home: profile.tempHome, trace, destination, now};
     if (mode && mode !== '--soak') {
       await prepare(page, session.home, null);
-      await recovery({...session, mode});
+      const report = await recovery({...session, mode});
+      options.observe.recovery(report);
       return;
     }
     await prepare(page, session.home, manifest.geometry);
-    const platformFonts = await retainAndVerifyEnvironment(session);
+    const platformFonts = await retainAndVerifyEnvironment(session, evidence);
     if (mode === '--soak') {
-      await runSoak(session, now);
+      await runSoak(session, now, evidence);
       await resetProbe(page);
     }
-    const report = await captureAndVerifyVisiblePass(session);
+    const report = await captureAndVerifyVisiblePass(session, evidence);
     const controls = await writeFinalNegativeControls(page);
-    await saveVisibleReport(destination, report, platformFonts, controls);
+    await evidence.visibleReport(buildVisibleReport(report, platformFonts, controls));
+    options.observe.visible(report.samples);
   } catch (error) {
-    await retainFailure(options, error);
+    await evidence.failure(mode, manifest.rawBytes, error);
     throw error;
   } finally {
     await app.close().finally(() => profile.cleanup());
@@ -246,6 +227,15 @@ if (import.meta.main) {
     entry: 'dist/app/e2e-entry.mjs',
     locale: 'C.UTF-8',
     now: () => performance.now(),
-    launchApp: (options) => _electron.launch(options)
+    launchApp: (options) => _electron.launch(options),
+    readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url)),
+    createProfile: createIsolatedE2EEnvironment,
+    observe: {
+      visible: (samples) =>
+        console.log(
+          samples.map(({id, state}) => [id, state.buffer, state.cursor, state.lines.map((line) => line.text)])
+        ),
+      recovery: (report) => console.log(report.mode, report.latency, report.after.cursor)
+    }
   });
 }

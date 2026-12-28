@@ -3,9 +3,8 @@
  * recovery.ts uses contexts.ts during delivery and restore to check the one-slot limit and
  * require evidence of eviction under split-pane pressure.
  */
-import type {Page} from 'playwright';
 import type {RecoveryMode} from './surfaces';
-import {liveContexts} from './contexts';
+import type {Pair} from './settled-contexts';
 
 type Pressure = {
   mode: RecoveryMode;
@@ -50,20 +49,21 @@ export function retainCount(series: ContextSeries, count: number) {
   if (series.counts.length < 120) series.counts.push(count);
 }
 
-/** Example: sampleContexts(page, delivery) samples through completion while bounding stored observations. */
-export async function sampleContexts<T>(page: Page, operation: Promise<T>) {
+/** Example: retain the peak even if it occurred after the last stored count. */
+export const sampledPeak = (initial: number, delivery: number, restore: number, pairs: readonly Pair[]) =>
+  Math.max(initial, delivery, restore, ...pairs.map(({mounted}) => mounted));
+
+/** Example: sampleContexts(delivery, series, read) keeps partial measurements if delivery rejects. */
+export async function sampleContexts<T>(operation: Promise<T>, series: ContextSeries, read: () => Promise<number>) {
   let done = false;
   const settled = operation.finally(() => {
     done = true;
   });
   const sample = async () => {
-    const series: ContextSeries = {counts: [], peak: 0, observations: 0};
     do {
-      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-      retainCount(series, await liveContexts(page));
+      retainCount(series, await read());
     } while (!done);
-    return series;
   };
-  const [schedule, series] = await Promise.all([settled, sample()]);
+  const [schedule] = await Promise.all([settled, sample()]);
   return {schedule, ...series};
 }
