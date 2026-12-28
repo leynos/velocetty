@@ -177,7 +177,7 @@ type profileConfigOptions = {
    * default: `true` on Windows and Linux, ignored on macOS
    */
   showWindowControls: boolean | 'left' | '';
-  /** custom CSS to embed in the terminal window */
+  /** Legacy key ignored by the built-in renderer. Use css to style terminals. */
   termCSS: string;
   uiFontFamily?: string;
   /**
