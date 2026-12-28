@@ -177,7 +177,7 @@ function observeRender(state: RestoreCapture) {
   syncSurface();
 }
 
-async function install(page: Page, stall = true): Promise<void> {
+async function install(page: Page, stall?: typeof installStall): Promise<void> {
   const wrapper = page.locator('.term_wrapper').first();
   const fiber = await wrapper.evaluateHandle(findFiber);
   const component = await fiber.evaluateHandle(findComponent).finally(() => fiber.dispose());
@@ -185,7 +185,7 @@ async function install(page: Page, stall = true): Promise<void> {
   try {
     const state = await pane.evaluateHandle(createCapture);
     try {
-      if (stall) await pane.evaluate(installStall, state);
+      if (stall) await pane.evaluate(stall, state);
       await state.evaluate(observeRender);
     } finally {
       await state.dispose();
@@ -225,11 +225,11 @@ function hasSentinel(sentinel: string): boolean {
 
 /** Example: observeTerminal(page) keeps the production restore deadline intact. */
 export function observeTerminal(page: Page) {
-  return install(page, false);
+  return install(page);
 }
 
 export const capture = {
-  install,
+  install: (page) => install(page, installStall),
   isExpiryPending: async (page) => {
     const {expiryPending} = await readState(page);
     return expiryPending;

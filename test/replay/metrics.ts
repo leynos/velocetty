@@ -1,5 +1,6 @@
 /** @file Read the same runtime counters as Electron's diagnostics menu. */
 import type {ElectronApplication, Page} from 'playwright';
+import {readFontOptions} from './probe';
 import path from 'node:path';
 
 /** Example: metadata(app) includes the app's context and long-frame counters. */
@@ -24,19 +25,21 @@ export function metadata(app: ElectronApplication) {
   }, path.resolve('dist/app/utils/renderer-utils.js'));
 }
 
-/** Example: platformFonts(page) resolves the terminal font stack against representative trace glyphs. */
-export async function platformFonts(page: Page) {
+/** Example: measurePlatformFonts(page) resolves the terminal font stack against representative trace glyphs. */
+export async function measurePlatformFonts(page: Page) {
   const session = await page.context().newCDPSession(page);
   try {
-    await page.evaluate(async () => {
-      const {fontFamily, fontSize} = globalThis.__baudProbe.term.options;
-      const sample = document.createElement('span');
-      sample.id = 'baud-font-sample';
-      sample.textContent = 'READY UTF-8: é🦀';
-      Object.assign(sample.style, {position: 'fixed', opacity: '0', fontFamily, fontSize: `${fontSize}px`});
-      document.body.append(sample);
-      await document.fonts.ready;
-    });
+    await page.evaluate(
+      async ({fontFamily, fontSize}) => {
+        const sample = document.createElement('span');
+        sample.id = 'baud-font-sample';
+        sample.textContent = 'READY UTF-8: é🦀';
+        Object.assign(sample.style, {position: 'fixed', opacity: '0', fontFamily, fontSize: `${fontSize}px`});
+        document.body.append(sample);
+        await document.fonts.ready;
+      },
+      await readFontOptions(page)
+    );
     await session.send('DOM.enable');
     await session.send('CSS.enable');
     const {root} = await session.send('DOM.getDocument');
@@ -44,7 +47,6 @@ export async function platformFonts(page: Page) {
     const {fonts} = await session.send('CSS.getPlatformFontsForNode', {nodeId});
     return fonts;
   } finally {
-    await page.evaluate(() => document.querySelector('#baud-font-sample')?.remove());
-    await session.detach();
+    await page.evaluate(() => document.querySelector('#baud-font-sample')?.remove()).finally(() => session.detach());
   }
 }

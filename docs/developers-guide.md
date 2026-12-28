@@ -1976,7 +1976,44 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Real Electron terminal replay
+
+The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0
+trace, calibration and qualification limits. Install locked dependencies and
+build the Electron end-to-end entry and Electron native modules. Use Bash, Bun,
+Xvfb (`xvfb-run`), DejaVu Sans Mono and the reference fallback, Bitstream Vera
+Sans. Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the
+rule in `.gitattributes` so that Git preserves every byte.
+
+Run the harness directly without a package script. Set `REPORT` to a fresh
+absolute scratch evidence directory. The offline command uses `unshare` and
+`ip` to enable loopback alone for local Playwright communication.
+
+```bash
+export REPORT
+unset WAYLAND_DISPLAY
+timeout 130 xvfb-run -a bun test/replay/run.ts "$REPORT/short"
+timeout 800 xvfb-run -a bun test/replay/run.ts "$REPORT/long" --soak
+unshare -Urn sh -c 'ip link set lo up && timeout 130 xvfb-run -a bun test/replay/run.ts "$REPORT/offline"'
+```
+
+Run the recovery modes on a separate X display managed by IceWM so that
+minimization changes the actual window state.
+
+```bash
+for mode in hidden minimized over-pool; do
+  timeout 130 bun test/replay/run.ts "$REPORT/$mode" "$mode" || exit 1
+done
+```
+
+Inspect `report.json` for successful measurements, `failure.json` for a
+rejected checkpoint and `soak.json` for completed cycles. Each recovery mode
+produces its own JSON report, recovered image and reference image.
+
 ### End-to-end (E2E) tests (layered strategy)
+
+For the separate real-PTY qualification procedure, see the
+[Electron replay baseline](baud-to-the-bone-baseline.md).
 
 End-to-end tests are split into two lanes and require packaged binaries in
 `dist/`.

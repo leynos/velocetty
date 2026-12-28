@@ -42,3 +42,21 @@ export function assertFrame(id: string, expected: Fingerprint, actual: Fingerpri
   const difference = mismatch(expected, actual);
   if (difference.cells || difference.picture) throw new ReplayMismatch(id, expected, actual, difference);
 }
+
+/** Example: verify(samples, baseline) accepts only calibrated visible and hidden cursor frames. */
+export function verify(
+  samples: readonly {id: string; signature: Fingerprint}[],
+  baseline: readonly {id: string; signature: Fingerprint; hiddenCursorPicture?: string}[]
+) {
+  for (const {id, signature} of samples) {
+    const expected = baseline.find((sample) => sample.id === id);
+    if (!expected) throw new Error(`Missing baseline for ${id}`);
+    // With timed chunks, 5.3 can paint the cursor before DECTCEM hides it.
+    // Both calibrated images are recorded, and no other pixel drift is allowed.
+    const reference =
+      expected.hiddenCursorPicture === signature.picture
+        ? {...expected.signature, picture: expected.hiddenCursorPicture}
+        : expected.signature;
+    assertFrame(id, reference, signature);
+  }
+}

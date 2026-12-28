@@ -1,6 +1,10 @@
 /** @file Demonstrate independent failure of the parser and presentation oracles. */
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {repeatSoak} from '../replay/soak';
+import {parseEmissions} from '../replay/protocol';
 import {test, expect} from 'bun:test';
-import {assertFrame, fingerprint, mismatch, ReplayMismatch} from '../replay/compare';
+import {assertFrame, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
 import {cuts} from '../replay/schedule';
 import {assertPressure} from '../replay/pressure';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
@@ -60,4 +64,117 @@ test('failed frames carry both signatures into the JSON evidence', () => {
       difference: {cells: false, picture: true}
     });
   }
+});
+
+for (const mode of ['hidden', 'minimized']) {
+  test(`${mode} recovery needs no eviction in a single pane`, () => {
+    expect(() =>
+      assertPressure({mode, panes: 1, contexts: 1, restoredContexts: 1, counts: [1, 0, 1], evictions: 0})
+    ).not.toThrow();
+  });
+}
+
+test('verification accepts either calibrated cursor image without relaxing the cell oracle', () => {
+  const id = 'start';
+  const signature = {cells: 'same', picture: 'visible'};
+  const baseline = [{id, signature, hiddenCursorPicture: 'hidden'}];
+  const check = (picture: string, cells = 'same') => verify([{id, signature: {cells, picture}}], baseline);
+  expect(() => check('visible')).not.toThrow();
+  expect(() => check('hidden')).not.toThrow();
+  expect(() => check('hidden', 'wrong')).toThrow(ReplayMismatch);
+  expect(() => check('unrelated')).toThrow(ReplayMismatch);
+  expect(() => verify([{id, signature}], [])).toThrow('Missing baseline');
+});
+
+test('the acknowledgement must describe every scheduled write in order', () => {
+  const requested = [{offset: 0, length: 1, atMs: 0}];
+  const emitted = {...requested[0], sentMs: 0.2};
+  const parse = (rows: unknown[]) => parseEmissions(JSON.stringify(rows), requested);
+  expect(parse([emitted])).toEqual([emitted]);
+  expect(() => parse([])).toThrow('count mismatch');
+  for (const fault of [{offset: 1}, {length: 2}, {atMs: 1}, {sentMs: -1}]) {
+    expect(() => parse([{...emitted, ...fault}])).toThrow('mismatch');
+  }
+});
+
+test('soak persists complete cycles through the deadline, including save time', async () => {
+  let clock = 100;
+  const saved: number[][] = [];
+  await repeatSoak(
+    () => clock,
+    10,
+    async (elapsed) => {
+      clock += 4;
+      return elapsed();
+    },
+    async (runs) => {
+      saved.push([...runs]);
+      clock += 1;
+    }
+  );
+  expect(saved).toEqual([[4], [4, 9]]);
+});
+
+const options = {numRuns: fastCheckRunCount(), seed: 3_422_026};
+const writes = fc.array(fc.record({length: fc.integer({min: 1, max: 10}), atMs: fc.nat(1000)}), {
+  minLength: 2,
+  maxLength: 20
+});
+const checkpoints = fc.uniqueArray(fc.integer({min: 1, max: 200}), {maxLength: 24});
+
+test('ordered checkpoint partitions preserve all bytes, times and non-empty intersections', () => {
+  fc.assert(
+    fc.property(writes, checkpoints, fc.nat(), (entries, points, index) => {
+      let total = 0;
+      const chunks = entries.map(({length, atMs}) => {
+        const offset = total;
+        total += length;
+        return {offset, length, atMs};
+      });
+      const barriers = points.filter((point) => point < total).toSorted((a, b) => a - b);
+      const starts = [0, ...barriers];
+      const pieces = [...barriers, total].flatMap((end, i) => cuts(chunks, starts[i], end));
+      const boundaries = new Set([...barriers, ...chunks.map(({offset, length}) => offset + length)]);
+      expect(pieces).toHaveLength(boundaries.size);
+      expect(expand(pieces)).toEqual(expand(chunks));
+      const broken = 1 + (index % (chunks.length - 1));
+      for (const delta of [-1, 1]) {
+        const damaged = chunks.map((chunk, i) => (i === broken ? {...chunk, offset: chunk.offset + delta} : chunk));
+        expect(() => cuts(damaged, 0, total + 1)).toThrow('Non-contiguous chunk schedule');
+      }
+    }),
+    options
+  );
+});
+
+const writeSizes = fc.array(fc.nat());
+const states = fc.record({
+  lines: fc.array(fc.string(), {maxLength: 10}),
+  cursor: fc.tuple(fc.nat(500), fc.nat(500)),
+  columns: fc.integer({min: 1, max: 500}),
+  rows: fc.integer({min: 1, max: 500}),
+  buffer: fc.string(),
+  scrollback: fc.nat(5000)
+});
+
+test('fingerprints separate cell state, picture and incidental timing and segmentation', () => {
+  fc.assert(
+    fc.property(states, fc.string(), fc.nat(), writeSizes, (state, picture, elapsedMs, writes) => {
+      const reference = fingerprint(state, picture);
+      for (const change of [
+        {lines: [...state.lines, '']},
+        {cursor: [state.cursor[0] + 1, state.cursor[1]]},
+        {columns: state.columns + 1},
+        {rows: state.rows + 1},
+        {buffer: `${state.buffer}!`},
+        {scrollback: state.scrollback + 1}
+      ]) {
+        expect(mismatch(reference, fingerprint({...state, ...change}, picture))).toEqual({cells: true, picture: false});
+      }
+      expect(mismatch(reference, fingerprint(state, `${picture}!`))).toEqual({cells: false, picture: true});
+      const timed = {...state, elapsedMs, writes};
+      expect(fingerprint(timed, picture)).toEqual(reference);
+    }),
+    options
+  );
 });

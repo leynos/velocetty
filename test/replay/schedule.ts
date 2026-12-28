@@ -1,9 +1,9 @@
 /** @file Preserve the fixture's clock and byte cuts while stopping at parser barriers. */
 
-type Chunk = {offset: number; length: number; atMs: number};
+import type {Request} from './protocol';
 
 /** Example: cuts([{offset: 0, length: 3, atMs: 4}], 1, 3) continues the original write at byte one. */
-export function cuts(chunks: readonly Chunk[], start: number, end: number) {
+export function cuts(chunks: readonly Request[], start: number, end: number) {
   const pieces = [];
   let cursor = start;
   for (const {offset, length, atMs} of chunks) {

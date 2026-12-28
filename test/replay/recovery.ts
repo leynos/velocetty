@@ -5,9 +5,9 @@ import type {ElectronApplication, Page} from 'playwright';
 import {assertFrame, fingerprint, mismatch} from './compare';
 import {liveContexts} from './contexts';
 import manifest from './fixtures/synthetic-v1/manifest.json';
-import {metadata, platformFonts} from './metrics';
+import {metadata, measurePlatformFonts} from './metrics';
 import {digest, paint, picture} from './presentation';
-import {snapshot} from './probe';
+import {snapshot, resetProbe} from './probe';
 import {deliverSchedule, waitForParser} from './pty';
 import {hide} from './surfaces';
 import {assertPressure, sampleContexts} from './pressure';
@@ -21,15 +21,10 @@ async function readFrame(page: Page) {
   return {image, state, signature: fingerprint(state, digest(image))};
 }
 
-async function control({page, home, trace}: Input) {
-  await page.evaluate(() => {
-    const probe = globalThis.__baudProbe;
-    probe.term.reset();
-    probe.writes.length = 0;
-    probe.frames.length = 0;
-  });
+async function runReferenceReplay({page, home, trace}: Input, reset: typeof resetProbe, send: typeof deliverSchedule) {
+  await reset(page);
   await paint(page);
-  await deliverSchedule(page, home, trace, {start: 0, end: trace.length});
+  await send(page, home, trace, {start: 0, end: trace.length});
   return readFrame(page);
 }
 
@@ -62,7 +57,7 @@ export async function recovery(input: Input) {
   const recovered = await readFrame(page);
   const latency = performance.now() - start;
   const restoredContexts = await liveContexts(page);
-  const reference = await control(input);
+  const reference = await runReferenceReplay(input, resetProbe, deliverSchedule);
   const environment = await metadata(app);
   const difference = mismatch(reference.signature, recovered.signature);
   const report = {
@@ -80,7 +75,7 @@ export async function recovery(input: Input) {
     reference: reference.signature,
     difference,
     environment,
-    platformFonts: await platformFonts(page)
+    platformFonts: await measurePlatformFonts(page)
   };
   await writeFile(path.join(destination, `${mode}.json`), JSON.stringify(report));
   await writeFile(path.join(destination, `${mode}.png`), recovered.image);

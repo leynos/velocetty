@@ -86,3 +86,43 @@ export function snapshot(page: Page) {
     };
   });
 }
+
+/** Example: parsedThrough(page, 21) checks acknowledged UTF-8 bytes. */
+export function parsedThrough(page: Page, offset: number) {
+  return page.evaluate((target) => {
+    const {writes} = globalThis.__baudProbe;
+    const text = writes
+      .filter((sample) => sample.lag >= 0)
+      .map((sample) => sample.data)
+      .join('');
+    return new TextEncoder().encode(text).length >= target;
+  }, offset);
+}
+
+/** Example: resetProbe(page) starts a new independent trace. */
+export function resetProbe(page: Page) {
+  return page.evaluate(() => {
+    const probe = globalThis.__baudProbe;
+    probe.term.reset();
+    probe.writes.length = 0;
+    probe.frames.length = 0;
+  });
+}
+
+/** Example: countWrites(page) observes delivery during a screenshot. */
+export function countWrites(page: Page) {
+  return page.evaluate(() => globalThis.__baudProbe.writes.length);
+}
+
+/** Example: corruptCell(page) deliberately overwrites the first cell after measurement. */
+export function corruptCell(page: Page) {
+  return page.evaluate(() => new Promise<void>((resolve) => globalThis.__baudProbe.term.write('\x1B[H!', resolve)));
+}
+
+/** Example: readFontOptions(page) returns the mounted terminal's CSS font settings. */
+export function readFontOptions(page: Page) {
+  return page.evaluate(() => {
+    const {fontFamily, fontSize} = globalThis.__baudProbe.term.options;
+    return {fontFamily, fontSize};
+  });
+}

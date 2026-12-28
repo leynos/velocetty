@@ -4,7 +4,7 @@ import type {Page} from 'playwright';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {assertFrame, fingerprint, ReplayMismatch} from './compare';
-import {snapshot} from './probe';
+import {snapshot, corruptCell, countWrites} from './probe';
 
 /** Example: digest(frame) computes a stable picture identifier. */
 export const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -33,7 +33,7 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>) {
     const samples = [];
     do {
       const frame = await picture(page);
-      const writeCount = await page.evaluate(() => globalThis.__baudProbe.writes.length);
+      const writeCount = await countWrites(page);
       samples.push({hash: digest(frame), writeCount, elapsed: performance.now() - started});
       if (done && samples.length >= 2) break;
     } while (samples.length < 8);
@@ -44,15 +44,19 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>) {
   return {schedule, filmstrip};
 }
 
-/** Example: captureFrame(page, dir, 'cleanup', hash) retains one early and one settled image. */
-export async function captureFrame(page: Page, directory: string, id: string, expected: string) {
+/** Example: captureFrame(page, hash) reads the settled frame and any preceding delayed image. */
+export async function captureFrame(page: Page, expected: string) {
   await paint(page);
   const first = await picture(page);
   const delayed = digest(first) !== expected;
-  if (delayed) await writeFile(path.join(directory, `${id}-first.png`), first);
   const latest = delayed ? await picture(page) : first;
-  await writeFile(path.join(directory, `${id}.png`), latest);
-  return {delayed, picture: digest(latest)};
+  return {first, latest, delayed, picture: digest(latest)};
+}
+
+/** Example: retainFrame(directory, 'cleanup', frame) writes a bounded pair of images. */
+export async function retainFrame(directory: string, id: string, frame: Awaited<ReturnType<typeof captureFrame>>) {
+  if (frame.delayed) await writeFile(path.join(directory, `${id}-first.png`), frame.first);
+  await writeFile(path.join(directory, `${id}.png`), frame.latest);
 }
 
 function rejectFault(id: string, expected: ReturnType<typeof fingerprint>, actual: ReturnType<typeof fingerprint>) {
@@ -65,12 +69,12 @@ function rejectFault(id: string, expected: ReturnType<typeof fingerprint>, actua
   throw new Error(`Fault escaped at ${id}`);
 }
 
-/** Example: negativeControls(page) must detect both a changed cell and a retained pre-write frame. */
-export async function negativeControls(page: Page) {
+/** Example: writeFinalNegativeControls(page) must detect both a changed cell and a retained pre-write frame. */
+export async function writeFinalNegativeControls(page: Page) {
   const state = await snapshot(page);
   const old = await picture(page);
   const reference = fingerprint(state, digest(old));
-  await page.evaluate(() => new Promise<void>((resolve) => globalThis.__baudProbe.term.write('\x1B[H!', resolve)));
+  await corruptCell(page);
   const changed = await snapshot(page);
   await paint(page);
   const fresh = await picture(page);
