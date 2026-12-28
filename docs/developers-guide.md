@@ -842,9 +842,11 @@ configuration. On Windows and Linux, `sshArgument` in
 application processes each handle their own launch arguments. The listener also
 accepts Electron's second-instance events when a single-instance owner supplies
 them. macOS delivers `open-url`. The first window drains early callbacks once.
-`sshLaunch` in `lib/actions/ssh-launch.ts` validates the URL and supplies the
-fixed OpenSSH path, separate arguments and `kind: 'ssh'`. The PTY does not
-receive synthesized shell input.
+A selected window queues activations until its renderer sends RPC `init`,
+including during a full navigation. In-page navigation keeps the current
+receiver. `sshLaunch` in `lib/actions/ssh-launch.ts` validates the URL and
+supplies the fixed OpenSSH path, separate arguments and `kind: 'ssh'`. The PTY
+does not receive synthesized shell input.
 
 `app/ui/session-options.ts` validates session options. An AppImage discovers
 the environment using the default shell, and the session exit policy reports a

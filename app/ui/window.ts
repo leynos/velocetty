@@ -1,4 +1,5 @@
 /** @file Creates and manages the main application window. */
+import {createOpenDelivery} from '../window-opens';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -93,6 +94,10 @@ export function newWindow(
 
   const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
 
+  window.pendingOpens = [];
+  window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) window.pendingOpens ??= [];
+  });
   window.profileName = profileName;
 
   // Enable remote module on this window
@@ -130,26 +135,14 @@ export function newWindow(
     cfg = cfg_;
   });
 
+  const deliver = createOpenDelivery<BrowserWindow>(app, window, fn, (win) => {
+    win.rpc.emit('termgroup add req', {});
+  });
   rpc.on('init', () => {
     window.show();
     updateBackgroundColor();
 
-    // If no callback is passed to createWindow,
-    // a new session will be created by default.
-    if (!fn) {
-      fn = (win: BrowserWindow) => {
-        win.rpc.emit('termgroup add req', {});
-      };
-    }
-
-    // app.windowCallback is the createWindow callback
-    // that can be set before the 'ready' app event
-    // and createWindow definition. It's executed in place of
-    // the callback passed as parameter, and deleted right after.
-    const initial = app.windowCallback ?? fn;
-    app.windowCallback = undefined;
-    fn = undefined;
-    initial(window);
+    deliver();
     fetchNotifications(window);
     // auto updates
     if (isDev) {

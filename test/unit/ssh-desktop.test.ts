@@ -1,6 +1,7 @@
 /** @file Exercise OS protocol routing with fake windows and no SSH connection. */
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
+import {deliverOpens} from '../../app/window-opens';
 import {registerDesktopOpens} from '../../app/desktop-opens';
 import {sshArgument} from '../../app/utils/ssh-arguments';
 import {sshLaunch} from '../../lib/actions/ssh-launch';
@@ -23,7 +24,7 @@ for (const platform of ['win32', 'linux']) {
     const url = 'ssh://alice@host.example.:22';
     const {app, urls, window} = desktop(platform, ['hyper', '--', url]);
     expect(urls).toEqual([]);
-    app.windowCallback?.(window);
+    deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
     app.getLastFocusedWindow = () => window;
     app.emit('second-instance', {}, ['hyper', 'ssh://host2']);
     expect(urls).toEqual([url, 'ssh://host2']);
@@ -36,6 +37,23 @@ test('only the final desktop URL is considered and macOS waits for open-url', ()
   expect(sshArgument('win32', ['hyper', 'https://example.org'])).toBeUndefined();
   const {app, urls, window} = desktop('darwin', ['hyper', 'ssh://unused']);
   for (const name of ['first', 'second']) app.emit('open-url', {preventDefault() {}}, `ssh://${name}`);
-  app.windowCallback?.(window);
+  deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
   expect(urls).toEqual(['ssh://first', 'ssh://second']);
+});
+
+test('a focused window buffers gestures through init and reload exactly once', () => {
+  const {app, urls, window} = desktop('linux', ['hyper', 'ssh://first']);
+  app.getLastFocusedWindow = () => window;
+  const send = (host: string) => app.emit('second-instance', {}, ['hyper', 'ssh://' + host]);
+  const ready = () => deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
+  window.pendingOpens = [];
+  send('second');
+  expect(urls).toEqual([]);
+  ready();
+  send('third');
+  window.pendingOpens = [];
+  send('fourth');
+  expect(urls).toEqual(['ssh://first', 'ssh://second', 'ssh://third']);
+  ready();
+  expect(urls.slice(3)).toEqual(['default', 'ssh://fourth']);
 });
