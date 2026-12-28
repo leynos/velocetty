@@ -281,3 +281,32 @@ test('a descendant pseudo-class is distinct from a pseudo-class on the retired s
   advice.start(ports);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: descendant']);
 });
+
+test('a window hook can enable CSS after inspection without replaying the decorator', () => {
+  let enabled = false;
+  let calls = 0;
+  const plugin = {
+    _name: 'late',
+    onWindowClass() {
+      enabled = true;
+    },
+    decorateConfig(config: configOptions) {
+      calls++;
+      if (enabled) config.css += '.tab_tab {}';
+      return config;
+    }
+  };
+  const {advice, base, notices, getDeprecatedConfig} = start([plugin]);
+  expect(getDeprecatedConfig()).toEqual({});
+  plugin.onWindowClass();
+  for (let window = 0; window < 2; window++) {
+    const config = structuredClone(base);
+    const observe = advice.observeDecoration(config.css);
+    const before = config.css;
+    const decorated = plugin.decorateConfig(config);
+    observe(plugin._name, before, decorated.css);
+    expect(getDeprecatedConfig()).toEqual({late: {css: [], retiredHooks: ['tab_tab']}});
+  }
+  expect(calls).toBe(3);
+  expect(notices).toHaveLength(1);
+});
