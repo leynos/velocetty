@@ -510,3 +510,28 @@ ms against 282 ms, while viewport return p95 rose from 143 to 190 ms. These
 single runs cannot establish a repeatable change against the #318 thresholds.
 The 5.3 archive also differs from the preceding series, so do not pool those
 measurements.
+
+### Retained dashboard failure on 28 December 2026
+
+A 45-second diagnostic on Ibara with the packaged 6.0 DOM build, Xvfb and
+software rendering used the first-failure recorder introduced at `dfc5fa04`.
+The key sequence was 1, 2, 3, 1, 2. At zero-based step 2 the two-frame check
+took 37.88 ms. The runner observed no complete progress raster in ten attempts.
+The second pane comparison also found no changing Chafa marker. All four shells
+recovered. This is a missing observation. It cannot distinguish an input
+failure from an animation that the probe missed.
+
+The before and after PNG files were byte-identical within each pair. Each link
+supplies both sides of that pair. The input crop is separate from the later
+full-pane captures.
+
+| Sample 2 evidence                                               | SHA-256 of each image                                              |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [Dashboard input](evidence/four-pane-step-2-input.png)          | `5b5888c235b00ef293327d8ee129da5f9271e64e63c9fdd7601e6355df51e68f` |
+| [Dashboard, attempt 2](evidence/four-pane-step-2-dashboard.png) | `eecde20b5358c89def2a7b53e9524314f1c094b9ac30343cdef16df2a7383de7` |
+| [Chafa, attempt 2](evidence/four-pane-step-2-chafa.png)         | `60ed8d2afb1b4d69b6e322f3e9c3676cdffc6fefd5a373074cd694319e19030c` |
+
+After separating startup from timed samples, 45- and 90-second diagnostics
+completed five and nine samples respectively with no incomplete checkpoints.
+Both recovered all four shells. These short observations leave the 30-minute
+comparison and paired idle trials open. Retain the existing release hold.
