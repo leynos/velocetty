@@ -103,20 +103,17 @@ async function launchPackagedApp(isolated: Profile) {
   });
 }
 
-/** Establish a focused two-tab layout before measuring focus changes. */
+/** Verify the configured startup size before measuring native state changes. */
 async function prepareWindow(app: ElectronApplication, page: Page): Promise<Probe> {
   await waitForRendererReady(page, 25_000);
   const window = await app.browserWindow(page);
-  await window.evaluate((browserWindow) => {
-    browserWindow.setSize(900, 600);
-    browserWindow.focus();
-  });
   await waitForState('900 by 600 native window', () =>
     window.evaluate((browserWindow) => {
       const [width, height] = browserWindow.getSize();
       return width === 900 && height === 600;
     })
   );
+  await window.evaluate((browserWindow) => browserWindow.focus());
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T');
   await waitForState('two tabs', async () => (await page.locator('header li').count()) === 2);
   return {app, page, window};
@@ -244,6 +241,11 @@ test.skipIf(process.env.RUN_E2E !== '1')(
     let app: ElectronApplication | undefined;
     let page: Page | undefined;
     try {
+      await isolated.seedFile({
+        configDir: isolated.velocettyConfigDir,
+        fileName: 'config.json5',
+        contents: JSON.stringify({config: {windowSize: [900, 600]}})
+      });
       app = await launchPackagedApp(isolated);
       page = await app.firstWindow({timeout: 20_000});
       const probe = await prepareWindow(app, page);
