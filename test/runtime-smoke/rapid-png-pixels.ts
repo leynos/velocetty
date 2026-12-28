@@ -1,5 +1,8 @@
 /**
- * @file Reconstruct the filtered RGB and RGBA scanlines from a Chromium PNG capture.
+ * @file Inflate and unfilter RGB and RGBA scanlines from a Chromium PNG capture.
+ * It turns compressed IDAT data and the validated `PngHeader` from
+ * `rapid-png-container.ts` into normalised pixels. `rapid-png.ts` composes this
+ * step with chunk and header validation for the glyph checks in `rapid-image.ts`.
  */
 import {inflateSync} from 'node:zlib';
 

@@ -1,5 +1,9 @@
 /**
- * @file Collect PNG headers and compressed pixel chunks from Chromium captures.
+ * @file Validate Chromium PNG chunks and collect the header and compressed scanlines.
+ * This keeps container checks separate from pixel reconstruction so
+ * `decodeRapidPng` can reject incomplete screenshots before inflation. It
+ * delegates IHDR parsing to `rapid-png-header.ts` and returns the parts that
+ * `rapid-png.ts` passes to `rapid-png-pixels.ts`.
  */
 import {readRapidPngHeader} from './rapid-png-header';
 import type {PngHeader} from './rapid-png-pixels';

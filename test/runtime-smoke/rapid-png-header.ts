@@ -1,4 +1,9 @@
-/** @file Validate and read the supported Chromium PNG header formats. */
+/**
+ * @file Read the supported IHDR fields from Chromium's RGB and RGBA PNG captures.
+ * The validated dimensions and channel count are returned as `PngHeader` for
+ * `readRapidPngParts` and `decodePngPixels`, keeping format checks ahead of
+ * scanline reconstruction in the `decodeRapidPng` pipeline.
+ */
 import type {PngHeader} from './rapid-png-pixels';
 
 function hasSupportedBitDepthAndColor(header: Buffer) {

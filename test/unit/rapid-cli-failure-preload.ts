@@ -1,4 +1,9 @@
-/** @file Replace the desktop ports in the rapid-cli subprocess so a failed trial needs no display. */
+/**
+ * @file Preload a controlled failure into the `rapid-cli.ts` subprocess test.
+ * `runtime-rapid-recipes.test.ts` uses this Bun preload to stub Playwright and
+ * reject `runRapidReplay`, proving CLI failure handling without launching
+ * Electron or requiring a display.
+ */
 import {mock} from 'bun:test';
 
 await mock.module('playwright', () => ({

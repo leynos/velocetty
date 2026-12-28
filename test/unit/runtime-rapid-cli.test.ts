@@ -1,5 +1,8 @@
 /**
- * @file Verify rapid replay command arguments without loading Electron or Playwright.
+ * @file Verify the argument contract used by the rapid replay CLI.
+ * The tests exercise `parseRapidArguments` from `rapid-arguments.ts` directly,
+ * keeping destination and mode validation independent of Electron, Playwright
+ * and live replay setup in `rapid-cli.ts`.
  */
 import {describe, expect, test} from 'bun:test';
 import {parseRapidArguments} from '../runtime-smoke/rapid-arguments';

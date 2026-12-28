@@ -1,4 +1,9 @@
-/** @file Read terminal pixels, geometry and runtime data for a rapid replay. */
+/**
+ * @file Gather parser state, terminal pixels, geometry and runtime samples for a rapid trial.
+ * `rapid-run.ts` uses these observations before and after surface recovery so
+ * image, parser and renderer evidence describe the same capture. Replay probes
+ * provide parser state and screenshots; `liveContexts` adds mounted WebGL data.
+ */
 import type {ElectronApplication, Page} from 'playwright';
 import {liveContexts} from '../replay/contexts';
 import {picture} from '../replay/presentation';

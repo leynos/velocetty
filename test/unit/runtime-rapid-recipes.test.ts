@@ -1,4 +1,9 @@
-/** @file Exercise the documented trial loops with a simulated runner and no Electron launches. */
+/**
+ * @file Check the documented rapid-trial loops and the `rapid-cli.ts` failure path.
+ * Simulated shell tools prove that the developer-guide recipes stop at the
+ * first failed mode; a subprocess preload then rejects `runRapidReplay` to
+ * verify the CLI reports failure without launching Electron.
+ */
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdtempSync, rmSync, readFileSync} from 'node:fs';

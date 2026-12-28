@@ -1,4 +1,10 @@
-/** @file Check measurement ordering, presentation waits and the rapid replay evidence sink. */
+/**
+ * @file Verify rapid-run orchestration, capture ports and presentation ordering.
+ * Fake ports prove the hidden burst waits for fit, parser completion and
+ * presentation, and that `persistTrial` writes its evidence without launching
+ * Electron. The exercised collaborators are `rapid-surface.ts` and
+ * `rapid-capture.ts`.
+ */
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {z} from 'zod';

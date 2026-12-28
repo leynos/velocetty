@@ -1,4 +1,9 @@
-/** @file Control visibility and wait for the original pane to return to its reference geometry. */
+/**
+ * @file Hide and restore the terminal pane for rapid replay visibility scenarios.
+ * The waits ensure the pane's measured bounds and opacity have returned before
+ * `rapid-run.ts` compares captures. `rapid-capture.ts` provides the reference
+ * bounds, while replay helpers handle PTY fitting and terminal visibility.
+ */
 import type {Page} from 'playwright';
 import {capture as terminalCapture, waitForCondition} from '../e2e/terminal-restore-probe';
 import {waitForFit} from '../replay/pty-fit';

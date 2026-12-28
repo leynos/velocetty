@@ -1,6 +1,8 @@
 /**
- * @file Verify the rapid trace's known glyph cells in decoded terminal captures.
- * The checked rows exclude the trace's cursor row, so cursor-only changes cannot qualify.
+ * @file Verify known rapid-trace glyphs in decoded terminal screenshots.
+ * This image oracle rejects empty or stale presentation even when parser state
+ * matches. `rapid-png.ts` supplies decoded pixels and `rapid-trace.ts` supplies
+ * the expected final lines; `rapid-observation.ts` uses the checks in trial comparisons.
  */
 import type {DecodedPng} from './rapid-png-pixels';
 import {decodeRapidPng} from './rapid-png';

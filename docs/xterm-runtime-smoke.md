@@ -1,7 +1,12 @@
 # Verify the Electron runtime before migrating xterm
 
-The `main.mjs` fixture and `packaged.ts` smoke checks are manual checks outside
-CI. Use the [5.3 replay baseline](baud-to-the-bone-baseline.md) for parser and
+The Linux fast lane runs `rapid-cli.ts` with a hidden tab and checks the saved
+frame digests against the report. The deep lane runs `packaged.ts` to check the
+installed PTY before and after resizing and on shell exit. The standalone
+`main.mjs` fixture remains a manual check because it installs xterm 6
+separately from the locked application dependencies.
+
+Use the [5.3 replay baseline](baud-to-the-bone-baseline.md) for parser and
 presentation comparisons. Keep that checkout available. The disposable fixture
 below exercises xterm 6 independently of application integration. Run from the
 worktree root after preparing the locked Electron installation.
