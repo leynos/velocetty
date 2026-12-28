@@ -1,4 +1,10 @@
-/** @file Reports custom CSS configuration advice through an injected notification port. */
+/**
+ * @file Deliver changed custom CSS findings through the injected notification port.
+ *
+ * Configuration and plug-in commands own separate reporter instances.
+ * Neither querying the cached findings nor rendering them sends a notification.
+ */
+import {termCssDecision, type TermCssDecision, type TermCssFinding} from './advisory-policy';
 import {advice, configFindings, hookNames, type AdvisoryConfig} from './hook-advice';
 
 /** Notification port owned by the configuration composition root. */
@@ -10,43 +16,37 @@ export type CustomCssAdvisoryPorts = Readonly<{notify: CustomCssNotifier}>;
  * Example: reporting two non-empty `termCSS` values sends one notification.
  */
 export const createCustomCssAdvisoryReporter = ({notify}: CustomCssAdvisoryPorts) => {
+  let previousTermCss: TermCssFinding = 'clear';
   const previous = new Map<string, string>();
   function report(source: string, title: string, names: readonly string[], inert = false) {
+    if (!inert && names.length === 0) {
+      previous.delete(source);
+      return;
+    }
     const key = JSON.stringify([names, inert]);
     if (previous.get(source) === key) return;
-    if (names.length > 0 || inert) notify(title, advice(names, inert));
+    notify(title, advice(names, inert));
     previous.set(source, key);
   }
 
   return {
-    reportConfig(config: AdvisoryConfig): void {
+    reportConfig(config: AdvisoryConfig): TermCssDecision {
+      const decision = termCssDecision(previousTermCss, config);
       const {names, inert} = configFindings(config);
       report('config', 'Configuration warning', names, inert);
+      previousTermCss = decision.finding;
+      return decision;
+    },
+    forgetPlugin(name: string) {
+      previous.delete(`plugin:${name}`);
     },
     reportPlugin(name: string, baseCss: string, decoratedCss: string) {
       const inherited = new Set(hookNames(baseCss));
       const names = hookNames(decoratedCss)
         .filter((hook) => !inherited.has(hook))
         .toSorted();
-      report('plugin:' + name, 'Plugin warning: ' + name, names);
+      report(`plugin:${name}`, `Plugin warning: ${name}`, names);
       return names;
     }
   };
-};
-
-// The composition root passes the same notifier on start-up and reload. Keep
-// its reporter across both paths without widening the configuration API.
-const reporters = new WeakMap<CustomCssNotifier, ReturnType<typeof createCustomCssAdvisoryReporter>>();
-
-/**
- * Reports advice for a configured notification port.
- * Example: two calls with the same notifier and finding notify once.
- */
-export const reportCustomCssConfig = (config: AdvisoryConfig, notify: CustomCssNotifier): void => {
-  let reporter = reporters.get(notify);
-  if (reporter === undefined) {
-    reporter = createCustomCssAdvisoryReporter({notify});
-    reporters.set(notify, reporter);
-  }
-  reporter.reportConfig(config);
 };

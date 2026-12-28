@@ -15,6 +15,7 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
+import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
 import {BackpressureDiagnostics} from './runtime/output-diagnostics';
@@ -406,6 +407,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         plugins.onApp(app);
         makeMenu();
         plugins.subscribe(plugins.onApp.bind(undefined, app));
+        plugins.watchPluginCss(notify);
         config.subscribe(makeMenu);
         configureProtocolClient();
       })

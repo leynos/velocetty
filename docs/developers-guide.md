@@ -492,6 +492,41 @@ reporter together for new findings and reuse this port. Keep Electron out of
 both modules. Run `bun test --isolate test/unit/term-css-warning*.test.ts` to
 check the policy, generated histories and start-up and reload wiring.
 
+### Retired CSS selectors and plug-in warnings
+
+The `app/config/custom-css/` modules share a lexical scanner and a registry.
+`css-class-tokens.ts` identifies dot-prefixed names in UTF-16 source order. It
+skips comments, quoted strings and URL contents. It can flag a declaration
+value that resembles a selector and miss escaped or dynamically assembled
+names. The hand-extended Dafny proof in `css-class-tokens.dfy` accompanies the
+generated `css-class-tokens.dfy.gen`. Run `make proofs-fresh` to check
+generation and `make prove` to check the proofs. The `css-class-tokens` unit
+and property suites exercise lexical examples and the scanner specification.
+
+`retired-style-hooks.ts` owns `SUPPORTED_STYLE_HOOKS` and
+`RETIRED_STYLE_HOOKS`. When retiring or supporting a selector, update both
+registries as appropriate, their migration guidance, the users' guide and the
+`retired-style-hooks` unit and property tests. Keep generated class names out
+of both registries. `hook-advice.ts` collects root and profile findings.
+`createCustomCssAdvisoryReporter` in `advisory-reporter.ts` uses the injected
+`CustomCssNotifier` to report changed findings once per source. The
+`custom-css-advisory-reporter` tests check exact messages and suppression.
+
+After plug-in initialization, `app/start.ts` calls `watchPluginCss` in
+`app/plugins.ts`. The command in `app/plugin-css-advice.ts` inspects each
+decorator against a fresh copy of the undecorated configuration at start-up and
+on configuration or plug-in reload. Only newly introduced retired names belong
+to that plug-in. The `getDeprecatedConfig` query returns a copy of these
+findings without running decorators or sending notifications.
+
+`IpcCommands` in `shared/src/types/common.ts` and the schema in
+`lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
+and an optional `retiredHooks` list. `lib/utils/plugins.ts` passes the snapshot
+to `lib/utils/plugin-css-warnings.ts` for console reporting.
+`test/unit/plugin-css-advice.test.ts` exercises the loader, refresh command,
+query and renderer warnings. `test/e2e/custom-css-advice.e2e.test.ts` checks
+configuration warnings and supported hooks in Electron.
+
 ### Configuration health signals
 
 Each import attempt emits one attempt line and exactly one bounded record on

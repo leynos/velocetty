@@ -22,7 +22,7 @@ import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runt
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
-import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import {startPluginCssAdvice, type PluginCssPorts} from './plugin-css-advice';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
 import {install} from './plugins/install';
@@ -512,36 +512,22 @@ function decorateClass(base: any, key: string) {
   return decorateEntity(base, key, 'function');
 }
 
-const pluginAdvice = createCustomCssAdvisoryReporter({notify});
+let readCssFindings: ReturnType<typeof startPluginCssAdvice> = () => ({});
 
-export const getDeprecatedConfig = () => {
-  const deprecated: Record<string, {css: string[]; retiredHooks: string[]}> = {};
-  const baseConfig = config.getConfig();
-  modules.forEach((plugin) => {
-    if (!plugin.decorateConfig) {
-      return;
-    }
-    // We need to clone config in case of plugin modifies config directly.
-    let configTmp: configOptions;
-    try {
-      configTmp = plugin.decorateConfig(structuredClone(baseConfig));
-    } catch (error) {
-      notify('Plugin error!', `"${plugin._name}" has encountered an error. Check Developer Tools for details.`, {
-        category: 'thrown',
-        error,
-        operation: 'plugin-decoration'
-      });
-      return;
-    }
-    const pluginCSSDeprecated = config.getDeprecatedCSS(configTmp);
-    const retiredHooks = pluginAdvice.reportPlugin(plugin._name, baseConfig.css, configTmp.css);
-    if (pluginCSSDeprecated.length === 0 && retiredHooks.length === 0) {
-      return;
-    }
-    deprecated[plugin._name] = {css: pluginCSSDeprecated, retiredHooks};
+/** Start the notification command once, after onApp. Example: watchPluginCss(notify). */
+export function watchPluginCss(notifyUser: PluginCssPorts['notify']) {
+  readCssFindings = startPluginCssAdvice({
+    getConfig: config.getConfig,
+    getModules: () => modules,
+    deprecatedClasses: config.getDeprecatedCSS,
+    notify: notifyUser,
+    onConfigChange: config.subscribe,
+    onPluginChange: subscribe
   });
-  return deprecated;
-};
+}
+
+/** Query the last completed inspection. Example: getDeprecatedConfig() returns {} for clean CSS. */
+export const getDeprecatedConfig = () => readCssFindings();
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');

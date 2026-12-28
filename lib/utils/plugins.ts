@@ -11,6 +11,7 @@
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import ChildProcess from 'node:child_process';
+import {warnPluginCss} from './plugin-css-warnings';
 import nodeModule, {createRequire} from 'node:module';
 import pathModule from 'node:path';
 
@@ -658,14 +659,7 @@ const loadModules = () => {
     return mod ? [mod] : [];
   });
 
-  const deprecatedPlugins = getRemotePlugins().getDeprecatedConfig();
-  Object.keys(deprecatedPlugins).forEach((name) => {
-    const {css, retiredHooks} = deprecatedPlugins[name];
-    if ((retiredHooks?.length ?? 0) > 0) console.warn('Retired CSS selectors in plugin', name, retiredHooks);
-    if (css.length > 0) {
-      console.warn(`Warning: "${name}" plugin uses some deprecated CSS classes (${css.join(', ')}).`);
-    }
-  });
+  warnPluginCss(getRemotePlugins().getDeprecatedConfig(), console.warn);
 };
 
 // Electron exposes `window.require` in the renderer. Keep importing reducers
