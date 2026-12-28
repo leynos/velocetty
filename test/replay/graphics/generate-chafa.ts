@@ -81,4 +81,4 @@ for (const [frame, span] of frames.entries()) {
   }
   manifest.frames.push({span, image: picture, imageSha256: digest(converted.stdout), traces});
 }
-await writeFile(path.join(destination, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+await writeFile(path.join(destination, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);

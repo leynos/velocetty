@@ -6,6 +6,7 @@ import {gunzipSync} from 'node:zlib';
 import {expect, test} from 'bun:test';
 import type {Terminal as XtermTerminal} from 'xterm';
 import {setupHappyDom} from '../../testUtils/happy-dom';
+import {demoFrames} from './notcurses-summary';
 
 const base = path.resolve(import.meta.dir, 'fixtures');
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -45,7 +46,12 @@ test('Chafa zoom images and all four glyph classes match their reviewed hashes',
 test('Termflix comparison traces retain the captured PTY bytes', async () => {
   const root = path.join(base, 'termflix');
   const manifest = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
-  expect(manifest.traces).toHaveLength(4);
+  expect(manifest.traces.map(({render, colour}: {render: string; colour: string}) => [render, colour])).toEqual([
+    ['braille', 'ansi256'],
+    ['braille', 'true-color'],
+    ['half-block', 'ansi256'],
+    ['half-block', 'true-color']
+  ]);
   for (const trace of manifest.traces) {
     const compressed = await readFile(path.join(root, trace.path));
     const raw = gunzipSync(compressed);
@@ -112,4 +118,19 @@ test('Chafa traces retain complete cells, cropped cells and final sentinels', as
     else Reflect.deleteProperty(globalThis, 'self');
     cleanup();
   }
+});
+
+test('Notcurses requires all four selected demos and a clean render summary', () => {
+  const summary = [
+    ' 1│  keller│  2s│    140│',
+    ' 2│mojibake│  2s│    677│',
+    ' 3│uniblock│  4s│    210│',
+    ' 4│    grid│  8s│    768│',
+    '0 failed renders, 0 failed rasters, 0 refreshes, 0 input errors'
+  ];
+  expect(demoFrames(summary).map(({frames}) => frames)).toEqual([140, 677, 210, 768]);
+  expect(() => demoFrames(summary.slice(1))).toThrow('keller');
+  expect(() => demoFrames([' 1│  keller│  0s│ 0│SKIPPED', ...summary.slice(1)])).toThrow('keller');
+  expect(() => demoFrames([' 1│  keller│  0s│ 0│', ...summary.slice(1)])).toThrow('keller');
+  expect(() => demoFrames([...summary.slice(0, 4), '10 failed renders, 0 failed rasters'])).toThrow('render');
 });

@@ -13,15 +13,15 @@ output in this worktree's ignored `target/` directory.
 
 ## Pinned sources and licences
 
-| Workload                                                                  | Revision or package                                                                                    | Licence                              | Material retained here               |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------ | ------------------------------------ |
-| [Notcurses](https://github.com/dankamongmen/notcurses)                    | `d08cd230ea087f7bcd0dd0c66c4c15fe49000d95`                                                             | Apache-2.0; see upstream `COPYRIGHT` | Commands and selection               |
-| [Termflix](https://github.com/paulrobello/termflix)                       | `5403264fd2afc811b68a53fc8f29321e67daeae2`                                                             | MIT                                  | Four compressed PTY traces           |
-| [Manday](https://github.com/leynos/manday)                                | `4b3dadaee4d14fd202144ca722083d5d8fa75547`                                                             | ISC                                  | No output; see limitation below      |
-| [Chafa](https://github.com/hpjansson/chafa)                               | Fedora 43 `chafa` and `chafa-libs` 1.18.3; source reference `6c19a0fa476cd49530dffe96814732d3e86a3047` | LGPL-3.0                             | Generated PNG images and ANSI traces |
-| [TerminalTextEffects](https://github.com/ChrisBuilds/terminaltexteffects) | `61920597be4a55b2081787a0a23c8cb0155f729b`                                                             | MIT                                  | Sparse input and `.tterec` recording |
-| [TachyonFX](https://github.com/ratatui/tachyonfx)                         | `67bfe90adf89e48952baec36e73bc00f27e49242`                                                             | MIT                                  | Build and control recipe             |
-| [vtebench](https://github.com/alacritty/vtebench)                         | `ead80032e57dee2e75f0b51f2ea67528647d9944`                                                             | MIT OR Apache-2.0                    | Measurement recipe only              |
+| Workload                                                                  | Revision or package                                                                                    | Licence                             | Material retained here               |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------- | ------------------------------------ |
+| [Notcurses](https://github.com/dankamongmen/notcurses)                    | `d08cd230ea087f7bcd0dd0c66c4c15fe49000d95`                                                             | Apache-2.0 per upstream `COPYRIGHT` | Packaged runner and summary checks   |
+| [Termflix](https://github.com/paulrobello/termflix)                       | `5403264fd2afc811b68a53fc8f29321e67daeae2`                                                             | MIT                                 | Four compressed PTY traces           |
+| [Manday](https://github.com/leynos/manday)                                | `4b3dadaee4d14fd202144ca722083d5d8fa75547`                                                             | ISC                                 | Interactive explorer only            |
+| [Chafa](https://github.com/hpjansson/chafa)                               | Fedora 43 `chafa` and `chafa-libs` 1.18.3; source reference `6c19a0fa476cd49530dffe96814732d3e86a3047` | LGPL-3.0                            | Generated PNG images and ANSI traces |
+| [TerminalTextEffects](https://github.com/ChrisBuilds/terminaltexteffects) | `61920597be4a55b2081787a0a23c8cb0155f729b`                                                             | MIT                                 | Sparse input and `.tterec` recording |
+| [TachyonFX](https://github.com/ratatui/tachyonfx)                         | `67bfe90adf89e48952baec36e73bc00f27e49242`                                                             | MIT                                 | Compressed PTY trace and key timings |
+| [vtebench](https://github.com/alacritty/vtebench)                         | `ead80032e57dee2e75f0b51f2ea67528647d9944`                                                             | MIT OR Apache-2.0                   | Measurement recipe only              |
 
 All committed PNG and trace bytes were generated for this test from fixed
 parameters or recorded from the pinned programs. No upstream executable or
@@ -58,25 +58,33 @@ does not claim to reproduce a Manday viewport or its palette.
 
 ## Live and recorded alternatives
 
-Notcurses was built without multimedia support, using the pinned source, Fedora
-43 `libunistring-devel` and `ncurses-devel` headers, and the host runtime
-libraries. Its executable lives in this worktree's ignored `target/notcurses/`.
-Run Keller, Mojibake, Uniblocks and Grid in that order:
+Build Notcurses with FFmpeg support. Keller needs image decoding and a minimal
+build can exit successfully after skipping Keller. The reference build used
+Fedora 43 FFmpeg 7.1.5, libunistring and ncurses development headers. Keep the
+pinned data directory alongside the source. Set `APP` to the absolute path of
+the unpacked Linux executable and `OUT` to a fresh directory in the expiring
+evidence task.
 
 ```bash
-export TERM=xterm-256color
-export LD_LIBRARY_PATH="$PWD/target/notcurses"
-"$PWD/target/notcurses/notcurses-demo" -k -c -d 0.1 -p "$SCRATCH/notcurses/data" kmug
+cmake -S "$SCRATCH/notcurses" -B target/notcurses-ffmpeg \
+  -DUSE_MULTIMEDIA=ffmpeg -DUSE_PANDOC=off -DUSE_DOCTEST=off \
+  -DUSE_DEFLATE=off -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build target/notcurses-ffmpeg --target notcurses-demo
+xvfb-run -a bun test/replay/graphics/notcurses.ts "$OUT" "$APP" \
+  target/notcurses-ffmpeg "$SCRATCH/notcurses/data"
 ```
 
-`-c` fixes Notcurses' PRNG seed, `-d 0.1` bounds its animation delay, and `-p`
-points at the pinned source's data directory. A pane must be at least 76 × 24
-cells; use 100 × 45 for the reference selection. A synthetic PTY without
-terminal capability replies stalled during startup. A 75-column packaged pane
-rejected the demo before any rendering. Those runs are coverage gaps, not
-passes. A later 111 × 30 packaged smoke showed visible Notcurses `box` demo
-activity, proving the binary can render in this terminal. The requested
-four-demo `kmug` selection still needs a separate check at that geometry.
+The harness checks a 100 × 45 Bash PTY and runs `notcurses-demo -k -c -d 0.1`
+with the pinned data directory and the `kmug` selection. It saves the final
+terminal text, screenshot and frame counts. It rejects skipped, aborted and
+failed demos, zero frames and reported render or raster failures. A synthetic
+PTY without capability replies stalled, and a 75-column pane fell below the
+76-column minimum. Neither qualifies the selection.
+
+The sequence selects Keller, Mojibake, Uniblock and Grid in order. The seed
+fixes random choices. Wall-clock scheduling can still change frame counts, so
+the harness requires a positive count for each demo. The frame counts describe
+Notcurses output and cannot establish how many frames the display presented.
 
 Termflix 0.9.0 ran in a 40 × 20 PTY with `plasma`, seed 42, 10 fps and
 `--single-threaded`. The four captures cross Braille and half-block with ANSI
@@ -155,6 +163,23 @@ separate load input; report input to presentation latency, frame pacing, parser
 lag and recovery from the Electron instrumentation in #322. Do not interpret a
 vtebench score as those metrics.
 
-Current gaps are the requested `kmug` Notcurses selection at sufficient pane
-width, a 30-minute four-pane run and packaged target coverage. These belong to
-issues #355 and #322; mark them missing until the referenced runs exist.
+## Packaged Linux observations
+
+With WebGL disabled under Xvfb, xterm.js 5.3, 5.5 and 6.0 each matched all 16
+full-size Chafa cell digests at 40 × 22. Each frame retained its label, and the
+sequence ended with `BAUD-CHAFA-FINAL-16`. The 36 × 16 crop checks above use
+the 5.3 parser. A matching cell digest cannot establish pixel fidelity or input
+latency.
+
+All three packaged builds completed `kmug` at 100 × 45 with no failed renders
+or rasters. The following counts come from one run per build.
+
+| xterm.js | Keller | Mojibake | Uniblock | Grid |
+| -------- | ------ | -------- | -------- | ---- |
+| 5.3      | 140    | 677      | 210      | 768  |
+| 5.5      | 140    | 660      | 210      | 768  |
+| 6.0      | 140    | 717      | 210      | 768  |
+
+The 30-minute four-pane runs and wider target comparisons remain separate
+evidence under #355 and #322. The short checks here do not qualify those
+workloads.
