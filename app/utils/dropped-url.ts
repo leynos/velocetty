@@ -9,6 +9,9 @@ export const droppedInput = (url: string) => {
   try {
     const parsed = new URL(url);
     if (parsed.protocol === 'file:') {
+      // Bun on Windows can replace invalid UTF-8 with U+FFFD. Validate the
+      // escapes strictly, then let the platform convert the original URL once.
+      if (hasControl(decodeURIComponent(parsed.pathname))) return;
       const data = fileURLToPath(parsed);
       if (data && !hasControl(data)) return {uid: null, data, escaped: true};
     }
