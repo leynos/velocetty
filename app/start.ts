@@ -1,5 +1,4 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
-import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 
@@ -16,9 +15,8 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
-import {registerPluginCssReader, requirePluginCssSnapshot, windowCssCommands} from './plugin-css-composition';
+import {registerPluginCssReader, pluginCssAdvice, readPluginCss, windowCssCommands} from './plugin-css-composition';
 import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from './plugin-css-lifecycle';
-import {createPluginCssAdvice} from './plugin-css-advice';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
@@ -59,8 +57,6 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
-const pluginCssAdvice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
-const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);
 const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
 registerPluginCssReader(ipcMain, readPluginCss);
 

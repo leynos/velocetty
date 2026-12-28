@@ -23,7 +23,6 @@ import {plugs} from './config/paths';
 import notify from './notify';
 import type {PluginCssPorts} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
-import type {PluginCssReader} from './plugin-css-composition';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
 import {install} from './plugins/install';
@@ -525,7 +524,7 @@ export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']):
 }
 
 /** Example: the remote module delegates to the same cached reader as IPC. */
-export const getDeprecatedConfig: PluginCssReader = () => app.plugins.getDeprecatedConfig();
+export {readPluginCss as getDeprecatedConfig} from './plugin-css-composition';
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');
