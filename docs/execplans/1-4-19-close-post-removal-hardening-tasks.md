@@ -582,9 +582,11 @@ and `StrEsc(q)` for each quote `q` in `"` and `'`, `NormalEsc`, `UrlPre`, and
    case-insensitively by code-unit comparison (not `toLowerCase`), where the
    `u` is at the start of input or preceded by a code unit that is neither an
    identifier code unit nor `\`, move to `UrlPre`. In `UrlPre`, whitespace
-   stays; a quote is reprocessed in `Normal` (so rule 2 handles quoted URLs,
-   including `)` inside them); anything else moves to `Url`. In `Url`, `)`
-   returns to `Normal`; anything else stays.
+   leaves the state unchanged. A closing `)` ends an empty URL immediately,
+   returning to `Normal`. Thus `url().tab_tab{}` exposes `.tab_tab` to rule 4.
+   Reprocess a quote in `Normal` so rule 2 handles quoted URLs, including `)`
+   inside them. Any other code unit enters `Url`. In `Url`, `)` returns to
+   `Normal` and anything else stays.
 5. Rule 4 (tokens): in `Normal`, at index `i` where `css[i]` is `.` and the
    code units after it form an identifier start, a dot-identifier token starts
    at `i`. An identifier start is a letter, `_`, a code unit at or above
