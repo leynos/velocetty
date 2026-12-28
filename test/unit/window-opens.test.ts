@@ -1,6 +1,8 @@
 /** @file Verify open-event ordering across application launch, decorator import and reload. */
+import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
-import {deliverOpens, routeOpen} from '../../app/window-opens';
+import {createOpenPermissionStore} from '../../app/open-permissions';
+import {deliverOpens, routeOpen, registerWindowOpens} from '../../app/window-opens';
 
 type Window = {pendingOpens?: Array<(win: Window) => void>};
 
@@ -42,4 +44,35 @@ test('the open that creates a window precedes events while its renderer starts',
   if (!initial) throw new Error('Window was not created');
   deliverOpens<Window>({}, window, initial);
   expect(delivered).toEqual([1, 2]);
+});
+
+test('file and URL events before configuration wait for window routing', () => {
+  // SAFETY: Before start.ts loads, the event emitter has no window helpers.
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Electron.App exposes Node event names and positional arguments.
+  const app = new EventEmitter() as Electron.App;
+  const permissions = createOpenPermissionStore<Electron.WebContents>();
+  registerWindowOpens(app, permissions);
+  let acknowledgements = 0;
+  const event = {
+    preventDefault() {
+      acknowledgements++;
+    }
+  };
+  const delivered: string[] = [];
+  app.emit('open-file', event, '/example');
+  app.emit('open-url', event, 'ssh://example.org');
+  expect(acknowledgements).toBe(2);
+  expect(delivered).toEqual([]);
+  // SAFETY: Only the window owner identity and RPC event names are used.
+  const window = {
+    webContents: {},
+    rpc: {
+      emit: (name: string) => {
+        delivered.push(name);
+      }
+    }
+  } as Electron.BrowserWindow;
+  deliverOpens<Electron.BrowserWindow>(app, window, () => delivered.push('default'));
+  expect(delivered).toEqual(['open file', 'open ssh']);
+  expect(permissions.hasOpenPermission(window.webContents, '/example')).toBe(true);
 });

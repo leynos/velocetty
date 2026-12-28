@@ -37,7 +37,15 @@ async function installDecorator(profile: Awaited<ReturnType<typeof createIsolate
           window.addEventListener('resume-decorator', resolve, {once: true});
           root.dataset.waitingForOpens = 'ready';
         });
-        export default {onRendererWindow(win){win.document.documentElement.dataset.bridgeDecorator='ready';}}`
+        export default {
+          decorateTab(Tab,{React}) {
+            return class BridgeTab extends React.Component {
+              render() {
+                return React.createElement(Tab,{...this.props,text:'Bridge tab'});
+              }
+            };
+          },
+          onRendererWindow(win){win.document.documentElement.dataset.bridgeDecorator='ready';}}`
     })
   ]);
 }
@@ -145,6 +153,7 @@ launchTest(
             ['send', 'sendSync', 'invoke', 'ipcRenderer'].filter((key) => key in (globalThis.velocetty ?? {}))
           )
         ).toEqual([]);
+        await page.getByTitle('Bridge tab', {exact: true}).first().waitFor({state: 'visible', timeout: 10_000});
         await expectIsolatedChild(app, page);
         expect(errors).toEqual([]);
       } finally {

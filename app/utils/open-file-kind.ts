@@ -1,0 +1,8 @@
+/** @file Decide whether the destination session should attempt an executable open. */
+type FileFacts = Readonly<{directory: boolean; regular: boolean; executeBit: boolean}>;
+
+/** Example: a POSIX regular file needs an execute bit, while Windows lacks that bit. */
+export function openFileKind(facts: FileFacts, platform: string) {
+  if (facts.directory) return 'directory';
+  return facts.regular && (platform === 'win32' || facts.executeBit) ? 'executable-file' : 'regular-file';
+}

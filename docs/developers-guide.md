@@ -77,6 +77,10 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 ## Package boundaries
 
+`scripts/check-package-boundaries.mjs` uses `scripts/dynamic-imports.mjs` to
+classify dynamic imports and `scripts/native-packages.mjs` to classify native
+packages.
+
 The privileged renderer import rule in `scripts/check-package-boundaries.mjs`
 covers JavaScript and TypeScript under `lib/`, including JSX and module
 variants. There are no renderer exceptions for Electron, `@electron/remote`,
@@ -187,6 +191,22 @@ Package-local build checks are available via:
 
 ## Main-process IPC boundary
 
+Create every terminal window through `createTerminalWindow` in
+`app/ui/terminal-window.ts`. It enforces `nodeIntegration: false`,
+`contextIsolation: true` and `sandbox: true` after decoration. Its
+`preloadPath` selects `preload.e2e.cjs` only when `RUN_E2E=1` and otherwise
+selects `preload.cjs`. See
+[ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
+
+Read `rendererWarningCounts()` in `app/renderer-warning.ts` for rejection
+counts by channel and category. In the renderer, use
+`decoratorCounters.snapshot()` in `lib/utils/renderer-diagnostics.ts` for
+failures by phase and category. Both return process-local copies without paths,
+sender identifiers or plug-in names. Rejected calls end at the validation guard
+before a trusted operation starts. Count those decisions there and keep timing
+spans around the underlying operations, such as configuration reads, to avoid
+counting the same work twice.
+
 `app/renderer-requests.ts` accepts calls only from the registered top frame at
 its expected document URL. Add argument tuples to `shared/src/ipc/requests.ts`
 and run `bun bin/sync-shared-schema.mjs` to update `app/ipc/commands.ts`. The
@@ -199,10 +219,19 @@ main process can independently reject malformed events. It also copies
 channel names in sync. The renderer validates the bootstrap snapshot before
 passing it to decorators.
 
+`app/startup.mts` calls `createOpenPermissionStore` from
+`app/open-permissions.ts` before awaiting configuration. The resulting
+`permissions` store follows each open from event registration through bootstrap
+and session creation. This keeps early grants available to the first window
+without sharing a global store between application instances.
+
 The operating system can send several open events while a decorator loads.
-`app/window-opens.ts` queues them until the renderer signals readiness. The
+`app/startup.mts` registers the listeners before the configuration import.
+`app/window-opens.ts` queues requests until the renderer signals readiness. The
 first ready window drains cold-start requests before its own queued requests.
-Subsequent events go directly to the ready window.
+Subsequent events go directly to the ready window. Reloading queues new
+requests until initialization and never replays the file that created the
+window.
 
 Only the transport adapters access the preload directly. The boundary check
 rejects computed imports and CommonJS module names in the renderer. Its one

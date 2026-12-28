@@ -1,6 +1,8 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
-import {app} from 'electron';
+import {registerWindowOpens} from './window-opens.js';
+import {app, type WebContents} from 'electron';
 
+import {createOpenPermissionStore} from './open-permissions.js';
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink.js';
 import {configWriteState} from './config/config-write-state.js';
 import {createNodeConfigFileSystem} from './config/node-config-file-port.js';
@@ -48,6 +50,8 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
+    const permissions = createOpenPermissionStore<WebContents>();
+    registerWindowOpens(app, permissions);
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the
@@ -60,7 +64,7 @@ export const startApplication = async ({
     // table and every window report through the sink this entry point chose
     // rather than through a channel the configuration root would have to hold.
     const {startMainProcess} = await import('./start.js');
-    startMainProcess({markerSink, fileSystem});
+    startMainProcess({markerSink, fileSystem, permissions});
   } catch (error) {
     // The bounded description keeps a failed start-up diagnosable without
     // repeating a path or a secret the error message may quote. The stage and

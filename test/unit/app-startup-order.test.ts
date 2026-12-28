@@ -142,3 +142,23 @@ test('the app module does not re-run configuration setup below its imports', asy
 
   expect(startSource).not.toMatch(/^\s*config\.setup\(\);/m);
 });
+
+test('Finder listeners are installed synchronously before the first configuration await', async () => {
+  const source = await readSource('app/startup.mts');
+  const start = source.slice(indexOfOrThrow(source, 'export const startApplication'));
+  const permissionStore = indexOfOrThrow(start, 'const permissions = createOpenPermissionStore<WebContents>();');
+  const listener = indexOfOrThrow(start, 'registerWindowOpens(app, permissions);');
+  const firstAwait = indexOfOrThrow(start, 'await ');
+
+  expect(permissionStore).toBeLessThan(listener);
+  expect(listener).toBeLessThan(firstAwait);
+  expect(start).toContain('startMainProcess({markerSink, fileSystem, permissions});');
+
+  const main = await readSource('app/start.ts');
+  expect(main).toContain('windowBootstrapPorts(ownsDocument, permissions)');
+  expect(main).toContain('createWindowFactory(markerSink, diagnostics, execCommand, permissions)');
+  expect(main).not.toContain('registerWindowOpens(app');
+
+  const window = await readSource('app/ui/window.ts');
+  expect(window).toContain('windowSessionPorts(window.webContents, permissions)');
+});

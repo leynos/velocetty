@@ -9,11 +9,9 @@ import {openPathArguments} from './ipc/commands';
 import {windowWarning, warnRenderer, type RendererWarning} from './renderer-warning';
 import {describeOpenFile} from './utils/describe-open-file';
 import {getDecoratedConfig, getDeprecatedConfig} from './plugins';
-import {openPermissions, type OpenPermissionStore, type OpenInspection} from './open-permissions';
+import type {OpenPermissionStore, OpenInspection} from './open-permissions';
 import {rendererEntries} from './renderer-entries';
 import {readWindowBell} from './window-bell';
-
-export {permitOpen} from './open-permissions';
 
 type DocumentEvent = Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>;
 type InspectionResult = Awaited<ReturnType<typeof describeOpenFile>>;
@@ -45,8 +43,11 @@ function profile(sender: WebContents) {
   return win.profileName;
 }
 
-/** Example: construct production ports once with the application document registry. */
-export function windowBootstrapPorts(ownsDocument: WindowBootstrapPorts['ownsDocument']): WindowBootstrapPorts {
+/** Example: construct ports with the document registry and process-owned permissions. */
+export function windowBootstrapPorts(
+  ownsDocument: WindowBootstrapPorts['ownsDocument'],
+  permissions: OpenPermissionStore<WebContents>
+): WindowBootstrapPorts {
   return {
     ipcMain,
     ownsDocument,
@@ -57,7 +58,7 @@ export function windowBootstrapPorts(ownsDocument: WindowBootstrapPorts['ownsDoc
     release,
     readFile,
     inspectFile: describeOpenFile,
-    permissions: openPermissions
+    permissions
   };
 }
 

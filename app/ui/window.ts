@@ -16,6 +16,7 @@ import notify from '../notify';
 import {windowWarning} from '../renderer-warning';
 import createRPC from '../rpc';
 import type {RendererDocumentOwner} from '../renderer-requests';
+import type {OpenPermissionStore} from '../open-permissions';
 import type Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
@@ -23,7 +24,7 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
-import {deliverOpens} from '../window-opens';
+import {createOpenDelivery} from '../window-opens';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
@@ -68,6 +69,44 @@ function createOutputRouter(
   return router;
 }
 
+/** Connects a window's RPC controls and native lifecycle events to their owners. */
+function registerWindowEvents(
+  window: BrowserWindow,
+  rpc: ReturnType<typeof createRPC>,
+  execCommand: CommandDispatcher,
+  outputRouter: SessionOutputRouter
+): void {
+  rpc.on('unmaximize', () => window.unmaximize());
+  rpc.on('maximize', () => window.maximize());
+  rpc.on('minimize', () => window.minimize());
+  rpc.on('open external', ({url}) => void shell.openExternal(url));
+  rpc.on('open context menu', (selection) => {
+    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
+  });
+  rpc.on('open hamburger menu', ({x, y}) => {
+    Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
+  });
+
+  // Keep renderer geometry notifications alongside the native transitions.
+  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
+  window.on('closed', () => outputRouter.closeAll());
+  window.on('maximize', onGeometryChange);
+  window.on('unmaximize', onGeometryChange);
+  window.on('minimize', onGeometryChange);
+  window.on('restore', onGeometryChange);
+  window.on('move', () => {
+    const position = window.getPosition();
+    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
+  });
+  rpc.on('close', () => window.close());
+  rpc.on('command', (command) => {
+    const focusedWindow = BrowserWindow.getFocusedWindow();
+    execCommand(asCommandId(command), focusedWindow!);
+  });
+  rpc.win.on('enter-full-screen', () => rpc.emit('enter full screen'));
+  rpc.win.on('leave-full-screen', () => rpc.emit('leave full screen'));
+}
+
 /**
  * Creates a window and the RPC server that serves it.
  *
@@ -80,13 +119,14 @@ function createOutputRouter(
  *   Keep these named services separate from options_ because the window options
  *   are passed to Electron and plugins. Only the router needs diagnostics.
  * @param ownsDocument - The process registry's owner check for renderer events.
- * @param fn - Runs once the window exists, before it is returned.
+ * @param permissions - The process-owned grants for this window's web contents.
+ * @param fn - Replaces the default session on first renderer initialization.
  * @param profileName - The profile whose configuration the window uses.
  * @returns The window, ready to load its page.
  *
  * @example
  * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, ownsDocument);
+ * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, ownsDocument, permissions);
  * ```
  */
 export function newWindow(
@@ -96,6 +136,7 @@ export function newWindow(
   markerSink: E2EMarkerSink,
   outputDependencies: WindowOutputDependencies,
   ownsDocument: RendererDocumentOwner,
+  permissions: OpenPermissionStore<BrowserWindow['webContents']>,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
@@ -143,19 +184,13 @@ export function newWindow(
     cfg = cfg_;
   });
 
+  const deliver = createOpenDelivery<BrowserWindow>(app, window, fn, (win) => {
+    win.rpc.emit('termgroup add req', {});
+  });
   rpc.on('init', () => {
     window.show();
     updateBackgroundColor();
-
-    // If no callback is passed to createWindow,
-    // a new session will be created by default.
-    if (!fn) {
-      fn = (win: BrowserWindow) => {
-        win.rpc.emit('termgroup add req', {});
-      };
-    }
-
-    deliverOpens<BrowserWindow>(app, window, fn);
+    deliver();
     fetchNotifications(window);
     // auto updates
     if (isDev) {
@@ -172,55 +207,9 @@ export function newWindow(
     profileName,
     configuration: () => cfg,
     warn: windowWarning(window.webContents.id),
-    ports: windowSessionPorts(window.webContents)
+    ports: windowSessionPorts(window.webContents, permissions)
   });
-
-  rpc.on('unmaximize', () => {
-    window.unmaximize();
-  });
-  rpc.on('maximize', () => {
-    window.maximize();
-  });
-  rpc.on('minimize', () => {
-    window.minimize();
-  });
-  rpc.on('open external', ({url}) => {
-    void shell.openExternal(url);
-  });
-  rpc.on('open context menu', (selection) => {
-    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
-  });
-  rpc.on('open hamburger menu', ({x, y}) => {
-    Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
-  });
-  // Same deal as above, grabbing the window titlebar when the window
-  // is maximized on Windows results in unmaximize, without hitting any
-  // app buttons
-  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
-  window.on('closed', () => outputRouter.closeAll());
-  window.on('maximize', onGeometryChange);
-  window.on('unmaximize', onGeometryChange);
-  window.on('minimize', onGeometryChange);
-  window.on('restore', onGeometryChange);
-
-  window.on('move', () => {
-    const position = window.getPosition();
-    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
-  });
-  rpc.on('close', () => {
-    window.close();
-  });
-  rpc.on('command', (command) => {
-    const focusedWindow = BrowserWindow.getFocusedWindow();
-    execCommand(asCommandId(command), focusedWindow!);
-  });
-  // pass on the full screen events from the window to react
-  rpc.win.on('enter-full-screen', () => {
-    rpc.emit('enter full screen');
-  });
-  rpc.win.on('leave-full-screen', () => {
-    rpc.emit('leave full screen');
-  });
+  registerWindowEvents(window, rpc, execCommand, outputRouter);
   const deleteSessions = () => {
     outputRouter.closeAll();
     sessions.forEach((session, key) => {

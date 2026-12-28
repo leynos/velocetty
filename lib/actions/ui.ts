@@ -7,7 +7,8 @@
  */
 import type {OpenPathResult} from '@shared/ipc/bridge';
 import {inspectOpenPath, openPermittedPath} from '../transport/file-transport';
-import {openPath} from './open-path';
+import {type OpenRoute, resolveOpenPath} from './open-path';
+import {errorCategory} from '../utils/renderer-diagnostics';
 import {fileInput, queueFile} from './session-file-transport';
 
 import type parseUrl from 'parse-url';
@@ -230,13 +231,7 @@ export function windowGeometryChange() {
   return refreshFontSmoothing({});
 }
 
-function launchPath(
-  path: string,
-  kind: Parameters<typeof openPath>[1],
-  dispatch: HyperDispatch,
-  createRequestId: () => string
-) {
-  const route = openPath(path, kind);
+function launchPath(route: OpenRoute, dispatch: HyperDispatch, createRequestId: () => string) {
   if (!route.ok) {
     notify('Unable to open file', 'The file name contains a control character or line separator.');
     return;
@@ -269,31 +264,16 @@ function fallbackToDefaultSession(result: OpenPathResult, dispatch: HyperDispatc
 }
 
 async function inspectThenOpenPath(path: string, dispatch: HyperDispatch, createRequestId: () => string) {
-  let inspection: OpenPathResult;
+  let route: Awaited<ReturnType<typeof resolveOpenPath>>;
   try {
-    inspection = await inspectOpenPath(path);
-  } catch {
+    route = await resolveOpenPath(path, inspectOpenPath, openPermittedPath);
+  } catch (error) {
+    console.warn('Renderer file request failed', {category: errorCategory(error)});
     fallbackToDefaultSession({kind: 'unavailable'}, dispatch);
     return;
   }
-  if (inspection.kind === 'not-permitted') {
-    fallbackToDefaultSession(inspection, dispatch);
-    return;
-  }
-
-  let opened: OpenPathResult;
-  try {
-    opened = await openPermittedPath(path);
-  } catch {
-    fallbackToDefaultSession({kind: 'unavailable'}, dispatch);
-    return;
-  }
-  if (opened.kind !== 'described') {
-    fallbackToDefaultSession(opened, dispatch);
-    return;
-  }
-  const kind = opened.executable ? 'executable-file' : 'regular-file';
-  launchPath(path, opened.directory ? 'directory' : kind, dispatch, createRequestId);
+  if ('ok' in route) launchPath(route, dispatch, createRequestId);
+  else fallbackToDefaultSession(route, dispatch);
 }
 
 /** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */

@@ -30,9 +30,20 @@ export function fileErrorCategory(error: unknown) {
   return result.success ? result.data.code : 'unavailable';
 }
 
-/** Example: warnRenderer('window:event', 'invalid-event') reports a closed category. */
-export const warnRenderer: RendererWarning = (channel, category, senderId) =>
-  console.warn('[renderer-request]', {channel, category, senderId});
+/** Example: two rejected requests from different senders share a channel and category counter. */
+export function createRendererWarnings(log: RendererWarning) {
+  const counts = new Map<string, number>();
+  const warn: RendererWarning = (channel, category, senderId) => {
+    const key = `${channel}:${category}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    log(channel, category, senderId);
+  };
+  return {warn, snapshot: () => new Map(counts)};
+}
+
+export const {warn: warnRenderer, snapshot: rendererWarningCounts} = createRendererWarnings(
+  (channel, category, senderId) => console.warn('[renderer-request]', {channel, category, senderId})
+);
 
 /** Example: retain a numeric identifier even if the sender closes during a file read. */
 export function windowWarning(senderId: number, warn: RendererWarning = warnRenderer): RendererWarning {

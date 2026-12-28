@@ -43,8 +43,8 @@ import Notification from '../components/notification';
 
 import {getConfig as getRendererConfig, subscribe as subscribeRendererConfig} from './config';
 import notify from './notify';
+import {decoratorCounters} from './renderer-diagnostics';
 import {
-  errorCategory,
   reportDecoratorFailure,
   serialDecoratorLoader,
   stageDecorators,
@@ -571,7 +571,7 @@ export const loadDecorators = serialDecoratorLoader(async () => {
 /** Example: await reload() to observe the newly committed component cache. */
 export function reload() {
   return loadDecorators().catch((error: unknown) => {
-    console.warn('Renderer decorator reload failed', {category: errorCategory(error)});
+    console.warn('Renderer decorator reload failed', {category: decoratorCounters.record('reload', error)});
     notify('Plugin load error', 'Cannot refresh browser decorators.');
   });
 }

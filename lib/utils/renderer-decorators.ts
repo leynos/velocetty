@@ -1,4 +1,5 @@
 /** @file Stage browser decorators before swapping the renderer hook registry. */
+import {decoratorCounters} from './renderer-diagnostics';
 import {isObject} from '@shared/types/guards';
 
 export type RendererDecoratorEntry = Readonly<{
@@ -16,23 +17,6 @@ export type StagedDecorator<Module extends object = object> = Readonly<{
 }>;
 
 type DecoratorNotification = (title: string, body: string, details?: Readonly<{error?: unknown}>) => void;
-
-const knownErrorNames = new Set([
-  'AggregateError',
-  'EvalError',
-  'Error',
-  'RangeError',
-  'ReferenceError',
-  'SyntaxError',
-  'TypeError',
-  'URIError'
-]);
-
-/** Example: an unrecognized error name is reduced to Error before logging. */
-export const errorCategory = (error: unknown): string => {
-  if (!(error instanceof Error)) return 'UnknownError';
-  return knownErrorNames.has(error.name) ? error.name : 'Error';
-};
 
 const entryUrlForDiagnostics = (url: string): string => {
   try {
@@ -57,7 +41,7 @@ const notifyImportFailure = (entry: RendererDecoratorEntry, error: unknown, noti
   console.warn('Renderer decorator load failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
-    category: errorCategory(error)
+    category: decoratorCounters.record('load', error)
   });
 };
 
@@ -69,7 +53,7 @@ const notifyInvalidModule = (entry: RendererDecoratorEntry, notify: DecoratorNot
   console.warn('Renderer decorator load failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
-    category: 'invalid-module'
+    category: decoratorCounters.record('load', 'invalid-module')
   });
 };
 
@@ -167,6 +151,6 @@ export function reportDecoratorFailure(
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
     phase,
-    category: errorCategory(error)
+    category: decoratorCounters.record(phase, error)
   });
 }

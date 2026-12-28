@@ -3,8 +3,6 @@
  * Inspection queries do not change either multiset; the explicit open command
  * consumes one permit before awaiting filesystem inspection.
  */
-import type {WebContents} from 'electron';
-
 /** A file inspection describes filesystem state without exposing transport data. */
 export type OpenInspection =
   | Readonly<{kind: 'described'; directory: boolean; executable: boolean}>
@@ -38,7 +36,6 @@ function grant<Owner extends object>(store: Grants<Owner>, owner: Owner, path: s
   paths.set(path, (paths.get(path) ?? 0) + 1);
   store.set(owner, paths);
 }
-
 function hasGrant<Owner extends object>(store: Grants<Owner>, owner: Owner, path: string) {
   return (store.get(owner)?.get(path) ?? 0) > 0;
 }
@@ -83,9 +80,3 @@ export function createOpenPermissionStore<Owner extends object>(): OpenPermissio
     }
   };
 }
-
-/** Production store is keyed by WebContents; tests create isolated stores. */
-export const openPermissions = createOpenPermissionStore<WebContents>();
-export const permitOpen = openPermissions.permitOpen;
-export const takeDirectory = openPermissions.takeDirectory;
-export const restoreDirectory = openPermissions.restoreDirectory;

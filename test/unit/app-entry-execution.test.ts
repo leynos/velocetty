@@ -213,6 +213,7 @@ beforeEach(() => {
   output = captureConsole();
   activeConfigStub = recordConfigurationSetup();
   quits = 0;
+  getElectronMock().app.on = () => {};
   getElectronMock().app.quit = () => {
     quits += 1;
   };
@@ -270,11 +271,14 @@ describe('the informational argument branch', () => {
 
 describe('the startup branch', () => {
   test.serial('an ordinary launch initializes the configuration, then starts the app', async () => {
+    getElectronMock().app.on = (name) => {
+      trace.labels.push(name);
+    };
     await runEntryPoint(['--no-sandbox']);
 
     // `config.setup()` must precede the start import: modules below it read the
     // configuration while their own bodies run, so the order is the contract.
-    expect(trace.labels).toEqual(['configuration.setup', 'app.start']);
+    expect(trace.labels).toEqual(['open-file', 'open-url', 'configuration.setup', 'app.start']);
     // Nothing at all is printed, marker lines included: the sink the entry
     // point installed discards every line while the lane flag is unset, so a
     // normal launch cannot contaminate the lane's stream.

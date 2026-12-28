@@ -1,3 +1,4 @@
+/** @file Supply ambient declarations for external modules without usable TypeScript definitions. */
 declare module 'php-escape-shell' {
   export function php_escapeshellcmd(path: string): string;
 }

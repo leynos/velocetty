@@ -1,3 +1,4 @@
+/** @file Augment Electron App and BrowserWindow with pendingOpens, sessions and rpc (Server from app/rpc.ts). */
 import type {Server} from '../app/rpc';
 
 declare global {
