@@ -17,7 +17,7 @@ export type BorderTrialRecord = Readonly<{
 export type BorderDifferenceInput = Readonly<{
   destination: string;
   backend: string;
-  page: Pick<Page, 'screenshot'>;
+  page: Pick<Page, 'screenshot' | 'waitForFunction'>;
   record: BorderTrialRecord;
 }>;
 
@@ -33,6 +33,17 @@ export type BorderEvidenceWriter = Readonly<{
   report: (input: BorderReportInput) => Promise<void>;
 }>;
 
+/** Example: preserve the failing prefix through two animation frames before capturing it. */
+export async function capturePresentedDifference(page: BorderDifferenceInput['page'], destination: string) {
+  const presented = await page.waitForFunction(
+    () => new Promise<boolean>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+    undefined,
+    {timeout: 2000}
+  );
+  await presented.dispose();
+  await page.screenshot({path: path.join(destination, 'difference.png'), timeout: 5000});
+}
+
 /** Example: fileBorderEvidenceWriter stores a JSON report and failure crops in the requested destination. */
 export const fileBorderEvidenceWriter: BorderEvidenceWriter = {
   difference: async ({destination, backend, page, record}) => {
@@ -40,7 +51,7 @@ export const fileBorderEvidenceWriter: BorderEvidenceWriter = {
       path.join(destination, 'difference.json'),
       JSON.stringify({backend, trial: record.trial, trace: record.trace, observed: record.observed})
     );
-    await page.screenshot({path: path.join(destination, 'difference.png')});
+    await capturePresentedDifference(page, destination);
   },
   report: async ({destination, backend, passes, trials}) => {
     await writeFile(path.join(destination, 'border.json'), JSON.stringify({backend, passes, trials}));

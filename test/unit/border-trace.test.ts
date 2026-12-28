@@ -4,6 +4,7 @@
  * verifies the assertion and evidence boundaries used by the runner.
  */
 import {expect, test} from 'bun:test';
+import {z} from 'zod';
 import type {Page} from 'playwright';
 import {classifyBackend, retainTrialFailure, runBorderWithPorts, type BorderRunPorts} from '../replay/border';
 import {replayBackendSettings} from '../replay/backend-settings';
@@ -11,7 +12,7 @@ import {compareTrial} from '../replay/border-comparison';
 import {readBorderObservation, type BorderObservation, type BorderRawObservation} from '../replay/border-reader';
 import type {BorderTraceStep, BorderTrial} from '../replay/border-trace';
 import {borderTrace, variations} from '../replay/border-trace';
-import type {BorderTrialRecord} from '../replay/border-evidence';
+import {capturePresentedDifference, type BorderTrialRecord} from '../replay/border-evidence';
 
 const actionInputs = {print: 'x', return: '\r', left: '\x1B[D', erase: '\x1B[K'} as const;
 type ExpectedStage = 'margin' | 'action' | 'followup';
@@ -333,7 +334,7 @@ test('failed evidence recording cannot replace the original comparison error', a
       input: {
         destination: '/unused',
         backend: 'Canvas',
-        page: {screenshot: async () => Buffer.alloc(0)},
+        page: fakePage(),
         record: {
           trial: {cols: 80, rows: 24, region: false, wrap: true, action: 'print'},
           trace,
@@ -344,4 +345,30 @@ test('failed evidence recording cannot replace the original comparison error', a
     })
   ).rejects.toBe(original);
   expect(warningCalled).toBe(true);
+});
+
+test('a failure screenshot waits for bounded presentation before the trace can advance', async () => {
+  const events: string[] = [];
+  const ready = Promise.withResolvers<void>();
+  const page = {
+    waitForFunction: async (_fn: unknown, _arg: unknown, options: {timeout: number}) => {
+      events.push(`paint:${options.timeout}`);
+      await ready.promise;
+      return {
+        dispose: async () => {
+          events.push('dispose');
+        }
+      };
+    },
+    screenshot: async () => {
+      events.push('capture');
+      return Buffer.alloc(0);
+    }
+  };
+  // SAFETY: the double models only the two browser operations used during failure capture.
+  const pending = capturePresentedDifference(z.custom<Page>((value) => value === page).parse(page), '/unused');
+  expect(events).toEqual(['paint:2000']);
+  ready.resolve();
+  await pending;
+  expect(events).toEqual(['paint:2000', 'dispose', 'capture']);
 });
