@@ -12,6 +12,10 @@ local terminal available. If OpenSSH cannot start and the window has no
 session, Velocetty requests a local terminal and shows a notification. Once
 OpenSSH starts, a failed connection never triggers a local shell retry.
 
+Use a DNS name (`ssh://alice@server.example:2222`), a dotted IPv4 address
+(`ssh://192.0.2.1`) or a bracketed IPv6 address (`ssh://[2001:db8::1]:2222`).
+Keep both brackets around an IPv6 address even when you omit the port.
+
 Notification links accept HTTP and HTTPS only. Other destinations are removed
 while the message remains visible. See the
 [user guide](users-guide.md#opening-ssh-links).

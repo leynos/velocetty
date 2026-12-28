@@ -113,7 +113,8 @@ type BrowserPluginModule = hyperPlugin & Partial<Record<ComponentHook, PluginHoo
 import {readWindowOrThrow, hasBridge} from '../transport/window-bridge';
 let modules: StagedDecorator<BrowserPluginModule>[] = [];
 const decoratorCounters = createDecoratorCounters();
-const decoratorFailurePorts: DecoratorFailurePorts = {
+const decoratorFailurePorts: DecoratorFailurePorts & {readonly notify: typeof notify} = {
+  notify,
   counters: decoratorCounters,
   warn: (...details) => console.warn(...details)
 };
@@ -551,7 +552,7 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
     try {
       entry.mod.onRendererUnload?.(globalThis);
     } catch (error) {
-      reportDecoratorFailure(notify, entry, 'unload', error, decoratorFailurePorts);
+      reportDecoratorFailure({entry, phase: 'unload', error}, decoratorFailurePorts);
     }
   }
   initializePluginCaches();
@@ -563,7 +564,7 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
       registerPluginHooks(entry.mod, entry.name, entry.version);
       modules.push(entry);
     } catch (error) {
-      reportDecoratorFailure(notify, entry, 'registration', error, decoratorFailurePorts);
+      reportDecoratorFailure({entry, phase: 'registration', error}, decoratorFailurePorts);
     }
   }
   decorated = {};

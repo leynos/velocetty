@@ -162,13 +162,18 @@ export function serialDecoratorLoader<Arguments extends unknown[], Result>(
 
 /** Reports a renderer lifecycle failure with its original error for diagnostics. */
 export function reportDecoratorFailure(
-  notify: DecoratorNotification,
-  entry: Pick<StagedDecorator<object>, 'name' | 'url'>,
-  phase: 'unload' | 'registration',
-  error: unknown,
-  ports: DecoratorFailurePorts
+  {
+    entry,
+    phase,
+    error
+  }: Readonly<{
+    entry: Pick<StagedDecorator<object>, 'name' | 'url'>;
+    phase: 'unload' | 'registration';
+    error: unknown;
+  }>,
+  ports: DecoratorFailurePorts & Readonly<{notify: DecoratorNotification}>
 ): void {
-  notify(
+  ports.notify(
     'Plugin load error',
     `Plugin ${entry.name} failed during renderer ${phase}. Check Developer Tools for details.`,
     {error}
