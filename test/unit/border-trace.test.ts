@@ -204,10 +204,11 @@ test('readBorderObservation preserves viewport, scrollback and wraparound mode',
   });
 });
 
-test('runBorderWithPorts retains only the first failing trace prefix', async () => {
-  const observedPrefixLengths: number[] = [];
+test('runBorderWithPorts captures a failed checkpoint before observing the next input', async () => {
+  const observedStepNames: string[] = [];
   let retained: BorderTrialRecord | undefined;
   let reportCalled = false;
+  let finishCalled = false;
   const ports: BorderRunPorts = {
     evidence: {
       difference: async ({record}) => {
@@ -219,23 +220,53 @@ test('runBorderWithPorts retains only the first failing trace prefix', async () 
     },
     logger: {log: () => {}, warn: () => {}},
     detectBackend: async () => 'DOM',
-    observe: async (_page, _trial, steps) => {
-      observedPrefixLengths.push(steps.length);
-      return mutateObservation({
-        observed: steps.map(({expected}) => expected),
-        checkpoint: steps.length - 1,
-        update: (checkpoint) => ({...checkpoint, base: checkpoint.base + 1})
-      });
+    observe: async (_page, _trial, step) => {
+      observedStepNames.push(step.name);
+      return {...step.expected, base: step.expected.base + 1};
+    },
+    finish: async () => {
+      finishCalled = true;
     }
   };
 
   await expect(
     runBorderWithPorts({page: fakePage(), destination: '/unused', passes: 1, requested: 'dom', ports})
   ).rejects.toThrow();
-  expect(observedPrefixLengths).toEqual([1]);
+  expect(observedStepNames).toEqual(['margin']);
   expect(retained?.trace.map(({name}) => name)).toEqual(['margin']);
   expect(retained?.observed).toHaveLength(1);
   expect(reportCalled).toBe(false);
+  expect(finishCalled).toBe(true);
+});
+
+test('runBorderWithPorts never replays a passing margin before later checkpoints', async () => {
+  const marginReads = new Map<string, number>();
+  let reportedTrials = 0;
+  const ports: BorderRunPorts = {
+    evidence: {
+      difference: async () => {},
+      report: async ({trials}) => {
+        reportedTrials = trials.length;
+      }
+    },
+    logger: {log: () => {}, warn: () => {}},
+    detectBackend: async () => 'DOM',
+    observe: async (_page, trial, step) => {
+      if (step.name !== 'margin') return step.expected;
+      const key = JSON.stringify(trial);
+      const readCount = (marginReads.get(key) ?? 0) + 1;
+      marginReads.set(key, readCount);
+      // Model the intermittent longer-prefix failure from the review: a second
+      // margin observation would now be wrong even though the first one passed.
+      return readCount === 1 ? step.expected : {...step.expected, base: step.expected.base + 1};
+    }
+  };
+
+  await runBorderWithPorts({page: fakePage(), destination: '/unused', passes: 1, ports});
+
+  expect([...marginReads.values()]).toHaveLength(32);
+  expect([...marginReads.values()].every((readCount) => readCount === 1)).toBe(true);
+  expect(reportedTrials).toBe(32);
 });
 
 test('runBorderWithPorts rejects a requested backend that differs from the mounted renderer', async () => {
@@ -246,7 +277,7 @@ test('runBorderWithPorts rejects a requested backend that differs from the mount
     detectBackend: async () => 'DOM',
     observe: async () => {
       observationStarted = true;
-      return [];
+      throw new Error('Backend mismatch should stop before observation');
     }
   };
 

@@ -13,7 +13,7 @@ import {
   type BorderEvidenceWriter,
   type BorderTrialRecord
 } from './border-evidence';
-import {resetAndWriteBorderTrace} from './border-probe';
+import {finishBorderTrace, observeBorderStep} from './border-probe';
 import type {BorderObservation} from './border-reader';
 import {borderTrace, variations, type BorderTraceStep, type BorderTrial} from './border-trace';
 
@@ -26,13 +26,16 @@ export type BorderLogger = Pick<Console, 'log' | 'warn'>;
 export type BorderTraceObserver = (
   page: Page,
   trial: BorderTrial,
-  steps: readonly BorderTraceStep[]
-) => Promise<BorderObservation[]>;
+  step: BorderTraceStep,
+  isFirst: boolean
+) => Promise<BorderObservation>;
+export type BorderTraceFinisher = (page: Page) => Promise<void>;
 export type BorderBackendDetector = (page: Page) => Promise<BorderBackend>;
 export type BorderRunPorts = Readonly<{
   evidence: BorderEvidenceWriter;
   logger: BorderLogger;
   observe?: BorderTraceObserver;
+  finish?: BorderTraceFinisher;
   detectBackend?: BorderBackendDetector;
 }>;
 export type BorderRunRequest = Readonly<{
@@ -44,6 +47,7 @@ export type BorderRunRequest = Readonly<{
 }>;
 
 const defaultPorts: BorderRunPorts = {evidence: fileBorderEvidenceWriter, logger: console};
+const noTraceFinish: BorderTraceFinisher = async () => {};
 
 /** Example: classifyBackend({contexts: 0, domRows: 1, canvases: 1}) returns DOM. */
 export function classifyBackend({
@@ -104,16 +108,89 @@ async function checkTrial({
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord> {
   const trace = borderTrace(trial);
-  const observe = ports.observe ?? resetAndWriteBorderTrace;
-  for (let index = 0; index < trace.length; index += 1) {
-    const prefix = trace.slice(0, index + 1);
-    const observed = await observe(page, trial, prefix);
-    const record = {trial, trace: prefix, observed};
-    const comparison = compareTrial(prefix, observed);
-    await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
-    if (index === trace.length - 1) return record;
+  const observe = ports.observe ?? observeBorderStep;
+  const finish = ports.finish ?? (ports.observe ? noTraceFinish : finishBorderTrace);
+  let record: BorderTrialRecord | undefined;
+  let traceFailed = false;
+  let traceError: unknown;
+  try {
+    const observations: BorderObservation[] = [];
+    for (const [index, step] of trace.entries()) {
+      const checkpoint = await checkCheckpoint({
+        page,
+        trial,
+        step,
+        index,
+        trace,
+        observations,
+        destination,
+        backend,
+        observe,
+        ports
+      });
+      observations.push(checkpoint.observation);
+      record = checkpoint.record;
+    }
+  } catch (error) {
+    traceFailed = true;
+    traceError = error;
   }
-  throw new Error('Delayed-wrap trace contained no checkpoints');
+
+  await finishTrace({page, finish, traceFailed, traceError});
+  if (!record) throw new Error('Delayed-wrap trace contained no checkpoints');
+  return record;
+}
+
+async function finishTrace({
+  page,
+  finish,
+  traceFailed,
+  traceError
+}: Readonly<{
+  page: Page;
+  finish: BorderTraceFinisher;
+  traceFailed: boolean;
+  traceError: unknown;
+}>): Promise<void> {
+  try {
+    await finish(page);
+  } catch (finishError) {
+    // Evidence captures the failing state before cleanup; keep its assertion as the failure.
+    if (!traceFailed) throw finishError;
+  }
+  if (traceFailed) throw traceError;
+}
+
+async function checkCheckpoint({
+  page,
+  trial,
+  step,
+  index,
+  trace,
+  observations,
+  destination,
+  backend,
+  observe,
+  ports
+}: Readonly<{
+  page: Page;
+  trial: BorderTrial;
+  step: BorderTraceStep;
+  index: number;
+  trace: readonly BorderTraceStep[];
+  observations: readonly BorderObservation[];
+  destination: string;
+  backend: BorderBackend;
+  observe: BorderTraceObserver;
+  ports: BorderRunPorts;
+}>): Promise<Readonly<{observation: BorderObservation; record: BorderTrialRecord}>> {
+  const observation = await observe(page, trial, step, index === 0);
+  const prefix = trace.slice(0, index + 1);
+  const observed = [...observations, observation];
+  const record = {trial, trace: prefix, observed};
+  const comparison = compareTrial(prefix, observed);
+  await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
+  return {observation, record};
 }
 
 async function collectBorderTrials({

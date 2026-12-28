@@ -1,83 +1,90 @@
 /**
- * @file Drive delayed-wrap inputs inside the renderer and capture raw checkpoints.
- * The page-owned probe is resolved only at the Playwright boundary; the driver
- * receives its terminal explicitly and the pure reader shapes returned data.
+ * @file Drive delayed-wrap inputs one checkpoint at a time and capture raw buffers.
+ * The runner compares each returned observation before asking the probe to write
+ * the next input, so a failure capture still shows the failing checkpoint.
  */
 import type {Page} from 'playwright';
-import {borderTrace, type BorderTraceStep, type BorderTrial} from './border-trace';
+import type {BorderTraceStep, BorderTrial} from './border-trace';
 import {readBorderObservation, type BorderObservation, type BorderRawObservation} from './border-reader';
 
-/** Example: resetAndWriteBorderTrace(page, trial, prefix) observes only that failing prefix. */
-export async function resetAndWriteBorderTrace(
+type Terminal = typeof globalThis.__baudProbe.term;
+type Resize = Terminal['resize'];
+type SuspendedResize = Resize & Readonly<{restoreResize: Resize}>;
+
+/** Example: observeBorderStep(page, trial, step, true) resets then captures that step. */
+export async function observeBorderStep(
   page: Page,
   trial: BorderTrial,
-  steps: readonly BorderTraceStep[] = borderTrace(trial)
-): Promise<BorderObservation[]> {
+  step: BorderTraceStep,
+  isFirst: boolean
+): Promise<BorderObservation> {
   const raw = await page.evaluate(
-    async ({steps, settings}) => {
+    ({step, settings, isFirst}) => {
       const {term, writes} = globalThis.__baudProbe;
-      let resizeIsSuspended = false;
-      return resetAndWriteTrace(term, writes, steps, settings);
+      const resizeRestoreKey = 'restoreResize';
+      if (isFirst) {
+        restoreResize(term);
+        term.resize(settings.cols, settings.rows);
+        suspendResize(term);
+        term.reset();
+        writes.length = 0;
+      } else if (!Object.hasOwn(term.resize, resizeRestoreKey)) {
+        throw new Error('Delayed-wrap trace lost its suspended terminal resize');
+      }
 
-      async function resetAndWriteTrace(
-        terminal: typeof globalThis.__baudProbe.term,
-        writes: typeof globalThis.__baudProbe.writes,
-        trace: typeof steps,
-        current: typeof settings
-      ): Promise<BorderRawObservation[]> {
-        terminal.resize(current.cols, current.rows);
-        return withResizeSuspended(terminal, async () => {
-          terminal.reset();
-          writes.length = 0;
-          const observations: BorderRawObservation[] = [];
-          for (const {input} of trace) {
-            await new Promise<void>((resolve) => terminal.write(input, resolve));
-            observations.push(readTerminalBuffer(terminal));
-          }
-          return observations;
+      return new Promise<BorderRawObservation>((resolve) => {
+        term.write(step.input, () => {
+          const buffer = term.buffer.active;
+          const viewport = Array.from({length: settings.rows}, (_, index) =>
+            buffer.getLine(buffer.baseY + index)?.translateToString(false)
+          );
+          const scrollback = Array.from({length: buffer.baseY}, (_, index) =>
+            buffer.getLine(index)?.translateToString(false)
+          );
+          resolve({
+            cursorX: buffer.cursorX,
+            cursorY: buffer.cursorY,
+            base: buffer.baseY,
+            wrapped: buffer.getLine(buffer.baseY + buffer.cursorY)?.isWrapped,
+            wraparoundMode: term.modes.wraparoundMode,
+            viewport,
+            scrollback,
+            region: settings.region
+          });
         });
+      });
+
+      function suspendResize(terminal: Terminal): void {
+        const suspendedResize: SuspendedResize = Object.assign((_cols: number, _rows: number) => {}, {
+          restoreResize: terminal.resize
+        });
+        terminal.resize = suspendedResize;
       }
 
-      async function withResizeSuspended<T>(
-        terminal: typeof globalThis.__baudProbe.term,
-        operation: () => Promise<T>
-      ): Promise<T> {
-        // Refit callbacks can run between parser writes; restore the method even on failure.
-        const originalResize = terminal.resize;
-        resizeIsSuspended = true;
-        terminal.resize = (...dimensions) => {
-          if (resizeIsSuspended) return;
-          originalResize(...dimensions);
-        };
-        try {
-          return await operation();
-        } finally {
-          resizeIsSuspended = false;
-          terminal.resize = originalResize;
-        }
+      function isResizeSuspended(resize: Resize): resize is SuspendedResize {
+        return Object.hasOwn(resize, resizeRestoreKey);
       }
 
-      function readTerminalBuffer(terminal: typeof globalThis.__baudProbe.term): BorderRawObservation {
-        const buffer = terminal.buffer.active;
-        const viewport = Array.from({length: settings.rows}, (_, index) =>
-          buffer.getLine(buffer.baseY + index)?.translateToString(false)
-        );
-        const scrollback = Array.from({length: buffer.baseY}, (_, index) =>
-          buffer.getLine(index)?.translateToString(false)
-        );
-        return {
-          cursorX: buffer.cursorX,
-          cursorY: buffer.cursorY,
-          base: buffer.baseY,
-          wrapped: buffer.getLine(buffer.baseY + buffer.cursorY)?.isWrapped,
-          wraparoundMode: terminal.modes.wraparoundMode,
-          viewport,
-          scrollback,
-          region: settings.region
-        };
+      function restoreResize(terminal: Terminal): void {
+        const resize = terminal.resize;
+        if (isResizeSuspended(resize)) terminal.resize = resize.restoreResize;
       }
     },
-    {steps, settings: trial}
+    {step, settings: trial, isFirst}
   );
-  return raw.map((observation) => readBorderObservation(observation));
+  return readBorderObservation(raw);
+}
+
+/** Example: finishBorderTrace(page) restores the resize method after the final checkpoint. */
+export async function finishBorderTrace(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const {term} = globalThis.__baudProbe;
+    const resizeRestoreKey = 'restoreResize';
+    const resize = term.resize;
+    if (isResizeSuspended(resize)) term.resize = resize.restoreResize;
+
+    function isResizeSuspended(candidate: Resize): candidate is SuspendedResize {
+      return Object.hasOwn(candidate, resizeRestoreKey);
+    }
+  });
 }
