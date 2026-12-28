@@ -23,6 +23,7 @@ function parseAddress(raw: string) {
 
 /** Example: sshLaunch('ssh://me@host:22') supplies separate login, port and host arguments. */
 export function sshLaunch(raw: string) {
+  if (raw.length > 2048) return;
   const address = parseAddress(raw);
   if (!address || !validHost(address.hostname)) return;
   const {username, hostname, port} = address;
@@ -37,3 +38,5 @@ export function sshLaunch(raw: string) {
       : '/usr/bin/ssh';
   return {kind: 'ssh' as const, shell, shellArgs};
 }
+
+export type SshLaunch = NonNullable<ReturnType<typeof sshLaunch>>;

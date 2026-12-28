@@ -8,7 +8,6 @@
 import {stat} from 'node:fs';
 import type {Stats} from 'node:fs';
 
-import {sshLaunch} from './ssh-launch';
 import {php_escapeshellcmd as escapeShellCmd} from 'php-escape-shell';
 
 import {
@@ -27,7 +26,6 @@ import {
   UI_OPEN_FILE,
   UI_ENTER_FULLSCREEN,
   UI_LEAVE_FULLSCREEN,
-  UI_OPEN_SSH_URL,
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
@@ -135,9 +133,11 @@ const findChildSessions = (termGroups: ITermGroups, uid: string): string[] => {
   return childSessions;
 };
 
+type PaneDirection = typeof UI_MOVE_NEXT_PANE | typeof UI_MOVE_PREV_PANE;
+
 // Get the index of the next or previous group,
 // depending on the movement direction:
-const getNeighbourIndex = (groups: string[], uid: string, type: string) => {
+const getNeighbourIndex = (groups: string[], uid: string, type: PaneDirection) => {
   if (type === UI_MOVE_NEXT_PANE) {
     return (groups.indexOf(uid) + 1) % groups.length;
   }
@@ -145,7 +145,7 @@ const getNeighbourIndex = (groups: string[], uid: string, type: string) => {
   return (groups.indexOf(uid) + groups.length - 1) % groups.length;
 };
 
-function moveToNeighbourPane(type: typeof UI_MOVE_NEXT_PANE | typeof UI_MOVE_PREV_PANE) {
+function moveToNeighbourPane(type: PaneDirection) {
   return () => (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type,
@@ -304,19 +304,6 @@ export function enterFullScreen(): HyperActions {
 export function leaveFullScreen(): HyperActions {
   return {
     type: UI_LEAVE_FULLSCREEN
-  };
-}
-
-export function openSSH({sshUrl}: {sshUrl: string}) {
-  return (dispatch: HyperDispatch) => {
-    const launch = sshLaunch(sshUrl);
-    if (!launch) return;
-    dispatch({
-      type: UI_OPEN_SSH_URL,
-      effect() {
-        transport.emit('new', launch);
-      }
-    });
   };
 }
 

@@ -844,7 +844,9 @@ accepts Electron's second-instance events when a single-instance owner supplies
 them. macOS delivers `open-url`. The first window drains early callbacks once.
 A selected window queues activations until its renderer sends RPC `init`,
 including during a full navigation. In-page navigation keeps the current
-receiver. `sshLaunch` in `lib/actions/ssh-launch.ts` validates the URL and
+receiver. The main process calls `sshLaunch` in `app/utils/ssh-launch.ts`
+before replacing a default session. Invalid URLs leave the default terminal
+available. Main passes a validated launch directly to `window.launchSsh` and
 supplies the fixed OpenSSH path, separate arguments and `kind: 'ssh'`. The PTY
 does not receive synthesized shell input.
 

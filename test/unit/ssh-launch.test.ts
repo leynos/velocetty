@@ -1,7 +1,7 @@
 /** @file Verify literal SSH launch arguments without opening a connection. */
 import {notificationLink} from '../../app/utils/notification-link';
 import {expect, test} from 'bun:test';
-import {sshLaunch} from '../../lib/actions/ssh-launch';
+import {sshLaunch} from '../../app/utils/ssh-launch';
 
 test('SSH launches directly with separate connection fields', () => {
   const launch = sshLaunch('ssh://alice@example.org:2222/');

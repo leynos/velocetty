@@ -4,16 +4,16 @@ import {expect, test} from 'bun:test';
 import {deliverOpens} from '../../app/window-opens';
 import {registerDesktopOpens} from '../../app/desktop-opens';
 import {sshArgument} from '../../app/utils/ssh-arguments';
-import {sshLaunch} from '../../lib/actions/ssh-launch';
+import {sshLaunch, type SshLaunch} from '../../app/utils/ssh-launch';
 
 function desktop(platform: string, args: string[]) {
   // SAFETY: Only Electron's event registration and window callback ports are used.
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model the Electron App event API.
   const app = new EventEmitter() as Electron.App;
   const urls: string[] = [];
-  // SAFETY: The fake supplies the sole renderer event port used by desktop routing.
+  // SAFETY: The fake supplies the main SSH launch port used by desktop routing.
   const window = Object.assign({} as Electron.BrowserWindow, {
-    rpc: {emit: (_channel: string, url: string) => urls.push(url)}
+    launchSsh: (launch: SshLaunch) => urls.push(launch.shellArgs.join(' '))
   });
   registerDesktopOpens(app, platform, args);
   return {app, urls, window};
@@ -27,7 +27,7 @@ for (const platform of ['win32', 'linux']) {
     deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
     app.getLastFocusedWindow = () => window;
     app.emit('second-instance', {}, ['hyper', 'ssh://host2']);
-    expect(urls).toEqual([url, 'ssh://host2']);
+    expect(urls).toEqual(['-l alice -p 22 host.example.', 'host2']);
     expect(sshLaunch(url)).toMatchObject({kind: 'ssh', shellArgs: ['-l', 'alice', '-p', '22', 'host.example.']});
   });
 }
@@ -38,7 +38,7 @@ test('only the final desktop URL is considered and macOS waits for open-url', ()
   const {app, urls, window} = desktop('darwin', ['hyper', 'ssh://unused']);
   for (const name of ['first', 'second']) app.emit('open-url', {preventDefault() {}}, `ssh://${name}`);
   deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
-  expect(urls).toEqual(['ssh://first', 'ssh://second']);
+  expect(urls).toEqual(['first', 'second']);
 });
 
 test('a focused window buffers gestures through init and reload exactly once', () => {
@@ -53,7 +53,17 @@ test('a focused window buffers gestures through init and reload exactly once', (
   send('third');
   window.pendingOpens = [];
   send('fourth');
-  expect(urls).toEqual(['ssh://first', 'ssh://second', 'ssh://third']);
+  expect(urls).toEqual(['first', 'second', 'third']);
   ready();
-  expect(urls.slice(3)).toEqual(['default', 'ssh://fourth']);
+  expect(urls.slice(3)).toEqual(['default', 'fourth']);
+});
+
+test('a refused cold activation leaves the default terminal available', () => {
+  for (const platform of ['linux', 'win32', 'darwin']) {
+    const url = 'ssh://example.org/not-a-host';
+    const {app, urls, window} = desktop(platform, ['hyper', url]);
+    if (platform === 'darwin') app.emit('open-url', {preventDefault() {}}, url);
+    deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
+    expect(urls).toEqual(['default']);
+  }
 });

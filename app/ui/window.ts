@@ -1,4 +1,5 @@
 /** @file Creates and manages the main application window. */
+import type {SshLaunch} from '../utils/ssh-launch';
 import {createOpenDelivery} from '../window-opens';
 import {URL, fileURLToPath} from 'node:url';
 
@@ -58,6 +59,22 @@ function createOutputRouter(
   );
   router.register(rpc);
   return router;
+}
+
+function registerWindowGeometry(window: BrowserWindow, rpc: ReturnType<typeof createRPC>) {
+  // Same deal as above, grabbing the window titlebar when the window
+  // is maximized on Windows results in unmaximize, without hitting any
+  // app buttons
+  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
+  window.on('maximize', onGeometryChange);
+  window.on('unmaximize', onGeometryChange);
+  window.on('minimize', onGeometryChange);
+  window.on('restore', onGeometryChange);
+
+  window.on('move', () => {
+    const position = window.getPosition();
+    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
+  });
 }
 
 /**
@@ -152,7 +169,7 @@ export function newWindow(
     }
   });
 
-  function createSession(extraOptions: sessionExtraOptions = {}) {
+  function createSession(extraOptions: sessionExtraOptions = {}, ssh?: SshLaunch) {
     const uid = uuidv4();
     const extraOptionsFiltered = parseSessionExtraOptions(extraOptions);
 
@@ -176,16 +193,17 @@ export function newWindow(
         uid: asSessionId(uid)
       }
     );
-    const options = decorateSessionOptions(defaultOptions);
+    const decorated = decorateSessionOptions(defaultOptions);
+    const options = ssh ? {...decorated, ...ssh} : decorated;
     const DecoratedSession = decorateSessionClass(Session);
     const session = new DecoratedSession(options);
     sessions.set(uid, session);
     return {session, options};
   }
 
-  rpc.on('new', (extraOptions) => {
+  function addSession(extraOptions: sessionExtraOptions, ssh?: SshLaunch) {
     try {
-      const {session, options} = createSession(extraOptions);
+      const {session, options} = createSession(extraOptions, ssh);
 
       sessions.set(options.uid, session);
       outputRouter.attach(options.uid, session);
@@ -217,7 +235,9 @@ export function newWindow(
 
       throw error;
     }
-  });
+  }
+  rpc.on('new', (options) => addSession(options));
+  window.launchSsh = (launch) => addSession({}, launch);
 
   rpc.on('exit', ({uid}) => {
     const session = sessions.get(uid);
@@ -274,20 +294,8 @@ export function newWindow(
   rpc.on('open hamburger menu', ({x, y}) => {
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
   });
-  // Same deal as above, grabbing the window titlebar when the window
-  // is maximized on Windows results in unmaximize, without hitting any
-  // app buttons
-  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
   window.on('closed', () => outputRouter.closeAll());
-  window.on('maximize', onGeometryChange);
-  window.on('unmaximize', onGeometryChange);
-  window.on('minimize', onGeometryChange);
-  window.on('restore', onGeometryChange);
-
-  window.on('move', () => {
-    const position = window.getPosition();
-    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
-  });
+  registerWindowGeometry(window, rpc);
   rpc.on('close', () => {
     window.close();
   });

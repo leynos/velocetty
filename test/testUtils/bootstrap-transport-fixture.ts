@@ -48,7 +48,6 @@ import {
   UI_MOVE_RIGHT,
   UI_MOVE_TO,
   UI_OPEN_FILE,
-  UI_OPEN_SSH_URL,
   UI_WINDOW_GEOMETRY_CHANGED,
   UI_WINDOW_MOVE
 } from '@shared/constants/ui';
@@ -290,7 +289,6 @@ const uiActions = {
   moveToNextPane: thunk('moveToNextPane', () => ({type: UI_MOVE_NEXT_PANE})),
   moveToPreviousPane: thunk('moveToPreviousPane', () => ({type: UI_MOVE_PREV_PANE})),
   openFile: thunk('openFile', () => ({type: UI_OPEN_FILE})),
-  openSSH: thunk('openSSH', () => ({type: UI_OPEN_SSH_URL})),
   windowGeometryUpdated: action('windowGeometryUpdated', ({isMaximized}: {isMaximized: boolean}) => ({
     type: UI_WINDOW_GEOMETRY_CHANGED,
     isMaximized

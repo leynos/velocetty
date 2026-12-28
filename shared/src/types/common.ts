@@ -49,7 +49,6 @@ export type Session = {
 
 /** Optional arguments accepted when creating or splitting sessions. */
 export type sessionExtraOptions = {
-  kind?: 'ssh';
   cwd?: string;
   splitDirection?: 'HORIZONTAL' | 'VERTICAL';
   activeUid?: SessionId | null;
@@ -121,7 +120,6 @@ export type RendererEvents = {
   ready: never;
   'add notification': {text: string; url: string | null; dismissable: boolean};
   'update available': {releaseNotes: string; releaseName: string; releaseUrl: string; canInstall: boolean};
-  'open ssh': string;
   'open file': {path: string};
   'move jump req': number | 'last';
   'reset fontSize req': never;
