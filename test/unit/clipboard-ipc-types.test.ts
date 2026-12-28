@@ -1,4 +1,9 @@
-/** @file Check clipboard argument branding and reply types during type checking. */
+/**
+ * @file Check the renderer contract in shared/src/types/clipboard.ts.
+ *
+ * Compile-time cases guard the session ID brand and nullable text reply used
+ * by the clipboard.readFileArguments IPC handler in app/clipboard.ts.
+ */
 import {expect, test} from 'bun:test';
 import type {ClipboardIpcCommands} from '@shared/types/clipboard';
 import type {SessionId} from '@shared/types/common';

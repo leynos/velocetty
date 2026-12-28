@@ -1275,7 +1275,12 @@ an empty reply triggers another read.
 Run `bun test --isolate test/unit/clipboard-*.test.ts` for the adapter,
 resolver and contract tests. After building the app on Linux with PowerShell
 and Xvfb installed, run
-`RUN_E2E=1 bun test test/e2e/clipboard-paste.e2e.test.ts`.
+`RUN_E2E=1 bun test test/e2e/clipboard-paste.e2e.test.ts`. The private X server
+isolates the clipboard. The shell fixture checks literal arguments in Bash and
+PowerShell. The UI fixture right-clicks a terminal with quick edit enabled and
+waits for the PTY echo before submitting the command. It checks the resulting
+arguments on disk. This exercises Linux quick edit. Native file-list
+interception still needs verification on Windows and macOS.
 
 ## Terminal output during hide and restore
 

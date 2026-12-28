@@ -1,4 +1,11 @@
-/** @file Resolve a clipboard snapshot against the live destination of a paste. */
+/**
+ * @file Resolve a paste snapshot into shell-quoted arguments for its destination session.
+ *
+ * The IPC handler in app/clipboard.ts supplies the snapshot reader from
+ * clipboard-paths.ts. After the read, recheck the window and session before
+ * using foreground-shell.ts to identify the shell and shell-quoting.ts to
+ * produce literal arguments or a bounded refusal reason.
+ */
 import {lookupForeground, type DropSession, type ForegroundPorts} from './foreground-shell';
 import {literalResult, type Report, type ShellTarget} from './shell-quoting';
 import type {ClipboardSnapshot} from './clipboard-paths';
