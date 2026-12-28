@@ -78,6 +78,40 @@ def extracted(package: Path, folder: Path):
     yield folder
 
 
+def require_file(path: Path, permission: int) -> None:
+    """Reject directories and inaccessible payload files before launching Electron."""
+    if not path.is_file() or not os.access(path, permission):
+        raise ValueError(f"Missing or inaccessible Linux file: {path}")
+
+
+def verify_launcher(entry: Path) -> None:
+    """Check the native launcher and the modules loaded only on WSLg."""
+    helpers = entry.parent / "resources/bin"
+    for name in ("hyper-launch", "hyper-start.mjs", "hyper-ozone.mjs"):
+        require_file(helpers / name, os.R_OK)
+    template = (helpers / "hyper-launch").read_bytes()
+    if not template or entry.read_bytes() != template:
+        raise ValueError(f"Unexpected Linux launcher: {entry}")
+
+
+def linux_runtime(entry: Path) -> Path:
+    """Find the ELF behind hyper. A WSLg launcher must match its packaged copy."""
+    require_file(entry, os.X_OK)
+    runtime = entry.with_name("hyper-electron")
+    if not runtime.exists():
+        return entry
+    require_file(runtime, os.X_OK)
+    verify_launcher(entry)
+    return runtime
+
+
+def check_architectures(paths: list[Path], system: str, arch: str) -> None:
+    """Check the runtime, PTY and helper executables against the same target."""
+    for path in paths:
+        if architecture(path, system) != arch:
+            raise ValueError(f"Wrong architecture in {path}")
+
+
 def smoke(package: Path, system: str, arch: str):
     """Check each executable architecture and wait for an actual terminal command."""
     executable = {"linux": "hyper", "windows": "Hyper.exe", "macos": "Hyper"}[system]
@@ -97,9 +131,8 @@ def smoke(package: Path, system: str, arch: str):
         helpers = list(root.rglob("bun.exe" if system == "windows" else "bun"))
         if not ptys or not helpers:
             raise ValueError("Incomplete native payload")
-        for path in [binary, *ptys, *helpers]:
-            if architecture(path, system) != arch:
-                raise ValueError(f"Wrong architecture in {path}")
+        runtime = linux_runtime(binary) if system == "linux" else binary
+        check_architectures([runtime, *ptys, *helpers], system, arch)
         prefix = ["xvfb-run", "-a"] if system == "linux" else []
         run(*prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
 
