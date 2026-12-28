@@ -1,6 +1,6 @@
 /** @file Run the packaged four-workload schedule with observable, bounded checkpoints. */
 import {summarize, counters} from './summary';
-import {interact} from './interaction';
+import {interact, type InteractionClock} from './interaction';
 import {
   requireCompletePresentedCheckpoints,
   type AttemptedPanePresentationEvidence,
@@ -10,9 +10,10 @@ import {
 import {
   requirePanes,
   requireTransition,
-  requireWorkloadCheckpoints,
   runningWorkloads,
-  sampleDue
+  sampleDue,
+  workloadMarkerStatus,
+  type WorkloadMarkerStatus
 } from './qualification';
 import {resources} from './resources';
 import {appendFile} from 'node:fs/promises';
@@ -23,31 +24,40 @@ import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {capturePaneScreens, samplePanes, captureEvidence} from './observe';
 import {waitForWorkloadRasterChanges} from './checkpoints';
-import {distribution, takeIntervalSnapshot, instrument} from './telemetry';
-import {createWorkloadContinuity, recordWorkloadProgress} from './continuity';
+import {
+  distribution,
+  readIntervalSnapshot,
+  resetIntervalSnapshot,
+  instrument,
+  type InstrumentHandle
+} from './telemetry';
+import {createWorkloadContinuity, recordWorkloadProgress, workloadCommands} from './continuity';
 
 type Run = {
   page: Page;
   app: ElectronApplication;
   folder: string;
   seconds: number;
+  baudDir: string;
   theme: (alternate: boolean) => Promise<void>;
+  clock: InteractionClock;
 };
 
-const pane = (page: Page, index: number) => page.locator('.term_wrapper').nth(index);
+const sampleIntervalMs = 10_000;
 
-async function launchWorkloads(page: Page) {
-  const names = ['recap', 'notcurses', 'chafa', 'dashboard'];
+const pane = ({page, index}: Readonly<{page: Page; index: number}>) => page.locator('.term_wrapper').nth(index);
+
+async function launchWorkloads({page, baudDir}: Run) {
   for (const i of [0, 2, 3, 1]) {
-    const name = names[i];
+    const name = workloadCommands[i];
     console.log('Launching', name);
-    await pane(page, i).click();
-    await page.keyboard.type(`bash "$BAUD_DIR/${name}.sh"`, {delay: 15});
+    await pane({page, index: i}).click();
+    await page.keyboard.type(`bash "${baudDir}/${name}.sh"`, {delay: 15});
     await page.keyboard.press('Enter');
   }
 }
 
-async function drag(page: Page, step: number) {
+async function drag({page, step}: Readonly<{page: Page; step: number}>) {
   const divider = page.locator('[aria-label="Resize panes"]').first();
   const box = await divider.boundingBox();
   if (!box || box.height * box.width === 0) throw new Error('Missing divider hit area');
@@ -62,16 +72,16 @@ async function drag(page: Page, step: number) {
   return {before, after: await divider.getAttribute('aria-valuenow')};
 }
 
-async function minimize(app: ElectronApplication) {
+async function minimize(app: ElectronApplication, clock: InteractionClock) {
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
-  await Bun.sleep(300);
+  await clock.sleep(300);
   const minimized = await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized());
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
-  await Bun.sleep(300);
+  await clock.sleep(300);
   return minimized;
 }
 
-async function replaceAuxiliaryPane(page: Page) {
+async function replaceAuxiliaryPane(page: Page, clock: InteractionClock) {
   const panes = page.locator('.term_wrapper');
   const original = await panes.count();
   for (const [key, total] of [
@@ -80,32 +90,32 @@ async function replaceAuxiliaryPane(page: Page) {
   ] as const) {
     await page.keyboard.press(key);
     await waitForCondition(async () => (await panes.count()) === total, 10_000, `Auxiliary split failed ${key}`);
-    await Bun.sleep(500);
+    await clock.sleep(500);
   }
 }
 
-async function restore(page: Page) {
+async function restore(page: Page, clock: InteractionClock) {
   await page.keyboard.press('Control+2');
   await waitForCondition(
     async () => {
-      const box = await pane(page, 0).boundingBox();
+      const box = await pane({page, index: 0}).boundingBox();
       return Boolean(box && box.x < 0);
     },
     10_000,
     'Failed to hide original tab'
   );
-  await replaceAuxiliaryPane(page);
-  const start = performance.now();
+  await replaceAuxiliaryPane(page, clock);
+  const start = clock.now();
   await page.keyboard.press('Control+1');
   await waitForCondition(
     async () => {
-      const box = await pane(page, 0).boundingBox();
+      const box = await pane({page, index: 0}).boundingBox();
       return Boolean(box && box.x >= 0);
     },
     10_000,
     'Failed to restore original tab'
   );
-  return performance.now() - start;
+  return clock.now() - start;
 }
 
 async function readSample({app, page}: Run, state?: PaneCheckpointState[]) {
@@ -115,7 +125,7 @@ async function readSample({app, page}: Run, state?: PaneCheckpointState[]) {
   return {memory, load: loadavg(), contexts, state: current};
 }
 
-type Sample = Awaited<ReturnType<typeof readSample>> & {metrics: Awaited<ReturnType<typeof takeIntervalSnapshot>>};
+type Sample = Awaited<ReturnType<typeof readSample>> & {metrics: Awaited<ReturnType<typeof readIntervalSnapshot>>};
 type SampleRecord = Sample & {
   step: number;
   elapsed: number;
@@ -124,27 +134,36 @@ type SampleRecord = Sample & {
   transition: Awaited<ReturnType<typeof exercise>> | null;
   hashes: string[];
   presentedCheckpoints: readonly AttemptedPanePresentationEvidence[];
+  stateMarkers: WorkloadMarkerStatus;
 };
 
-async function persistSample(folder: string, record: SampleRecord) {
+async function persistSample({folder, record}: Readonly<{folder: string; record: SampleRecord}>) {
   await appendFile(path.join(folder, 'samples.jsonl'), `${JSON.stringify(record)}\n`);
 }
 
-function validateSample(sample: Sample, transition: Awaited<ReturnType<typeof exercise>> | null) {
+function validateSample({
+  sample,
+  transition
+}: Readonly<{sample: Sample; transition: Awaited<ReturnType<typeof exercise>> | null}>) {
   requirePanes(sample.state, sample.contexts);
-  requireWorkloadCheckpoints(sample.state);
   if (transition) requireTransition(transition);
 }
 
-function requireWorkloadProgress(
-  continuity: ReturnType<typeof createWorkloadContinuity>,
-  sample: Sample,
-  start: number
-) {
+function requireWorkloadProgress({
+  continuity,
+  sample,
+  start,
+  clock
+}: Readonly<{
+  continuity: ReturnType<typeof createWorkloadContinuity>;
+  sample: Sample;
+  start: number;
+  clock: InteractionClock;
+}>) {
   const stalled = recordWorkloadProgress(
     continuity,
     sample.metrics.panes.map(({bytesSubmitted}) => bytesSubmitted),
-    performance.now() - start
+    clock.now() - start
   );
   if (stalled.length > 0) throw new Error(`Workload output stalled for ${stalled.join(', ')}`);
 }
@@ -164,15 +183,15 @@ function summarizeSamples(
   };
 }
 
-async function exercise(run: Run, step: number) {
+async function exercise({run, step}: Readonly<{run: Run; step: number}>) {
   const {page, app, theme} = run;
   const before = await samplePanes(page);
-  await pane(page, step % 4).click();
-  const divider = await drag(page, step);
+  await pane({page, index: step % 4}).click();
+  const divider = await drag({page, step});
   await page.keyboard.press(step % 2 === 0 ? 'Control+=' : 'Control+0');
   await theme(step % 2 === 0);
-  const minimized = await minimize(app);
-  const paneReturnToViewportMs = await restore(page);
+  const minimized = await minimize(app, run.clock);
+  const paneReturnToViewportMs = await restore(page, run.clock);
   return {
     divider,
     minimized,
@@ -191,20 +210,29 @@ async function exercise(run: Run, step: number) {
   };
 }
 
+export function nextSampleDeadline({start, step, seconds}: Readonly<{start: number; step: number; seconds: number}>) {
+  return start + Math.min((step + 1) * sampleIntervalMs, seconds * 1000);
+}
+
 // Bun timers can wake just before the requested interval. Keep the deadline
 // independent of work duration and avoid adding a spurious final interaction.
-async function waitUntil(deadline: number) {
-  while (performance.now() < deadline) {
-    const remaining = deadline - performance.now();
-    await Bun.sleep(Math.max(1, Math.ceil(remaining)));
+export async function waitUntil({deadline, clock}: Readonly<{deadline: number; clock: InteractionClock}>) {
+  while (clock.now() < deadline) {
+    const remaining = deadline - clock.now();
+    await clock.sleep(Math.max(1, Math.ceil(remaining)));
   }
 }
 
-async function measureInteraction(run: Run, step: number) {
+async function measureInteraction({
+  run,
+  step,
+  instrument: meter,
+  clock
+}: Readonly<{run: Run; step: number; instrument: InstrumentHandle; clock: InteractionClock}>) {
   const {page, folder} = run;
   const before = await samplePanes(page);
   const beforeFrames = await capturePaneScreens(run);
-  const response = await interact(run, step, folder);
+  const response = await interact({surface: run, step, folder, instrument: meter, clock});
   const {afterState, presentedCheckpoints, rasterAttempts} = await waitForWorkloadRasterChanges({
     run,
     before,
@@ -212,19 +240,20 @@ async function measureInteraction(run: Run, step: number) {
     response
   });
   const readings = await readSample(run, afterState);
-  // Reset only after the resource and pane reads so the interval includes capture.
-  const sample = {...readings, metrics: await takeIntervalSnapshot(page)};
+  const metrics = await readIntervalSnapshot(meter);
+  await resetIntervalSnapshot(meter);
+  const sample = {...readings, metrics};
   return {response, sample, presentedCheckpoints, rasterAttempts};
 }
 
-type IncompleteSample = Readonly<{step: number; reason: string}>;
+export type IncompleteSample = Readonly<{step: number; reason: string}>;
 
 // Finish the schedule and recovery so an early miss cannot censor later samples.
-function recordPresentation(
-  incomplete: IncompleteSample[],
-  step: number,
-  evidence: readonly PanePresentationEvidence[]
-) {
+function recordPresentation({
+  incomplete,
+  step,
+  evidence
+}: Readonly<{incomplete: IncompleteSample[]; step: number; evidence: readonly PanePresentationEvidence[]}>) {
   try {
     requireCompletePresentedCheckpoints(evidence);
   } catch (error) {
@@ -233,34 +262,70 @@ function recordPresentation(
   }
 }
 
-/** Example: pass seconds=1800 after the startup checks for a reference run. */
-export async function soak(run: Run) {
-  const {page, folder, seconds} = run;
-  const continuity = createWorkloadContinuity();
-  await instrument(page);
-  await launchWorkloads(page);
-  await waitForCondition(
-    async () => runningWorkloads(await samplePanes(page)),
-    45_000,
-    'Waiting for all four workload markers'
-  );
-  const start = performance.now();
+export function recordMissingWorkloadMarkers({
+  incomplete,
+  step,
+  checkpoint,
+  markers
+}: Readonly<{
+  incomplete: IncompleteSample[];
+  step: number;
+  checkpoint: 'sample' | 'final';
+  markers: WorkloadMarkerStatus;
+}>) {
+  if (markers.status === 'incomplete') {
+    incomplete.push({
+      step,
+      reason: `${checkpoint} workload markers missing: ${markers.missing.join(', ')}`
+    });
+  }
+}
+
+type CollectedSamples = Readonly<{
+  timings: number[];
+  paneReturnToViewportMs: number[];
+  presentations: number[];
+  points: ReturnType<typeof counters>[];
+  incompleteSamples: IncompleteSample[];
+}>;
+
+async function collectSamples({
+  run,
+  start,
+  clock,
+  continuity,
+  instrument: meter
+}: Readonly<{
+  run: Run;
+  start: number;
+  clock: InteractionClock;
+  continuity: ReturnType<typeof createWorkloadContinuity>;
+  instrument: InstrumentHandle;
+}>): Promise<CollectedSamples> {
+  const {folder, seconds} = run;
   const timings: number[] = [];
   const paneReturnToViewportMs: number[] = [];
   const presentations: number[] = [];
-  const points = [];
+  const points: ReturnType<typeof counters>[] = [];
   const incompleteSamples: IncompleteSample[] = [];
-  for (let step = 0; sampleDue({step, elapsed: performance.now() - start, seconds}); step++) {
+  for (let step = 0; sampleDue({step, elapsed: clock.now() - start, seconds}); step++) {
     console.log('Sampling', step);
-    const elapsed = performance.now() - start;
-    const transition = step % 6 === 0 ? await exercise(run, step / 6) : null;
+    const elapsed = clock.now() - start;
+    const transition = step % 6 === 0 ? await exercise({run, step: step / 6}) : null;
     if (transition) paneReturnToViewportMs.push(transition.paneReturnToViewportMs);
-    const {response, sample, presentedCheckpoints, rasterAttempts} = await measureInteraction(run, step);
+    const {response, sample, presentedCheckpoints, rasterAttempts} = await measureInteraction({
+      run,
+      step,
+      instrument: meter,
+      clock
+    });
     const {input, presentationMs} = response;
     if (presentationMs !== null) presentations.push(presentationMs);
     timings.push(input);
     points.push(counters(sample));
     const hashes = step % 6 === 0 ? await captureEvidence(run, folder, `sample-${step}`) : [];
+    validateSample({sample, transition});
+    const stateMarkers = workloadMarkerStatus(sample.state);
     const record = {
       step,
       elapsed,
@@ -269,27 +334,58 @@ export async function soak(run: Run) {
       transition,
       hashes,
       presentedCheckpoints,
+      stateMarkers,
       rasterAttempts,
       ...sample
     };
-    await persistSample(folder, record);
-    validateSample(sample, transition);
-    recordPresentation(incompleteSamples, step, presentedCheckpoints);
-    requireWorkloadProgress(continuity, sample, start);
-    const next = Math.min((step + 1) * 10_000, seconds * 1000);
-    await waitUntil(start + next);
+    await persistSample({folder, record});
+    recordMissingWorkloadMarkers({incomplete: incompleteSamples, step, checkpoint: 'sample', markers: stateMarkers});
+    recordPresentation({incomplete: incompleteSamples, step, evidence: presentedCheckpoints});
+    requireWorkloadProgress({continuity, sample, start, clock});
+    await waitUntil({deadline: nextSampleDeadline({start, step, seconds}), clock});
   }
-  const duration = performance.now() - start;
+  return {timings, paneReturnToViewportMs, presentations, points, incompleteSamples};
+}
+
+/** Example: pass seconds=1800 after the startup checks for a reference run. */
+export async function soak(run: Run) {
+  const {page, folder} = run;
+  const {clock} = run;
+  const continuity = createWorkloadContinuity();
+  const meter = await instrument(page);
+  await launchWorkloads(run);
+  await waitForCondition(
+    async () => runningWorkloads(await samplePanes(page)),
+    45_000,
+    'Waiting for all four workload markers'
+  );
+  const start = clock.now();
+  const collected = await collectSamples({run, start, clock, continuity, instrument: meter});
+  const duration = clock.now() - start;
   const finalReadings = await readSample(run);
-  const final = {...finalReadings, metrics: await takeIntervalSnapshot(page)};
-  requirePanes(final.state, final.contexts);
-  requireWorkloadCheckpoints(final.state);
-  requireWorkloadProgress(continuity, final, start);
+  const finalMetrics = await readIntervalSnapshot(meter);
+  await resetIntervalSnapshot(meter);
+  const finalState = {...finalReadings, metrics: finalMetrics};
+  requirePanes(finalState.state, finalState.contexts);
+  const finalStateMarkers = workloadMarkerStatus(finalState.state);
+  recordMissingWorkloadMarkers({
+    incomplete: collected.incompleteSamples,
+    step: collected.timings.length,
+    checkpoint: 'final',
+    markers: finalStateMarkers
+  });
+  const final = {...finalState, stateMarkers: finalStateMarkers};
+  requireWorkloadProgress({continuity, sample: final, start, clock});
   const hashes = await captureEvidence(run, folder, 'final');
-  const aggregate = summarizeSamples(points, presentations, timings, paneReturnToViewportMs);
+  const aggregate = summarizeSamples(
+    collected.points,
+    collected.presentations,
+    collected.timings,
+    collected.paneReturnToViewportMs
+  );
   return {
     duration,
-    incompleteSamples,
+    incompleteSamples: collected.incompleteSamples,
     summary: aggregate.summary,
     hashes,
     presentation: aggregate.presentation,

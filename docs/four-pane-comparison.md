@@ -87,6 +87,14 @@ intervals, not exact write timestamps. It applies to runs made with the revised
 runner; historical samples were not checked retroactively and their recorded
 results are unchanged.
 
+Each sample records the visible workload-marker check in `stateMarkers`, with
+the missing workload names when a marker is absent. A transient marker miss
+does not stop the timed schedule: later samples and the final observation are
+still collected, then shell recovery runs before the command fails. The final
+observation has its own marker record and is also included in
+`incompleteSamples` when incomplete. The four-pane structure, renderer,
+continuity, transition and presentation checks remain required throughout.
+
 ### Check the presentation separately
 
 The revised runner crops the four visible pane wrappers from a single Electron
@@ -153,6 +161,8 @@ its expected workload marker, and each changed witness cell must be confirmed
 in that pane's own retained raster pair within the same input sample. The
 dashboard progress response must also pass its existing parser-to-raster check.
 A marker without matching pixel evidence is incomplete and fails the run.
+Buffer-marker misses are recorded separately in `stateMarkers`; a miss does not
+interrupt the schedule and is reported as a failed run after recovery.
 
 ### Interpret the counters
 

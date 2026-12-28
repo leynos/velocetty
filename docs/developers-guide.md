@@ -2550,14 +2550,21 @@ four-pane unit suites to check its measurement helpers without Electron.
    [four-pane comparison](four-pane-comparison.md). Follow that report's
    reproduction steps and release-hold rules.
 
-`captures.ts` converts crop coordinates and captures pane images.
-`interaction.ts` records dashboard input and presentation observations.
-`observe.ts` reads pane state, registers terminal references for metering, and
-writes screenshot evidence. `qualification.ts` rejects incomplete work or
-transitions. `resources.ts` reads process and heap counters. `schedule.ts`
-orchestrates the workload and sample deadlines. `summary.ts` combines bounded
-counter points. `telemetry.ts` instruments writes and takes explicit interval
-snapshots that reset the pending-byte peak and callback series.
+`configuration.ts` validates the executable, evidence directory, backend,
+duration and workload path once at launch. `run.ts` owns the application,
+profile and final shell recovery. `schedule.ts` uses an injected clock to
+schedule samples. It retains missing workload markers so recovery can still run.
+`qualification.ts` rejects an incomplete run even if every shell returns.
+
+`geometry.ts` defines the dashboard crop and excludes the splitter edge.
+`captures.ts` converts crop coordinates and captures images. `interaction.ts`
+records dashboard input and presentation observations. In `observe.ts`,
+registering terminals, sampling state and writing evidence are separate steps.
+
+`resources.ts` reads process and heap counters through the platform adapters.
+`telemetry.ts` returns an instrument handle. Reading a snapshot leaves it
+intact. An explicit reset advances the interval for pending bytes and write
+callbacks. `summary.ts` combines the bounded counter samples.
 
 ### Proofs
 

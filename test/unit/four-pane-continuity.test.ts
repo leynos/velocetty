@@ -1,6 +1,13 @@
 /** @file Check per-pane output progress across repeated four-workload samples. */
 import {expect, test} from 'bun:test';
-import {createWorkloadContinuity, recordWorkloadProgress, workloadIdleLimitMs} from '../replay/four-pane/continuity';
+import fc from 'fast-check';
+import {
+  createWorkloadContinuity,
+  recordWorkloadProgress,
+  workloadIdleLimitMs,
+  workloadNames
+} from '../replay/four-pane/continuity';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 test('a workload that stops output while its shell stays alive becomes stalled', () => {
   const tracker = createWorkloadContinuity();
@@ -30,4 +37,38 @@ test('continuity rejects malformed pane samples', () => {
   expect(() => recordWorkloadProgress(tracker, [1, 2, 3], 0)).toThrow('four workloads');
   expect(() => recordWorkloadProgress(tracker, [1, -1, 3, 4], 0)).toThrow('byte count');
   expect(() => recordWorkloadProgress(tracker, [1, 2, 3, 4], Number.NaN)).toThrow('observation time');
+});
+
+test('generated output histories reset only the workloads that produced bytes', () => {
+  const byteCount = fc.oneof(fc.constant(0), fc.nat({max: 10_000}));
+  const sample = fc.record({
+    bytes: fc.tuple(byteCount, byteCount, byteCount, byteCount),
+    elapsedDeltaMs: fc.integer({min: 0, max: workloadIdleLimitMs * 2})
+  });
+  const histories = fc.array(sample, {minLength: 1, maxLength: 40});
+
+  fc.assert(
+    fc.property(histories, (history) => {
+      const timeline: {bytes: readonly number[]; elapsedMs: number}[] = [];
+      let elapsedMs = 0;
+      for (const next of history) {
+        elapsedMs += next.elapsedDeltaMs;
+        timeline.push({bytes: next.bytes, elapsedMs});
+      }
+      const tracker = createWorkloadContinuity();
+
+      for (const [sampleIndex, observation] of timeline.entries()) {
+        const expected = workloadNames.filter((_name, workloadIndex) => {
+          let lastOutputMs = 0;
+          for (const previous of timeline.slice(0, sampleIndex + 1)) {
+            if ((previous.bytes[workloadIndex] ?? 0) > 0) lastOutputMs = previous.elapsedMs;
+          }
+          return observation.elapsedMs - lastOutputMs >= workloadIdleLimitMs;
+        });
+
+        expect(recordWorkloadProgress(tracker, observation.bytes, observation.elapsedMs)).toEqual(expected);
+      }
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
 });

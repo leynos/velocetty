@@ -1,13 +1,13 @@
 /** @file Pair a screenshot with each pane's independent xterm buffer and renderer. */
 import type {Terminal} from '@xterm/xterm';
-import type {Page} from 'playwright';
+import type {Locator, Page} from 'playwright';
 import path from 'node:path';
 import {writeFile} from 'node:fs/promises';
 import {captureAreas, type Surface} from './captures';
 import {createHash} from 'node:crypto';
+import {insetCaptureArea} from './geometry';
 
 declare global {
-  var measuredPanes: WeakMap<Element, Terminal> | undefined;
   var fourPaneMount: (host: Element) => {view: Mounted; term: Terminal};
   var fourPaneGeneration: (view: Mounted) => number;
   var fourPaneTerminalGenerations: WeakMap<object, number> | undefined;
@@ -16,6 +16,8 @@ declare global {
 
 type Mounted = {term?: Terminal; props?: {uid?: string}; webglAddon?: object; canvasAddon?: object};
 type Fiber = {stateNode?: Mounted; return?: Fiber};
+
+export type PaneRegistration = Readonly<{index: number; host: Locator}>;
 
 // Playwright serializes this callback, so it must close over no runtime imports.
 function observe(host: Element) {
@@ -45,22 +47,23 @@ function observe(host: Element) {
   };
 }
 
-// This command is separate from samplePanes: metering and banner reads need
-// stable references, while snapshots only keep weak identity records.
-function register(host: Element) {
-  const {term} = globalThis.fourPaneMount(host);
-  globalThis.measuredPanes ??= new WeakMap();
-  globalThis.measuredPanes.set(host, term);
+function requireMounted(host: Element) {
+  globalThis.fourPaneMount(host);
 }
 
-/** Example: registerPaneTerminals(page) gives metering access to the four mounted terminals. */
-export async function registerPaneTerminals(page: Page) {
+/** Example: registerPaneTerminals(page) returns stable, visible handles for mounted terminals. */
+export async function registerPaneTerminals(page: Page): Promise<readonly PaneRegistration[]> {
   await page.evaluate(installPaneReaders);
   const panes = await page.locator('.term_wrapper:visible').all();
-  for (const pane of panes) {
+  const registered: PaneRegistration[] = [];
+  for (const [index, pane] of panes.entries()) {
     const rect = await pane.boundingBox();
-    if (isOnScreen(rect)) await pane.evaluate(register);
+    if (isOnScreen(rect)) {
+      await pane.evaluate(requireMounted);
+      registered.push({index, host: pane});
+    }
   }
+  return registered;
 }
 
 /** Example: an off-screen mounted tab at x=-200 is excluded from visible pane samples. */
@@ -127,12 +130,11 @@ export async function captureEvidence(surface: Surface, folder: string, label: s
   const areas = await surface.page.locator('.term_wrapper:visible').evaluateAll((elements) =>
     elements.map((element) => {
       const {x, y, width, height} = element.getBoundingClientRect();
-      // Sample the visible pane even if xterm's canvas extends beyond the splitter
-      // during a resize. Inset the edge by one CSS pixel to omit border rounding.
-      return {x: x + 1, y: y + 1, width: width - 2, height: height - 2};
+      return {x, y, width, height};
     })
   );
-  const visibleAreas = areas.filter((area) => isOnScreen(area));
+  // Keep rounded splitter borders out of the pane raster evidence.
+  const visibleAreas = areas.map((area) => insetCaptureArea(area)).filter((area) => isOnScreen(area));
   if (visibleAreas.length !== 4) throw new Error('Expected four capture areas');
   const images = await captureAreas(surface, visibleAreas);
   return Promise.all(

@@ -1,42 +1,71 @@
-/** @file Check four-pane metering and pane reads without launching Electron. */
+/**
+ * @file Check explicit four-pane instrumentation handles and pane reads.
+ * Fake page and terminal objects exercise meter updates, read/reset separation
+ * and visible-pane registration without launching Electron.
+ */
 import {expect, test} from 'bun:test';
 import type {Terminal} from '@xterm/xterm';
-import type {Page} from 'playwright';
+import type {Locator, Page} from 'playwright';
 import {z} from 'zod';
-import {attach, takeIntervalSnapshot} from '../replay/four-pane/telemetry';
+import {attach, instrument, readIntervalSnapshot, resetIntervalSnapshot} from '../replay/four-pane/telemetry';
 import {isOnScreen, registerPaneTerminals, samplePanes} from '../replay/four-pane/observe';
 
-function fakePage() {
+function terminalWithWrites(callbacks: Array<() => void>) {
   return z
-    .custom<Page>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
-    .parse({evaluate: async <T>(read: () => T) => read()});
-}
-
-function registeredTerm(host: Element) {
-  return globalThis.measuredPanes?.get(host);
-}
-
-test('the interval snapshot resets callback latencies and peak parser bytes', async () => {
-  const oldRegistry = globalThis.measuredPanes;
-  const oldStats = globalThis.fourPaneStats;
-  const callbacks: (() => void)[] = [];
-  const host = z.custom<Element>((candidate) => z.object({}).safeParse(candidate).success).parse({});
-  const term = z
     .custom<Terminal>((candidate) => z.object({write: z.function()}).safeParse(candidate).success)
     .parse({
       write: (_data: string | Uint8Array, callback?: () => void) => {
         if (callback) callbacks.push(callback);
       }
     });
+}
+
+function hostWithTerminal(term: Terminal, uid: string) {
+  const host = z.custom<Element>((candidate) => z.object({}).safeParse(candidate).success).parse({});
+  Object.defineProperty(host, '__reactFiber$test', {value: {stateNode: {term, props: {uid}}}});
+  return host;
+}
+
+function paneLocator(host: Element, x = 0) {
+  return z
+    .custom<Locator>(
+      (candidate) => z.object({boundingBox: z.function(), evaluate: z.function()}).safeParse(candidate).success
+    )
+    .parse({
+      boundingBox: async () => ({x}),
+      evaluate: async <Argument, Result>(query: (element: Element, argument: Argument) => Result, argument: Argument) =>
+        query(host, argument)
+    });
+}
+
+function fakePage(panes: readonly Locator[]) {
+  return z
+    .custom<Page>((candidate) => z.object({evaluate: z.function(), locator: z.function()}).safeParse(candidate).success)
+    .parse({
+      evaluate: async <Argument, Result>(query: (argument: Argument) => Result, argument: Argument) => query(argument),
+      locator: () => ({all: async () => panes})
+    });
+}
+
+test('instrument handles keep meter reads separate from explicit resets', async () => {
+  const callbacks: Array<() => void> = [];
+  const terms = Array.from({length: 4}, (_value, index) => terminalWithWrites(index === 0 ? callbacks : []));
+  const panes = terms.map((term, index) => paneLocator(hostWithTerminal(term, `pane-${index}`)));
+  const page = fakePage(panes);
+  const oldMount = globalThis.fourPaneMount;
+  const previousFrameRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {value: () => 0, configurable: true});
+  let handle: Awaited<ReturnType<typeof instrument>> | undefined;
   try {
-    globalThis.measuredPanes = new WeakMap([[host, term]]);
-    globalThis.fourPaneStats = {frames: [10, 20], meters: []};
-    attach(host);
+    handle = await instrument(page);
+    expect(handle.panes.map(({index}) => index)).toEqual([0, 1, 2, 3]);
     let completed = 0;
-    term.write('é', () => completed++);
-    term.write(Uint8Array.of(1, 2, 3), () => completed++);
-    const first = await takeIntervalSnapshot(fakePage());
-    expect(first.frames).toMatchObject({count: 2, p95: 20});
+    terms[0]?.write('é', () => completed++);
+    terms[0]?.write(Uint8Array.of(1, 2, 3), () => completed++);
+
+    const first = await readIntervalSnapshot(handle);
+    const repeatedRead = await readIntervalSnapshot(handle);
+    expect(first).toEqual(repeatedRead);
     expect(first.panes[0]).toMatchObject({
       pendingParserBytes: 5,
       peakParserBytes: 5,
@@ -44,40 +73,33 @@ test('the interval snapshot resets callback latencies and peak parser bytes', as
       callbackLatencyMs: {count: 0}
     });
     expect(completed).toBe(0);
+
+    await resetIntervalSnapshot(handle);
     callbacks.shift()?.();
-    expect(completed).toBe(1);
-    const second = await takeIntervalSnapshot(fakePage());
-    expect(second.frames).toEqual({count: 0});
-    expect(second.panes[0]).toMatchObject({
+    const afterReset = await readIntervalSnapshot(handle);
+    expect(afterReset.frames).toEqual({count: 0});
+    expect(afterReset.panes[0]).toMatchObject({
       pendingParserBytes: 3,
       peakParserBytes: 5,
       bytesSubmitted: 0,
       callbackLatencyMs: {count: 1}
     });
-    const empty = await takeIntervalSnapshot(fakePage());
-    expect(empty.panes[0]).toMatchObject({
-      pendingParserBytes: 3,
-      peakParserBytes: 3,
-      bytesSubmitted: 0,
-      callbackLatencyMs: {count: 0}
-    });
-    callbacks.shift()?.();
-    const complete = await takeIntervalSnapshot(fakePage());
-    expect(complete.panes[0]).toMatchObject({
-      pendingParserBytes: 0,
-      peakParserBytes: 3,
-      bytesSubmitted: 0,
-      callbackLatencyMs: {count: 1}
-    });
-    expect(completed).toBe(2);
+    expect(completed).toBe(1);
   } finally {
-    globalThis.measuredPanes = oldRegistry;
-    globalThis.fourPaneStats = oldStats;
+    globalThis.fourPaneMount = oldMount;
+    if (previousFrameRequest) Object.defineProperty(globalThis, 'requestAnimationFrame', previousFrameRequest);
+    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
   }
 });
 
-test('pane sampling excludes off-screen terminals without registering them', async () => {
-  const oldRegistry = globalThis.measuredPanes;
+test('instrument operations reject a missing typed handle clearly', async () => {
+  const pane = {index: 0, host: paneLocator(z.custom<Element>(() => true).parse({}))};
+  await expect(attach(null, pane)).rejects.toThrow('Missing four-pane instrument handle');
+  await expect(readIntervalSnapshot(null)).rejects.toThrow('Missing four-pane instrument handle');
+  await expect(resetIntervalSnapshot(null)).rejects.toThrow('Missing four-pane instrument handle');
+});
+
+test('pane sampling excludes off-screen terminals and returns explicit pane registrations', async () => {
   const oldMount = globalThis.fourPaneMount;
   const oldReader = globalThis.fourPaneGeneration;
   const oldGenerations = globalThis.fourPaneTerminalGenerations;
@@ -94,39 +116,30 @@ test('pane sampling excludes off-screen terminals without registering them', asy
       cols: 2,
       write: () => {}
     });
-  const host = z
-    .custom<Element>((candidate) => z.object({querySelector: z.function()}).safeParse(candidate).success)
+  const host = hostWithTerminal(mountedTerm, 'test-terminal');
+  Object.defineProperty(host, 'querySelector', {value: () => null, configurable: true});
+  const active = paneLocator(host);
+  const hiddenPane = z
+    .custom<Locator>(
+      (candidate) => z.object({boundingBox: z.function(), evaluate: z.function()}).safeParse(candidate).success
+    )
     .parse({
-      __reactFiber$test: {
-        stateNode: {
-          term: mountedTerm,
-          props: {uid: 'test-terminal'}
-        }
-      },
-      querySelector: () => null
+      boundingBox: async () => ({x: -50}),
+      evaluate: async () => {
+        throw new Error('Off-screen terminal was queried');
+      }
     });
-  const active = {boundingBox: async () => ({x: 0}), evaluate: async <T>(read: (host: Element) => T) => read(host)};
-  const hidden = {
-    boundingBox: async () => ({x: -50}),
-    evaluate: async () => {
-      throw new Error('Off-screen terminal was queried');
-    }
-  };
-  const page = z
-    .custom<Page>((candidate) => z.object({locator: z.function()}).safeParse(candidate).success)
-    .parse({evaluate: async (run: () => void) => run(), locator: () => ({all: async () => [active, hidden]})});
+  const page = fakePage([active, hiddenPane]);
   try {
-    globalThis.measuredPanes = undefined;
     Object.defineProperty(globalThis, 'devicePixelRatio', {value: 1, configurable: true});
     expect(isOnScreen(null)).toBe(false);
     expect(isOnScreen({x: -1})).toBe(false);
     expect(isOnScreen({x: 0})).toBe(true);
     expect(await samplePanes(page)).toMatchObject([{cols: 2, rows: 1, lines: ['ok']}]);
-    expect(globalThis.measuredPanes).toBeUndefined();
-    await registerPaneTerminals(page);
-    expect(registeredTerm(host)).toBe(mountedTerm);
+    const registrations = await registerPaneTerminals(page);
+    expect(registrations.map(({index}) => index)).toEqual([0]);
+    expect(registrations[0]?.host).toBe(active);
   } finally {
-    globalThis.measuredPanes = oldRegistry;
     globalThis.fourPaneMount = oldMount;
     globalThis.fourPaneGeneration = oldReader;
     globalThis.fourPaneTerminalGenerations = oldGenerations;

@@ -1,5 +1,11 @@
-/** @file Bounded packaged Linux control for the four-pane comparison. Run with a disposable Bash profile. */
+/**
+ * @file Run the packaged four-pane comparison with explicit runtime config.
+ * The entry point parses process inputs once, then passes a typed runtime
+ * context to the scenario, workload schedule and shell-recovery commands.
+ */
 import type {Surface} from './captures';
+import {parseRunConfig, type FourPaneConfig} from './configuration';
+import {workloadCommands} from './continuity';
 import {requirePanes, requireRecovery} from './qualification';
 import {soak} from './schedule';
 import {mkdir, writeFile} from 'node:fs/promises';
@@ -10,28 +16,38 @@ import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {samplePanes, captureEvidence} from './observe';
 import {recoverBeforeReporting, submitRecoveryMarker} from './recovery';
+import type {InteractionClock} from './interaction';
 
-const [binary, folder, backend] = process.argv.slice(2);
-if (!binary || !folder || !['gpu-off', 'swiftshader'].includes(backend))
-  throw new Error('Pass executable, new evidence folder and gpu-off or swiftshader');
-await mkdir(folder);
-const profile = await createIsolatedE2EEnvironment();
-const mode = backend === 'gpu-off' ? '--disable-gpu' : '--use-angle=swiftshader';
-const started = performance.now();
-const events: object[] = [];
+type Profile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
+type RunContext = Readonly<{
+  config: FourPaneConfig;
+  profile: Profile;
+  events: object[];
+  startedAt: number;
+  clock: InteractionClock;
+}>;
+
 const panes = (page: Page) => page.locator('.term_wrapper:visible');
+
+function systemClock(): InteractionClock {
+  return {now: () => performance.now(), sleep: (milliseconds) => Bun.sleep(milliseconds)};
+}
+
 async function count(page: Page, total: number) {
   await waitForCondition(async () => (await panes(page).count()) === total, 15_000, `Expected ${total} visible panes`);
 }
-async function press(page: Page, key: string) {
+
+async function press(page: Page, key: string, context: RunContext) {
   await page.keyboard.press(key);
-  events.push({key, at: performance.now() - started});
+  context.events.push({key, at: context.clock.now() - context.startedAt});
 }
-async function split(page: Page, key: string, total: number) {
-  await press(page, key);
+
+async function split(page: Page, key: string, total: number, context: RunContext) {
+  await press(page, key, context);
   await count(page, total);
 }
-async function mark(page: Page, index: number) {
+
+async function mark(page: Page, index: number, context: RunContext) {
   const target = panes(page).nth(index);
   await target.click();
   await waitForCondition(
@@ -41,7 +57,7 @@ async function mark(page: Page, index: number) {
   );
   // Concatenate at the shell so command echo cannot satisfy the sentinel.
   await page.keyboard.type(`echo PANE-${index}'-OK'`, {delay: 20});
-  await press(page, 'Enter');
+  await press(page, 'Enter', context);
   await waitForCondition(
     async () => {
       const current = await samplePanes(page);
@@ -51,71 +67,23 @@ async function mark(page: Page, index: number) {
     `Missing sentinel in pane ${index}`
   );
 }
-async function checkpoint({page, app}: Surface, label: string) {
+
+async function checkpoint(surface: Surface, label: string, context: RunContext) {
+  const {page} = surface;
   const state = await samplePanes(page);
   if (state.length !== 4) throw new Error('Expected exactly four on-screen PTYs');
   const contexts = await liveContexts(page);
-  const hashes = await captureEvidence({page, app}, folder, label);
-  events.push({label, at: performance.now() - started, contexts, hashes, state});
+  const hashes = await captureEvidence(surface, context.config.folder, label);
+  context.events.push({label, at: context.clock.now() - context.startedAt, contexts, hashes, state});
   requirePanes(state, contexts);
   for (const [index, pane] of state.entries()) {
     if (!pane.lines.includes(`PANE-${index}-OK`)) throw new Error(`Lost sentinel: ${index}`);
   }
 }
-async function run({page, app}: Surface) {
-  await waitForRendererReady(page, 60_000);
-  await page.locator('.xterm').first().click();
-  await split(page, 'Control+Shift+D', 2);
-  await split(page, 'Control+Shift+E', 3);
-  await panes(page).first().click();
-  await split(page, 'Control+Shift+E', 4);
-  for (const index of [0, 1, 2, 3]) await mark(page, index);
-  await checkpoint({page, app}, 'initial');
-  for (const index of [1, 2, 3, 0]) await panes(page).nth(index).click();
-  for (const key of ['Control+=', 'Control+0']) await press(page, key);
-  for (const total of [1, 2, 3]) {
-    await press(page, 'Control+Shift+T');
-    await waitForCondition(async () => (await page.locator('nav ul li').count()) > total, 15_000, 'Missing stress tab');
-  }
-  const restore = performance.now();
-  await press(page, 'Control+1');
-  // Hidden tabs stay mounted off screen, so :visible alone includes their PTYs.
-  await waitForCondition(
-    async () => {
-      const rect = await panes(page).first().boundingBox();
-      return rect !== null && rect.x >= 0;
-    },
-    15_000,
-    'Original pane did not return to the viewport'
-  );
-  events.push({visibleAfterMs: performance.now() - restore});
-  await checkpoint({page, app}, 'restored');
-}
-async function recover({page, app}: Surface) {
-  await panes(page).nth(3).click();
-  await page.keyboard.press('q');
-  for (const index of [0, 1, 2, 3]) {
-    await panes(page).nth(index).click();
-    await press(page, 'Control+c');
-    await Bun.sleep(400);
-    await submitRecoveryMarker(
-      {
-        type: (text, options) => page.keyboard.type(text, options),
-        submit: () => press(page, 'Enter')
-      },
-      index
-    );
-  }
-  await Bun.sleep(1000);
-  const state = await samplePanes(page);
-  const recovered = state.map((pane, index) => pane.lines.includes(`RETURN-${index}-OK`));
-  events.push({recovered, state, hashes: await captureEvidence({page, app}, folder, 'recovery')});
-  requireRecovery(recovered);
-}
 
-async function theme(alternate: boolean) {
-  await profile.seedFile({
-    configDir: profile.velocettyConfigDir,
+async function theme(context: RunContext, alternate: boolean) {
+  await context.profile.seedFile({
+    configDir: context.profile.velocettyConfigDir,
     fileName: 'config.json5',
     contents: JSON.stringify({
       config: {
@@ -125,7 +93,7 @@ async function theme(alternate: boolean) {
         backgroundColor: alternate ? '#102438' : '#171717',
         fontSize: 10,
         shellArgs: ['--noprofile', '--norc'],
-        webGLRenderer: backend === 'swiftshader',
+        webGLRenderer: context.config.backend === 'swiftshader',
         webGLRendererMaxContexts: 2
       },
       plugins: [],
@@ -133,35 +101,113 @@ async function theme(alternate: boolean) {
     })
   });
 }
-const seconds = Number(process.argv[5] ?? 0);
-try {
-  if (!Number.isInteger(seconds) || seconds < 0 || seconds > 1800) throw new Error('Expected 0–1800 seconds');
-  if (seconds && !process.env.BAUD_DIR) throw new Error('Set BAUD_DIR to the reviewed workload directory');
-  await theme(false);
-  const app = await _electron.launch({
-    executablePath: binary,
-    args: ['--no-sandbox', '--ozone-platform=x11', mode],
-    env: {...profile.env, SHELL: '/bin/bash', RUN_E2E: '1'}
-  });
-  try {
-    const page = await app.firstWindow();
-    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1640, 1220));
-    try {
-      await run({page, app});
-      if (seconds) {
-        const result = await soak({page, app, folder, seconds, theme});
-        events.push(result);
-        await recoverBeforeReporting(result.incompleteSamples, () => recover({page, app}));
-      }
-    } catch (error) {
-      events.push({failure: await samplePanes(page).catch(() => [])});
-      throw error;
-    }
-    events.push({complete: true});
-  } finally {
-    await app.close();
-  }
-} finally {
-  await profile.cleanup();
-  await writeFile(path.join(folder, 'events.json'), JSON.stringify({binary, backend, events}, null, 2), {flag: 'wx'});
+
+async function restore(page: Page, context: RunContext) {
+  await page.keyboard.press('Control+1');
+  // Hidden tabs stay mounted off screen, so :visible alone includes their PTYs.
+  await waitForCondition(
+    async () => {
+      const rect = await panes(page).first().boundingBox();
+      return rect !== null && rect.x >= 0;
+    },
+    15_000,
+    'Original pane did not return to the viewport'
+  );
+  return context.clock.now();
 }
+
+async function run(surface: Surface, context: RunContext) {
+  const {page} = surface;
+  await waitForRendererReady(page, 60_000);
+  await page.locator('.xterm').first().click();
+  await split(page, 'Control+Shift+D', 2, context);
+  await split(page, 'Control+Shift+E', 3, context);
+  await panes(page).first().click();
+  await split(page, 'Control+Shift+E', 4, context);
+  for (let index = 0; index < workloadCommands.length; index += 1) await mark(page, index, context);
+  await checkpoint(surface, 'initial', context);
+  for (const index of [1, 2, 3, 0]) await panes(page).nth(index).click();
+  for (const key of ['Control+=', 'Control+0']) await press(page, key, context);
+  for (const total of [1, 2, 3]) {
+    await press(page, 'Control+Shift+T', context);
+    await waitForCondition(async () => (await page.locator('nav ul li').count()) > total, 15_000, 'Missing stress tab');
+  }
+  const restoreStartedAt = context.clock.now();
+  await restore(page, context);
+  context.events.push({visibleAfterMs: context.clock.now() - restoreStartedAt});
+  await checkpoint(surface, 'restored', context);
+}
+
+async function recover(surface: Surface, context: RunContext) {
+  const {page} = surface;
+  await panes(page).nth(3).click();
+  await page.keyboard.press('q');
+  for (let index = 0; index < workloadCommands.length; index += 1) {
+    await panes(page).nth(index).click();
+    await press(page, 'Control+c', context);
+    await context.clock.sleep(400);
+    await submitRecoveryMarker(
+      {
+        type: (text, options) => page.keyboard.type(text, options),
+        submit: () => press(page, 'Enter', context)
+      },
+      index
+    );
+  }
+  await context.clock.sleep(1000);
+  const state = await samplePanes(page);
+  const recovered = state.map((pane, index) => pane.lines.includes(`RETURN-${index}-OK`));
+  context.events.push({recovered, state, hashes: await captureEvidence(surface, context.config.folder, 'recovery')});
+  requireRecovery(recovered);
+}
+
+async function runConfigured(config: FourPaneConfig) {
+  await mkdir(config.folder);
+  const profile = await createIsolatedE2EEnvironment();
+  const clock = systemClock();
+  const context: RunContext = {config, profile, events: [], startedAt: clock.now(), clock};
+  try {
+    await theme(context, false);
+    const mode = config.backend === 'gpu-off' ? '--disable-gpu' : '--use-angle=swiftshader';
+    const app = await _electron.launch({
+      executablePath: config.binary,
+      args: ['--no-sandbox', '--ozone-platform=x11', mode],
+      env: {...profile.env, SHELL: '/bin/bash', RUN_E2E: '1'}
+    });
+    try {
+      const surface = {page: await app.firstWindow(), app};
+      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1640, 1220));
+      try {
+        await run(surface, context);
+        if (config.seconds > 0) {
+          if (!config.baudDir) throw new Error('Set BAUD_DIR to the reviewed workload directory');
+          const result = await soak({
+            ...surface,
+            folder: config.folder,
+            seconds: config.seconds,
+            baudDir: config.baudDir,
+            theme: (alternate) => theme(context, alternate),
+            clock: context.clock
+          });
+          context.events.push(result);
+          await recoverBeforeReporting(result.incompleteSamples, () => recover(surface, context));
+        }
+        context.events.push({complete: true});
+      } catch (error) {
+        context.events.push({failure: await samplePanes(surface.page).catch(() => [])});
+        throw error;
+      }
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await profile.cleanup();
+    await writeFile(
+      path.join(config.folder, 'events.json'),
+      JSON.stringify({binary: config.binary, backend: config.backend, events: context.events}, null, 2),
+      {flag: 'wx'}
+    );
+  }
+}
+
+await runConfigured(parseRunConfig(process.argv.slice(2), process.env));

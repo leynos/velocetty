@@ -1,6 +1,8 @@
 /** @file Detect workloads that stop sending output while their shells survive. */
 
 export const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
+export const workloadCommands = ['recap', 'notcurses', 'chafa', 'dashboard'] as const;
+export const workloadMarkers = [/[▘▝▖▗]/u, /notcurses-demo/u, /BAUD-CHAFA-/u, /EffectRegistry Demo/u] as const;
 export const workloadIdleLimitMs = 30_000;
 
 type WorkloadContinuity = {lastOutputAtMs: number[]};

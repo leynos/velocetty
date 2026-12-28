@@ -1,35 +1,93 @@
-/** @file Measure renderer frames and bytes submitted to each parser without retaining PTY content. */
+/**
+ * @file Measure renderer frames and bytes submitted to each parser.
+ * instrument() installs a page-scoped closure and returns the typed handles
+ * used by interaction.ts and schedule.ts to attach, read and reset its meters.
+ */
 import type {Page} from 'playwright';
-import {registerPaneTerminals} from './observe';
+import {registerPaneTerminals, type PaneRegistration} from './observe';
 
 type Meter = {pendingParserBytes: number; peakParserBytes: number; bytesSubmitted: number; callbackMs: number[]};
-declare global {
-  var fourPaneStats: {frames: number[]; meters: Meter[]};
-}
+type PageMeter = Meter & {frames: number[]};
+type RawSnapshot = Readonly<{frames: readonly number[]; meters: readonly Meter[]}>;
 
-/** Example: install after the four independent Bash sentinels have appeared. */
-export async function instrument(page: Page) {
-  await registerPaneTerminals(page);
-  await page.evaluate(() => {
-    const stats: typeof globalThis.fourPaneStats = {frames: [], meters: []};
-    globalThis.fourPaneStats = stats;
-    let last = performance.now();
-    function tick(now: number) {
-      stats.frames.push(now - last);
-      last = now;
-      requestAnimationFrame(tick);
+export type InstrumentHandle = Readonly<{
+  page: Page;
+  panes: readonly PaneRegistration[];
+  attachPane: (pane: PaneRegistration) => Promise<void>;
+  read: () => Promise<RawSnapshot>;
+  reset: () => Promise<void>;
+}>;
+
+/** Example: instrument(page) returns explicit handles for the four registered panes. */
+export async function instrument(page: Page): Promise<InstrumentHandle> {
+  const panes = await registerPaneTerminals(page);
+  if (panes.length !== 4) throw new Error('Expected four registered instrument panes');
+  const handle: InstrumentHandle = {
+    page,
+    panes,
+    attachPane: async (pane) => {
+      const registeredPane = panes.find(({index}) => index === pane.index);
+      if (!registeredPane) throw new Error(`Missing registered pane ${pane.index}`);
+      await registeredPane.host.evaluate(attachPageMeter, registeredPane.index === panes[0]?.index);
+    },
+    read: async () => {
+      const snapshots = await Promise.all(panes.map(({host}) => host.evaluate(readPageMeter)));
+      return {
+        frames: snapshots[0]?.frames ?? [],
+        meters: snapshots.map(({frames: _frames, ...meter}) => meter)
+      };
+    },
+    reset: async () => {
+      await Promise.all(panes.map(({host}, index) => host.evaluate(resetPageMeter, index === 0)));
     }
-    requestAnimationFrame(tick);
-  });
-  const panes = await page.locator('.term_wrapper').all();
-  for (const pane of panes.slice(0, 4)) await pane.evaluate(attach);
+  };
+  for (const pane of panes) await attach(handle, pane);
+  return handle;
 }
 
-export function attach(element: Element) {
-  const term = globalThis.measuredPanes?.get(element);
-  if (!term) throw new Error('Missing parser');
-  const meter: Meter = {pendingParserBytes: 0, peakParserBytes: 0, bytesSubmitted: 0, callbackMs: []};
-  globalThis.fourPaneStats.meters.push(meter);
+/** Example: attach(handle, handle.panes[0]) meters writes to the registered first terminal. */
+export async function attach(handle: InstrumentHandle | null, pane: PaneRegistration) {
+  const instrument = requireInstrument(handle);
+  await instrument.attachPane(pane);
+}
+
+/** Example: readIntervalSnapshot(handle) copies interval values without resetting any counters. */
+export async function readIntervalSnapshot(handle: InstrumentHandle | null) {
+  const instrument = requireInstrument(handle);
+  const snapshot = await instrument.read();
+  if (snapshot.meters.length !== instrument.panes.length) throw new Error('Instrument pane count changed');
+  return {
+    frames: distribution(snapshot.frames),
+    panes: snapshot.meters.map(({pendingParserBytes, peakParserBytes, bytesSubmitted, callbackMs}) => ({
+      pendingParserBytes,
+      peakParserBytes,
+      bytesSubmitted,
+      callbackLatencyMs: distribution(callbackMs)
+    }))
+  };
+}
+
+/** Example: resetIntervalSnapshot(handle) clears only the interval values already read. */
+export async function resetIntervalSnapshot(handle: InstrumentHandle | null) {
+  const instrument = requireInstrument(handle);
+  await instrument.reset();
+}
+
+function requireInstrument(handle: InstrumentHandle | null): InstrumentHandle {
+  if (!handle) throw new Error('Missing four-pane instrument handle');
+  if (handle.panes.length !== 4) {
+    throw new Error('Invalid four-pane instrument handle');
+  }
+  return handle;
+}
+
+function attachPageMeter(host: Element, recordsFrames: boolean) {
+  const {term} = globalThis.fourPaneMount(host);
+  // SAFETY: This optional field is private to this probe and does not change xterm's public API.
+  const measuredTerm = term as typeof term & {__fourPaneMeter?: PageMeter};
+  if (measuredTerm.__fourPaneMeter) throw new Error('Pane meter already attached');
+  const meter: PageMeter = {pendingParserBytes: 0, peakParserBytes: 0, bytesSubmitted: 0, callbackMs: [], frames: []};
+  measuredTerm.__fourPaneMeter = meter;
   const write = term.write.bind(term);
   const encoder = new TextEncoder();
   term.write = (data, callback) => {
@@ -44,6 +102,34 @@ export function attach(element: Element) {
       callback?.();
     });
   };
+  if (recordsFrames) {
+    let last = performance.now();
+    function tick(now: number) {
+      meter.frames.push(now - last);
+      last = now;
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+}
+
+function readPageMeter(host: Element) {
+  const {term} = globalThis.fourPaneMount(host);
+  // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
+  const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;
+  if (!meter) throw new Error('Pane meter is not attached');
+  return {...meter, callbackMs: [...meter.callbackMs], frames: [...meter.frames]};
+}
+
+function resetPageMeter(host: Element, clearsFrames: boolean) {
+  const {term} = globalThis.fourPaneMount(host);
+  // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
+  const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;
+  if (!meter) throw new Error('Pane meter is not attached');
+  meter.callbackMs.length = 0;
+  meter.peakParserBytes = meter.pendingParserBytes;
+  meter.bytesSubmitted = 0;
+  if (clearsFrames) meter.frames.length = 0;
 }
 
 /** Example: summarize wall-clock observations without counting an empty series as zero latency. */
@@ -52,33 +138,4 @@ export function distribution(samples: readonly number[]) {
   const sorted = samples.toSorted((a, b) => a - b);
   const rank = (fraction: number) => sorted[Math.ceil(sorted.length * fraction) - 1];
   return {count: samples.length, p50: rank(0.5), p95: rank(0.95), p99: rank(0.99)};
-}
-
-/** Take and reset one interval so memory usage is independent of run duration. */
-export async function takeIntervalSnapshot(page: Page) {
-  const snapshot = await page.evaluate(() => {
-    const stats = globalThis.fourPaneStats;
-    const frames = stats.frames.splice(0);
-    const meters = stats.meters.map((meter) => {
-      const record = {
-        pendingParserBytes: meter.pendingParserBytes,
-        peakParserBytes: meter.peakParserBytes,
-        bytesSubmitted: meter.bytesSubmitted,
-        callbackMs: meter.callbackMs.splice(0)
-      };
-      meter.peakParserBytes = meter.pendingParserBytes;
-      meter.bytesSubmitted = 0;
-      return record;
-    });
-    return {frames, meters};
-  });
-  return {
-    frames: distribution(snapshot.frames),
-    panes: snapshot.meters.map(({pendingParserBytes, peakParserBytes, bytesSubmitted, callbackMs}) => ({
-      pendingParserBytes,
-      peakParserBytes,
-      bytesSubmitted,
-      callbackLatencyMs: distribution(callbackMs)
-    }))
-  };
 }

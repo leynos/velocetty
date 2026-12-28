@@ -58,6 +58,7 @@ test('counter totals are absent exactly when an input member is absent', () => {
       const memory = {
         processes: [],
         residentKiB: values,
+        rssErrors: [],
         workingSetKiB: values,
         batchBytes: values,
         mainHeap: 1,

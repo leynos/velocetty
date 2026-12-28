@@ -5,17 +5,21 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright';
 import {captureAreas, type Surface, type Area} from './captures';
+import {cropDashboardBanner} from './geometry';
 import {hasMaterialRasterChange} from './presented';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
-type Banner = {area: Area; columns: number; screenWidth: number; sliding: boolean; progressCells: number[]};
+import type {InstrumentHandle} from './telemetry';
+import type {PaneRegistration} from './observe';
+type Banner = {area: Area; columns: number; screenWidth: number; sliding: boolean; progressCells: readonly number[]};
+export type InteractionClock = Readonly<{now: () => number; sleep: (milliseconds: number) => Promise<void>}>;
 
-async function banner(page: Page): Promise<Banner> {
-  const host = page.locator('.term_wrapper').nth(3);
-  const screen = await host.locator('.xterm-screen').boundingBox();
+async function banner(instrument: InstrumentHandle, pane: PaneRegistration): Promise<Banner> {
+  const registeredPane = instrument.panes.find(({index}) => index === pane.index);
+  if (!registeredPane) throw new Error(`Missing registered pane ${pane.index}`);
+  const screen = await registeredPane.host.locator('.xterm-screen').boundingBox();
   if (!screen) throw new Error('No dashboard screen');
-  const {rows, columns, sliding, progressCells} = await host.evaluate((host) => {
-    const term = globalThis.measuredPanes?.get(host);
-    if (!term) throw new Error('Missing dashboard terminal');
+  const {rows, columns, progressCells} = await registeredPane.host.evaluate((host) => {
+    const {term} = globalThis.fourPaneMount(host);
     const buffer = term.buffer.active;
     // Each of the three keys starts a 300 ms slide on row 9 in the pinned registry.
     const line = buffer.getLine(buffer.viewportY + 9);
@@ -24,16 +28,15 @@ async function banner(page: Page): Promise<Banner> {
     const progressCells = Array.from(text.matchAll(/[▉▊▋▌▍▎▏]/gu), (match) => match.index).filter(
       (column) => column + 1 <= term.cols * 0.8
     );
-    return {rows: term.rows, columns: term.cols, sliding: progressCells.length > 0, progressCells};
+    return {rows: term.rows, columns: term.cols, progressCells};
   });
-  const height = screen.height / rows;
-  // Exclude the right edge while the terminal is catching up with a splitter resize.
+  const crop = cropDashboardBanner(screen, rows, columns, progressCells);
   return {
-    area: {x: screen.x, y: screen.y + height * 9, width: screen.width * 0.8, height},
+    area: crop.area,
     columns,
     screenWidth: screen.width,
-    sliding,
-    progressCells
+    sliding: crop.progressCells.length > 0,
+    progressCells: crop.progressCells
   };
 }
 
@@ -108,43 +111,83 @@ export async function waitForSlide<T extends Observation>(capture: () => Promise
   }
 }
 
-async function captureSlide(surface: Surface, before: Banner, first: Buffer, begin: number) {
-  const after = await banner(surface.page);
+async function captureSlide({
+  surface,
+  instrument,
+  dashboard,
+  before,
+  first,
+  begin,
+  clock
+}: Readonly<{
+  surface: Surface;
+  instrument: InstrumentHandle;
+  dashboard: PaneRegistration;
+  before: Banner;
+  first: Buffer;
+  begin: number;
+  clock: InteractionClock;
+}>) {
+  const after = await banner(instrument, dashboard);
   const [last] = await captureAreas(surface, [after.area]);
-  const elapsed = performance.now() - begin;
+  const elapsed = clock.now() - begin;
   const rasterEvidence = await captureProgressCells(surface, first, last, after);
   const visibleChangedCells = rasterChangedCells(rasterEvidence);
   const observed = elapsed <= 900 && observedChange(before, after, visibleChangedCells);
   return {after, last, elapsed, visibleChangedCells, observed};
 }
 
-/** Example: step zero presses 1 and waits for the status banner to start sliding. */
-export async function interact(surface: Surface, step: number, folder: string) {
-  const {page} = surface;
-  const key = String(1 + (step % 3));
-  const dashboard = page.locator('.term_wrapper').nth(3);
-  const terminalInput = dashboard.locator('.xterm-helper-textarea');
-  await dashboard.click();
+async function pressDashboard(page: Page, dashboard: PaneRegistration, key: string, clock: InteractionClock) {
+  const {host} = dashboard;
+  const terminalInput = host.locator('.xterm-helper-textarea');
+  await host.click();
   await waitForCondition(
     () => terminalInput.evaluate((node) => node === document.activeElement),
     5000,
     'Dashboard terminal input did not acquire focus'
   );
-  const before = await banner(page);
-  const [first] = await captureAreas(surface, [before.area]);
-  const begin = performance.now();
+  const begin = clock.now();
   await page.keyboard.press(key);
   await page.evaluate(
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   );
-  const input = performance.now() - begin;
+  return {begin, input: clock.now() - begin};
+}
+
+async function persistInputEvidence(folder: string, step: number, before: Buffer, after: Buffer) {
+  const prefix = path.join(folder, `input-${step}`);
+  await Promise.all([writeFile(`${prefix}-before.png`, before), writeFile(`${prefix}-after.png`, after)]);
+}
+
+/** Example: step zero presses 1 and waits for the status banner to start sliding. */
+export async function interact({
+  surface,
+  step,
+  folder,
+  instrument,
+  clock
+}: Readonly<{
+  surface: Surface;
+  step: number;
+  folder: string;
+  instrument: InstrumentHandle | undefined;
+  clock: InteractionClock;
+}>) {
+  const {page} = surface;
+  if (!instrument) throw new Error('Missing four-pane instrument handle');
+  if (instrument.page !== page) throw new Error('Instrument handle belongs to a different page');
+  const dashboard = instrument.panes.find(({index}) => index === 3);
+  if (!dashboard) throw new Error('Missing dashboard pane handle');
+  const key = String(1 + (step % 3));
+  const before = await banner(instrument, dashboard);
+  const [first] = await captureAreas(surface, [before.area]);
+  const {begin, input} = await pressDashboard(page, dashboard, key, clock);
   const {frame, attempts} = await waitForSlide(
-    () => captureSlide(surface, before, first, begin),
-    () => Bun.sleep(15)
+    () => captureSlide({surface, instrument, dashboard, before, first, begin, clock}),
+    () => clock.sleep(15)
   );
   const {after, last, elapsed, visibleChangedCells, observed} = frame;
-  const prefix = path.join(folder, `input-${step}`);
-  await Promise.all([writeFile(`${prefix}-before.png`, first), writeFile(`${prefix}-after.png`, last)]);
+  await persistInputEvidence(folder, step, first, last);
   return {
     input,
     key,

@@ -3,15 +3,26 @@ import {readFile} from 'node:fs/promises';
 import type {ElectronApplication, Page} from 'playwright';
 
 type Session = {batcher?: {dataBytes: number; uid: string}};
+type StatusReader = (file: string) => Promise<string>;
+export type RssReading = Readonly<{pid: number; residentKiB: number | null; error?: string}>;
+
+const readStatusFile: StatusReader = (file) => readFile(file, 'utf8');
 
 /** Example: rssKiB('VmRSS: 123 kB') returns 123. A missing Linux counter remains absent. */
 export function rssKiB(status: string) {
   const match = /^VmRSS:\s+(\d+)\s+kB$/m.exec(status);
   return match ? Number(match[1]) : null;
 }
-async function processRss(pid: number) {
-  const status = await readFile(`/proc/${pid}/status`, 'utf8').catch(() => null);
-  return status === null ? null : rssKiB(status);
+export async function readRss(pid: number, readStatus: StatusReader = readStatusFile): Promise<RssReading> {
+  try {
+    return {pid, residentKiB: rssKiB(await readStatus(`/proc/${pid}/status`))};
+  } catch (error) {
+    return {
+      pid,
+      residentKiB: null,
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
 }
 
 async function rendererHeap(page: Page) {
@@ -39,6 +50,12 @@ export async function resources(app: ElectronApplication, page: Page) {
       batchBytes
     };
   });
-  const residentKiB = await Promise.all(data.processes.map(({pid}) => processRss(pid)));
-  return {...data, residentKiB, rendererHeap: await rendererHeap(page)};
+  const rss = await Promise.all(data.processes.map(({pid}) => readRss(pid)));
+  const rssErrors = rss.flatMap(({pid, error}) => (error ? [{pid, error}] : []));
+  return {
+    ...data,
+    residentKiB: rss.map(({residentKiB}) => residentKiB),
+    rssErrors,
+    rendererHeap: await rendererHeap(page)
+  };
 }

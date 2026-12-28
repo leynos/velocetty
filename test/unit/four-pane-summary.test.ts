@@ -70,6 +70,7 @@ test('counter mapping retains missing totals and parser callback latency before 
   const memory = {
     processes: [],
     residentKiB: [10, null, 30],
+    rssErrors: [],
     workingSetKiB: [20, null, 40],
     batchBytes: [1, null, 3],
     mainHeap: 11,

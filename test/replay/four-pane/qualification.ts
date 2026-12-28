@@ -1,4 +1,7 @@
 /** @file Reject failed workload interactions even when the process exits normally. */
+import {workloadMarkers, workloadNames} from './continuity';
+export {workloadMarkers, workloadNames} from './continuity';
+
 type Pane = {lines: (string | undefined)[]; webgl: boolean; dom: boolean; canvas: boolean};
 type Transition = {minimized: boolean; divider: {before: string | null; after: string | null}};
 
@@ -21,8 +24,10 @@ export function requireTransition({minimized, divider}: Transition) {
   if (divider.before === divider.after) throw new Error('Divider did not move');
 }
 
-export const workloadMarkers = [/[▘▝▖▗]/u, /notcurses-demo/u, /BAUD-CHAFA-/u, /EffectRegistry Demo/u] as const;
-export const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
+export type WorkloadMarkerStatus = Readonly<{
+  status: 'complete' | 'incomplete';
+  missing: readonly string[];
+}>;
 
 const dashboardReadinessText = [
   'Click buttons to see effects! Mouse support enabled.',
@@ -38,12 +43,21 @@ export function runningWorkloads(state: Pick<Pane, 'lines'>[]) {
 }
 
 /** Example: requireWorkloadCheckpoints(state) rejects a pane that lost its visible workload checkpoint. */
-export function requireWorkloadCheckpoints(state: Pick<Pane, 'lines'>[]) {
+export function workloadMarkerStatus(state: Pick<Pane, 'lines'>[]): WorkloadMarkerStatus {
   if (state.length !== workloadMarkers.length) throw new Error('Expected four visible workload checkpoints');
   const missing = workloadMarkers.flatMap((marker, index) =>
     marker.test(state[index]?.lines.join('\n') ?? '') ? [] : [workloadNames[index]]
   );
-  if (missing.length > 0) throw new Error(`Missing visible workload checkpoint: ${missing.join(', ')}`);
+  return {status: missing.length === 0 ? 'complete' : 'incomplete', missing};
+}
+
+/** Example: requireWorkloadCheckpoints(state) rejects a pane that lost its visible workload checkpoint. */
+export function requireWorkloadCheckpoints(state: Pick<Pane, 'lines'>[]) {
+  const markers = workloadMarkerStatus(state);
+  if (markers.status === 'incomplete') {
+    const {missing} = markers;
+    throw new Error(`Missing visible workload checkpoint: ${missing.join(', ')}`);
+  }
 }
 
 /** Example: a 60-second run stops after step five even if the final timer wakes a fraction early. */
