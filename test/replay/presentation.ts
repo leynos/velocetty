@@ -70,19 +70,13 @@ export async function paintAndCaptureUntilCurrent(
   );
 }
 
-/**
- * Paint before each of eight recovery captures without writing any evidence.
- * Example: consume each yielded frame in recovery order with a for-await loop.
- */
-export async function* sampleRestoreFrames(
+/** Example: sampleRestoreFrame reads one image after the driver has requested a paint. */
+export async function sampleRestoreFrame(
   page: Page,
   started: number,
   now: () => number,
-  reader: FrameReader = browserReader
-): AsyncGenerator<Sample> {
-  for (let index = 0; index < 8; index++) {
-    await reader.paint(page);
-    const image = await reader.picture(page);
-    yield {image, hash: digest(image), elapsed: now() - started};
-  }
+  reader: Pick<FrameReader, 'picture'> = browserReader
+): Promise<Sample> {
+  const image = await reader.picture(page);
+  return {image, hash: digest(image), elapsed: now() - started};
 }

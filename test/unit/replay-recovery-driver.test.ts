@@ -92,11 +92,10 @@ function makePorts(calls: Record<string, number>, order: string[] = []): Recover
       },
       waitForParser: async () => count('waitForParser'),
       resetProbe: async () => count('resetProbe'),
-      sampleRestoreFrames: async function* () {
-        count('sampleRestoreFrames');
-        for (let index = 0; index < 8; index += 1) {
-          yield {image: Buffer.from(`frame-${index}`), hash: `frame-${index}`, elapsed: index};
-        }
+      sampleRestoreFrame: async () => {
+        count('sampleRestoreFrame');
+        const index = calls.sampleRestoreFrame - 1;
+        return {image: Buffer.from(`frame-${index}`), hash: `frame-${index}`, elapsed: index};
       },
       paint: async () => count('paint'),
       picture: async () => {
@@ -158,15 +157,16 @@ test('restore telemetry reads use the injected browser ports throughout recovery
     deliverSchedule: 1,
     readLocale: 1,
     waitForParser: 1,
-    sampleRestoreFrames: 1,
+    sampleRestoreFrame: 8,
     picture: 1,
     snapshot: 2,
     settledContexts: 1
   });
   expect(calls.liveContexts).toBeGreaterThanOrEqual(5);
   expect(calls.metadata).toBe(3);
-  expect(calls.paint).toBeGreaterThanOrEqual(4);
-  expect(calls.nextFrame).toBeGreaterThanOrEqual(1);
+  // Context telemetry runs concurrently and can interleave with a paint.
+  const captures: string[] = order.filter((event) => event === 'paint' || event === 'sampleRestoreFrame');
+  expect(captures.slice(0, 16)).toEqual(Array.from({length: 8}, () => ['paint', 'sampleRestoreFrame']).flat());
   expect(order.indexOf('deliverSchedule')).toBeLessThan(order.indexOf('snapshot'));
   expect(order.indexOf('snapshot')).toBeLessThan(order.indexOf('readLocale'));
   expect(order.indexOf('readLocale')).toBeLessThan(order.indexOf('restore'));

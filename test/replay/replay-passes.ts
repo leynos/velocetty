@@ -71,22 +71,31 @@ async function withInstalledProbe<T>(
   return value;
 }
 
-async function runVisible(pass: Pass | SoakPass) {
+async function finishPass(pass: Pass, fonts: Awaited<ReturnType<typeof retainAndVerifyEnvironment>>) {
+  const report = await captureAndVerifyVisiblePass(pass);
+  const controls = await runVisibleControls(pass.session);
+  await finishVisible(pass, report, fonts, controls);
+}
+
+async function runVisible(pass: Pass) {
   return withInstalledProbe(pass.session, pass.session.visible.references.fixture.geometry, async () => {
     const fonts = await retainAndVerifyEnvironment(pass.session, pass.evidence);
-    if ('soakDurationMs' in pass) {
-      await runSoak(pass);
-      await pass.session.commands.resetProbe(pass.session.page);
-    }
-    const report = await captureAndVerifyVisiblePass(pass);
-    const controls = await runVisibleControls(pass.session);
-    await finishVisible(pass, report, fonts, controls);
+    await finishPass(pass, fonts);
+  });
+}
+
+async function runRepeated(pass: SoakPass) {
+  return withInstalledProbe(pass.session, pass.session.visible.references.fixture.geometry, async () => {
+    const fonts = await retainAndVerifyEnvironment(pass.session, pass.evidence);
+    await runSoak(pass);
+    await pass.session.commands.resetProbe(pass.session.page);
+    await finishPass(pass, fonts);
   });
 }
 
 export const replayPasses = {
-  visible: (pass: Pass) => runVisible(pass),
-  soak: (pass: SoakPass) => runVisible(pass),
+  visible: runVisible,
+  soak: runRepeated,
   recover(session: RecoverySession, mode: RecoveryMode): Promise<Parameters<Observers['recovery']>[0]> {
     const {commands, ...input} = session;
     return withInstalledProbe(session, null, () => commands.recovery({...input, mode}));

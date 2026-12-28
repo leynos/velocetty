@@ -182,19 +182,17 @@ test('metadata reads the renderer counters without changing them', async () => {
       screen: {getPrimaryDisplay: () => visual.display},
       BrowserWindow: {getAllWindows: () => [{getContentSize: () => visual.viewport, sessions: new Map()}]}
     };
-    // SAFETY: Only the main-process evaluate callback is needed in this unit test.
     const app = {
-      evaluate: async <R>(
-        read: (source: typeof runtime, input: {rendererUtilsPath: string; lang: string}) => R,
-        input: {lang: string}
-      ) => read(runtime, {rendererUtilsPath: path.resolve('app/utils/renderer-utils.ts'), lang: input.lang})
+      evaluateHandle: async <R>(load: (source: typeof runtime, file: string) => R, file: string) => load(runtime, file),
+      evaluate: async <R, Input>(read: (source: typeof runtime, input: Input) => R, input: Input) =>
+        read(runtime, input)
     };
     const application = z
       .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
       .parse(app);
     expect(
       await metadata(application, {
-        rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js'),
+        rendererUtilsPath: path.resolve('app/utils/renderer-utils.ts'),
         lang: 'C.UTF-8'
       })
     ).toMatchObject({

@@ -130,7 +130,7 @@ function makePorts(scenario: Scenario, reference: Frame, journal: Journal, event
           deliverSchedule: unexpected,
           waitForParser: unexpected,
           resetProbe: unexpected,
-          sampleRestoreFrames: unexpected,
+          sampleRestoreFrame: unexpected,
           paint: unexpected,
           picture: unexpected
         },

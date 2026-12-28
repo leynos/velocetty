@@ -20,7 +20,12 @@ type MetadataRuntime = {
 
 function applicationDouble(runtime: MetadataRuntime) {
   let receivedInput: MetadataInput | undefined;
+  const loads: string[] = [];
   const applicationValue = {
+    evaluateHandle: async <Result>(callback: (source: MetadataRuntime, file: string) => Result, file: string) => {
+      loads.push(file);
+      return callback(runtime, file);
+    },
     evaluate: async <Result>(
       callback: (source: MetadataRuntime, input: MetadataInput) => Result,
       input: MetadataInput
@@ -32,7 +37,7 @@ function applicationDouble(runtime: MetadataRuntime) {
   const application = z
     .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
     .parse(applicationValue);
-  return {application, receivedInput: () => receivedInput};
+  return {application, loads, receivedInput: () => receivedInput};
 }
 
 const rendererUtilsPath = fileURLToPath(new URL('../../app/utils/renderer-utils.ts', import.meta.url));
@@ -49,12 +54,14 @@ const runtime = {
 };
 
 test('metadata forwards its explicit LANG input to the main-process callback', async () => {
-  const {application, receivedInput} = applicationDouble(runtime);
+  const {application, loads, receivedInput} = applicationDouble(runtime);
   const input = {rendererUtilsPath, lang: 'C.UTF-8'};
 
   const result = await metadata(application, input);
 
-  expect(receivedInput()).toEqual(input);
+  await metadata(application, {...input, lang: 'C'});
+  expect(receivedInput()).toMatchObject({lang: 'C'});
+  expect(loads).toEqual([rendererUtilsPath]);
   expect(result).toMatchObject({lang: 'C.UTF-8', viewport: [540, 380]});
 });
 
@@ -72,7 +79,7 @@ test('metadata reports a named error when Electron has no BrowserWindow', async 
 });
 
 test('metadata uses the supplied renderer snapshot without rereading Electron', async () => {
-  const {application} = applicationDouble(runtime);
+  const {application, loads} = applicationDouble(runtime);
   const input = {rendererUtilsPath, lang: 'C.UTF-8'};
   const snapshot = await readElectronMetrics(application, input);
   const read = createMetadataReader(async () => ({
@@ -80,5 +87,9 @@ test('metadata uses the supplied renderer snapshot without rereading Electron', 
     rendererTypes: {first: 'WebGL', second: 'WebGL'},
     sessions: ['first']
   }));
-  expect(await read(application, input)).toMatchObject({unownedWebGL: 1});
+  const substitute = {...input, rendererUtilsPath: 'not-a-module'};
+  const first = await read(application, substitute);
+  expect(first).toMatchObject({unownedWebGL: 1});
+  expect(await read(application, substitute)).toEqual(first);
+  expect(loads).toEqual([rendererUtilsPath]);
 });

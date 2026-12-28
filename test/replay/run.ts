@@ -11,6 +11,20 @@ import {setup, afterFailure, type LaunchPorts, type LaunchSettings} from './repl
 import type {PtyFiles} from './pty-files';
 import type {RecoveryMode} from './surfaces';
 
+type StartupPorts = Readonly<{
+  launch: LaunchPorts;
+  fixture: {readFixture: () => Promise<Buffer>};
+  evidence: {createEvidence: typeof replayEvidence};
+}>;
+
+type MeasurementPorts = Readonly<{
+  clock: {now: () => number};
+  pty: PtyFiles;
+  visible: import('./replay-visible').VisiblePorts;
+  commands: import('./replay-passes').ReplayCommands;
+  soak: import('./replay-passes').SoakPorts;
+}>;
+
 export type ReplayRequest = {
   launch: LaunchSettings;
   config: {
@@ -20,20 +34,19 @@ export type ReplayRequest = {
     rendererUtilsPath: string;
     soakDurationMs: number;
   };
-  ports: {
-    launch: LaunchPorts;
-    fixture: {readFixture: () => Promise<Buffer>};
-    clock: {now: () => number};
-    pty: PtyFiles;
-    visible: import('./replay-visible').VisiblePorts;
-    commands: import('./replay-passes').ReplayCommands;
-    soak: import('./replay-passes').SoakPorts;
-    evidence: {createEvidence: typeof replayEvidence};
-  };
+  ports: StartupPorts & MeasurementPorts;
   observe: Observers;
 };
 async function startReplay(
-  {launch, config, ports}: Pick<ReplayRequest, 'launch' | 'config' | 'ports'>,
+  {
+    launch,
+    config,
+    ports
+  }: {
+    launch: LaunchSettings;
+    config: Pick<ReplayRequest['config'], 'mode'>;
+    ports: Pick<StartupPorts, 'fixture' | 'launch'>;
+  },
   evidence: ReturnType<typeof replayEvidence>
 ) {
   try {

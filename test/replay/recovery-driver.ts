@@ -3,7 +3,7 @@ import type {ElectronApplication, Page} from 'playwright';
 import {fingerprint} from './compare';
 import {assertPacing} from './protocol';
 import {digest} from './digest';
-import {paint, picture, sampleRestoreFrames} from './presentation';
+import {paint, picture, sampleRestoreFrame} from './presentation';
 import {snapshot, resetProbe} from './probe';
 import {replayPtyCommands} from './pty-runtime';
 import {hide, type RecoveryMode} from './surfaces';
@@ -37,7 +37,7 @@ export type RecoveryBrowserPorts = Readonly<{
     deliverSchedule: typeof replayPtyCommands.deliverSchedule;
     waitForParser: typeof replayPtyCommands.waitForParser;
     resetProbe: typeof resetProbe;
-    sampleRestoreFrames: typeof sampleRestoreFrames;
+    sampleRestoreFrame: typeof sampleRestoreFrame;
     paint: typeof paint;
     picture: typeof picture;
   }>;
@@ -51,6 +51,14 @@ export type RecoveryBrowserPorts = Readonly<{
     settledContexts: typeof settledContexts;
   }>;
 }>;
+
+type TerminalPorts<K extends keyof RecoveryBrowserPorts['terminal']> = {
+  readonly terminal: Pick<RecoveryBrowserPorts['terminal'], K>;
+};
+type FramePorts = TerminalPorts<'snapshot' | 'picture' | 'paint'>;
+type SurfacePorts = Pick<RecoveryBrowserPorts, 'surface'> & {
+  readonly telemetry: Pick<RecoveryBrowserPorts['telemetry'], 'liveContexts'>;
+};
 
 export type RecoveryFrame = Awaited<ReturnType<typeof readPresentedFrame>>;
 export type RecoveryScenario = Awaited<ReturnType<typeof driveRecoveryScenario>>;
@@ -66,7 +74,7 @@ export const browserRecoveryPorts: RecoveryBrowserPorts = {
     deliverSchedule: replayPtyCommands.deliverSchedule,
     waitForParser: replayPtyCommands.waitForParser,
     resetProbe,
-    sampleRestoreFrames,
+    sampleRestoreFrame,
     paint,
     picture
   },
@@ -74,18 +82,18 @@ export const browserRecoveryPorts: RecoveryBrowserPorts = {
   telemetry: {liveContexts, metadata, settledContexts}
 };
 
-async function readPresentedFrame(page: Page, driver: RecoveryBrowserPorts) {
+async function readPresentedFrame(page: Page, driver: TerminalPorts<'picture' | 'snapshot'>) {
   const image = await driver.terminal.picture(page);
   const state = await driver.terminal.snapshot(page);
   return {image, state, signature: fingerprint(state, digest(image))};
 }
 
-async function paintAndReadFrame(page: Page, driver: RecoveryBrowserPorts) {
+async function paintAndReadFrame(page: Page, driver: FramePorts) {
   await driver.terminal.paint(page);
   return readPresentedFrame(page, driver);
 }
 
-async function hideSurface({page, app, mode}: RecoveryInput, driver: RecoveryBrowserPorts) {
+async function hideSurface({page, app, mode}: RecoveryInput, driver: SurfacePorts) {
   const restore = await driver.surface.hide(page, app, mode);
   const contexts = await driver.telemetry.liveContexts(page);
   const read = async () => {
@@ -99,7 +107,7 @@ async function hideSurface({page, app, mode}: RecoveryInput, driver: RecoveryBro
 // Stop at writer completion so parser backlog remains observable on restore.
 async function deliverHidden(
   input: RecoveryInput,
-  driver: RecoveryBrowserPorts,
+  driver: TerminalPorts<'deliverSchedule'>,
   read: () => Promise<number>,
   observe: RecoveryObserver
 ) {
@@ -129,10 +137,12 @@ async function retainRestoreFrames({
   start: number;
   observe: RecoveryObserver;
   now: () => number;
-  driver: RecoveryBrowserPorts;
+  driver: TerminalPorts<'paint' | 'sampleRestoreFrame' | 'picture'>;
 }>) {
   const frames = [];
-  for await (const frame of driver.terminal.sampleRestoreFrames(page, start, now)) {
+  for (let index = 0; index < 8; index++) {
+    await driver.terminal.paint(page);
+    const frame = await driver.terminal.sampleRestoreFrame(page, start, now, driver.terminal);
     await observe({type: 'sample', sample: frame});
     await observe({type: 'stage', stage: 'restore'});
     frames.push(frame);
@@ -151,7 +161,7 @@ async function captureSettledRestore({
   restoring: ReturnType<typeof retainRestoreFrames>;
   start: number;
   observe: RecoveryObserver;
-  driver: RecoveryBrowserPorts;
+  driver: FramePorts & Pick<RecoveryBrowserPorts, 'telemetry'>;
 }>) {
   const {page, app, now, rendererUtilsPath, lang} = input;
   const frames = await restoring;
@@ -216,7 +226,10 @@ export async function restoreAndSample<T>(
 }
 
 /** Example: replay begins only after the recovery observations have finished. */
-export async function runReferenceReplay({page, home, trace, ptyFiles}: RecoveryInput, driver: RecoveryBrowserPorts) {
+export async function runReferenceReplay(
+  {page, home, trace, ptyFiles}: RecoveryInput,
+  driver: FramePorts & TerminalPorts<'resetProbe' | 'deliverSchedule'>
+) {
   await driver.terminal.resetProbe(page);
   await driver.terminal.paint(page);
   const reference = await driver.terminal.deliverSchedule(page, home, trace, {
