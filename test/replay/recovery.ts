@@ -9,7 +9,7 @@ import {mountMeasureAndRemoveFontSample} from './browser-fonts';
 
 export {buildRecoveryReport, recoveryDecision, recoveryTelemetry} from './recovery-report';
 export {verifyRecoveryVerdict} from './recovery-verdict';
-export {observeRestore} from './recovery-driver';
+export {restoreAndSample} from './recovery-driver';
 
 type RecoveryPorts = Readonly<{
   evidence: Readonly<{

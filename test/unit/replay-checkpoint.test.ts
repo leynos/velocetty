@@ -3,9 +3,12 @@
  * The injected reader checks checkpoint order and signatures without running Electron or a live shell.
  */
 import {expect, test} from 'bun:test';
+import {z} from 'zod';
 import {assertDeliveredPrefix, fingerprint} from '../replay/compare';
 import {writeCheckpoint} from '../replay/checkpoint-delivery';
 import {paintAndReadCheckpointFrame, readCheckpointState} from '../replay/checkpoint-read';
+import {deliverCheckpoint} from '../replay/replay-checkpoints';
+import {visiblePorts} from '../replay/replay-visible';
 import {digest} from '../replay/digest';
 
 test('checkpoint queries read cells and picture without writing input', async () => {
@@ -61,6 +64,34 @@ test('checkpoint command starts the injected writer before sampling', async () =
   );
   expect(events).toEqual(['write', 'sample']);
   expect(sample).toEqual({bytes: 12});
+});
+
+test('checkpoint delivery runs only command and sampling ports', async () => {
+  const events: string[] = [];
+  const point = visiblePorts.references.fixture.expectedCheckpoints[0];
+  const session = {
+    page: z.custom<Parameters<typeof deliverCheckpoint>[0]['page']>(() => true).parse({}),
+    home: '/unused',
+    trace: Buffer.alloc(0),
+    now: () => 0,
+    ptyFiles: z.custom<Parameters<typeof deliverCheckpoint>[0]['ptyFiles']>(() => true).parse({}),
+    visible: {
+      commands: {
+        deliver: async () => {
+          events.push('command');
+          return {requested: [], emitted: []};
+        },
+        sampleDelivery: async (_page, pending) => {
+          events.push('sample');
+          return {schedule: await pending, filmstrip: []};
+        }
+      }
+    }
+  } satisfies Parameters<typeof deliverCheckpoint>[0];
+
+  await deliverCheckpoint(session, 0, point);
+
+  expect(events).toEqual(['command', 'sample']);
 });
 
 test('the delivery verifier checks the complete prefix after its state read', () => {

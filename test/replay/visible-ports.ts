@@ -15,13 +15,13 @@ export type VisiblePorts = Readonly<{
     snapshot: typeof electronCheckpointReader.snapshot;
     paintAndCaptureFrame: typeof electronCheckpointReader.paintAndCaptureFrame;
     contexts: typeof electronCheckpointReader.contexts;
+    readLocale: typeof replayPtyCommands.readShellLocale;
     metadata: typeof metadata;
     picture: typeof picture;
     scale: (page: Page) => Promise<number>;
   }>;
   commands: Readonly<{
     deliver: typeof replayPtyCommands.deliverSchedule;
-    readLocale: typeof replayPtyCommands.readShellLocale;
     sampleDelivery: typeof sampleDelivery;
     paint: typeof paint;
     fonts: typeof mountMeasureAndRemoveFontSample;
@@ -39,13 +39,13 @@ export const visiblePorts: VisiblePorts = {
     snapshot: electronCheckpointReader.snapshot,
     paintAndCaptureFrame: electronCheckpointReader.paintAndCaptureFrame,
     contexts: electronCheckpointReader.contexts,
+    readLocale: replayPtyCommands.readShellLocale,
     metadata,
     picture,
     scale: (page) => page.evaluate(() => devicePixelRatio)
   },
   commands: {
     deliver: replayPtyCommands.deliverSchedule,
-    readLocale: replayPtyCommands.readShellLocale,
     sampleDelivery,
     paint,
     fonts: mountMeasureAndRemoveFontSample

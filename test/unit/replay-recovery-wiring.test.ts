@@ -127,7 +127,6 @@ function makePorts(scenario: Scenario, reference: Frame, journal: Journal, event
         surface: {hide: unexpected, visiblePaneCount: unexpected, nextFrame: unexpected},
         terminal: {
           snapshot: unexpected,
-          readLocale: unexpected,
           deliverSchedule: unexpected,
           waitForParser: unexpected,
           resetProbe: unexpected,
@@ -135,6 +134,7 @@ function makePorts(scenario: Scenario, reference: Frame, journal: Journal, event
           paint: unexpected,
           picture: unexpected
         },
+        queries: {readLocale: unexpected},
         telemetry: {liveContexts: unexpected, metadata: unexpected, settledContexts: unexpected}
       },
       drive: async (_input, observe) => {

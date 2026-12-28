@@ -122,18 +122,22 @@ function soakTestSession(events: string[]): Session {
     soak: {
       deliverCheckpoint: async () => {
         events.push('deliver');
-        return {
-          schedule: {requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}},
-          filmstrip: []
-        };
+        return {schedule: {requested: [], emitted: []}, filmstrip: []};
+      },
+      readLocale: async () => {
+        events.push('read-locale');
+        return {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'};
       },
       readCheckpoint: async () => {
         events.push('read');
         const sample = soakSamples()[0];
         return sample.state;
       },
-      measureCheckpoint: async () => {
-        events.push('measure');
+      verifyCheckpointDelivery: () => {
+        events.push('verify-delivery');
+      },
+      paintAndMeasureCheckpoint: async () => {
+        events.push('paint-measure');
         const sample = soakSamples()[0];
         return {
           sample,
@@ -180,7 +184,9 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
     soak: {
       deliverCheckpoint: uncalled,
       readCheckpoint: uncalled,
-      measureCheckpoint: uncalled,
+      readLocale: uncalled,
+      verifyCheckpointDelivery: uncalled,
+      paintAndMeasureCheckpoint: uncalled,
       verify: uncalled,
       assertFinalSentinel: uncalled
     },
@@ -219,9 +225,11 @@ test('runSoak uses supplied memory and reset adapters for repeated cycles', asyn
     'paint',
     'checkpoint:delivery',
     'deliver',
+    'read-locale',
     'read',
     'checkpoint:capture',
-    'measure',
+    'verify-delivery',
+    'paint-measure',
     'retain',
     'verify',
     'sentinel:FINAL',
@@ -230,9 +238,11 @@ test('runSoak uses supplied memory and reset adapters for repeated cycles', asyn
     'paint',
     'checkpoint:delivery',
     'deliver',
+    'read-locale',
     'read',
     'checkpoint:capture',
-    'measure',
+    'verify-delivery',
+    'paint-measure',
     'retain',
     'verify',
     'sentinel:FINAL',

@@ -30,7 +30,6 @@ function session(): Session {
       ...visiblePorts,
       commands: {
         ...visiblePorts.commands,
-        readLocale: async () => ({LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}),
         paint: async () => {},
         deliver: async () => ({requested: [], emitted: []}),
         sampleDelivery: async (_page, pending) => ({schedule: await pending, filmstrip: []}),
@@ -58,6 +57,7 @@ function session(): Session {
         }),
         picture: async () => Buffer.alloc(0),
         paintAndCaptureFrame: visiblePorts.reader.paintAndCaptureFrame,
+        readLocale: async () => ({LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}),
         contexts: visiblePorts.reader.contexts
       }
     }
@@ -94,10 +94,6 @@ function checkpointCommands(events: string[]): Session['visible']['commands'] {
       const schedule = await pending;
       events.push('sample-finish');
       return {schedule, filmstrip: []};
-    },
-    readLocale: async () => {
-      events.push('read-locale');
-      return {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'};
     }
   };
 }
@@ -116,6 +112,10 @@ function checkpointReader(
     paintAndCaptureFrame: async () => {
       events.push('read-frame');
       return {first: Buffer.from(pixel), latest: Buffer.from(pixel), picture: pixel, delayed: false, attempts: 1};
+    },
+    readLocale: async () => {
+      events.push('read-locale');
+      return {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'};
     },
     contexts: async () => {
       events.push('read-contexts');
@@ -137,7 +137,7 @@ function checkpointEvidence(events: string[]): ReturnType<typeof replayEvidence>
   };
 }
 
-function checkpointPass(events: string[]) {
+function checkpointPass(events: string[], observedState?: Awaited<ReturnType<typeof visiblePorts.reader.snapshot>>) {
   const replay = session();
   const trace = Buffer.from('trace');
   const pixel = 'current-frame';
@@ -149,17 +149,29 @@ function checkpointPass(events: string[]) {
   replay.visible = {
     ...replay.visible,
     commands: checkpointCommands(events),
-    reader: checkpointReader(events, checkpointState(trace), pixel),
+    reader: checkpointReader(events, observedState ?? checkpointState(trace), pixel),
     references: {
       ...visiblePorts.references,
       baseline: [{id: 'single', signature: {cells: 'unused', picture: pixel}}],
       fixture
     }
   };
+  replay.soak = {
+    ...checkpointPassSteps,
+    verifyCheckpointDelivery: (state, point) => {
+      events.push('verify');
+      checkpointPassSteps.verifyCheckpointDelivery(state, point);
+    },
+    paintAndMeasureCheckpoint: (page, point, input, ports) => {
+      events.push('checkpoint-paint');
+      return checkpointPassSteps.paintAndMeasureCheckpoint(page, point, input, ports);
+    }
+  };
   return {replay, evidence: checkpointEvidence(events)};
 }
 
 test('retain the observed state before rejecting a truncated prefix', async () => {
+  const events: string[] = [];
   const checkpoints: unknown[] = [];
   const evidence = {
     ...replayEvidence('unused'),
@@ -167,9 +179,14 @@ test('retain the observed state before rejecting a truncated prefix', async () =
       checkpoints.push(value);
     }
   };
-  const replay = session();
+  const trace = Buffer.from('trace');
+  const incomplete = {...checkpointState(trace), writes: []};
+  const {replay} = checkpointPass(events, incomplete);
   await expect(deliverAndRetainPass(replay, evidence, replay.soak)).rejects.toThrow('Delivery mismatch');
   expect(checkpoints).toMatchObject([{stage: 'delivery'}, {stage: 'capture', state: {writes: []}}]);
+  expect(events).toContain('verify');
+  expect(events).not.toContain('checkpoint-paint');
+  expect(events).not.toContain('read-frame');
 });
 
 test('the pass delivers, reads and retains each checkpoint through separate ports', async () => {
@@ -187,6 +204,8 @@ test('the pass delivers, reads and retains each checkpoint through separate port
     'read-locale',
     'read-state',
     'checkpoint:capture',
+    'verify',
+    'checkpoint-paint',
     'read-frame',
     'read-contexts',
     'retain'

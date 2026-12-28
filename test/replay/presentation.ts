@@ -22,8 +22,22 @@ export async function picture(page: Page) {
   return page.screenshot({clip, timeout: 5000});
 }
 
+export type PresentationReader = Readonly<{
+  picture: typeof picture;
+  paint: typeof paint;
+  countWrites: typeof countWrites;
+}>;
+type DeliveryReader = Pick<PresentationReader, 'picture' | 'countWrites'>;
+type FrameReader = Pick<PresentationReader, 'picture' | 'paint'>;
+const browserReader: PresentationReader = {picture, paint, countWrites};
+
 /** Example: sampleDelivery(page, write, now) observes the compositor while the writer is running. */
-export async function sampleDelivery<T>(page: Page, write: Promise<T>, now: () => number) {
+export async function sampleDelivery<T>(
+  page: Page,
+  write: Promise<T>,
+  now: () => number,
+  reader: DeliveryReader = browserReader
+) {
   let done = false;
   const settled = write.finally(() => {
     done = true;
@@ -31,8 +45,8 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>, now: () =
   const frames = async () => {
     const samples = [];
     do {
-      const frame = await picture(page);
-      const writeCount = await countWrites(page);
+      const frame = await reader.picture(page);
+      const writeCount = await reader.countWrites(page);
       samples.push({hash: digest(frame), writeCount, elapsed: now() - started});
       if (done && samples.length >= 2) break;
     } while (samples.length < 8);
@@ -43,26 +57,28 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>, now: () =
   return {schedule, filmstrip};
 }
 
-/** Example: paintAndCaptureUntilCurrent(page, hash) reads the settled frame and any preceding delayed image. */
-export async function paintAndCaptureUntilCurrent(page: Page, accepted: readonly string[]) {
+/** Example: paintAndCaptureUntilCurrent(page, hashes) paints before reading the current or delayed frame. */
+export async function paintAndCaptureUntilCurrent(
+  page: Page,
+  accepted: readonly string[],
+  reader: FrameReader = browserReader
+) {
   return captureUntilCurrent(
-    () => picture(page),
+    () => reader.picture(page),
     accepted,
-    () => paint(page)
+    () => reader.paint(page)
   );
 }
 
-const frameReader = {paint, picture};
-
 /**
- * Read eight paint opportunities without writing any evidence.
+ * Paint before each of eight recovery captures without writing any evidence.
  * Example: consume each yielded frame in recovery order with a for-await loop.
  */
 export async function* sampleRestoreFrames(
   page: Page,
   started: number,
   now: () => number,
-  reader: {paint: typeof paint; picture: typeof picture} = frameReader
+  reader: FrameReader = browserReader
 ): AsyncGenerator<Sample> {
   for (let index = 0; index < 8; index++) {
     await reader.paint(page);

@@ -13,9 +13,28 @@ type Evidence = ReturnType<typeof replayEvidence>;
 export type Checkpoint = VisiblePorts['references']['fixture']['expectedCheckpoints'][number];
 export type CheckpointDelivery = Awaited<ReturnType<typeof deliverCheckpoint>>;
 export type CheckpointState = Awaited<ReturnType<typeof readCheckpoint>>;
+type MeasuredCheckpointDelivery = Omit<CheckpointDelivery, 'schedule'> & {
+  schedule: CheckpointDelivery['schedule'] & {shellLocale: Awaited<ReturnType<typeof readCheckpointLocale>>};
+};
 
+type CheckpointDeliverySession = Readonly<{
+  page: Session['page'];
+  home: string;
+  trace: Buffer;
+  now: () => number;
+  ptyFiles: Session['ptyFiles'];
+  visible: Readonly<{
+    commands: Pick<VisiblePorts['commands'], 'deliver' | 'sampleDelivery'>;
+  }>;
+}>;
+type CheckpointMeasurementPorts = Readonly<{
+  baseline: VisiblePorts['references']['baseline'];
+  reader: Pick<VisiblePorts['reader'], 'paintAndCaptureFrame' | 'contexts'>;
+}>;
+
+/** Example: deliverCheckpoint(session, 0, point) returns writer timing without reading terminal state. */
 export async function deliverCheckpoint(
-  {page, home, trace, now, ptyFiles, visible}: Session,
+  {page, home, trace, now, ptyFiles, visible}: CheckpointDeliverySession,
   start: number,
   point: Checkpoint
 ) {
@@ -26,33 +45,29 @@ export async function deliverCheckpoint(
     now
   );
   assertPacing(delivery.schedule.emitted, previousDeadline(manifest.chunks, start));
-  return {
-    ...delivery,
-    schedule: {
-      ...delivery.schedule,
-      shellLocale: await visible.commands.readLocale(home, ptyFiles)
-    }
-  };
+  return delivery;
 }
 
 export function readCheckpoint({page, visible}: Session) {
   return readCheckpointState(page, visible.reader);
 }
 
-function compareCheckpoint(
-  {page, visible}: Session,
-  state: Awaited<ReturnType<typeof visible.reader.snapshot>>,
-  point: Checkpoint
-) {
+/** Example: readCheckpointLocale(session) reads the PTY locale through the query port after delivery. */
+export function readCheckpointLocale({home, ptyFiles, visible}: Session) {
+  return visible.reader.readLocale(home, ptyFiles);
+}
+
+/** Example: verifyCheckpointDelivery(state, point) throws before a mismatched checkpoint can paint. */
+export function verifyCheckpointDelivery(state: CheckpointState, point: Checkpoint) {
   verifyDeliveredCheckpoint(state, point);
-  const pictures = checkpointPictures(point.id, visible.references.baseline);
-  return paintAndReadCheckpointFrame(page, state, pictures, visible.reader);
 }
 
 export type CheckpointPassSteps = Readonly<{
   deliverCheckpoint: typeof deliverCheckpoint;
   readCheckpoint: typeof readCheckpoint;
-  measureCheckpoint: typeof measureCheckpoint;
+  readLocale: typeof readCheckpointLocale;
+  verifyCheckpointDelivery: typeof verifyCheckpointDelivery;
+  paintAndMeasureCheckpoint: typeof paintAndMeasureCheckpoint;
 }>;
 
 async function deliverAndRead({
@@ -71,18 +86,23 @@ async function deliverAndRead({
   const {id} = point;
   await evidence.checkpoint({id, stage: 'delivery'});
   const delivery = await steps.deliverCheckpoint(session, start, point);
+  const shellLocale = await steps.readLocale(session);
+  const measuredDelivery = {...delivery, schedule: {...delivery.schedule, shellLocale}};
   const state = await steps.readCheckpoint(session);
-  await evidence.checkpoint({id, stage: 'capture', delivery, state});
-  return {delivery, state};
+  await evidence.checkpoint({id, stage: 'capture', delivery: measuredDelivery, state});
+  return {delivery: measuredDelivery, state};
 }
 
-export async function measureCheckpoint(
-  session: Session,
+/** Example: paintAndMeasureCheckpoint(page, point, input, ports) paints and measures one verified checkpoint. */
+export async function paintAndMeasureCheckpoint(
+  page: Session['page'],
   point: Checkpoint,
-  input: {delivery: CheckpointDelivery; state: CheckpointState}
+  input: {delivery: MeasuredCheckpointDelivery; state: CheckpointState},
+  ports: CheckpointMeasurementPorts
 ) {
   const {delivery, state} = input;
-  const {frame, signature, contexts} = await compareCheckpoint(session, state, point);
+  const pictures = checkpointPictures(point.id, ports.baseline);
+  const {frame, signature, contexts} = await paintAndReadCheckpointFrame(page, state, pictures, ports.reader);
   const sample = {
     id: point.id,
     state,
@@ -96,7 +116,13 @@ export async function measureCheckpoint(
   return {sample, frame};
 }
 
-export const checkpointPassSteps: CheckpointPassSteps = {deliverCheckpoint, readCheckpoint, measureCheckpoint};
+export const checkpointPassSteps: CheckpointPassSteps = {
+  deliverCheckpoint,
+  readCheckpoint,
+  readLocale: readCheckpointLocale,
+  verifyCheckpointDelivery,
+  paintAndMeasureCheckpoint
+};
 
 /** Example: deliverAndRetainPass(session, evidence) stores each checkpoint before the next write. */
 export async function deliverAndRetainPass(session: Session, evidence: Evidence, steps: CheckpointPassSteps) {
@@ -105,7 +131,14 @@ export async function deliverAndRetainPass(session: Session, evidence: Evidence,
   const samples = [];
   for (const point of session.visible.references.fixture.expectedCheckpoints) {
     const input = await deliverAndRead({session, evidence, start, point, steps});
-    const {sample, frame} = await steps.measureCheckpoint(session, point, input);
+    steps.verifyCheckpointDelivery(input.state, point);
+    const {sample, frame} = await steps.paintAndMeasureCheckpoint(session.page, point, input, {
+      baseline: session.visible.references.baseline,
+      reader: {
+        paintAndCaptureFrame: session.visible.reader.paintAndCaptureFrame,
+        contexts: session.visible.reader.contexts
+      }
+    });
     samples.push(sample);
     await evidence.sample(point.id, frame, samples);
     start = point.byteOffset;

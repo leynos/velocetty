@@ -77,8 +77,15 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
         const commands = {prepare, resetProbe: ports.commands.resetProbe};
         await passes.soak({...output, session: {...visible, commands, soak: ports.soak}, soakDurationMs});
       } else {
-        const {deliverCheckpoint, readCheckpoint, measureCheckpoint} = ports.soak;
-        const soak = {deliverCheckpoint, readCheckpoint, measureCheckpoint};
+        const {deliverCheckpoint, readCheckpoint, readLocale, verifyCheckpointDelivery, paintAndMeasureCheckpoint} =
+          ports.soak;
+        const soak = {
+          deliverCheckpoint,
+          readCheckpoint,
+          readLocale,
+          verifyCheckpointDelivery,
+          paintAndMeasureCheckpoint
+        };
         await passes.visible({...output, session: {...visible, commands: {prepare}, soak}});
       }
     }

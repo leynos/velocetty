@@ -15,6 +15,7 @@ type Reader<P, S extends State> = {
   paintAndCaptureFrame: (page: P, accepted: readonly string[]) => Promise<Frame>;
   contexts: (page: P) => Promise<number>;
 };
+type FrameReader<P, S extends State> = Pick<Reader<P, S>, 'paintAndCaptureFrame' | 'contexts'>;
 
 export const electronCheckpointReader: Reader<Page, Awaited<ReturnType<typeof snapshot>>> = {
   snapshot,
@@ -30,7 +31,7 @@ export async function paintAndReadCheckpointFrame<P, S extends State>(
   page: P,
   state: S,
   accepted: readonly string[],
-  reader: Reader<P, S>
+  reader: FrameReader<P, S>
 ) {
   const frame = await reader.paintAndCaptureFrame(page, accepted);
   const signature = fingerprint(state, frame.picture);

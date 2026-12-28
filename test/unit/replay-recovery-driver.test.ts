@@ -62,9 +62,10 @@ function makeInput(): RecoveryInput {
   };
 }
 
-function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
+function makePorts(calls: Record<string, number>, order: string[] = []): RecoveryBrowserPorts {
   const count = (name: string) => {
     calls[name] = (calls[name] ?? 0) + 1;
+    order.push(name);
   };
   const schedule = {requested: [], emitted: []};
   const state = makeState();
@@ -85,7 +86,6 @@ function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
         count('snapshot');
         return state;
       },
-      readLocale: readShellLocale,
       deliverSchedule: async () => {
         count('deliverSchedule');
         return schedule;
@@ -102,6 +102,12 @@ function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
       picture: async () => {
         count('picture');
         return Buffer.from('restored-picture');
+      }
+    },
+    queries: {
+      readLocale: async (home, files) => {
+        count('readLocale');
+        return readShellLocale(home, files);
       }
     },
     telemetry: {
@@ -123,6 +129,7 @@ function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
 
 test('restore telemetry reads use the injected browser ports throughout recovery', async () => {
   const calls: Record<string, number> = {};
+  const order: string[] = [];
   const observations: string[] = [];
   const contextEvents: unknown[] = [];
   const observe: RecoveryObserver = async (entry) => {
@@ -133,7 +140,7 @@ test('restore telemetry reads use the injected browser ports throughout recovery
     contextEvents.push(entry);
   };
 
-  const scenario = await driveRecoveryScenario(makeInput(), observe, makePorts(calls));
+  const scenario = await driveRecoveryScenario(makeInput(), observe, makePorts(calls, order));
 
   expect(scenario.pressure.schedule).toMatchObject({shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}});
   expect(observations).toEqual([
@@ -149,6 +156,7 @@ test('restore telemetry reads use the injected browser ports throughout recovery
     restore: 1,
     visiblePaneCount: 1,
     deliverSchedule: 1,
+    readLocale: 1,
     waitForParser: 1,
     sampleRestoreFrames: 1,
     picture: 1,
@@ -159,6 +167,9 @@ test('restore telemetry reads use the injected browser ports throughout recovery
   expect(calls.metadata).toBe(3);
   expect(calls.paint).toBeGreaterThanOrEqual(4);
   expect(calls.nextFrame).toBeGreaterThanOrEqual(1);
+  expect(order.indexOf('deliverSchedule')).toBeLessThan(order.indexOf('snapshot'));
+  expect(order.indexOf('snapshot')).toBeLessThan(order.indexOf('readLocale'));
+  expect(order.indexOf('readLocale')).toBeLessThan(order.indexOf('restore'));
   expect(scenario.restoredContexts).toBe(1);
   expect(contextEvents).toContainEqual({type: 'context', channel: 'initial', count: 1});
   expect(contextEvents).toContainEqual({type: 'context', channel: 'delivery', count: 1});

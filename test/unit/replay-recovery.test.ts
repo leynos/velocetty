@@ -7,7 +7,7 @@ import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
-  observeRestore,
+  restoreAndSample,
   beforeReference,
   buildRecoveryReport,
   recoveryTelemetry,
@@ -37,7 +37,7 @@ test('an interrupted restore retains completed crops and the current recovery st
       await written.promise;
       throw new Error('parser timeout');
     }
-    const run = observeRestore(async () => {}, capture, parserTimeout);
+    const run = restoreAndSample(async () => {}, capture, parserTimeout);
     await expect(run).rejects.toThrow('parser timeout');
     expect(JSON.parse(await progress())).toEqual({
       mode: 'hidden',

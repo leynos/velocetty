@@ -34,7 +34,6 @@ export type RecoveryBrowserPorts = Readonly<{
   }>;
   terminal: Readonly<{
     snapshot: typeof snapshot;
-    readLocale: typeof replayPtyCommands.readShellLocale;
     deliverSchedule: typeof replayPtyCommands.deliverSchedule;
     waitForParser: typeof replayPtyCommands.waitForParser;
     resetProbe: typeof resetProbe;
@@ -42,6 +41,7 @@ export type RecoveryBrowserPorts = Readonly<{
     paint: typeof paint;
     picture: typeof picture;
   }>;
+  queries: Readonly<{readLocale: typeof replayPtyCommands.readShellLocale}>;
   telemetry: Readonly<{
     liveContexts: typeof liveContexts;
     metadata: (
@@ -63,7 +63,6 @@ export const browserRecoveryPorts: RecoveryBrowserPorts = {
   },
   terminal: {
     snapshot,
-    readLocale: replayPtyCommands.readShellLocale,
     deliverSchedule: replayPtyCommands.deliverSchedule,
     waitForParser: replayPtyCommands.waitForParser,
     resetProbe,
@@ -71,6 +70,7 @@ export const browserRecoveryPorts: RecoveryBrowserPorts = {
     paint,
     picture
   },
+  queries: {readLocale: replayPtyCommands.readShellLocale},
   telemetry: {liveContexts, metadata, settledContexts}
 };
 
@@ -115,9 +115,7 @@ async function deliverHidden(
       ? await sampleContexts(delivery, (count) => void observe({type: 'context', channel: 'delivery', count}), read)
       : {schedule: await delivery, counts: [], peak: 0, observations: 0};
   assertPacing(pressure.schedule.emitted, 0);
-  const before = await driver.terminal.snapshot(page);
-  const shellLocale = await driver.terminal.readLocale(home, input.ptyFiles);
-  return {pressure: {...pressure, schedule: {...pressure.schedule, shellLocale}}, before};
+  return pressure;
 }
 
 async function retainRestoreFrames({
@@ -180,11 +178,17 @@ export async function driveRecoveryScenario(
   const {contexts, panes, restore, read} = await hideSurface(input, driver);
   observe({type: 'context', channel: 'initial', count: contexts});
   await observe({type: 'stage', stage: 'delivery', details: {contexts, panes}});
-  const {pressure, before} = await deliverHidden(input, driver, read, observe);
+  const deliveredPressure = await deliverHidden(input, driver, read, observe);
+  const before = await driver.terminal.snapshot(input.page);
+  const shellLocale = await driver.queries.readLocale(input.home, input.ptyFiles);
+  const pressure = {
+    ...deliveredPressure,
+    schedule: {...deliveredPressure.schedule, shellLocale}
+  };
   await observe({type: 'stage', stage: 'restore'});
   const {page, trace} = input;
   const start = input.now();
-  const restoring = observeRestore(
+  const restoring = restoreAndSample(
     restore,
     () => retainRestoreFrames({page, start, now: input.now, driver, observe}),
     () => driver.terminal.waitForParser(page, trace.length)
@@ -202,7 +206,7 @@ export async function driveRecoveryScenario(
 }
 
 /** Example: restore, frame sampling and parser completion run concurrently; the frame sequence is returned. */
-export async function observeRestore<T>(
+export async function restoreAndSample<T>(
   restore: () => Promise<void>,
   sample: () => Promise<T>,
   parsed: () => Promise<void>

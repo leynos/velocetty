@@ -7,7 +7,7 @@ import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {repeatSoak} from '../replay/soak';
 import {writeSchedule} from '../replay/writer';
-import {observeRestore, recoveryDecision} from '../replay/recovery';
+import {restoreAndSample, recoveryDecision} from '../replay/recovery';
 import {assertPacing, type Emission, parseEmissions} from '../replay/protocol';
 import {test, expect} from 'bun:test';
 import {assertFrame, assertFinalSentinel, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
@@ -332,7 +332,7 @@ test('writer emits on the fixture clock across a real checkpoint and a split wri
 
 test('sampling starts before the restore action completes its fit debounce', async () => {
   const order: string[] = [];
-  const result = await observeRestore(
+  const result = await restoreAndSample(
     async () => {
       order.push('restore');
       await Promise.resolve();
