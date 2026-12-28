@@ -4,8 +4,10 @@
  * stand in for the expected sixel image. No renderer or PTY is needed here.
  */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
 import {verifySixelOutput} from '../e2e/sixel-probe';
 import {hasSixelTile, sixelTile} from '../e2e/sixel-tile';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const width = 128;
 const red = [0, 0, 255, 255];
@@ -77,4 +79,46 @@ test('a clean page accepts painted output and preserves a missing-image failure'
       throw new Error('Missing renderer tile');
     })
   ).rejects.toThrow('Missing renderer tile');
+});
+
+const pageError = fc.string({maxLength: 40}).map((message) => new Error(message));
+const pageErrors = fc.array(pageError, {maxLength: 4});
+const paintFailure = fc.option(pageError, {nil: undefined});
+
+test('property: thrown paint errors win; successful paint reports the earliest page error', async () => {
+  await fc.assert(
+    fc.asyncProperty(pageErrors, pageErrors, paintFailure, async (beforePaint, afterPaint, paintError) => {
+      const errors = [...beforePaint];
+      let paintCalls = 0;
+      let pageErrorReads = 0;
+      const page = {
+        pageErrors: async () => {
+          pageErrorReads++;
+          return errors;
+        }
+      };
+      const paint = async () => {
+        paintCalls++;
+        errors.push(...afterPaint);
+        if (paintError) throw paintError;
+      };
+
+      const verification = verifySixelOutput(page, paint);
+
+      if (paintError) {
+        await expect(verification).rejects.toBe(paintError);
+        expect(paintCalls).toBe(1);
+        expect(pageErrorReads).toBe(0);
+        return;
+      }
+
+      const firstPageError = beforePaint.at(0) ?? afterPaint.at(0);
+      await (firstPageError
+        ? expect(verification).rejects.toBe(firstPageError)
+        : expect(verification).resolves.toBeUndefined());
+      expect(paintCalls).toBe(1);
+      expect(pageErrorReads).toBe(1);
+    }),
+    {numRuns: fastCheckRunCount(), seed: 43_506}
+  );
 });
