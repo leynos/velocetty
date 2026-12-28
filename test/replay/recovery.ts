@@ -2,7 +2,7 @@
 import type {RecoveryInput, RecoveryBrowserPorts} from './recovery-driver';
 import {browserRecoveryPorts, runReferenceReplay, driveRecoveryScenario} from './recovery-driver';
 import {createRecoveryObserver, type RecoveryObserver} from './recovery-observer';
-import {recoveryEvidence, retainContextEvidence, type ContextJournal} from './recovery-evidence';
+import {recoveryEvidence, retainContextEvidence} from './recovery-evidence';
 import {buildRecoveryReport} from './recovery-report';
 import {verifyRecoveryVerdict} from './recovery-verdict';
 import {mountMeasureAndRemoveFontSample} from './browser-fonts';
@@ -47,9 +47,9 @@ const browserRecovery: RecoveryPorts = {
 /** Example: recovery(input) retains the comparison before enforcing recovery invariants. */
 export async function recovery(input: RecoveryInput, ports: RecoveryPorts = browserRecovery) {
   const journal = ports.evidence.createJournal(input.destination, input.mode);
-  const observe = ports.evidence.createObserver(journal);
   return ports.evidence.retain(input.destination, input.mode, async (data) => {
-    const measurement = await measureRecovery({input, data, ports, observe});
+    const observe = ports.evidence.createObserver(journal, data);
+    const measurement = await measureRecovery({input, ports, observe});
     // Retain the measured report even when a later verdict rejects it.
     await observe({type: 'report', report: measurement.report});
     ports.report.verify(measurement);
@@ -60,18 +60,16 @@ export async function recovery(input: RecoveryInput, ports: RecoveryPorts = brow
 
 async function measureRecovery({
   input,
-  data,
   ports,
   observe
 }: Readonly<{
   input: RecoveryInput;
-  data: ContextJournal;
   ports: RecoveryPorts;
   observe: RecoveryObserver;
 }>) {
   const {scenario, reference} = await beforeReference(
     async () => {
-      const observed = await ports.scenario.drive(input, observe, data, ports.scenario.browser);
+      const observed = await ports.scenario.drive(input, observe, ports.scenario.browser);
       const {restoreCounts, pairs, sampledPeak} = observed;
       await observe({type: 'stage', stage: 'reference', details: {restoreCounts, pairs, sampledPeak}});
       return observed;

@@ -7,26 +7,18 @@ import path from 'node:path';
 import type {RecoveryMode} from './surfaces';
 import {retainCount, sampledPeak, type ContextSeries} from './pressure';
 import type {Pair} from './settled-contexts';
+import type {RecoveryStage} from './recovery-observer';
 
 const emptySeries = (): ContextSeries => ({counts: [], peak: 0, observations: 0});
 type Observations = {initial?: number; delivery: ContextSeries; restore: ContextSeries; pairs: Pair[]};
 
 import type {Sample} from './sample';
-type Stage =
-  | 'hide'
-  | 'delivery'
-  | 'restore'
-  | 'settled-capture'
-  | 'telemetry'
-  | 'reference'
-  | 'comparison'
-  | 'complete';
 
 /** Example: after a parser timeout the restore journal still names all completed crops. */
 export function recoveryEvidence(destination: string, mode: RecoveryMode) {
   const samples: Omit<Sample, 'image'>[] = [];
   const progress = path.join(destination, `${mode}-progress.json`);
-  const stage = async (name: Stage, details?: unknown) => {
+  const stage = async (name: RecoveryStage, details?: unknown) => {
     await writeFile(`${progress}.new`, JSON.stringify({mode, stage: name, samples, details}));
     await rename(`${progress}.new`, progress);
   };
@@ -36,7 +28,6 @@ export function recoveryEvidence(destination: string, mode: RecoveryMode) {
     if (samples.length >= 8) throw new Error('Recovery sample limit exceeded');
     await image(`-sample-${samples.length}`, data);
     samples.push({hash, elapsed});
-    await stage('restore');
   };
   return {stage, sample, image, report};
 }

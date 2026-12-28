@@ -47,8 +47,7 @@ function makeFrame(trace: Buffer, picture: string): Frame {
 function makeScenario(trace: Buffer, recovered: Frame): Scenario {
   const schedule = {
     requested: [],
-    emitted: [],
-    shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}
+    emitted: []
   };
   return {
     pairs: [{mounted: 1, reported: 1, unownedWebGL: 0}],
@@ -124,19 +123,17 @@ function makePorts(scenario: Scenario, reference: Frame, journal: Journal, event
     },
     scenario: {
       browser: {
-        hide: unexpected,
-        liveContexts: unexpected,
-        snapshot: unexpected,
-        deliverSchedule: unexpected,
-        waitForParser: unexpected,
-        resetProbe: unexpected,
-        visiblePaneCount: unexpected,
-        nextFrame: unexpected,
-        sampleRestoreFrames: unexpected,
-        paint: unexpected,
-        picture: unexpected,
-        metadata: unexpected,
-        settledContexts: unexpected
+        surface: {hide: unexpected, visiblePaneCount: unexpected, nextFrame: unexpected},
+        terminal: {
+          snapshot: unexpected,
+          deliverSchedule: unexpected,
+          waitForParser: unexpected,
+          resetProbe: unexpected,
+          sampleRestoreFrames: unexpected,
+          paint: unexpected,
+          picture: unexpected
+        },
+        telemetry: {liveContexts: unexpected, metadata: unexpected, settledContexts: unexpected}
       },
       drive: async (_input, observe) => {
         await observe({type: 'stage', stage: 'hide'});

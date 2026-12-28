@@ -6,7 +6,8 @@
 import type {ElectronApplication, Page} from 'playwright';
 import {capture, waitForCondition} from '../e2e/terminal-restore-probe';
 import {liveContexts} from './contexts';
-import {waitForFit} from './pty';
+import {waitForFit} from './pty-fit';
+import {defaultPtyTimeouts} from './pty-options';
 
 async function tab(page: Page) {
   const count = await page.locator('nav ul li').count();
@@ -54,7 +55,7 @@ async function split(page: Page) {
     'Expected two visible panes'
   );
   await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Split did not take focus');
-  await waitForFit(page);
+  await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
   await waitForCondition(async () => (await liveContexts(page)) === 1, 5000, 'Expected a saturated single-slot pool');
   return async () => {
     await page.keyboard.press('Control+Shift+W');
@@ -63,7 +64,7 @@ async function split(page: Page) {
       10_000,
       'Split stayed open'
     );
-    await waitForFit(page);
+    await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
     await waitForCondition(() => capture.isActive(page), 10_000, 'Original pane did not regain focus');
   };
 }

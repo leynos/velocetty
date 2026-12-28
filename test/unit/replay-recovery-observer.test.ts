@@ -1,6 +1,9 @@
 /** @file Verify the recovery observer preserves evidence operation order and failures. */
 import {expect, test} from 'bun:test';
 import {createRecoveryObserver, type RecoveryJournal} from '../replay/recovery-observer';
+import type {ContextJournal} from '../replay/recovery-evidence';
+
+const context: ContextJournal = {initial: () => {}, delivery: () => {}, restore: () => {}, pair: () => {}};
 
 test('one recovery observer routes stages, samples, images and reports in call order', async () => {
   const calls: unknown[][] = [];
@@ -18,7 +21,7 @@ test('one recovery observer routes stages, samples, images and reports in call o
       calls.push(['report', report]);
     }
   };
-  const observe = createRecoveryObserver(journal);
+  const observe = createRecoveryObserver(journal, context);
 
   await observe({type: 'stage', stage: 'restore'});
   await observe({type: 'sample', sample: {hash: 'frame-hash', elapsed: 12, image: Buffer.from('frame')}});
@@ -43,7 +46,7 @@ test('recovery observer keeps journal failures visible to the driver', async () 
     report: async () => {}
   };
 
-  await expect(createRecoveryObserver(journal)({type: 'image', suffix: '', image: Buffer.alloc(0)})).rejects.toThrow(
-    'image write failed'
-  );
+  await expect(
+    createRecoveryObserver(journal, context)({type: 'image', suffix: '', image: Buffer.alloc(0)})
+  ).rejects.toThrow('image write failed');
 });

@@ -71,7 +71,7 @@ function replayTestRequest(ports: InjectedPorts, events: string[]): ReplayReques
   };
 }
 
-function soakSamples(): Awaited<ReturnType<Session['soak']['capture']>> {
+function soakSamples(): Awaited<ReturnType<typeof import('../replay/replay-checkpoints').deliverAndRetainPass>> {
   return [
     {
       id: 'last',
@@ -112,13 +112,39 @@ function soakTestSession(events: string[]): Session {
     now: () => times.shift() ?? 1,
     commands: {resetProbe: async () => events.push('reset')},
     visible: asTestDouble<Session['visible']>({
+      commands: {paint: async () => events.push('paint')},
       reader: {metadata},
-      references: {baseline: [], fixture: {finalSentinel: 'FINAL'}}
+      references: {
+        baseline: [],
+        fixture: {finalSentinel: 'FINAL', expectedCheckpoints: [{id: 'last', byteOffset: 1, prefixSha256: 'unused'}]}
+      }
     }),
     soak: {
-      capture: async () => {
-        events.push('capture');
-        return soakSamples();
+      deliverCheckpoint: async () => {
+        events.push('deliver');
+        return {
+          schedule: {requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}},
+          filmstrip: []
+        };
+      },
+      readCheckpoint: async () => {
+        events.push('read');
+        const sample = soakSamples()[0];
+        return sample.state;
+      },
+      measureCheckpoint: async () => {
+        events.push('measure');
+        const sample = soakSamples()[0];
+        return {
+          sample,
+          frame: {
+            first: Buffer.from('first'),
+            latest: Buffer.from('last'),
+            picture: 'picture',
+            attempts: 1,
+            delayed: false
+          }
+        };
       },
       verify: () => events.push('verify'),
       assertFinalSentinel: (state: {lines: readonly {text: string}[]}, sentinel: string) => {
@@ -134,6 +160,12 @@ function soakEvidence(events: string[], retained: unknown[]): Pass['evidence'] {
     startSoak: async () => {
       events.push('start');
     },
+    checkpoint: async (value: {stage: string}) => {
+      events.push(`checkpoint:${value.stage}`);
+    },
+    sample: async () => {
+      events.push('retain');
+    },
     soak: async (runs: unknown) => {
       retained.push(runs);
     }
@@ -145,7 +177,13 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
   const ports = {
     visible: asTestDouble<ReplayRequest['ports']['visible']>({label: 'fake visible'}),
     commands: {prepare: uncalled, resetProbe: uncalled, recovery: uncalled},
-    soak: {capture: uncalled, verify: uncalled, assertFinalSentinel: uncalled},
+    soak: {
+      deliverCheckpoint: uncalled,
+      readCheckpoint: uncalled,
+      measureCheckpoint: uncalled,
+      verify: uncalled,
+      assertFinalSentinel: uncalled
+    },
     pty: asTestDouble<ReplayRequest['ports']['pty']>({})
   } satisfies InjectedPorts;
   const request = replayTestRequest(ports, events);
@@ -177,12 +215,24 @@ test('runSoak uses supplied memory and reset adapters for repeated cycles', asyn
 
   expect(events).toEqual([
     'start',
-    'capture',
+    'paint',
+    'checkpoint:delivery',
+    'deliver',
+    'read',
+    'checkpoint:capture',
+    'measure',
+    'retain',
     'verify',
     'sentinel:FINAL',
     'memory-metadata',
     'reset',
-    'capture',
+    'paint',
+    'checkpoint:delivery',
+    'deliver',
+    'read',
+    'checkpoint:capture',
+    'measure',
+    'retain',
     'verify',
     'sentinel:FINAL',
     'memory-metadata'

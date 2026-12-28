@@ -7,15 +7,32 @@ import type {replayEvidence} from './run-evidence';
 import type {VisiblePorts} from './visible-ports';
 
 type Evidence = ReturnType<typeof replayEvidence>;
-type Checkpoint = VisiblePorts['references']['fixture']['expectedCheckpoints'][number];
+export type Checkpoint = VisiblePorts['references']['fixture']['expectedCheckpoints'][number];
+export type CheckpointDelivery = Awaited<ReturnType<typeof deliverCheckpoint>>;
+export type CheckpointState = Awaited<ReturnType<typeof readCheckpoint>>;
 
-function deliverCheckpoint({page, home, trace, now, ptyFiles, visible}: Session, start: number, byteOffset: number) {
-  return writeCheckpoint(
+export async function deliverCheckpoint(
+  {page, home, trace, now, ptyFiles, visible}: Session,
+  start: number,
+  point: Checkpoint
+) {
+  const delivery = await writeCheckpoint(
     page,
-    () => visible.commands.deliver(page, home, trace, {start, end: byteOffset, io: ptyFiles}),
+    () => visible.commands.deliver(page, home, trace, {start, end: point.byteOffset, io: ptyFiles}),
     visible.commands.sampleDelivery,
     now
   );
+  return {
+    ...delivery,
+    schedule: {
+      ...delivery.schedule,
+      shellLocale: await visible.commands.readLocale(home, ptyFiles)
+    }
+  };
+}
+
+export function readCheckpoint({page, visible}: Session) {
+  return readCheckpointState(page, visible.reader);
 }
 
 function compareCheckpoint(
@@ -28,19 +45,37 @@ function compareCheckpoint(
   return paintAndReadCheckpointFrame(page, state, pictures, visible.reader);
 }
 
-async function deliverAndRead(session: Session, evidence: Evidence, start: number, point: Checkpoint) {
-  const {id, byteOffset} = point;
+export type CheckpointPassSteps = Readonly<{
+  deliverCheckpoint: typeof deliverCheckpoint;
+  readCheckpoint: typeof readCheckpoint;
+  measureCheckpoint: typeof measureCheckpoint;
+}>;
+
+async function deliverAndRead({
+  session,
+  evidence,
+  start,
+  point,
+  steps
+}: Readonly<{
+  session: Session;
+  evidence: Evidence;
+  start: number;
+  point: Checkpoint;
+  steps: CheckpointPassSteps;
+}>) {
+  const {id} = point;
   await evidence.checkpoint({id, stage: 'delivery'});
-  const delivery = await deliverCheckpoint(session, start, byteOffset);
-  const state = await readCheckpointState(session.page, session.visible.reader);
+  const delivery = await steps.deliverCheckpoint(session, start, point);
+  const state = await steps.readCheckpoint(session);
   await evidence.checkpoint({id, stage: 'capture', delivery, state});
   return {delivery, state};
 }
 
-async function measureCheckpoint(
+export async function measureCheckpoint(
   session: Session,
   point: Checkpoint,
-  input: Awaited<ReturnType<typeof deliverAndRead>>
+  input: {delivery: CheckpointDelivery; state: CheckpointState}
 ) {
   const {delivery, state} = input;
   const {frame, signature, contexts} = await compareCheckpoint(session, state, point);
@@ -57,14 +92,16 @@ async function measureCheckpoint(
   return {sample, frame};
 }
 
-/** Example: captureAndRetainPass(session, evidence) stores each checkpoint before the next write. */
-export async function captureAndRetainPass(session: Session, evidence: Evidence) {
+export const checkpointPassSteps: CheckpointPassSteps = {deliverCheckpoint, readCheckpoint, measureCheckpoint};
+
+/** Example: deliverAndRetainPass(session, evidence) stores each checkpoint before the next write. */
+export async function deliverAndRetainPass(session: Session, evidence: Evidence, steps: CheckpointPassSteps) {
   await session.visible.commands.paint(session.page);
   let start = 0;
   const samples = [];
   for (const point of session.visible.references.fixture.expectedCheckpoints) {
-    const input = await deliverAndRead(session, evidence, start, point);
-    const {sample, frame} = await measureCheckpoint(session, point, input);
+    const input = await deliverAndRead({session, evidence, start, point, steps});
+    const {sample, frame} = await steps.measureCheckpoint(session, point, input);
     samples.push(sample);
     await evidence.sample(point.id, frame, samples);
     start = point.byteOffset;
@@ -74,7 +111,7 @@ export async function captureAndRetainPass(session: Session, evidence: Evidence)
 
 export async function captureAndVerifyVisiblePass({session, evidence}: Pass) {
   const samples = await verifiedVisiblePass(
-    () => captureAndRetainPass(session, evidence),
+    () => deliverAndRetainPass(session, evidence, session.soak),
     session.visible.references.baseline
   );
   const environment = await session.visible.reader.metadata(session.app, {

@@ -1,6 +1,8 @@
 /** @file Adapt recovery observations to the bounded evidence journal. */
 import type {recoveryEvidence} from './recovery-evidence';
+import type {ContextJournal} from './recovery-evidence';
 import type {Sample} from './sample';
+import type {Pair} from './settled-contexts';
 
 export type RecoveryStage =
   | 'hide'
@@ -16,33 +18,48 @@ export type RecoveryObservation =
   | Readonly<{type: 'stage'; stage: RecoveryStage; details?: unknown}>
   | Readonly<{type: 'sample'; sample: Sample}>
   | Readonly<{type: 'image'; suffix: string; image: Buffer}>
-  | Readonly<{type: 'report'; report: unknown}>;
+  | Readonly<{type: 'report'; report: unknown}>
+  | Readonly<{type: 'context'; channel: 'initial' | 'delivery' | 'restore'; count: number}>
+  | Readonly<{type: 'pair'; pair: Pair}>;
 
-export type RecoveryObserver = (observation: RecoveryObservation) => Promise<void>;
+type JournalObservation = Extract<RecoveryObservation, {type: 'stage' | 'sample' | 'image' | 'report'}>;
+type ContextObservation = Extract<RecoveryObservation, {type: 'context' | 'pair'}>;
+
+export type RecoveryObserver = {
+  (observation: JournalObservation): Promise<void>;
+  (observation: ContextObservation): void;
+};
 export type RecoveryJournal = ReturnType<typeof recoveryEvidence>;
 
-/** Example: createRecoveryObserver(journal) routes each typed event to its matching journal operation. */
-export function createRecoveryObserver(journal: RecoveryJournal): RecoveryObserver {
-  return async (observation) => {
+/** Example: createRecoveryObserver(journal, context) routes evidence events to their owning adapters. */
+export function createRecoveryObserver(journal: RecoveryJournal, context: ContextJournal): RecoveryObserver {
+  function observe(observation: ContextObservation): void;
+  function observe(observation: JournalObservation): Promise<void>;
+  function observe(observation: RecoveryObservation): void | Promise<void> {
     switch (observation.type) {
       case 'stage': {
-        await (observation.details === undefined
+        return observation.details === undefined
           ? journal.stage(observation.stage)
-          : journal.stage(observation.stage, observation.details));
-        return;
+          : journal.stage(observation.stage, observation.details);
       }
       case 'sample': {
-        await journal.sample(observation.sample);
-        return;
+        return journal.sample(observation.sample);
       }
       case 'image': {
-        await journal.image(observation.suffix, observation.image);
-        return;
+        return journal.image(observation.suffix, observation.image);
       }
       case 'report': {
-        await journal.report(observation.report);
+        return journal.report(observation.report);
+      }
+      case 'context': {
+        context[observation.channel](observation.count);
+        return;
+      }
+      case 'pair': {
+        context.pair(observation.pair);
         return;
       }
     }
-  };
+  }
+  return observe;
 }

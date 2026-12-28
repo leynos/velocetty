@@ -1,5 +1,5 @@
 /** @file Install the shared renderer-side observer for replay and restore tests. */
-import type {Page} from 'playwright';
+import type {JSHandle, Page} from 'playwright';
 
 export interface CapturedTerminal {
   element?: HTMLElement;
@@ -137,25 +137,36 @@ function observeRender(state: RestoreCapture) {
   syncSurface();
 }
 
-async function install(page: Page, stall?: TerminalObserverStall): Promise<void> {
-  const wrapper = page.locator('.term_wrapper').first();
-  const fiber = await wrapper.evaluateHandle(findFiber);
-  const component = await fiber.evaluateHandle(findComponent).finally(() => fiber.dispose());
-  const pane = await component.evaluateHandle(findMountedPane).finally(() => component.dispose());
+/** Keep each renderer object alive only until the next handle is acquired. */
+async function consumeHandle<T, R>(handle: JSHandle<T>, work: (value: JSHandle<T>) => Promise<R>) {
   try {
-    const state = await pane.evaluateHandle(createCapture);
-    try {
-      if (stall) await pane.evaluate(stall, state);
-      await state.evaluate(observeRender);
-    } finally {
-      await state.dispose();
-    }
+    return await work(handle);
   } finally {
-    await pane.dispose();
+    await handle.dispose();
   }
 }
 
-/** Install renderer-side capture state without enabling the E2E parser stall. */
-export function installTerminalObserver(page: Page, stall?: TerminalObserverStall) {
-  return install(page, stall);
+async function resolveComponent(page: Page) {
+  const wrapper = page.locator('.term_wrapper').first();
+  const fiber = await wrapper.evaluateHandle(findFiber);
+  return consumeHandle(fiber, (handle) => handle.evaluateHandle(findComponent));
+}
+
+async function resolvePane(page: Page) {
+  const component = await resolveComponent(page);
+  return consumeHandle(component, (handle) => handle.evaluateHandle(findMountedPane));
+}
+
+async function observePane(pane: JSHandle<MountedPane>, stall?: TerminalObserverStall) {
+  const capture = await pane.evaluateHandle(createCapture);
+  await consumeHandle(capture, async (state) => {
+    if (stall) await pane.evaluate(stall, state);
+    await state.evaluate(observeRender);
+  });
+}
+
+/** Example: await installTerminalObserver(page) observes frames without a parser stall. */
+export async function installTerminalObserver(page: Page, stall?: TerminalObserverStall) {
+  const pane = await resolvePane(page);
+  await consumeHandle(pane, (handle) => observePane(handle, stall));
 }

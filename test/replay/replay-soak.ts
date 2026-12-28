@@ -1,5 +1,6 @@
 /** @file Repeat verified visible checkpoints and measure timing and memory per cycle. */
 import type {Pass} from './replay-passes';
+import {deliverAndRetainPass} from './replay-checkpoints';
 import {repeatSoak, soakCycle} from './soak';
 
 export async function runSoak({session, soakDurationMs, evidence}: Pass) {
@@ -7,7 +8,7 @@ export async function runSoak({session, soakDurationMs, evidence}: Pass) {
   await evidence.startSoak();
   const cycle = soakCycle({
     reset: () => session.commands.resetProbe(page),
-    capture: () => session.soak.capture(session, evidence),
+    capture: () => deliverAndRetainPass(session, evidence, session.soak),
     verify: (samples) => session.soak.verify(samples, session.visible.references.baseline),
     sentinel: (last) => session.soak.assertFinalSentinel(last.state, session.visible.references.fixture.finalSentinel),
     measure: async (samples, last, elapsed) => {

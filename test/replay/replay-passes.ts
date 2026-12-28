@@ -13,20 +13,22 @@ import type {ElectronApplication, Page} from 'playwright';
 import type {replayEvidence} from './run-evidence';
 
 import type {PtyFiles} from './pty-files';
+import type {PtyCommands} from './pty';
+import type {CheckpointPassSteps} from './replay-checkpoints';
 
 type ReplayCommands = Readonly<{
-  prepare: typeof import('./pty').prepare;
+  prepare: PtyCommands['prepare'];
   resetProbe: typeof import('./probe').resetProbe;
   recovery: typeof import('./recovery').recovery;
 }>;
-type SoakPorts = Readonly<{
-  capture: typeof import('./replay-checkpoints').captureAndRetainPass;
-  verify: typeof import('./compare').verify;
-  assertFinalSentinel: typeof import('./compare').assertFinalSentinel;
-}>;
+type SoakPorts = CheckpointPassSteps &
+  Readonly<{
+    verify: typeof import('./compare').verify;
+    assertFinalSentinel: typeof import('./compare').assertFinalSentinel;
+  }>;
 
 export type Observers = {
-  visible: (samples: Awaited<ReturnType<SoakPorts['capture']>>) => void;
+  visible: (samples: Awaited<ReturnType<typeof import('./replay-checkpoints').deliverAndRetainPass>>) => void;
   recovery: (report: {mode: RecoveryMode; latency: number | null; after: {cursor: unknown}}) => void;
 };
 export type Session = {

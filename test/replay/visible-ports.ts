@@ -3,7 +3,7 @@ import {corruptCell} from './probe';
 import {metadata, referenceVisualEnvironment} from './metrics';
 import {picture, paint, sampleDelivery} from './presentation';
 import {mountMeasureAndRemoveFontSample} from './browser-fonts';
-import {deliverSchedule} from './pty';
+import {replayPtyCommands} from './pty-runtime';
 import {electronCheckpointReader} from './checkpoint-read';
 import {baseline} from './visible-references';
 import {fixture} from './visible-references';
@@ -19,7 +19,8 @@ export type VisiblePorts = Readonly<{
     scale: (page: Page) => Promise<number>;
   }>;
   commands: Readonly<{
-    deliver: typeof deliverSchedule;
+    deliver: typeof replayPtyCommands.deliverSchedule;
+    readLocale: typeof replayPtyCommands.readShellLocale;
     sampleDelivery: typeof sampleDelivery;
     paint: typeof paint;
     fonts: typeof mountMeasureAndRemoveFontSample;
@@ -41,7 +42,13 @@ export const visiblePorts: VisiblePorts = {
     picture,
     scale: (page) => page.evaluate(() => devicePixelRatio)
   },
-  commands: {deliver: deliverSchedule, sampleDelivery, paint, fonts: mountMeasureAndRemoveFontSample},
+  commands: {
+    deliver: replayPtyCommands.deliverSchedule,
+    readLocale: replayPtyCommands.readShellLocale,
+    sampleDelivery,
+    paint,
+    fonts: mountMeasureAndRemoveFontSample
+  },
   faults: {corruptCell},
   references: {baseline, fixture, visualEnvironment: referenceVisualEnvironment}
 };

@@ -13,10 +13,10 @@ import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 import {runReplay} from '../replay/run';
 import {localPtyFiles} from '../replay/pty-files';
 import {visiblePorts} from '../replay/visible-ports';
-import {prepare} from '../replay/pty';
+import {replayPtyCommands} from '../replay/pty-runtime';
 import {resetProbe} from '../replay/probe';
 import {recovery} from '../replay/recovery';
-import {captureAndRetainPass} from '../replay/replay-checkpoints';
+import {checkpointPassSteps} from '../replay/replay-checkpoints';
 import {assertFinalSentinel, verify} from '../replay/compare';
 
 import {afterFailure} from '../replay/replay-profile';
@@ -59,8 +59,8 @@ function options(destination: string, overrides: Partial<Options>): Request {
     rendererUtilsPath: 'unused-renderer-utils.js',
     ptyFiles: localPtyFiles,
     visible: visiblePorts,
-    commands: {prepare, resetProbe, recovery},
-    soak: {capture: captureAndRetainPass, verify, assertFinalSentinel},
+    commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery},
+    soak: {...checkpointPassSteps, verify, assertFinalSentinel},
     now: () => 0,
     launchApp: async () => {
       throw new Error('Unexpected launch');

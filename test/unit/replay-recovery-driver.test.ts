@@ -12,7 +12,6 @@ import {
   type RecoveryBrowserPorts,
   type RecoveryInput
 } from '../replay/recovery-driver';
-import type {ContextJournal} from '../replay/recovery-evidence';
 import {settledContexts} from '../replay/settled-contexts';
 import type {snapshot} from '../replay/probe';
 import type {PtyFiles} from '../replay/pty-files';
@@ -63,58 +62,60 @@ function makeInput(): RecoveryInput {
   };
 }
 
-function makeJournal(): ContextJournal {
-  return {initial: () => {}, delivery: () => {}, restore: () => {}, pair: () => {}};
-}
-
 function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
   const count = (name: string) => {
     calls[name] = (calls[name] ?? 0) + 1;
   };
-  const schedule = {requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}};
+  const schedule = {requested: [], emitted: []};
   const state = makeState();
   return {
-    hide: async () => {
-      count('hide');
-      return async () => count('restore');
+    surface: {
+      hide: async () => {
+        count('hide');
+        return async () => count('restore');
+      },
+      visiblePaneCount: async () => {
+        count('visiblePaneCount');
+        return 1;
+      },
+      nextFrame: async () => count('nextFrame')
     },
-    liveContexts: async () => {
-      count('liveContexts');
-      return 1;
-    },
-    snapshot: async () => {
-      count('snapshot');
-      return state;
-    },
-    deliverSchedule: async () => {
-      count('deliverSchedule');
-      return schedule;
-    },
-    waitForParser: async () => count('waitForParser'),
-    resetProbe: async () => count('resetProbe'),
-    visiblePaneCount: async () => {
-      count('visiblePaneCount');
-      return 1;
-    },
-    nextFrame: async () => count('nextFrame'),
-    sampleRestoreFrames: async function* () {
-      count('sampleRestoreFrames');
-      for (let index = 0; index < 8; index += 1) {
-        yield {image: Buffer.from(`frame-${index}`), hash: `frame-${index}`, elapsed: index};
+    terminal: {
+      snapshot: async () => {
+        count('snapshot');
+        return state;
+      },
+      deliverSchedule: async () => {
+        count('deliverSchedule');
+        return schedule;
+      },
+      waitForParser: async () => count('waitForParser'),
+      resetProbe: async () => count('resetProbe'),
+      sampleRestoreFrames: async function* () {
+        count('sampleRestoreFrames');
+        for (let index = 0; index < 8; index += 1) {
+          yield {image: Buffer.from(`frame-${index}`), hash: `frame-${index}`, elapsed: index};
+        }
+      },
+      paint: async () => count('paint'),
+      picture: async () => {
+        count('picture');
+        return Buffer.from('restored-picture');
       }
     },
-    paint: async () => count('paint'),
-    picture: async () => {
-      count('picture');
-      return Buffer.from('restored-picture');
-    },
-    metadata: async () => {
-      count('metadata');
-      return {contexts: {current: 1, peak: 1}, fallbacks: {}, unownedWebGL: 0};
-    },
-    settledContexts: (...args) => {
-      count('settledContexts');
-      return settledContexts(...args);
+    telemetry: {
+      liveContexts: async () => {
+        count('liveContexts');
+        return 1;
+      },
+      metadata: async () => {
+        count('metadata');
+        return {contexts: {current: 1, peak: 1}, fallbacks: {}, unownedWebGL: 0};
+      },
+      settledContexts: (...args) => {
+        count('settledContexts');
+        return settledContexts(...args);
+      }
     }
   };
 }
@@ -122,13 +123,25 @@ function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
 test('restore telemetry reads use the injected browser ports throughout recovery', async () => {
   const calls: Record<string, number> = {};
   const observations: string[] = [];
+  const contextEvents: unknown[] = [];
   const observe: RecoveryObserver = async (entry) => {
-    if (entry.type === 'stage') observations.push(entry.stage);
+    if ('stage' in entry) {
+      observations.push(entry.stage);
+      return;
+    }
+    contextEvents.push(entry);
   };
 
-  const scenario = await driveRecoveryScenario(makeInput(), observe, makeJournal(), makePorts(calls));
+  const scenario = await driveRecoveryScenario(makeInput(), observe, makePorts(calls));
 
-  expect(observations).toEqual(['hide', 'delivery', 'restore', 'settled-capture', 'telemetry']);
+  expect(observations).toEqual([
+    'hide',
+    'delivery',
+    'restore',
+    ...Array.from({length: 8}, () => 'restore'),
+    'settled-capture',
+    'telemetry'
+  ]);
   expect(calls).toMatchObject({
     hide: 1,
     restore: 1,
@@ -145,6 +158,9 @@ test('restore telemetry reads use the injected browser ports throughout recovery
   expect(calls.paint).toBeGreaterThanOrEqual(4);
   expect(calls.nextFrame).toBeGreaterThanOrEqual(1);
   expect(scenario.restoredContexts).toBe(1);
+  expect(contextEvents).toContainEqual({type: 'context', channel: 'initial', count: 1});
+  expect(contextEvents).toContainEqual({type: 'context', channel: 'delivery', count: 1});
+  expect(contextEvents).toContainEqual({type: 'pair', pair: {mounted: 1, reported: 1, unownedWebGL: 0}});
 });
 
 test('reference replay uses the same injected browser ports for reset, delivery and capture', async () => {

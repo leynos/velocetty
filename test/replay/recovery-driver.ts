@@ -4,13 +4,12 @@ import {fingerprint} from './compare';
 import {digest} from './digest';
 import {paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
-import {deliverSchedule, waitForParser} from './pty';
+import {replayPtyCommands} from './pty-runtime';
 import {hide, type RecoveryMode} from './surfaces';
 import {sampleContexts, sampledPeak} from './pressure';
 import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
 import {metadata, type MetadataInput} from './metrics';
-import type {ContextJournal} from './recovery-evidence';
 import type {RecoveryObserver} from './recovery-observer';
 import type {PtyFiles} from './pty-files';
 
@@ -28,62 +27,70 @@ export type RecoveryInput = Readonly<{
 }>;
 
 export type RecoveryBrowserPorts = Readonly<{
-  hide: typeof hide;
-  liveContexts: typeof liveContexts;
-  snapshot: typeof snapshot;
-  deliverSchedule: typeof deliverSchedule;
-  waitForParser: typeof waitForParser;
-  resetProbe: typeof resetProbe;
-  visiblePaneCount: (page: Page) => Promise<number>;
-  nextFrame: (page: Page) => Promise<void>;
-  sampleRestoreFrames: typeof sampleRestoreFrames;
-  paint: typeof paint;
-  picture: typeof picture;
-  metadata: (
-    app: ElectronApplication,
-    input: MetadataInput
-  ) => Promise<Pick<Awaited<ReturnType<typeof metadata>>, 'contexts' | 'unownedWebGL' | 'fallbacks'>>;
-  settledContexts: typeof settledContexts;
+  surface: Readonly<{
+    hide: typeof hide;
+    visiblePaneCount: (page: Page) => Promise<number>;
+    nextFrame: (page: Page) => Promise<void>;
+  }>;
+  terminal: Readonly<{
+    snapshot: typeof snapshot;
+    deliverSchedule: typeof replayPtyCommands.deliverSchedule;
+    waitForParser: typeof replayPtyCommands.waitForParser;
+    resetProbe: typeof resetProbe;
+    sampleRestoreFrames: typeof sampleRestoreFrames;
+    paint: typeof paint;
+    picture: typeof picture;
+  }>;
+  telemetry: Readonly<{
+    liveContexts: typeof liveContexts;
+    metadata: (
+      app: ElectronApplication,
+      input: MetadataInput
+    ) => Promise<Pick<Awaited<ReturnType<typeof metadata>>, 'contexts' | 'unownedWebGL' | 'fallbacks'>>;
+    settledContexts: typeof settledContexts;
+  }>;
 }>;
 
 export type RecoveryFrame = Awaited<ReturnType<typeof readPresentedFrame>>;
 export type RecoveryScenario = Awaited<ReturnType<typeof driveRecoveryScenario>>;
 
 export const browserRecoveryPorts: RecoveryBrowserPorts = {
-  hide,
-  liveContexts,
-  snapshot,
-  deliverSchedule,
-  waitForParser,
-  resetProbe,
-  visiblePaneCount: (page) => page.locator('.term_wrapper .xterm-screen:visible').count(),
-  nextFrame: (page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))),
-  sampleRestoreFrames,
-  paint,
-  picture,
-  metadata,
-  settledContexts
+  surface: {
+    hide,
+    visiblePaneCount: (page) => page.locator('.term_wrapper .xterm-screen:visible').count(),
+    nextFrame: (page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  },
+  terminal: {
+    snapshot,
+    deliverSchedule: replayPtyCommands.deliverSchedule,
+    waitForParser: replayPtyCommands.waitForParser,
+    resetProbe,
+    sampleRestoreFrames,
+    paint,
+    picture
+  },
+  telemetry: {liveContexts, metadata, settledContexts}
 };
 
 async function readPresentedFrame(page: Page, driver: RecoveryBrowserPorts) {
-  const image = await driver.picture(page);
-  const state = await driver.snapshot(page);
+  const image = await driver.terminal.picture(page);
+  const state = await driver.terminal.snapshot(page);
   return {image, state, signature: fingerprint(state, digest(image))};
 }
 
 async function paintAndReadFrame(page: Page, driver: RecoveryBrowserPorts) {
-  await driver.paint(page);
+  await driver.terminal.paint(page);
   return readPresentedFrame(page, driver);
 }
 
 async function hideSurface({page, app, mode}: RecoveryInput, driver: RecoveryBrowserPorts) {
-  const restore = await driver.hide(page, app, mode);
-  const contexts = await driver.liveContexts(page);
+  const restore = await driver.surface.hide(page, app, mode);
+  const contexts = await driver.telemetry.liveContexts(page);
   const read = async () => {
-    await driver.nextFrame(page);
-    return driver.liveContexts(page);
+    await driver.surface.nextFrame(page);
+    return driver.telemetry.liveContexts(page);
   };
-  const panes = await driver.visiblePaneCount(page);
+  const panes = await driver.surface.visiblePaneCount(page);
   return {contexts, panes, restore, read};
 }
 
@@ -92,10 +99,10 @@ async function deliverHidden(
   input: RecoveryInput,
   driver: RecoveryBrowserPorts,
   read: () => Promise<number>,
-  data: ContextJournal
+  observe: RecoveryObserver
 ) {
   const {page, home, trace, mode} = input;
-  const delivery = driver.deliverSchedule(page, home, trace, {
+  const delivery = driver.terminal.deliverSchedule(page, home, trace, {
     start: 0,
     end: trace.length,
     barrier: 'writer',
@@ -103,9 +110,9 @@ async function deliverHidden(
   });
   const pressure =
     mode === 'over-pool'
-      ? await sampleContexts(delivery, data.delivery, read)
+      ? await sampleContexts(delivery, (count) => void observe({type: 'context', channel: 'delivery', count}), read)
       : {schedule: await delivery, counts: [], peak: 0, observations: 0};
-  return {pressure, before: await driver.snapshot(page)};
+  return {pressure, before: await driver.terminal.snapshot(page)};
 }
 
 async function retainRestoreFrames({
@@ -122,8 +129,9 @@ async function retainRestoreFrames({
   driver: RecoveryBrowserPorts;
 }>) {
   const frames = [];
-  for await (const frame of driver.sampleRestoreFrames(page, start, now)) {
+  for await (const frame of driver.terminal.sampleRestoreFrames(page, start, now)) {
     await observe({type: 'sample', sample: frame});
+    await observe({type: 'stage', stage: 'restore'});
     frames.push(frame);
   }
   return frames;
@@ -134,14 +142,12 @@ async function captureSettledRestore({
   restoring,
   start,
   observe,
-  data,
   driver
 }: Readonly<{
   input: RecoveryInput;
   restoring: ReturnType<typeof retainRestoreFrames>;
   start: number;
   observe: RecoveryObserver;
-  data: ContextJournal;
   driver: RecoveryBrowserPorts;
 }>) {
   const {page, app, now, rendererUtilsPath, lang} = input;
@@ -151,10 +157,10 @@ async function captureSettledRestore({
   const settledLatency = now() - start;
   await observe({type: 'image', suffix: '', image: recovered.image});
   await observe({type: 'stage', stage: 'telemetry'});
-  const counts = await driver.settledContexts(
-    () => Promise.all([driver.liveContexts(page), driver.metadata(app, {rendererUtilsPath, lang})]),
-    () => driver.paint(page),
-    data.pair
+  const counts = await driver.telemetry.settledContexts(
+    () => Promise.all([driver.telemetry.liveContexts(page), driver.telemetry.metadata(app, {rendererUtilsPath, lang})]),
+    () => driver.terminal.paint(page),
+    (pair) => void observe({type: 'pair', pair})
   );
   return {frames, recovered, settledLatency, ...counts};
 }
@@ -163,25 +169,26 @@ async function captureSettledRestore({
 export async function driveRecoveryScenario(
   input: RecoveryInput,
   observe: RecoveryObserver,
-  data: ContextJournal,
   driver: RecoveryBrowserPorts = browserRecoveryPorts
 ) {
   await observe({type: 'stage', stage: 'hide'});
   const {contexts, panes, restore, read} = await hideSurface(input, driver);
-  data.initial(contexts);
+  observe({type: 'context', channel: 'initial', count: contexts});
   await observe({type: 'stage', stage: 'delivery', details: {contexts, panes}});
-  const {pressure, before} = await deliverHidden(input, driver, read, data);
+  const {pressure, before} = await deliverHidden(input, driver, read, observe);
   await observe({type: 'stage', stage: 'restore'});
   const {page, trace} = input;
   const start = input.now();
   const restoring = observeRestore(
     restore,
-    () => retainRestoreFrames({page, start, observe, now: input.now, driver}),
-    () => driver.waitForParser(page, trace.length)
+    () => retainRestoreFrames({page, start, now: input.now, driver, observe}),
+    () => driver.terminal.waitForParser(page, trace.length)
   );
   const recovery = sampleContexts(
-    captureSettledRestore({input, restoring, start, observe, data, driver}),
-    data.restore,
+    captureSettledRestore({input, restoring, start, observe, driver}),
+    (count) => {
+      void observe({type: 'context', channel: 'restore', count});
+    },
     read
   );
   const {schedule, counts: restoreCounts, peak, observations: restoreObservations} = await recovery;
@@ -201,8 +208,8 @@ export async function observeRestore<T>(
 
 /** Example: replay begins only after the recovery observations have finished. */
 export async function runReferenceReplay({page, home, trace, ptyFiles}: RecoveryInput, driver: RecoveryBrowserPorts) {
-  await driver.resetProbe(page);
-  await driver.paint(page);
-  await driver.deliverSchedule(page, home, trace, {start: 0, end: trace.length, io: ptyFiles});
+  await driver.terminal.resetProbe(page);
+  await driver.terminal.paint(page);
+  await driver.terminal.deliverSchedule(page, home, trace, {start: 0, end: trace.length, io: ptyFiles});
   return paintAndReadFrame(page, driver);
 }

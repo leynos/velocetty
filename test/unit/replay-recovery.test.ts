@@ -29,6 +29,8 @@ test('an interrupted restore retains completed crops and the current recovery st
     const written = Promise.withResolvers<void>();
     async function capture() {
       await journal.sample(frame);
+      expect(JSON.parse(await progress()).samples).toEqual([]);
+      await journal.stage('restore');
       written.resolve();
     }
     async function parserTimeout() {

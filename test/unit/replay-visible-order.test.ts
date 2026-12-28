@@ -1,13 +1,16 @@
 /** @file Prove failed replay checks retain their preceding observations. */
 import {expect, test} from 'bun:test';
+import {z} from 'zod';
 import type {Session} from '../replay/replay-passes';
-import {captureAndRetainPass, retainAndVerifyEnvironment, visiblePorts} from '../replay/replay-visible';
+import {retainAndVerifyEnvironment, visiblePorts} from '../replay/replay-visible';
 import {replayEvidence} from '../replay/run-evidence';
 import {localPtyFiles} from '../replay/pty-files';
-import {prepare} from '../replay/pty';
+import {replayPtyCommands} from '../replay/pty-runtime';
 import {resetProbe} from '../replay/probe';
 import {recovery} from '../replay/recovery';
 import {assertFinalSentinel, verify} from '../replay/compare';
+import {checkpointPassSteps, deliverAndRetainPass} from '../replay/replay-checkpoints';
+import {digest} from '../replay/digest';
 
 function session(): Session {
   // SAFETY: Injected ports replace every browser call. A direct Playwright operation fails this test.
@@ -24,15 +27,16 @@ function session(): Session {
     trace: Buffer.alloc(0),
     now: () => 0,
     ptyFiles: localPtyFiles,
-    commands: {prepare, resetProbe, recovery},
-    soak: {capture: captureAndRetainPass, verify, assertFinalSentinel},
+    commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery},
+    soak: {...checkpointPassSteps, verify, assertFinalSentinel},
     dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
     visible: {
       ...visiblePorts,
       commands: {
         ...visiblePorts.commands,
+        readLocale: async () => ({LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}),
         paint: async () => {},
-        deliver: async () => ({requested: [], emitted: [], shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}}),
+        deliver: async () => ({requested: [], emitted: []}),
         sampleDelivery: async (_page, pending) => ({schedule: await pending, filmstrip: []}),
         fonts: async () => []
       },
@@ -64,6 +68,101 @@ function session(): Session {
   };
 }
 
+function checkpointState(trace: Buffer): Awaited<ReturnType<typeof visiblePorts.reader.snapshot>> {
+  return {
+    lines: [],
+    columns: 1,
+    rows: 1,
+    buffer: 'normal',
+    cursor: [0, 0],
+    scrollback: 0,
+    writes: [{data: trace.toString(), lag: 0}],
+    frames: [],
+    font: 'test',
+    scale: 1
+  };
+}
+
+function checkpointCommands(events: string[]): Session['visible']['commands'] {
+  return {
+    ...visiblePorts.commands,
+    paint: async () => {
+      events.push('paint');
+    },
+    deliver: async () => {
+      events.push('deliver');
+      return {requested: [], emitted: []};
+    },
+    sampleDelivery: async (_page, pending) => {
+      events.push('sample-start');
+      const schedule = await pending;
+      events.push('sample-finish');
+      return {schedule, filmstrip: []};
+    },
+    readLocale: async () => {
+      events.push('read-locale');
+      return {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'};
+    }
+  };
+}
+
+function checkpointReader(
+  events: string[],
+  state: Awaited<ReturnType<typeof visiblePorts.reader.snapshot>>,
+  pixel: string
+): Session['visible']['reader'] {
+  return {
+    ...visiblePorts.reader,
+    snapshot: async () => {
+      events.push('read-state');
+      return state;
+    },
+    frame: async () => {
+      events.push('read-frame');
+      return {first: Buffer.from(pixel), latest: Buffer.from(pixel), picture: pixel, delayed: false, attempts: 1};
+    },
+    contexts: async () => {
+      events.push('read-contexts');
+      return 1;
+    }
+  };
+}
+
+function checkpointEvidence(events: string[]): ReturnType<typeof replayEvidence> {
+  return {
+    ...replayEvidence('unused'),
+    checkpoint: async (value) => {
+      const {stage} = z.object({stage: z.enum(['delivery', 'capture'])}).parse(value);
+      events.push(`checkpoint:${stage}`);
+    },
+    sample: async () => {
+      events.push('retain');
+    }
+  };
+}
+
+function checkpointPass(events: string[]) {
+  const replay = session();
+  const trace = Buffer.from('trace');
+  const pixel = 'current-frame';
+  const fixture = {
+    ...visiblePorts.references.fixture,
+    expectedCheckpoints: [{id: 'single', byteOffset: trace.length, prefixSha256: digest(trace)}]
+  };
+  replay.trace = trace;
+  replay.visible = {
+    ...replay.visible,
+    commands: checkpointCommands(events),
+    reader: checkpointReader(events, checkpointState(trace), pixel),
+    references: {
+      ...visiblePorts.references,
+      baseline: [{id: 'single', signature: {cells: 'unused', picture: pixel}}],
+      fixture
+    }
+  };
+  return {replay, evidence: checkpointEvidence(events)};
+}
+
 test('retain the observed state before rejecting a truncated prefix', async () => {
   const checkpoints: unknown[] = [];
   const evidence = {
@@ -72,8 +171,30 @@ test('retain the observed state before rejecting a truncated prefix', async () =
       checkpoints.push(value);
     }
   };
-  await expect(captureAndRetainPass(session(), evidence)).rejects.toThrow('Delivery mismatch');
+  const replay = session();
+  await expect(deliverAndRetainPass(replay, evidence, replay.soak)).rejects.toThrow('Delivery mismatch');
   expect(checkpoints).toMatchObject([{stage: 'delivery'}, {stage: 'capture', state: {writes: []}}]);
+});
+
+test('the pass delivers, reads and retains each checkpoint through separate ports', async () => {
+  const events: string[] = [];
+  const {replay, evidence} = checkpointPass(events);
+
+  await deliverAndRetainPass(replay, evidence, replay.soak);
+
+  expect(events).toEqual([
+    'paint',
+    'checkpoint:delivery',
+    'deliver',
+    'sample-start',
+    'sample-finish',
+    'read-locale',
+    'read-state',
+    'checkpoint:capture',
+    'read-frame',
+    'read-contexts',
+    'retain'
+  ]);
 });
 
 test('retain the visual environment before rejecting the viewport', async () => {
