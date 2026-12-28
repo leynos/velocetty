@@ -24,12 +24,13 @@ e2eTest(
       });
       const tracker = createSpawnOutputTracker();
       setupSpawnOutputHandlers(child, tracker);
-      const [code] = await once(child, 'close');
-      expect(code).toBe(0);
-      expect(tracker.getOutput()).toContain('[e2e] renderer-ready');
+      const [code, signal] = await once(child, 'close');
+      const output = tracker.getOutput();
+      expect({code, signal}, output.slice(-2000)).toEqual({code: 0, signal: null});
+      expect(output).toContain('[e2e] renderer-ready');
       expect(tracker.extractCriticalRendererErrors()).toEqual(['probe failure']);
       // A development extension may wrap console.error and supply its own source URL.
-      expect(tracker.getOutput()).toMatch(/\[e2e\]\[renderer-error\] \S+:\d+ probe failure/);
+      expect(output).toMatch(/\[e2e\]\[renderer-error\] \S+:\d+ probe failure/);
     } finally {
       await home.cleanup();
     }

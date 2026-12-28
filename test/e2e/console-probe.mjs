@@ -9,7 +9,8 @@ app.once('browser-window-created', (_event, window) => {
       await window.webContents.executeJavaScript(
         'console.warn("probe warning"); console.error("probe failure")\n//# sourceURL=console-probe.js'
       );
-      app.exit(0);
+      // Let the window close handler tear down the PTY before Electron exits.
+      app.quit();
     } catch (error) {
       console.error(error);
       app.exit(1);
