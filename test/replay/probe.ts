@@ -9,7 +9,7 @@ import {observeTerminal} from '../e2e/terminal-restore-probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};
-type Probe = {term: Terminal; writes: WriteSample[]; frames: number[]};
+type Probe = {term: Terminal; inject: Terminal['write']; writes: WriteSample[]; frames: number[]};
 // Each replay owns an isolated Electron profile and renderer. Playwright
 // serializes callbacks across that process boundary, so a Node closure cannot
 // hold the terminal through tab changes. Only installProbe publishes this
@@ -26,7 +26,7 @@ export async function installProbe(page: Page, size: {columns: number; rows: num
     if (!terminal) throw new Error('No active terminal');
     // SAFETY: The existing restore fixture returns a mounted xterm instance.
     const term = terminal as Terminal;
-    const state: Probe = {term, writes: [], frames: []};
+    const state: Probe = {term, inject: term.write.bind(term), writes: [], frames: []};
     globalThis.__baudProbe = state;
     if (geometry) term.resize(geometry.columns, geometry.rows);
     term.reset();
@@ -135,7 +135,7 @@ export function countWrites(page: Page) {
 
 /** Example: corruptCell(page) deliberately overwrites the first cell after measurement. */
 export function corruptCell(page: Page) {
-  return withProbe(page, ({term}) => new Promise<void>((resolve) => term.write('\x1B[H!', resolve)));
+  return withProbe(page, ({inject}) => new Promise<void>((resolve) => inject('\x1B[H!', resolve)));
 }
 
 /** Example: readFontOptions(page) returns the mounted terminal's CSS font settings. */

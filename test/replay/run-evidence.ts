@@ -2,7 +2,8 @@
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ReplayMismatch} from './compare';
-import {retainFrame, type captureFrame} from './presentation';
+import {retainFrame} from './retain-frame';
+import type {captureFrame} from './presentation';
 
 type Frame = Awaited<ReturnType<typeof captureFrame>>;
 

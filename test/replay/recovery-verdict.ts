@@ -1,7 +1,7 @@
 /** @file Enforce the delivery digest, terminal state and one-context budget after retaining evidence. */
 import {assertFrame, type fingerprint} from './compare';
 import type {RecoveryMode} from './surfaces';
-import {digest} from './presentation';
+import {digest} from './digest';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type Signature = ReturnType<typeof fingerprint>;

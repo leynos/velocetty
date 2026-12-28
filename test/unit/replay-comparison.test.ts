@@ -12,8 +12,9 @@ import {assertPacing, type Emission, parseEmissions} from '../replay/protocol';
 import {test, expect} from 'bun:test';
 import {assertFrame, assertFinalSentinel, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
 import {cuts, previousDeadline, remainingDelay} from '../replay/schedule';
-import {captureUntilCurrent, digest, isDelayedFrame} from '../replay/presentation';
-import {assertPressure} from '../replay/pressure';
+import {digest} from '../replay/digest';
+import {captureUntilCurrent, isDelayedFrame} from '../replay/frames';
+import {assertPressure} from '../replay/recovery-verdict';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 
 test('a wrong cell and a stale frame fail independently', () => {

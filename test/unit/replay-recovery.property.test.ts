@@ -2,7 +2,8 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
-import {assertPressure, retainCount, type ContextSeries} from '../replay/pressure';
+import {assertPressure} from '../replay/recovery-verdict';
+import {retainCount, type ContextSeries} from '../replay/pressure';
 import {settledContexts} from '../replay/settled-contexts';
 import {recoveryDecision} from '../replay/recovery';
 

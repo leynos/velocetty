@@ -8,7 +8,7 @@ import path from 'node:path';
 import {z} from 'zod';
 import type {ElectronApplication, Page} from 'playwright';
 import {setupHappyDom} from '../testUtils/happy-dom';
-import {snapshot} from '../replay/probe';
+import {corruptCell, snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
 import {mountAndRemoveFontSample} from '../replay/font-sample';
 import {metadata, verifyVisualEnvironment} from '../replay/metrics';
@@ -169,5 +169,41 @@ test('metadata reads the renderer counters without changing them', async () => {
     expect(state()).toEqual(before);
   } finally {
     resetRendererTracking();
+  }
+});
+
+test('deliberate corruption bypasses the delivered-write log', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, '__baudProbe');
+  const scale = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
+  const writes = [{data: 'scheduled', lag: 2}];
+  const controls: string[] = [];
+  const term = {
+    cols: 12,
+    rows: 4,
+    buffer: {active: {length: 0, cursorX: 0, cursorY: 0, baseY: 0, type: 'normal'}},
+    options: {fontFamily: 'monospace'},
+    write(data: string, done: () => void) {
+      writes.push({data, lag: 1});
+      done();
+    }
+  };
+  const inject = (data: string, done: () => void) => {
+    controls.push(data);
+    done();
+  };
+  try {
+    const page = fakePage(false);
+    Object.defineProperty(globalThis, '__baudProbe', {value: {term, writes, frames: [], inject}, configurable: true});
+    Object.defineProperty(globalThis, 'devicePixelRatio', {value: 1, configurable: true});
+    const before = structuredClone(await snapshot(page));
+    await corruptCell(page);
+    const after = await snapshot(page);
+    expect(after.writes).toEqual(before.writes);
+    expect(controls).toEqual(['\x1B[H!']);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, '__baudProbe', previous);
+    else Reflect.deleteProperty(globalThis, '__baudProbe');
+    if (scale) Object.defineProperty(globalThis, 'devicePixelRatio', scale);
+    else Reflect.deleteProperty(globalThis, 'devicePixelRatio');
   }
 });

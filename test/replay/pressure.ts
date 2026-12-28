@@ -3,7 +3,7 @@
  * recovery.ts uses contexts.ts during delivery and restore to check the one-slot limit and
  * require evidence of eviction under split-pane pressure.
  */
-export {assertPressure} from './recovery-verdict';
+
 import type {Pair} from './settled-contexts';
 
 export type ContextSeries = {counts: number[]; peak: number; observations: number};
@@ -19,15 +19,22 @@ export function retainCount(series: ContextSeries, count: number) {
 export const sampledPeak = (initial: number, delivery: number, restore: number, pairs: readonly Pair[]) =>
   Math.max(initial, delivery, restore, ...pairs.map(({mounted}) => mounted));
 
-/** Example: sampleContexts(delivery, series, read) keeps partial measurements if delivery rejects. */
-export async function sampleContexts<T>(operation: Promise<T>, series: ContextSeries, read: () => Promise<number>) {
+/** Example: sampleContexts(delivery, retain, read) keeps partial measurements if delivery rejects. */
+export async function sampleContexts<T>(
+  operation: Promise<T>,
+  retain: (count: number) => void,
+  read: () => Promise<number>
+) {
+  const series: ContextSeries = {counts: [], peak: 0, observations: 0};
   let done = false;
   const settled = operation.finally(() => {
     done = true;
   });
   const sample = async () => {
     do {
-      retainCount(series, await read());
+      const count = await read();
+      retainCount(series, count);
+      retain(count);
     } while (!done);
   };
   const [schedule] = await Promise.all([settled, sample()]);

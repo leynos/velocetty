@@ -9,12 +9,13 @@ import {buildRecoveryReport} from './recovery-report';
 import {verifyRecoveryVerdict} from './recovery-verdict';
 export {buildRecoveryReport, recoveryDecision, recoveryTelemetry} from './recovery-report';
 export {verifyRecoveryVerdict} from './recovery-verdict';
-import {recoveryEvidence, retainContextEvidence, type Observations} from './recovery-evidence';
+import {recoveryEvidence, retainContextEvidence, type ContextJournal} from './recovery-evidence';
 import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
 import {metadata} from './metrics';
 import {mountAndRemoveFontSample} from './font-sample';
-import {digest, paint, picture, sampleRestoreFrames} from './presentation';
+import {digest} from './digest';
+import {paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
 import {deliverSchedule, waitForParser} from './pty';
 import {hide, type RecoveryMode} from './surfaces';
@@ -52,12 +53,12 @@ async function runReferenceReplay(
 }
 
 type Journal = ReturnType<typeof recoveryEvidence>;
-async function driveScenario(input: Input, journal: Journal, data: Observations) {
+async function driveScenario(input: Input, journal: Journal, data: ContextJournal) {
   const {app, page, home, mode, trace} = input;
   await journal.stage('hide');
   const restore = await hide(page, app, mode);
   const contexts = await liveContexts(page);
-  data.initial = contexts;
+  data.initial(contexts);
   const read = async () => {
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     return liveContexts(page);
@@ -84,17 +85,21 @@ async function driveScenario(input: Input, journal: Journal, data: Observations)
     () => sampleRestoreFrames(page, start, journal.sample, input.now),
     () => waitForParser(page, trace.length)
   );
-  const recovery = sampleContexts(settle(input, restoring, start, {journal, data}), data.restore, read);
+  const recovery = sampleContexts(
+    captureAndPersistRestore(input, restoring, start, {journal, data}),
+    data.restore,
+    read
+  );
   const {schedule, counts: restoreCounts, peak, observations: restoreObservations} = await recovery;
   const maximum = sampledPeak(contexts, pressure.peak, peak, schedule.pairs);
   return {...schedule, contexts, panes, pressure, before, restoreCounts, restoreObservations, sampledPeak: maximum};
 }
 
-async function settle(
+async function captureAndPersistRestore(
   {page, app, now, rendererUtilsPath}: Input,
   restoring: ReturnType<typeof sampleRestoreFrames>,
   start: number,
-  {journal, data}: {journal: Journal; data: Observations}
+  {journal, data}: {journal: Journal; data: ContextJournal}
 ) {
   const frames = await restoring;
   await journal.stage('settled-capture');
@@ -105,7 +110,7 @@ async function settle(
   const counts = await settledContexts(
     () => Promise.all([liveContexts(page), metadata(app, rendererUtilsPath)]),
     () => paint(page),
-    data.pairs
+    data.pair
   );
   return {frames, recovered, settledLatency, ...counts};
 }

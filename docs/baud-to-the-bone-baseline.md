@@ -198,3 +198,17 @@ back a candidate if median p95 lag, frame interval, restore time or working set
 rises by more than 20% across paired runs. Keep the prior lockfile and build
 available for a direct rerun. Hardware and packaged qualification remain
 separate requirements under #322.
+
+## Keep fault injection separate from delivery
+
+The probe binds the original terminal writer before recording PTY deliveries.
+After the final checkpoint, the control uses that original writer to overwrite
+one cell. This write changes the terminal and leaves the delivered byte count
+and parser latency samples unchanged. The second control compares the changed
+buffer with the retained pre-write picture. Both controls must detect exactly
+one mismatch.
+
+The recovery sampler returns its measured series. A separate journal receives
+individual counts and copies of the settled pairs so a failed read still leaves
+partial evidence. The comparison uses the returned measurements. The journal
+never supplies inputs to the verdict.

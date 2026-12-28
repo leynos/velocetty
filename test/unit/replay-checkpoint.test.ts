@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {assertDeliveredPrefix, fingerprint} from '../replay/compare';
 import {writeCheckpoint} from '../replay/checkpoint-delivery';
 import {readCheckpointFrame, readCheckpointState} from '../replay/checkpoint-read';
-import {digest} from '../replay/presentation';
+import {digest} from '../replay/digest';
 
 test('checkpoint queries read cells and picture without writing input', async () => {
   const events: string[] = [];

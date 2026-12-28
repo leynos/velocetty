@@ -12,7 +12,8 @@ import {
 } from '../replay/recovery';
 import {recoveryEvidence} from '../replay/recovery-evidence';
 import {settledContexts} from '../replay/settled-contexts';
-import {assertPressure, sampledPeak, retainCount, type ContextSeries} from '../replay/pressure';
+import {assertPressure} from '../replay/recovery-verdict';
+import {sampledPeak, retainCount, type ContextSeries} from '../replay/pressure';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 
 test('an interrupted restore retains completed crops and the current recovery stage', async () => {

@@ -3,15 +3,14 @@
  * The fast lane drives pty.ts and probe.ts through visible checkpoints. Manual runs
  * use recovery.ts or soak.ts for longer investigations.
  */
-import {digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
+import {digest} from './digest';
+import {writeFinalNegativeControls} from './fault-controls';
+import {corruptCell, snapshot} from './probe';
+import {picture, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
 import {mountAndRemoveFontSample} from './font-sample';
 import {metadata, verifyVisualEnvironment} from './metrics';
-import {readFile} from 'node:fs/promises';
-import path from 'node:path';
-import {_electron} from 'playwright';
 import type {ElectronApplication, Page} from 'playwright';
-import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import {verify, assertDeliveredPrefix, assertFinalSentinel} from './compare';
 import baseline from './baseline.json';
 import xterm from '../../node_modules/xterm/package.json';
@@ -22,13 +21,16 @@ import {electronCheckpointReader, readCheckpointFrame, readCheckpointState} from
 import {recovery} from './recovery';
 import {resetProbe} from './probe';
 import {deliverSchedule, prepare} from './pty';
-import {localPtyFiles, type PtyFiles} from './pty-files';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 import {repeatSoak} from './soak';
 import {buildVisibleReport, replayEvidence} from './run-evidence';
 
-type RunOptions = {
+import type {_electron} from 'playwright';
+import type {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
+import type {PtyFiles} from './pty-files';
+
+export type RunOptions = {
   destination: string;
   mode?: RecoveryMode | '--soak' | undefined;
   executablePath: string;
@@ -122,20 +124,43 @@ function compareCheckpoint(
   );
 }
 
-async function captureAndRetainPass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
-  const {page} = session;
-  await paint(page);
+type Checkpoint = (typeof manifest.expectedCheckpoints)[number];
+type Evidence = ReturnType<typeof replayEvidence>;
+
+async function deliverAndRead(session: Session, evidence: Evidence, start: number, point: Checkpoint) {
+  const {id, byteOffset} = point;
+  await evidence.checkpoint({id, stage: 'delivery'});
+  const delivery = await deliverCheckpoint(session, start, byteOffset);
+  const state = await readCheckpointState(session.page, electronCheckpointReader);
+  await evidence.checkpoint({id, stage: 'capture', delivery, state});
+  return {delivery, state};
+}
+
+async function measureCheckpoint(page: Page, point: Checkpoint, input: Awaited<ReturnType<typeof deliverAndRead>>) {
+  const {delivery, state} = input;
+  const {frame, signature, contexts} = await compareCheckpoint(page, state, point);
+  const sample = {
+    id: point.id,
+    state,
+    ...delivery,
+    signature,
+    contexts,
+    delayed: frame.delayed,
+    picture: frame.picture
+  };
+  return {sample, frame};
+}
+
+async function captureAndRetainPass(session: Session, evidence: Evidence) {
+  await paint(session.page);
   let start = 0;
   const samples = [];
-  for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
-    await evidence.checkpoint({id, stage: 'delivery'});
-    const delivery = await deliverCheckpoint(session, start, byteOffset);
-    const state = await readCheckpointState(page, electronCheckpointReader);
-    await evidence.checkpoint({id, stage: 'capture', delivery, state});
-    const {frame, signature, contexts} = await compareCheckpoint(page, state, {id, prefixSha256});
-    samples.push({id, state, ...delivery, signature, contexts, delayed: frame.delayed, picture: frame.picture});
-    await evidence.sample(id, frame, samples);
-    start = byteOffset;
+  for (const point of manifest.expectedCheckpoints) {
+    const input = await deliverAndRead(session, evidence, start, point);
+    const {sample, frame} = await measureCheckpoint(session.page, point, input);
+    samples.push(sample);
+    await evidence.sample(point.id, frame, samples);
+    start = point.byteOffset;
   }
   return samples;
 }
@@ -216,7 +241,12 @@ async function prepareVisible({session, evidence}: Pass) {
 
 async function finishVisible({session, evidence, options}: Pass, fonts: Awaited<ReturnType<typeof prepareVisible>>) {
   const report = await captureAndVerifyVisiblePass(session, evidence);
-  const controls = await writeFinalNegativeControls(session.page);
+  const controls = await writeFinalNegativeControls({
+    snapshot: () => snapshot(session.page),
+    picture: () => picture(session.page),
+    corruptCell: () => corruptCell(session.page),
+    paint: () => paint(session.page)
+  });
   await evidence.visibleReport(buildVisibleReport(report, fonts, controls));
   options.observe.visible(report.samples);
 }
@@ -272,31 +302,6 @@ export async function runReplay(options: RunOptions, passes = replayPasses) {
 }
 
 if (import.meta.main) {
-  const destination = process.argv[2];
-  if (!destination) throw new Error('Pass a scratch evidence directory');
-  const mode = process.argv.at(3);
-  if (mode !== undefined && mode !== '--soak' && mode !== 'hidden' && mode !== 'minimized' && mode !== 'over-pool') {
-    throw new Error('Unknown replay mode');
-  }
-  await runReplay({
-    destination,
-    mode,
-    executablePath: path.resolve('node_modules/electron/dist/electron'),
-    entry: 'dist/app/e2e-entry.mjs',
-    locale: 'C.UTF-8',
-    fontConfigPath: path.resolve('test/replay/fonts.conf'),
-    rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js'),
-    ptyFiles: localPtyFiles,
-    now: () => performance.now(),
-    launchApp: (options) => _electron.launch(options),
-    readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url)),
-    createProfile: createIsolatedE2EEnvironment,
-    observe: {
-      visible: (samples) =>
-        console.log(
-          samples.map(({id, state}) => [id, state.buffer, state.cursor, state.lines.map((line) => line.text)])
-        ),
-      recovery: (report) => console.log(report.mode, report.latency, report.after.cursor)
-    }
-  });
+  const {replayOptions} = await import('./cli');
+  await runReplay(replayOptions());
 }

@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {retainContextEvidence, type Observations} from '../replay/recovery-evidence';
+import {retainContextEvidence, type ContextJournal} from '../replay/recovery-evidence';
 import {sampleContexts} from '../replay/pressure';
 import {z} from 'zod';
 import {settledContexts} from '../replay/settled-contexts';
@@ -17,7 +17,7 @@ const contextEvidence = z.object({
   pairs: z.array(pair)
 });
 
-async function failedRun<T>(run: (data: Observations) => Promise<T>, message: string) {
+async function failedRun<T>(run: (data: ContextJournal) => Promise<T>, message: string) {
   const dir = await mkdtemp(path.join(tmpdir(), 'context-failure-'));
   try {
     await expect(retainContextEvidence(dir, 'over-pool', run)).rejects.toThrow(message);
@@ -32,8 +32,9 @@ for (const phase of ['delivery', 'restore'] as const) {
   test(`${phase} failure retains bounded readings and the late peak`, async () => {
     const result = await failedRun(async (data) => {
       const operation = Promise.withResolvers<void>();
+      let count = 0;
       return sampleContexts(operation.promise, data[phase], async () => {
-        const n = data[phase].observations;
+        const n = count++;
         if (n === 121) operation.reject(new Error('parser timeout'));
         return n === 120 ? 2 : 1;
       });
@@ -48,8 +49,9 @@ for (const phase of ['delivery', 'restore'] as const) {
 test('a failed read retains the preceding observation', async () => {
   const result = await failedRun(async (data) => {
     const operation = Promise.withResolvers<void>();
+    let count = 0;
     return sampleContexts(operation.promise, data.restore, async () => {
-      if (data.restore.observations === 0) return 1;
+      if (count++ === 0) return 1;
       operation.resolve();
       throw new Error('context unavailable');
     });
@@ -64,7 +66,7 @@ test('a failure to settle retains all twelve alternating pairs', async () => {
       settledContexts(
         async () => [1 + (current++ % 2), {contexts: {current: 1, peak: 1}, unownedWebGL: 0}],
         async () => {},
-        data.pairs
+        data.pair
       ),
     'did not settle'
   );

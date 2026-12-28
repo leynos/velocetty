@@ -2,13 +2,13 @@
 import {rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {RecoveryMode} from './surfaces';
-import {sampledPeak, type ContextSeries} from './pressure';
+import {retainCount, sampledPeak, type ContextSeries} from './pressure';
 import type {Pair} from './settled-contexts';
 
 const emptySeries = (): ContextSeries => ({counts: [], peak: 0, observations: 0});
-export type Observations = {initial?: number; delivery: ContextSeries; restore: ContextSeries; pairs: Pair[]};
+type Observations = {initial?: number; delivery: ContextSeries; restore: ContextSeries; pairs: Pair[]};
 
-export type Sample = {hash: string; elapsed: number; image: Buffer};
+import type {Sample} from './sample';
 type Stage =
   | 'hide'
   | 'delivery'
@@ -38,15 +38,31 @@ export function recoveryEvidence(destination: string, mode: RecoveryMode) {
   return {stage, sample, image, report};
 }
 
+export type ContextJournal = {
+  initial: (count: number) => void;
+  delivery: (count: number) => void;
+  restore: (count: number) => void;
+  pair: (value: Pair) => void;
+};
+
 /** Example: retainContextEvidence saves the latest bounded counts even when a parser timeout aborts recovery. */
 export async function retainContextEvidence<T>(
   destination: string,
   mode: RecoveryMode,
-  run: (observations: Observations) => Promise<T>
+  run: (journal: ContextJournal) => Promise<T>
 ) {
   const data: Observations = {delivery: emptySeries(), restore: emptySeries(), pairs: []};
   try {
-    return await run(data);
+    return await run({
+      initial: (count) => {
+        data.initial = count;
+      },
+      delivery: (count) => retainCount(data.delivery, count),
+      restore: (count) => retainCount(data.restore, count),
+      pair: (value) => {
+        data.pairs.push(value);
+      }
+    });
   } catch (error) {
     // Keep this independent of concurrent image journal writes and off the measured path.
     const peak = sampledPeak(data.initial ?? 0, data.delivery.peak, data.restore.peak, data.pairs);
