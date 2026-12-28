@@ -11,8 +11,8 @@ import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
 import {
-  pluginCssAdvice,
-  readPluginCss,
+  createPluginCssReaders,
+  createRemoteCssBinding,
   requirePluginCssSnapshot,
   registerPluginCssReader,
   windowCssCommands
@@ -355,7 +355,14 @@ test('onWindow refreshes CSS on first load and every successful plug-in reload',
 
 test('the remote reader uses the composed snapshot without an Electron app', () => {
   const {ports} = fixture(load({theme: {decorateConfig: append}}));
-  pluginCssAdvice.inspect(ports);
+  const {advice, read} = createPluginCssReaders({
+    reporter: createCustomCssAdvisoryReporter(),
+    now: () => 0,
+    record: () => {}
+  });
+  const {read: readPluginCss, bind} = createRemoteCssBinding();
+  bind(read);
+  advice.inspect(ports);
   expect(readPluginCss()).toEqual({theme: {css: [], retiredHooks: ['tab_tab']}});
 });
 

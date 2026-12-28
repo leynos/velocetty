@@ -21,6 +21,7 @@ import {createPluginSettingsPersistence} from './runtime/plugin-settings-persist
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
+import {createRemoteCssBinding} from './plugin-css-composition';
 import type {PluginCssPorts} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import {createPluginLoader} from './plugins-load';
@@ -524,7 +525,7 @@ export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']):
 }
 
 /** Example: the remote module delegates to the same cached reader as IPC. */
-export {readPluginCss as getDeprecatedConfig} from './plugin-css-composition';
+export const {bind: bindPluginCssReader, read: getDeprecatedConfig} = createRemoteCssBinding();
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');

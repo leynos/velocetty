@@ -535,7 +535,12 @@ around declaration colons is ignored. Descendant combinators and quoted
 whitespace remain significant. The scanner still ignores tokens inside strings
 and comments. The reporter combines names across profiles before notifying. The
 `getDeprecatedConfig` query reads the snapshot without running decorators or
-sending notifications.
+sending notifications. Startup supplies the clock, logger and reporter to
+`createPluginCssReaders` in `app/plugin-css-composition.ts`. It registers the
+same reader with IPC and the remote module's single-use binding. Before the
+first inspection, a read throws `PluginCssPendingError` and an IPC invocation
+rejects. A failed remote read leaves loaded modules available. The renderer
+warns without exception details and retries on the next plug-in reload.
 
 Each completed inspection emits a debug record with the trigger and duration in
 milliseconds. The process totals count inspections, failed decorators and

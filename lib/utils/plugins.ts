@@ -11,7 +11,7 @@
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import ChildProcess from 'node:child_process';
-import {warnPluginCss} from './plugin-css-warnings';
+import {reportPluginCss} from './plugin-css-warnings';
 import nodeModule, {createRequire} from 'node:module';
 import pathModule from 'node:path';
 
@@ -659,7 +659,7 @@ const loadModules = () => {
     return mod ? [mod] : [];
   });
 
-  warnPluginCss(getRemotePlugins().getDeprecatedConfig(), console.warn);
+  reportPluginCss(() => getRemotePlugins().getDeprecatedConfig(), console.warn);
 };
 
 // Electron exposes `window.require` in the renderer. Keep importing reducers
