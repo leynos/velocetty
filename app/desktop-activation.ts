@@ -2,7 +2,7 @@
 import {failureKind, type LaunchDiagnostics} from './utils/launch-diagnostics';
 import {inspectSshAddress} from './utils/ssh-address';
 import type {OpenPermissionStore} from './open-permissions';
-import type {OpenQueue} from './window-opens';
+import type {OpenQueue, OpenRouteResult} from './window-opens';
 
 export type DesktopOpenLogger = Readonly<{
   warn: (event: string, fields: Readonly<Record<string, string | number>>) => void;
@@ -38,11 +38,12 @@ export function createDesktopQueueDiagnostics({
 
 /** Example: createDesktopActivationRoutes sends valid SSH URLs and files through the process queue. */
 export function createDesktopActivationRoutes({queue, diagnostics, log, permissions}: DesktopActivationDependencies) {
-  const openSsh = (url: string) => {
+  const openSsh = (url: string): OpenRouteResult | undefined => {
     const destination = inspectSshAddress(url);
     diagnostics.recordLaunchOutcome(destination.kind === 'destination' ? 'ssh-accepted' : 'ssh-rejected');
-    if (destination.kind === 'destination') queue.ssh(destination);
-    else log.warn('[desktop-open]', {category: 'invalid-ssh-url', reason: destination.reason});
+    if (destination.kind === 'destination') return queue.ssh(destination);
+    log.warn('[desktop-open]', {category: 'invalid-ssh-url', reason: destination.reason});
+    return undefined;
   };
   const openFile = (path: string) =>
     queue.route((window) => {

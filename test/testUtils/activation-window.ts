@@ -13,3 +13,13 @@ export function reloadActivationWindow(window: Electron.BrowserWindow) {
 }
 
 export const idleSessions = {launch() {}, failed() {}};
+
+/** Example: pass quietQueueDiagnostics to observe delivery without recording timings. */
+export const quietQueueDiagnostics = {
+  measureLaunch: (command: () => void) => command(),
+  queued() {},
+  delivered() {},
+  failed(error: unknown) {
+    throw error;
+  }
+};

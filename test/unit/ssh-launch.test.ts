@@ -1,16 +1,21 @@
 /** @file Verify literal SSH launch arguments without opening a connection. */
 import {notificationLink} from '../../app/utils/notification-link';
 import {expect, test} from 'bun:test';
-import {inspectSshLaunch, sshExecutable, sshLaunch as launchFor} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch, sshExecutable} from '../../app/utils/ssh-launch';
 
-const sshLaunch = (raw: string) => launchFor(raw, sshExecutable('linux', {}));
+const inspect = (raw: string) => inspectSshLaunch({raw, shell: sshExecutable('linux', {})});
+function requireLaunch(raw: string) {
+  const result = inspect(raw);
+  if (result.kind === 'rejected') throw new Error(result.reason);
+  return result;
+}
 
 test('SSH launches directly with separate connection fields', () => {
-  const launch = sshLaunch('ssh://alice@example.org:2222/');
-  expect(launch?.shellArgs).toEqual(['-l', 'alice', '-p', '2222', 'example.org']);
-  expect(launch?.shell).toMatch(/[/\\]ssh(?:\.exe)?$/);
-  expect(sshLaunch('ssh://[::1]')?.shellArgs).toEqual(['::1']);
-  expect(sshLaunch('ssh://host')?.shellArgs).toEqual(['host']);
+  const launch = requireLaunch('ssh://alice@example.org:2222/');
+  expect(launch.shellArgs).toEqual(['-l', 'alice', '-p', '2222', 'example.org']);
+  expect(launch.shell).toMatch(/[/\\]ssh(?:\.exe)?$/);
+  expect(requireLaunch('ssh://[::1]').shellArgs).toEqual(['::1']);
+  expect(requireLaunch('ssh://host').shellArgs).toEqual(['host']);
 });
 
 test('invalid connection fields cannot select a command or option', () => {
@@ -31,7 +36,7 @@ test('invalid connection fields cannot select a command or option', () => {
     'ssh://@host',
     'ssh://host;other'
   ]) {
-    expect(sshLaunch(url)).toBeUndefined();
+    expect(inspect(url).kind).toBe('rejected');
   }
 });
 
@@ -48,9 +53,15 @@ test('selects the system client independently of the workstation running the tes
 });
 
 test('documented network literals preserve the login and port as separate arguments', () => {
-  expect(sshLaunch('ssh://192.0.2.1')?.shellArgs).toEqual(['192.0.2.1']);
-  expect(sshLaunch('ssh://[2001:db8::1]:2222')?.shellArgs).toEqual(['-p', '2222', '2001:db8::1']);
-  expect(sshLaunch('ssh://alice@[2001:db8::1]:2222')?.shellArgs).toEqual(['-l', 'alice', '-p', '2222', '2001:db8::1']);
+  expect(requireLaunch('ssh://192.0.2.1').shellArgs).toEqual(['192.0.2.1']);
+  expect(requireLaunch('ssh://[2001:db8::1]:2222').shellArgs).toEqual(['-p', '2222', '2001:db8::1']);
+  expect(requireLaunch('ssh://alice@[2001:db8::1]:2222').shellArgs).toEqual([
+    '-l',
+    'alice',
+    '-p',
+    '2222',
+    '2001:db8::1'
+  ]);
 });
 
 test('DNS labels accept 63 characters and reject 64', () => {

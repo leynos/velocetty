@@ -337,6 +337,7 @@ function startReadyApplication(
   const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, windowPorts);
   commands.refresh(buildMainCommandTable(createWindow, markerSink));
 
+  windowPorts.opens.markWindowCreationReady(createWindow);
   createWindow();
   app.createWindow = createWindow;
   registerWindowLifecycle(createWindow);

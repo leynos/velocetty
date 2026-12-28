@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {inspectSshAddress} from '../../app/utils/ssh-address';
-import {sshLaunch} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch} from '../../app/utils/ssh-launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 type RejectionReason = Extract<ReturnType<typeof inspectSshAddress>, {kind: 'rejected'}>['reason'];
@@ -113,11 +113,12 @@ test('accepted addresses become separate SSH arguments and rejected addresses ca
   fc.assert(
     fc.property(addressInput, (raw) => {
       const result = inspectSshAddress(raw);
-      const launch = sshLaunch(raw, shell);
+      const launch = inspectSshLaunch({raw, shell});
       if (result.kind === 'rejected') {
-        expect(launch).toBeUndefined();
+        expect(launch).toMatchObject({kind: 'rejected', reason: result.reason});
         return;
       }
+      if (launch.kind === 'rejected') throw new Error('A validated destination did not build a launch');
 
       const expected: string[] = [];
       if (result.login) expected.push('-l', result.login);

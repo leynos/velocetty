@@ -1,12 +1,30 @@
 /** @file Exercise coalesced main-process recovery for failed desktop launches. */
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
-import {createLaunchFailureReporter} from '../../app/launch-failure';
+import {
+  createLaunchFailureNotificationCommand,
+  createLaunchFailureReporter,
+  createLiveSessionQuery
+} from '../../app/launch-failure';
 import type {RecoveryOutcome} from '../../app/utils/launch-diagnostics';
 import type {SshDestination} from '../../app/utils/ssh-address';
 import {createOpenQueue} from '../../app/window-opens';
 
 const notice = ['add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true}];
+const queueDiagnostics = {
+  measureLaunch: (command: () => void) => command(),
+  failed: () => {},
+  queued: () => {},
+  delivered: () => {}
+};
+
+function createColdQueue() {
+  return createOpenQueue({
+    getLastFocusedWindow: () => null,
+    createWindow: () => ({kind: 'not-ready'}),
+    diagnostics: queueDiagnostics
+  });
+}
 
 function recorder() {
   const events: unknown[][] = [];
@@ -25,7 +43,7 @@ function recoveryFixture() {
   let localSessions = 0;
   const reportFailure = createLaunchFailureReporter({
     rpc,
-    hasLiveSession: () => liveSessions > 0,
+    readLiveSessionCount: () => liveSessions,
     startLocalSession: () => {
       liveSessions += 1;
       localSessions += 1;
@@ -91,7 +109,7 @@ test('a populated window reports the failure without requesting another local se
 
 test('two failed queued SSH launches create one local recovery session', () => {
   const recovery = recoveryFixture();
-  const queue = createOpenQueue({});
+  const queue = createColdQueue();
   // Queue before binding to exercise cold opens without starting OpenSSH.
   queue.ssh({kind: 'destination', host: 'offline-one.invalid', login: '', port: ''});
   queue.ssh({kind: 'destination', host: 'offline-two.invalid', login: '', port: ''});
@@ -113,7 +131,7 @@ test('two failed queued SSH launches create one local recovery session', () => {
 
 test('a later queued SSH success cancels an earlier local recovery', () => {
   const recovery = recoveryFixture();
-  const queue = createOpenQueue({});
+  const queue = createColdQueue();
   const successfulLaunches: string[] = [];
   // A successful fake launch covers the cold valid path without invoking OpenSSH.
   queue.ssh({kind: 'destination', host: 'offline.invalid', login: '', port: ''});
@@ -145,14 +163,14 @@ test('a failed local fallback reports a bounded notice and allows later recovery
   const recoveryOutcomes: RecoveryOutcome[] = [];
   const failed = createLaunchFailureReporter({
     rpc,
-    hasLiveSession: () => false,
+    readLiveSessionCount: () => 0,
     startLocalSession: () => {
       throw new Error('private local PTY details');
     },
     reportRecovery: (outcome) => recoveryOutcomes.push(outcome),
     scheduleMicrotask: (task) => tasks.push(task)
   });
-  const queue = createOpenQueue({});
+  const queue = createColdQueue();
   queue.ssh({kind: 'destination', host: 'offline.invalid', login: '', port: ''});
   const ready = bindQueuedLaunches(queue, failed, () => {
     throw new Error('private SSH details');
@@ -167,4 +185,21 @@ test('a failed local fallback reports a bounded notice and allows later recovery
   expect(recoveryOutcomes).toEqual(['started', 'failed']);
   failed();
   expect(tasks).toHaveLength(2);
+});
+
+test('the live-session query reads the supplied count without mutating it', () => {
+  let count = 0;
+  const hasLiveSession = createLiveSessionQuery(() => count);
+  expect(hasLiveSession()).toBe(false);
+  count = 1;
+  expect(hasLiveSession()).toBe(true);
+  expect(count).toBe(1);
+});
+
+test('the notification command sends fixed SSH and recovery messages through its sink', () => {
+  const messages: string[] = [];
+  const notify = createLaunchFailureNotificationCommand((message) => messages.push(message));
+  notify('ssh-launch-failed');
+  notify('local-recovery-failed');
+  expect(messages).toEqual(['Unable to start OpenSSH.', 'Unable to start a local terminal.']);
 });

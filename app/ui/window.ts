@@ -26,6 +26,7 @@ import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 import {registerWindowDrops} from './window-drops';
 import type {DesktopWindowOpenBinding} from '../desktop-opens';
 import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
+import {bindWindowActivation} from './window-activation';
 import type {WindowLaunchFailureFactory} from '../launch-failure';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
@@ -208,30 +209,28 @@ export function newWindow(
     ports: windowSessionPorts(window.webContents, permissions, sessionRuntime)
   });
 
-  const reportLaunchFailure = createLaunchFailureReporter({
+  bindWindowActivation({
+    window,
     rpc,
-    hasLiveSession: () => sessions.size > 0,
-    startLocalSession: sessionFactory.startLocalSession
-  });
-  const sshLaunchPort = createSshLaunchPort({
-    createOptions: sessionFactory.createOptions,
+    activation: {opens, createLaunchFailureReporter, createSshLaunchPort, sessionRuntime},
+    readLiveSessionCount: () => sessions.size,
+    startLocalSession: sessionFactory.startLocalSession,
+    createSessionOptions: sessionFactory.createOptions,
     createSession: sessionFactory.createSession,
     attachSession: sessionFactory.attachSession,
-    failed: reportLaunchFailure
-  });
-  const deliver = opens.bind(window, sshLaunchPort, fn, (win) => {
-    win.rpc.emit('termgroup add req', {});
-  });
-  rpc.on('init', () => {
-    window.show();
-    updateBackgroundColor();
-    deliver();
-    fetchNotifications(window);
-    // auto updates
-    if (isDev) {
-      console.log('ignoring auto updates during dev');
-    } else {
-      updater(window);
+    initial: fn,
+    defaultSession: (win) => win.rpc.emit('termgroup add req', {}),
+    beforeDelivery: () => {
+      window.show();
+      updateBackgroundColor();
+    },
+    afterDelivery: () => {
+      fetchNotifications(window);
+      if (isDev) {
+        console.log('ignoring auto updates during dev');
+      } else {
+        updater(window);
+      }
     }
   });
 

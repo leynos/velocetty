@@ -55,28 +55,29 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
+    const log = {
+      warn: (event: string, fields: Readonly<Record<string, string | number>>) => console.warn(event, fields),
+      debug: (event: string, fields: Readonly<Record<string, string | number>>) => console.debug(event, fields)
+    };
     const permissions = createOpenPermissionStore<WebContents>();
     const diagnostics = createLaunchDiagnostics(
       () => performance.now(),
       (sample, totals) => {
         console.debug('[desktop-open]', {sample, totals});
-      }
+      },
+      log
     );
     const sessionRuntime = {argv: [...process.argv], platform: process.platform};
     const executable = sshExecutable(sessionRuntime.platform, {SystemRoot: process.env.SystemRoot});
-    const log = {
-      warn: (event: string, fields: Readonly<Record<string, string | number>>) => console.warn(event, fields),
-      debug: (event: string, fields: Readonly<Record<string, string | number>>) => console.debug(event, fields)
-    };
     const opens = registerDesktopOpens(app, sessionRuntime, permissions, {diagnostics, log});
     const createSshLaunchPort = createDesktopSshLaunchPortFactory({
       build: (destination) => buildLaunch(destination, executable),
       startupExit: diagnostics.startupExit
     });
-    const createLaunchFailureReporter: WindowLaunchFailureFactory = ({rpc, hasLiveSession, startLocalSession}) =>
+    const createLaunchFailureReporter: WindowLaunchFailureFactory = ({rpc, readLiveSessionCount, startLocalSession}) =>
       createFailureReporter({
         rpc,
-        hasLiveSession,
+        readLiveSessionCount,
         startLocalSession: () => diagnostics.measure('recovery', startLocalSession),
         reportRecovery: diagnostics.recovery
       });

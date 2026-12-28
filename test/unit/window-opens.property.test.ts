@@ -2,7 +2,12 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {createOpenQueue} from '../../app/window-opens';
-import {activationWindow, reloadActivationWindow, idleSessions} from '../testUtils/activation-window';
+import {
+  quietQueueDiagnostics,
+  activationWindow,
+  reloadActivationWindow,
+  idleSessions
+} from '../testUtils/activation-window';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 type Open = (target: Target) => void;
@@ -16,10 +21,16 @@ function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
   let visible = 0;
   let active: Target | null = null;
   let deliver: (() => void) | undefined;
-  const app: Partial<Pick<Electron.App, 'getLastFocusedWindow' | 'createWindow'>> = {
-    getLastFocusedWindow: () => active
-  };
-  const queue = createOpenQueue(app);
+  let ready = false;
+  const queue = createOpenQueue({
+    getLastFocusedWindow: () => active,
+    diagnostics: quietQueueDiagnostics,
+    createWindow: (open) => {
+      if (!ready) return {kind: 'not-ready'};
+      create(open);
+      return {kind: 'created'};
+    }
+  });
   function create(initial?: Open) {
     active = activationWindow();
     deliver = queue.bind(active, idleSessions, initial, () => {});
@@ -33,7 +44,7 @@ function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
   }
   function prepareWindow() {
     if (active) return;
-    app.createWindow = create;
+    ready = true;
     if (sent.length > 0) create();
   }
   function reload() {

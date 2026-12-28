@@ -6,7 +6,12 @@ import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {createOpenPermissionStore} from '../../app/open-permissions';
 import {createOpenQueue} from '../../app/window-opens';
-import {activationWindow, reloadActivationWindow, idleSessions} from '../testUtils/activation-window';
+import {
+  quietQueueDiagnostics,
+  activationWindow,
+  reloadActivationWindow,
+  idleSessions
+} from '../testUtils/activation-window';
 
 import {registerDesktopOpens} from '../../app/desktop-opens';
 type Window = Electron.BrowserWindow;
@@ -14,7 +19,11 @@ type Window = Electron.BrowserWindow;
 test('two cold opens and two delayed by decorator import reach the initialized window in order', () => {
   const delivered: string[] = [];
   let active: Window | null = null;
-  const app = {getLastFocusedWindow: (): Window | null => active};
+  const app = {
+    diagnostics: quietQueueDiagnostics,
+    createWindow: () => ({kind: 'not-ready'}) as const,
+    getLastFocusedWindow: (): Window | null => active
+  };
   const queue = createOpenQueue(app);
   const open = (path: string) => queue.route(() => delivered.push(path));
   const initial = () => delivered.push('default');
@@ -41,11 +50,12 @@ test('the open that creates a window precedes events while its renderer starts',
   const delivered: number[] = [];
   let initial: ((win: Window) => void) | undefined;
   const app = {
+    diagnostics: quietQueueDiagnostics,
     getLastFocusedWindow: () => (initial ? window : null),
     createWindow: (open?: (win: Window) => void) => {
       initial = open;
       deliver = queue.bind(window, idleSessions, initial, () => {});
-      return window;
+      return {kind: 'created'} as const;
     }
   };
   const queue = createOpenQueue(app);
@@ -64,7 +74,8 @@ test('file and URL events before configuration wait for window routing', () => {
   const queue = registerDesktopOpens(app, {platform: 'linux', argv: []}, permissions, {
     diagnostics: createLaunchDiagnostics(
       () => 0,
-      () => {}
+      () => {},
+      {warn: () => {}, debug: () => {}}
     ),
     log: {warn: () => {}, debug: () => {}}
   });

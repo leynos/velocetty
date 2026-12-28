@@ -1,12 +1,19 @@
-/** @file Schedule one main-process local-session recovery after failed desktop launches. */
-import type {RecoveryOutcome} from './utils/launch-diagnostics';
+/** @file Compose failure notices, live-session queries and local recovery policy. */
 import type {BrowserWindow} from 'electron';
+import type {RecoveryReporter} from './utils/launch-diagnostics';
 
-type RecoveryReporter = (outcome: RecoveryOutcome, error?: unknown) => void;
-
+type NotificationKind = 'ssh-launch-failed' | 'local-recovery-failed';
+type NotificationSink = (text: string) => void;
+type RecoveryPolicyPorts = Readonly<{
+  hasLiveSession: () => boolean;
+  startLocalSession: () => void;
+  notifyLocalFailure: () => void;
+  reportRecovery: RecoveryReporter;
+  scheduleMicrotask?: (task: () => void) => void;
+}>;
 type LaunchFailurePorts = Readonly<{
   rpc: Pick<BrowserWindow['rpc'], 'emit'>;
-  hasLiveSession: () => boolean;
+  readLiveSessionCount: () => number;
   startLocalSession: () => void;
   reportRecovery: RecoveryReporter;
   scheduleMicrotask?: (task: () => void) => void;
@@ -14,30 +21,39 @@ type LaunchFailurePorts = Readonly<{
 export type WindowLaunchFailureContext = Omit<LaunchFailurePorts, 'reportRecovery' | 'scheduleMicrotask'>;
 export type WindowLaunchFailureFactory = (context: WindowLaunchFailureContext) => () => void;
 
+/** Example: a live-session count of one answers true without exposing the registry. */
+export function createLiveSessionQuery(readLiveSessionCount: () => number) {
+  return () => readLiveSessionCount() > 0;
+}
+
+/** Example: the notification sink receives a fixed SSH failure message. */
+export function createLaunchFailureNotificationCommand(notify: NotificationSink) {
+  return (kind: NotificationKind) => {
+    const text = kind === 'ssh-launch-failed' ? 'Unable to start OpenSSH.' : 'Unable to start a local terminal.';
+    notify(text);
+  };
+}
+
 /**
- * Creates a reporter that coalesces failures until the synchronous open queue drains.
+ * Creates a policy that coalesces failures until the synchronous open queue drains.
  *
  * @example
- * ```ts
- * const reportFailure = createLaunchFailureReporter({
- *   rpc, hasLiveSession, startLocalSession, reportRecovery: () => {}
- * });
- * reportFailure();
- * ```
+ * ~~~ts
+ * const recover = createLocalRecoveryPolicy(ports);
+ * recover(); // Starts a local session in one main-process microtask.
+ * ~~~
  */
-export function createLaunchFailureReporter({
-  rpc,
+export function createLocalRecoveryPolicy({
   hasLiveSession,
   startLocalSession,
+  notifyLocalFailure,
   reportRecovery,
   scheduleMicrotask = queueMicrotask
-}: LaunchFailurePorts) {
+}: RecoveryPolicyPorts) {
   let recoveryPending = false;
 
   return () => {
-    rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
     if (recoveryPending || hasLiveSession()) return;
-
     recoveryPending = true;
     scheduleMicrotask(() => {
       try {
@@ -47,10 +63,35 @@ export function createLaunchFailureReporter({
         reportRecovery('succeeded');
       } catch (error) {
         reportRecovery('failed', error);
-        rpc.emit('add notification', {text: 'Unable to start a local terminal.', url: '', dismissable: true});
+        notifyLocalFailure();
       } finally {
         recoveryPending = false;
       }
     });
+  };
+}
+
+/** Example: an SSH failure emits its notice, then requests coalesced local recovery. */
+export function createLaunchFailureReporter({
+  rpc,
+  readLiveSessionCount,
+  startLocalSession,
+  reportRecovery,
+  scheduleMicrotask
+}: LaunchFailurePorts) {
+  const notify = createLaunchFailureNotificationCommand((text) =>
+    rpc.emit('add notification', {text, url: '', dismissable: true})
+  );
+  const recover = createLocalRecoveryPolicy({
+    hasLiveSession: createLiveSessionQuery(readLiveSessionCount),
+    startLocalSession,
+    notifyLocalFailure: () => notify('local-recovery-failed'),
+    reportRecovery,
+    scheduleMicrotask
+  });
+
+  return () => {
+    notify('ssh-launch-failed');
+    recover();
   };
 }
