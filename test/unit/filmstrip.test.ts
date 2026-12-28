@@ -6,6 +6,8 @@
 import {expect, test} from 'bun:test';
 import {
   classify,
+  filmstripWrites,
+  matchesFinal,
   expectedCheckpoints,
   requireCheckpointText,
   requireRendererMatch,
@@ -180,9 +182,38 @@ test('renderer detection ignores WebGL contexts outside the active terminal', as
     document.body.append(active, inactive);
 
     expect(await detectRenderer(page)).toBe('dom');
+    rows.remove();
+    expect(await detectRenderer(page)).toBe('canvas');
+    active.className = '';
+    inactive.className = 'term_active';
+    expect(await detectRenderer(page)).toBe('webgl');
   } finally {
     if (previous) Object.defineProperty(globalThis, 'WebGL2RenderingContext', previous);
     else Reflect.deleteProperty(globalThis, 'WebGL2RenderingContext');
     cleanup();
   }
+});
+
+for (const synchronized of [true, false]) {
+  test(`preserves split writes for synchronized=${synchronized}`, () => {
+    expect(filmstripWrites(synchronized)).toEqual({
+      initial: '\x1B[?25l\x1B[2J\x1B[HSTABLE A',
+      begin: (synchronized ? '\x1B[?2026h' : '') + '\x1B[',
+      clear: '2J\x1B[H',
+      prefix: 'READY ',
+      leadingByte: [195],
+      trailingByte: [169],
+      end: ' B' + (synchronized ? '\x1B[?2026l' : '')
+    });
+  });
+}
+
+test('a final frame requires the parser endpoint and the applicable pixel comparison', () => {
+  const frame = {hash: 'b', text: 'READY é B'};
+  expect(matchesFinal(frame, 'a')).toBe(true);
+  expect(matchesFinal(frame, 'b')).toBe(false);
+  expect(matchesFinal(frame, 'a', 'b')).toBe(true);
+  expect(matchesFinal(frame, 'a', 'c')).toBe(false);
+  expect(matchesFinal({...frame, text: null}, 'a', 'b')).toBe(false);
+  expect(matchesFinal({...frame, text: 'READY '}, 'a')).toBe(false);
 });

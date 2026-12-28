@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {pollForStableFinal} from './filmstrip-capture';
-import {expectedCheckpoints, requireRendererMatch, type JsonObject} from './filmstrip';
+import {filmstripWrites, matchesFinal, expectedCheckpoints, requireRendererMatch, type JsonObject} from './filmstrip';
 import {parseProbeArguments, runProbe} from './launch';
 import {detectRenderer} from './filmstrip-queries';
 import {persistFilmstripFrames, type CapturedFrame, type PersistedFrame} from './filmstrip-persistence';
@@ -67,32 +67,31 @@ async function capture(page: Page): Promise<Omit<CapturedFrame, 'deadlineAtMs' |
 
 /** Example: captureRecord(page, true, endpointHash) returns four in-memory synchronized frames. */
 async function captureRecord(page: Page, sync: boolean, expectedFinalHash?: string): Promise<RecordResult> {
-  await write(page, '\x1B[?25l\x1B[2J\x1B[HSTABLE A');
+  const writes = filmstripWrites(sync);
+  await write(page, writes.initial);
   const firstCapture = await capture(page);
   const start = performance.now();
   const deadlineAtMs = start + deadlineMs;
   const first: CapturedFrame = {...firstCapture, deadlineAtMs, finalFrameObserved: false};
-  await write(page, sync ? '\x1B[?2026h\x1B[' : '\x1B[');
-  await write(page, '2J\x1B[H');
+  await write(page, writes.begin);
+  await write(page, writes.clear);
   const clear: CapturedFrame = {
     ...(await capture(page)),
     deadlineAtMs,
     finalFrameObserved: false
   };
-  await write(page, 'READY ');
-  await write(page, [195]);
+  await write(page, writes.prefix);
+  await write(page, writes.leadingByte);
   const partial: CapturedFrame = {
     ...(await capture(page)),
     deadlineAtMs,
     finalFrameObserved: false
   };
-  await write(page, [169]);
-  await write(page, sync ? ' B\x1B[?2026l' : ' B');
+  await write(page, writes.trailingByte);
+  await write(page, writes.end);
   const observedFinal = await pollForStableFinal(
     () => capture(page),
-    ({hash, text}) =>
-      text === expectedCheckpoints[3] &&
-      (expectedFinalHash === undefined ? hash !== first.hash : hash === expectedFinalHash),
+    (frame) => matchesFinal(frame, first.hash, expectedFinalHash),
     deadlineAtMs
   );
   const final: CapturedFrame = {

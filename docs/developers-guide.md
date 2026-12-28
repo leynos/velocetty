@@ -2173,6 +2173,20 @@ xvfb-run -a bun test/replay/synchronized.ts "$OUT" packaged "$APP" dom 6.0
 xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.5 --stress
 ```
 
+The synchronized replay uses the following boundaries under `test/replay/`. The
+tests in `test/unit/filmstrip-architecture.test.ts` check these ports.
+
+- `filmstrip.ts` defines the split writes, parser checkpoints, endpoint
+  comparison and timing rules. `filmstrip-capture.ts` polls an injected capture
+  function for a stable final frame.
+- `filmstrip-persistence.ts` sends frames and metadata through
+  `BinaryFileWriter` and `TextFileWriter`. `filmstrip-report.ts` takes a
+  `JsonReportWriter` and a `ComparisonReporter` for the verdict.
+- `launch.ts` starts Electron. `filmstrip-queries.ts` uses
+  `liveContexts(page, 'active')` in `contexts.ts` to identify the measured
+  pane. The default scope counts all mounted panes for pool-pressure checks.
+  Both queries inspect existing contexts without allocating one.
+
 See the [synchronized filmstrip procedure](synchronized-filmstrip.md) for the
 comparison expectations, supported renderer combinations and limits of the
 sampled screenshots. The

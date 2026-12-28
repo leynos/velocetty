@@ -8,9 +8,11 @@ import type {Page} from 'playwright';
 type Mounted = {webglAddon?: {_renderer?: {_gl?: WebGL2RenderingContext}}};
 type Fiber = {stateNode?: Mounted; return?: Fiber};
 
+const selectors = {active: '.term_active .term_wrapper', all: '.term_wrapper'};
+
 /** Example: liveContexts(page) measures actual live pane renderers, excluding the atlas. */
 export function liveContexts(page: Page, scope: 'all' | 'active' = 'all') {
-  return page.evaluate((target) => {
+  return page.evaluate((selector) => {
     const contexts = new Set<WebGL2RenderingContext>();
     function collect(element: Element) {
       const key = Object.getOwnPropertyNames(element).find((name) => name.startsWith('__reactFiber$'));
@@ -24,8 +26,7 @@ export function liveContexts(page: Page, scope: 'all' | 'active' = 'all') {
         fiber = fiber.return;
       }
     }
-    const selector = target === 'active' ? '.term_active .term_wrapper' : '.term_wrapper';
     document.querySelectorAll(selector).forEach((element) => collect(element));
     return [...contexts].filter((gl) => !gl.isContextLost()).length;
-  }, scope);
+  }, selectors[scope]);
 }

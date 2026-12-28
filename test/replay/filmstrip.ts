@@ -25,7 +25,7 @@ export function requireCheckpointText(pictures: readonly CheckpointText[]) {
   if (pictures.length !== expectedCheckpoints.length) throw new Error('Unexpected parser checkpoint count');
   for (const [index, expected] of expectedCheckpoints.entries()) {
     const picture = pictures.at(index);
-    if (!picture || picture.text !== expected) {
+    if (picture?.text !== expected) {
       throw new Error(`Unexpected parser checkpoint in ${picture?.file ?? index}`);
     }
   }
@@ -55,10 +55,14 @@ export function classify([a, clear, partial, b]: Picture[]) {
   };
 }
 
+function sameEndpoints(control: readonly Picture[], sync: readonly Picture[]) {
+  return control[0].hash === sync[0].hash && control[3].hash === sync[3].hash;
+}
+
 /** Example: compare the unbracketed control against the bracketing run at the same geometry. */
 export function verifyPair(control: readonly Picture[], sync: readonly Picture[], strict: boolean) {
   if (!classify([...control]).intermediate) throw new Error('Insensitive positive control');
-  if (control[0].hash !== sync[0].hash || control[3].hash !== sync[3].hash) throw new Error('Endpoints differ');
+  if (!sameEndpoints(control, sync)) throw new Error('Endpoints differ');
   const result = classify([...sync]);
   if (!strict) return result;
   requireAtomic(result);
@@ -70,4 +74,23 @@ function requireAtomic(result: ReturnType<typeof classify>) {
     throw new Error('Missed the synchronization window');
   }
   if (result.exposed) throw new Error('Partial frame visible');
+}
+
+/** Example: filmstripWrites(true) brackets the update but still splits the CSI and UTF-8 character. */
+export function filmstripWrites(sync: boolean) {
+  return {
+    initial: '\x1B[?25l\x1B[2J\x1B[HSTABLE A',
+    begin: sync ? '\x1B[?2026h\x1B[' : '\x1B[',
+    clear: '2J\x1B[H',
+    prefix: 'READY ',
+    leadingByte: [195],
+    trailingByte: [169],
+    end: sync ? ' B\x1B[?2026l' : ' B'
+  };
+}
+
+/** Example: the control needs changed pixels, while the paired run must match that recorded endpoint. */
+export function matchesFinal(frame: {hash: string; text: string | null}, initial: string, control?: string) {
+  if (frame.text !== expectedCheckpoints[3]) return false;
+  return control === undefined ? frame.hash !== initial : frame.hash === control;
 }
