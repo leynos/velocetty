@@ -903,16 +903,16 @@ snapshot of counters. The fixed keys distinguish accepted and rejected
 destinations, launch failures, early exits and local recovery starts, successes
 and failures. No destination or user data enters the counters.
 
-`app/window-opens.ts` owns the process queue. Its required window-creation and
-diagnostics ports make creation state and observability explicit. Its `bind`
-method associates a window with the main-process session factory. Window
-creation, full navigation and RPC initialization delimit the queue lifetime.
-The generic queue exposes `awaitDocument(window)` to hold deliveries while a
-document is being replaced. The Electron adapter in `app/desktop-opens.ts`
-calls it only for a full main-frame navigation. In-page navigation keeps the
-receiver. If a window closes before initialization, its replacement receives
-cold requests before the activation that created the replacement. The default
-session runs only when neither is present.
+`createOpenQueue` in `app/window-opens.ts` owns the process queue. Its required
+window-creation and diagnostics ports make creation state and observability
+explicit. Its `bind` method associates a window with the main-process session
+factory. Window creation, full navigation and RPC initialization delimit the
+queue lifetime. The generic queue exposes `awaitDocument(window)` to hold
+deliveries while a document is being replaced. The Electron adapter in
+`app/desktop-opens.ts` calls it only for a full main-frame navigation. In-page
+navigation keeps the receiver. If a window closes before initialization, its
+replacement receives cold requests before the activation that created the
+replacement. The default session runs only when neither is present.
 
 Each SSH request reaches the bound factory directly, with its executable and
 arguments applied after decoration. A synchronous failure reports
@@ -936,19 +936,27 @@ options before window creation. An AppImage discovers the environment using the
 default shell, and the session exit policy reports a quick SSH failure without
 retrying it as a shell. `createWindowOptions` in `app/ui/window-options.ts`
 combines the platform, debug flags, configuration and requested window values
-before plug-in decoration. In `app/start.ts`, the startup adapter reads
-`UPGRADE_EXTENSIONS` and supplies the downloader, session registry and warning
-sink to `installDevExtensions` in `app/dev-extensions.ts`. Production startup
-skips both the download and registry access.
+before plug-in decoration. Its companion `app/ui/window-setup.ts` supplies
+Electron and filesystem access for working-directory selection.
+
+In `app/start.ts`, the startup adapter reads `UPGRADE_EXTENSIONS` and supplies
+the downloader, session registry and warning sink to `installDevExtensions` in
+`app/dev-extensions.ts`. Production startup skips both the download and
+registry access.
 
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
-production SSH registration and CLI setup. In
-`app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
-the active session's profile and directory. `launchWorkingDirectory` prefers an
-absolute launch argument, then the configured absolute directory, then the home
-directory. Neither helper changes the output flow policy.
+production SSH registration and CLI setup. The adapters in
+`app/ui/window-setup.ts` delegate to the policy functions in
+`app/utils/session-working-directory.ts`.
+
+- `launchWorkingDirectory(configuredDirectory, argv, platform)` calls
+  `selectLaunchDirectory` to prefer an absolute launch argument, then the
+  configured absolute directory, then the home directory.
+- `preservedWorkingDirectory(cfg, active, profile)` calls
+  `selectPreservedDirectory` to check the active session's profile and
+  directory before reusing it.
 
 The dispatcher reaches every surface that runs a command:
 
