@@ -63,7 +63,7 @@ function withFixture(check: (root: string) => void) {
     symlinkSync(path.resolve('build'), path.join(root, 'build'));
     mkdirSync(path.join(root, 'target/bin'), {recursive: true});
     writeFileSync(path.join(root, 'nfpm'), '#!/bin/sh\nexit 77\n', {mode: 0o755});
-    writeFileSync(path.join(root, 'target/bin/nfpm-fixture'), stub, {mode: 0o755});
+    writeFileSync(path.join(root, 'target/bin/nfpm'), stub, {mode: 0o755});
     check(root);
   } finally {
     rmSync(root, {recursive: true, force: true});
@@ -71,20 +71,21 @@ function withFixture(check: (root: string) => void) {
 }
 
 function run(cwd: string, arch: string, failFormat = '') {
-  return Bun.spawnSync(
-    [
-      process.execPath,
-      script,
-      arch,
-      path.join(cwd, 'target/bin/nfpm-fixture'),
-      path.join(cwd, 'build/linux/nfpm.yaml')
-    ],
-    {
-      cwd,
-      env: {...process.env, PATH: cwd, FAIL_FORMAT: failFormat}
-    }
-  );
+  return Bun.spawnSync([process.execPath, script, arch], {
+    cwd,
+    env: {...process.env, PATH: cwd, FAIL_FORMAT: failFormat}
+  });
 }
+
+linuxTest('the command line refuses binary and manifest overrides before probing', () => {
+  withFixture((cwd) => {
+    stage(cwd, 'linux-unpacked', 62);
+    const result = Bun.spawnSync([process.execPath, script, 'x64', 'other-tool', 'other-template'], {cwd});
+    expect(result.success).toBe(false);
+    expect(result.stderr.toString()).toContain('Unexpected package option');
+    expect(existsSync(path.join(cwd, 'dist/nfpm-x64.yaml'))).toBe(false);
+  });
+});
 
 for (const [label, arch, directory] of [
   ['x64', 'amd64', 'linux-unpacked'],
@@ -153,7 +154,7 @@ linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
     stage(root, 'linux-unpacked', 183);
     expect(run(root, 'x64').stderr.toString()).toContain('does not match');
     stage(root, 'linux-unpacked', 62);
-    const installed = path.join(root, 'target/bin/nfpm-fixture');
+    const installed = path.join(root, 'target/bin/nfpm');
     writeFileSync(installed, stub.replace('2.49.0', '2.48.0'));
     expect(run(root, 'x64').stderr.toString()).toContain('Expected nFPM 2.49.0');
     chmodSync(installed, 0o644);

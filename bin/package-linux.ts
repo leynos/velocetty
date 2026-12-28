@@ -175,9 +175,7 @@ export async function packageLinux(label: string = process.arch, options: Packag
 }
 
 if (import.meta.main) {
-  const defaults = defaultPaths();
-  const [label, nfpmBinaryPath = defaults.nfpmBinaryPath, templatePath = defaults.templatePath, ...unexpected] =
-    process.argv.slice(2);
+  const [label, ...unexpected] = process.argv.slice(2);
   if (unexpected.length > 0) throw new Error('Unexpected package option');
-  await packageLinux(label, {paths: {nfpmBinaryPath, templatePath}});
+  await packageLinux(label);
 }
