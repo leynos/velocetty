@@ -52,7 +52,7 @@ linux('a listening socket adds one switch after positional arguments, a missing 
   try {
     const args = [literal];
     const options = {fallbackRuntimeDir: path.join(directory, 'wslg')};
-    expect(await resolveDisplayLaunch(env, args, options)).toEqual({args, env});
+    expect(await resolveDisplayLaunch(env, args, options)).toEqual({args, env, failure: 'ENOENT'});
     server.listen(path.join(directory, wsl.WAYLAND_DISPLAY));
     await once(server, 'listening');
     expect(await resolveDisplayLaunch(env, args, options)).toEqual({
@@ -78,7 +78,7 @@ linux('default WSLg fallback preserves the terminal runtime directory', async ()
   const launch = await resolveDisplayLaunch(env, args, {
     canConnect: async (socket: string) => {
       attempts.push(socket);
-      return socket === path.join(fallbackRuntimeDir, 'wayland-0');
+      return {connected: socket === path.join(fallbackRuntimeDir, 'wayland-0')};
     }
   });
 
@@ -107,12 +107,12 @@ linux('missing or unusable WSLg sockets leave the launch environment and argumen
   const launch = await resolveDisplayLaunch(env, args, {
     canConnect: async (socket: string) => {
       attempts.push(socket);
-      return false;
+      return {connected: false, reason: 'timeout'};
     }
   });
 
   expect(attempts).toEqual(['/run/user/1000/wayland-0', '/mnt/wslg/runtime-dir/wayland-0']);
-  expect(launch).toEqual({args, env});
+  expect(launch).toEqual({args, env, failure: 'timeout'});
   expect(launch.env).toBe(env);
 });
 
@@ -123,7 +123,7 @@ linux('an explicit runtime override wins and explicit backend, X11 and headless 
   const selected = await resolveDisplayLaunch(env, [literal], {
     canConnect: async (socket: string) => {
       attempts.push(socket);
-      return socket === path.join(runtimeDir, 'wayland-0');
+      return {connected: socket === path.join(runtimeDir, 'wayland-0')};
     }
   });
 
@@ -159,10 +159,11 @@ linux('remote X11 and non-default Wayland sockets never use the WSLg fallback', 
     const launch = await resolveDisplayLaunch(env, [literal], {
       canConnect: async (socket: string) => {
         attempts.push(socket);
-        return false;
+        return {connected: false, reason: 'timeout'};
       }
     });
-    expect(launch).toEqual({args: [literal], env});
+    expect(launch.args).toEqual([literal]);
+    expect(launch.env).toBe(env);
   }
   expect(attempts).not.toContain('/mnt/wslg/runtime-dir/wayland-0');
 });
@@ -191,5 +192,38 @@ linux('staging keeps the public desktop path and makes the CLI return through th
     expect(() => stageLinuxLauncher(directory)).toThrow('already staged');
   } finally {
     rmSync(directory, {force: true, recursive: true});
+  }
+});
+
+linux('the development runner passes the resolved socket and original runtime directory to electronmon', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'development-launch-'));
+  try {
+    for (const dir of ['bin', 'build/linux', 'node_modules/electronmon/bin']) {
+      mkdirSync(path.join(root, dir), {recursive: true});
+    }
+    const runner = path.join(root, 'bin/run-app.mjs');
+    copyFileSync(path.resolve('bin/run-app.mjs'), runner);
+    // Exercise the real entry point without requiring a WSLg compositor in CI.
+    writeFileSync(
+      path.join(root, 'build/linux/hyper-ozone.mjs'),
+      `import {resolveDisplayLaunch as resolve} from ${JSON.stringify(path.resolve('build/linux/hyper-ozone.mjs'))};
+       export const resolveDisplayLaunch = (env, args) => resolve(env, args, {
+         canConnect: async socket => ({connected: socket === '/mnt/wslg/runtime-dir/wayland-0'})
+       });`
+    );
+    writeFileSync(
+      path.join(root, 'node_modules/electronmon/bin/cli.js'),
+      'console.log(JSON.stringify([process.env.WAYLAND_DISPLAY, process.env.XDG_RUNTIME_DIR, ...process.argv.slice(2)]));'
+    );
+    const output = execFileSync(process.execPath, [runner, literal], {env: wsl, encoding: 'utf8'});
+    expect(JSON.parse(output)).toEqual([
+      '/mnt/wslg/runtime-dir/wayland-0',
+      wsl.XDG_RUNTIME_DIR,
+      'dist/app',
+      literal,
+      '--ozone-platform=wayland'
+    ]);
+  } finally {
+    rmSync(root, {force: true, recursive: true});
   }
 });

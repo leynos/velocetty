@@ -1467,6 +1467,11 @@ should inspect that binary and verify that `hyper` is executable. The CLI in
 public entry point. The wrapper replaces itself with Electron, retaining its
 process ID and the existing sandbox options.
 
+The development runner passes arguments and a separate environment to
+electronmon. Both launchers emit the final failed socket probe as a bounded
+reason such as `ENOENT` or `timeout`. Paths and raw errors stay private. If the
+fallback connects, the initial failure is silent.
+
 Run `bun test test/unit/linux-launch.test.ts` for the socket, staging and
 argument contracts. For a packaged smoke test, use the
 [display diagnostics](users-guide.md#sharper-linux-text-on-windows-subsystem-for-linux)

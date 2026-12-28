@@ -10,8 +10,19 @@ function isLocalWsl(env) {
   return !env.DISPLAY || /^:0(?:\.0)?$/.test(env.DISPLAY);
 }
 
+/** Example: --ozone-platform=x11 passes through the directory parser. */
+export function isOzoneOverride(argument) {
+  return displayFlag(argument) === 'supported';
+}
+
+function displayFlag(argument) {
+  if (/^--ozone-platform=(x11|wayland|headless)$/.test(argument)) return 'supported';
+  if (/^(?:--ozone-platform(?:=|$)|--headless(?:=|$)|--$)/.test(argument)) return 'reserved';
+}
+
 function hasExplicitDisplaySelection(args) {
-  return args.some((arg) => /^(?:--ozone-platform(?:=|$)|--headless(?:=|$)|--$)/.test(arg));
+  // Preserve even unknown explicit selections for Chromium to interpret.
+  return args.some((argument) => displayFlag(argument) !== undefined);
 }
 
 /** Example: a remote X display or an explicit headless launch has no WSLg candidate. */
@@ -29,18 +40,25 @@ function fallbackSocket(env, args, runtimeDir) {
   return path.join(runtimeDir, env.WAYLAND_DISPLAY);
 }
 
+function unavailable(reason) {
+  return {connected: false, reason};
+}
+
 function canConnect(socketPath) {
   // Linux sockaddr_un.sun_path has 108 bytes including the terminating NUL.
-  if (Buffer.byteLength(socketPath) >= 108 || socketPath.includes('\0')) return false;
+  if (Buffer.byteLength(socketPath) >= 108 || socketPath.includes('\0')) return unavailable('invalid-path');
   return new Promise((resolve) => {
     const socket = createConnection({path: socketPath});
     const finish = (connected) => {
       socket.destroy();
       resolve(connected);
     };
-    socket.once('connect', () => finish(true));
-    socket.once('error', () => finish(false));
-    socket.setTimeout(500, () => finish(false));
+    socket.once('connect', () => finish({connected: true}));
+    socket.once('error', (error) => {
+      const reason = ['ENOENT', 'ECONNREFUSED', 'EACCES'].includes(error.code) ? error.code : 'unavailable';
+      finish(unavailable(reason));
+    });
+    socket.setTimeout(500, () => finish(unavailable('timeout')));
   });
 }
 
@@ -48,12 +66,8 @@ function selectWayland(env, args) {
   return {args: [...args, '--ozone-platform=wayland'], env};
 }
 
-async function canReachSocket(socket, connect) {
-  if (!socket) return false;
-  return connect(socket);
-}
-
 /**
+ * Probe the configured socket and, if eligible, the WSLg default.
  * Example: resolveDisplayLaunch(env, args) returns a launch-only environment
  * when WSLg exposes its default socket outside the inherited runtime directory.
  */
@@ -61,12 +75,16 @@ export async function resolveDisplayLaunch(env, args, options) {
   const runtimeDir = options?.fallbackRuntimeDir ?? WSLG_RUNTIME_DIR;
   const connect = options?.canConnect ?? canConnect;
   const socket = candidateSocket(env, args);
-  if (await canReachSocket(socket, connect)) return selectWayland(env, args);
-
-  const alternateSocket = fallbackSocket(env, args, runtimeDir);
-  if (!alternateSocket) return {args, env};
-  if (alternateSocket === socket) return {args, env};
-  if (!(await canReachSocket(alternateSocket, connect))) return {args, env};
-
-  return selectWayland({...env, WAYLAND_DISPLAY: alternateSocket}, args);
+  const alternate = fallbackSocket(env, args, runtimeDir);
+  const candidates = new Set([socket, alternate].filter(Boolean));
+  let failure;
+  for (const candidate of candidates) {
+    const result = await connect(candidate);
+    if (result.connected) {
+      const childEnv = candidate === socket ? env : {...env, WAYLAND_DISPLAY: candidate};
+      return selectWayland(childEnv, args);
+    }
+    failure = result.reason;
+  }
+  return failure ? {args, env, failure} : {args, env};
 }

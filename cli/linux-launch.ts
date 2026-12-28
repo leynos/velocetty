@@ -1,6 +1,8 @@
 /** @file Preserve packaged Linux display switches across the CLI's directory parser. */
 import path from 'node:path';
 
+import {isOzoneOverride} from '../build/linux/hyper-ozone.mjs';
+
 /** Builds the environment the launched app should inherit. */
 export const buildLaunchEnv = (isVerbose: boolean): NodeJS.ProcessEnv => {
   const env = Object.assign({}, process.env, {
@@ -31,7 +33,7 @@ export function partitionDisplayFlags(platform: string, argv: string[]) {
   const command = argv.filter((argument, index) => {
     if (index < 2) return true;
     if (separator !== -1 && index >= separator) return true;
-    if (!/^--ozone-platform=(x11|wayland|headless)$/.test(argument)) return true;
+    if (!isOzoneOverride(argument)) return true;
     display.push(argument);
     return false;
   });

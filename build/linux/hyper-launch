@@ -2,6 +2,7 @@
 # Keep the desktop entry, AppImage and unpacked GUI on the same path.
 set -eu
 root=$(dirname -- "$(readlink -f -- "$0")")
+# Avoid starting Node for non-WSLg launches. The JS policy owns socket and flag selection.
 if [[ -n ${ELECTRON_RUN_AS_NODE:-} || -z ${WSL_DISTRO_NAME:-} || -z ${WAYLAND_DISPLAY:-} ]]; then
   exec "$root/hyper-electron" "$@"
 fi
