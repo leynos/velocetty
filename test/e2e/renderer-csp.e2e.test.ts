@@ -2,10 +2,19 @@
  * @file Checks that the renderer CSP permits the default-on sixel image path.
  * Usage: RUN_E2E=1 bun test test/e2e/renderer-csp.e2e.test.ts after an app build.
  */
-import path from 'node:path';
+import {spawn} from 'node:child_process';
+import electron from 'electron';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 
+import {detectCspViolations} from './csp-violation-detection';
+import {
+  cleanupSpawnedProcess,
+  createSpawnOutputTracker,
+  setupSpawnOutputHandlers,
+  waitForSpawnLaunch,
+  waitForStability
+} from './spawn-output';
 import {
   createIsolatedE2EEnvironment,
   resolveLaunchConfig,
@@ -18,16 +27,42 @@ const e2eTest = process.env.RUN_E2E === '1' ? test : test.skip;
 const timeoutMs = process.env.CI === 'true' ? 60_000 : 45_000;
 
 const launchTarget = () => {
-  if (process.env.E2E_CSP_DEV_TARGET !== '1') {
-    return {...resolveLaunchConfig(), cwd: process.cwd()};
-  }
-
+  const packaged = resolveLaunchConfig();
+  if (process.env.E2E_CSP_DEV_TARGET !== '1') return packaged;
   return {
-    pathToBinary: path.resolve('node_modules/electron/dist/electron'),
-    launchArgs: ['--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs'],
-    cwd: process.cwd()
+    pathToBinary: String(electron),
+    launchArgs: [...packaged.launchArgs, 'dist/app/e2e-entry.mjs']
   };
 };
+
+// Collect from process creation even in the Playwright lane. Attaching a page
+// listener after firstWindow() can miss policy errors in the initial HTML.
+e2eTest(
+  'startup has no renderer CSP violations',
+  async () => {
+    const {pathToBinary, launchArgs} = launchTarget();
+    const isolated = await createIsolatedE2EEnvironment();
+    const tracker = createSpawnOutputTracker();
+    let child: ReturnType<typeof spawn> | null = null;
+    try {
+      child = spawn(pathToBinary, launchArgs, {
+        env: {...isolated.env, RUN_E2E: '1'},
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      setupSpawnOutputHandlers(child, tracker);
+      await waitForSpawnLaunch(child, timeoutMs);
+      await tracker.waitForSpawnOutput(/\[e2e\] renderer-ready/, timeoutMs - 5000);
+      await waitForStability(2000);
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      expect(detectCspViolations(tracker.getOutput())).toEqual([]);
+      expect(tracker.extractCriticalRendererErrors()).toEqual([]);
+    } finally {
+      await cleanupSpawnedProcess(child).finally(isolated.cleanup);
+    }
+  },
+  timeoutMs
+);
 
 /** Exercises the image addon inside Playwright's serialized page callback. */
 const measureSixelImageUsage = async () => {
@@ -82,33 +117,32 @@ const measureSixelImageUsage = async () => {
 e2eTest(
   'renders a sixel image without a CSP error',
   async () => {
+    const {pathToBinary, launchArgs} = launchTarget();
     const isolated = await createIsolatedE2EEnvironment();
-    const {pathToBinary, launchArgs, cwd} = launchTarget();
-    const app = await withTimeout(
-      _electron.launch({
+    try {
+      const app = await _electron.launch({
         executablePath: pathToBinary,
         args: [...launchArgs],
-        cwd,
         env: {...isolated.env, RUN_E2E: '1', ELECTRONMON_LOGLEVEL: 'error'},
         timeout: timeoutMs
-      }),
-      timeoutMs
-    );
+      });
 
-    try {
-      const page = await withTimeout(app.firstWindow(), timeoutMs);
-      const monitor = startRendererConsoleMonitor(page);
       try {
-        await waitForRendererReady(page, timeoutMs);
-        const imageUsage = await page.evaluate(measureSixelImageUsage);
+        const page = await withTimeout(app.firstWindow(), timeoutMs);
+        const monitor = startRendererConsoleMonitor(page);
+        try {
+          await waitForRendererReady(page, timeoutMs);
+          const imageUsage = await page.evaluate(measureSixelImageUsage);
 
-        expect(imageUsage.after).toBeGreaterThan(imageUsage.before);
-        expect(monitor.criticalErrors).toEqual([]);
+          expect(imageUsage.after).toBeGreaterThan(imageUsage.before);
+          expect(monitor.criticalErrors).toEqual([]);
+        } finally {
+          monitor.stop();
+        }
       } finally {
-        monitor.stop();
+        await app.close();
       }
     } finally {
-      await app.close();
       await isolated.cleanup();
     }
   },
