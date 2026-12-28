@@ -59,9 +59,9 @@ build leg without changing the product's cross-platform toolchain matrix.
   unrelated modules.
 - Prefer static imports for `.module.css` inside the renderer pipeline, and
   keep them co-located with the component that owns the styles.
-- For PostCSS + Tailwind + daisyUI integration, keep Tailwind entrypoints in
-  `tailwind.config.ts` and preserve existing variable pipelines in `tokens/` and
-  `src/` style exports where still used.
+- Keep the Tailwind v4 entry point in `lib/tailwind.css`. Its
+  `@import "tailwindcss";` loads the framework. The build reads
+  `postcss.config.mjs` to load `@tailwindcss/postcss`.
 - In esbuild, keep renderer loaders split between
   `'.module.css': 'local-css'` and `'.css': 'css'`, and ensure `plugins`
   compose PostCSS transforms before CSS module scoping so shared token imports
