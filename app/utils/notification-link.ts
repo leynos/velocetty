@@ -4,4 +4,9 @@ import {z} from 'zod';
 const webUrl = z.url({protocol: /^https?$/});
 
 /** Example: notificationLink.parse('ssh://example.org') returns null. */
-export const notificationLink = z.preprocess((value) => webUrl.safeParse(value).data ?? null, z.string().nullable());
+export const notificationLink = z.preprocess((value) => {
+  const accepted = webUrl.safeParse(value).data;
+  if (!accepted && value !== undefined && value !== null && value !== '')
+    console.warn('[notification]', {category: 'invalid-web-link'});
+  return accepted ?? null;
+}, z.string().nullable());

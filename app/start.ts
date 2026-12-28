@@ -1,4 +1,5 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
+import type {OpenQueue} from './window-opens';
 import {installDevExtensions} from './dev-extensions';
 import path from 'node:path';
 
@@ -207,6 +208,7 @@ export type StartMainProcessOptions = Readonly<{
    */
   readonly markerSink: E2EMarkerSink;
   /** The one file-system port the process shares; start-up created it. */
+  readonly opens: OpenQueue;
   readonly fileSystem: ConfigFileSystemPort;
 }>;
 
@@ -226,7 +228,7 @@ export type StartMainProcessOptions = Readonly<{
  * startMainProcess({markerSink: silentMarkerSink}); // an ordinary launch
  * ```
  */
-export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
+export const startMainProcess = ({markerSink, fileSystem, opens}: StartMainProcessOptions): void => {
   const backpressureDiagnostics = createBackpressureDiagnostics();
   configureSettingsRuntime(fileSystem);
 
@@ -281,6 +283,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             {
               diagnostics: backpressureDiagnostics
             },
+            opens,
             fn,
             profileName
           );

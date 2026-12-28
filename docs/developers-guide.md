@@ -837,18 +837,22 @@ checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
 The SSH activation path starts in `app/desktop-opens.ts` before asynchronous
-configuration. On Windows and Linux, `sshArgument` in
-`app/utils/ssh-arguments.ts` considers only the final launch argument. Separate
-application processes each handle their own launch arguments. The listener also
-accepts Electron's second-instance events when a single-instance owner supplies
-them. macOS delivers `open-url`. The first window drains early callbacks once.
-A selected window queues activations until its renderer sends RPC `init`,
-including during a full navigation. In-page navigation keeps the current
-receiver. The main process calls `sshLaunch` in `app/utils/ssh-launch.ts`
-before replacing a default session. Invalid URLs leave the default terminal
-available. Main passes a validated launch directly to `window.launchSsh` and
-supplies the fixed OpenSSH path, separate arguments and `kind: 'ssh'`. The PTY
-does not receive synthesized shell input.
+configuration. Windows and Linux start separate processes. Each checks its own
+final launch argument with `sshArgument` in `app/utils/ssh-arguments.ts`. There
+is no single-instance lock. macOS delivers `open-url`. In
+`app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
+platform and system root. `sshLaunch` validates the URL and supplies separate
+arguments for the selected executable. A refusal leaves the default session
+available.
+
+`app/window-opens.ts` owns the process queue. Its `bind` method associates a
+window with the main-process session factory. Window creation, full navigation
+and RPC initialization delimit the queue lifetime. In-page navigation keeps the
+receiver. Each SSH request reaches the bound factory directly, with its
+executable and arguments applied after decoration. A synchronous failure
+reports a fixed category and leaves subsequent opens queued for delivery. An
+empty window requests a default session. An existing SSH process that exits
+quickly never triggers a shell retry.
 
 `app/ui/session-options.ts` validates session options. An AppImage discovers
 the environment using the default shell, and the session exit policy reports a

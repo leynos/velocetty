@@ -1,6 +1,6 @@
 /** @file Creates and manages the main application window. */
 import type {SshLaunch} from '../utils/ssh-launch';
-import {createOpenDelivery} from '../window-opens';
+import type {OpenQueue} from '../window-opens';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -88,13 +88,14 @@ function registerWindowGeometry(window: BrowserWindow, rpc: ReturnType<typeof cr
  * @param outputDependencies - The output services supplied by the process root.
  *   Keep these named services separate from options_ because the window options
  *   are passed to Electron and plugins. Only the router needs diagnostics.
+ * @param opens - The process queue for desktop activations.
  * @param fn - Runs once the window exists, before it is returned.
  * @param profileName - The profile whose configuration the window uses.
  * @returns The window, ready to load its page.
  *
  * @example
  * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics});
+ * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics},opens);
  * ```
  */
 export function newWindow(
@@ -103,6 +104,7 @@ export function newWindow(
   execCommand: CommandDispatcher,
   markerSink: E2EMarkerSink,
   outputDependencies: WindowOutputDependencies,
+  opens: OpenQueue,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
@@ -111,10 +113,6 @@ export function newWindow(
 
   const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
 
-  window.pendingOpens = [];
-  window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) window.pendingOpens ??= [];
-  });
   window.profileName = profileName;
 
   // Enable remote module on this window
@@ -152,9 +150,20 @@ export function newWindow(
     cfg = cfg_;
   });
 
-  const deliver = createOpenDelivery<BrowserWindow>(app, window, fn, (win) => {
-    win.rpc.emit('termgroup add req', {});
-  });
+  const deliver = opens.bind(
+    window,
+    {
+      launch: (launch) => addSession({}, launch),
+      failed: () => {
+        if (sessions.size === 0) rpc.emit('termgroup add req', {});
+        rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
+      }
+    },
+    fn,
+    (win) => {
+      win.rpc.emit('termgroup add req', {});
+    }
+  );
   rpc.on('init', () => {
     window.show();
     updateBackgroundColor();
@@ -224,6 +233,7 @@ export function newWindow(
         sessions.delete(options.uid);
       });
     } catch (error) {
+      if (ssh) throw error;
       if (error instanceof InvalidSessionExtraOptionsError) {
         rpc.emit('add notification', {
           text: `Unable to create session: ${error.message}`,
@@ -237,7 +247,6 @@ export function newWindow(
     }
   }
   rpc.on('new', (options) => addSession(options));
-  window.launchSsh = (launch) => addSession({}, launch);
 
   rpc.on('exit', ({uid}) => {
     const session = sessions.get(uid);

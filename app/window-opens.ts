@@ -1,46 +1,62 @@
-/** @file Preserve operating-system opens until the destination renderer has installed its listeners. */
-type Opens<W> = Array<(win: W) => void>;
-type Target<W> = {pendingOpens?: Opens<W>};
-type Windows<W> = Target<W> & {
-  getLastFocusedWindow?(): W | null;
-  createWindow?: (callback: (window: W) => void) => W;
-};
+/** @file Buffer desktop activations for the selected window until its renderer is listening. */
+import type {BrowserWindow} from 'electron';
+import type {SshLaunch} from './utils/ssh-launch';
 
-/** Example: two files received before the first window exists both wait for its init event. */
-export function routeOpen<W extends Target<W>>(app: Windows<W>, open: (window: W) => void) {
-  const window = app.getLastFocusedWindow?.();
-  if (window) {
-    if (window.pendingOpens) window.pendingOpens.push(open);
-    else open(window);
-  } else if (app.createWindow) {
-    app.createWindow(open);
-  } else {
-    app.pendingOpens ??= [];
-    app.pendingOpens.push(open);
+type Open = (window: BrowserWindow) => void;
+type SessionPort = {launch: (request: SshLaunch) => void; failed: () => void};
+type Target = {waiting?: Open[]; sessions: SessionPort};
+type Windows = Partial<Pick<Electron.App, 'createWindow' | 'getLastFocusedWindow'>>;
+
+/** Example: register a window before loading its page and drain early opens on RPC init. */
+export function createOpenQueue(app: Windows) {
+  const cold: Open[] = [];
+  const targets = new WeakMap<BrowserWindow, Target>();
+
+  function targetFor(window: BrowserWindow) {
+    const target = targets.get(window);
+    if (!target) throw new Error('Desktop target was not registered');
+    return target;
   }
-}
 
-/** Example: init drains cold opens before those received during decorator imports, exactly once. */
-export function deliverOpens<W extends Target<W>>(app: Target<W>, window: W, initial: (window: W) => void) {
-  const cold = app.pendingOpens;
-  const waiting = window.pendingOpens ?? [];
-  delete app.pendingOpens;
-  delete window.pendingOpens;
-  for (const open of cold ?? [initial]) open(window);
-  for (const open of waiting) open(window);
-}
+  function route(open: Open) {
+    const window = app.getLastFocusedWindow?.();
+    if (!window) {
+      if (app.createWindow) app.createWindow(open);
+      else cold.push(open);
+      return;
+    }
+    const {waiting} = targetFor(window);
+    if (waiting) waiting.push(open);
+    else open(window);
+  }
 
-/** Example: a file that creates a window replaces its first default session only. */
-export function createOpenDelivery<W extends Target<W>>(
-  app: Target<W>,
-  window: W,
-  initial: ((window: W) => void) | undefined,
-  defaultSession: (window: W) => void
-) {
-  let next = initial ?? defaultSession;
-  return () => {
-    const open = next;
-    next = defaultSession;
-    deliverOpens(app, window, open);
-  };
+  function ssh(request: SshLaunch) {
+    route((window) => {
+      const {sessions} = targetFor(window);
+      try {
+        sessions.launch(request);
+      } catch {
+        console.warn('[desktop-open]', {category: 'ssh-launch-failed'});
+        sessions.failed();
+      }
+    });
+  }
+
+  function bind(window: BrowserWindow, sessions: SessionPort, initial: Open | undefined, defaultSession: Open) {
+    const target: Target = {waiting: [], sessions};
+    targets.set(window, target);
+    let next = initial ?? defaultSession;
+    window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) target.waiting ??= [];
+    });
+    return () => {
+      const first = cold.length > 0 ? cold.splice(0) : [next];
+      next = defaultSession;
+      const waiting = target.waiting ?? [];
+      target.waiting = undefined;
+      for (const open of [...first, ...waiting]) open(window);
+    };
+  }
+  return {bind, route, ssh};
 }
+export type OpenQueue = ReturnType<typeof createOpenQueue>;

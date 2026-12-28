@@ -1,69 +1,92 @@
-/** @file Exercise OS protocol routing with fake windows and no SSH connection. */
+/** @file Deliver OS activations through an isolated process queue without opening network connections. */
 import {EventEmitter} from 'node:events';
-import {expect, test} from 'bun:test';
-import {deliverOpens} from '../../app/window-opens';
+import {expect, spyOn, test} from 'bun:test';
 import {registerDesktopOpens} from '../../app/desktop-opens';
+import type {SshLaunch} from '../../app/utils/ssh-launch';
 import {sshArgument} from '../../app/utils/ssh-arguments';
-import {sshLaunch, type SshLaunch} from '../../app/utils/ssh-launch';
 
-function desktop(platform: string, args: string[]) {
-  // SAFETY: Only Electron's event registration and window callback ports are used.
-  // oxlint-disable-next-line unicorn/prefer-event-target -- Model the Electron App event API.
+function desktop(platform: string, args: string[], fail = false) {
+  // SAFETY: Electron app and webContents expose Node events, exercised without a live desktop.
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const app = new EventEmitter() as Electron.App;
-  const urls: string[] = [];
-  // SAFETY: The fake supplies the main SSH launch port used by desktop routing.
+  const received: string[] = [];
+  const queue = registerDesktopOpens(app, platform, args, {});
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
+  const contents = new EventEmitter();
+  // SAFETY: Desktop routing needs only webContents and the file delivery port.
   const window = Object.assign({} as Electron.BrowserWindow, {
-    launchSsh: (launch: SshLaunch) => urls.push(launch.shellArgs.join(' '))
+    webContents: contents,
+    rpc: {emit: () => received.push('file')}
   });
-  registerDesktopOpens(app, platform, args);
-  return {app, urls, window};
+  const bind = () => {
+    app.getLastFocusedWindow = () => window;
+    return queue.bind(
+      window,
+      {
+        launch: ({shellArgs}: SshLaunch) => {
+          if (fail) throw new Error('PTY unavailable');
+          received.push(shellArgs.join(' '));
+        },
+        failed: () => received.push('failed')
+      },
+      undefined,
+      () => received.push('default')
+    );
+  };
+  const open = (url: string) => app.emit('open-url', {preventDefault() {}}, url);
+  return {app, received, bind, open, contents};
 }
 
 for (const platform of ['win32', 'linux']) {
-  test(`${platform} routes a protocol activation on initial and subsequent launches`, () => {
-    const url = 'ssh://alice@host.example.:22';
-    const {app, urls, window} = desktop(platform, ['hyper', '--', url]);
-    expect(urls).toEqual([]);
-    deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
-    app.getLastFocusedWindow = () => window;
-    app.emit('second-instance', {}, ['hyper', 'ssh://host2']);
-    expect(urls).toEqual(['-l alice -p 22 host.example.', 'host2']);
-    expect(sshLaunch(url)).toMatchObject({kind: 'ssh', shellArgs: ['-l', 'alice', '-p', '22', 'host.example.']});
+  test(`${platform} gives each desktop process its own launch`, () => {
+    const first = desktop(platform, ['hyper', '--', 'ssh://alice@host.example.:22']);
+    const second = desktop(platform, ['hyper', 'ssh://host2']);
+    expect(first.received).toEqual([]);
+    second.bind()();
+    first.bind()();
+    expect(first.received).toEqual(['-l alice -p 22 host.example.']);
+    expect(second.received).toEqual(['host2']);
   });
 }
 
 test('only the final desktop URL is considered and macOS waits for open-url', () => {
   expect(sshArgument('linux', ['hyper', 'ssh://host', 'directory'])).toBeUndefined();
   expect(sshArgument('win32', ['hyper', 'https://example.org'])).toBeUndefined();
-  const {app, urls, window} = desktop('darwin', ['hyper', 'ssh://unused']);
-  for (const name of ['first', 'second']) app.emit('open-url', {preventDefault() {}}, `ssh://${name}`);
-  deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
-  expect(urls).toEqual(['first', 'second']);
+  const {received, bind, open, contents} = desktop('darwin', ['hyper', 'ssh://unused']);
+  open('ssh://first');
+  const ready = bind();
+  open('ssh://second');
+  expect(received).toEqual([]);
+  ready();
+  contents.emit('did-start-navigation', {}, '', true, true);
+  open('ssh://third');
+  contents.emit('did-start-navigation', {}, '', false, true);
+  open('ssh://fourth');
+  expect(received).toEqual(['first', 'second', 'third']);
+  ready();
+  expect(received.slice(3)).toEqual(['default', 'fourth']);
 });
 
-test('a focused window buffers gestures through init and reload exactly once', () => {
-  const {app, urls, window} = desktop('linux', ['hyper', 'ssh://first']);
-  app.getLastFocusedWindow = () => window;
-  const send = (host: string) => app.emit('second-instance', {}, ['hyper', 'ssh://' + host]);
-  const ready = () => deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
-  window.pendingOpens = [];
-  send('second');
-  expect(urls).toEqual([]);
-  ready();
-  send('third');
-  window.pendingOpens = [];
-  send('fourth');
-  expect(urls).toEqual(['first', 'second', 'third']);
-  ready();
-  expect(urls.slice(3)).toEqual(['default', 'fourth']);
-});
-
-test('a refused cold activation leaves the default terminal available', () => {
-  for (const platform of ['linux', 'win32', 'darwin']) {
-    const url = 'ssh://example.org/not-a-host';
-    const {app, urls, window} = desktop(platform, ['hyper', url]);
-    if (platform === 'darwin') app.emit('open-url', {preventDefault() {}}, url);
-    deliverOpens<Electron.BrowserWindow>(app, window, () => urls.push('default'));
-    expect(urls).toEqual(['default']);
+test('a refused activation leaves the default terminal available and never logs the link', () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    for (const platform of ['linux', 'win32', 'darwin']) {
+      const url = 'ssh://example.org/not-a-host';
+      const {received, bind, open} = desktop(platform, ['hyper', url]);
+      if (platform === 'darwin') open(url);
+      bind()();
+      expect(received).toEqual(['default']);
+    }
+    expect(warn.mock.calls).toEqual(Array.from({length: 3}, () => ['[desktop-open]', {category: 'invalid-ssh-url'}]));
+  } finally {
+    warn.mockRestore();
   }
+});
+
+test('a PTY factory failure does not discard the next file', () => {
+  const {app, bind, received} = desktop('linux', ['hyper', 'ssh://host'], true);
+  const ready = bind();
+  app.emit('open-file', {}, 'file');
+  ready();
+  expect(received).toEqual(['failed', 'file']);
 });

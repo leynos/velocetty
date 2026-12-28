@@ -1,7 +1,9 @@
 /** @file Verify literal SSH launch arguments without opening a connection. */
 import {notificationLink} from '../../app/utils/notification-link';
 import {expect, test} from 'bun:test';
-import {sshLaunch} from '../../app/utils/ssh-launch';
+import {sshExecutable, sshLaunch as launchFor} from '../../app/utils/ssh-launch';
+
+const sshLaunch = (raw: string) => launchFor(raw, sshExecutable('linux', {}));
 
 test('SSH launches directly with separate connection fields', () => {
   const launch = sshLaunch('ssh://alice@example.org:2222/');
@@ -37,4 +39,10 @@ test('notification links remain web-only and optional', () => {
   for (const link of ['http://example.org/', 'https://example.org/']) expect(notificationLink.parse(link)).toBe(link);
   for (const link of [undefined, null, 'ssh://host', 'file:///tmp', 'relative'])
     expect(notificationLink.parse(link)).toBeNull();
+});
+
+test('selects the system client independently of the workstation running the test', () => {
+  expect(sshExecutable('linux', {})).toBe('/usr/bin/ssh');
+  expect(sshExecutable('darwin', {})).toBe('/usr/bin/ssh');
+  expect(sshExecutable('win32', {SystemRoot: 'D:/Win'})).toBe(String.raw`D:\Win\System32\OpenSSH\ssh.exe`);
 });

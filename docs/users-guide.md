@@ -284,7 +284,9 @@ valid. Passwords, remote commands, URL queries and fragments are unsupported.
 Notification links open only HTTP and HTTPS pages.
 
 A failed SSH connection does not start a replacement local shell. Check the
-host and port, then open a new tab for a local prompt.
+host and port, then open a new tab for a local prompt. If the client cannot
+start at all, an empty window requests a local terminal. See the
+[4.0.0 migration note](migration-ssh-links.md).
 
 ## Returning to a busy terminal
 

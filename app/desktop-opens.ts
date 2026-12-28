@@ -1,29 +1,28 @@
 /** @file Deliver desktop file and SSH activations to the current or next window. */
-import type {BrowserWindow} from 'electron';
-import {sshLaunch} from './utils/ssh-launch';
+import {sshLaunch, sshExecutable} from './utils/ssh-launch';
 import {sshArgument} from './utils/ssh-arguments';
+import {createOpenQueue} from './window-opens';
 
-import {routeOpen} from './window-opens';
-
-/** Example: each Linux protocol launch receives its own process argument. */
-export function registerDesktopOpens(app: Electron.App, platform: string, argv: string[]) {
+/** Example: Linux launches one application process per desktop activation. */
+export function registerDesktopOpens(
+  app: Electron.App,
+  platform: string,
+  argv: string[],
+  env: Readonly<{SystemRoot?: string}>
+) {
+  const queue = createOpenQueue(app);
+  const executable = sshExecutable(platform, env);
   const open = (url: string) => {
-    const launch = sshLaunch(url);
-    if (launch) routeOpen<BrowserWindow>(app, (win) => win.launchSsh(launch));
+    const launch = sshLaunch(url, executable);
+    if (launch) queue.ssh(launch);
+    else console.warn('[desktop-open]', {category: 'invalid-ssh-url'});
   };
   const launch = sshArgument(platform, argv);
   if (launch) open(launch);
-  app.on('second-instance', (_event, args) => {
-    const url = sshArgument(platform, args);
-    if (url) open(url);
-  });
   app.on('open-url', (event, url) => {
     event.preventDefault();
     open(url);
   });
-  app.on('open-file', (_event, path) => {
-    routeOpen<BrowserWindow>(app, (win: BrowserWindow) => {
-      win.rpc.emit('open file', {path});
-    });
-  });
+  app.on('open-file', (_event, path) => queue.route((window) => window.rpc.emit('open file', {path})));
+  return queue;
 }

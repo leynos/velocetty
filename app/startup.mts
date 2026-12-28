@@ -49,7 +49,7 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
-    registerDesktopOpens(app, process.platform, process.argv);
+    const opens = registerDesktopOpens(app, process.platform, process.argv, {SystemRoot: process.env.SystemRoot});
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the
@@ -62,7 +62,7 @@ export const startApplication = async ({
     // table and every window report through the sink this entry point chose
     // rather than through a channel the configuration root would have to hold.
     const {startMainProcess} = await import('./start.js');
-    startMainProcess({markerSink, fileSystem});
+    startMainProcess({markerSink, fileSystem, opens});
   } catch (error) {
     // The bounded description keeps a failed start-up diagnosable without
     // repeating a path or a secret the error message may quote. The stage and
