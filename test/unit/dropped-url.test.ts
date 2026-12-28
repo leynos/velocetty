@@ -1,6 +1,7 @@
 /** @file Verify URL drops request quoting and reach the foreground shell as one literal. */
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 import {droppedInput} from '../../app/utils/dropped-url';
 import {insertDroppedPath} from '../../app/ui/session-input';
@@ -29,6 +30,16 @@ test('web drops request quoting for the receiving session', () => {
   expect(writesFor(url, 'editor')).toEqual([]);
 });
 
+for (const shell of ['bash', 'sh', 'dash']) {
+  test.skipIf(!Bun.which(shell))(`${shell} receives a single unchanged URL at a fresh argument boundary`, () => {
+    const [literal] = writesFor(url, shell);
+    expect(literal).toBeDefined();
+    const command = `set -- ${literal}; printf '%s\\n' "$#" "$@"`;
+    const output = execFileSync(shell, ['-c', command], {encoding: 'utf8', timeout: 5000});
+    expect(output).toBe(`1\n${url}\n`);
+  });
+}
+
 test.skipIf(!Bun.which('pwsh'))(
   'nested PowerShell receives a single unchanged URL',
   () => {
@@ -53,7 +64,12 @@ test('rejects controls before URL normalization and after file decoding', () => 
     'https://example.org/\u009B',
     'https://example.org/\u2028',
     'file:///C:/a%0Ab',
-    'file:///C:/bad%FF'
+    'file:///C:/bad%FF',
+    'file:///C:/bad%C3%28',
+    'file:///C:/bad%E2%82',
+    'file:///C:/bad%ZZ',
+    'file:///C:/bad%',
+    'file:///C:/a%E2%80%A9b'
   ]) {
     expect(droppedInput(value)).toBeUndefined();
   }
@@ -62,5 +78,16 @@ test('rejects controls before URL normalization and after file decoding', () => 
 test('cmd declines percent escapes as well as expansion syntax', () => {
   for (const path of ['%NAME%', '!name!', 'a%20b']) {
     expect(writesFor(`https://example.org/${path}`, 'cmd.exe')).toEqual([]);
+  }
+});
+
+test('valid replacement characters and literal percent escapes survive one file URL conversion', () => {
+  const root = fileURLToPath('file:///C:/');
+  for (const [encoded, name] of [
+    ['%EF%BF%BD', '\uFFFD'],
+    ['%25FF', '%FF'],
+    ['%250A', '%0A']
+  ] as const) {
+    expect(droppedInput(`file:///C:/${encoded}`)).toEqual({uid: null, data: root + name, escaped: true});
   }
 });
