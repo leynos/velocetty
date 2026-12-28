@@ -44,6 +44,7 @@ enum GlobalSlot {
 
 enum QuerySelector {
   Canvas = 'canvas',
+  DomRows = '.xterm-rows > div',
   TerminalScreen = '.xterm-screen',
   TermWrapper = '.term_wrapper'
 }
@@ -171,6 +172,7 @@ function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext) {
 function paneFixture() {
   const queryTrace = trace();
   const term = {
+    element: paneDocument(queryTrace, new FakeWebGL2RenderingContext(queryTrace)),
     cols: 80,
     rows: 24,
     options: {fontFamily: 'Example Mono', fontSize: 12},
@@ -274,7 +276,8 @@ test('inspectPane reads mounted renderer state without resizing, resetting or wr
       {operation: ReadOperation.DocumentQuerySelector, selector: QuerySelector.TerminalScreen},
       {operation: ReadOperation.ScreenBounds},
       {operation: ReadOperation.ScreenQuerySelectorAll, selector: QuerySelector.Canvas},
-      {operation: ReadOperation.CanvasBounds}
+      {operation: ReadOperation.CanvasBounds},
+      {operation: ReadOperation.ScreenQuerySelectorAll, selector: QuerySelector.DomRows}
     ]);
     expect(fixture.queryTrace.writes).toEqual([]);
   } finally {

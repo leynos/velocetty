@@ -1,0 +1,144 @@
+/** @file Exercise the native display checklist and rejection of incomplete packaged evidence. */
+import {expect, test} from 'bun:test';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {checklist, expand, key, manifest, regressions, trial} from '../replay/hidpi/qualification/matrix';
+import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
+import {fourPane} from '../replay/hidpi/qualification/workload';
+import {grid} from '../replay/hidpi/grid';
+import {digest} from '../replay/hidpi/raster';
+
+const target = {platform: 'wslg', renderer: 'dom', percent: 200} as const;
+const bundle = 'a'.repeat(64);
+const recorded = trial.parse({
+  ...target,
+  status: 'recorded',
+  terminal: 'missing',
+  bundle,
+  display: 'native',
+  gpu: 'hardware',
+  version: '6.0.0',
+  hardware: 'fixture'
+});
+
+test('the plan preserves unsupported targets and never silently drops missing hosts', () => {
+  const rows = checklist();
+  expect(new Set(rows.map((row) => key(row))).size).toBe(60);
+  const hold = {...target, status: 'unsupported', reason: 'compositor offers only 100%'} as const;
+  const expanded = expand([hold]);
+  expect(expanded).toContainEqual(hold);
+  expect(expanded.filter((row) => row.status === 'untested')).toHaveLength(59);
+  expect(() => expand([hold, recorded])).toThrow('Duplicate');
+  for (const row of [
+    {...hold, reason: ' '},
+    {...hold, percent: 130},
+    {...recorded, renderer: 'canvas'},
+    {...recorded, bundle: 'a'}
+  ]) {
+    const result = manifest.safeParse({rows: [row]});
+    expect(result.success).toBe(false);
+  }
+});
+
+const metrics = (frameMs: number) => ({parserMs: 100, restoreMs: 100, workingSetMiB: 100, frameMs});
+test('three paired idle runs use independent medians with a strict 20% boundary', () => {
+  const pair = (value: number) => ({baseline: metrics(100), candidate: metrics(value)});
+  expect(regressions({idle: true, pairs: [pair(120), pair(500), pair(110)]})).toEqual([]);
+  expect(regressions({idle: true, pairs: [pair(121), pair(500), pair(110)]})).toEqual(['frameMs']);
+});
+
+const report = terminal.parse({
+  requested: {renderer: 'dom', args: ['--force-device-scale-factor=2', '--use-angle=swiftshader']},
+  window: {
+    packaged: true,
+    versions: {electron: '45', chromium: '156'},
+    backend: 'wayland',
+    scaleFactor: 2,
+    contentSize: [800, 400],
+    zoom: 1,
+    gpu: {gpu_compositing: 'enabled'},
+    x11: false,
+    wayland: {attached: true}
+  },
+  pane: {renderer: 'dom', dpr: 2, drawingBuffers: []},
+  physical: {width: 1600, height: 800},
+  fixture: {sha256: digest(grid)},
+  frames: [bundle, bundle, bundle],
+  deviations: [0, 0],
+  tolerance: 0,
+  host: null,
+  control: null,
+  cells: bundle
+});
+test('matching dimensions and enabled compositing cannot promote a synthetic run', () => {
+  checkSize(report.window, report.physical, 200);
+  expect(() => checkSize(report.window, report.physical, 100)).toThrow('negotiated');
+  expect(() => checkSize(report.window, {width: 1599, height: 800}, 200)).toThrow('geometry');
+  checkSize({...report.window, scaleFactor: 1.75}, {width: 1401, height: 700}, 175);
+  const gaps = limitations({...recorded, version: '5.3.0'}, report);
+  expect(gaps).toContain('legacy runtime');
+  expect(gaps).toContain('forced scale');
+  expect(gaps).toContain('software control');
+  expect(gaps).toContain('missing host pair');
+  expect(gaps).toContain('missing enlarged control');
+});
+
+function temporaryFolder() {
+  const folder = mkdtempSync(path.join(tmpdir(), 'display-matrix-'));
+  return {
+    folder,
+    [Symbol.dispose]() {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  };
+}
+
+test('the CLI holds incomplete audits and rejects contradictory manifests', () => {
+  using root = temporaryFolder();
+  const file = path.join(root.folder, 'input.json');
+  const run = (rows: unknown[]) => {
+    writeFileSync(file, JSON.stringify({rows}));
+    return Bun.spawnSync([process.execPath, 'test/replay/hidpi/qualification/run.ts', 'audit', file]);
+  };
+  const response = run([{...recorded, terminal: root.folder}]);
+  expect(response.exitCode).toBe(1);
+  const output = response.stdout.toString();
+  expect(output).toContain('"failed"');
+  expect(output).not.toContain(root.folder);
+  expect(run([recorded, recorded]).exitCode).toBe(2);
+});
+
+test('four-pane recovery needs a full timeline, validated sentinels and bounded contexts', async () => {
+  using root = temporaryFolder();
+  const state = Array.from({length: 4}, (_, index) => ({lines: [`PANE-${index}-OK`]}));
+  const checkpoint = {state, contexts: 2, hashes: Array.from({length: 4}, () => bundle)};
+  const events = [
+    {label: 'initial', ...checkpoint},
+    {label: 'restored', ...checkpoint},
+    {recovered: [true, true, true, true]},
+    {duration: 1_801_000, inputToTwoFrames: {count: 181, p95: 40}, restores: {count: 31, p95: 90}, final: checkpoint},
+    {complete: true}
+  ];
+  writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events}));
+  const transition = {divider: {before: '50', after: '52'}, minimized: true, restored: 50};
+  const samples = Array.from({length: 181}, (_, step) => ({
+    state,
+    contexts: 2,
+    elapsed: step * 10_000,
+    step,
+    transition: step % 6 === 0 ? transition : null
+  }));
+  const save = () =>
+    writeFileSync(path.join(root.folder, 'samples.jsonl'), samples.map((sample) => JSON.stringify(sample)).join('\n'));
+  save();
+  const result = await fourPane(root.folder);
+  expect(result.transitions).toBe(31);
+  samples[1].contexts = 3;
+  save();
+  await expect(fourPane(root.folder)).rejects.toThrow();
+  samples[1].contexts = 2;
+  samples.pop();
+  save();
+  await expect(fourPane(root.folder)).rejects.toThrow('count');
+});

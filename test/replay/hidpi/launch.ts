@@ -4,7 +4,7 @@ import {z} from 'zod';
 import type {_electron, ElectronApplication} from 'playwright';
 import type {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
 
-const trial = z.tuple([z.string().min(1), z.enum(['default', 'x11', 'wayland']), z.enum(['canvas', 'webgl'])]);
+const trial = z.tuple([z.string().min(1), z.enum(['default', 'x11', 'wayland']), z.enum(['canvas', 'webgl', 'dom'])]);
 const supportedScale = z.enum(['1', '2']).optional();
 
 function readScale(value: string | undefined) {
@@ -16,7 +16,7 @@ function readScale(value: string | undefined) {
 /** Example: configuration(['out', 'default', 'canvas'], {}) selects the unforced launch. */
 export function configuration(argv: string[], env: Readonly<Record<string, string | undefined>>) {
   const options = trial.safeParse(argv);
-  if (!options.success) throw new Error('Expected a new evidence folder, default|x11|wayland and canvas|webgl');
+  if (!options.success) throw new Error('Expected a new evidence folder, default|x11|wayland and canvas|webgl|dom');
   const [directory, backend, renderer] = options.data;
   const scale = readScale(env.HIDPI_FORCE_SCALE);
   const binary = env.HIDPI_EXECUTABLE;

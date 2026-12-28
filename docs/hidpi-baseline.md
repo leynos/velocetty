@@ -254,4 +254,5 @@ Windows composition, window chrome, icon fallback and native GPU comparisons
 open.
 
 See the [window chrome probe](hidpi-chrome.md) for title, menu, Settings and
-split-divider measurements across display scales.
+split-divider measurements across display scales. For the opt-in zoom cycle, see
+[terminal scale checks](terminal-scale.md).

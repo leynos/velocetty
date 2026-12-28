@@ -520,6 +520,9 @@ changes remain in section 7 and are out of scope here.
     across UI surfaces.
 - [ ] 9.2.2. Add rendering and WebGL stress tests. Requires 2.1.1. See
   [velocetty-design.md](velocetty-design.md) §Performance tests.
+  - [ ] Complete the [packaged display matrix](native-display-qualification.md)
+    for #458 and pair native WebGL churn with #355. Software controls and the
+    legacy Wayland host comparison leave #322 on hold.
   - [ ] Simulate high tab/pane counts with visible-only allocation.
   - [ ] Validate fallback behaviour and recovery.
   - [ ] Success criteria: no crashes, and WebGL usage stays under the maximum.
