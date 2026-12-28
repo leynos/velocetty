@@ -19,9 +19,9 @@ import type Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
-import {droppedInput} from '../utils/dropped-url';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
+import {registerWindowDrops} from './window-drops';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
 import contextMenuTemplate from './contextmenu';
@@ -245,22 +245,7 @@ export function newWindow(
     }
   });
 
-  // Defer quoting until the renderer identifies the receiving session.
-  window.webContents.on('will-navigate', (event, url) => {
-    event.preventDefault();
-    const data = droppedInput(url);
-    if (data) {
-      rpc.emit('session data send', data);
-    }
-  });
-  window.webContents.setWindowOpenHandler(({url}) => {
-    const data = droppedInput(url);
-    if (data) {
-      rpc.emit('session data send', data);
-      return {action: 'deny'};
-    }
-    return {action: 'allow'};
-  });
+  registerWindowDrops(window.webContents, rpc, process.platform);
 
   // expose internals to extension authors
   window.rpc = rpc;

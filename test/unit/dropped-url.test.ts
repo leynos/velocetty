@@ -1,28 +1,18 @@
-/** @file Verify URL drops request quoting and reach the foreground shell as one literal. */
+/**
+ * @file Exercise dropped-url.ts validation and session-input.ts shell insertion.
+ * Compare literal arguments at a fresh boundary using installed shells where available.
+ */
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 import {droppedInput} from '../../app/utils/dropped-url';
-import {insertDroppedPath} from '../../app/ui/session-input';
+import {writesFor} from '../testUtils/dropped-url';
 
 const url = "https://example.org/O'Brien?a=1&b=$name;more";
 
-function writesFor(value: string, foreground: string) {
-  const writes: string[] = [];
-  const session = {shell: 'bash', pty: {process: foreground}, write: (data: string) => writes.push(data)};
-  const input = droppedInput(value);
-  if (input?.escaped)
-    insertDroppedPath(session, input.data, {
-      platform: 'darwin',
-      foregroundExecutable: () => foreground,
-      report: () => {}
-    });
-  return writes;
-}
-
 test('web drops request quoting for the receiving session', () => {
-  expect(droppedInput(url)).toEqual({uid: null, data: url, escaped: true});
+  expect(droppedInput(url, 'darwin')).toEqual({ok: true, data: url});
   expect(writesFor(url, 'bash')).toEqual([String.raw`'https://example.org/O'\''Brien?a=1&b=$name;more'`]);
   expect(writesFor(url, 'pwsh')).toEqual(["'https://example.org/O''Brien?a=1&b=$name;more'"]);
   expect(writesFor(url, 'cmd.exe')).toEqual([`"${url}"`]);
@@ -54,25 +44,59 @@ test.skipIf(!Bun.which('pwsh'))(
   20_000
 );
 
-test('rejects controls before URL normalization and after file decoding', () => {
-  for (const value of [
-    'invalid',
-    'about:blank',
-    'http://example.org/\r',
-    'https://example.org/\n',
-    'http://example.org/\u001B',
-    'https://example.org/\u009B',
-    'https://example.org/\u2028',
-    'file:///C:/a%0Ab',
-    'file:///C:/bad%FF',
-    'file:///C:/bad%C3%28',
-    'file:///C:/bad%E2%82',
-    'file:///C:/bad%ZZ',
-    'file:///C:/bad%',
-    'file:///C:/a%E2%80%A9b'
-  ]) {
-    expect(droppedInput(value)).toBeUndefined();
+test('refusals expose a fixed reason without including the original input', () => {
+  for (const [value, reason] of [
+    ['invalid', 'malformed-url'],
+    ['https://[broken', 'malformed-url'],
+    ['about:blank', 'unsupported-scheme'],
+    ['http://example.org/\r', 'control-character'],
+    ['https://example.org/\n', 'control-character'],
+    ['http://example.org/\u001B', 'control-character'],
+    ['https://example.org/\u009B', 'control-character'],
+    ['https://example.org/\u2028', 'control-character'],
+    ['file:///C:/a%0Ab', 'control-character'],
+    ['file:///C:/bad%FF', 'invalid-encoding'],
+    ['file:///C:/bad%C3%28', 'invalid-encoding'],
+    ['file:///C:/bad%E2%82', 'invalid-encoding'],
+    ['file:///C:/bad%ZZ', 'invalid-encoding'],
+    ['file:///C:/bad%', 'invalid-encoding'],
+    ['file:///C:/a%E2%80%A9b', 'control-character']
+  ] as const) {
+    expect(droppedInput(value, 'linux')).toEqual({ok: false, reason});
   }
+});
+
+test('the receiving platform determines native path separators and drive syntax', () => {
+  const file = 'file:///C:/two%20words';
+  expect(droppedInput(file, 'win32')).toEqual({ok: true, data: 'C:\\two words'});
+  expect(droppedInput(file, 'linux')).toEqual({ok: true, data: '/C:/two words'});
+});
+
+test('strict decoding precedes even a Windows converter that replaces malformed input', () => {
+  const conversions: string[] = [];
+  const convert = (parsed: URL, options: {windows: boolean}) => {
+    expect(options.windows).toBe(true);
+    conversions.push(parsed.pathname);
+    return 'C:\\\uFFFD';
+  };
+  expect(droppedInput('file:///C:/%FF', 'win32', convert)).toEqual({ok: false, reason: 'invalid-encoding'});
+  expect(droppedInput('file:///C:/%EF%BF%BD', 'win32', convert)).toEqual({ok: true, data: 'C:\\\uFFFD'});
+  expect(conversions).toEqual(['/C:/%EF%BF%BD']);
+});
+
+test('a converter cannot introduce controls, and unexpected failures propagate', () => {
+  const file = 'file:///C:/valid';
+  expect(droppedInput(file, 'win32', () => 'converted\r')).toEqual({ok: false, reason: 'control-character'});
+  expect(
+    droppedInput(file, 'win32', () => {
+      throw new TypeError('invalid native path');
+    })
+  ).toEqual({ok: false, reason: 'malformed-url'});
+  expect(() =>
+    droppedInput(file, 'win32', () => {
+      throw new Error('unexpected failure');
+    })
+  ).toThrow('unexpected failure');
 });
 
 test('cmd declines percent escapes as well as expansion syntax', () => {
@@ -88,6 +112,6 @@ test('valid replacement characters and literal percent escapes survive one file 
     ['%25FF', '%FF'],
     ['%250A', '%0A']
   ] as const) {
-    expect(droppedInput(`file:///C:/${encoded}`)).toEqual({uid: null, data: root + name, escaped: true});
+    expect(droppedInput(`file:///C:/${encoded}`, process.platform)).toEqual({ok: true, data: root + name});
   }
 });

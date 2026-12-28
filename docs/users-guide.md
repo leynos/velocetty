@@ -307,6 +307,30 @@ foreground shell also prevents insertion. Type the path yourself using the
 syntax of the current prompt. See the
 [migration note](migration-dropped-paths.md).
 
+## Dropping a web link into a session
+
+At a fresh, unquoted argument position, drop an HTTP or HTTPS link to insert
+its URL as one quoted argument. Velocetty does not press Enter. For example, in
+Bash, type `curl` followed by a space and drop
+`https://example.org/find?a=1&b=2`. Check the resulting command before
+submitting it.
+
+```sh
+curl 'https://example.org/find?a=1&b=2'
+```
+
+The shell rules for [file drops](#dropping-a-file-into-a-session) also apply to
+links. Velocetty cannot determine whether the cursor is inside existing quotes
+or another shell expression. Do not drop a link there.
+
+Control characters and URLs that cannot be parsed prevent insertion. The
+browser may encode spaces and other characters as percent escapes. The cmd.exe
+formatter refuses percent signs, exclamation marks and double quotes. On
+Windows, the ConPTY rules also exclude dollar signs, backticks and query
+delimiters such as `?` and `&`. If nothing appears, type the link manually
+using the syntax of the current prompt. See the
+[migration note](migration-dropped-paths.md#web-links).
+
 ## Returning to a busy terminal
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows
