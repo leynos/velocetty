@@ -102,3 +102,31 @@ The observed p95 fell from 367 ms on #423 to 291 ms on #434. This statistic
 excludes missing responses. Every reading used the fallback renderer and other
 builds competed for CPU time. Keep the hold until the paired idle checks,
 native target smokes and WebGL recovery tests are complete.
+
+### Repeat with per-pane checks
+
+The
+[lower-load runs](four-pane-comparison.md#repeat-under-lower-starting-load-28-december-2026)
+used Ibara with software rendering. Of 720 pane checks per package, 154, 184,
+42 and 43 lacked complete evidence for PRs #405, #418, #423 and #434. All 16
+shells recovered. On 6.0 the first missed dashboard observation occurred at
+step 4 with key 2. See the
+[first gaps](four-pane-comparison.md#first-missing-observation-in-each-lower-load-run)
+for the input sequence and crop hashes.
+
+The observed presentation p95 fell from 282 ms on 5.5 DOM to 266 ms on 6.0 DOM,
+while viewport return p95 rose from 143 to 190 ms. The missing observations,
+varying load and single trial per package preclude a pass. Repeat with paired
+trials and verify input receipt before comparing the renderers. The release
+remains on hold.
+
+### First incomplete sample with retry captures
+
+The revised runner on #450 now saves each attempt for the first incomplete
+sample. In a 45-second diagnostic with the packaged 6.0 DOM build on Ibara,
+sample 2 failed after two attempts. All 16 before and after images decoded. The
+second attempt verified recap and Notcurses. Chafa lacked changing marker cells
+and the dashboard had no complete progress raster. All four shells recovered.
+This short run validates failure capture only. The longer trials above used the
+earlier counter sampling and cannot establish compliance with the revised stall
+check.
