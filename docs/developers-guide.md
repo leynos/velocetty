@@ -2016,11 +2016,13 @@ path.
 
 The fast lane in `test/e2e/electron.e2e.test.ts` and the seeded probe in
 `test/e2e/renderer-console.e2e.test.ts` share `test/e2e/spawn-output.ts`. Its
-`setupSpawnOutputHandlers` attaches the tracker to both child streams.
-`createSpawnOutputTracker` decodes stdout and stderr independently so a warning
-on one pipe cannot interrupt an error marker on the other. Use `hasOutput` for
-launch markers and `getDiagnosticOutput` for complete lines across both pipes.
-Reserve the interleaved `getOutput` for debugging.
+`setupSpawnOutputHandlers` enables independent UTF-8 decoding on stdout and
+stderr. The tracker returned by `createSpawnOutputTracker` stores the decoded
+text separately for each stream. A warning on one pipe cannot interrupt a
+marker on the other. Use `hasOutput` to check each stream for launch markers.
+`getDiagnosticOutput` groups stdout before stderr and separates the streams
+with a line break when needed. For debugging, `getOutput` returns the decoded
+chunks in arrival order.
 
 The following modules in `test/e2e/` support those checks.
 
