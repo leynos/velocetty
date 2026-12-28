@@ -5,7 +5,6 @@
  */
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
-import {liveContexts} from './contexts';
 import {compareTrial, type TrialComparison} from './border-comparison';
 import {
   fileBorderEvidenceWriter,
@@ -14,6 +13,12 @@ import {
   type BorderTrialRecord
 } from './border-evidence';
 import {openBorderProbe, type BorderProbeOpener} from './border-probe';
+import {
+  openBorderBackendMonitor,
+  type BorderBackend,
+  type BorderBackendMonitor,
+  type BorderBackendTransition
+} from './border-backend-monitor';
 import type {BorderObservation} from './border-reader';
 import {borderTrace, variations, type BorderTraceStep, type BorderTrial} from './border-trace';
 
@@ -21,14 +26,13 @@ export {borderTrace, variations} from './border-trace';
 export type {BorderAction, BorderCheckpoint, BorderTraceStep, BorderTrial} from './border-trace';
 export {compareTrial} from './border-comparison';
 
-export type BorderBackend = 'WebGL' | 'DOM' | 'Canvas';
+export type {BorderBackend} from './border-backend-monitor';
 export type BorderLogger = Pick<Console, 'log' | 'warn'>;
-export type BorderBackendDetector = (page: Page) => Promise<BorderBackend>;
 export type BorderRunPorts = Readonly<{
   evidence: BorderEvidenceWriter;
   logger: BorderLogger;
   openProbe?: BorderProbeOpener;
-  detectBackend?: BorderBackendDetector;
+  openBackendMonitor?: (page: Page) => Promise<BorderBackendMonitor>;
 }>;
 export type BorderRunRequest = Readonly<{
   page: Page;
@@ -52,17 +56,20 @@ export function classifyBackend({
   return null;
 }
 
-async function detectBackend(page: Page): Promise<BorderBackend> {
-  const contexts = await liveContexts(page);
-  const webgl = classifyBackend({contexts, domRows: 0, canvases: 0});
-  if (webgl) return webgl;
-  const domRows = await page.locator('.xterm-rows').count();
-  const dom = classifyBackend({contexts, domRows, canvases: 0});
-  if (dom) return dom;
-  const canvases = await page.locator('.xterm-screen canvas').count();
-  const backend = classifyBackend({contexts, domRows, canvases});
-  assert.ok(backend, 'No terminal renderer mounted');
-  return backend;
+function rendererTransitionError(
+  requested: string | undefined,
+  transitions: readonly BorderBackendTransition[]
+): Error {
+  const expectation = requested ? `requested ${requested} renderer` : 'selected renderer';
+  return new Error(`The ${expectation} changed during the delayed-wrap run: ${JSON.stringify(transitions)}`);
+}
+
+async function assertRendererStable({
+  monitor,
+  requested
+}: Readonly<{monitor: BorderBackendMonitor; requested?: string}>): Promise<void> {
+  const transitions = await monitor.transitions();
+  if (transitions.length > 0) throw rendererTransitionError(requested, transitions);
 }
 
 /** Example: retainTrialFailure rethrows the comparison error after a failed evidence write. */
@@ -89,12 +96,16 @@ async function checkTrial({
   page,
   destination,
   backend,
+  monitor,
+  requested,
   trial,
   ports
 }: Readonly<{
   page: Page;
   destination: string;
   backend: BorderBackend;
+  monitor: BorderBackendMonitor;
+  requested?: string;
   trial: BorderTrial;
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord> {
@@ -115,6 +126,8 @@ async function checkTrial({
         observations,
         destination,
         backend,
+        monitor,
+        requested,
         probe,
         ports
       });
@@ -164,6 +177,8 @@ async function checkCheckpoint({
   observations,
   destination,
   backend,
+  monitor,
+  requested,
   probe,
   ports
 }: Readonly<{
@@ -175,10 +190,14 @@ async function checkCheckpoint({
   observations: readonly BorderObservation[];
   destination: string;
   backend: BorderBackend;
+  monitor: BorderBackendMonitor;
+  requested?: string;
   probe: Awaited<ReturnType<BorderProbeOpener>>;
   ports: BorderRunPorts;
 }>): Promise<Readonly<{observation: BorderObservation; record: BorderTrialRecord}>> {
+  await assertRendererStable({monitor, requested});
   const observation = await probe.step(step.input);
+  await assertRendererStable({monitor, requested});
   const prefix = trace.slice(0, index + 1);
   const observed = [...observations, observation];
   const record = {trial, trace: prefix, observed};
@@ -191,23 +210,85 @@ async function collectBorderTrials({
   page,
   destination,
   backend,
+  monitor,
+  requested,
   passes,
   ports
 }: Readonly<{
   page: Page;
   destination: string;
   backend: BorderBackend;
+  monitor: BorderBackendMonitor;
+  requested?: string;
   passes: number;
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord[]> {
   const firstPass: BorderTrialRecord[] = [];
   for (let pass = 0; pass < passes; pass += 1) {
     for (const trial of variations()) {
-      const record = await checkTrial({page, destination, backend, trial, ports});
+      const record = await checkTrial({page, destination, backend, monitor, requested, trial, ports});
       if (pass === 0) firstPass.push(record);
     }
   }
   return firstPass;
+}
+
+function warnMonitorCloseFailure(logger: BorderLogger, error: unknown) {
+  try {
+    logger.warn('Could not close delayed-wrap renderer monitor after run failure', error);
+  } catch {
+    // Preserve the original renderer or checkpoint failure if logging also fails.
+  }
+}
+
+async function closeBackendMonitor({
+  monitor,
+  logger,
+  runFailed
+}: Readonly<{monitor: BorderBackendMonitor; logger: BorderLogger; runFailed: boolean}>) {
+  try {
+    return await monitor.close();
+  } catch (error) {
+    if (!runFailed) throw error;
+    warnMonitorCloseFailure(logger, error);
+    return [];
+  }
+}
+
+async function collectStableTrials({
+  page,
+  destination,
+  backend,
+  monitor,
+  requested,
+  passes,
+  ports
+}: Readonly<{
+  page: Page;
+  destination: string;
+  backend: BorderBackend;
+  monitor: BorderBackendMonitor;
+  requested?: string;
+  passes: number;
+  ports: BorderRunPorts;
+}>): Promise<BorderTrialRecord[]> {
+  let trials: BorderTrialRecord[] | undefined;
+  let runError: unknown;
+  let runFailed = false;
+  try {
+    if (requested) assert.equal(backend.toLowerCase(), requested);
+    trials = await collectBorderTrials({page, destination, backend, monitor, requested, passes, ports});
+    await assertRendererStable({monitor, requested});
+  } catch (error) {
+    runFailed = true;
+    runError = error;
+  }
+
+  const transitions = await closeBackendMonitor({monitor, logger: ports.logger, runFailed});
+  if (runFailed) throw runError;
+  if (transitions.length > 0) throw rendererTransitionError(requested, transitions);
+  assert.ok(trials, 'Delayed-wrap run produced no trial records');
+  return trials;
 }
 
 /** Example: runBorder(page, folder, 1, 'webgl') records 32 trials for the requested backend. */
@@ -223,9 +304,9 @@ export async function runBorderWithPorts({
   requested,
   ports = defaultPorts
 }: BorderRunRequest): Promise<void> {
-  const backend = await (ports.detectBackend ?? detectBackend)(page);
-  if (requested) assert.equal(backend.toLowerCase(), requested);
-  const trials = await collectBorderTrials({page, destination, backend, passes, ports});
+  const monitor = await (ports.openBackendMonitor ?? openBorderBackendMonitor)(page);
+  const backend = monitor.backend;
+  const trials = await collectStableTrials({page, destination, backend, monitor, requested, passes, ports});
   await ports.evidence.report({destination, backend, passes, trials});
   ports.logger.log(backend, passes, trials.length);
 }

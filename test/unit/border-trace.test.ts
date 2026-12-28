@@ -144,6 +144,42 @@ test('borderTrace matches exact viewport and wrap checkpoints across all 32 tria
   for (const trial of trials) expect(borderTrace(trial)).toEqual(expectedTrace(trial));
 });
 
+test('80x24 no-region margin and print viewports match explicit rows', () => {
+  const empty = ' '.repeat(80);
+  const firstTwentyOneEmptyRows = [
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty
+  ];
+  const markerRow = `M${' '.repeat(79)}`;
+  const finalCellRow = `${' '.repeat(79)}X`;
+  const printedRow = `x${' '.repeat(79)}`;
+  const marginViewport = [...firstTwentyOneEmptyRows, empty, markerRow, finalCellRow];
+  const printViewport = [...firstTwentyOneEmptyRows, markerRow, finalCellRow, printedRow];
+  const trace = borderTrace({cols: 80, rows: 24, region: false, wrap: true, action: 'print'});
+
+  expect(trace[0]?.expected.viewport).toEqual(marginViewport);
+  expect(trace[1]?.expected.viewport).toEqual(printViewport);
+});
+
 test('compareTrial rejects cursor, content, scrollback and DECAWM mutations', () => {
   const trial = {cols: 80, rows: 24, region: false, wrap: true, action: 'print'} as const;
   const trace = borderTrace(trial);
@@ -173,11 +209,19 @@ test('compareTrial rejects cursor, content, scrollback and DECAWM mutations', ()
     checkpoint: 0,
     update: (margin) => ({...margin, wraparoundMode: false})
   });
+  const multipleMismatches = mutateObservation({
+    observed: prematureScroll,
+    checkpoint: 1,
+    update: (wrapped) => ({...wrapped, x: wrapped.x + 1})
+  });
 
   expect(compareTrial(trace, prematureScroll).passed).toBe(false);
   expect(compareTrial(trace, changedViewport).passed).toBe(false);
   expect(compareTrial(trace, changedScrollback).passed).toBe(false);
   expect(compareTrial(trace, changedMode).passed).toBe(false);
+  const firstMismatch = compareTrial(trace, multipleMismatches);
+  expect(firstMismatch.passed).toBe(false);
+  if (!firstMismatch.passed) expect(firstMismatch.checkpoint).toBe(0);
 });
 
 test('readBorderObservation preserves viewport, scrollback and wraparound mode', () => {

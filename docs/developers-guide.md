@@ -2154,9 +2154,27 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+- `backend-settings.ts` defines `ReplayBackend` (`canvas`, `dom` or `webgl`)
+  and maps it to Chromium arguments and the seeded `webGLRenderer` value. Keep
+  the backend passed by `cli.ts` aligned with the launch settings consumed by
+  `replay-profile.ts`.
+- Call `openBorderProbe` in `border-probe.ts` to suspend application resize for
+  a trial. Call `close` to restore the original `term.resize`; writes after
+  close throw.
+- `border-trace.ts` defines the expected-state oracle; `variations` yields the
+  32 geometry, region, wrap and action trials. `border-comparison.ts` exports
+  `compareTrial`, which returns the first mismatching checkpoint.
+- `border-reader.ts` maps raw xterm buffer snapshots to observations.
+  `border-evidence.ts` writes `border.json` for a passing run and
+  `difference.json`, `difference.png` and `difference-presentation.json` for a
+  failure.
+- `border-backend-monitor.ts` watches renderer identity, WebGL context loss and
+  recovery for the whole run. Fail the run when the backend changes, even if
+  WebGL returns before the next parser checkpoint.
 - `border.ts` drives delayed-wrap trials at viewport and scrolling-region
   margins. It writes directly to the parser and suspends application refits
   between the two writes so a resize cannot change the geometry mid-trial.
+- `run.ts` selects the border pass with the `border` `ReplaySelection` kind.
 
 #### Delayed wrap
 
@@ -2181,6 +2199,11 @@ LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT/dom" border dom
 
 See the
 [pinned wrap results and evidence files](baud-to-the-bone-baseline.md#circle-ii-delayed-wrap).
+
+Keep this as a manual renderer qualification run. It launches a real Electron
+renderer with backend-specific Chromium arguments, and its result describes the
+renderer environment named in the baseline. Unit tests check the command and
+harness decisions; they do not replace this renderer evidence.
 
 ### End-to-end (E2E) tests (layered strategy)
 

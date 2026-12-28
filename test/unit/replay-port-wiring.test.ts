@@ -215,6 +215,45 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
   expect(events).toEqual(['visible-pass', 'app-close', 'profile-cleanup']);
 });
 
+test('runReplay forwards border backend and stress count to the selected pass once', async () => {
+  const events: string[] = [];
+  const request = replayTestRequest(
+    {
+      visible: asTestDouble<ReplayRequest['ports']['visible']>({}),
+      commands: {prepare: uncalled, resetProbe: uncalled, recovery: uncalled},
+      soak: {
+        deliverCheckpoint: uncalled,
+        readCheckpoint: uncalled,
+        readLocale: uncalled,
+        verifyCheckpointDelivery: uncalled,
+        paintAndMeasureCheckpoint: uncalled,
+        verify: uncalled,
+        assertFinalSentinel: uncalled
+      },
+      pty: asTestDouble<ReplayRequest['ports']['pty']>({})
+    },
+    events
+  );
+  request.launch.backend = 'dom';
+  request.config.pass = {kind: 'border', passes: 20};
+  let selectedCount = 0;
+
+  await runReplay(request, {
+    border: async ({border, session}) => {
+      selectedCount += 1;
+      expect(border).toEqual({passes: 20, backend: 'dom'});
+      expect(session.destination).toBe(request.config.destination);
+      events.push('border-pass');
+    },
+    visible: uncalled,
+    soak: uncalled,
+    recover: uncalled
+  });
+
+  expect(selectedCount).toBe(1);
+  expect(events).toEqual(['border-pass', 'app-close', 'profile-cleanup']);
+});
+
 test('runSoak uses supplied memory and reset adapters for repeated cycles', async () => {
   const events: string[] = [];
   const retained: unknown[] = [];
