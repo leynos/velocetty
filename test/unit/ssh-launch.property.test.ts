@@ -100,3 +100,12 @@ test('only parsed web destinations survive notification validation', () => {
     options
   );
 });
+
+test('dotted IPv4 literals preserve all octets', () => {
+  fc.assert(
+    fc.property(fc.ipV4(), (address) => {
+      expect(sshLaunch(`ssh://${address}`, '/usr/bin/ssh')?.shellArgs).toEqual([address]);
+    }),
+    options
+  );
+});
