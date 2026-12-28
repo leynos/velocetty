@@ -509,10 +509,12 @@ registries as appropriate, their migration guidance, the users' guide and the
 `retired-style-hooks` unit and property tests. Keep generated class names out
 of both registries. `hook-advice.ts` collects root and profile findings.
 `createCustomCssAdvisoryReporter` in `advisory-reporter.ts` returns advice when
-findings change. Its `reportConfig` and `reportPluginHooks` methods return
-structured decisions. The configuration and plug-in adapters call
-`renderCustomCssAdvisory` and deliver notifications. The
-`custom-css-advisory-reporter` tests check messages and suppression.
+findings change. Its `reportConfig`, `reportLegacy` and `reportPluginHooks`
+methods return structured decisions. Startup and reload supply the applied
+configuration. Legacy selectors have an independent suppression key, so a new
+retired selector cannot repeat an unchanged legacy warning. The configuration
+and plug-in adapters call `renderCustomCssAdvisory` and deliver notifications.
+The `custom-css-advisory-reporter` tests check messages and suppression.
 
 `app/start.ts` creates the inspection service and binds its reader through
 `app/plugin-css-composition.ts`. A pending snapshot rejects a premature query.

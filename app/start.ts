@@ -1,4 +1,5 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
+import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 
@@ -58,7 +59,7 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
-const pluginCssAdvice = createPluginCssAdvice();
+const pluginCssAdvice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
 const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);
 plugins.bindPluginCssReader(readPluginCss);
 registerPluginCssReader(ipcMain, readPluginCss);

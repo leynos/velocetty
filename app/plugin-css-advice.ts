@@ -5,7 +5,7 @@
  * of the last completed inspection without running decorators or notifying.
  */
 import type {configOptions} from '@shared/types/config';
-import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {introducedHooks} from './config/custom-css/retired-style-hooks';
 import {hookNames, type CustomCssAdvisory} from './config/custom-css/hook-advice';
 
@@ -91,12 +91,11 @@ function deliverChanges(
 }
 
 /** Example: read() reports pending, then returns a fresh snapshot after start(ports). */
-export function createPluginCssAdvice() {
+export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
   let snapshot: Findings | undefined;
   function read(): PluginCssSnapshot {
     return snapshot ? {kind: 'ready', findings: structuredClone(snapshot)} : {kind: 'pending'};
   }
-  const reporter = createCustomCssAdvisoryReporter();
   let started = false;
   function inspect(ports: PluginCssPorts) {
     const {next, failures} = inspectPlugins(ports);

@@ -240,7 +240,7 @@ export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: C
       closeWatcherAtShutdown(configurationWatcher, (line, details) => console.warn(line, details));
     });
   }
-  reportConfigWarnings({customCss, notify});
+  reportConfigWarnings({customCss, notify}, imported.config.config);
   // The sink the entry point supplied: silent for a shipped build, the lane's
   // stream when the lane's entry point started this process.
   markerSink(`[e2e] keybindings-path ${keybindingsPath}`);
