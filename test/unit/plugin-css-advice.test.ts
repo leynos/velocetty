@@ -4,6 +4,7 @@
  * Module resolution uses local fixtures. The loaded decorators, configuration
  * snapshots and notification command follow the same path as app/plugins.ts.
  */
+import type {configOptions} from '@shared/types/config';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
@@ -208,4 +209,16 @@ test('a failed decoration is reported by the command and does not block the next
   const messages: unknown[][] = [];
   warnPluginCss({legacy: {css: ['x-screen']}}, (...fields) => messages.push(fields));
   expect(messages).toEqual([['Warning: "legacy" plugin uses some deprecated CSS classes (x-screen).']]);
+});
+
+const append = (config: configOptions) => ({...config, css: config.css + '.tab_tab{}'});
+
+test('two decorators adding the same retired hook each receive a warning', () => {
+  const modules = load({
+    first: {decorateConfig: append},
+    unchanged: {decorateConfig: (config) => config},
+    second: {decorateConfig: append}
+  });
+  const {notices} = start(modules);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: second']);
 });

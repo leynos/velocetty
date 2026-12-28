@@ -7,6 +7,7 @@
 import type {IpcCommands} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import {retiredHookCounts} from './config/custom-css/retired-style-hooks';
 import {hookNames} from './config/custom-css/hook-advice';
 import type {NotificationDetails} from './utils/notification-log';
 
@@ -48,13 +49,15 @@ function inspectProfile(base: configOptions, modules: readonly CssPlugin[], port
     if (!name || !plugin.decorateConfig) continue;
     try {
       // Capture before calling a decorator that may mutate its argument.
-      const before = new Set(hookNames(current.css));
+      const before = retiredHookCounts(current.css);
       const previousLegacy = ports.deprecatedClasses(current);
       const decorated = plugin.decorateConfig(current);
       const legacy = ports
         .deprecatedClasses(decorated)
         .filter((item) => !previousLegacy.includes(item) || baseLegacy.includes(item));
-      const hooks = hookNames(decorated.css).filter((hook) => !before.has(hook) && !inherited.has(hook));
+      const hooks = [...retiredHookCounts(decorated.css)].flatMap(([hook, count]) =>
+        !inherited.has(hook) && count > (before.get(hook) ?? 0) ? [hook] : []
+      );
       addFindings(result, name, legacy, hooks);
       current = decorated;
     } catch (error) {
