@@ -58,6 +58,7 @@ function failure(label: string, attempts: number): FirstIncomplete {
       identityFailures: []
     })),
     interaction: {
+      step: 3,
       input: 5,
       key: '1',
       before: {
@@ -135,10 +136,12 @@ test('the run-scoped recorder writes every retry frame and state for only its fi
     const files = await readdir(evidenceFolder);
     const metadata = JSON.parse(await readFile(path.join(evidenceFolder, 'metadata.json'), 'utf8'));
     expect(metadata).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       dashboardCapture: {
         pane: 3,
-        source: 'pane-attempts',
+        source: 'input',
+        before: '../input-3-before.png',
+        after: '../input-3-after.png',
         progressEvidence: {expectedCells: [12], visibleChangedCells: []}
       },
       interaction: {key: '1', presentationMs: null}

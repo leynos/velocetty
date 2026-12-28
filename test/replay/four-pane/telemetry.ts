@@ -13,15 +13,22 @@ type Meter = {
   bytesSubmitted: number;
   callbackMs: number[];
 };
-type PageMeter = Meter & {lastWriteMs: number; frames: number[]};
+type PageMeter = Meter & {epoch: number; readyAt: number; lastWriteMs: number; frames: number[]};
 type RawSnapshot = Readonly<{frames: readonly number[]; meters: readonly Meter[]}>;
 
 export type InstrumentHandle = Readonly<{
   page: Page;
   panes: readonly PaneRegistration[];
   attachPane: (pane: PaneRegistration) => Promise<void>;
-  sample: (operation: 'inspect' | 'drain') => Promise<RawSnapshot>;
+  sample: (operation: 'inspect' | 'drain' | 'begin') => Promise<RawSnapshot>;
 }>;
+
+async function attachRegisteredPane(panes: readonly PaneRegistration[], pane: PaneRegistration) {
+  const registeredPane = panes.find(({index}) => index === pane.index);
+  if (!registeredPane) throw new Error(`Missing registered pane ${pane.index}`);
+  await registeredPane.host.evaluate(attachPageMeter);
+  if (registeredPane.index === panes[0]?.index) await registeredPane.host.evaluate(recordFrames);
+}
 
 /** Example: instrument(page) returns explicit handles for the four registered panes. */
 export async function instrument(page: Page): Promise<InstrumentHandle> {
@@ -30,11 +37,7 @@ export async function instrument(page: Page): Promise<InstrumentHandle> {
   const handle: InstrumentHandle = {
     page,
     panes,
-    attachPane: async (pane) => {
-      const registeredPane = panes.find(({index}) => index === pane.index);
-      if (!registeredPane) throw new Error(`Missing registered pane ${pane.index}`);
-      await registeredPane.host.evaluate(attachPageMeter, registeredPane.index === panes[0]?.index);
-    },
+    attachPane: (pane) => attachRegisteredPane(panes, pane),
     sample: async (operation) => {
       const snapshots = await Promise.all(panes.map(({host}) => host.evaluate(samplePageMeter, operation)));
       return {
@@ -91,12 +94,14 @@ function requireInstrument(handle: InstrumentHandle | null): InstrumentHandle {
   return handle;
 }
 
-function attachPageMeter(host: Element, recordsFrames: boolean) {
+function attachPageMeter(host: Element) {
   const {term} = globalThis.fourPaneMount(host);
   // SAFETY: This optional field is private to this probe and does not change xterm's public API.
   const measuredTerm = term as typeof term & {__fourPaneMeter?: PageMeter};
   if (measuredTerm.__fourPaneMeter) throw new Error('Pane meter already attached');
   const meter: PageMeter = {
+    epoch: 0,
+    readyAt: performance.now(),
     lastWriteMs: performance.now(),
     peakIdleMs: 0,
     pendingParserBytes: 0,
@@ -113,29 +118,35 @@ function attachPageMeter(host: Element, recordsFrames: boolean) {
     meter.pendingParserBytes += size;
     meter.peakParserBytes = Math.max(meter.peakParserBytes, meter.pendingParserBytes);
     meter.bytesSubmitted += size;
+    const epoch = meter.epoch;
     const start = performance.now();
     if (size > 0) {
       meter.peakIdleMs = Math.max(meter.peakIdleMs, start - meter.lastWriteMs);
       meter.lastWriteMs = start;
     }
     write(data, () => {
-      meter.callbackMs.push(performance.now() - start);
+      if (meter.epoch === epoch) meter.callbackMs.push(performance.now() - start);
       meter.pendingParserBytes -= size;
       callback?.();
     });
   };
-  if (recordsFrames) {
-    let last = performance.now();
-    function tick(now: number) {
-      meter.frames.push(now - last);
-      last = now;
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  }
 }
 
-function samplePageMeter(host: Element, operation: 'inspect' | 'drain') {
+// Playwright serializes each page callback separately, so resolve the meter in the renderer.
+function recordFrames(host: Element) {
+  const {term} = globalThis.fourPaneMount(host);
+  // SAFETY: the caller awaits attachPageMeter on this host before recording frames.
+  const meter = (term as typeof term & {__fourPaneMeter: PageMeter}).__fourPaneMeter;
+  let last = performance.now();
+  function tick(now: number) {
+    if (last >= meter.readyAt) meter.frames.push(now - last);
+    last = now;
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function samplePageMeter(host: Element, operation: 'inspect' | 'drain' | 'begin') {
   const {term} = globalThis.fourPaneMount(host);
   // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
   const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;
@@ -143,7 +154,13 @@ function samplePageMeter(host: Element, operation: 'inspect' | 'drain') {
   // Retain the last write across intervals so a stall spanning a drain is visible.
   const peakIdleMs = Math.max(meter.peakIdleMs, performance.now() - meter.lastWriteMs);
   const snapshot = {...meter, peakIdleMs, callbackMs: [...meter.callbackMs], frames: [...meter.frames]};
-  if (operation === 'drain') {
+  if (operation === 'begin') {
+    // Pre-readiness callbacks still release pending bytes, but do not contribute latency.
+    meter.epoch += 1;
+    meter.readyAt = performance.now();
+    meter.lastWriteMs = meter.readyAt;
+  }
+  if (operation !== 'inspect') {
     meter.peakIdleMs = 0;
     meter.callbackMs.length = 0;
     meter.peakParserBytes = meter.pendingParserBytes;

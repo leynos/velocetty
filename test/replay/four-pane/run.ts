@@ -15,7 +15,7 @@ import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/elec
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {samplePanes, captureEvidence} from './observe';
-import {recoverBeforeReporting, submitRecoveryMarker} from './recovery';
+import {recoverOnStall, recoverBeforeReporting, submitRecoveryMarker} from './recovery';
 import type {InteractionClock} from './interaction';
 
 type Profile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
@@ -181,14 +181,17 @@ async function runConfigured(config: FourPaneConfig) {
         await run(surface, context);
         if (config.seconds > 0) {
           if (!config.baudDir) throw new Error('Set BAUD_DIR to the reviewed workload directory');
-          const result = await soak({
-            ...surface,
-            folder: config.folder,
-            seconds: config.seconds,
-            baudDir: config.baudDir,
-            theme: (alternate) => theme(context, alternate),
-            clock: context.clock
-          });
+          const result = await recoverOnStall(
+            soak({
+              ...surface,
+              folder: config.folder,
+              seconds: config.seconds,
+              baudDir: config.baudDir,
+              theme: (alternate) => theme(context, alternate),
+              clock: context.clock
+            }),
+            () => recover(surface, context)
+          );
           context.events.push(result);
           await recoverBeforeReporting(result.incompleteSamples, () => recover(surface, context));
         }

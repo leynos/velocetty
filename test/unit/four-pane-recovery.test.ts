@@ -1,6 +1,7 @@
 /** @file Keep recovery marker submission and delayed failures observable. */
 import {expect, test} from 'bun:test';
-import {recoverBeforeReporting, submitRecoveryMarker} from '../replay/four-pane/recovery';
+import {WorkloadStallError} from '../replay/four-pane/continuity';
+import {recoverOnStall, recoverBeforeReporting, submitRecoveryMarker} from '../replay/four-pane/recovery';
 
 test('recovery clears the marker row before submitting the return sentinel', async () => {
   const calls: Array<{kind: 'type'; text: string; delay: number} | {kind: 'submit'}> = [];
@@ -37,4 +38,24 @@ test('successful samples still run shell recovery', async () => {
   });
 
   expect(events).toEqual(['recovered']);
+});
+
+test('a stalled pane gets a recovery attempt before the original failure propagates', async () => {
+  const stall = new WorkloadStallError('dashboard stalled');
+  const events: string[] = [];
+  await expect(
+    recoverOnStall(Promise.reject(stall), async () => {
+      events.push('sentinels');
+    })
+  ).rejects.toBe(stall);
+  expect(events).toEqual(['sentinels']);
+  const failure = new Error('shell unavailable');
+  await expect(
+    recoverOnStall(Promise.reject(stall), async () => {
+      throw failure;
+    })
+  ).rejects.toMatchObject({
+    errors: [stall, failure],
+    cause: stall
+  });
 });

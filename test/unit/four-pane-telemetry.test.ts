@@ -92,6 +92,16 @@ test('the next interval retains writes and callbacks during snapshot delivery', 
       callbackLatencyMs: {count: 1}
     });
     expect(completed).toBe(1);
+
+    now += 35_000;
+    await handle.sample('begin');
+    const ready = await readIntervalSnapshot(handle);
+    expect(ready.panes[0]).toMatchObject({pendingParserBytes: 4, peakParserBytes: 4, bytesSubmitted: 0, peakIdleMs: 0});
+    now += 500;
+    callbacks.shift()?.();
+    const measured = await readIntervalSnapshot(handle);
+    expect(measured.panes[0]).toMatchObject({pendingParserBytes: 1, peakIdleMs: 500, callbackLatencyMs: {count: 0}});
+    expect(completed).toBe(2);
   } finally {
     clock.mockRestore();
     globalThis.fourPaneMount = oldMount;

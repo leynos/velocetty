@@ -41,10 +41,12 @@ type PersistedAttempt = Omit<CheckpointFailureAttempt, 'beforeFrames' | 'afterFr
   Readonly<{frames: readonly PersistedFramePair[]}>;
 
 type FailureBundle = Readonly<{
-  schemaVersion: 1;
+  schemaVersion: 2;
   dashboardCapture: Readonly<{
     pane: 3;
-    source: 'pane-attempts';
+    source: 'input';
+    before: string;
+    after: string;
     progressEvidence: FirstIncomplete['interaction']['progressEvidence'];
   }>;
   interaction: FirstIncomplete['interaction'];
@@ -91,10 +93,12 @@ async function writeFailureBundle(folder: string, input: FirstIncomplete) {
   const attempts: PersistedAttempt[] = [];
   for (const attempt of input.attempts) attempts.push(await persistAttempt(outputFolder, attempt));
   const bundle: FailureBundle = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     dashboardCapture: {
       pane: 3,
-      source: 'pane-attempts',
+      source: 'input',
+      before: `../input-${input.interaction.step}-before.png`,
+      after: `../input-${input.interaction.step}-after.png`,
       progressEvidence: input.interaction.progressEvidence
     },
     interaction: input.interaction,

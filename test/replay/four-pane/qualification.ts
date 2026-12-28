@@ -29,30 +29,37 @@ export type WorkloadMarkerStatus = Readonly<{
   missing: readonly string[];
 }>;
 
+type VisiblePane = Pick<Pane, 'lines'>;
+
+function paneText(pane: VisiblePane | undefined) {
+  return pane?.lines.join('\n') ?? '';
+}
+
+function missingWorkloads(state: readonly VisiblePane[]) {
+  return workloadNames.filter((_name, index) => !workloadMarkers[index].test(paneText(state[index])));
+}
+
 const dashboardReadinessText = [
   'Click buttons to see effects! Mouse support enabled.',
   'Controls: 1/2/3 - Click buttons, c - Clear message, q/Esc - Quit'
 ] as const;
 
 /** Example: runningWorkloads(state) rejects a dashboard title without its controls. */
-export function runningWorkloads(state: Pick<Pane, 'lines'>[]) {
-  const markersVisible = workloadMarkers.every((marker, index) => marker.test(state[index]?.lines.join('\n') ?? ''));
-  if (!markersVisible) return false;
-  const dashboard = state[3]?.lines.join('\n') ?? '';
+export function runningWorkloads(state: VisiblePane[]) {
+  if (missingWorkloads(state).length > 0) return false;
+  const dashboard = paneText(state[3]);
   return dashboardReadinessText.every((text) => dashboard.includes(text));
 }
 
-/** Example: requireWorkloadCheckpoints(state) rejects a pane that lost its visible workload checkpoint. */
-export function workloadMarkerStatus(state: Pick<Pane, 'lines'>[]): WorkloadMarkerStatus {
+/** Example: workloadMarkerStatus(state) lists panes missing their visible markers. */
+export function workloadMarkerStatus(state: VisiblePane[]): WorkloadMarkerStatus {
   if (state.length !== workloadMarkers.length) throw new Error('Expected four visible workload checkpoints');
-  const missing = workloadMarkers.flatMap((marker, index) =>
-    marker.test(state[index]?.lines.join('\n') ?? '') ? [] : [workloadNames[index]]
-  );
+  const missing = missingWorkloads(state);
   return {status: missing.length === 0 ? 'complete' : 'incomplete', missing};
 }
 
 /** Example: requireWorkloadCheckpoints(state) rejects a pane that lost its visible workload checkpoint. */
-export function requireWorkloadCheckpoints(state: Pick<Pane, 'lines'>[]) {
+export function requireWorkloadCheckpoints(state: VisiblePane[]) {
   const markers = workloadMarkerStatus(state);
   if (markers.status === 'incomplete') {
     const {missing} = markers;

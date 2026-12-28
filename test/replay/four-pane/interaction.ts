@@ -189,6 +189,7 @@ export async function interact({
   const {after, last, elapsed, visibleChangedCells, observed} = frame;
   await persistInputEvidence(folder, step, first, last);
   return {
+    step,
     input,
     key,
     before: {...before, hash: hash(first)},

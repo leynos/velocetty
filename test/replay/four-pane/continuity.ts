@@ -1,5 +1,7 @@
 /** @file Detect workloads that stop sending output while their shells survive. */
 
+export class WorkloadStallError extends Error {}
+
 export const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
 export const workloadCommands = ['recap', 'notcurses', 'chafa', 'dashboard'] as const;
 export const workloadMarkers = [/[▘▝▖▗]/u, /notcurses-demo/u, /BAUD-CHAFA-/u, /EffectRegistry Demo/u] as const;
@@ -61,5 +63,5 @@ export function requireWorkloadProgress(
     elapsedMs,
     panes.map(({peakIdleMs}) => peakIdleMs)
   );
-  if (stalled.length > 0) throw new Error(`Workload output stalled for ${stalled.join(', ')}`);
+  if (stalled.length > 0) throw new WorkloadStallError(`Workload output stalled for ${stalled.join(', ')}`);
 }

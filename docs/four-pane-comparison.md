@@ -93,7 +93,14 @@ For the first sample that remains incomplete after retries, inspect
 `first-incomplete-checkpoint/metadata.json` alongside the before and after
 images for each pane and attempt. The metadata includes the interaction,
 dashboard progress and retry results. Later failures leave this first set
-intact. Historical runs predate this capture.
+intact. In schema version 2 the dashboard paths are relative to the metadata
+file and point to the actual input crops. The pane pairs record the separate
+workload checks. Historical runs predate this capture.
+
+Measurement begins after all four workload markers appear. Outstanding parser
+bytes carry over from startup. Their callbacks release those bytes without
+adding startup latency to the measured interval. A stall triggers a shell
+recovery attempt before the runner reports the original failure.
 
 The historical runs below used separate reads and resets. A write, callback or
 frame between them could be missed. The earlier progress check used the sample

@@ -346,6 +346,7 @@ export async function soak(run: Run) {
     45_000,
     'Waiting for all four workload markers'
   );
+  await meter.sample('begin');
   const start = clock.now();
   const collected = await collectSamples({run, start, clock, continuity, instrument: meter});
   const duration = clock.now() - start;
