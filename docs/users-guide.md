@@ -275,6 +275,13 @@ quoting, and line endings elsewhere in the file are preserved.
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
 
+## Opening directories and files
+
+Opening a directory starts a session with that working directory. Velocetty
+sends no command to the shell. Opening an ordinary file inserts its quoted path
+at the new prompt. Opening an executable also submits the command. File names
+containing control characters or line separators are refused.
+
 ## Dropping a file into a session
 
 Drop a file at a shell prompt to insert its path as one quoted argument.
