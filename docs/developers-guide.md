@@ -2173,23 +2173,34 @@ xvfb-run -a bun test/replay/synchronized.ts "$OUT" packaged "$APP" dom 6.0
 xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.5 --stress
 ```
 
-The synchronized replay uses the following boundaries under `test/replay/`. The
-tests in `test/unit/filmstrip-report.test.ts` check these ports.
+The synchronized replay uses these boundaries under `test/replay/`. The unit
+tests in `test/unit/filmstrip*.test.ts` exercise the probe's rules, ports and
+recorded output.
 
-- `filmstrip.ts` defines the split writes, parser checkpoints, endpoint
-  comparison and timing rules. `filmstrip-capture.ts` polls an injected capture
-  function for a stable final frame.
-- `filmstrip-persistence.ts` sends frames and metadata through
-  `BinaryFileWriter` and `TextFileWriter`. `filmstrip-report.ts` takes a
-  `JsonReportWriter` and a `ComparisonReporter` for the verdict.
-- `launch.ts` starts Electron. `filmstrip-queries.ts` uses
-  `liveContexts(page, 'active')` in `contexts.ts` to identify the measured
-  pane. The default scope counts all mounted panes for pool-pressure checks.
-  Both queries inspect existing contexts without allocating one.
+- `filmstrip-arguments.ts` validates the command line with
+  `parseProbeArguments`. `launch.ts` consumes the resulting `ProbeArguments`
+  shape and owns profile setup, Electron launch, renderer readiness, probe
+  installation and cleanup.
+- `filmstrip-build-identity.ts` defines the `ArtifactDigest` and
+  `BuildIdentityReader` ports. `createBuildIdentityReader` wires the digest
+  port; `identifyBuild` creates a build record, `requireMatchingRevision`
+  checks runtime capabilities, and `artifactPathFor` selects the archive or
+  renderer bundle.
+- `filmstrip.ts` defines split writes, parser checkpoints, endpoint comparison
+  and timing rules. `filmstrip-capture.ts` polls an injected capture function
+  for a stable final frame.
+- `filmstrip-queries.ts` detects the active renderer. It uses `liveContexts`
+  from `contexts.ts`, which counts existing WebGL contexts in the active pane
+  or across all mounted panes without allocating one.
+- `filmstrip-persistence.ts` writes frames and metadata through
+  `BinaryFileWriter` and `TextFileWriter`. `filmstrip-report.ts` validates the
+  comparison and emits it through `JsonReportWriter` and `ComparisonReporter`.
+- `synchronized.ts` parses the command line, composes the launch, capture,
+  persistence and report ports, and runs the requested probe cycles.
 
 See the [synchronized filmstrip procedure](synchronized-filmstrip.md) for the
-comparison expectations, supported renderer combinations and limits of the
-sampled screenshots. The
+command-line arguments, build identity fields, comparison expectations,
+supported renderer combinations and limits of the sampled screenshots. The
 [packaged observations](evidence/synchronized-filmstrip/observations.json)
 include the capture intervals and hashes used to verify the archived images.
 
