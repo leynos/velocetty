@@ -1,6 +1,6 @@
 # xterm.js 6 qualification
 
-**Release decision on 26 December 2026 — hold.** The package upgrade is a
+**Release decision on 28 December 2026 — hold.** The package upgrade is a
 draft. The last scoped build before 6 is #423. Revert to #418 if the DOM
 fallback itself is at fault. Keep the original 5.3 package for investigating
 changes introduced at #418. These checkpoints are review branches.
@@ -49,12 +49,14 @@ on every candidate. Keep #316 open regardless of synchronized updates.
   before 6.0. On 6.0 both DOM and WebGL held the synchronized image, and #350
   recovered from a missing terminator. This does not measure backlog.
 - #346 exercises atlas pressure and #347 checks stationary lines. #348 found
-  a tail discrepancy across versions. Preserve the input without an extra
-  sentinel. #349 still needs repeatable over-cap recovery.
+  the same loss of the final `678` without a sentinel across versions. Preserve
+  that control from #448. The 6.0 DOM scrolling-region replay passed 12 cycles
+  after allowing the initial paint to settle. The final #349 adapter still
+  needs repeatable WebGL over-cap recovery.
 - #352 uses a synthetic recap. The #353 cursor responses expose a width
   difference beginning in 5.5 for U+0600 after a colour change. Resolve that
-  policy before accepting the change. #354 and the four-pane #355 comparison
-  remain prerequisites. No performance or correctness deviation is accepted.
+  policy before accepting the change. #446 supplies the #354 graphics fixtures.
+  No performance or correctness deviation is accepted.
 - GPU-disabled Linux packages used staged native dependencies and Bash.
   The newly packaged #423 resized from 57 × 16 to 70 × 17 and exited. The #434
   package resized from 55 × 16 to 68 × 17 and exited. Clean installs, hardware
@@ -65,3 +67,38 @@ on every candidate. Keep #316 open regardless of synchronized updates.
 A later 6.0 over-pool retry timed out waiting for the development renderer
 before the first checkpoint. The packaged shell smoke does not clear this
 failure. Repeat the probe before drawing conclusions about pool recovery.
+
+## Four-pane runs on the nominated host
+
+The first [packaged comparison](four-pane-comparison.md) covers four sequential
+30-minute runs with software rendering. All four shells recovered on every
+build. The 5.5 and 6.0 DOM input proxies were similar at p95 (69.7 and 69.4
+ms). The 6.0 summed working set at p95 was 1049 MiB against 944 MiB on 5.5 DOM.
+Peak bytes awaiting parser callbacks grew from 128752 to 333585. Investigate
+this peak separately from the PTY backlog, which the harness cannot see. The
+5.5 Canvas input tail also warrants investigation.
+
+The 122 minimize and restore cycles extend #316 coverage. Keep the hold on #317
+and #322. Variable host load, a single run per package, zero WebGL contexts and
+the absence of a physical presentation clock prevent an idle-host or hardware
+pass. The first missing checkpoint on the separate SwiftShader retry was
+renderer startup. The four GPU-disabled runs did not reproduce a missing shell
+sentinel.
+
+### Repeat with dashboard captures
+
+The
+[corrected comparison](four-pane-comparison.md#repeat-with-corrected-crops-28-december-2026)
+used four new 30-minute runs on Ibara with window crops adjusted for zoom. All
+16 shells recovered after 120 minimize and restore cycles. The probe observed
+the dashboard animation on 106, 99, 174 and 175 of 180 attempts for #405, #418,
+PR #423 and PR #434 respectively. The first gap on #434 came at 80 seconds.
+Pressing 3 yielded identical status crops after a two-frame wait of 608 ms,
+longer than the 300 ms animation. The gap cannot establish input loss. See the
+[first gaps](four-pane-comparison.md#reproduce-the-first-observation-gaps) for
+the corresponding keys and timings on the other builds.
+
+The observed p95 fell from 367 ms on #423 to 291 ms on #434. This statistic
+excludes missing responses. Every reading used the fallback renderer and other
+builds competed for CPU time. Keep the hold until the paired idle checks,
+native target smokes and WebGL recovery tests are complete.
