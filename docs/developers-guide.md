@@ -2014,6 +2014,13 @@ known non-critical errors. `test/e2e/renderer-console.e2e.test.ts` launches a
 disposable development window and emits a warning and an error to exercise that
 path.
 
+The fast lane in `test/e2e/electron.e2e.test.ts` and the seeded probe in
+`test/e2e/renderer-console.e2e.test.ts` share `test/e2e/spawn-output.ts`. Its
+`setupSpawnOutputHandlers` attaches the tracker to both child streams.
+`createSpawnOutputTracker` accumulates partial writes before matching. It parses
+`[e2e][renderer-error]` lines with `extractRendererErrorMessage` and excludes
+messages recognized by `isNonCriticalRendererError`.
+
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
 `app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,

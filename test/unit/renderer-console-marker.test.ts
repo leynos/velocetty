@@ -23,6 +23,9 @@ void numericSeverity;
 
 type ListenerWindow = ConstructorParameters<typeof import('../../app/rpc').Server>[0];
 
+type LegacyConsoleArgs = [event: Electron.Event, level: number, message: string, line: number, source: string];
+declare const positionalListener: (...args: LegacyConsoleArgs) => void;
+
 // The installed Electron version still declares deprecated positional parameters.
 // Check our RPC port directly so a future widening of that port fails this test.
 function checkConsoleContract(window: ListenerWindow) {
@@ -30,10 +33,7 @@ function checkConsoleContract(window: ListenerWindow) {
   rendererConsoleErrorMarker({level: 'error', message: 'boom', sourceId: 'app.js'});
   // @ts-expect-error A source identifier is required for the spawn marker.
   rendererConsoleErrorMarker({level: 'error', message: 'boom', lineNumber: 42});
-  window.webContents.on(
-    'console-message',
-    // @ts-expect-error The RPC listener consumes a single structured event.
-    (_event: Electron.Event, _level: number, _message: string, _line: number, _source: string) => {}
-  );
+  // @ts-expect-error The RPC listener consumes a single structured event.
+  window.webContents.on('console-message', positionalListener);
 }
 void checkConsoleContract;
