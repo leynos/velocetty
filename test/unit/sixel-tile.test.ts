@@ -4,6 +4,7 @@
  * stand in for the expected sixel image. No renderer or PTY is needed here.
  */
 import {expect, test} from 'bun:test';
+import {verifySixelOutput} from '../e2e/sixel-probe';
 import {hasSixelTile, sixelTile} from '../e2e/sixel-tile';
 
 const width = 128;
@@ -52,4 +53,28 @@ test('scaled and offset tiles tolerate an interpolated boundary and an overlappi
     }
   }
   expect(hasSixelTile(bytes, width, 'renderer')).toBe(true);
+});
+
+test('a successfully painted retry cannot conceal an earlier renderer exception', async () => {
+  const errors: Error[] = [];
+  const page = {pageErrors: async () => errors};
+  let painted = false;
+  const probe = verifySixelOutput(page, async () => {
+    errors.push(new WebAssembly.CompileError('WebAssembly.instantiate() blocked by script-src'));
+    painted = hasSixelTile(snapshot(red, green), width, 'renderer');
+  });
+  await expect(probe).rejects.toThrow('WebAssembly.instantiate() blocked by script-src');
+  expect(painted).toBe(true);
+});
+
+test('a clean page accepts painted output and preserves a missing-image failure', async () => {
+  const page = {pageErrors: async () => []};
+  await verifySixelOutput(page, async () => {
+    expect(hasSixelTile(snapshot(blue, yellow), width, 'pty')).toBe(true);
+  });
+  await expect(
+    verifySixelOutput(page, async () => {
+      throw new Error('Missing renderer tile');
+    })
+  ).rejects.toThrow('Missing renderer tile');
 });
