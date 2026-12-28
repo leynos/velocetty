@@ -1,18 +1,26 @@
 /**
- * @file Seed one renderer error through Electron in a test-only process.
- * renderer-console.e2e.test.ts spawns this entry through Electron and expects
- * only the probe failure to reach the spawn driver's critical error list.
+ * @file Exercise the real Electron renderer error listener in a disposable window.
+ * spawn-console-probe.ts selects a console error or an inline script blocked by
+ * the loaded renderer policy. Both controls use the unchanged development entry.
  */
 import {app} from 'electron';
 import {fileURLToPath} from 'node:url';
 app.setAppPath(fileURLToPath(new URL('../../dist/app/', import.meta.url)));
 
+// Even if the policy regresses, the sentinel contains no executable statements.
+const inlineProbe = `(() => {
+  const sentinel = document.createElement('script');
+  sentinel.textContent = '/* renderer CSP positive control */';
+  document.head.append(sentinel);
+  sentinel.remove();
+})()`;
+const consoleProbe = 'console.warn("probe warning"); console.error("probe failure")\n//# sourceURL=console-probe.js';
+const probe = process.argv.includes('csp') ? inlineProbe : consoleProbe;
+
 app.once('browser-window-created', (_event, window) => {
   window.webContents.once('did-finish-load', async () => {
     try {
-      await window.webContents.executeJavaScript(
-        'console.warn("probe warning"); console.error("probe failure")\n//# sourceURL=console-probe.js'
-      );
+      await window.webContents.executeJavaScript(probe);
       // Let the window close handler tear down the PTY before Electron exits.
       app.quit();
     } catch (error) {

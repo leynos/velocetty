@@ -2018,7 +2018,20 @@ CSS and plug-ins still rely on inline styles. The parsed HTML contract in
 launch `dist/app/e2e-entry.mjs` instead of the package. The test calls
 `detectCspViolations` from `test/e2e/csp-violation-detection.ts` to check
 forwarded markers and `cleanupSpawnedProcess` from `test/e2e/spawn-output.ts`
-to close the child.
+to close the child. The normal launch must produce no CSP diagnostics. The
+`total init time` log is a diagnostic for local profiling. Its value varies
+with host load, and no consumer relies on the message or timing. Tests check
+renderer readiness instead of asserting that log.
+
+The positive control runs in a separate development window, even when the
+normal launch uses the packaged app. `test/e2e/spawn-console-probe.ts` starts
+`test/e2e/console-probe.mjs` with a disposable profile and a 30-second process
+timeout. After the real page loads, the fixture appends and removes an inline
+script containing only a comment. Chromium must block it under the page's own
+policy. The tracker reads both streams through process closure and must find
+exactly one forwarded inline-script violation. A raw Chromium diagnostic
+without the renderer marker does not count. The fixture leaves the built HTML
+and the production launch options unchanged.
 
 The RPC listener passes Electron's structured console event to
 `rendererConsoleErrorMarker` in `app/config/renderer-console-marker.ts`. Only
