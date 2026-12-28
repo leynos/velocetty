@@ -2174,6 +2174,9 @@ The harness in `test/replay/` uses these contracts.
 - `border.ts` drives delayed-wrap trials at viewport and scrolling-region
   margins. It writes directly to the parser and suspends application refits
   between the two writes so a resize cannot change the geometry mid-trial.
+- `BorderRunPorts` supplies `openProbe`, `openBackendMonitor`, `evidence` and
+  `logger`. The runner opens the live probe and backend monitor by default.
+  `cli.ts` supplies the file-backed evidence writer and console logger.
 - `run.ts` selects the border pass with the `border` `ReplaySelection` kind.
 
 #### Delayed wrap
@@ -2198,9 +2201,9 @@ for the migration and build its Electron entry. The runner passes
 
 ```bash
 SCRIPT="$PWD/test/replay/run.ts"
-git fetch origin pull/434/head
-git donkey issue-344-dom-check FETCH_HEAD --no-pull
-cd ../issue-344-dom-check
+git fetch origin pull/434/head:refs/remotes/origin/issue-344-dom-source
+git donkey issue-344-dom-check origin/issue-344-dom-source --no-pull
+cd "$(git worktree list --porcelain | sed -n 's/^worktree \(.*\/issue-344-dom-check\)$/\1/p')"
 bun install --frozen-lockfile
 make build-fast
 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT/dom" border dom
