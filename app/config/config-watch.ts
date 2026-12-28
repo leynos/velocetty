@@ -207,10 +207,11 @@ export const createConfigWatchRuntime = (dependencies: ConfigWatchDependencies):
     // subscriber that releases another one, or registers a new one, must not
     // change who is notified while this dispatch is in progress.
     const subscribersToNotify = new Set(watchers);
+    // A subscriber may throw or apply another configuration before returning.
+    reportConfigWarnings(dependencies);
     for (const {notify: notifySubscriber} of subscribersToNotify) {
       notifySubscriber();
     }
-    reportConfigWarnings(dependencies);
     emitKeymapsMarker(report, config.keymaps, markerSink);
   };
 
