@@ -17,6 +17,13 @@
 window. They no longer open `config.json5` in your external editor. The
 terminal keeps running, and opening the tab does not resize or restart it.
 
+## Move terminal styles to `css`
+
+Velocetty now warns when `termCSS` contains more than whitespace at the root or
+in a profile. The key has no effect. Move its rules to `css` and clear
+`termCSS` at the root and in every profile to stop the warning. See
+[Custom CSS](users-guide.md#custom-css).
+
 ## Returning to a terminal
 
 After closing Settings, switching tabs or restoring a hidden window, the pane
