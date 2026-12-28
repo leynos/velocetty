@@ -1,6 +1,5 @@
 /** @file Measure renderer frames and bytes submitted to each parser without retaining PTY content. */
 import type {Page} from 'playwright';
-import type {Terminal} from '@xterm/xterm';
 
 type Meter = {pending: number; peak: number; callbacks: number[]};
 declare global {

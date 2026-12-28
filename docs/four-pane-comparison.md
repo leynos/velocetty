@@ -12,6 +12,9 @@ recipes from #354. Set `RECAP` and `GRAPHICS` to their absolute worktree paths,
 `DATA` to the `Notcurses` data directory and `BAUD_DIR` to a fresh directory
 inside the evidence task. Run the following once to prepare the scripts. Keep
 these variables exported for the Electron process. Ensure Bun is on the path.
+Record SHA-256 digests of the wrappers, executable, packaged `app.asar` and
+fixture sources before each run. Use the same digests across paired runs except
+for the package under test.
 
 ```bash
 mkdir "$BAUD_DIR"
@@ -49,35 +52,79 @@ export LIBGL_ALWAYS_SOFTWARE=1
 bun test/replay/four-pane/run.ts "$PACKAGE" "$OUT" gpu-off 1800
 ```
 
-Substitute 0 seconds for a bounded sentinel smoke, or use `swiftshader` for
-software WebGL. The harness disables the Chromium sandbox for this isolated
-test. It uses a private React fibre to locate each xterm instance. A missing
-instance invalidates the run.
+Substitute 0 seconds for a bounded sentinel smoke, 12 seconds for one or two
+interaction samples, or 70 seconds for two scheduled transitions on a
+responsive host. Use `swiftshader` for software WebGL. The harness disables the
+Chromium sandbox for this isolated test. It uses a private React fibre to
+locate each xterm instance. A missing instance invalidates the run. Update
+notifications and automatic plug-in updates are disabled in the disposable
+profile to keep overlays out of the captures.
 
 ## How to read the recordings
 
 The startup checks send a distinct sentinel through each PTY, open three more
 tabs and check the original four buffers on return. The runner then launches
-the recap, Chafa, `Ratatui` and `Notcurses`. The dashboard receives 1, 2 and 3
-in rotation at ten-second intervals. Every sixth sample rotates focus, drags
-the divider, alternates zoom and background settings, minimizes and restores
-the window and replaces a split in an auxiliary tab. Late samples retain their
-actual elapsed times. They can bunch up after a stall.
+the recap, Chafa, `Ratatui` and `Notcurses`. Timing starts after all four
+workload markers appear in their respective panes. The dashboard receives 1, 2
+and 3 in rotation at ten-second intervals. Every sixth sample rotates focus,
+drags the divider, alternates zoom and background settings, minimizes and
+restores the window and replaces a split in an auxiliary tab. Compare
+`transition.before` with the resulting font sizes, backgrounds, device pixel
+ratios and add-on flags in `state`. The recorded global context count excludes
+lost contexts. These snapshots can miss transient peaks.
 
-Compare the independent pane crops and buffer lines at each minute. A hash
-identifies a capture, and cannot establish that a moving image is correct.
-Check for early shell prompts, empty crops, lost writes, frozen workloads and
-unexpected renderer changes. The recovery phase quits the dashboard, interrupts
-each job and sends four fresh shell sentinels. Inspect the `recovered` array
-even when the harness completed.
+The revised runner starts at most 180 samples in 1,800 seconds. A timer waking
+fractionally early at the deadline cannot start an extra transition. Late
+samples retain their elapsed times and can bunch up after a stall. Recovery
+quits the dashboard, interrupts each job and sends four fresh shell sentinels.
+Lost shells, ineffective drags, failed minimization, unknown pane renderers and
+excess sampled contexts fail the run. Inspect `events.json` and `samples.jsonl`
+for missing observations even on a completed run.
 
-The input timer ends after two animation frames. It includes automation
-overhead and cannot establish physical presentation time. Restore ends when the
-first pane is back on screen. Parser latency runs from xterm submission to
-callback. Pending bytes exclude the kernel PTY and IPC queues. Frame intervals
-include window transitions. Per-process working sets can double count shared
-pages. Heap readings cover the main process. Sampled context counts can miss
-transient peaks. These limitations apply to every build.
+### Check the presentation separately
+
+The revised runner crops the four visible pane wrappers from a single Electron
+content capture. It converts the CSS edges using the current browser zoom and
+insets one CSS pixel to exclude border rounding. This avoids including adjacent
+panes after zoom and avoids recording the portion of a backing canvas beyond
+its visible splitter. Compare the initial, restored, periodic, final and
+recovery PNG files with their SHA-256 digests and pane buffers. Look for early
+shell prompts, blank or frozen images and lost writes. Keep the first failing
+sample, its four crops, the corresponding key and the preceding sample as a
+compact reproduction.
+
+The original `inputToTwoFrames` timer remains available as a proxy. The new
+`presentation` distribution measures the elapsed time from sending the key
+through capture of the dashboard status animation. On the pinned registry the
+key starts a 300 ms slide on row nine (zero-based). After two animation frames,
+the probe polls for the slide for up to 900 ms from the keypress. It retains
+the left 80% of that row as `input-N-before.png` and `input-N-after.png`. A
+sample contributes only if the parser changed from a resting row to the slide,
+the region stayed fixed and the PNG changed. Missed responses remain `null` and
+increment `unobserved`. Inspect both crops. This is an application capture
+upper bound including automation overhead. It cannot measure physical scan-out.
+A missing observation is insufficient evidence of either success or dropped
+input.
+
+### Interpret the counters
+
+The event with `duration` stores nearest-rank p50, p95 and p99 alongside sample
+counts. `summary` aggregates each interval's frame and parser p95s. Those are
+distributions of interval p95s. The raw intervals include window transitions.
+Restore ends when the first pane is back on screen. Parser lag covers xterm
+submission through callback. Per-pane peaks count outstanding parser bytes.
+`batchBytes` counts decoded main-process PTY bytes awaiting flush across all
+mounted sessions, excluding the session identifiers. Neither counter covers
+kernel or IPC queues.
+
+`residentKiB` samples Linux process RSS from `/proc`. `workingSetKiB` uses
+Electron process metrics. Each sum can double count shared pages. Missing
+process readings exclude the interval from the corresponding distribution.
+Main-process and renderer V8 heap readings are bytes. The renderer reading uses
+the Chromium debugging protocol. For #322 and #317, retain the separate #316
+hidden-window evidence and the three paired idle repetitions required by
+[the baseline](baud-to-the-bone-baseline.md). Short controls cannot satisfy the
+20% performance rule.
 
 ## Packaged results, 26–27 December 2026
 
@@ -117,11 +164,13 @@ single-pane high-water mark. Memory figures are p95 in MiB.
 All 122 transitions changed the divider value and confirmed minimization. All
 16 recovery sentinels returned. The observed fallback stayed constant within
 each run with zero live WebGL contexts. All 488 periodic pane crops matched
-their stored SHA-256 digests and had more than two colours. This rules out flat
-captures but leaves exact moving-image parity unverified. There was no lost
-sentinel or excess context to identify a first bad checkpoint. Reproduce the
-startup and return checks with the zero-second command. Use 70 seconds for two
-scheduled transitions on a responsive host.
+their stored SHA-256 digests and had more than two colours. A later replay
+exposed a coordinate error in the original Playwright crops. After zoom, a
+dashboard capture included adjacent panes. The historical hashes establish file
+integrity only. Per-pane presentation needs a repeat with the revised Electron
+capture. There was no lost sentinel or excess context to identify a first bad
+checkpoint. Reproduce the startup and return checks with the zero-second
+command. Use 70 seconds for two scheduled transitions on a responsive host.
 
 The queue waited for one-minute load below 20 before each launch. Other builds
 and short GUI tests overlapped the first run. Disk pressure and CPU load varied
@@ -133,3 +182,140 @@ the separate 603-second 5.3 soak. A 6.0 SwiftShader launch stalled before the
 first checkpoint. Keep #423 as the rollback for 6.0 and #418 for the DOM
 change. Hardware WebGL, the full `Notcurses` sequence, native Windows and macOS
 packages and Arm targets remain unqualified.
+
+## Revised short controls, 28 December 2026
+
+The same WSL2 host ran a 12-second request for each package with the original
+box workload. Each run started all four workloads and recovered all four
+shells. The first transition changed the divider, confirmed minimization and
+changed the font from 10 to 11 pixels and the background to `#102438`. The
+recorded interval can exceed the request when an interaction stalls. These runs
+overlapped other host activity. A single sample cannot establish a performance
+threshold.
+
+| Package    | Mode        | Elapsed seconds | Captured responses / attempts | Sampled contexts |
+| ---------- | ----------- | --------------: | ----------------------------: | ---------------: |
+| 5.3 Canvas | GPU off     | 38.1            | 1 / 1                         | 0                |
+| 5.5 Canvas | GPU off     | 29.4            | 0 / 1                         | 0                |
+| 5.5 DOM    | GPU off     | 12.0            | 2 / 2                         | 0                |
+| 6.0 DOM    | GPU off     | 12.0            | 2 / 2                         | 0                |
+| 6.0 WebGL  | SwiftShader | 68.3            | 0 / 1                         | 2                |
+
+The SwiftShader run observed WebGL on panes two and four initially and three
+and four after the over-cap tab return. The dashboard area changed during its
+timed observation, so the sample was excluded. The 5.5 Canvas sample missed the
+slide. All 114 PNG files matched their hashes and contained more than two
+colours. The short controls helped refine the crop boundaries and the deadline
+check.
+
+A separate 6.0 GPU-off smoke used the FFmpeg-enabled build in #446. To
+reproduce it, use `target/notcurses-ffmpeg` in the workload wrapper and replace
+`-d 6` and the final `b` with `-d 0.1` and `kmug`. It captured Mojibake in the
+second pane and one of two dashboard responses in 12 seconds. All four shells
+recovered. These samples cannot verify all four graphics demos or substitute
+for the standalone #354 frame counts. Keep this variant separate from the
+historical box comparison.
+
+## Repeat with corrected crops, 28 December 2026
+
+**Hold release.** On Ibara, the same WSL2 host, each Linux x64 package ran for
+1,800 seconds with software rendering under Xvfb and IceWM. GPU acceleration
+was disabled. The four workloads used the same scripts and the box variant
+above. SHA-256 checks covered the executable, application archive and workload
+scripts before and after the runs. The archive column shows the first 16
+hexadecimal digits of the digest.
+
+Each launch followed six ten-second readings with one-minute load below 20.8
+and CPU usage below 60%. CPU affinity restricted the run to logical processors
+0–23. Other builds continued on the host. The replay soak overlapped the end of
+PR #423 and a second soak overlapped #434. The load columns give the number of
+ten-second readings and the median and maximum one-minute load. Delay is the
+largest difference in seconds between scheduled and actual sample start.
+
+| Package | Archive          | Readings | Load      | Delay |
+| ------- | ---------------- | -------- | --------- | ----- |
+| #405    | 555c363dc9310e02 | 184      | 18.7/38.2 | 39.99 |
+| #418    | cc58897814b504c2 | 183      | 32.2/56.9 | 46.35 |
+| #423    | 55bf71f570375575 | 183      | 30.2/79.5 | 0.01  |
+| #434    | 0f1cfc0978aff9cc | 183      | 19.8/44.5 | 0.01  |
+
+Each run returned all four shells and verified the recorded hashes and colour
+variation of 496 captures. All four panes retained the expected fallback at
+every sample, Canvas on #405 and #418 and DOM on #423 and #434. No sample
+showed a live WebGL context. A non-blank crop alone cannot confirm cell
+fidelity or rule out stale content.
+
+### Response and recovery
+
+Triples below give p50/p95/p99 in milliseconds. The presentation column
+includes only observed responses. The first gap is the zero-based sample index
+of the first missing observation. Each run supplied 30 restores, 180 two-frame
+measurements and 180 interval frame-time p95s.
+
+| Package | Samples | Observed | First gap | Presentation | Restore         | Two frames   | Frame p95     |
+| ------- | ------- | -------- | --------- | ------------ | --------------- | ------------ | ------------- |
+| #405    | 180     | 106      | 0         | 169/567/780  | 1465/3616/3911  | 79/1478/2166 | 250/1033/1317 |
+| #418    | 180     | 99       | 0         | 184/449/3206 | 1990/7077/10981 | 68/1304/3052 | 367/1383/1767 |
+| #423    | 180     | 174      | 88        | 160/367/439  | 119/347/361     | 42/134/250   | 33/83/183     |
+| #434    | 180     | 175      | 8         | 149/291/356  | 110/312/552     | 41/89/223    | 33/67/117     |
+
+### Memory and queues
+
+Each triple covers 180 samples. RSS and heaps are in MiB. The last column gives
+the outstanding main-process batch in bytes.
+
+| Package | RSS            | Main heap | Renderer heap | Batch bytes     |
+| ------- | -------------- | --------- | ------------- | --------------- |
+| #405    | 1207/1262/1286 | 19/20/21  | 41/55/58      | 175/24909/37771 |
+| #418    | 1241/1300/1319 | 19/20/21  | 40/55/57      | 555/21747/36983 |
+| #423    | 993/1010/1017  | 19/20/31  | 33/42/49      | 545/28228/36195 |
+| #434    | 968/993/1002   | 17/19/22  | 33/43/48      | 547/29084/36544 |
+
+Pane numbers follow recap, box demo, Chafa and dashboard order. The count
+covers non-empty parser intervals. Parser triples summarize interval p95s in
+milliseconds. Pending triples cover interval high-water marks in bytes.
+
+| Package | Pane | Intervals | Parser p95   | Pending bytes        |
+| ------- | ---- | --------- | ------------ | -------------------- |
+| #405    | 1    | 180       | 13/868/1357  | 1891/5568/7277       |
+| #405    | 2    | 167       | 15/757/1403  | 162805/422626/559187 |
+| #405    | 3    | 172       | 25/1186/2014 | 5014/13910/17754     |
+| #405    | 4    | 180       | 13/1057/2405 | 21697/73279/92886    |
+| #418    | 1    | 180       | 18/1288/2017 | 1866/7277/11465      |
+| #418    | 2    | 167       | 19/1781/3181 | 137564/543286/552053 |
+| #418    | 3    | 175       | 27/1759/2385 | 5014/18914/28758     |
+| #418    | 4    | 180       | 17/1538/2368 | 17961/93270/101346   |
+| #423    | 1    | 180       | 2/20/125     | 157/936/1253         |
+| #423    | 2    | 180       | 3/23/92      | 40500/97731/128910   |
+| #423    | 3    | 180       | 4/92/258     | 5014/5014/5014       |
+| #423    | 4    | 180       | 1/27/104     | 3495/8038/12896      |
+| #434    | 1    | 180       | 1/16/90      | 157/817/1263         |
+| #434    | 2    | 180       | 2/16/91      | 39790/96218/152445   |
+| #434    | 3    | 180       | 3/39/151     | 5014/5014/5014       |
+| #434    | 4    | 180       | 1/13/92      | 3080/6148/9112       |
+
+### Reproduce the first observation gaps
+
+Run the pinned workloads from the start. Keep the preceding sample where
+available and compare the two dashboard crops at the indicated step. The table
+shows the last ten hexadecimal digits of the matching before and after hashes.
+Both observations found the row at rest in every case.
+
+| Package | Step | Seconds | Key | Two frames (ms) | Crop digest |
+| ------- | ---- | ------- | --- | --------------- | ----------- |
+| #405    | 0    | 0       | 1   | 254             | 4a6ce2087c  |
+| #418    | 0    | 0       | 1   | 618             | 4a6ce2087c  |
+| #423    | 88   | 880     | 2   | 250             | d7c850bd38  |
+| #434    | 8    | 80      | 3   | 608             | 020d01aeca  |
+
+A 300 ms animation can finish before the first capture. The baseline already
+missed observations, so these gaps do not identify a first broken release. The
+DOM runs observed more responses than either Canvas run. Comparing only
+observed responses would exclude up to 81 attempts per build. The host load
+also varied during the runs. These results cannot clear the #318 threshold.
+
+Keep #322 and #317 open. Repeat on an idle machine with paired trials, check
+hardware WebGL and complete the packaged target smokes. Confirm that each pane
+presents the intended content, including after hidden-window recovery in #316.
+If 6.0 regresses, compare against the 5.5 DOM renderer in #423. Use PR #418 to
+isolate a regression introduced by removing Canvas.

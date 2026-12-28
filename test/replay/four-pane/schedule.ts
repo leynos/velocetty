@@ -1,4 +1,8 @@
 /** @file Run the packaged four-workload schedule with observable, bounded checkpoints. */
+import {summarize, counters} from './summary';
+import {interact} from './interaction';
+import {requirePanes, requireTransition, runningWorkloads, sampleDue} from './qualification';
+import {resources} from './resources';
 import {appendFile} from 'node:fs/promises';
 import {loadavg} from 'node:os';
 import path from 'node:path';
@@ -24,7 +28,7 @@ async function launchWorkloads(page: Page) {
     const name = names[i];
     console.log('Launching', name);
     await pane(page, i).click();
-    await page.keyboard.type('bash "$BAUD_DIR/' + name + '.sh"', {delay: 15});
+    await page.keyboard.type(`bash "$BAUD_DIR/${name}.sh"`, {delay: 15});
     await page.keyboard.press('Enter');
   }
 }
@@ -32,7 +36,7 @@ async function launchWorkloads(page: Page) {
 async function drag(page: Page, step: number) {
   const divider = page.locator('[aria-label="Resize panes"]').first();
   const box = await divider.boundingBox();
-  if (!box || box.height * box.width === 0) return 'no hit area';
+  if (!box || box.height * box.width === 0) throw new Error('Missing divider hit area');
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   const delta = step % 2 === 0 ? 18 : -18;
@@ -61,7 +65,7 @@ async function replaceAuxiliaryPane(page: Page) {
     ['Control+Shift+W', original]
   ] as const) {
     await page.keyboard.press(key);
-    await waitForCondition(async () => (await panes.count()) === total, 10_000, 'Auxiliary split failed ' + key);
+    await waitForCondition(async () => (await panes.count()) === total, 10_000, `Auxiliary split failed ${key}`);
     await Bun.sleep(500);
   }
 }
@@ -91,10 +95,7 @@ async function restore(page: Page) {
 }
 
 async function measure({app, page}: Run) {
-  const memory = await app.evaluate(({app: main}) => ({
-    workingSetKiB: main.getAppMetrics().map((item) => item.memory.workingSetSize),
-    mainHeap: process.memoryUsage().heapUsed
-  }));
+  const memory = await resources(app, page);
   const state = await samplePanes(page);
   const contexts = await liveContexts(page);
   return {memory, load: loadavg(), contexts, state, metrics: await drain(page)};
@@ -102,23 +103,38 @@ async function measure({app, page}: Run) {
 
 async function exercise(run: Run, step: number) {
   const {page, app, theme} = run;
+  const before = await samplePanes(page);
   await pane(page, step % 4).click();
   const divider = await drag(page, step);
   await page.keyboard.press(step % 2 === 0 ? 'Control+=' : 'Control+0');
   await theme(step % 2 === 0);
   const minimized = await minimize(app);
   const restored = await restore(page);
-  return {divider, minimized, restored};
+  return {
+    divider,
+    minimized,
+    restored,
+    focus: step % 4,
+    zoom: step % 2 === 0 ? 'in' : 'reset',
+    requestedTheme: step % 2 === 0 ? '#102438' : '#171717',
+    before: before.map(({webgl, canvas, dom, dpr, background, fontSize}) => ({
+      webgl,
+      canvas,
+      dom,
+      dpr,
+      background,
+      fontSize
+    }))
+  };
 }
 
-async function interact(page: Page, step: number) {
-  await pane(page, 3).click();
-  const begin = performance.now();
-  await page.keyboard.press(String(1 + (step % 3)));
-  await page.evaluate(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  );
-  return performance.now() - begin;
+// Bun timers can wake just before the requested interval. Keep the deadline
+// independent of work duration and avoid adding a spurious final interaction.
+async function waitUntil(deadline: number) {
+  while (performance.now() < deadline) {
+    const remaining = deadline - performance.now();
+    await Bun.sleep(Math.max(1, Math.ceil(remaining)));
+  }
 }
 
 /** Example: pass seconds=1800 after the startup checks for a reference run. */
@@ -126,29 +142,45 @@ export async function soak(run: Run) {
   const {page, folder, seconds} = run;
   await instrument(page);
   await launchWorkloads(page);
+  await waitForCondition(
+    async () => runningWorkloads(await samplePanes(page)),
+    45_000,
+    'Waiting for all four workload markers'
+  );
   const start = performance.now();
   const timings: number[] = [];
   const restores: number[] = [];
-  for (let step = 0; performance.now() - start < seconds * 1000; step++) {
+  const presentations: number[] = [];
+  const points = [];
+  for (let step = 0; sampleDue({step, elapsed: performance.now() - start, seconds}); step++) {
     console.log('Sampling', step);
     const elapsed = performance.now() - start;
     const transition = step % 6 === 0 ? await exercise(run, step / 6) : null;
     if (transition) restores.push(transition.restored);
-    const input = await interact(page, step);
+    const response = await interact(run, step, folder);
+    const {input, presentationMs} = response;
+    if (presentationMs !== null) presentations.push(presentationMs);
     timings.push(input);
     const sample = await measure(run);
-    const hashes = step % 6 === 0 ? await pictures(page, folder, 'sample-' + step) : [];
-    const record = {step, elapsed, input, transition, hashes, ...sample};
-    await appendFile(path.join(folder, 'samples.jsonl'), JSON.stringify(record) + '\n');
-    if (sample.contexts > 2 || sample.state.length !== 4) throw new Error('Unexpected pane or context count');
+    points.push(counters(sample));
+    const hashes = step % 6 === 0 ? await pictures(run, folder, `sample-${step}`) : [];
+    const record = {step, elapsed, input, response, transition, hashes, ...sample};
+    await appendFile(path.join(folder, 'samples.jsonl'), `${JSON.stringify(record)}\n`);
+    requirePanes(sample.state, sample.contexts);
+    if (transition) requireTransition(transition);
     const next = Math.min((step + 1) * 10_000, seconds * 1000);
-    await Bun.sleep(Math.max(0, start + next - performance.now()));
+    await waitUntil(start + next);
   }
   const duration = performance.now() - start;
   const final = await measure(run);
-  await pictures(page, folder, 'final');
+  requirePanes(final.state, final.contexts);
+  const hashes = await pictures(run, folder, 'final');
   return {
     duration,
+    summary: summarize(points),
+    hashes,
+    presentation: distribution(presentations),
+    unobserved: timings.length - presentations.length,
     inputToTwoFrames: distribution(timings),
     restores: distribution(restores),
     final

@@ -2,6 +2,8 @@
 import type {Terminal} from '@xterm/xterm';
 import type {Page} from 'playwright';
 import path from 'node:path';
+import {writeFile} from 'node:fs/promises';
+import {captureAreas, type Surface} from './captures';
 import {createHash} from 'node:crypto';
 
 declare global {
@@ -24,11 +26,15 @@ function observe(host: Element) {
       globalThis.measuredPanes ??= new WeakMap();
       globalThis.measuredPanes.set(host, term);
       const buffer = term.buffer.active;
+      const {theme = {}} = term.options;
       const lines = Array.from({length: term.rows}, (_, i) =>
         buffer.getLine(buffer.viewportY + i)?.translateToString(true)
       );
       return {
         webgl: Boolean(view.webglAddon),
+        dpr: devicePixelRatio,
+        fontSize: term.options.fontSize,
+        background: theme.background,
         canvas: Boolean(view.canvasAddon),
         dom: Boolean(host.querySelector('.xterm-rows')),
         cols: term.cols,
@@ -56,13 +62,24 @@ export async function samplePanes(page: Page) {
   return active.filter((pane) => pane !== undefined);
 }
 
-/** Example: retain each terminal crop independently of its buffer digest. */
-export async function pictures(page: Page, folder: string, label: string) {
-  const panes = page.locator('.term_wrapper:visible');
-  const results = [];
-  for (const index of [0, 1, 2, 3]) {
-    const png = await panes.nth(index).screenshot({path: path.join(folder, label + '-' + index + '.png')});
-    results.push(createHash('sha256').update(png).digest('hex'));
-  }
-  return results;
+/** Example: pictures(run, folder, 'initial') excludes mounted tabs that sit outside the client viewport. */
+export async function pictures(surface: Surface, folder: string, label: string) {
+  const areas = await surface.page.locator('.term_wrapper:visible').evaluateAll((elements) =>
+    elements
+      .map((element) => {
+        const {x, y, width, height} = element.getBoundingClientRect();
+        // Sample the visible pane even if xterm's canvas extends beyond the splitter
+        // during a resize. Inset the edge by one CSS pixel to omit border rounding.
+        return {x: x + 1, y: y + 1, width: width - 2, height: height - 2};
+      })
+      .filter((area) => area.x >= 0)
+  );
+  if (areas.length !== 4) throw new Error('Expected four capture areas');
+  const images = await captureAreas(surface, areas);
+  return Promise.all(
+    images.map(async (png, index) => {
+      await writeFile(path.join(folder, `${label}-${index}.png`), png);
+      return createHash('sha256').update(png).digest('hex');
+    })
+  );
 }

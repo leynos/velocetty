@@ -1,4 +1,6 @@
 /** @file Bounded packaged Linux control for the four-pane comparison. Run with a disposable Bash profile. */
+import type {Surface} from './captures';
+import {requirePanes, requireRecovery} from './qualification';
 import {soak} from './schedule';
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -18,11 +20,7 @@ const started = performance.now();
 const events: object[] = [];
 const panes = (page: Page) => page.locator('.term_wrapper:visible');
 async function count(page: Page, total: number) {
-  await waitForCondition(
-    async () => (await panes(page).count()) === total,
-    15_000,
-    'Expected ' + total + ' visible panes'
-  );
+  await waitForCondition(async () => (await panes(page).count()) === total, 15_000, `Expected ${total} visible panes`);
 }
 async function press(page: Page, key: string) {
   await page.keyboard.press(key);
@@ -41,29 +39,29 @@ async function mark(page: Page, index: number) {
     'Pane did not acquire focus'
   );
   // Concatenate at the shell so command echo cannot satisfy the sentinel.
-  await page.keyboard.type('echo PANE-' + index + "'-OK'", {delay: 20});
+  await page.keyboard.type(`echo PANE-${index}'-OK'`, {delay: 20});
   await press(page, 'Enter');
   await waitForCondition(
     async () => {
       const current = await samplePanes(page);
-      return current[index]?.lines.includes('PANE-' + index + '-OK') ?? false;
+      return current[index]?.lines.includes(`PANE-${index}-OK`) ?? false;
     },
     15_000,
-    'Missing sentinel in pane ' + index
+    `Missing sentinel in pane ${index}`
   );
 }
-async function checkpoint(page: Page, label: string) {
+async function checkpoint({page, app}: Surface, label: string) {
   const state = await samplePanes(page);
   if (state.length !== 4) throw new Error('Expected exactly four on-screen PTYs');
   const contexts = await liveContexts(page);
-  const hashes = await pictures(page, folder, label);
+  const hashes = await pictures({page, app}, folder, label);
   events.push({label, at: performance.now() - started, contexts, hashes, state});
-  if (contexts > 2) throw new Error('Context cap exceeded');
+  requirePanes(state, contexts);
   for (const [index, pane] of state.entries()) {
-    if (!pane.lines.includes('PANE-' + index + '-OK')) throw new Error('Lost sentinel: ' + index);
+    if (!pane.lines.includes(`PANE-${index}-OK`)) throw new Error(`Lost sentinel: ${index}`);
   }
 }
-async function run(page: Page) {
+async function run({page, app}: Surface) {
   await waitForRendererReady(page, 60_000);
   await page.locator('.xterm').first().click();
   await split(page, 'Control+Shift+D', 2);
@@ -71,7 +69,7 @@ async function run(page: Page) {
   await panes(page).first().click();
   await split(page, 'Control+Shift+E', 4);
   for (const index of [0, 1, 2, 3]) await mark(page, index);
-  await checkpoint(page, 'initial');
+  await checkpoint({page, app}, 'initial');
   for (const index of [1, 2, 3, 0]) await panes(page).nth(index).click();
   for (const key of ['Control+=', 'Control+0']) await press(page, key);
   for (const total of [1, 2, 3]) {
@@ -90,22 +88,23 @@ async function run(page: Page) {
     'Original pane did not return to the viewport'
   );
   events.push({visibleAfterMs: performance.now() - restore});
-  await checkpoint(page, 'restored');
+  await checkpoint({page, app}, 'restored');
 }
-async function recover(page: Page) {
+async function recover({page, app}: Surface) {
   await panes(page).nth(3).click();
   await page.keyboard.press('q');
   for (const index of [0, 1, 2, 3]) {
     await panes(page).nth(index).click();
     await press(page, 'Control+c');
     await Bun.sleep(400);
-    await page.keyboard.type('echo RETURN-' + index + "'-OK'", {delay: 20});
+    await page.keyboard.type(`echo RETURN-${index}'-OK'`, {delay: 20});
     await press(page, 'Enter');
   }
   await Bun.sleep(1000);
   const state = await samplePanes(page);
-  const recovered = state.map((pane, index) => pane.lines.includes('RETURN-' + index + '-OK'));
-  events.push({recovered, hashes: await pictures(page, folder, 'recovery')});
+  const recovered = state.map((pane, index) => pane.lines.includes(`RETURN-${index}-OK`));
+  events.push({recovered, state, hashes: await pictures({page, app}, folder, 'recovery')});
+  requireRecovery(recovered);
 }
 
 async function theme(alternate: boolean) {
@@ -115,6 +114,8 @@ async function theme(alternate: boolean) {
     contents: JSON.stringify({
       config: {
         shell: '/bin/bash',
+        disableAutoUpdates: true,
+        autoUpdatePlugins: false,
         backgroundColor: alternate ? '#102438' : '#171717',
         fontSize: 10,
         shellArgs: ['--noprofile', '--norc'],
@@ -140,10 +141,10 @@ try {
     const page = await app.firstWindow();
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1640, 1220));
     try {
-      await run(page);
+      await run({page, app});
       if (seconds) {
         events.push(await soak({page, app, folder, seconds, theme}));
-        await recover(page);
+        await recover({page, app});
       }
     } catch (error) {
       events.push({failure: await samplePanes(page).catch(() => [])});
