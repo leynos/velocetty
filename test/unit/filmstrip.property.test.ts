@@ -5,6 +5,7 @@
  */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
+import {pollForStableFinal} from '../replay/filmstrip-capture';
 import {classify, verifyPair, type Picture} from '../replay/filmstrip';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -18,33 +19,21 @@ const frame = (hash: string, captureCompletedAtMs: number): Picture => ({
 });
 const control: Picture[] = [frame('A', 10), frame('C', 110), frame('P', 210), frame('B', 310)];
 
-test('generated safe atomic strips retain concrete safe flags', () => {
+test('generated atomic and intermediate strips retain their concrete flags', () => {
+  const early = fc.integer({min: 0, max: 332});
+  const exposedHash = fc.constantFrom('C', 'D');
   fc.assert(
-    fc.property(fc.integer({min: 0, max: 332}), (captureAt) => {
-      const strip = [frame('A', captureAt), frame('A', captureAt + 333), frame('A', captureAt + 666), frame('B', 999)];
-      expect(classify(strip)).toEqual({
-        exposed: false,
-        intermediate: false,
-        captureCompletedBeforeDeadline: true,
-        finalFrameObserved: true
-      });
+    fc.property(early, exposedHash, (captureAt, clearHash) => {
+      const initial = frame('A', captureAt);
+      const partial = frame('A', captureAt + 666);
+      const final = frame('B', 999);
+      const timely = {captureCompletedBeforeDeadline: true, finalFrameObserved: true};
+      const atomic = [initial, frame('A', captureAt + 333), partial, final];
+      expect(classify(atomic)).toEqual({...timely, exposed: false, intermediate: false});
+      const interrupted = [initial, frame(clearHash, captureAt + 333), partial, final];
+      expect(classify(interrupted)).toEqual({...timely, exposed: true, intermediate: true});
     }),
     {numRuns: fastCheckRunCount(), seed: 424_001}
-  );
-});
-
-test('generated intermediate checkpoint hashes produce concrete exposed flags', () => {
-  fc.assert(
-    fc.property(fc.constantFrom('C', 'D'), (clearHash) => {
-      const strip = [frame('A', 10), frame(clearHash, 100), frame('A', 200), frame('B', 999)];
-      expect(classify(strip)).toEqual({
-        exposed: true,
-        intermediate: true,
-        captureCompletedBeforeDeadline: true,
-        finalFrameObserved: true
-      });
-    }),
-    {numRuns: fastCheckRunCount(), seed: 424_005}
   );
 });
 
@@ -97,5 +86,43 @@ test('strict comparison rejects generated sequences that reach the deadline', ()
       expect(() => verifyPair(control, sync, true)).toThrow('window');
     }),
     {numRuns: fastCheckRunCount(), seed: 424_004}
+  );
+});
+
+test('only a consecutive matching pair with a timely first capture qualifies', async () => {
+  const observation = fc.record({hash, matches: fc.boolean(), delay: fc.integer({min: 1, max: 600})});
+  await fc.assert(
+    fc.asyncProperty(fc.array(observation, {maxLength: 20}), async (entries) => {
+      let elapsed = 0;
+      const frames = entries.map(({hash, matches, delay}) => {
+        elapsed += delay;
+        return {hash, matches, captureCompletedAtMs: elapsed};
+      });
+      frames.push({hash: 'A', matches: false, captureCompletedAtMs: elapsed + 1000});
+      const expected = frames.findIndex((current, index) => {
+        const previous = frames[index - 1];
+        return (
+          index > 0 &&
+          previous.captureCompletedAtMs < 1000 &&
+          previous.matches &&
+          current.matches &&
+          previous.hash === current.hash
+        );
+      });
+      let calls = 0;
+      const result = await pollForStableFinal(
+        async () => frames[calls++],
+        (entry) => entry.matches,
+        1000
+      );
+      expect(result.finalFrameObserved).toBe(expected !== -1);
+      if (expected === -1) {
+        expect(frames.find((entry) => entry.captureCompletedAtMs >= 1000)).toBe(result.frame);
+        return;
+      }
+      expect(result.firstMatchingFrame).toBe(frames[expected - 1]);
+      expect(result.frame).toBe(frames[expected]);
+    }),
+    {seed: 3_452_026, numRuns: fastCheckRunCount()}
   );
 });

@@ -37,10 +37,14 @@ split clear sequence leaves an empty first line. The first byte of é leaves
 The control must expose at least one picture different from both endpoints.
 With synchronized updates enabled in 6.0, both intermediate pictures must still
 show `STABLE A`, even as the parser buffer changes. The final picture must
-match the control on two consecutive captures before the one-second deadline.
-The first match and the confirmation bound the observation interval. They do
-not measure the exact time of presentation. A slow capture can cross the
-deadline. Repeat on an idle display before diagnosing a leak.
+match an independently rendered B on two consecutive captures. The first image
+in that pair must finish before the one-second deadline. Confirmation may
+finish later. A transient match followed by a different image resets the pair.
+The reference uses one complete write and must differ from the same line
+without the final B glyph. The runner saves both reference images. The first
+match and the confirmation bound the observation interval. They do not measure
+the exact time of presentation. A slow capture can cross the deadline. Repeat
+on an idle display before diagnosing a leak.
 
 ## Packaged observations
 

@@ -4,6 +4,7 @@
  * or confusing a requested xterm generation with the loaded runtime.
  */
 import {expect, test} from 'bun:test';
+import path from 'node:path';
 import {artifactPathFor, parseProbeArguments, requireMatchingRevision} from '../replay/launch';
 
 test('parses the required fields for one packaged pass', () => {
@@ -53,6 +54,8 @@ test('identifies the xterm generation from runtime capabilities and rejects a wr
 
 test('selects the exact artifact loaded by packaged and development launches', () => {
   expect(artifactPathFor('packaged', '/opt/velocetty/resources/app.asar')).toBe('/opt/velocetty/resources/app.asar');
-  expect(artifactPathFor('dist/app/e2e-entry.mjs', '/work/dist/app')).toBe('/work/dist/app/renderer/bundle.js');
+  expect(artifactPathFor('dist/app/e2e-entry.mjs', '/work/dist/app')).toBe(
+    path.resolve('/work/dist/app/renderer/bundle.js')
+  );
   expect(() => artifactPathFor('packaged', '/opt/velocetty/resources/app')).toThrow('Expected packaged app.asar');
 });

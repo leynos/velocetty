@@ -3,6 +3,7 @@
  * captureRecord drives the terminal and returns buffers; persistence and report
  * adapters keep file writes, parser assertions and logging outside this loop.
  */
+import {writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import type {Page} from 'playwright';
@@ -10,7 +11,7 @@ import {pollForStableFinal} from './filmstrip-capture';
 import {filmstripWrites, matchesFinal, expectedCheckpoints, requireRendererMatch, type JsonObject} from './filmstrip';
 import {parseProbeArguments, runProbe} from './launch';
 import {detectRenderer} from './filmstrip-queries';
-import {persistFilmstripFrames, type CapturedFrame, type PersistedFrame} from './filmstrip-persistence';
+import {persistFilmstripFrames, type CapturedFrame} from './filmstrip-persistence';
 import {finishFilmstripCycle} from './filmstrip-report';
 import {hide} from './surfaces';
 
@@ -23,13 +24,6 @@ type RecordResult = {
     lastCapture: {captureStartedAtMs: number; captureCompletedAtMs: number};
   };
 };
-
-/** Example: finalHash(savedFrames) links the sync run to the control endpoint. */
-function finalHash(frames: readonly PersistedFrame[]) {
-  const final = frames.at(3);
-  if (!final) throw new Error('Missing final control screenshot');
-  return final.hash;
-}
 
 /** Example: write(page, [195]) submits one encoded UTF-8 byte through xterm. */
 async function write(page: Page, data: string | number[]) {
@@ -65,8 +59,24 @@ async function capture(page: Page): Promise<Omit<CapturedFrame, 'deadlineAtMs' |
   };
 }
 
+// Draw B independently in one complete write, then verify that adding
+// the final glyph changed the pixels at this exact renderer and size.
+async function endpointReference(page: Page, prefix: string) {
+  await write(page, '\x1B[?25l\x1B[2J\x1B[HREADY é ');
+  const withoutB = await capture(page);
+  await write(page, '\x1B[2J\x1B[HREADY é B');
+  const first = await capture(page);
+  const confirmation = await capture(page);
+  await writeFile(`${prefix}-reference.png`, first.png);
+  await writeFile(`${prefix}-without-b.png`, withoutB.png);
+  if (first.text !== expectedCheckpoints[3] || !matchesFinal(confirmation, withoutB.hash, first.hash)) {
+    throw new Error('Unstable or indistinguishable B reference');
+  }
+  return first.hash;
+}
+
 /** Example: captureRecord(page, true, endpointHash) returns four in-memory synchronized frames. */
-async function captureRecord(page: Page, sync: boolean, expectedFinalHash?: string): Promise<RecordResult> {
+async function captureRecord(page: Page, sync: boolean, expectedFinalHash: string): Promise<RecordResult> {
   const writes = filmstripWrites(sync);
   await write(page, writes.initial);
   const firstCapture = await capture(page);
@@ -95,7 +105,7 @@ async function captureRecord(page: Page, sync: boolean, expectedFinalHash?: stri
     deadlineAtMs
   );
   const final: CapturedFrame = {
-    ...observedFinal.frame,
+    ...(observedFinal.finalFrameObserved ? observedFinal.firstMatchingFrame : observedFinal.frame),
     deadlineAtMs,
     finalFrameObserved: observedFinal.finalFrameObserved
   };
@@ -131,15 +141,17 @@ await runProbe(options, async ({page, app, destination, actual, revision, rounds
       await page.waitForTimeout(750);
       requireRendererMatch(actual, await detectRenderer(page));
       const prefix = path.join(destination, `${cycle}-${mode}`);
-      const controlCapture = await captureRecord(page, false);
+      const endpointHash = await endpointReference(page, prefix);
+      const controlCapture = await captureRecord(page, false, endpointHash);
       const control = await persistFilmstripFrames(`${prefix}-control`, controlCapture.frames);
-      const syncCapture = await captureRecord(page, true, finalHash(control));
+      const syncCapture = await captureRecord(page, true, endpointHash);
       const synchronized = await persistFilmstripFrames(`${prefix}-sync`, syncCapture.frames);
       const report = {
         actual,
         revision,
         build,
         mode,
+        endpointHash,
         expected: expectedCheckpoints,
         timebase: {clock: 'performance.now()', epochMs: performance.timeOrigin, deadlineMs},
         control,

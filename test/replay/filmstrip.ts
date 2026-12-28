@@ -55,13 +55,18 @@ export function classify([a, clear, partial, b]: Picture[]) {
   };
 }
 
+function requireSensitiveControl(control: readonly Picture[]) {
+  if (!control[3].finalFrameObserved) throw new Error('Unconfirmed control endpoint');
+  if (!classify([...control]).intermediate) throw new Error('Insensitive positive control');
+}
+
 function sameEndpoints(control: readonly Picture[], sync: readonly Picture[]) {
   return control[0].hash === sync[0].hash && control[3].hash === sync[3].hash;
 }
 
 /** Example: compare the unbracketed control against the bracketing run at the same geometry. */
 export function verifyPair(control: readonly Picture[], sync: readonly Picture[], strict: boolean) {
-  if (!classify([...control]).intermediate) throw new Error('Insensitive positive control');
+  requireSensitiveControl(control);
   if (!sameEndpoints(control, sync)) throw new Error('Endpoints differ');
   const result = classify([...sync]);
   if (!strict) return result;
@@ -89,8 +94,7 @@ export function filmstripWrites(sync: boolean) {
   };
 }
 
-/** Example: the control needs changed pixels, while the paired run must match that recorded endpoint. */
-export function matchesFinal(frame: {hash: string; text: string | null}, initial: string, control?: string) {
-  if (frame.text !== expectedCheckpoints[3]) return false;
-  return control === undefined ? frame.hash !== initial : frame.hash === control;
+/** Example: a stale partial image fails even if the parser has already reached B. */
+export function matchesFinal(frame: {hash: string; text: string | null}, initial: string, reference: string) {
+  return frame.text === expectedCheckpoints[3] && frame.hash !== initial && frame.hash === reference;
 }

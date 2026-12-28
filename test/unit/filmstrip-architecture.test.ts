@@ -95,3 +95,38 @@ test('cycle completion writes evidence before validating and emitting the report
   expect(result).toMatchObject({exposed: false, intermediate: false, finalFrameObserved: true});
   expect(events).toEqual(['write:/run/3.json', 'report:initial:false']);
 });
+
+function exposedCycle(
+  revision: '5.5' | '6.0',
+  synchronized = persistedPictures('ACPB'),
+  control = persistedPictures('ACPB')
+) {
+  return finishFilmstripCycle(
+    {
+      reportFile: 'unused.json',
+      report: {},
+      mode: 'initial',
+      control,
+      synchronized,
+      revision
+    },
+    {writeJson: async () => {}, report: () => {}}
+  );
+}
+
+test('the report rejects exposed frames only on xterm 6', async () => {
+  await expect(exposedCycle('6.0')).rejects.toThrow('Partial frame visible');
+  await expect(exposedCycle('5.5')).resolves.toMatchObject({exposed: true});
+});
+
+test('the report rejects parser mismatches before comparing pixels', async () => {
+  const synchronized = persistedPictures('AAAB');
+  synchronized[2].text = 'missing';
+  await expect(exposedCycle('6.0', synchronized)).rejects.toThrow('frame-2.png');
+});
+
+test('the report checks control text even when synchronized text matches', async () => {
+  const control = persistedPictures('ACPB');
+  control[1].text = 'missing';
+  await expect(exposedCycle('6.0', persistedPictures('AAAB'), control)).rejects.toThrow('frame-1.png');
+});

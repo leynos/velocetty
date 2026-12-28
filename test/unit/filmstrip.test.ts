@@ -210,10 +210,36 @@ for (const synchronized of [true, false]) {
 
 test('a final frame requires the parser endpoint and the applicable pixel comparison', () => {
   const frame = {hash: 'b', text: 'READY é B'};
-  expect(matchesFinal(frame, 'a')).toBe(true);
-  expect(matchesFinal(frame, 'b')).toBe(false);
+  expect(matchesFinal({...frame, hash: 'partial'}, 'a', 'b')).toBe(false);
+  expect(matchesFinal(frame, 'b', 'b')).toBe(false);
   expect(matchesFinal(frame, 'a', 'b')).toBe(true);
   expect(matchesFinal(frame, 'a', 'c')).toBe(false);
   expect(matchesFinal({...frame, text: null}, 'a', 'b')).toBe(false);
-  expect(matchesFinal({...frame, text: 'READY '}, 'a')).toBe(false);
+  expect(matchesFinal({...frame, text: 'READY '}, 'a', 'b')).toBe(false);
+});
+
+test('a late confirmation preserves the time of the first frame in the confirmed pair', async () => {
+  const frames = [
+    {hash: 'B', captureCompletedAtMs: 100},
+    {hash: 'partial', captureCompletedAtMs: 140},
+    {hash: 'B', captureCompletedAtMs: 950},
+    {hash: 'B', captureCompletedAtMs: 1020}
+  ];
+  const pending = [...frames];
+  const result = await pollForStableFinal(
+    async () => {
+      const next = pending.shift();
+      if (!next) throw new Error('Excess capture');
+      return next;
+    },
+    ({hash}) => hash === 'B',
+    1000
+  );
+  expect(result).toEqual({frame: frames[3], firstMatchingFrame: frames[2], finalFrameObserved: true});
+});
+
+test('two identical partial images cannot qualify as a control endpoint', () => {
+  const partial = strip('ACPP');
+  partial[3].finalFrameObserved = false;
+  expect(() => verifyPair(partial, strip('AAAP'), true)).toThrow('Unconfirmed control endpoint');
 });
