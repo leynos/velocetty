@@ -1,6 +1,7 @@
 /** @file Creates and manages the main application window. */
 import type {SshLaunch} from '../utils/ssh-launch';
-import {type OpenQueue, reportLaunchFailure} from '../window-opens';
+import type {OpenQueue} from '../window-opens';
+import {reportLaunchFailure} from '../launch-failure';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';

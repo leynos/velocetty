@@ -836,6 +836,11 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The desktop adapter reports cold queue counts when adding and draining
+requests. Invalid SSH links are rejected before queueing. The queue does not
+discard accepted cold requests. `app/launch-failure.ts` owns the local session
+fallback and the failure notification.
+
 The main-process `notificationLink` schema in `app/utils/notification-link.ts`
 accepts only HTTP and HTTPS links. A rejected link leaves the notification text
 visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
@@ -843,8 +848,9 @@ visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
 
 The SSH activation path starts in `app/desktop-opens.ts` before asynchronous
 configuration. Windows and Linux start separate processes. Each checks its own
-final launch argument with `sshArgument` in `app/utils/ssh-arguments.ts`. There
-is no single-instance lock. macOS delivers `open-url`. In
+final launch argument for an `ssh://` prefix with `sshArgument` in
+`app/utils/ssh-arguments.ts`. The URL parser rejects more than 2048 characters.
+There is no single-instance lock. macOS delivers `open-url`. In
 `app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
 platform and system root. `sshLaunch` validates the URL and supplies separate
 arguments for the selected executable. A refusal leaves the default session
@@ -883,8 +889,12 @@ The dispatcher reaches every surface that runs a command:
   full parameter order is shown below.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, opens, fn?, profileName)
   ```
+
+  The `opens: OpenQueue` argument comes from `createOpenQueue` in
+  `app/window-opens.ts`. Passing it into `newWindow` binds queued desktop
+  activations to the window before the renderer initializes.
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
