@@ -1,4 +1,9 @@
-/** @file Resolve the active shell without assuming that the launch command still owns the PTY. */
+/**
+ * @file Resolve the foreground ShellTarget consumed by shell-quoting.ts.
+ *
+ * session-input.ts queries the live PTY because a nested process can supersede
+ * the launch shell. A failed lookup returns a reason without writing or logging.
+ */
 import {unverifiedConpty, type ShellTarget} from './shell-quoting';
 
 export type DropSession = {

@@ -1,7 +1,7 @@
 /** @file Route renderer data events to the selected session and record only actual writes. */
 import type {MainEvents} from '@shared/types/common';
 import {lookupForeground, type DropSession, type ForegroundPorts} from '../utils/foreground-shell';
-import {quoteShellLiteral, type Report} from '../utils/shell-quoting';
+import {literalResult, type Report} from '../utils/shell-quoting';
 
 type InputPorts = ForegroundPorts & {report: Report};
 
@@ -12,13 +12,16 @@ export function insertDroppedPath(session: DropSession, value: string, ports: In
     ports.report(result.reason, 'unknown');
     return false;
   }
-  const literal = quoteShellLiteral(value, result.shell, ports.report);
-  if (!literal) return false;
-  session.write(literal);
+  const literal = literalResult(value, result.shell);
+  if (literal.kind === 'refused') {
+    ports.report(literal.reason, literal.shell);
+    return false;
+  }
+  session.write(literal.text);
   return true;
 }
 
-type SessionInputPorts = InputPorts & {
+export type SessionInputPorts = InputPorts & {
   sessions: ReadonlyMap<string, DropSession>;
   now: () => number;
   record: (uid: string, elapsed: number) => void;

@@ -1163,8 +1163,17 @@ platform, Linux foreground reader, clock, latency recorder and refusal
 reporter. Ordinary input passes through unchanged. For `escaped: true`,
 `insertDroppedPath` calls `lookupForeground` in
 `app/utils/foreground-shell.ts`. It returns a shell target or an explicit
-failure reason. The `foregroundShell` adapter in `app/utils/shell-literal.ts`
-keeps the nullable interface for callers that only need a target.
+failure reason. `literalResult` in `app/utils/shell-quoting.ts` returns either
+literal text or a refusal with a bounded reason and shell name.
+`insertDroppedPath` reports a refusal or writes the literal once.
+
+`app/ui/window-session-ports.ts` supplies the PTY factory, plug-in decorators,
+host directory readers, clock and diagnostics. `app/ui/session-options.ts`
+validates the renderer request before decoration. The window registers only the
+decorated session ID and uses it for output, renderer events and exit cleanup.
+A duplicate ID triggers a notification before PTY creation, leaving the live
+session intact. Run `bun test test/unit/window-sessions.test.ts` to exercise
+the registry through an in-memory RPC adapter.
 
 On Linux, `app/utils/linux-foreground.ts` reads the PTY leader's foreground
 group from field eight of its procfs stat record. A missing group or unreadable
@@ -1174,8 +1183,7 @@ uses a restricted set of ordinary paths in double quotes. Expansion syntax,
 double quotes and trailing or consecutive backslashes prevent insertion,
 including UNC paths.
 
-For a recognized shell, `quoteShellLiteral` in `app/utils/shell-quoting.ts`
-applies these rules.
+For a recognized shell, `literalResult` applies these rules.
 
 - sh, bash, zsh, dash, ksh and ash receive `O'Brien` as `'O'\''Brien'`.
 - powershell and pwsh receive `O'Brien` as `'O''Brien'`. U+2018 through

@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {insertDroppedPath} from '../../app/ui/session-input';
-import {quoteShellLiteral, unverifiedConpty} from '../../app/utils/shell-literal';
+import {literalResult, unverifiedConpty} from '../../app/utils/shell-quoting';
 
 const safeText = fc.string({unit: 'binary'}).filter((text) => !/\p{Cc}/u.test(text));
 const names = fc
@@ -15,10 +15,14 @@ const ignore = () => {};
 test('PowerShell and POSIX literal delimiters round-trip without changing the path', () => {
   fc.assert(
     fc.property(names, (value) => {
-      const ps = quoteShellLiteral(value, 'pwsh');
+      const powershell = literalResult(value, 'pwsh');
+      if (powershell.kind === 'refused') throw new Error(powershell.reason);
+      const ps = powershell.text;
       expect(ps).toMatch(/^'(?:[^'‘’‚‛]|''|‘‘|’’|‚‚|‛‛)*'$/u);
       expect(ps.slice(1, -1).replaceAll(/(['‘’‚‛])\1/gu, '$1')).toBe(value);
-      const sh = quoteShellLiteral(value, 'sh');
+      const posix = literalResult(value, 'sh');
+      if (posix.kind === 'refused') throw new Error(posix.reason);
+      const sh = posix.text;
       const apostrophe = String.raw`'\''`;
       expect(sh).toBe(`'${value.split("'").join(apostrophe)}'`);
       expect(sh.slice(1, -1).replaceAll(apostrophe, "'")).toBe(value);
@@ -33,7 +37,7 @@ test('every supported family refuses Unicode controls anywhere in the path', () 
     fc.property(names, code, names, (start, control, end) => {
       const value = start + String.fromCodePoint(control) + end;
       for (const shell of ['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'powershell', 'pwsh', 'cmd.exe']) {
-        expect(quoteShellLiteral(value, shell, ignore)).toBe('');
+        expect(literalResult(value, shell)).toMatchObject({kind: 'refused', reason: 'control-character'});
       }
     }),
     options
@@ -44,7 +48,9 @@ test('cmd accepts only unambiguous double-quoted names', () => {
   fc.assert(
     fc.property(names, (value) => {
       const refused = ['!', '%', '"'].some((symbol) => value.includes(symbol));
-      expect(quoteShellLiteral(value, 'cmd', ignore)).toBe(refused ? '' : `"${value}"`);
+      expect(literalResult(value, 'cmd')).toEqual(
+        refused ? {kind: 'refused', reason: 'cmd-expansion', shell: 'cmd'} : {kind: 'literal', text: `"${value}"`}
+      );
     }),
     options
   );
@@ -77,7 +83,7 @@ test('ConPTY writes only one unchanged double-quoted argument or nothing', () =>
   );
   fc.assert(
     fc.property(values, (value) => {
-      const literal = quoteShellLiteral(value, unverifiedConpty, ignore);
+      const result = literalResult(value, unverifiedConpty);
       const writes: string[] = [];
       const session = {shell: 'pwsh', pty: {process: 'bash'}, write: (data: string) => writes.push(data)};
       const wrote = insertDroppedPath(session, value, {
@@ -87,10 +93,10 @@ test('ConPTY writes only one unchanged double-quoted argument or nothing', () =>
           throw new Error('Unexpected lookup');
         }
       });
-      expect(wrote).toBe(Boolean(literal));
-      expect(writes).toEqual(literal ? [literal] : []);
-      if (literal) {
-        expect(literal).toBe(`"${value}"`);
+      expect(wrote).toBe(result.kind === 'literal');
+      expect(writes).toEqual(result.kind === 'literal' ? [result.text] : []);
+      if (result.kind === 'literal') {
+        expect(result.text).toBe(`"${value}"`);
         expect(value).not.toMatch(/["%!$`^&|<>;\p{Cc}]|\\\\|\\$/u);
       }
     }),

@@ -1,190 +1,134 @@
-/** @file Bind one window's PTY lifecycle and input events to its session registry. */
-import {existsSync} from 'node:fs';
-import path from 'node:path';
-import {app} from 'electron';
-import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
-import {v4 as uuidv4} from 'uuid';
-import {z} from 'zod';
-
-import type {sessionExtraOptions} from '@shared/types/common';
+/**
+ * @file Register one window's session RPC handlers and own the session registry.
+ *
+ * window.ts supplies the registry and the adapters from window-session-ports.ts.
+ * Session creation uses the decorated identifier consistently for output,
+ * renderer events and cleanup. Session input follows the same registry.
+ */
+import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
-import {createSessionInputHandler} from './session-input';
-import {linuxForeground} from '../utils/linux-foreground';
-import {asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
-import {homeDirectory} from '../config/paths';
-import {decorateSessionOptions, decorateSessionClass} from '../plugins';
-import type createRPC from '../rpc';
-import Session from '../session';
-import type {SessionOutputRouter} from '../session-output-router';
-import {clock} from '../utils/clock';
-import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
+import {createSessionInputHandler, type SessionInputPorts} from './session-input';
+import {InvalidSessionExtraOptionsError, parseSessionExtraOptions} from './session-options';
+import type {DropSession} from '../utils/foreground-shell';
+import {asProfileId, asSessionId} from '../utils/shared-ids';
 import {
-  launchWorkingDirectory as selectLaunchDirectory,
-  preservedWorkingDirectory as selectPreservedDirectory
+  launchWorkingDirectory,
+  preservedWorkingDirectory,
+  type DirectoryPaths,
+  type PreservedDirectoryPorts
 } from '../utils/session-working-directory';
 
-class InvalidSessionExtraOptionsError extends Error {
-  readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
-
-  constructor(message: string) {
-    super(message);
-    this.name = 'InvalidSessionExtraOptionsError';
-  }
-}
-
-const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
-  .object({
-    cwd: z.string().optional(),
-    splitDirection: z.enum(['HORIZONTAL', 'VERTICAL']).optional(),
-    activeUid: z.string().transform(asSessionId).nullable().optional(),
-    isNewGroup: z.boolean().optional(),
-    rows: z.number().optional(),
-    cols: z.number().optional(),
-    shell: z.string().optional(),
-    shellArgs: z.array(z.string()).optional(),
-    profile: z.string().transform(asProfileId).optional()
-  })
-  .strict();
-
-const parseSessionExtraOptions = (payload: sessionExtraOptions = {}): sessionExtraOptions => {
-  const parsed = sessionExtraOptionsSchema.safeParse(payload);
-  if (parsed.success) return parsed.data;
-
-  const [issue] = parsed.error.issues;
-  if (issue.code === 'unrecognized_keys') {
-    throw new InvalidSessionExtraOptionsError(`Session option "${issue.keys.join(', ')}" is not supported.`);
-  }
-
-  if (issue.path.length > 0) {
-    throw new InvalidSessionExtraOptionsError(`Session option "${String(issue.path[0])}" is invalid: ${issue.message}`);
-  }
-
-  throw new InvalidSessionExtraOptionsError('Session options payload must be an object.');
+type SessionEvents = 'new' | 'exit' | 'resize' | 'data' | 'info renderer';
+type SessionReplies = 'session add' | 'session exit' | 'add notification';
+export type SessionRpc = {
+  on<K extends SessionEvents>(event: K, handler: (value: MainEvents[K]) => void): void;
+  emit<K extends SessionReplies>(event: K, value: RendererEvents[K]): void;
 };
 
-/** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
-function launchWorkingDirectory(configuredDirectory: string | undefined): string {
-  return selectLaunchDirectory(
-    {argument: process.argv[1], platform: process.platform, configuredDirectory, homeDirectory},
-    path
-  );
-}
+type WindowPty = DropSession & {
+  profile: string;
+  pty: {process: string; pid: number} | null;
+  on(event: 'exit', handler: () => void): void;
+  exit(): void;
+  resize(size: {cols: number; rows: number}): void;
+};
 
-/** Carries a matching pane's valid directory into a new session. Example: preservedWorkingDirectory(cfg, active, profile). */
-function preservedWorkingDirectory(cfg: configOptions, active: Session | undefined, profile: string): string {
-  return selectPreservedDirectory(
-    {preserveCWD: cfg.preserveCWD, active, profile},
-    {
-      isAbsolute: path.isAbsolute,
-      exists: existsSync,
-      read: getWorkingDirectoryFromPID,
-      reportReadError: (error) => console.error(error)
-    }
-  );
-}
+type SessionOptions = sessionExtraOptions & {uid: SessionId; profile: ProfileId};
+export type SessionPorts<S extends WindowPty> = {
+  nextId(): string;
+  profileConfig(profile: string): Pick<configOptions, 'workingDirectory' | 'shell' | 'shellArgs'>;
+  decorate(options: SessionOptions): SessionOptions;
+  create(options: SessionOptions): S;
+  launchArgument(): string | undefined;
+  homeDirectory: string;
+  paths: DirectoryPaths;
+  directories: PreservedDirectoryPorts;
+  input: Omit<SessionInputPorts, 'sessions'>;
+  rendererInfo(info: MainEvents['info renderer']): void;
+  forgetRenderer(uid: string): void;
+};
 
-type WindowSessions = {
-  rpc: ReturnType<typeof createRPC>;
-  sessions: Map<string, Session>;
-  outputRouter: SessionOutputRouter;
+type WindowSessions<S extends WindowPty> = {
+  rpc: SessionRpc;
+  sessions: Map<string, S>;
+  outputRouter: {attach(uid: string, session: S): void};
   profileName: string;
-  configuration: () => configOptions;
+  configuration: () => Pick<configOptions, 'preserveCWD'>;
+  ports: SessionPorts<S>;
 };
 
-/** Read the latest configuration per request. Example: registerWindowSessions({...ports, configuration: () => cfg}). */
-export function registerWindowSessions({rpc, sessions, outputRouter, profileName, configuration}: WindowSessions) {
-  function createSession(extraOptions: sessionExtraOptions = {}) {
-    const uid = uuidv4();
-    const extraOptionsFiltered = parseSessionExtraOptions(extraOptions);
-
-    const profile = extraOptionsFiltered.profile || profileName;
-    const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
-    const cwd = preservedWorkingDirectory(configuration(), activeSession, profile);
-    const profileCfg = app.plugins.getDecoratedConfig(profile);
-    const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory);
-
-    // remove the rows and cols, the wrong value of them will break layout when init create
-    const defaultOptions = Object.assign(
-      {
-        cwd: cwd || workingDirectory,
-        splitDirection: undefined,
-        shell: profileCfg.shell,
-        shellArgs: [...profileCfg.shellArgs]
-      },
-      extraOptionsFiltered,
-      {
-        profile: asProfileId(extraOptionsFiltered.profile || profileName),
-        uid: asSessionId(uid)
-      }
-    );
-    const options = decorateSessionOptions(defaultOptions);
-    const DecoratedSession = decorateSessionClass(Session);
-    const session = new DecoratedSession(options);
-    sessions.set(uid, session);
-    return {session, options};
-  }
-
-  rpc.on('new', (extraOptions) => {
-    try {
-      const {session, options} = createSession(extraOptions);
-
-      sessions.set(options.uid, session);
-      outputRouter.attach(options.uid, session);
-      rpc.emit('session add', {
-        rows: options.rows,
-        cols: options.cols,
-        uid: asSessionId(options.uid),
-        splitDirection: options.splitDirection,
-        shell: session.shell,
-        pid: session.pty ? session.pty.pid : null,
-        activeUid: options.activeUid ? asSessionId(options.activeUid) : undefined,
-        profile: asProfileId(options.profile)
-      });
-
-      session.on('exit', () => {
-        rpc.emit('session exit', {uid: asSessionId(options.uid)});
-        unsetRendererType(asRendererUid(options.uid));
-        sessions.delete(options.uid);
-      });
-    } catch (error) {
-      if (error instanceof InvalidSessionExtraOptionsError) {
-        rpc.emit('add notification', {
-          text: `Unable to create session: ${error.message}`,
-          url: '',
-          dismissable: true
-        });
-        return;
-      }
-
-      throw error;
-    }
-  });
-
-  rpc.on('exit', ({uid}) => {
-    const session = sessions.get(uid);
-    if (session) {
-      session.exit();
-    }
-  });
-  rpc.on('resize', ({uid, cols, rows}) => {
-    const session = sessions.get(uid);
-    if (session) {
-      session.resize({cols, rows});
-    }
-  });
-  rpc.on(
-    'data',
-    createSessionInputHandler({
-      sessions,
-      platform: process.platform,
-      foregroundExecutable: linuxForeground,
-      report: (reason, shell) => console.warn('[Session] Refused dropped path', {reason, shell}),
-      now: clock.now,
-      record: (uid, elapsed) => recordInputSendToWriteLatency(asRendererUid(uid), elapsed)
-    })
+function sessionOptions<S extends WindowPty>(
+  {sessions, profileName, configuration, ports}: WindowSessions<S>,
+  request: sessionExtraOptions
+): SessionOptions {
+  const uid = asSessionId(ports.nextId());
+  const options = parseSessionExtraOptions(request);
+  const profile = asProfileId(options.profile || profileName);
+  const active = options.activeUid ? sessions.get(options.activeUid) : undefined;
+  const cwd = preservedWorkingDirectory({preserveCWD: configuration().preserveCWD, active, profile}, ports.directories);
+  const {workingDirectory, shell, shellArgs} = ports.profileConfig(profile);
+  const fallback = launchWorkingDirectory(
+    {
+      argument: ports.launchArgument(),
+      platform: ports.input.platform,
+      homeDirectory: ports.homeDirectory,
+      configuredDirectory: workingDirectory
+    },
+    ports.paths
   );
-  rpc.on('info renderer', ({uid, type, reason, runtimeMetrics}) => {
-    // Used in the "About" dialog
-    setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
+  return ports.decorate({
+    cwd: cwd || fallback,
+    splitDirection: undefined,
+    shell,
+    shellArgs: [...shellArgs],
+    ...options,
+    profile,
+    uid
   });
+}
+
+function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
+  const {sessions, ports, rpc, outputRouter} = window;
+  const options = sessionOptions(window, request);
+  const {uid} = options;
+  if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
+  const session = ports.create(options);
+  sessions.set(uid, session);
+  outputRouter.attach(uid, session);
+  rpc.emit('session add', {
+    rows: options.rows,
+    cols: options.cols,
+    uid,
+    splitDirection: options.splitDirection,
+    shell: session.shell,
+    pid: session.pty?.pid ?? null,
+    activeUid: options.activeUid || undefined,
+    profile: options.profile
+  });
+  session.on('exit', () => {
+    rpc.emit('session exit', {uid});
+    ports.forgetRenderer(uid);
+    sessions.delete(uid);
+  });
+}
+
+/** Read the latest configuration per request. Example: registerWindowSessions({...window, configuration: () => cfg}). */
+export function registerWindowSessions<S extends WindowPty>(window: WindowSessions<S>) {
+  const {rpc, sessions, ports} = window;
+  rpc.on('new', (request) => {
+    try {
+      addSession(window, request);
+    } catch (error) {
+      if (!(error instanceof InvalidSessionExtraOptionsError)) throw error;
+      rpc.emit('add notification', {
+        text: `Unable to create session: ${error.message}`,
+        url: '',
+        dismissable: true
+      });
+    }
+  });
+  rpc.on('exit', ({uid}) => sessions.get(uid)?.exit());
+  rpc.on('resize', ({uid, cols, rows}) => sessions.get(uid)?.resize({cols, rows}));
+  rpc.on('data', createSessionInputHandler({sessions, ...ports.input}));
+  rpc.on('info renderer', ports.rendererInfo);
 }

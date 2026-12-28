@@ -23,6 +23,7 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowSessions} from './window-sessions';
+import {windowSessionPorts} from './window-session-ports';
 import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
@@ -178,7 +179,14 @@ export function newWindow(
     }
   });
 
-  registerWindowSessions({rpc, sessions, outputRouter, profileName, configuration: () => cfg});
+  registerWindowSessions({
+    rpc,
+    sessions,
+    outputRouter,
+    profileName,
+    configuration: () => cfg,
+    ports: windowSessionPorts()
+  });
 
   rpc.on('unmaximize', () => {
     window.unmaximize();

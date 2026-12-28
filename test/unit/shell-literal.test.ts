@@ -1,7 +1,7 @@
 /** @file Verify the shell grammar used for dropped filenames. */
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
-import {quoteShellLiteral, unverifiedConpty} from '../../app/utils/shell-literal';
+import {literalResult, unverifiedConpty} from '../../app/utils/shell-quoting';
 import {insertDroppedPath} from '../../app/ui/session-input';
 import {linuxForeground} from '../../app/utils/linux-foreground';
 
@@ -10,16 +10,21 @@ const ports = {platform: 'darwin', foregroundExecutable: linuxForeground, report
 const filename = "Archive O'Brien ‘a’ ‚b‛ $name `end";
 test('selects the session shell independently of the host', () => {
   for (const shell of ['pwsh', 'pwsh.exe', String.raw`C:\Windows\PowerShell.EXE`]) {
-    expect(quoteShellLiteral(filename, shell)).toBe("'Archive O''Brien ‘‘a’’ ‚‚b‛‛ $name `end'");
+    expect(literalResult(filename, shell)).toEqual({
+      kind: 'literal',
+      text: "'Archive O''Brien ‘‘a’’ ‚‚b‛‛ $name `end'"
+    });
   }
-  expect(quoteShellLiteral("a'b", '/bin/sh')).toBe(String.raw`'a'\''b'`);
-  expect(quoteShellLiteral('a b', 'CMD.EXE')).toBe('"a b"');
+  expect(literalResult("a'b", '/bin/sh')).toEqual({kind: 'literal', text: String.raw`'a'\''b'`});
+  expect(literalResult('a b', 'CMD.EXE')).toEqual({kind: 'literal', text: '"a b"'});
 });
 
 test.skipIf(!Bun.which('pwsh'))(
   'PowerShell reads one unchanged path',
   () => {
-    const literal = quoteShellLiteral(filename, 'pwsh');
+    const result = literalResult(filename, 'pwsh');
+    if (result.kind === 'refused') throw new Error(result.reason);
+    const literal = result.text;
     const output = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::Write(${literal})`], {
       encoding: 'utf8',
       timeout: 15_000
@@ -57,11 +62,26 @@ test.skipIf(!Bun.which('pwsh'))(
   20_000
 );
 
+test('the quoting query returns literal text or a bounded refusal', () => {
+  expect(literalResult("O'Brien", 'pwsh')).toEqual({kind: 'literal', text: "'O''Brien'"});
+  expect(literalResult('private%', 'cmd.exe')).toEqual({kind: 'refused', reason: 'cmd-expansion', shell: 'cmd'});
+  expect(literalResult('private', '/unknown/command')).toEqual({
+    kind: 'refused',
+    reason: 'unsupported-shell',
+    shell: 'unknown'
+  });
+});
+
 test('ConPTY refuses a final separator while preserving ordinary backslashes', () => {
-  const reports: string[][] = [];
-  expect(quoteShellLiteral('C:\\Temp\\', unverifiedConpty, (...args) => reports.push(args))).toBe('');
-  expect(reports).toEqual([['unsupported-shell', 'unknown']]);
-  expect(quoteShellLiteral(String.raw`C:\Temp\dir`, unverifiedConpty)).toBe(String.raw`"C:\Temp\dir"`);
+  expect(literalResult('C:\\Temp\\', unverifiedConpty)).toEqual({
+    kind: 'refused',
+    reason: 'unsupported-shell',
+    shell: 'unknown'
+  });
+  expect(literalResult(String.raw`C:\Temp\dir`, unverifiedConpty)).toEqual({
+    kind: 'literal',
+    text: String.raw`"C:\Temp\dir"`
+  });
 });
 
 test.skipIf(!Bun.which('bash'))('a nested Bash receives a single Windows argument and no UNC prefix is lost', () => {

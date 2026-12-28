@@ -3,7 +3,6 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {lookupForeground} from '../../app/utils/foreground-shell';
 import {foregroundGroup, linuxForeground} from '../../app/utils/linux-foreground';
-import {foregroundShell} from '../../app/utils/shell-literal';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const session = {shell: 'bash', pty: {process: 'bash', pid: 42}, write: () => {}};
@@ -22,7 +21,21 @@ test('the foreground process group follows the final parenthesis even in a neste
     ok: true,
     shell: '/proc/84/exe'
   });
-  expect(foregroundShell(session, 'linux', undefined, foregroundExecutable)).toBe('/proc/84/exe');
+});
+
+test('an unavailable foreground executable returns a typed failure without writing to the PTY', () => {
+  const writes: string[] = [];
+  const result = lookupForeground(
+    {...session, write: (data) => writes.push(data)},
+    {
+      platform: 'linux',
+      foregroundExecutable: () => {
+        throw new Error('process disappeared');
+      }
+    }
+  );
+  expect(result).toEqual({ok: false, reason: 'lookup-failed'});
+  expect(writes).toEqual([]);
 });
 
 test('a missing group or unreadable process record fails closed', () => {
