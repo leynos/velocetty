@@ -6,6 +6,7 @@ import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {ReplayMismatch} from '../replay/compare';
 import {buildVisibleReport, replayEvidence} from '../replay/run-evidence';
 
 test('visible report builder combines recorded values without a browser or CDP session', () => {
@@ -79,3 +80,21 @@ for (const delayed of [true, false]) {
     }
   });
 }
+
+test('a failed evidence write preserves the recovery mismatch and both bounded diagnostics', async () => {
+  const destination = await mkdtemp(path.join(tmpdir(), 'replay-aggregate-'));
+  const expected = {cells: 'stable', picture: 'fresh'};
+  const actual = {...expected, picture: 'stale'};
+  const difference = {cells: false, picture: true};
+  const recovery = new ReplayMismatch('cleanup', expected, actual, difference);
+  const write = new Error('w'.repeat(1200));
+  try {
+    const failure = new AggregateError([recovery, write], 'recovery failed', {cause: recovery});
+    await replayEvidence(destination).failure('hidden', {}, failure);
+    const report = JSON.parse(await readFile(path.join(destination, 'failure.json'), 'utf8'));
+    expect(report.errors).toEqual([recovery.message, 'w'.repeat(1000)]);
+    expect(report.mismatch).toMatchObject({checkpoint: 'cleanup', expected, actual, difference});
+  } finally {
+    await rm(destination, {recursive: true, force: true});
+  }
+});

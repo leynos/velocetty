@@ -40,12 +40,18 @@ export const replayEvidence = (destination: string) => {
   };
 };
 
+const diagnostic = (error: unknown) =>
+  error instanceof Error ? error.message.slice(0, 1000) : 'Unknown replay failure';
+
 /** Example: failureReport(undefined, fixture, error) labels the default short pass. */
 export function failureReport(mode: string | undefined, fixture: unknown, error: unknown) {
+  // Recovery pairs the original failure with the write failure. Never walk arbitrary error graphs.
+  const causes: unknown[] | undefined = error instanceof AggregateError ? error.errors.slice(0, 2) : undefined;
   return {
-    message: error instanceof Error ? error.message.slice(0, 1000) : 'Unknown replay failure',
+    message: diagnostic(error),
+    errors: causes?.map((cause) => diagnostic(cause)),
     mode: mode ?? 'short',
     fixture,
-    mismatch: error instanceof ReplayMismatch ? error : undefined
+    mismatch: error instanceof ReplayMismatch ? error : causes?.find((cause) => cause instanceof ReplayMismatch)
   };
 }
