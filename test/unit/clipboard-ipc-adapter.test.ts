@@ -180,13 +180,25 @@ test('writes the requested text to the clipboard', () => {
 test('formats only for sessions belonging to the sending window', async () => {
   const registry = getElectronMock().BrowserWindow;
   const previous = registry.fromWebContents;
-  registry.fromWebContents = () => ({sessions: new Map([['active', {shell: 'pwsh.exe'}]])});
+  const session = {shell: process.platform === 'win32' ? 'pwsh.exe' : 'bash', pty: {process: 'pwsh'}};
+  const sessions = new Map([['active', session]]);
+  registry.fromWebContents = () => ({sessions, isDestroyed: () => false});
   try {
     stubClipboardEntries([{types: [uriListType], getType: async () => tempUri("O'Brien.txt")}]);
     registerClipboardIpcHandlers();
     const read = handlerFor('clipboard.readFileArguments');
     expect(await read(unusedIpcEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
     expect(await read(unusedIpcEvent, 'other')).toBe('');
+    stubClipboardEntries([
+      {
+        types: [uriListType],
+        getType: async () => {
+          sessions.delete('active');
+          return tempUri('closed.txt');
+        }
+      }
+    ]);
+    expect(await read(unusedIpcEvent, 'active')).toBe('');
   } finally {
     registry.fromWebContents = previous;
   }
