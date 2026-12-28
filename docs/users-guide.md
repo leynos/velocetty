@@ -277,7 +277,9 @@ Supported selectors are `#hyper`, `.fullScreen`, `.term_fit`, `.term_term`,
 Other generated names may change. Remove retired selectors named in a warning
 from global or profile CSS. For a named plug-in, update it or contact its
 author. The warning shows up to five names and returns when findings change. It
-does not change the rules. Escaped names may go undetected.
+does not change the rules. Escaped names may go undetected. See
+[the 4.0.0 CSS migration guide](migration-custom-css.md) for replacement
+selectors and plug-in changes.
 
 ### When your config file has a problem
 
