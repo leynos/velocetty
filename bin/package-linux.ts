@@ -78,7 +78,11 @@ const bunPorts: PackagePorts = {
 };
 
 /** Example: packageLinux('arm64') builds both formats from linux-arm64-unpacked. */
-export async function packageLinux(label: string = process.arch, ports: PackagePorts = bunPorts) {
+export async function packageLinux(
+  label: string = process.arch,
+  ports: PackagePorts = bunPorts,
+  options: {weeklyTag?: string | undefined} = {}
+) {
   const target = linuxTarget(label);
   const entry = await electronEntry(target.stage, ports);
   const sandboxHelper = await ports.validateSandboxHelper(target);
@@ -93,10 +97,21 @@ export async function packageLinux(label: string = process.arch, ports: PackageP
   verifyNfpmVersion(ports.spawn([nfpm, '--version']));
   const {packageStage, cleanup} = await ports.createPackageStage(target);
   try {
-    const plan = planPackages({target, packageStage, sandboxHelper, electron, chromeSandbox, bun, template, version});
+    const plan = planPackages({
+      target,
+      packageStage,
+      sandboxHelper,
+      electron,
+      chromeSandbox,
+      bun,
+      template,
+      version,
+      weeklyTag: options.weeklyTag
+    });
     await ports.write(plan.config, plan.manifest);
-    for (const {format, output} of plan.jobs) {
-      const result = ports.spawn([nfpm, 'package', '-f', plan.config, '-p', format, '-t', output], plan.env);
+    for (const {format, version: packageVersion, output} of plan.jobs) {
+      const env = {...plan.env, PACKAGE_VERSION: packageVersion};
+      const result = ports.spawn([nfpm, 'package', '-f', plan.config, '-p', format, '-t', output], env);
       if (!result.success) throw new Error(`nFPM failed to create ${output}`);
     }
   } finally {
@@ -104,4 +119,4 @@ export async function packageLinux(label: string = process.arch, ports: PackageP
   }
 }
 
-if (import.meta.main) await packageLinux(process.argv[2]);
+if (import.meta.main) await packageLinux(process.argv[2], bunPorts, {weeklyTag: process.argv[3]});

@@ -2,6 +2,7 @@
  * @file Plan Linux packages from staged ELF headers and the nFPM manifest template.
  * The driver supplies the target, bytes and package version. No host state is consulted here.
  */
+import {weeklyRpmVersion} from './weekly-version';
 type Architecture = 'amd64' | 'arm64';
 
 /** Example: an x86-64 ELF executable maps to nFPM's amd64. */
@@ -32,6 +33,7 @@ type PlanInput = Readonly<{
   bun: Uint8Array;
   template: string;
   version: string;
+  weeklyTag?: string | undefined;
 }>;
 
 /** Example: matching x64 headers produce a deb and an rpm sharing the amd64 manifest. */
@@ -43,7 +45,8 @@ export function planPackages({
   chromeSandbox,
   bun,
   template,
-  version
+  version,
+  weeklyTag
 }: PlanInput) {
   const {label, arch} = target;
   const runtime = packageArchitecture(electron);
@@ -54,6 +57,7 @@ export function planPackages({
   }
 
   // nFPM expands metadata variables but treats tree source paths literally.
+  const jobs = packageJobs({label, version, weeklyTag});
   return {
     config: `dist/nfpm-${label}.yaml`,
     manifest: template.replace(`\${PACKAGE_STAGE}`, packageStage),
@@ -63,6 +67,13 @@ export function planPackages({
       PACKAGE_ARCH: arch,
       PACKAGE_VERSION: version
     },
-    jobs: ['deb', 'rpm'].map((format) => ({format, output: `dist/Hyper-${version}-${label}.${format}`}))
+    jobs
   };
+}
+
+function packageJobs({label, version, weeklyTag}: {label: string; version: string; weeklyTag: string | undefined}) {
+  return (['deb', 'rpm'] as const).map((format) => {
+    const packageVersion = format === 'rpm' && weeklyTag !== undefined ? weeklyRpmVersion(version, weeklyTag) : version;
+    return {format, version: packageVersion, output: `dist/Hyper-${packageVersion}-${label}.${format}`};
+  });
 }

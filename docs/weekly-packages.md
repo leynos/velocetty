@@ -26,9 +26,13 @@ x86-64 builds in `dist/linux-unpacked` and Arm64 builds in
 `dist/linux-arm64-unpacked`. The workflow passes `x64` or `arm64` to the
 packager and checks both extracted packages against the runner architecture.
 The weekly job stages the directory directly with electron-builder before
-running `bun bin/package-linux.ts "$ARCH"`. Locally, `make package-linux`
-consumes the existing `make build-fast` stage. The nFPM path uses the
-checked-in icon export in `build/linux/icons`.
+running `bun bin/package-linux.ts "$ARCH" "$WEEK"`. That Monday tag supplies
+the RPM package version `4.0.0~weekly.YYYYMMDD`, derived from the current
+`4.0.0` prerelease base. RPM orders each later week above the previous one and
+orders the eventual stable `4.0.0` above every weekly build. The weekly Git tag
+and the Debian package version remain unchanged. Locally, `make package-linux`
+consumes the existing `make build-fast` stage and keeps the application
+version. The nFPM path uses the checked-in icon export in `build/linux/icons`.
 
 Windows on Arm requires #367 for #35's native toolchain and renderer without
 custom snapshots. Keep publication disabled until both changes have landed.

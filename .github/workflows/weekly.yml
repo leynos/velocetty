@@ -110,7 +110,7 @@ jobs:
           case "$SYSTEM" in
             linux)
               "${builder[@]}" --linux dir
-              bun bin/package-linux.ts "$ARCH" ;;
+              bun bin/package-linux.ts "$ARCH" "$WEEK" ;;
             windows) "${builder[@]}" --win msi zip ;;
             macos) "${builder[@]}" --mac pkg ;;
           esac
