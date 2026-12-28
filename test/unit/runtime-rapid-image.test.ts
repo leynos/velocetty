@@ -4,7 +4,12 @@
 import {deflateSync} from 'node:zlib';
 import {describe, expect, test} from 'bun:test';
 import {requireDistinctStart} from '../runtime-smoke/rapid-observation';
-import {requireRapidGlyphs} from '../runtime-smoke/rapid-image';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {readRapidPngHeader} from '../runtime-smoke/rapid-png-header';
+import {readRapidPngParts} from '../runtime-smoke/rapid-png-container';
+import {decodePngPixels} from '../runtime-smoke/rapid-png-pixels';
+import {cellBounds, requireRapidGlyphs} from '../runtime-smoke/rapid-image';
 import {rapidFinalSentinel, rapidTrace, type RapidParserState} from '../runtime-smoke/rapid-trace';
 import {digest} from '../replay/digest';
 
@@ -272,4 +277,96 @@ describe('rapid image qualification', () => {
       'Expected a PNG terminal capture'
     );
   });
+});
+
+test('RGB and RGBA scanlines round trip independent row filters', () => {
+  const row = fc.record({bytes: fc.uint8Array({minLength: 24, maxLength: 24}), filter: fc.integer({min: 0, max: 4})});
+  fc.assert(
+    fc.property(
+      fc.constantFrom(pngFormats.rgb, pngFormats.rgba),
+      fc.array(row, {minLength: 1, maxLength: 8}),
+      (format, rows) => {
+        const raw = rows.map(({bytes}) => Buffer.from(bytes));
+        const encoded = rows.map(({filter}, i) =>
+          encodeRow(raw[i] ?? Buffer.alloc(0), raw[i - 1] ?? Buffer.alloc(24), filter, format)
+        );
+        const header = {width: 24 / format.channels, height: rows.length, channels: format.channels};
+        const compressed = deflateSync(Buffer.concat(encoded));
+        expect(decodePngPixels(header, compressed).pixels).toEqual(Buffer.concat(raw));
+      }
+    ),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('only supported 8-bit truecolour encodings qualify', () => {
+  const encoding = fc.tuple(
+    fc.constantFrom(1, 8, 16),
+    fc.constantFrom(0, 2, 3, 4, 6),
+    fc.boolean(),
+    fc.boolean(),
+    fc.boolean()
+  );
+  fc.assert(
+    fc.property(encoding, ([bits, type, compression, filter, interlace]) => {
+      const header = Buffer.from([
+        0,
+        0,
+        0,
+        7,
+        0,
+        0,
+        0,
+        3,
+        bits,
+        type,
+        Number(compression),
+        Number(filter),
+        Number(interlace)
+      ]);
+      const read = () => readRapidPngHeader(header);
+      const trueColour = bits === 8 && [2, 6].includes(type);
+      if (trueColour && !header.subarray(10).some(Boolean)) {
+        expect(read()).toEqual({width: 7, height: 3, channels: type === 2 ? 3 : 4});
+      } else expect(read).toThrow('Unsupported PNG');
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('truncated chunks and missing IEND cannot qualify a capture', () => {
+  const image = pngFromRgba(blankPixels());
+  for (const removed of [1, 12, 15]) {
+    expect(() => readRapidPngParts(image.subarray(0, -removed))).toThrow();
+  }
+});
+
+test('adjacent visible cells meet and contain the sampled glyph pixel', () => {
+  const geometry = fc.record({
+    column: fc.integer({min: 0, max: 19}),
+    row: fc.integer({min: 0, max: 5}),
+    scale: fc.integer({min: 100, max: 180}),
+    offset: fc.integer({min: 0, max: 8})
+  });
+  fc.assert(
+    fc.property(geometry, ({column, row, scale, offset}) => {
+      const devicePixelRatio = scale / 100;
+      const clipOrigin = {x: offset + 0.25, y: offset + 0.75};
+      const pixels = Buffer.alloc(width * height * 4);
+      const image = {pixels, width, height, channels: 4};
+      const cell = {...terminalGrid, column, row};
+      const bounds = cellBounds(image, cell, devicePixelRatio, clipOrigin);
+      expect(bounds.right).toBe(cellBounds(image, {...cell, column: column + 1}, devicePixelRatio, clipOrigin).left);
+      expect(bounds.bottom).toBe(cellBounds(image, {...cell, row: row + 1}, devicePixelRatio, clipOrigin).top);
+      setCellPixel(pixels, cell, colors.glyph, {devicePixelRatio, clipOrigin});
+      const index = pixels.indexOf(colors.glyph.red) / 4;
+      const x = index % width;
+      const y = Math.floor(index / width);
+      expect(x).toBeGreaterThanOrEqual(bounds.left);
+      expect(x).toBeLessThan(bounds.right);
+      expect(y).toBeGreaterThanOrEqual(bounds.top);
+      expect(y).toBeLessThan(bounds.bottom);
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
 });

@@ -3,7 +3,7 @@
  * The builder is pure so report fields can be checked without starting Electron.
  */
 import {digest} from '../replay/digest';
-import {compareRapidCaptures, type RapidCapture} from './rapid-observation';
+import {rapidComparisonMatches, compareRapidCaptures, type RapidCapture} from './rapid-observation';
 import type {RapidMode} from './rapid-arguments';
 import type {RapidParserState} from './rapid-trace';
 
@@ -146,4 +146,11 @@ export function buildRapidReport(input: RapidReportInput) {
     memory: reportMemory(input),
     contexts: reportContexts(input)
   };
+}
+
+/** Example: requireRapidMatch(report.comparison) rejects even a single differing field. */
+export function requireRapidMatch(comparison: ReturnType<typeof compareRapidCaptures>) {
+  if (!rapidComparisonMatches(comparison)) {
+    throw new Error(`Rapid PTY comparison failed: ${JSON.stringify(comparison)}`);
+  }
 }

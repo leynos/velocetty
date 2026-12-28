@@ -12,10 +12,9 @@ import {snapshot, resetProbe} from '../replay/probe';
 import {deliver, prepare, waitForFit, waitForParser} from '../replay/pty';
 import {hide} from '../replay/surfaces';
 import {localPtyFiles} from '../replay/pty-files';
-import {rapidComparisonMatches, requireDistinctStart, type RapidCapture} from './rapid-observation';
-import type {compareRapidCaptures} from './rapid-observation';
+import {requireDistinctStart, type RapidCapture} from './rapid-observation';
 import type {RapidMode} from './rapid-arguments';
-import {buildRapidReport} from './rapid-report';
+import {requireRapidMatch, buildRapidReport} from './rapid-report';
 import {requireRapidParserState, rapidTrace} from './rapid-trace';
 import xterm from '../../node_modules/xterm/package.json';
 import nodePty from '../../app/node_modules/node-pty/package.json';
@@ -202,12 +201,6 @@ async function compareTrial({app, page, destination, now, artifacts}: Trial) {
   return {observed, observedBounds, observedOpacity, captureCompleted, observedParser, afterRuntime};
 }
 
-function requireMatch(comparison: ReturnType<typeof compareRapidCaptures>) {
-  if (!rapidComparisonMatches(comparison)) {
-    throw new Error(`Rapid PTY comparison failed: ${JSON.stringify(comparison)}`);
-  }
-}
-
 async function recordTrial(trial: Trial) {
   const {page, destination, mode, workload, artifacts} = trial;
   const referenceSample = await recordReference(trial);
@@ -243,7 +236,7 @@ async function recordTrial(trial: Trial) {
   });
   await artifacts.writeJson(path.join(destination, 'rapid-report.json'), JSON.stringify(report, null, 2));
 
-  requireMatch(report.comparison);
+  requireRapidMatch(report.comparison);
   return report;
 }
 

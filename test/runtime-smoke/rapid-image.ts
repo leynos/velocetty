@@ -12,7 +12,8 @@ type RenderGrid = Omit<GridCell, 'column' | 'row'>;
 type ClipOrigin = {x: number; y: number};
 const zeroClipOrigin: ClipOrigin = {x: 0, y: 0};
 
-function cellBounds(
+/** Example: cellBounds(image, cell, 1, origin) returns half-open device pixel bounds. */
+export function cellBounds(
   image: DecodedPng,
   {columns, rows, column, row}: GridCell,
   devicePixelRatio: number,
