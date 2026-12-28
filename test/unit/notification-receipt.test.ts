@@ -1,4 +1,6 @@
-/** @file Check the main-process notification boundary before renderer delivery. */
+/** @file Check the main-process notification boundary before renderer delivery.
+ * The suite exercises notifications.
+ */
 import {expect, spyOn, test} from 'bun:test';
 import {receiveNotification} from '../../app/notifications';
 

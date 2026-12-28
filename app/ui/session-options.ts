@@ -1,4 +1,7 @@
-/** @file Validate session creation requests before opening a PTY, including direct SSH sessions. */
+/** @file Validate session creation requests before opening a PTY, including direct SSH sessions.
+ * window-events passes renderer options to parseSessionExtraOptions and reports
+ * InvalidSessionExtraOptionsError to the user.
+ */
 import {z} from 'zod';
 import type {sessionExtraOptions} from '@shared/types/common';
 import {asProfileId, asSessionId} from '../utils/shared-ids';

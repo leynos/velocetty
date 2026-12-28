@@ -1,4 +1,6 @@
-/** @file Exercise coalesced main-process recovery for failed desktop launches. */
+/** @file Exercise coalesced main-process recovery for failed desktop launches.
+ * The suite exercises launch-failure, launch-diagnostics, ssh-address, window-activation and window-opens.
+ */
 import {expect, test} from 'bun:test';
 import {
   createLaunchFailureNotificationCommand,

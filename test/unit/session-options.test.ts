@@ -1,4 +1,6 @@
-/** @file Cover the validation outcomes for session creation options. */
+/** @file Cover the validation outcomes for session creation options.
+ * The suite exercises session-options.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';

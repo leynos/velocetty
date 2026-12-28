@@ -1,4 +1,6 @@
-/** @file Model process activations and document readiness without a live desktop. */
+/** @file Model process activations and document readiness without a live desktop.
+ * The suite exercises window-opens.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {createOpenQueue, type WindowCreationResult} from '../../app/window-opens';

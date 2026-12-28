@@ -1,4 +1,7 @@
-/** @file Adapt window configuration and directory selection to the Electron host. */
+/** @file Adapt window configuration and directory selection to the Electron host.
+ * window.ts uses launchWorkingDirectory for new sessions and preservedWorkingDirectory to retain a previous
+ * directory.
+ */
 import type {configOptions} from '@shared/types/config';
 import type Session from '../session';
 import {

@@ -1,4 +1,6 @@
-/** @file Exercise the SSH activation port with an offline session factory. */
+/** @file Exercise the SSH activation port with an offline session factory.
+ * The suite exercises desktop-ssh-launch and ssh-address.
+ */
 import {expect, test} from 'bun:test';
 import {createDesktopSshLaunchPortFactory} from '../../app/desktop-ssh-launch';
 import type {SshDestination} from '../../app/utils/ssh-address';

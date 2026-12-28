@@ -6,7 +6,8 @@ import type {BrowserWindowConstructorOptions} from 'electron';
 
 import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
-import {parseSessionExtraOptions, InvalidSessionExtraOptionsError} from './session-options';
+import {parseSessionExtraOptions} from './session-options';
+import {registerWindowGeometry, windowLifecycle, registerLocalSessions} from './window-events';
 import {bindWindowActivation, prepareWindowRuntime} from './window-activation';
 import type {
   PreparedWindowRuntime,
@@ -66,36 +67,6 @@ function createOutputRouter(
   return router;
 }
 
-function registerWindowGeometry(window: BrowserWindow, rpc: ReturnType<typeof createRPC>) {
-  rpc.on('unmaximize', () => window.unmaximize());
-  rpc.on('maximize', () => window.maximize());
-  rpc.on('minimize', () => window.minimize());
-  rpc.win.on('enter-full-screen', () => rpc.emit('enter full screen'));
-  rpc.win.on('leave-full-screen', () => rpc.emit('leave full screen'));
-
-  // Keep focus order across window closures.
-  const updateFocusTime = () => {
-    window.focusTime = process.uptime();
-  };
-
-  window.on('focus', updateFocusTime);
-
-  // Opening from the dock can omit the initial focus event (#583).
-  updateFocusTime();
-
-  // Windows title bar gestures can restore a window without a button click.
-  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
-  window.on('maximize', onGeometryChange);
-  window.on('unmaximize', onGeometryChange);
-  window.on('minimize', onGeometryChange);
-  window.on('restore', onGeometryChange);
-
-  window.on('move', () => {
-    const position = window.getPosition();
-    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
-  });
-}
-
 function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: configOptions) {
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);
@@ -143,12 +114,6 @@ function createSession(options: WindowSessionOptions): Session {
   return new DecoratedSession(options);
 }
 
-function finishWindowActivation(window: BrowserWindow) {
-  fetchNotifications(window);
-  if (isDev) return void console.log('ignoring auto updates during dev');
-  updater(window);
-}
-
 type NewWindowOptions = Readonly<{
   windowOptions: BrowserWindowConstructorOptions;
   cfg: configOptions;
@@ -181,6 +146,11 @@ export function newWindow(options: NewWindowOptions): BrowserWindow {
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
+  const addLocalSession = registerLocalSessions(rpc, (extraOptions) => {
+    const prepared = createSessionOptions(extraOptions);
+    attachPreparedSession(createSession(prepared), prepared);
+  });
+
   bindWindowActivation({
     window,
     rpc,
@@ -194,13 +164,7 @@ export function newWindow(options: NewWindowOptions): BrowserWindow {
         createSession,
         attachSession: attachPreparedSession
       },
-      lifecycle: {
-        beforeDelivery: () => {
-          window.show();
-          updateBackgroundColor();
-        },
-        afterDelivery: () => finishWindowActivation(window)
-      },
+      lifecycle: windowLifecycle(window, {updateBackgroundColor, fetchNotifications, updater, isDev}),
       callbacks: {
         initial: onCreated,
         defaultSession: (win) => win.rpc.emit('termgroup add req', {})
@@ -259,25 +223,6 @@ export function newWindow(options: NewWindowOptions): BrowserWindow {
       sessions.delete(options.uid);
     });
   }
-
-  function addLocalSession(extraOptions: sessionExtraOptions) {
-    try {
-      const options = createSessionOptions(extraOptions);
-      attachPreparedSession(createSession(options), options);
-    } catch (error) {
-      if (error instanceof InvalidSessionExtraOptionsError) {
-        rpc.emit('add notification', {
-          text: `Unable to create session: ${error.message}`,
-          url: '',
-          dismissable: true
-        });
-        return;
-      }
-
-      throw error;
-    }
-  }
-  rpc.on('new', (options) => addLocalSession(options));
 
   rpc.on('exit', ({uid}) => {
     const session = sessions.get(uid);

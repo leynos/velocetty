@@ -1,4 +1,6 @@
-/** @file Preserve notification text when an optional web link is unusable. */
+/** @file Preserve notification text when an optional web link is unusable.
+ * The notifications service uses notificationLink to select a web destination before delivery.
+ */
 import {z} from 'zod';
 
 const webUrl = z.url({protocol: /^https?$/});

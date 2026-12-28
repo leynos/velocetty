@@ -1,4 +1,6 @@
-/** @file Parse the desktop address and supply a bounded rejection category for diagnostics. */
+/** @file Parse the desktop address and supply a bounded rejection category for diagnostics.
+ * inspectSshAddress supplies a validated SshDestination to the OpenSSH adapter and desktop activation queue.
+ */
 const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 function validHost(hostname: string): boolean {

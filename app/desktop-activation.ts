@@ -1,4 +1,7 @@
-/** @file Route accepted desktop activations and report bounded queue outcomes. */
+/** @file Route accepted desktop activations and report bounded queue outcomes.
+ * desktop-opens uses createDesktopActivationRoutes to dispatch requests and createDesktopQueueDiagnostics to
+ * report their outcomes.
+ */
 import {failureKind, type LaunchDiagnostics} from './utils/launch-diagnostics';
 import {inspectSshAddress} from './utils/ssh-address';
 import type {OpenQueue, OpenRouteResult} from './window-opens';

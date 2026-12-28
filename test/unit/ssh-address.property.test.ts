@@ -1,4 +1,6 @@
-/** @file Generate SSH addresses and verify bounded parsing and argv translation. */
+/** @file Generate SSH addresses and verify bounded parsing and argv translation.
+ * The suite exercises ssh-address and openssh-adapter.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {inspectSshAddress} from '../../app/utils/ssh-address';

@@ -1,4 +1,6 @@
-/** @file Deliver OS activations through an isolated process queue without opening network connections. */
+/** @file Deliver OS activations through an isolated process queue without opening network connections.
+ * The suite exercises desktop-opens, launch-diagnostics, openssh-adapter and ssh-arguments.
+ */
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {registerDesktopOpens} from '../../app/desktop-opens';

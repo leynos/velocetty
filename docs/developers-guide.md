@@ -954,17 +954,20 @@ The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
   and its context menu to the dispatcher. The required `outputDependencies`
-  argument supplies the diagnostics port described in
+  option supplies the diagnostics port described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
-  full parameter order is shown below.
+  window factory accepts one options object.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, activation, fn?, profileName)
+  newWindow({windowOptions, cfg, execCommand, markerSink, outputDependencies, activation, runtime, onCreated, profileName})
   ```
 
-  The `activation` argument supplies the process queue and launch factories.
+  The `activation` option supplies the process queue and launch factories.
   `newWindow` passes them into `app/ui/window-activation.ts`, which binds
   queued desktop activations to the window before the renderer initializes.
+  `app/ui/window-events.ts` registers the geometry and local session handlers.
+  It shows the window and refreshes its background before delivery, then
+  fetches notifications. Development builds skip the updater.
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
@@ -1298,7 +1301,7 @@ sends valid messages by UID to `SessionOutputChannel` in
 `app/session-output-channel.ts`. Each channel connects one PTY to its flow and
 flushes the batcher before emitting a restore barrier. The main process
 supplies the diagnostics port to every window through the required
-`outputDependencies` argument to `newWindow`.
+`outputDependencies` option of `newWindow`.
 
 The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.

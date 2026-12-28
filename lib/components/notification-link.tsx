@@ -1,4 +1,6 @@
-/** @file Recheck the actual link destination when the user activates a notification. */
+/** @file Recheck the actual link destination when the user activates a notification.
+ * Notifications uses NotificationLink and activateWebLink to check links before opening the browser.
+ */
 import type {MouseEvent} from 'react';
 
 type Props = Readonly<{href: string; open: (url: string) => void}>;

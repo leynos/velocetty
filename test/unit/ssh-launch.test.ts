@@ -1,4 +1,6 @@
-/** @file Verify literal SSH launch arguments without opening a connection. */
+/** @file Verify literal SSH launch arguments without opening a connection.
+ * The suite exercises notification-link and openssh-adapter.
+ */
 import {notificationLink} from '../../app/utils/notification-link';
 import {expect, test} from 'bun:test';
 import {inspectSshLaunch, sshExecutable} from '../../app/openssh-adapter';

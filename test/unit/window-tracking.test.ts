@@ -1,4 +1,6 @@
-/** @file Verify closed windows are cleaned and removed from the application registry. */
+/** @file Verify closed windows are cleaned and removed from the application registry.
+ * The suite exercises window-tracking.
+ */
 import {expect, test} from 'bun:test';
 import {trackBrowserWindow} from '../../app/window-tracking';
 

@@ -1,4 +1,6 @@
-/** @file Exercise host-specific window defaults and optional extension startup without an Electron session. */
+/** @file Exercise host-specific window defaults and optional extension startup without an Electron session.
+ * The suite exercises dev-extensions and window-options.
+ */
 import {expect, test} from 'bun:test';
 import {installDevExtensions} from '../../app/dev-extensions';
 import {createWindowOptions} from '../../app/ui/window-options';

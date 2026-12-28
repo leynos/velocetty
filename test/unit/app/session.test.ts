@@ -202,6 +202,28 @@ test('a fast SSH failure keeps the connection diagnostic and does not respawn', 
   session.destroy();
 });
 
+test('a long-running SSH failure ends without a startup diagnostic or respawn', () => {
+  const f = fixture();
+  const session = new Session(
+    {uid: 'session', profile: 'work', kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['-p', '2222', 'alice@host']},
+    f.ports
+  );
+  const output = observe(session, f.order);
+  f.order.length = 0;
+  const startupExits: number[] = [];
+  session.on('ssh startup exit', (duration: number) => startupExits.push(duration));
+
+  f.advance(1500);
+  f.ptys[0].emitExit(255);
+
+  expect(startupExits).toEqual([]);
+  expect(f.warnings).toEqual([]);
+  expect(output).toEqual([]);
+  expect(f.spawns).toHaveLength(1);
+  expect(session.ended).toBe(true);
+  expect(f.order).toEqual(['exit']);
+});
+
 test('fallback respawns the resolved shell and arguments, announcing readiness before new data', () => {
   for (const [shellArgs, expectedShell, expectedArgs] of [
     [['--broken'], '/custom-shell', []],

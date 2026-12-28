@@ -1,4 +1,7 @@
-/** @file Buffer desktop activations through explicit window-creation states. */
+/** @file Buffer desktop activations through explicit window-creation states.
+ * desktop-opens uses createOpenQueue to bind window-activation to pending requests. WindowCreationResult
+ * describes creation attempts and OpenRouteResult reports delivery to desktop-activation.
+ */
 import type {SshDestination} from './utils/ssh-address';
 
 type Open<Handle> = (window: Handle) => void;

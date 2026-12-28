@@ -1,4 +1,6 @@
-/** @file Build native window defaults from explicit host and configuration values. */
+/** @file Build native window defaults from explicit host and configuration values.
+ * window.ts passes host settings to createWindowOptions before constructing the BrowserWindow.
+ */
 import type {BrowserWindowConstructorOptions} from 'electron';
 import type {configOptions} from '@shared/types/config';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
