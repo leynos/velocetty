@@ -48,3 +48,18 @@ test('the configuration adapter retains a reporter for each notifier', () => {
   expect(first).toHaveLength(1);
   expect(second).toHaveLength(1);
 });
+
+test('profile-only values warn once and clearing all profiles rearms the warning', () => {
+  const warnings: string[] = [];
+  const reporter = createCustomCssAdvisoryReporter({notify: (_title, body) => warnings.push(body)});
+  const check = (termCSS: string) =>
+    reporter.reportConfig({termCSS: '', profiles: [{config: {}}, {config: {termCSS}}]});
+  check('  ');
+  expect(warnings).toHaveLength(0);
+  check('.term {}');
+  check('/* another profile rule */');
+  expect(warnings).toHaveLength(1);
+  check('');
+  check('.term {}');
+  expect(warnings).toHaveLength(2);
+});
