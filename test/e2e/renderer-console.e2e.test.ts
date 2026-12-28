@@ -5,6 +5,7 @@ import {expect, test} from 'bun:test';
 import electron from 'electron';
 
 import {createIsolatedE2EEnvironment} from './electron-e2e-helpers';
+import {sandboxArgs} from './spawn-lifecycle';
 import {createSpawnOutputTracker, setupSpawnOutputHandlers} from './spawn-output';
 
 const e2eTest = process.env.RUN_E2E === '1' ? test : test.skip;
@@ -13,9 +14,7 @@ e2eTest(
   'spawn detects an error from the real Electron console',
   async () => {
     const home = await createIsolatedE2EEnvironment();
-    const disableSandbox =
-      process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1');
-    const args = disableSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
+    const args = sandboxArgs(process.platform, process.env);
     try {
       const child = spawn(String(electron), [...args, 'test/e2e/console-probe.mjs'], {
         env: {...home.env, RUN_E2E: '1'},
@@ -23,10 +22,10 @@ e2eTest(
         killSignal: 'SIGKILL'
       });
       const tracker = createSpawnOutputTracker();
-      setupSpawnOutputHandlers(child, tracker);
+      setupSpawnOutputHandlers(child, tracker, process.env.E2E_DEBUG === '1');
       const [code, signal] = await once(child, 'close');
-      const output = tracker.getOutput();
-      expect({code, signal}, output.slice(-2000)).toEqual({code: 0, signal: null});
+      const output = tracker.getDiagnosticOutput();
+      expect({code, signal}, tracker.getOutput().slice(-2000)).toEqual({code: 0, signal: null});
       expect(output).toContain('[e2e] renderer-ready');
       expect(tracker.extractCriticalRendererErrors()).toEqual(['probe failure']);
       // A development extension may wrap console.error and supply its own source URL.

@@ -22,15 +22,15 @@ import {
   withTimeout
 } from './electron-e2e-helpers';
 
+import {createSpawnOutputTracker, setupSpawnOutputHandlers} from './spawn-output';
 import {
-  createSpawnOutputTracker,
-  setupSpawnOutputHandlers,
+  cleanupSpawnedProcess,
+  sandboxArgs,
   waitForSpawnLaunch,
   waitForStability,
-  waitForOptionalLaunchMarker,
-  buildPackagedTimeoutDiagnostics,
-  buildDevelopmentTimeoutDiagnostics
-} from './spawn-output';
+  waitForOptionalLaunchMarker
+} from './spawn-lifecycle';
+import {buildPackagedTimeoutDiagnostics, buildDevelopmentTimeoutDiagnostics} from './spawn-diagnostics';
 
 const shouldRunE2E = process.env.RUN_E2E === '1';
 const isCiEnvironment = process.env.CI === 'true';
@@ -47,10 +47,11 @@ const closeTimeoutMs = 5000;
 const spawnStabilityTimeoutMs = 1000;
 const macCiFallbackStabilityTimeoutMs = 5000;
 const e2eTimeoutHeadroomMs = 1500;
-const developmentAppLaunchArgs =
-  process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1')
-    ? ['node_modules/electron/cli.js', '--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs']
-    : ['node_modules/electron/cli.js', 'dist/app/e2e-entry.mjs'];
+const developmentAppLaunchArgs = [
+  'node_modules/electron/cli.js',
+  ...sandboxArgs(process.platform, process.env),
+  'dist/app/e2e-entry.mjs'
+];
 const shouldCapture = process.env.E2E_CAPTURE === '1';
 const debugE2E = process.env.E2E_DEBUG === '1';
 const driverOverride = process.env.E2E_DRIVER;
@@ -228,7 +229,7 @@ const launchWithSpawn = async (
     stdio: ['ignore', 'pipe', 'pipe']
   });
   context.spawned = spawned;
-  setupSpawnOutputHandlers(spawned, outputTracker);
+  setupSpawnOutputHandlers(spawned, outputTracker, debugE2E);
   await waitForSpawnLaunch(spawned, launchTimeoutMs);
   log(`Spawned Electron PID: ${spawned.pid ?? 'unknown'}.`);
   await waitForOptionalLaunchMarker(spawned, outputTracker, log, windowTimeoutMs);
@@ -279,17 +280,6 @@ const cleanupElectronApp = async (app: ElectronApplication | null, log: (message
       process.kill('SIGKILL');
     }
     console.warn('E2E cleanup timed out; force-killed Electron.', error);
-  }
-};
-
-const cleanupSpawnedProcess = async (spawned: ReturnType<typeof spawn> | null) => {
-  if (!spawned) {
-    return;
-  }
-  spawned.kill('SIGTERM');
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  if (spawned.exitCode == null) {
-    spawned.kill('SIGKILL');
   }
 };
 
@@ -348,7 +338,7 @@ e2eTest(
         },
         stdio: ['ignore', 'pipe', 'pipe']
       });
-      setupSpawnOutputHandlers(context.spawned, context.outputTracker);
+      setupSpawnOutputHandlers(context.spawned, context.outputTracker, debugE2E);
       await waitForSpawnLaunch(context.spawned, launchTimeoutMs);
       try {
         await context.outputTracker.waitForSpawnOutput(/\[e2e\] renderer-ready/i, developmentRendererReadyTimeoutMs);
