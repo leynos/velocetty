@@ -1022,6 +1022,13 @@ resulting one-shot directory grant when it creates a session, and restores the
 grant if the PTY factory fails. Window creation and desktop activation share
 the same permission store.
 
+`createDesktopActivationRoutes` in `app/desktop-activation.ts` separates file
+and SSH events. It queues file paths for the window and passes only validated
+destinations to the SSH queue. For example, a rejected URL increments the
+rejection count without launching a session or logging the URL.
+`createDesktopQueueDiagnostics` connects queue depth, delivery counts and
+launch timings to the injected diagnostics and logger.
+
 `createLaunchFailureReporter` in `app/launch-failure.ts` composes the live
 session query, notification command and coalescing recovery policy. In
 `app/utils/launch-diagnostics.ts`, `failureKind` classifies errors and
