@@ -280,22 +280,28 @@ quoting, and line endings elsewhere in the file are preserved.
 Drop a file at a shell prompt to insert its path as one quoted argument.
 Velocetty does not press Enter. Check the command before submitting it.
 
+On Unix, Velocetty quotes the path for the foreground shell.
+
 - In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
   Embedded apostrophes use the shell's escaped apostrophe syntax.
-- In PowerShell (powershell or pwsh), single quotes around the path protect
-  spaces and variables. Embedded straight and typographic single quotes are
-  doubled.
-- In cmd.exe, the path uses double quotes. Paths containing a double quote,
-  exclamation mark or percent sign are refused.
+- In PowerShell (powershell or pwsh), straight and typographic single quotes
+  are doubled inside single quotes.
+- In cmd.exe, the path uses double quotes. Double quotes, exclamation marks
+  and percent signs prevent insertion.
 
-Nothing appears in the terminal and no notification opens if the path contains
-a control character, the shell is unsupported or Velocetty cannot identify the
-foreground program. Try a supported shell or type the argument yourself using
-the correct syntax for the current prompt.
+On Windows, ConPTY cannot reliably identify a nested shell. All sessions use
+the same restricted quoting rules, regardless of the configured shell. Ordinary
+paths such as `C:\Work files\O'Brien.txt` use double quotes. A trailing
+backslash or two consecutive backslashes prevent insertion. This includes UNC
+paths such as `\\server\share\report.txt`. Expansion characters such as dollar
+signs, backticks, percent signs and exclamation marks also prevent insertion,
+even in PowerShell.
 
-On Windows the configured shell determines the quoting, even if you started
-another shell inside it. Open a new session with the intended shell before
-dropping a file. See the [migration note](migration-dropped-paths.md).
+If Velocetty refuses a drop, nothing appears and no notification opens. Control
+characters always prevent insertion. On Unix, an unavailable or unsupported
+foreground shell also prevents insertion. Type the path yourself using the
+syntax of the current prompt. See the
+[migration note](migration-dropped-paths.md).
 
 ## Returning to a busy terminal
 

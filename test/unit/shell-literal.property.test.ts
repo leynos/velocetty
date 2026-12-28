@@ -2,7 +2,8 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
-import {quoteShellLiteral} from '../../app/utils/shell-literal';
+import {insertDroppedPath} from '../../app/ui/session-input';
+import {quoteShellLiteral, unverifiedConpty} from '../../app/utils/shell-literal';
 
 const safeText = fc.string({unit: 'binary'}).filter((text) => !/\p{Cc}/u.test(text));
 const names = fc
@@ -44,6 +45,54 @@ test('cmd accepts only unambiguous double-quoted names', () => {
     fc.property(names, (value) => {
       const refused = ['!', '%', '"'].some((symbol) => value.includes(symbol));
       expect(quoteShellLiteral(value, 'cmd', ignore)).toBe(refused ? '' : `"${value}"`);
+    }),
+    options
+  );
+});
+
+test('ConPTY writes only one unchanged double-quoted argument or nothing', () => {
+  const parts = fc.constantFrom(
+    'Name',
+    ' ',
+    'O’Brien',
+    'é',
+    '\\',
+    String.raw`\\`,
+    '"',
+    '%',
+    '!',
+    '$',
+    '`',
+    '^',
+    '&',
+    '|',
+    '<',
+    '>',
+    ';',
+    '\n'
+  );
+  const values = fc.oneof(
+    names,
+    fc.array(parts).map((items) => items.join(''))
+  );
+  fc.assert(
+    fc.property(values, (value) => {
+      const literal = quoteShellLiteral(value, unverifiedConpty, ignore);
+      const writes: string[] = [];
+      const session = {shell: 'pwsh', pty: {process: 'bash'}, write: (data: string) => writes.push(data)};
+      const wrote = insertDroppedPath(session, value, {
+        platform: 'win32',
+        report: ignore,
+        foregroundExecutable: () => {
+          throw new Error('Unexpected lookup');
+        }
+      });
+      expect(wrote).toBe(Boolean(literal));
+      expect(writes).toEqual(literal ? [literal] : []);
+      if (literal) {
+        expect(literal).toBe(`"${value}"`);
+        expect(value).not.toMatch(/["%!$`^&|<>;\p{Cc}]|\\\\|\\$/u);
+      }
     }),
     options
   );

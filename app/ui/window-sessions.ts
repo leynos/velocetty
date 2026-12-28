@@ -8,7 +8,8 @@ import {z} from 'zod';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
-import {createSessionInputHandler} from '../utils/shell-literal';
+import {createSessionInputHandler} from './session-input';
+import {linuxForeground} from '../utils/linux-foreground';
 import {asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
 import {homeDirectory} from '../config/paths';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
@@ -175,6 +176,9 @@ export function registerWindowSessions({rpc, sessions, outputRouter, profileName
     'data',
     createSessionInputHandler({
       sessions,
+      platform: process.platform,
+      foregroundExecutable: linuxForeground,
+      report: (reason, shell) => console.warn('[Session] Refused dropped path', {reason, shell}),
       now: clock.now,
       record: (uid, elapsed) => recordInputSendToWriteLatency(asRendererUid(uid), elapsed)
     })

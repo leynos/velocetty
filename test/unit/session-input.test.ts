@@ -1,7 +1,9 @@
 /** @file Drive the window's RPC data handler with a controlled clock and foreground process. */
 import {expect, test} from 'bun:test';
 import {asSessionId} from '../../app/utils/shared-ids';
-import {createSessionInputHandler, submitDroppedPath, type DropSession} from '../../app/utils/shell-literal';
+import {createSessionInputHandler, insertDroppedPath} from '../../app/ui/session-input';
+import type {DropSession} from '../../app/utils/foreground-shell';
+import {linuxForeground} from '../../app/utils/linux-foreground';
 
 const uid = asSessionId('target');
 const brokenPty = {
@@ -20,6 +22,7 @@ function fixture(pty: DropSession['pty'], platform: NodeJS.Platform = 'darwin') 
     now: () => 43,
     record: (target, elapsed) => samples.push([target, elapsed]),
     report: (...fields) => reports.push(fields),
+    foregroundExecutable: linuxForeground,
     platform
   });
   const send = (data: string, escaped = true) => receive({uid, data, escaped, inputSentAtMs: 40});
@@ -62,8 +65,23 @@ for (const [pty, value, reason, shell] of [
     const {send, reports, samples, writes, session} = fixture(pty);
     send(value);
     expect(reports).toEqual([[reason, shell]]);
-    expect(submitDroppedPath(session, value, 'darwin', () => {})).toBe(false);
+    expect(
+      insertDroppedPath(session, value, {platform: 'darwin', foregroundExecutable: linuxForeground, report: () => {}})
+    ).toBe(false);
     expect(writes).toEqual([]);
     expect(samples).toEqual([]);
   });
 }
+
+test('ConPTY rejects UNC and trailing separators but allows ordinary Windows paths', () => {
+  const {send, writes, reports, samples} = fixture({process: 'bash'}, 'win32');
+  send(String.raw`\\server\share\report.txt`);
+  send('C:\\Temp\\');
+  send(String.raw`C:\Temp\\dir`);
+  expect(writes).toEqual([]);
+  expect(samples).toEqual([]);
+  expect(reports).toEqual(Array.from({length: 3}, () => ['unsupported-shell', 'unknown']));
+  send(String.raw`C:\Temp\dir`);
+  expect(writes).toEqual([String.raw`"C:\Temp\dir"`]);
+  expect(samples).toEqual([[uid, 3]]);
+});

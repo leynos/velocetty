@@ -184,6 +184,8 @@ The current system can be summarized as:
 - Main process (`app/`): window lifecycle, config loading and watching, plugin
 
 &nbsp; loading, session manager using node-pty, menus, and updates.[^techspec]
+`app/ui/window-sessions.ts` binds each window's session RPC events to its
+session registry and passes input to `app/ui/session-input.ts`.
 
 - Renderer (`lib/`): React UI components, Redux store/reducers/actions, xterm.js
 
