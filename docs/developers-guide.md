@@ -512,7 +512,9 @@ of both registries. `hook-advice.ts` collects root and profile findings.
 findings change. Only the configuration and plug-in commands notify. The
 `custom-css-advisory-reporter` tests check exact messages and suppression.
 
-After plug-in initialization, `app/start.ts` starts the CSS lifecycle from
+When a plug-in opens a window during `onApp`, the application factory inspects
+the current decorators before creating that window. Once all plug-ins have
+initialized, `app/start.ts` starts the CSS lifecycle from
 `app/plugin-css-composition.ts` with ports supplied by `app/plugins.ts`. The
 command in `app/plugin-css-advice.ts` applies decorators in load order to a
 fresh copy of each profile at start-up and on configuration or plug-in reload.
@@ -520,9 +522,10 @@ A plug-in warning covers newly introduced names absent from the undecorated
 profile. The inspector matches equal, trimmed text fragments ending at each
 closing brace, consuming one copy at a time. Replacing a red rule with a blue
 one or appending a duplicate counts as a new contribution. This is a lexical
-comparison. Reformatting within a fragment or a brace inside a quoted value can
-change attribution. The scanner still ignores tokens inside strings and
-comments. The reporter combines names across profiles before notifying. The
+comparison. The scanner reads the original sheet and excludes tokens in
+comments and strings. The comparison ignores comments and preserves quoted
+braces. Reformatting inside a fragment can still change attribution. The
+reporter combines names across profiles before returning its decision. The
 `getDeprecatedConfig` query reads the snapshot without running decorators or
 sending notifications.
 
