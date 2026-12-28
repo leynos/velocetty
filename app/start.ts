@@ -338,6 +338,17 @@ export type StartMainProcessOptions = Readonly<{
   readonly sessionRuntime: Readonly<{argv: readonly string[]; platform: NodeJS.Platform}>;
 }>;
 
+/** Example: the ready handler resolves the default session only in development. */
+function installDevelopmentTools() {
+  return installDevExtensions({
+    isDev,
+    forceDownload: Boolean(process.env.UPGRADE_EXTENSIONS),
+    source: () => developmentTools(app.getAppPath()),
+    registry: () => session.defaultSession.extensions,
+    warn: (error) => console.warn('DevTools extension install failed:', error)
+  });
+}
+
 /**
  * Starts the main process: windows, menus, commands, and lifecycle wiring.
  *
@@ -369,13 +380,7 @@ export const startMainProcess = ({
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
-    installDevExtensions({
-      isDev,
-      forceDownload: Boolean(process.env.UPGRADE_EXTENSIONS),
-      source: () => developmentTools(app.getAppPath()),
-      registry: () => session.defaultSession.extensions,
-      warn: (error) => console.warn('DevTools extension install failed:', error)
-    })
+    installDevelopmentTools()
       .then(() =>
         startReadyApplication(markerSink, backpressureDiagnostics, {
           permissions,
