@@ -505,3 +505,21 @@ confirmed an outlined square in the focused header and restored button crop.
 The viewport measured 900 × 600 before and after 1024 × 768 fullscreen. The
 SHA-256 digest of `maximize.png` was
 `32c5dde9db4c9688c741fdf410e66e83d9e5358e76d0e00729e1caf4fb58615b`.
+
+## Linux terminal and Settings captures
+
+On 28 December the maintainer approved eleven synthetic PNG captures and one
+sanitized measurement record outside the five-file documentation allowance. The
+[capture directory](../evidence/issue-351-terminal/)
+contains one image from each identical pair. The
+[measurements](../evidence/issue-351-terminal/measurements.json) record the
+comparisons for Hyper `2a7bb182`, pre-migration Velocetty `a86a13ac` and
+corrected Velocetty `f209fa1b`.
+
+Linux Xvfb at device pixel ratio 1 produced a 95 × 46 grid in all three builds.
+The terminal, selection and scrollback crops matched between the two Velocetty
+builds. Hyper differed in text rasterization. Only the corrected build offers
+in-app Settings. Opening it focused search and kept the terminal mounted.
+Returning preserved the first visible line, grid and selected text `ALPHA`. The
+requested scale of 2 still reported 1, so this run provides no high-density
+display evidence.
