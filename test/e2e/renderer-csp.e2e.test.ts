@@ -1,5 +1,7 @@
 /**
- * @file Checks that the renderer CSP permits the default-on sixel image path.
+ * @file Check startup and sixel rendering against the real renderer CSP.
+ * A separate console-probe.mjs launch requires a blocked inline script to
+ * reach the same spawn tracker that checks the clean start-up path.
  * Usage: RUN_E2E=1 bun test test/e2e/renderer-csp.e2e.test.ts after an app build.
  */
 import {spawn} from 'node:child_process';
@@ -7,6 +9,7 @@ import electron from 'electron';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 
+import {spawnConsoleProbe} from './spawn-console-probe';
 import {detectCspViolations} from './csp-violation-detection';
 import {
   cleanupSpawnedProcess,
@@ -34,6 +37,17 @@ const launchTarget = () => {
     launchArgs: [...packaged.launchArgs, 'dist/app/e2e-entry.mjs']
   };
 };
+
+e2eTest(
+  'spawn forwards exactly one CSP violation for an inline script in the test window',
+  async () => {
+    const tracker = await spawnConsoleProbe('csp');
+    const violations = detectCspViolations(tracker.getOutput());
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatch(/inline script.*script-src/i);
+  },
+  40_000
+);
 
 // Collect from process creation even in the Playwright lane. Attaching a page
 // listener after firstWindow() can miss policy errors in the initial HTML.

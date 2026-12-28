@@ -7,7 +7,7 @@ import {detectCspViolations} from '../e2e/csp-violation-detection';
 const diagnostic =
   "[e2e][renderer-error] index.html:33 Executing inline script violates the following Content Security Policy directive 'script-src 'self''.";
 
-test('matches only forwarded CSP violations before and after readiness', () => {
+test('filters unrelated messages and preserves repeated forwarded CSP violations', () => {
   const lines = [
     diagnostic,
     '[e2e] renderer-ready',
@@ -16,4 +16,8 @@ test('matches only forwarded CSP violations before and after readiness', () => {
     diagnostic
   ];
   expect(detectCspViolations(lines.join('\r\n'))).toEqual([diagnostic, diagnostic]);
+});
+
+test('discarding the renderer marker prevents a raw Chromium diagnostic from passing the control', () => {
+  expect(detectCspViolations(diagnostic.replace('[e2e][renderer-error] ', ''))).toEqual([]);
 });
