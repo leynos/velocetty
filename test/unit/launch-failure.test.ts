@@ -134,3 +134,30 @@ test('a later queued SSH success cancels an earlier local recovery', () => {
   expect(recovery.liveSessions).toBe(1);
   expect(recovery.localSessions).toBe(0);
 });
+
+test('a failed local fallback reports a bounded notice and allows later recovery', () => {
+  const rpc = recorder();
+  const tasks: (() => void)[] = [];
+  const failed = createLaunchFailureReporter({
+    rpc,
+    hasLiveSession: () => false,
+    startLocalSession: () => {
+      throw new Error('private local PTY details');
+    },
+    scheduleMicrotask: (task) => tasks.push(task)
+  });
+  const queue = createOpenQueue({});
+  queue.ssh({kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['offline.invalid']});
+  const ready = bindQueuedLaunches(queue, failed, () => {
+    throw new Error('private SSH details');
+  });
+  ready();
+  expect(tasks).toHaveLength(1);
+  expect(tasks[0]).not.toThrow();
+  expect(rpc.events).toEqual([
+    notice,
+    ['add notification', {text: 'Unable to start a local terminal.', url: '', dismissable: true}]
+  ]);
+  failed();
+  expect(tasks).toHaveLength(2);
+});

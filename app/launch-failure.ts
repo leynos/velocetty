@@ -33,6 +33,8 @@ export function createLaunchFailureReporter({
     scheduleMicrotask(() => {
       try {
         if (!hasLiveSession()) startLocalSession();
+      } catch {
+        rpc.emit('add notification', {text: 'Unable to start a local terminal.', url: '', dismissable: true});
       } finally {
         recoveryPending = false;
       }
