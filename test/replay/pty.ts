@@ -1,10 +1,14 @@
-/** @file Replay deterministic byte blocks through the disposable Bash PTY shared by Electron probes. */
+/**
+ * @file Replay deterministic byte blocks through the disposable Bash PTY shared by Electron probes.
+ * run.ts and recovery.ts use the same handshake with writer.ts to isolate timed
+ * input from shell startup and echo.
+ */
 import {copyFile, readFile, symlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {waitForRendererReady} from '../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
-import {files, parseEmissions, type Request} from './protocol';
+import {files, parseEmissions, assertPacing, type Request} from './protocol';
 import {installProbe, parsedThrough} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import {cuts, previousDeadline} from './schedule';
@@ -67,9 +71,11 @@ export async function deliverSchedule(
     previousAtMs,
     offset: range.barrier === 'writer' ? null : end
   });
+  const emitted = parseEmissions(reply, requested);
+  assertPacing(emitted, previousAtMs);
   return {
     requested,
-    emitted: parseEmissions(reply, requested),
+    emitted,
     shellLocale: JSON.parse(await readFile(path.join(home, 'locale'), 'utf8'))
   };
 }

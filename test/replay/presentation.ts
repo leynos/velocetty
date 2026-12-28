@@ -1,4 +1,8 @@
-/** @file Compare a settled screenshot and sample earlier paint opportunities independently. */
+/**
+ * @file Compare a settled screenshot and sample earlier paint opportunities independently.
+ * run.ts uses these crops to distinguish a stale frame from a parser failure and to
+ * exercise the negative controls.
+ */
 import {createHash} from 'node:crypto';
 import type {Page} from 'playwright';
 import {writeFile} from 'node:fs/promises';

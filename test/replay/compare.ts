@@ -1,4 +1,8 @@
-/** @file Compare semantic state and the last presented frame independently. */
+/**
+ * @file Compare semantic state and the last presented frame independently.
+ * run.ts and recovery.ts use independent fingerprints so a correct parser cannot
+ * hide a stale image.
+ */
 import {createHash} from 'node:crypto';
 
 type CellState = {

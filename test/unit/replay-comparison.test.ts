@@ -1,8 +1,14 @@
-/** @file Demonstrate independent failure of the parser and presentation oracles. */
+/**
+ * @file Demonstrate independent failure of the parser and presentation oracles.
+ * Drive writer.ts and recovery.ts with deterministic inputs to catch timing and
+ * decision errors without launching Electron.
+ */
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {repeatSoak} from '../replay/soak';
-import {parseEmissions} from '../replay/protocol';
+import {writeSchedule} from '../replay/writer';
+import {observeRestore, recoveryDecision} from '../replay/recovery';
+import {assertPacing, type Emission, parseEmissions} from '../replay/protocol';
 import {test, expect} from 'bun:test';
 import {assertFrame, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
 import {cuts, previousDeadline, remainingDelay} from '../replay/schedule';
@@ -58,7 +64,14 @@ test('the writer refuses disjoint schedules or a missing tail', () => {
 });
 
 test('one-slot pressure needs two visible panes, an eviction and actual recovery', () => {
-  const report = {mode: 'over-pool', panes: 2, contexts: 1, restoredContexts: 1, counts: [1, 0, 1], evictions: 1};
+  const report = {
+    mode: 'over-pool' as const,
+    panes: 2,
+    contexts: 1,
+    restoredContexts: 1,
+    counts: [1, 0, 1],
+    evictions: 1
+  };
   expect(() => assertPressure(report)).not.toThrow();
   for (const fault of [{panes: 1}, {contexts: 0}, {counts: [1, 2, 1]}, {restoredContexts: 0}, {evictions: 0}]) {
     expect(() => assertPressure({...report, ...fault})).toThrow();
@@ -84,7 +97,7 @@ test('failed frames carry both signatures into the JSON evidence', () => {
   }
 });
 
-for (const mode of ['hidden', 'minimized']) {
+for (const mode of ['hidden', 'minimized'] as const) {
   test(`${mode} recovery needs no eviction in a single pane`, () => {
     expect(() =>
       assertPressure({mode, panes: 1, contexts: 1, restoredContexts: 1, counts: [1, 0, 1], evictions: 0})
@@ -195,4 +208,81 @@ test('fingerprints separate cell state, picture and incidental timing and segmen
     }),
     options
   );
+});
+
+test('writer emits on the fixture clock across a real checkpoint and a split write', async () => {
+  for (const start of [21, 100]) {
+    const previousAtMs = previousDeadline(manifest.chunks, start);
+    const chunks = cuts(manifest.chunks, start, start + 10);
+    const delays: number[] = [];
+    const emissions: Emission[] = [];
+    const writes: number[] = [];
+    let clock = 500;
+    await writeSchedule(
+      {chunks, previousAtMs},
+      {
+        now: () => clock,
+        sleep: async (ms) => {
+          delays.push(ms);
+          clock += ms;
+        },
+        write: (offset, length) => {
+          writes.push(offset);
+          return length;
+        },
+        emit: (sample) => emissions.push(sample)
+      }
+    );
+    expect(writes).toEqual(chunks.map(({offset}) => offset));
+    expect(delays).toEqual(Array.from({length: chunks.length - (start === 100 ? 1 : 0)}, () => 4));
+    expect(emissions.map(({sentMs}) => sentMs)).toEqual(chunks.map(({atMs}) => atMs - previousAtMs));
+    expect(() => assertPacing(emissions, previousAtMs)).not.toThrow();
+    expect(() => assertPacing(emissions, 0)).toThrow('timing mismatch');
+    expect(() =>
+      assertPacing(
+        emissions.map((chunk) => ({...chunk, sentMs: 0})),
+        previousAtMs
+      )
+    ).toThrow('timing mismatch');
+    expect(() =>
+      assertPacing(
+        emissions.map((chunk) => ({...chunk, sentMs: chunk.sentMs + 18})),
+        previousAtMs
+      )
+    ).toThrow('timing mismatch');
+  }
+});
+
+test('sampling starts before the restore action completes its fit debounce', async () => {
+  const order: string[] = [];
+  const result = await observeRestore(
+    async () => {
+      order.push('restore');
+      await Promise.resolve();
+      order.push('fitted');
+    },
+    async () => {
+      order.push('sample');
+      return [17];
+    },
+    async () => {
+      order.push('parser');
+    }
+  );
+  expect(order).toEqual(['restore', 'sample', 'parser', 'fitted']);
+  expect(result).toEqual([17]);
+});
+
+test('first observed current image is independent of the settled comparison', () => {
+  const expected = {cells: 'cells', picture: 'current'};
+  const stale = {hash: 'old', elapsed: 8};
+  const current = {hash: 'current', elapsed: 16};
+  expect(recoveryDecision(expected, expected, [stale])).toEqual({
+    latency: null,
+    firstCurrentSample: null,
+    difference: {cells: false, picture: false}
+  });
+  expect(
+    recoveryDecision(expected, {cells: 'bad', picture: 'stale'}, [stale, current, {...current, elapsed: 30}])
+  ).toEqual({latency: 16, firstCurrentSample: 1, difference: {cells: true, picture: true}});
 });

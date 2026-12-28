@@ -16,25 +16,36 @@ evidence directory and use a fresh subdirectory per run.
 
 ```bash
 unset WAYLAND_DISPLAY
-timeout 130 xvfb-run -a bun test/replay/run.ts "$REPORT/short"
-timeout 800 xvfb-run -a bun test/replay/run.ts "$REPORT/long" --soak
+screen='-screen 0 640x480x24'
+timeout 130 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/short"
+timeout 800 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/long" --soak
 ```
 
 The Linux fast Electron lane also runs the bounded pinned replay through
 `test/e2e/baud-replay.e2e.test.ts`. Its evidence goes under the worktree's
 `dist/tmp/root/test/baud-replay` directory. The long soak remains a separate
-qualification command.
+qualification command. The fast lane starts a private Xvfb display. The
+Electron child uses `test/replay/fonts.conf` to request the recorded Vera
+substitution even on systems with DejaVu installed. The private font list
+excludes optional emoji fonts to preserve the recorded missing glyph. Install
+both `fonts-dejavu-core` and `ttf-bitstream-vera` on Ubuntu. The driver saves
+`visual-environment.json` before comparing pixels. A different display,
+viewport, device pixel ratio, ANGLE backend or resolved sample font fails the
+pinned run. Inspect the evidence before considering any recalibration.
 
 For offline verification on Linux, enable only loopback inside an isolated
 network namespace. Playwright needs loopback to reach the local test process.
 
 ```bash
 export REPORT
-unshare -Urn sh -c 'ip link set lo up && ip -br a && timeout 130 xvfb-run -a bun test/replay/run.ts "$REPORT/offline"'
+unshare -Urn sh -c '
+  ip link set lo up && ip -br a &&
+    timeout 130 xvfb-run -a -s "-screen 0 640x480x24" bun test/replay/run.ts "$REPORT/offline"
+'
 ```
 
-With a window manager such as IceWM on the test display, exercise recovery.
-Xvfb alone cannot confirm minimization.
+Use a 640 × 480, 24-bit display managed by IceWM for manual recovery runs. Xvfb
+alone cannot confirm minimization.
 
 ```bash
 for mode in hidden minimized over-pool; do
@@ -52,7 +63,11 @@ scheduled write. The chunk at offset 99 crosses the 100-byte barrier, so the
 writer emits its two portions at the same scheduled time on either side of the
 pause. Compare `schedule.requested` with `schedule.emitted` and the actual
 xterm calls under `state.writes`. Reads can coalesce. Each cumulative prefix
-must match its manifest digest.
+must match its manifest digest. The writer must report non-decreasing send
+times with intervals within 17 ms of the requested spacing. Relative to the
+resumed fixture clock, each write may be at most 2 ms early for timer rounding
+or 17 ms late for scheduler jitter. The deadline check rejects accumulated
+drift even when each individual interval passes.
 
 The probe preserves the application's restore deadline. Each checkpoint
 includes a bounded series of screenshot hashes during delivery and a settled
@@ -70,12 +85,14 @@ state. Look for `failure.json` with the failed barrier and signatures,
 `soak.json` with the completed cycles, and `report.json` after a successful
 visible replay. Recovery writes one JSON report, eight sampled images and the
 settled and reference images per mode. It restores after the writer finishes,
-samples eight paint opportunities after the pane becomes active, then captures
-settled output. The report records the first sampled current frame and settled
-capture time separately. The driver compares this output with a foreground
-replay at the fitted geometry. A horizontal split places two visible panes
-under a one-context cap. Recovery closes the extra pane and includes the fit
-debounce in the measured time.
+samples eight paint opportunities from the restore action while activation, fit
+and parser completion proceed, then captures settled output. The first matching
+capture gives an upper bound on the first current frame. If none matches,
+`latency` is null even when the settled capture succeeds. `settledLatency`
+always records the separate final capture. The driver compares this output with
+a foreground replay at the fitted geometry. A horizontal split places two
+visible panes under a one-context cap. Recovery closes the extra pane and
+includes the fit debounce in the measured time.
 
 ## Revised-harness observations on 28 December 2026
 
@@ -130,22 +147,24 @@ passed. This soak preceded the minimum of two in-flight screenshot samples and
 the font probe used in the short runs. Host load varied during the experiment,
 so these measurements establish reproducibility only.
 
-Two recovery runs per mode matched their foreground state and screenshots.
-Their restore times used a single post-parser screenshot. The new sampled
-first-current-frame measurement is a different metric and needs a fresh paired
-baseline before threshold comparisons.
+Two fresh IceWM runs per mode matched foreground state and settled pixels on
+Ibara with the above Xvfb settings, CPUs 24–31 and niceness 15. Each pair below
+lists elapsed milliseconds from restore to the first matching sample and to the
+settled capture. These replace the earlier post-parser timings. The ten-minute
+results above predate this recovery measurement.
 
-| Scenario  | First restore (ms) | Second restore (ms) |
-| --------- | -----------------: | ------------------: |
-| Hidden    | 485                | 2060                |
-| Minimized | 376                | 667                 |
-| Over pool | 1510               | 1331                |
+| Scenario  | First current, run 1 | First current, run 2 | Settled, run 1 | Settled, run 2 |
+| --------- | -------------------: | -------------------: | -------------: | -------------: |
+| Hidden    | 339                  | 388                  | 1312           | 1284           |
+| Minimized | 167                  | 198                  | 991            | 1066           |
+| Over pool | 684                  | 741                  | 1227           | 1436           |
 
-Both split runs recorded three pool evictions and one sampled live context.
-After closing the extra pane, the main-process diagnostics still reported two
-current contexts despite only one mounted terminal. The report flags this as
-`telemetryMismatch`. Treat the counter disagreement as unresolved. Sampling can
-miss transitions between frames.
+Hidden and minimized runs matched on the first sample. The split runs captured
+three and two earlier non-matching frames respectively. Both recorded three
+evictions and one sampled live context. After closing the split, both runs
+reported `telemetryMismatch`. Main-process counters can disagree with mounted
+terminals. This remains unresolved. Sampling can miss transitions between
+frames.
 
 The only calibrated pixel variation is the first alternate-screen checkpoint.
 With timed input, 5.3 sometimes shows a cursor after the hide sequence. The

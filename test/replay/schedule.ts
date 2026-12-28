@@ -1,4 +1,8 @@
-/** @file Preserve the fixture's clock and byte cuts while stopping at parser barriers. */
+/**
+ * @file Preserve the fixture's clock and byte cuts while stopping at parser barriers.
+ * pty.ts and writer.ts retain the previous deadline so a pause never adds the
+ * elapsed time of an earlier block.
+ */
 
 import type {Request} from './protocol';
 

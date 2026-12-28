@@ -1992,13 +1992,17 @@ absolute scratch evidence directory. The offline command uses `unshare` and
 ```bash
 export REPORT
 unset WAYLAND_DISPLAY
-timeout 130 xvfb-run -a bun test/replay/run.ts "$REPORT/short"
-timeout 800 xvfb-run -a bun test/replay/run.ts "$REPORT/long" --soak
-unshare -Urn sh -c 'ip link set lo up && timeout 130 xvfb-run -a bun test/replay/run.ts "$REPORT/offline"'
+screen='-screen 0 640x480x24'
+timeout 130 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/short"
+timeout 800 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/long" --soak
+unshare -Urn sh -c '
+  ip link set lo up && ip -br a &&
+    timeout 130 xvfb-run -a -s "-screen 0 640x480x24" bun test/replay/run.ts "$REPORT/offline"
+'
 ```
 
-Run the recovery modes on a separate X display managed by IceWM so that
-minimization changes the actual window state.
+Run the manual recovery modes on a separate 640 × 480, 24-bit X display managed
+by IceWM so that minimization changes the actual window state.
 
 ```bash
 for mode in hidden minimized over-pool; do
@@ -2010,9 +2014,31 @@ Inspect `report.json` for successful measurements, `failure.json` for a
 rejected checkpoint and `soak.json` for completed cycles. Each recovery mode
 produces its own JSON report, recovered image and reference image.
 
+The harness in `test/replay/` uses these contracts.
+
+- `schedule.ts` splits the trace at parser checkpoints and retains the prior
+  deadline when input resumes. In the temporary home, `pty.ts` writes bytes to
+  `block` and the schedule to `requests`. Creating `go` releases Bash to run
+  `writer.ts`. Bash removes `go` after completion. Read `locale` and
+  `emissions` only after that acknowledgement. `protocol.ts` validates the
+  count, byte ranges, deadlines and monotonic send times against the
+  [timing tolerances](baud-to-the-bone-baseline.md#read-the-evidence).
+- `probe.ts` observes writes, parser callbacks, frames and cells through the
+  mounted terminal. In `test/e2e/terminal-restore-probe.ts`, `observeTerminal`
+  preserves production timing. The restore tests use `capture.install` to add
+  the deliberate parser stall.
+- `compare.ts` compares state and frame fingerprints independently.
+  `presentation.ts` samples crops during delivery and checks the settled image
+  against calibrated hashes. The final negative controls mutate the terminal
+  only after the visible measurements finish.
+- `recovery.ts` samples alongside restore. `pressure.ts` checks the one-context
+  limit, restoration and split-pane eviction. CI tests the decisions with
+  simulated observations. The IceWM scenarios and ten-minute soak are manual.
+  `soak.ts` persists each complete cycle before checking the elapsed time.
+
 ### End-to-end (E2E) tests (layered strategy)
 
-For the separate real-PTY qualification procedure, see the
+The Linux fast lane includes the bounded real-PTY run from the
 [Electron replay baseline](baud-to-the-bone-baseline.md).
 
 End-to-end tests are split into two lanes and require packaged binaries in
@@ -2022,6 +2048,11 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
+  pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
+  at `node_modules/electron/dist/electron`, Xvfb, DejaVu Sans Mono and
+  Bitstream Vera Sans. Its timeout is 120 seconds. CI archives
+  `dist/tmp/root/test/baud-replay` on success and failure.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the

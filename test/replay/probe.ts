@@ -1,12 +1,17 @@
-/** @file Measure input delivered to xterm and capture cells after parser callbacks. */
+/**
+ * @file Measure input delivered to xterm and capture cells after parser callbacks.
+ * run.ts and recovery.ts share the mounted terminal from terminal-restore-probe.ts
+ * so measurements survive surface changes.
+ */
 import type {Terminal} from 'xterm';
 import type {Page} from 'playwright';
 import {observeTerminal} from '../e2e/terminal-restore-probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};
+type Probe = {term: Terminal; writes: WriteSample[]; frames: number[]};
 declare global {
-  var __baudProbe: {term: Terminal; writes: WriteSample[]; frames: number[]};
+  var __baudProbe: Probe;
 }
 
 /** Example: installProbe(page) observes the original terminal across tab changes. */
@@ -17,7 +22,7 @@ export async function installProbe(page: Page, size: {columns: number; rows: num
     if (!terminal) throw new Error('No active terminal');
     // SAFETY: The existing restore fixture returns a mounted xterm instance.
     const term = terminal as Terminal;
-    const state: typeof globalThis.__baudProbe = {term, writes: [], frames: []};
+    const state: Probe = {term, writes: [], frames: []};
     globalThis.__baudProbe = state;
     if (geometry) term.resize(geometry.columns, geometry.rows);
     term.reset();
@@ -41,10 +46,21 @@ export async function installProbe(page: Page, size: {columns: number; rows: num
   }, size);
 }
 
+async function withProbe<T>(page: Page, read: (probe: Probe) => T | Promise<T>) {
+  const handle = await page.evaluateHandle(() => {
+    if (!Object.hasOwn(globalThis, '__baudProbe')) throw new Error('Replay probe not installed');
+    return globalThis.__baudProbe;
+  });
+  try {
+    return await handle.evaluate(read);
+  } finally {
+    await handle.dispose();
+  }
+}
+
 /** Example: snapshot(page) captures parser state independently of screenshots. */
 export function snapshot(page: Page) {
-  return page.evaluate(() => {
-    const {term, writes, frames} = globalThis.__baudProbe;
+  return withProbe(page, ({term, writes, frames}) => {
     const buffer = term.buffer.active;
     const lines = Array.from({length: buffer.length}, (_, y) => {
       const line = buffer.getLine(y);
@@ -88,21 +104,20 @@ export function snapshot(page: Page) {
 }
 
 /** Example: parsedThrough(page, 21) checks acknowledged UTF-8 bytes. */
-export function parsedThrough(page: Page, offset: number) {
-  return page.evaluate((target) => {
-    const {writes} = globalThis.__baudProbe;
+export async function parsedThrough(page: Page, offset: number) {
+  const count = await withProbe(page, ({writes}) => {
     const text = writes
       .filter((sample) => sample.lag >= 0)
       .map((sample) => sample.data)
       .join('');
-    return new TextEncoder().encode(text).length >= target;
-  }, offset);
+    return new TextEncoder().encode(text).length;
+  });
+  return count >= offset;
 }
 
 /** Example: resetProbe(page) starts a new independent trace. */
 export function resetProbe(page: Page) {
-  return page.evaluate(() => {
-    const probe = globalThis.__baudProbe;
+  return withProbe(page, (probe) => {
     probe.term.reset();
     probe.writes.length = 0;
     probe.frames.length = 0;
@@ -111,18 +126,18 @@ export function resetProbe(page: Page) {
 
 /** Example: countWrites(page) observes delivery during a screenshot. */
 export function countWrites(page: Page) {
-  return page.evaluate(() => globalThis.__baudProbe.writes.length);
+  return withProbe(page, ({writes}) => writes.length);
 }
 
 /** Example: corruptCell(page) deliberately overwrites the first cell after measurement. */
 export function corruptCell(page: Page) {
-  return page.evaluate(() => new Promise<void>((resolve) => globalThis.__baudProbe.term.write('\x1B[H!', resolve)));
+  return withProbe(page, ({term}) => new Promise<void>((resolve) => term.write('\x1B[H!', resolve)));
 }
 
 /** Example: readFontOptions(page) returns the mounted terminal's CSS font settings. */
 export function readFontOptions(page: Page) {
-  return page.evaluate(() => {
-    const {fontFamily, fontSize} = globalThis.__baudProbe.term.options;
+  return withProbe(page, ({term}) => {
+    const {fontFamily, fontSize} = term.options;
     return {fontFamily, fontSize};
   });
 }

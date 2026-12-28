@@ -1,4 +1,8 @@
-/** @file Exercise output recovery without rebuilding the xterm parser. */
+/**
+ * @file Exercise output recovery without rebuilding the xterm parser.
+ * recovery.ts drives window, tab and split operations here to exercise real restore
+ * and fit behaviour.
+ */
 import type {ElectronApplication, Page} from 'playwright';
 import {capture, waitForCondition} from '../e2e/terminal-restore-probe';
 import {liveContexts} from './contexts';
@@ -10,19 +14,30 @@ async function tab(page: Page) {
   await waitForCondition(async () => (await page.locator('nav ul li').count()) > count, 10_000, 'New tab missing');
 }
 
+export type RecoveryMode = 'hidden' | 'minimized' | 'over-pool';
+
 /** Example: hide(page, app, 'hidden') returns a function that restores the original pane. */
-export async function hide(page: Page, app: ElectronApplication, mode: string) {
-  if (mode === 'minimized') {
-    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
-    await waitForCondition(
-      () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized()),
-      5000,
-      'Minimization requires a window manager'
-    );
-    return async () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
+export async function hide(page: Page, app: ElectronApplication, mode: RecoveryMode) {
+  switch (mode) {
+    case 'minimized': {
+      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
+      await waitForCondition(
+        () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized()),
+        5000,
+        'Minimization requires a window manager'
+      );
+      return async () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
+    }
+    case 'over-pool': {
+      return split(page);
+    }
+    case 'hidden': {
+      return hideTab(page);
+    }
   }
-  if (mode === 'over-pool') return split(page);
-  if (mode !== 'hidden') throw new Error('Unknown replay mode');
+}
+
+async function hideTab(page: Page) {
   await tab(page);
   await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Pane stayed active');
   return async () => {

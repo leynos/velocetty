@@ -1,7 +1,12 @@
-/** @file Read the same runtime counters as Electron's diagnostics menu. */
+/**
+ * @file Read the same runtime counters as Electron's diagnostics menu.
+ * run.ts and recovery.ts record the raster environment alongside memory and context
+ * counts to explain divergent captures.
+ */
 import type {ElectronApplication, Page} from 'playwright';
 import {readFontOptions} from './probe';
 import path from 'node:path';
+import {z} from 'zod';
 
 /** Example: metadata(app) includes the app's context and long-frame counters. */
 export function metadata(app: ElectronApplication) {
@@ -25,8 +30,8 @@ export function metadata(app: ElectronApplication) {
   }, path.resolve('dist/app/utils/renderer-utils.js'));
 }
 
-/** Example: measurePlatformFonts(page) resolves the terminal font stack against representative trace glyphs. */
-export async function measurePlatformFonts(page: Page) {
+/** Example: probeTemporaryFontSample(page) resolves the terminal font stack against representative trace glyphs. */
+export async function probeTemporaryFontSample(page: Page) {
   const session = await page.context().newCDPSession(page);
   try {
     await page.evaluate(
@@ -49,4 +54,19 @@ export async function measurePlatformFonts(page: Page) {
   } finally {
     await page.evaluate(() => document.querySelector('#baud-font-sample')?.remove()).finally(() => session.detach());
   }
+}
+
+const sampleFont = z.object({postScriptName: z.literal('BitstreamVeraSans-Roman'), glyphCount: z.literal(15)});
+const reference = z.object({
+  display: z.object({width: z.literal(640), height: z.literal(480), scaleFactor: z.literal(1)}),
+  viewport: z.tuple([z.literal(540), z.literal(380)]),
+  angle: z.literal('swiftshader'),
+  scale: z.number().refine((scale) => Math.abs(scale - 1.2) <= 0.0001),
+  fonts: z.tuple([sampleFont])
+});
+
+/** Example: mismatched fallback glyphs invalidate comparison before the first byte is replayed. */
+export function verifyVisualEnvironment(environment: unknown) {
+  const checked = reference.safeParse(environment);
+  if (!checked.success) throw new Error('Unexpected replay environment', {cause: checked.error});
 }

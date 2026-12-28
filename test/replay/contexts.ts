@@ -1,4 +1,8 @@
-/** @file Count already existing WebGL contexts without creating a new one. */
+/**
+ * @file Count already existing WebGL contexts without creating a new one.
+ * pressure.ts uses mounted canvases to check the pool cap even when main-process
+ * telemetry lags.
+ */
 import type {Page} from 'playwright';
 
 type Mounted = {webglAddon?: {_renderer?: {_gl?: WebGL2RenderingContext}}};

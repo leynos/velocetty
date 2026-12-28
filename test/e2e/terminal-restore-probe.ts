@@ -1,4 +1,8 @@
-/** @file Captures parser, input, and visible-frame state for terminal restore E2E cases. */
+/**
+ * @file Captures parser, input, and visible-frame state for terminal restore E2E cases.
+ * The restore tests inject a parser stall. Replay uses observeTerminal to share the
+ * mounted pane without changing restore timing.
+ */
 import type {Page} from 'playwright';
 
 interface CapturedTerminal {

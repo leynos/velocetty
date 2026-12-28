@@ -1,25 +1,42 @@
-/** @file Disposable Bash child. Use synchronous PTY writes so Bun cannot coalesce manifest chunks. */
+/**
+ * @file Emit timed PTY chunks from the disposable Bash child started by pty.ts.
+ * The injected clock and sinks let replay-comparison.test.ts check scheduling
+ * without sleeping or using a terminal. The CLI uses synchronous writes.
+ */
 import {readFileSync, writeFileSync, writeSync} from 'node:fs';
-import {files, type ScheduleRequest} from './protocol';
+import {files, type ScheduleRequest, type Emission} from './protocol';
 import {remainingDelay} from './schedule';
 import path from 'node:path';
 
-/** Write at the original relative deadline, including splits within UTF-8 and CSI sequences. */
-async function writeSchedule(home: string) {
-  const bytes = readFileSync(path.join(home, files.block));
-  const {chunks, previousAtMs}: ScheduleRequest = JSON.parse(readFileSync(path.join(home, files.requests), 'utf8'));
-  const started = performance.now();
-  const emissions = [];
+type Writer = {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  write: (offset: number, length: number) => number;
+  emit: (emission: Emission) => void;
+};
+
+/** Example: a 44 ms request after a 40 ms checkpoint waits four milliseconds. */
+export async function writeSchedule({chunks, previousAtMs}: ScheduleRequest, writer: Writer) {
+  const started = writer.now();
   for (const chunk of chunks) {
-    // The caller supplies the last pre-pause deadline. Preserve its interval
-    // to the next write even though each barrier starts a new writer process.
-    const remaining = remainingDelay(chunk.atMs, previousAtMs, performance.now() - started);
-    if (remaining > 0) await Bun.sleep(remaining);
-    const sentMs = performance.now() - started;
-    const written = writeSync(1, bytes, chunk.offset, chunk.length);
-    if (written !== chunk.length) throw new Error('Short PTY write');
-    emissions.push({...chunk, sentMs});
+    const remaining = remainingDelay(chunk.atMs, previousAtMs, writer.now() - started);
+    if (remaining > 0) await writer.sleep(remaining);
+    const sentMs = writer.now() - started;
+    if (writer.write(chunk.offset, chunk.length) !== chunk.length) throw new Error('Short PTY write');
+    writer.emit({...chunk, sentMs});
   }
+}
+
+async function main(home: string) {
+  const bytes = readFileSync(path.join(home, files.block));
+  const request: ScheduleRequest = JSON.parse(readFileSync(path.join(home, files.requests), 'utf8'));
+  const emissions: Emission[] = [];
+  await writeSchedule(request, {
+    now: () => performance.now(),
+    sleep: (ms) => Bun.sleep(ms),
+    write: (offset, length) => writeSync(1, bytes, offset, length),
+    emit: (sample) => emissions.push(sample)
+  });
   writeFileSync(path.join(home, files.emissions), JSON.stringify(emissions));
   writeFileSync(
     path.join(home, 'locale'),
@@ -27,4 +44,4 @@ async function writeSchedule(home: string) {
   );
 }
 
-await writeSchedule(import.meta.dir);
+if (import.meta.main) await main(import.meta.dir);

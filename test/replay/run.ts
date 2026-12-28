@@ -1,6 +1,11 @@
-/** @file Run the pinned CC0 trace through the real Electron PTY. See docs/baud-to-the-bone-baseline.md. */
+/**
+ * @file Run the pinned CC0 trace through the real Electron PTY. See docs/baud-to-the-bone-baseline.md.
+ * The fast lane drives pty.ts and probe.ts through visible checkpoints. Manual runs
+ * use recovery.ts or soak.ts for longer investigations.
+ */
 import {captureFrame, retainFrame, digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
-import {metadata, measurePlatformFonts} from './metrics';
+import type {RecoveryMode} from './surfaces';
+import {metadata, probeTemporaryFontSample, verifyVisualEnvironment} from './metrics';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {_electron} from 'playwright';
@@ -21,7 +26,7 @@ import {repeatSoak} from './soak';
 
 type RunOptions = {
   destination: string;
-  mode?: string | undefined;
+  mode?: RecoveryMode | '--soak' | undefined;
   executablePath: string;
   entry: string;
   locale: string;
@@ -51,7 +56,14 @@ async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
   const app = await launchApp({
     executablePath,
     args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', entry],
-    env: {...profile.env, LANG: locale, LC_ALL: locale, LC_CTYPE: locale, RUN_E2E: '1'}
+    env: {
+      ...profile.env,
+      FONTCONFIG_FILE: path.resolve('test/replay/fonts.conf'),
+      LANG: locale,
+      LC_ALL: locale,
+      LC_CTYPE: locale,
+      RUN_E2E: '1'
+    }
   }).catch(async (error: unknown) => {
     await profile.cleanup();
     throw error;
@@ -60,18 +72,14 @@ async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
 }
 
 /** Example: captureSamples(session) records images in memory until the caller archives them. */
-export async function captureSamples({page, home, trace, destination}: Session) {
+async function* captureSamples({page, home, trace}: Session, record: (value: unknown) => Promise<void>) {
   await paint(page);
   let start = 0;
-  const samples = [];
   for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
-    await writeFile(path.join(destination, 'checkpoint-in-progress.json'), JSON.stringify({id, stage: 'delivery'}));
+    await record({id, stage: 'delivery'});
     const delivery = await sampleDelivery(page, deliverSchedule(page, home, trace, {start, end: byteOffset}));
     const state = await snapshot(page);
-    await writeFile(
-      path.join(destination, 'checkpoint-in-progress.json'),
-      JSON.stringify({id, stage: 'capture', delivery, state})
-    );
+    await record({id, stage: 'capture', delivery, state});
     const delivered = Buffer.from(state.writes.map((sample) => sample.data).join(''));
     if (digest(delivered) !== prefixSha256) throw new Error(`Delivery mismatch at ${id}`);
     const expected = baseline.find((entry) => entry.id === id);
@@ -81,23 +89,21 @@ export async function captureSamples({page, home, trace, destination}: Session) 
       ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])
     ]);
     const signature = fingerprint(state, frame.picture);
-    samples.push({id, state, ...delivery, frame, signature, contexts: await liveContexts(page)});
-    await saveSamples(destination, samples);
+    yield {id, state, ...delivery, frame, signature, contexts: await liveContexts(page)};
     start = byteOffset;
   }
-  return samples;
-}
-
-async function saveSamples(destination: string, captured: Awaited<ReturnType<typeof captureSamples>>) {
-  for (const {id, frame} of captured) await retainFrame(destination, id, frame);
-  const samples = captured.map(({frame, ...sample}) => ({...sample, delayed: frame.delayed, picture: frame.picture}));
-  await writeFile(path.join(destination, 'samples.json'), JSON.stringify(samples));
-  return samples;
 }
 
 async function runPass(session: Session) {
-  const captured = await captureSamples(session);
-  const samples = await saveSamples(session.destination, captured);
+  const {destination} = session;
+  const record = (value: unknown) =>
+    writeFile(path.join(destination, 'checkpoint-in-progress.json'), JSON.stringify(value));
+  const samples = [];
+  for await (const {frame, ...sample} of captureSamples(session, record)) {
+    await retainFrame(destination, sample.id, frame);
+    samples.push({...sample, delayed: frame.delayed, picture: frame.picture});
+    await writeFile(path.join(destination, 'samples.json'), JSON.stringify(samples));
+  }
   verify(samples, baseline);
   return samples;
 }
@@ -140,23 +146,37 @@ async function runSoak(session: Session, now: () => number) {
   );
 }
 
-async function runVisible(session: Session) {
-  const {app, page, destination} = session;
+async function checkEnvironment({page, app, destination}: Session) {
+  const {display, viewport, angle} = await metadata(app);
+  const fonts = await probeTemporaryFontSample(page);
+  const scale = await page.evaluate(() => devicePixelRatio);
+  const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
+  await writeFile(path.join(destination, 'visual-environment.json'), JSON.stringify(visual));
+  verifyVisualEnvironment(visual);
+  return fonts;
+}
+
+async function visibleMeasurements(session: Session) {
   const samples = await runPass(session);
-  const environment = await metadata(app);
-  const platformFonts = await measurePlatformFonts(page);
-  // This writes to the live terminal. Nothing may sample it afterwards.
-  const controls = await writeFinalNegativeControls(page);
-  const report = {
-    dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
+  const environment = await metadata(session.app);
+  return {
+    samples,
     environment,
-    platformFonts,
-    controls,
-    fixture: manifest.rawBytes,
-    samples
+    dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
+    fixture: manifest.rawBytes
   };
-  await writeFile(path.join(destination, 'report.json'), JSON.stringify(report, null, 2));
-  console.log(samples.map(({id, state}) => [id, state.buffer, state.cursor, state.lines.map((line) => line.text)]));
+}
+
+async function saveVisibleReport(
+  destination: string,
+  report: Awaited<ReturnType<typeof visibleMeasurements>>,
+  platformFonts: Awaited<ReturnType<typeof checkEnvironment>>,
+  controls: Awaited<ReturnType<typeof writeFinalNegativeControls>>
+) {
+  await writeFile(path.join(destination, 'report.json'), JSON.stringify({...report, platformFonts, controls}, null, 2));
+  console.log(
+    report.samples.map(({id, state}) => [id, state.buffer, state.cursor, state.lines.map((line) => line.text)])
+  );
 }
 
 async function retainFailure({destination, mode}: RunOptions, error: unknown) {
@@ -186,11 +206,14 @@ export async function runReplay(options: RunOptions) {
       return;
     }
     await prepare(page, session.home, manifest.geometry);
+    const platformFonts = await checkEnvironment(session);
     if (mode === '--soak') {
       await runSoak(session, now);
       await resetProbe(page);
     }
-    await runVisible(session);
+    const report = await visibleMeasurements(session);
+    const controls = await writeFinalNegativeControls(page);
+    await saveVisibleReport(destination, report, platformFonts, controls);
   } catch (error) {
     await retainFailure(options, error);
     throw error;
@@ -202,9 +225,13 @@ export async function runReplay(options: RunOptions) {
 if (import.meta.main) {
   const destination = process.argv[2];
   if (!destination) throw new Error('Pass a scratch evidence directory');
+  const mode = process.argv.at(3);
+  if (mode !== undefined && mode !== '--soak' && mode !== 'hidden' && mode !== 'minimized' && mode !== 'over-pool') {
+    throw new Error('Unknown replay mode');
+  }
   await runReplay({
     destination,
-    mode: process.argv[3],
+    mode,
     executablePath: path.resolve('node_modules/electron/dist/electron'),
     entry: 'dist/app/e2e-entry.mjs',
     locale: 'C.UTF-8',

@@ -1,9 +1,14 @@
-/** @file Sample the mounted renderer independently of asynchronous main-process telemetry. */
+/**
+ * @file Sample the mounted renderer independently of asynchronous main-process telemetry.
+ * recovery.ts uses contexts.ts during delivery to check the one-slot limit and
+ * require evidence of eviction under split-pane pressure.
+ */
 import type {Page} from 'playwright';
+import type {RecoveryMode} from './surfaces';
 import {liveContexts} from './contexts';
 
 type Pressure = {
-  mode: string;
+  mode: RecoveryMode;
   panes: number;
   contexts: number;
   restoredContexts: number;
