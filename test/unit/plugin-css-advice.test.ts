@@ -297,7 +297,11 @@ test('a window hook can enable CSS after startup while reads leave advice unchan
     }
   };
   const {advice, ports, base, notices, getDeprecatedConfig} = start([plugin]);
-  const commands = windowCssCommands(plugin.onWindowClass, () => advice.inspect(ports), getDeprecatedConfig);
+  const commands = windowCssCommands(
+    {onWindowClass: plugin.onWindowClass, onWindow() {}},
+    () => advice.inspect(ports),
+    getDeprecatedConfig
+  );
   expect(commands.getDeprecatedConfig()).toEqual({});
   commands.onWindowClass({});
   const snapshot = {late: {css: [], retiredHooks: ['tab_tab']}};
@@ -311,4 +315,34 @@ test('a window hook can enable CSS after startup while reads leave advice unchan
   expect(calls).toBe(4);
   commands.onWindowClass({});
   expect(notices).toHaveLength(1);
+});
+
+test('onWindow refreshes CSS on first load and every successful plug-in reload', () => {
+  let style = '';
+  let next = '.tab_tab {}';
+  const plugin = {
+    _name: 'window-theme',
+    onWindowClass() {},
+    onWindow() {
+      style = next;
+    },
+    decorateConfig(config: configOptions) {
+      config.css += style;
+      return config;
+    }
+  };
+  const {advice, ports, notices, getDeprecatedConfig} = start([plugin]);
+  const commands = windowCssCommands(plugin, () => advice.inspect(ports), getDeprecatedConfig);
+  commands.onWindowClass({});
+  expect(commands.getDeprecatedConfig()).toEqual({});
+  commands.onWindow({});
+  expect(commands.getDeprecatedConfig()['window-theme']?.retiredHooks).toEqual(['tab_tab']);
+  commands.onWindow({});
+  expect(notices).toHaveLength(1);
+  next = '';
+  commands.onWindow({});
+  expect(commands.getDeprecatedConfig()).toEqual({});
+  next = '.tab_tab {}';
+  commands.onWindow({});
+  expect(notices).toHaveLength(2);
 });
