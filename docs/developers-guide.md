@@ -1240,6 +1240,31 @@ a fresh, unquoted argument position. They cannot establish the editing context
 of a live prompt. The Windows conversion test uses an injected converter.
 Native Windows shell execution remains unverified.
 
+## Clipboard file paste
+
+The terminal queues intercepted pastes and quick-edit pastes in order.
+`readPastePayload({readFileArguments})` asks the main process for a single
+checked payload. `lib/utils/paste.ts` now only selects platforms for native
+file-list interception. Formatting has moved out of the renderer.
+
+`ClipboardIpcCommands` in `shared/src/types/clipboard.ts` declares
+`clipboard.readFileArguments(uid)`. The branded session ID selects a session in
+the sending window. `resolveFileArguments` checks the same session and window
+after the asynchronous read and resolves the foreground shell then.
+`quoteShellPaths` in `app/utils/clipboard-arguments.ts` quotes every file in
+order or refuses the entire list. Logs contain a reason and a normalized shell
+name only.
+
+A non-empty reply contains the quoted arguments or, when the clipboard has no
+file list, plain text from the same snapshot. A null reply means there was no
+payload. An empty string suppresses insertion. A failed read never triggers a
+second text read.
+
+Run `bun test --isolate test/unit/clipboard-*.test.ts` for the adapter,
+resolver and contract tests. After building the app on Linux with PowerShell
+and Xvfb installed, run
+`RUN_E2E=1 bun test test/e2e/clipboard-paste.e2e.test.ts`.
+
 ## Terminal output during hide and restore
 
 [ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.

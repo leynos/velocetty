@@ -107,3 +107,45 @@ export const readClipboardFilePaths = async (clipboard: ClipboardPort): Promise<
   }
   return [];
 };
+
+export type ClipboardSnapshot =
+  | {kind: 'paths'; paths: string[]}
+  | {kind: 'no-file-list'; text: string | null}
+  | {kind: 'invalid-list'};
+
+function strictFilePath(line: string) {
+  if (/[\p{Cc}\p{Zl}\p{Zp}]|%(?![\da-f]{2})/iu.test(line) || line !== line.trim()) return null;
+  return toFilePath(line);
+}
+
+/** Example: a malformed second URI refuses the first file as well. */
+async function readCompleteList(item: ClipboardItemPort): Promise<string[] | null> {
+  const text = await readPayloadText(await item.getType(CLIPBOARD_URI_LIST_MIME));
+  if (!text) return null;
+  const paths: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith('#')) continue;
+    const path = strictFilePath(line);
+    if (!path) return null;
+    paths.push(path);
+  }
+  return paths.length > 0 ? paths : null;
+}
+
+/** Example: a mixed clipboard uses all file items and ignores their text representations. */
+export async function readClipboardSnapshot(clipboard: ClipboardPort): Promise<ClipboardSnapshot> {
+  const items = await clipboard.read();
+  const files = items.filter((item) => item.types.includes(CLIPBOARD_URI_LIST_MIME));
+  if (files.length === 0) {
+    const plain = items.find((item) => item.types.includes('text/plain'));
+    const text = plain ? await readPayloadText(await plain.getType('text/plain')) : null;
+    return {kind: 'no-file-list', text};
+  }
+  const lists = await Promise.all(files.map((item) => readCompleteList(item)));
+  const paths: string[] = [];
+  for (const list of lists) {
+    if (!list) return {kind: 'invalid-list'};
+    paths.push(...list);
+  }
+  return {kind: 'paths', paths};
+}

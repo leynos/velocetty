@@ -331,6 +331,23 @@ delimiters such as `?` and `&`. If nothing appears, type the link manually
 using the syntax of the current prompt. See the
 [migration note](migration-dropped-paths.md#web-links).
 
+## Pasting copied files into a session
+
+On macOS and Windows, paste a copied file list at a shell prompt. Quick edit
+also checks for files when you right-click without a selection. On Linux,
+ordinary paste still uses the text supplied by the desktop.
+
+Velocetty quotes each copied path for the receiving session using the
+[drop rules](#dropping-a-file-into-a-session). POSIX shells use single quotes
+and escape apostrophes. PowerShell doubles straight and typographic single
+quotes inside single quotes. A verified cmd.exe uses double quotes and refuses
+double quotes, exclamation marks and percent signs. Windows uses the restricted
+ConPTY rules above even when the configured shell is PowerShell.
+
+If any path is refused, the list is unreadable or the destination disappears or
+changes during the read, Velocetty inserts nothing. A refused list never falls
+back to plain text. See the [migration note](migration-dropped-paths.md).
+
 ## Returning to a busy terminal
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows

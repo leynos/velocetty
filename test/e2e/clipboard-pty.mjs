@@ -1,0 +1,82 @@
+/** @file Read copied file URIs from an isolated Electron clipboard and paste them into two real shells. */
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {pathToFileURL} from 'node:url';
+import {app, clipboard, ClipboardItem} from 'electron';
+import {resolveFileArguments} from '../../dist/app/utils/clipboard-arguments.js';
+import {readClipboardSnapshot} from '../../dist/app/utils/clipboard-paths.js';
+import {linuxForeground} from '../../dist/app/utils/linux-foreground.js';
+
+const requireFromApp = createRequire(new URL('../../app/package.json', import.meta.url));
+const {spawn} = requireFromApp('node-pty');
+const files = ["O'Brien $name `end", 'second ‘quoted’'].map((name) => path.join(process.env.HOME, name));
+
+async function waitUntil(predicate, message) {
+  const deadline = performance.now() + 10_000;
+  while (!predicate()) {
+    assert.ok(performance.now() < deadline, message);
+    await delay(25);
+  }
+}
+
+async function pasteIntoShell() {
+  const pty = spawn('/bin/bash', ['--noprofile', '--norc'], {cols: 200, rows: 25, env: {...process.env, TERM: 'dumb'}});
+  const session = {shell: '/bin/bash', pty, write: (text) => pty.write(text)};
+  let output = '';
+  pty.onData((text) => {
+    output = (output + text).slice(-8192);
+  });
+  const paste = async () => {
+    const result = await resolveFileArguments(
+      {
+        read: () => readClipboardSnapshot(clipboard),
+        sessionFor: () => session,
+        isLive: () => true,
+        platform: process.platform,
+        foregroundExecutable: linuxForeground,
+        report: (reason) => assert.fail(reason)
+      },
+      'target'
+    );
+    assert.equal(result.kind, 'paths');
+    session.write(result.text);
+  };
+  try {
+    pty.write("stty -echo; printf 'ready-%s' now\r");
+    await waitUntil(() => output.includes('ready-now'), 'Bash did not start');
+    pty.write("printf '<%s>' ");
+    await paste();
+    pty.write('\r');
+    await waitUntil(
+      () => output.includes(files.map((file) => `<${file}>`).join('')),
+      'Bash received different arguments'
+    );
+    pty.write('pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(cat)\r');
+    await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not start');
+    pty.write('function Read-Paste { ConvertTo-Json -Compress -InputObject $args }; Read-Paste ');
+    await paste();
+    pty.write('\r');
+    await waitUntil(() => output.includes(JSON.stringify(files)), 'PowerShell received different arguments');
+  } finally {
+    pty.kill();
+  }
+}
+
+assert.equal(process.env.ISOLATED_CLIPBOARD, '1');
+app.once('ready', async () => {
+  try {
+    await clipboard.writeText('plain paste');
+    assert.deepEqual(await readClipboardSnapshot(clipboard), {kind: 'no-file-list', text: 'plain paste'});
+    await Promise.all(files.map((file) => writeFile(file, '', {flag: 'wx'})));
+    const list = files.map((file) => pathToFileURL(file).href).join('\r\n');
+    await clipboard.write([new ClipboardItem({'text/uri-list': list, 'text/plain': 'unused'})]);
+    await pasteIntoShell();
+    app.quit();
+  } catch (error) {
+    console.error(error);
+    app.exit(1);
+  }
+});

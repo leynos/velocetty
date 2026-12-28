@@ -528,7 +528,7 @@ export default class Term extends React.PureComponent<
    *
    * Two quick pastes would otherwise race their clipboard reads and insert
    * their text in whichever order the IPC replies happened to arrive. The
-   * chain is never rejected, because `pasteClipboardFilePaths` handles its own
+   * chain is never rejected, because `pasteClipboardPayload` handles its own
    * failures, so appending to the tail can neither stall nor poison it.
    */
   private pasteQueue: Promise<void> = Promise.resolve();
@@ -542,7 +542,7 @@ export default class Term extends React.PureComponent<
     e.preventDefault();
     e.stopPropagation();
 
-    this.pasteQueue = this.pasteQueue.then(() => this.pasteClipboardFilePaths());
+    this.pasteQueue = this.pasteQueue.then(() => this.pasteClipboardPayload());
   };
 
   /**
@@ -572,15 +572,12 @@ export default class Term extends React.PureComponent<
     return nodeConstructor !== undefined && target instanceof nodeConstructor && wrapper.contains(target);
   }
 
-  private async pasteClipboardFilePaths() {
+  private async pasteClipboardPayload() {
     try {
-      // Ask the main process for the text when no file list was found: the
-      // renderer cannot read the clipboard itself, and re-triggering the DOM
-      // paste event would loop back into this handler.
       const text = await readPastePayload(this.clipboardPorts());
       if (text) this.term.paste(text);
-    } catch (error) {
-      console.warn('Failed to paste clipboard contents.', error);
+    } catch {
+      console.warn('Failed to paste clipboard contents.');
     }
   }
 
@@ -592,8 +589,7 @@ export default class Term extends React.PureComponent<
    */
   private clipboardPorts() {
     return {
-      readFileArguments: () => transport.invoke('clipboard.readFileArguments', asSessionId(this.props.uid)),
-      readText: () => transport.invoke('clipboard.readText')
+      readFileArguments: () => transport.invoke('clipboard.readFileArguments', asSessionId(this.props.uid))
     };
   }
 
@@ -614,20 +610,12 @@ export default class Term extends React.PureComponent<
         void this.copySelectionToClipboard();
         this.term.clearSelection();
       } else {
-        void this.pasteClipboardText();
+        this.pasteQueue = this.pasteQueue.then(() => this.pasteClipboardPayload());
       }
     } else if (this.props.copyOnSelect && this.term.hasSelection()) {
       void this.copySelectionToClipboard();
     }
   };
-
-  private async pasteClipboardText() {
-    try {
-      this.term.paste(await transport.invoke('clipboard.readText'));
-    } catch (error) {
-      console.warn('Failed to paste text from the clipboard.', error);
-    }
-  }
 
   write(data: string | Uint8Array) {
     this.term.write(data);
