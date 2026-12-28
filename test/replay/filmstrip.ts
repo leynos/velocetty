@@ -1,25 +1,73 @@
-/** @file Classify synchronized presentation by screenshot identity and elapsed time. */
-export type Picture = {hash: string; elapsed: number};
+/**
+ * @file Define the synchronized filmstrip's parser and timing contract.
+ * Pure checkpoint and renderer rules live beside the screenshot classifier so
+ * synchronized.ts and the filmstrip unit tests share one explicit contract.
+ */
+export type Renderer = 'webgl' | 'canvas' | 'dom';
+export type Revision = '5.3' | '5.5' | '6.0';
+
+export type Picture = {
+  hash: string;
+  captureStartedAtMs: number;
+  captureCompletedAtMs: number;
+  deadlineAtMs: number;
+  finalFrameObserved: boolean;
+};
+
+export type JsonValue = null | boolean | number | string | readonly JsonValue[] | Readonly<{[key: string]: JsonValue}>;
+export type JsonObject = Readonly<{[key: string]: JsonValue}>;
+export type CheckpointText = Readonly<{file: string; text: string | null}>;
+
+export const expectedCheckpoints = ['STABLE A', '', 'READY ', 'READY é B'] as const;
+
+/** Example: requireCheckpointText rejects a changed final parser line. */
+export function requireCheckpointText(pictures: readonly CheckpointText[]) {
+  if (pictures.length !== expectedCheckpoints.length) throw new Error('Unexpected parser checkpoint count');
+  for (const [index, expected] of expectedCheckpoints.entries()) {
+    const picture = pictures.at(index);
+    if (!picture || picture.text !== expected) {
+      throw new Error(`Unexpected parser checkpoint in ${picture?.file ?? index}`);
+    }
+  }
+}
+
+/** Example: xterm.js 6.0 is the only strict synchronized-output comparison. */
+export function requiresStrictComparison(revision: Revision) {
+  return revision === '6.0';
+}
+
+/** Example: a changed renderer fails the trial with the same explicit message. */
+export function requireRendererMatch(expected: Renderer, actual: Renderer, message = 'Renderer changed during trial') {
+  if (actual !== expected) throw new Error(message);
+}
 
 /** Example: a visible intermediate clear exposes an incomplete synchronized update. */
 export function classify([a, clear, partial, b]: Picture[]) {
   if (a.hash === b.hash) throw new Error('Missing final change');
   const exposed = [clear, partial].some((frame) => frame.hash !== a.hash);
   const intermediate = [clear, partial].some((frame) => frame.hash !== a.hash && frame.hash !== b.hash);
-  return {exposed, intermediate, beforeTimeout: Math.max(clear.elapsed, partial.elapsed, b.elapsed) < 1000};
+  return {
+    exposed,
+    intermediate,
+    captureCompletedBeforeDeadline:
+      Math.max(clear.captureCompletedAtMs, partial.captureCompletedAtMs, b.captureCompletedAtMs) < b.deadlineAtMs,
+    finalFrameObserved: b.finalFrameObserved
+  };
 }
 
 /** Example: compare the unbracketed control against the bracketing run at the same geometry. */
-export function verifyPair(control: Picture[], sync: Picture[], strict: boolean) {
-  if (!classify(control).intermediate) throw new Error('Insensitive positive control');
+export function verifyPair(control: readonly Picture[], sync: readonly Picture[], strict: boolean) {
+  if (!classify([...control]).intermediate) throw new Error('Insensitive positive control');
   if (control[0].hash !== sync[0].hash || control[3].hash !== sync[3].hash) throw new Error('Endpoints differ');
-  const result = classify(sync);
+  const result = classify([...sync]);
   if (!strict) return result;
   requireAtomic(result);
   return result;
 }
 
 function requireAtomic(result: ReturnType<typeof classify>) {
-  if (!result.beforeTimeout) throw new Error('Missed the synchronization window');
+  if (!result.captureCompletedBeforeDeadline || !result.finalFrameObserved) {
+    throw new Error('Missed the synchronization window');
+  }
   if (result.exposed) throw new Error('Partial frame visible');
 }

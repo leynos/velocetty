@@ -1,22 +1,94 @@
-/** @file Fault controls for synchronized screenshot comparisons. */
+/**
+ * @file Guard the filmstrip classifier, parser contract and active renderer query.
+ * The tests exercise pure decisions from filmstrip.ts and the read-only page
+ * query in filmstrip-queries.ts without launching Electron.
+ */
 import {expect, test} from 'bun:test';
-import {classify, verifyPair} from '../replay/filmstrip';
-const strip = (hashes: string) => [...hashes].map((hash, i) => ({hash, elapsed: i * 100}));
+import {
+  classify,
+  expectedCheckpoints,
+  requireCheckpointText,
+  requireRendererMatch,
+  requiresStrictComparison,
+  verifyPair
+} from '../replay/filmstrip';
+import {detectRenderer} from '../replay/filmstrip-queries';
+import {pollForStableFinal} from '../replay/filmstrip-capture';
+import {setupHappyDom} from '../testUtils/happy-dom';
+import type {Page} from 'playwright';
+import {z} from 'zod';
+
+const strip = (hashes: string) =>
+  [...hashes].map((hash, i) => ({
+    hash,
+    captureStartedAtMs: i * 100,
+    captureCompletedAtMs: i * 100 + 10,
+    deadlineAtMs: 1000,
+    finalFrameObserved: i === hashes.length - 1
+  }));
+
+test('polls until two matching final captures finish before the deadline', async () => {
+  const frames = [
+    {hash: 'A', text: 'READY ', captureStartedAtMs: 100, captureCompletedAtMs: 120},
+    {hash: 'B', text: 'READY é B', captureStartedAtMs: 200, captureCompletedAtMs: 220},
+    {hash: 'B', text: 'READY é B', captureStartedAtMs: 300, captureCompletedAtMs: 320}
+  ];
+  let calls = 0;
+  const result = await pollForStableFinal(
+    async () => {
+      if (calls >= frames.length) throw new Error('Unexpected extra capture');
+      const frame = frames[calls];
+      calls += 1;
+      return frame;
+    },
+    ({hash, text}) => hash === 'B' && text === 'READY é B',
+    1000
+  );
+  expect(calls).toBe(3);
+  expect(result).toEqual({frame: frames[2], finalFrameObserved: true, firstMatchingFrame: frames[1]});
+});
+
+test('a final screenshot completed at the deadline is retained but not marked timely', async () => {
+  const frames = [
+    {hash: 'A', text: 'READY ', captureStartedAtMs: 970, captureCompletedAtMs: 990},
+    {hash: 'B', text: 'READY é B', captureStartedAtMs: 990, captureCompletedAtMs: 1000}
+  ];
+  let calls = 0;
+  const result = await pollForStableFinal(
+    async () => {
+      if (calls >= frames.length) throw new Error('Unexpected extra capture');
+      const frame = frames[calls];
+      calls += 1;
+      return frame;
+    },
+    ({hash, text}) => hash === 'B' && text === 'READY é B',
+    1000
+  );
+  expect(result.frame).toBe(frames[1]);
+  expect(result.finalFrameObserved).toBe(false);
+  expect(result.firstMatchingFrame).toBe(frames[1]);
+});
 test('reject exposed clear, missing positive control and late observation', () => {
   const control = strip('ACPB');
   const atomic = strip('AAAB');
   expect(verifyPair(control, atomic, true).exposed).toBe(false);
   expect(() => verifyPair(control, control, true)).toThrow('Partial frame');
   expect(() => verifyPair(atomic, atomic, true)).toThrow('Insensitive');
-  atomic[2].elapsed = 1001;
+  atomic[2].captureCompletedAtMs = 1001;
   expect(() => verifyPair(control, atomic, true)).toThrow('window');
 });
 
 test('a commit first seen after the deadline is not an atomic pass', () => {
   const sync = strip('AAAB');
-  sync[3].elapsed = 1000;
+  sync[3].captureCompletedAtMs = 1000;
   expect(() => verifyPair(strip('ACPB'), sync, true)).toThrow('window');
-  expect(verifyPair(strip('ACPB'), sync, false).beforeTimeout).toBe(false);
+  expect(verifyPair(strip('ACPB'), sync, false).captureCompletedBeforeDeadline).toBe(false);
+});
+
+test('strict comparison rejects a final frame without a stable observation before the deadline', () => {
+  const sync = strip('AAAB');
+  sync[3].finalFrameObserved = false;
+  expect(() => verifyPair(strip('ACPB'), sync, true)).toThrow('window');
 });
 
 test('a control that jumps directly from A to B is insensitive', () => {
@@ -35,10 +107,82 @@ test('rejects a synchronized strip with a different start or end checkpoint', ()
 
 test('non-strict comparison reports visible and late updates', () => {
   const sync = strip('ACAB');
-  sync[3].elapsed = 1000;
+  sync[3].captureCompletedAtMs = 1000;
   expect(verifyPair(strip('ACPB'), sync, false)).toEqual({
     exposed: true,
     intermediate: true,
-    beforeTimeout: false
+    captureCompletedBeforeDeadline: false,
+    finalFrameObserved: true
   });
+});
+
+test('every parser checkpoint is part of the explicit filmstrip contract', () => {
+  const expected = ['STABLE A', '', 'READY ', 'READY é B'];
+  const pictures = expected.map((text, index) => ({file: `checkpoint-${index}.png`, text}));
+
+  expect(JSON.stringify(expectedCheckpoints)).toBe(JSON.stringify(expected));
+  expect(() => requireCheckpointText(pictures)).not.toThrow();
+  for (const [index] of expected.entries()) {
+    const changed = pictures.map((picture, position) =>
+      position === index ? {...picture, text: `wrong checkpoint ${position}`} : picture
+    );
+    expect(() => requireCheckpointText(changed)).toThrow(`checkpoint-${index}.png`);
+  }
+});
+
+test('only xterm.js 6.0 selects strict synchronized-update comparison', () => {
+  expect(requiresStrictComparison('5.3')).toBe(false);
+  expect(requiresStrictComparison('5.5')).toBe(false);
+  expect(requiresStrictComparison('6.0')).toBe(true);
+});
+
+test('renderer identity changes fail the synchronized trial', () => {
+  expect(() => requireRendererMatch('webgl', 'webgl')).not.toThrow();
+  expect(() => requireRendererMatch('webgl', 'dom')).toThrow('Renderer changed during trial');
+  expect(() => requireRendererMatch('dom', 'canvas', 'Unexpected renderer canvas')).toThrow(
+    'Unexpected renderer canvas'
+  );
+});
+
+test('renderer detection ignores WebGL contexts outside the active terminal', async () => {
+  const cleanup = await setupHappyDom();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'WebGL2RenderingContext');
+  class FakeWebGLContext {
+    isContextLost() {
+      return false;
+    }
+  }
+  const page = z
+    .custom<Page>((candidate) => z.object({evaluate: z.function(), locator: z.function()}).safeParse(candidate).success)
+    .parse({
+      evaluate: async <Argument, Result>(query: (argument: Argument) => Result, argument: Argument) => query(argument),
+      locator: (selector: string) => ({count: async () => document.querySelectorAll(selector).length})
+    });
+  try {
+    Object.defineProperty(globalThis, 'WebGL2RenderingContext', {value: FakeWebGLContext, configurable: true});
+    const active = document.createElement('section');
+    active.className = 'term_active';
+    const activeWrapper = document.createElement('div');
+    activeWrapper.className = 'term_wrapper';
+    Object.defineProperty(activeWrapper, '__reactFiber$test', {value: {stateNode: {}}});
+    const rows = document.createElement('div');
+    rows.className = 'xterm-rows';
+    activeWrapper.append(rows);
+    active.append(activeWrapper);
+
+    const inactive = document.createElement('section');
+    const inactiveWrapper = document.createElement('div');
+    inactiveWrapper.className = 'term_wrapper';
+    Object.defineProperty(inactiveWrapper, '__reactFiber$test', {
+      value: {stateNode: {webglAddon: {_renderer: {_gl: new FakeWebGLContext()}}}}
+    });
+    inactive.append(inactiveWrapper);
+    document.body.append(active, inactive);
+
+    expect(await detectRenderer(page)).toBe('dom');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'WebGL2RenderingContext', previous);
+    else Reflect.deleteProperty(globalThis, 'WebGL2RenderingContext');
+    cleanup();
+  }
 });

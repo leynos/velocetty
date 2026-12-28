@@ -2175,7 +2175,9 @@ xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.
 
 See the [synchronized filmstrip procedure](synchronized-filmstrip.md) for the
 comparison expectations, supported renderer combinations and limits of the
-sampled screenshots.
+sampled screenshots. The
+[packaged observations](evidence/synchronized-filmstrip/observations.json)
+include the capture intervals and hashes used to verify the archived images.
 
 ### End-to-end (E2E) tests (layered strategy)
 
