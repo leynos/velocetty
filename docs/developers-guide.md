@@ -839,7 +839,10 @@ performs more than one.
 The desktop adapter reports cold queue counts when adding and draining
 requests. Invalid SSH links are rejected before queueing. The queue does not
 discard accepted cold requests. `app/launch-failure.ts` owns the local session
-fallback and the failure notification.
+fallback and the failure notification. Each failure notifies immediately. A
+single microtask checks the live session registry after the synchronous queue
+drains. Only an empty window starts a local session, so a later successful
+launch suppresses recovery and multiple failures share one terminal.
 
 The main-process `notificationLink` schema in `app/utils/notification-link.ts`
 accepts only HTTP and HTTPS links. A rejected link leaves the notification text

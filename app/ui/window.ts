@@ -1,7 +1,7 @@
 /** @file Creates and manages the main application window. */
 import type {SshLaunch} from '../utils/ssh-launch';
 import type {OpenQueue} from '../window-opens';
-import {reportLaunchFailure} from '../launch-failure';
+import {createLaunchFailureReporter} from '../launch-failure';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -155,6 +155,11 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
+  const reportLaunchFailure = createLaunchFailureReporter({
+    rpc,
+    hasLiveSession: () => sessions.size > 0,
+    startLocalSession: () => addSession({})
+  });
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const updateBackgroundColor = () => {
@@ -184,7 +189,7 @@ export function newWindow(
     window,
     {
       launch: (launch) => addSession({}, launch),
-      failed: () => reportLaunchFailure(rpc, sessions.size === 0)
+      failed: reportLaunchFailure
     },
     fn,
     (win) => {
