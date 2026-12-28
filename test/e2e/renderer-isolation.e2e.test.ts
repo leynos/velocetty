@@ -6,7 +6,10 @@ import {_electron, type ElectronApplication, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
 const launchTest = process.env.RUN_E2E === '1' ? test : test.skip;
 
-async function installDecorator(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) {
+async function installDecorator(
+  profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>,
+  coldPaths: string[]
+) {
   const name = 'isolated-fixture';
   const configDir = path.join(profile.velocettyConfigDir, 'plugins', 'local', name);
   await Promise.all([
@@ -23,7 +26,13 @@ async function installDecorator(profile: Awaited<ReturnType<typeof createIsolate
     profile.seedFile({
       configDir,
       fileName: 'index.js',
-      contents: `exports.decorateConfig = config => config;
+      contents: `const {app, BrowserWindow} = require('electron');
+      if (BrowserWindow.getAllWindows().length === 0) {
+        for (const file of ${JSON.stringify(coldPaths)}) {
+          app.emit('open-file', {preventDefault() {}}, file);
+        }
+      }
+      exports.decorateConfig = config => config;
       exports.decorateSessionClass = Session => class RecordingSession extends Session {
         constructor(options) {
           super(options);
@@ -81,17 +90,21 @@ async function sendDuringImport(app: ElectronApplication, page: Page, paths: str
   });
 }
 
-async function expectDirectorySessions(app: ElectronApplication, page: Page, paths: string[]) {
-  // Opens queued after window creation follow its default session.
-  await page.waitForFunction(() => document.documentElement.dataset.directorySessions === '3', undefined, {
-    timeout: 15_000
-  });
+async function expectDirectorySessions(app: ElectronApplication, page: Page, paths: string[], sessionCount: number) {
+  // Cold opens replace the default session. Later opens join the same queue.
+  await page.waitForFunction(
+    (expected) => document.documentElement.dataset.directorySessions === String(expected),
+    sessionCount,
+    {
+      timeout: 15_000
+    }
+  );
   const window = await app.browserWindow(page);
   const directories = await window.evaluate((win) => {
     const live: {fixtureDirectory?: string; pty?: {pid: number}}[] = [...win.sessions.values()];
     return live.flatMap((session) => (session.pty && session.pty.pid > 0 ? [session.fixtureDirectory] : []));
   });
-  expect(directories).toHaveLength(3);
+  expect(directories).toHaveLength(sessionCount);
   expect(directories.filter((directory) => directory && paths.includes(directory)).toSorted()).toEqual(
     paths.toSorted()
   );
@@ -149,53 +162,58 @@ async function expectRestrictedBridge(page: Page) {
   );
 }
 
-launchTest(
-  'start a terminal with only the restricted renderer bridge',
-  async () => {
-    const profile = await createIsolatedE2EEnvironment();
-    try {
-      await installDecorator(profile);
-      const {pathToBinary, launchArgs} = resolveLaunchConfig();
-      const app = await _electron.launch({
-        executablePath: pathToBinary,
-        args: [...launchArgs],
-        env: {...profile.env, RUN_E2E: '1'}
-      });
+for (const coldCount of [0, 2]) {
+  launchTest(
+    `start an isolated terminal with ${coldCount} cold opens and two during import`,
+    async () => {
+      const profile = await createIsolatedE2EEnvironment();
       try {
-        const page = await app.firstWindow({timeout: 60_000});
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.name));
-        const paths = ['first open', 'second open'].map((name) => path.join(profile.tempHome, name));
+        const paths = ['cold one', 'cold two', 'during one', 'during two']
+          .slice(2 - coldCount)
+          .map((name) => path.join(profile.tempHome, name));
+        const duringImport = paths.slice(coldCount);
         await Promise.all(paths.map((directory) => mkdir(directory)));
-        await sendDuringImport(app, page, paths);
-        await waitForRendererReady(page, 45_000);
-        await page.waitForFunction(
-          (expected) => document.documentElement.dataset.deliveredOpens === expected,
-          JSON.stringify(paths),
-          {timeout: 15_000}
-        );
-        expect(
-          await page.evaluate(() => ['require', 'process', 'ipcRenderer'].filter((key) => key in globalThis))
-        ).toEqual([]);
-        await expectDirectorySessions(app, page, paths);
-        await expectIsolatedPreferences(app, page);
-        await expectRestrictedBridge(page);
-        await page.locator('html[data-bridge-decorator="ready"]').waitFor({state: 'attached', timeout: 10_000});
-        await page.locator('.xterm').first().waitFor({state: 'visible'});
-        expect(
-          await page.evaluate(() =>
-            ['send', 'sendSync', 'invoke', 'ipcRenderer'].filter((key) => key in (globalThis.velocetty ?? {}))
-          )
-        ).toEqual([]);
-        await page.getByTitle('Bridge tab', {exact: true}).first().waitFor({state: 'visible', timeout: 10_000});
-        await expectIsolatedChild(app, page);
-        expect(errors).toEqual([]);
+        await installDecorator(profile, paths.slice(0, coldCount));
+        const {pathToBinary, launchArgs} = resolveLaunchConfig();
+        const app = await _electron.launch({
+          executablePath: pathToBinary,
+          args: [...launchArgs],
+          env: {...profile.env, RUN_E2E: '1'}
+        });
+        try {
+          const page = await app.firstWindow({timeout: 60_000});
+          const errors: string[] = [];
+          page.on('pageerror', (error) => errors.push(error.name));
+          await sendDuringImport(app, page, duringImport);
+          await waitForRendererReady(page, 45_000);
+          await page.waitForFunction(
+            (expected) => document.documentElement.dataset.deliveredOpens === expected,
+            JSON.stringify(paths),
+            {timeout: 15_000}
+          );
+          expect(
+            await page.evaluate(() => ['require', 'process', 'ipcRenderer'].filter((key) => key in globalThis))
+          ).toEqual([]);
+          await expectDirectorySessions(app, page, paths, duringImport.length + Math.max(1, coldCount));
+          await expectIsolatedPreferences(app, page);
+          await expectRestrictedBridge(page);
+          await page.locator('html[data-bridge-decorator="ready"]').waitFor({state: 'attached', timeout: 10_000});
+          await page.locator('.xterm').first().waitFor({state: 'visible'});
+          expect(
+            await page.evaluate(() =>
+              ['send', 'sendSync', 'invoke', 'ipcRenderer'].filter((key) => key in (globalThis.velocetty ?? {}))
+            )
+          ).toEqual([]);
+          await page.getByTitle('Bridge tab', {exact: true}).first().waitFor({state: 'visible', timeout: 10_000});
+          await expectIsolatedChild(app, page);
+          expect(errors).toEqual([]);
+        } finally {
+          await app.close();
+        }
       } finally {
-        await app.close();
+        await profile.cleanup();
       }
-    } finally {
-      await profile.cleanup();
-    }
-  },
-  120_000
-);
+    },
+    120_000
+  );
+}

@@ -46,3 +46,9 @@ test('selects the system client independently of the workstation running the tes
   expect(sshExecutable('darwin', {})).toBe('/usr/bin/ssh');
   expect(sshExecutable('win32', {SystemRoot: 'D:/Win'})).toBe(String.raw`D:\Win\System32\OpenSSH\ssh.exe`);
 });
+
+test('documented network literals preserve the login and port as separate arguments', () => {
+  expect(sshLaunch('ssh://192.0.2.1')?.shellArgs).toEqual(['192.0.2.1']);
+  expect(sshLaunch('ssh://[2001:db8::1]:2222')?.shellArgs).toEqual(['-p', '2222', '2001:db8::1']);
+  expect(sshLaunch('ssh://alice@[2001:db8::1]:2222')?.shellArgs).toEqual(['-l', 'alice', '-p', '2222', '2001:db8::1']);
+});
