@@ -140,11 +140,46 @@ export function findRetiredStyleHooks(css: string): readonly RetiredHookFinding[
   return findings;
 }
 
-/** Example: two appended .tab_tab rules count twice for decorator attribution. */
-export function retiredHookCounts(css: string) {
-  const counts = new Map<string, number>();
-  for (const {name} of scanClassTokens(css)) {
-    if (retiredByName.has(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+/**
+ * Associate scanned names with their surrounding text in one forward pass.
+ * A closing brace delimits a lexical fragment, not a parsed CSS rule. Keeping
+ * the scanner on the whole sheet preserves comment and string exclusions.
+ */
+function* retiredFragments(css: string) {
+  let end = -1;
+  let fragment = '';
+  const names = new Set<string>();
+  for (const {name, start} of scanClassTokens(css)) {
+    if (!retiredByName.has(name)) continue;
+    if (start > end) {
+      if (names.size > 0) yield {fragment, hooks: [...names]};
+      names.clear();
+      const beginning = css.lastIndexOf('}', start) + 1;
+      const closing = css.indexOf('}', start);
+      end = closing === -1 ? css.length : closing;
+      fragment = css.slice(beginning, end + 1).trim();
+    }
+    names.add(name);
   }
-  return counts;
+  if (names.size > 0) yield {fragment, hooks: [...names]};
+}
+
+/**
+ * Match unchanged fragments once each, regardless of their order.
+ * Example: replacing a red .tab_tab rule with a blue one introduces tab_tab,
+ * as does appending a second copy of the red rule.
+ */
+export function introducedHooks(before: string, after: string) {
+  if (before === after) return [];
+  const remaining = new Map<string, number>();
+  for (const {fragment} of retiredFragments(before)) {
+    remaining.set(fragment, (remaining.get(fragment) ?? 0) + 1);
+  }
+  const added = new Set<string>();
+  for (const {fragment, hooks} of retiredFragments(after)) {
+    const count = remaining.get(fragment) ?? 0;
+    if (count > 0) remaining.set(fragment, count - 1);
+    else for (const hook of hooks) added.add(hook);
+  }
+  return [...added];
 }

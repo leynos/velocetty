@@ -508,8 +508,8 @@ and property suites exercise lexical examples and the scanner specification.
 registries as appropriate, their migration guidance, the users' guide and the
 `retired-style-hooks` unit and property tests. Keep generated class names out
 of both registries. `hook-advice.ts` collects root and profile findings.
-`createCustomCssAdvisoryReporter` in `advisory-reporter.ts` uses the injected
-`CustomCssNotifier` to report changed findings once per source. The
+`createCustomCssAdvisoryReporter` in `advisory-reporter.ts` returns advice when
+findings change. Only the configuration and plug-in commands notify. The
 `custom-css-advisory-reporter` tests check exact messages and suppression.
 
 After plug-in initialization, `app/start.ts` starts the CSS lifecycle from
@@ -517,7 +517,12 @@ After plug-in initialization, `app/start.ts` starts the CSS lifecycle from
 command in `app/plugin-css-advice.ts` applies decorators in load order to a
 fresh copy of each profile at start-up and on configuration or plug-in reload.
 A plug-in warning covers newly introduced names absent from the undecorated
-profile. The reporter combines names across profiles before notifying. The
+profile. The inspector matches equal, trimmed text fragments ending at each
+closing brace, consuming one copy at a time. Replacing a red rule with a blue
+one or appending a duplicate counts as a new contribution. This is a lexical
+comparison. Reformatting within a fragment or a brace inside a quoted value can
+change attribution. The scanner still ignores tokens inside strings and
+comments. The reporter combines names across profiles before notifying. The
 `getDeprecatedConfig` query reads the snapshot without running decorators or
 sending notifications.
 

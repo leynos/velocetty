@@ -14,7 +14,7 @@ test('only non-empty termCSS has no effect', () => {
 test('separate configuration roots keep independent warning state', () => {
   const first = createCustomCssAdvisoryReporter();
   const second = createCustomCssAdvisoryReporter();
-  expect(first.reportConfig({termCSS: '.term_term {}'})).toEqual({finding: 'inert-term-css', transition: 'warn'});
+  expect(first.reportConfig({termCSS: '.term_term {}'})).toMatchObject({finding: 'inert-term-css', transition: 'warn'});
   expect(first.reportConfig({termCSS: '.term_active {}'}).transition).toBe('unchanged');
   expect(second.reportConfig({termCSS: '.term_term {}'}).transition).toBe('warn');
   expect(first.reportConfig({termCSS: ''})).toEqual({finding: 'clear', transition: 'rearm'});

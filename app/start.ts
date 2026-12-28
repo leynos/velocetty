@@ -16,6 +16,7 @@ import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {pluginCssAdvice} from './plugin-css-composition';
+import {initializePluginCssBeforeFirstWindow} from './plugin-css-lifecycle';
 import {registerPluginCssReader} from './plugin-css-advice';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
@@ -248,18 +249,6 @@ function configureProtocolClient(): void {
   });
 }
 
-/**
- * Initialize plug-in hooks before the first menu and CSS inspection.
- * Example: initializePluginViews(makeMenu) registers the menu for configuration changes.
- */
-function initializePluginViews(makeMenu: () => void) {
-  plugins.onApp(app);
-  makeMenu();
-  plugins.subscribe(plugins.onApp.bind(undefined, app));
-  pluginCssAdvice.start(plugins.pluginCssPorts(notify));
-  config.subscribe(makeMenu);
-}
-
 /** What the shared start-up sequence supplies once the configuration is ready. */
 export type StartMainProcessOptions = Readonly<{
   /**
@@ -399,14 +388,6 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         const commands = createReloadableDispatcher(buildCommandTable());
         const execCommand = commands.dispatch;
 
-        // when opening create a new window
-        createWindow();
-
-        // expose to plugins
-        app.createWindow = createWindow;
-
-        registerWindowLifecycle(createWindow);
-
         const makeMenu = () => {
           // Rebuild the table first: the menu below is built from the current
           // profiles, so each `window:new:<profile>` entry it adds must already
@@ -419,7 +400,20 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           Menu.setApplicationMenu(AppMenu.buildMenu(menu));
         };
 
-        initializePluginViews(makeMenu);
+        initializePluginCssBeforeFirstWindow({
+          bindCreateWindow: () => {
+            app.createWindow = createWindow;
+          },
+          registerWindowLifecycle: () => registerWindowLifecycle(createWindow),
+          onApp: () => plugins.onApp(app),
+          makeMenu,
+          subscribeToPluginChanges: () => plugins.subscribe(plugins.onApp.bind(undefined, app)),
+          startCssInspection: () => pluginCssAdvice.start(plugins.pluginCssPorts(notify)),
+          subscribeToConfigChanges: () => config.subscribe(makeMenu),
+          createInitialWindow: () => {
+            createWindow();
+          }
+        });
         configureProtocolClient();
       })
       .catch((error) => {

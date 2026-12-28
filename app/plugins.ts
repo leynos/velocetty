@@ -22,6 +22,7 @@ import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
 import type {PluginCssPorts} from './plugin-css-advice';
+import {createPluginCssPorts} from './plugin-css-ports';
 import {pluginCssAdvice} from './plugin-css-composition';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
@@ -512,21 +513,14 @@ function decorateClass(base: any, key: string) {
   return decorateEntity(base, key, 'function');
 }
 
-/** Example: pluginCssPorts(notify) supplies merged profiles and the latest module list. */
+/** Example: pluginCssPorts(notify) supplies raw merged profiles and the latest module list. */
 export function pluginCssPorts(notifyUser: PluginCssPorts['notify']): PluginCssPorts {
-  return {
-    getConfigs: () => {
-      const profiles = new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)]);
-      // Inspection clones each raw profile before the first decorator. Runtime
-      // fills missing colours only after the whole chain has run.
-      return Array.from(profiles, (profile) => config.getProfileConfig(profile));
-    },
+  return createPluginCssPorts({
+    config,
     getModules: () => modules,
-    deprecatedClasses: config.getDeprecatedCSS,
     notify: notifyUser,
-    onConfigChange: config.subscribe,
     onPluginChange: subscribe
-  };
+  });
 }
 
 /** The remote module exposes the same reader as IPC. Before startup it throws a pending error. */
