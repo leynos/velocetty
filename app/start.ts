@@ -202,6 +202,27 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
   );
 }
 
+function initializeWindows(createWindow: NonNullable<typeof app.createWindow>, makeMenu: () => void) {
+  initializePluginCssBeforeFirstWindow({
+    inspectEarlyWindow: () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify)),
+    bindCreateWindow: (beforeOpen) => {
+      app.createWindow = (...args) => {
+        beforeOpen();
+        return createWindow(...args);
+      };
+    },
+    registerWindowLifecycle: () => registerWindowLifecycle(createWindow),
+    onApp: () => plugins.onApp(app),
+    makeMenu,
+    subscribeToPluginChanges: () => plugins.subscribe(plugins.onApp.bind(undefined, app)),
+    startCssInspection: () => pluginCssAdvice.start(plugins.pluginCssPorts(notify)),
+    subscribeToConfigChanges: () => config.subscribe(makeMenu),
+    createInitialWindow: () => {
+      createWindow();
+    }
+  });
+}
+
 /** Preserves dock activation and platform-specific application closure. Example: registerWindowLifecycle(createWindow). */
 function registerWindowLifecycle(createWindow: () => BrowserWindow): void {
   // mac only. when the dock icon is clicked
@@ -400,20 +421,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           Menu.setApplicationMenu(AppMenu.buildMenu(menu));
         };
 
-        initializePluginCssBeforeFirstWindow({
-          bindCreateWindow: () => {
-            app.createWindow = createWindow;
-          },
-          registerWindowLifecycle: () => registerWindowLifecycle(createWindow),
-          onApp: () => plugins.onApp(app),
-          makeMenu,
-          subscribeToPluginChanges: () => plugins.subscribe(plugins.onApp.bind(undefined, app)),
-          startCssInspection: () => pluginCssAdvice.start(plugins.pluginCssPorts(notify)),
-          subscribeToConfigChanges: () => config.subscribe(makeMenu),
-          createInitialWindow: () => {
-            createWindow();
-          }
-        });
+        initializeWindows(createWindow, makeMenu);
         configureProtocolClient();
       })
       .catch((error) => {

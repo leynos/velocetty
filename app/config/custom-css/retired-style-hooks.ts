@@ -1,5 +1,5 @@
 /** @file Names the stable custom-CSS hooks and the Hyper classes retired by CSS Modules. */
-import {scanClassTokens} from './css-class-tokens';
+import {scanClassTokens, stepLexState, type LexState} from './css-class-tokens';
 
 /** A selector Velocetty promises to retain for user and plugin CSS. */
 export type SupportedStyleHook = {readonly selector: string; readonly description: string};
@@ -140,28 +140,34 @@ export function findRetiredStyleHooks(css: string): readonly RetiredHookFinding[
   return findings;
 }
 
-/**
- * Associate scanned names with their surrounding text in one forward pass.
- * A closing brace delimits a lexical fragment, not a parsed CSS rule. Keeping
- * the scanner on the whole sheet preserves comment and string exclusions.
- */
-function* retiredFragments(css: string) {
-  let end = -1;
-  let fragment = '';
-  const names = new Set<string>();
-  for (const {name, start} of scanClassTokens(css)) {
-    if (!retiredByName.has(name)) continue;
-    if (start > end) {
-      if (names.size > 0) yield {fragment, hooks: [...names]};
-      names.clear();
-      const beginning = css.lastIndexOf('}', start) + 1;
-      const closing = css.indexOf('}', start);
-      end = closing === -1 ? css.length : closing;
-      fragment = css.slice(beginning, end + 1).trim();
-    }
-    names.add(name);
+/** Skip comment text without joining identifiers before scanning the sheet. */
+function* significantUnits(css: string) {
+  let state: LexState = 'normal';
+  for (let index = 0; index < css.length; index++) {
+    const previous: LexState = state;
+    state = stepLexState(previous, css, index);
+    if (previous === 'comment' || previous === 'comment-star') continue;
+    if (state === 'comment') continue;
+    if (state === 'slash' && css[index + 1] === '*') continue;
+    yield {index, closes: state === 'normal' && css[index] === '}'};
   }
-  if (names.size > 0) yield {fragment, hooks: [...names]};
+}
+
+/** Preserve source offsets and count unchanged fragments independently of comments. */
+function* retiredFragments(css: string) {
+  const tokens = new Map(scanClassTokens(css).map(({start, name}) => [start, name]));
+  const names = new Set<string>();
+  let fragment = '';
+  for (const {index, closes} of significantUnits(css)) {
+    const name = tokens.get(index);
+    if (name && retiredByName.has(name)) names.add(name);
+    fragment += css[index];
+    if (!closes) continue;
+    if (names.size > 0) yield {fragment: fragment.trim(), hooks: [...names]};
+    names.clear();
+    fragment = '';
+  }
+  if (names.size > 0) yield {fragment: fragment.trim(), hooks: [...names]};
 }
 
 /**

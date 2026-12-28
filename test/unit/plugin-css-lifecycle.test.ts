@@ -32,6 +32,7 @@ test('the app factory stays bound while onApp and CSS inspection precede the fir
     },
     makeMenu: () => calls.push('make menu'),
     subscribeToPluginChanges: () => calls.push('subscribe to plug-in changes'),
+    inspectEarlyWindow: () => calls.push('early inspection'),
     startCssInspection: () => {
       calls.push('inspect CSS');
       inspectedCss = pluginCss;
@@ -54,4 +55,32 @@ test('the app factory stays bound while onApp and CSS inspection precede the fir
   expect(firstWindowCss).toBe(inspectedCss);
   expect(appCreateWindow).toBe(createWindow);
   expect(lifecycleCreateWindow).toBe(createWindow);
+});
+
+test('onApp can create a window before removing its retired rule', () => {
+  let css = '.tab_tab{}';
+  let open = () => {
+    seen.push('unbound');
+  };
+  const seen: string[] = [];
+  initializePluginCssBeforeFirstWindow({
+    bindCreateWindow: (beforeOpen) => {
+      open = () => {
+        beforeOpen();
+        seen.push('window ' + css);
+      };
+    },
+    registerWindowLifecycle: () => {},
+    onApp: () => {
+      open();
+      css = '';
+    },
+    makeMenu: () => {},
+    subscribeToPluginChanges: () => {},
+    inspectEarlyWindow: () => seen.push('inspection ' + css),
+    startCssInspection: () => seen.push('start ' + css),
+    subscribeToConfigChanges: () => {},
+    createInitialWindow: () => open()
+  });
+  expect(seen).toEqual(['inspection .tab_tab{}', 'window .tab_tab{}', 'start ', 'window ']);
 });
