@@ -10,7 +10,8 @@ import type {ElectronApplication, Page} from 'playwright';
 import {setupHappyDom} from '../testUtils/happy-dom';
 import {snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
-import {metadata, mountAndRemoveFontSample, verifyVisualEnvironment} from '../replay/metrics';
+import {mountAndRemoveFontSample} from '../replay/font-sample';
+import {metadata, verifyVisualEnvironment} from '../replay/metrics';
 import {asRendererUid} from '@shared/types/common';
 import {
   setRendererType,

@@ -4,17 +4,21 @@
  * enforcing the pressure.ts limits and image comparison.
  */
 import type {ElectronApplication, Page} from 'playwright';
-import {assertFrame, fingerprint, mismatch} from './compare';
+import {fingerprint} from './compare';
+import {buildRecoveryReport} from './recovery-report';
+import {verifyRecoveryVerdict} from './recovery-verdict';
+export {buildRecoveryReport, recoveryDecision, recoveryTelemetry} from './recovery-report';
+export {verifyRecoveryVerdict} from './recovery-verdict';
 import {recoveryEvidence, retainContextEvidence, type Observations} from './recovery-evidence';
 import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
-import manifest from './fixtures/synthetic-v1/manifest.json';
-import {metadata, mountAndRemoveFontSample} from './metrics';
+import {metadata} from './metrics';
+import {mountAndRemoveFontSample} from './font-sample';
 import {digest, paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
 import {deliverSchedule, waitForParser} from './pty';
 import {hide, type RecoveryMode} from './surfaces';
-import {assertPressure, sampleContexts, sampledPeak} from './pressure';
+import {sampleContexts, sampledPeak} from './pressure';
 import type {PtyFiles} from './pty-files';
 
 type Input = {
@@ -45,19 +49,6 @@ async function runReferenceReplay(
   await paint(page);
   await send(page, home, trace, {start: 0, end: trace.length, io: ptyFiles});
   return readFrame(page);
-}
-
-type DeliveryEvidence = {writes: readonly {data: string}[]; lines: readonly {text: string}[]};
-function checkDelivery(state: DeliveryEvidence) {
-  const data = Buffer.from(state.writes.map((sample) => sample.data).join(''));
-  if (digest(data) !== manifest.rawBytes.sha256) throw new Error('Recovery delivery mismatch');
-  if (
-    !state.lines
-      .map((line) => line.text)
-      .join('')
-      .includes(manifest.finalSentinel)
-  )
-    throw new Error('Missing sentinel');
 }
 
 type Journal = ReturnType<typeof recoveryEvidence>;
@@ -127,82 +118,6 @@ export async function observeRestore<T>(
 ) {
   const [, frames] = await Promise.all([restore(), sample(), parsed()]);
   return frames;
-}
-
-type Signature = ReturnType<typeof fingerprint>;
-/** Example: no sampled match gives null latency even when the later settled frame matches. */
-export function recoveryDecision(
-  reference: Signature,
-  recovered: Signature,
-  samples: readonly {hash: string; elapsed: number}[]
-) {
-  const index = samples.findIndex(({hash}) => hash === reference.picture);
-  return {
-    difference: mismatch(reference, recovered),
-    firstCurrentSample: index === -1 ? null : index,
-    latency: index === -1 ? null : samples[index].elapsed
-  };
-}
-
-/** Example: a registration reported without a matching mounted pane flags a telemetry mismatch. */
-export function recoveryTelemetry(
-  environment: {fallbacks: Record<string, number>; contexts: {current: number}},
-  restoredContexts: number
-) {
-  return {
-    evictions: environment.fallbacks['pool-evicted'] ?? 0,
-    telemetryMismatch: environment.contexts.current !== restoredContexts
-  };
-}
-
-type RecordedFrame = {signature: Signature; state: {cursor: readonly number[]}};
-type RecordedScenario = {
-  recovered: RecordedFrame;
-  frames: readonly {hash: string; elapsed: number}[];
-  restoredContexts: number;
-  environment: Parameters<typeof recoveryTelemetry>[0];
-  pressure: {schedule: object; counts: number[]; observations: number};
-};
-
-/** Example: buildRecoveryReport uses only completed observations and never starts a browser probe. */
-export function buildRecoveryReport<S extends RecordedScenario, R extends RecordedFrame>(
-  mode: RecoveryMode,
-  platformFonts: Awaited<ReturnType<typeof mountAndRemoveFontSample>>,
-  scenario: S & {recovered: R},
-  reference: R
-) {
-  const {frames, recovered, pressure, ...observations} = scenario;
-  const {environment, restoredContexts} = observations;
-  const report = {
-    mode,
-    ...observations,
-    schedule: pressure.schedule,
-    counts: pressure.counts,
-    deliveryObservations: pressure.observations,
-    after: recovered.state,
-    ...recoveryDecision(reference.signature, recovered.signature, frames),
-    presentationSamples: frames.map(({hash, elapsed}) => ({hash, elapsed})),
-    ...recoveryTelemetry(environment, restoredContexts),
-    signature: recovered.signature,
-    reference: reference.signature,
-    platformFonts
-  };
-  return {report, recovered, reference};
-}
-
-type RecoveryVerdict = {
-  report: Parameters<typeof assertPressure>[0];
-  recovered: {state: DeliveryEvidence; signature: Signature};
-  reference: {state: DeliveryEvidence; signature: Signature};
-};
-
-/** Example: a two-context sample rejects a recovery even when its final frame matches. */
-export function verifyRecoveryVerdict({report, recovered, reference}: RecoveryVerdict) {
-  const {mode} = report;
-  checkDelivery(recovered.state);
-  checkDelivery(reference.state);
-  assertFrame(mode, reference.signature, recovered.signature);
-  assertPressure(report);
 }
 
 /** Example: the reference must wait for all observations because it resets the terminal. */

@@ -1,5 +1,6 @@
 /** @file Retain replay failure evidence when fixture or Electron startup fails. */
 import {expect, test} from 'bun:test';
+import type {Page, ElectronApplication} from 'playwright';
 import {mkdtemp, readFile, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -127,6 +128,48 @@ for (const {stage, message} of [
         message
       );
       await expectProfileRemoved(home);
+    });
+  });
+}
+
+for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as const) {
+  test('dispatches and closes the ' + (mode ?? 'visible') + ' replay', async () => {
+    await withEvidence(async (destination) => {
+      const events: string[] = [];
+      const app: Pick<ElectronApplication, 'firstWindow' | 'close'> = {
+        // SAFETY: Injected passes ignore the placeholder page and use no browser APIs.
+        firstWindow: async () => ({}) as Page,
+        close: async () => {
+          events.push('close');
+        }
+      };
+      const input = options(destination, {
+        mode,
+        createProfile: async () => {
+          const profile = await createIsolatedE2EEnvironment();
+          return {
+            ...profile,
+            cleanup: async () => {
+              await profile.cleanup();
+              events.push('cleanup');
+            }
+          };
+        },
+        // SAFETY: The injected passes never access browser APIs on the returned page.
+        launchApp: async () => app as ElectronApplication,
+        observe: {visible: () => {}, recovery: (report) => events.push(report.mode)}
+      });
+      await runReplay(input, {
+        visible: async () => {
+          events.push('visible');
+        },
+        soak: async () => {
+          events.push('soak');
+        },
+        recover: async (_pass, selected) => ({mode: selected, latency: null, after: {cursor: []}})
+      });
+      const expected = mode === '--soak' ? 'soak' : (mode ?? 'visible');
+      expect(events).toEqual([expected, 'close', 'cleanup']);
     });
   });
 }

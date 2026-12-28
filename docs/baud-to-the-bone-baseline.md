@@ -23,8 +23,9 @@ timeout 800 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/long" --soa
 
 The Linux fast Electron lane also runs the bounded pinned replay through
 `test/e2e/baud-replay.e2e.test.ts`. Its evidence goes under the worktree's
-`dist/tmp/root/test/baud-replay` directory. The long soak remains a separate
-qualification command. The fast lane starts a private Xvfb display. The
+`dist/tmp/root/test/baud-replay` directory. The fast lane also checks hidden
+and over-pool recovery. Minimize requires a window manager and runs separately,
+as does the ten-minute soak. The fast lane starts a private Xvfb display. The
 Electron child uses `test/replay/fonts.conf` to request the recorded Vera
 substitution even on systems with DejaVu installed. The private font list
 excludes optional emoji fonts to preserve the recorded missing glyph. Install
@@ -176,7 +177,11 @@ Hidden and minimized runs matched on the first sample. The split runs captured
 three and two earlier non-matching frames respectively. Both recorded three
 evictions and one sampled live context. After closing the split, both runs
 reported `telemetryMismatch`. Main-process counters can disagree with mounted
-terminals. This remains unresolved. Sampling can miss transitions between
+terminals. The
+[pool qualification](https://github.com/leynos/velocetty/issues/349) covers
+cleanup. The fast test permits exactly one stale, unowned registration after a
+split closes if the report flags the discrepancy. It requires one mounted
+context and rejects other mismatches. Sampling can miss transitions between
 frames.
 
 The only calibrated pixel variation is the first alternate-screen checkpoint.

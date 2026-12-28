@@ -5,7 +5,8 @@
  */
 import {digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
-import {metadata, mountAndRemoveFontSample, verifyVisualEnvironment} from './metrics';
+import {mountAndRemoveFontSample} from './font-sample';
+import {metadata, verifyVisualEnvironment} from './metrics';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {_electron} from 'playwright';
@@ -96,32 +97,42 @@ async function setup({launchApp, executablePath, entry, locale, fontConfigPath, 
 
 // Persist each completed checkpoint before driving the next PTY write. A
 // later writer failure must not discard the frames already observed.
-async function captureAndRetainPass(
-  {page, home, trace, now, ptyFiles}: Session,
-  evidence: ReturnType<typeof replayEvidence>
+function deliverCheckpoint({page, home, trace, now, ptyFiles}: Session, start: number, byteOffset: number) {
+  return writeCheckpoint(
+    page,
+    () => deliverSchedule(page, home, trace, {start, end: byteOffset, io: ptyFiles}),
+    sampleDelivery,
+    now
+  );
+}
+
+function compareCheckpoint(
+  page: Page,
+  state: Awaited<ReturnType<typeof electronCheckpointReader.snapshot>>,
+  {id, prefixSha256}: {id: string; prefixSha256: string}
 ) {
+  assertDeliveredPrefix(state, prefixSha256, id);
+  const expected = baseline.find((entry) => entry.id === id);
+  if (!expected) throw new Error(`Missing baseline for ${id}`);
+  return readCheckpointFrame(
+    page,
+    state,
+    [expected.signature.picture, ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])],
+    electronCheckpointReader
+  );
+}
+
+async function captureAndRetainPass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
+  const {page} = session;
   await paint(page);
   let start = 0;
   const samples = [];
   for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
     await evidence.checkpoint({id, stage: 'delivery'});
-    const delivery = await writeCheckpoint(
-      page,
-      () => deliverSchedule(page, home, trace, {start, end: byteOffset, io: ptyFiles}),
-      sampleDelivery,
-      now
-    );
+    const delivery = await deliverCheckpoint(session, start, byteOffset);
     const state = await readCheckpointState(page, electronCheckpointReader);
     await evidence.checkpoint({id, stage: 'capture', delivery, state});
-    assertDeliveredPrefix(state, prefixSha256, id);
-    const expected = baseline.find((entry) => entry.id === id);
-    if (!expected) throw new Error(`Missing baseline for ${id}`);
-    const {frame, signature, contexts} = await readCheckpointFrame(
-      page,
-      state,
-      [expected.signature.picture, ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])],
-      electronCheckpointReader
-    );
+    const {frame, signature, contexts} = await compareCheckpoint(page, state, {id, prefixSha256});
     samples.push({id, state, ...delivery, signature, contexts, delayed: frame.delayed, picture: frame.picture});
     await evidence.sample(id, frame, samples);
     start = byteOffset;
@@ -196,7 +207,45 @@ async function startReplay(options: RunOptions, evidence: ReturnType<typeof repl
 }
 
 /** Example: runReplay(options) launches an isolated probe and retains the final or failed evidence. */
-export async function runReplay(options: RunOptions) {
+type Pass = {session: Session; evidence: ReturnType<typeof replayEvidence>; options: RunOptions};
+
+async function prepareVisible({session, evidence}: Pass) {
+  await prepare(session.page, session.home, manifest.geometry, session.ptyFiles);
+  return retainAndVerifyEnvironment(session, evidence);
+}
+
+async function finishVisible({session, evidence, options}: Pass, fonts: Awaited<ReturnType<typeof prepareVisible>>) {
+  const report = await captureAndVerifyVisiblePass(session, evidence);
+  const controls = await writeFinalNegativeControls(session.page);
+  await evidence.visibleReport(buildVisibleReport(report, fonts, controls));
+  options.observe.visible(report.samples);
+}
+
+const replayPasses = {
+  async visible(pass: Pass) {
+    await finishVisible(pass, await prepareVisible(pass));
+  },
+  async soak(pass: Pass) {
+    const fonts = await prepareVisible(pass);
+    await runSoak(pass.session, pass.session.now, pass.evidence);
+    await resetProbe(pass.session.page);
+    await finishVisible(pass, fonts);
+  },
+  async recover({session}: Pass, mode: RecoveryMode): Promise<Parameters<RunOptions['observe']['recovery']>[0]> {
+    await prepare(session.page, session.home, null, session.ptyFiles);
+    return recovery({...session, mode});
+  }
+};
+
+async function dispatchPass(pass: Pass, passes: typeof replayPasses) {
+  const {mode, observe} = pass.options;
+  if (!mode) return passes.visible(pass);
+  if (mode === '--soak') return passes.soak(pass);
+  observe.recovery(await passes.recover(pass, mode));
+}
+
+/** Example: runReplay(options) closes the app and temporary profile after the selected pass. */
+export async function runReplay(options: RunOptions, passes = replayPasses) {
   const {destination, mode, now} = options;
   const evidence = replayEvidence(destination);
   await evidence.prepare();
@@ -213,22 +262,7 @@ export async function runReplay(options: RunOptions) {
       rendererUtilsPath: options.rendererUtilsPath,
       ptyFiles: options.ptyFiles
     };
-    if (mode && mode !== '--soak') {
-      await prepare(page, session.home, null, session.ptyFiles);
-      const report = await recovery({...session, mode});
-      options.observe.recovery(report);
-      return;
-    }
-    await prepare(page, session.home, manifest.geometry, session.ptyFiles);
-    const platformFonts = await retainAndVerifyEnvironment(session, evidence);
-    if (mode === '--soak') {
-      await runSoak(session, now, evidence);
-      await resetProbe(page);
-    }
-    const report = await captureAndVerifyVisiblePass(session, evidence);
-    const controls = await writeFinalNegativeControls(page);
-    await evidence.visibleReport(buildVisibleReport(report, platformFonts, controls));
-    options.observe.visible(report.samples);
+    await dispatchPass({session, evidence, options}, passes);
   } catch (error) {
     await evidence.failure(mode, manifest.rawBytes, error);
     throw error;

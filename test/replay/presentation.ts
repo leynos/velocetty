@@ -60,6 +60,10 @@ export async function captureFrame(page: Page, accepted: readonly string[]) {
   }, accepted);
 }
 
+const maximumFrameReads = 12;
+const needsAnotherFrame = (image: Buffer, accepted: readonly string[], attempts: number) =>
+  attempts < maximumFrameReads && isDelayedFrame(digest(image), accepted);
+
 /** Example: two stale reads followed by a current frame require three attempts. */
 export async function captureUntilCurrent(read: () => Promise<Buffer>, accepted: readonly string[]) {
   const first = await read();
@@ -68,7 +72,7 @@ export async function captureUntilCurrent(read: () => Promise<Buffer>, accepted:
   let attempts = 1;
   // A parser-complete buffer can still be waiting for a compositor frame.
   // Keep the exact pixel oracle and bound the observation window.
-  while (isDelayedFrame(digest(latest), accepted) && attempts < 12) {
+  while (needsAnotherFrame(latest, accepted, attempts)) {
     latest = await read();
     attempts += 1;
   }
