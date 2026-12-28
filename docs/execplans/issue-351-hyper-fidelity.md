@@ -39,9 +39,9 @@ documented cursor exclusion. Preserve the failure and diagnose it first.
 Electron, fonts, native title bars and rasterization can mimic CSS changes. Pin
 the OS, display scale, font files, terminal dimensions, renderer and focus
 before comparing images. Record differences in Chromium versions. Use native
-macOS and Windows evidence for their chrome. Linux emulation cannot qualify
-native controls. PRs #416, #418 and #68 overlap the tab, terminal or test
-surfaces. Check their bases before each edit.
+Windows evidence for its chrome. Manual macOS review moved to #469. Linux
+emulation cannot qualify native controls. PRs #416, #418 and #68 overlap the
+tab, terminal or test surfaces. Check their bases before each edit.
 
 ## Milestones and verification
 
@@ -109,7 +109,13 @@ surfaces. Check their bases before each edit.
   The four crops per platform cover 69 and 35 CSS pixels of application chrome
   respectively. They exclude the operating system's window decorations. Both
   build jobs passed.
-- [ ] Verify native surfaces on macOS and Windows.
+- [x] 2026-12-28. Record the maintainer’s Windows observation. The windowed
+  Maximize glyph was absent. Restore remained visible when maximized.
+- [ ] Confirm the corrected Maximize glyph on Windows.
+- [x] 2026-12-28. Defer manual macOS validation to
+  [#469](https://github.com/leynos/velocetty/issues/469). The maintainer
+  classified macOS support as best effort. This follow-up does not block #351
+  or #449. Keep the existing automated macOS observations.
 
 ## Surprises & discoveries
 
@@ -438,8 +444,9 @@ before changing a fixture. For an intentional change, document the affected
 register entry, repeat the comparison against Hyper and pre-migration
 Velocetty, and obtain visual approval. Run the focused command with
 `--update-snapshots` instead of `--repeat-each=2`, inspect both images, then
-repeat twice without the update flag. Keep native platform acceptance open
-until a reviewer has exercised those surfaces.
+repeat twice without the update flag. Keep Windows acceptance open until a
+reviewer has checked the corrected glyph. Manual macOS acceptance belongs to
+[issue 469](https://github.com/leynos/velocetty/issues/469).
 
 ### Local Windows window-state observation
 
@@ -471,3 +478,21 @@ recorded in roadmap task 9.2.3. Pull requests additionally run the packaged
 renderer CSS fidelity check on Linux. This focused check uses the same Xvfb
 geometry as the full suite. The Windows and macOS window-state probes run
 separately and upload their own evidence.
+
+## Windows Maximize glyph
+
+The maintainer ran the x64 build from artefact `18067438018` at `184474d7`. The
+blank button between Minimize and Close was an application SVG. The windowed
+symbol used a masked shape inside the external sprite. Restore used a direct
+path. Replace only the Maximize shape with a hollow 10 × 10 square in the
+current foreground colour.
+
+The same packaged Linux test measured zero foreground pixels with the old
+symbol. Two independent builds with the direct path passed before and after
+fullscreen. Both produced the same normalized button crop. The test converts
+CSS bounds through the Electron zoom factor before capturing the button. At
+120% zoom an unadjusted screenshot missed the button. Counting the entire crop
+also mistook the window border for a painted glyph. Compare the central 16 × 16
+pixels against the hollow centre and require at least 20 contrasting pixels.
+This reproduces the renderer defect independently of the remaining Windows
+visual check.

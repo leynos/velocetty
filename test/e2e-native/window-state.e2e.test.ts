@@ -201,18 +201,56 @@ async function observeRestore({app, page, window}: Probe, normalViewport: Observ
   return capture(page, app, 'restored');
 }
 
+/** A visible SVG box can still contain a fully transparent masked symbol. */
+async function assertMaximizeGlyph({page, window}: Probe) {
+  if (process.platform === 'darwin') return;
+  const icon = page.locator('header button svg').filter({has: page.locator('use[*|href$="#maximize-window"]')});
+  const box = await icon.boundingBox();
+  if (!box) throw new Error('Maximize button is missing');
+  const {ink, png} = await window.evaluate(async (browser, rect) => {
+    // DOM bounds use CSS pixels. Electron captures in device-independent pixels.
+    const contents = browser.webContents;
+    const zoom = contents.getZoomFactor();
+    const frame = await contents.capturePage({
+      x: Math.round(rect.x * zoom),
+      y: Math.round(rect.y * zoom),
+      width: Math.round(rect.width * zoom),
+      height: Math.round(rect.height * zoom)
+    });
+    const image = frame.resize({width: 40, height: 34});
+    const {width, height} = image.getSize();
+    const pixels = image.toBitmap();
+    // Compare the outline with its hollow centre, excluding the window border.
+    const x = Math.floor(width / 2);
+    const y = Math.floor(height / 2);
+    const centre = pixels[4 * (y * width + x)];
+    let count = 0;
+    for (let row = y - 8; row < y + 8; row++) {
+      for (let col = x - 8; col < x + 8; col++) {
+        if (pixels[4 * (row * width + col)] - centre >= 32) count++;
+      }
+    }
+    return {ink: count, png: image.toPNG().toString('base64')};
+  }, box);
+  await fs.writeFile(path.join(evidenceDir, 'maximize.png'), Buffer.from(png, 'base64'));
+  // A one-pixel 10 × 10 outline has 36 pixels. Allow for display scaling.
+  expect(ink).toBeGreaterThanOrEqual(20);
+}
+
 async function observeStates(probe: Probe, evidence: Evidence) {
   const {page, app, window} = probe;
   evidence.stage = 'focused';
   await waitForState('main window focus', () => window.evaluate((browserWindow) => browserWindow.isFocused()));
   const focused = await capture(page, app, 'focused');
   evidence.observations.push(focused);
+  await assertMaximizeGlyph(probe);
   evidence.stage = 'blurred';
   await observeBlur(probe, evidence);
   evidence.stage = 'fullscreen';
   evidence.observations.push(await observeFullscreen(probe, focused.viewport));
   evidence.stage = 'restored';
   evidence.observations.push(await observeRestore(probe, focused.viewport));
+  await assertMaximizeGlyph(probe);
 }
 
 function assertChrome(observations: Observation[]) {
