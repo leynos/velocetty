@@ -18,6 +18,7 @@ type StartupPorts = Readonly<{
 }>;
 
 type MeasurementPorts = Readonly<{
+  border: import('./border').BorderRunPorts;
   clock: {now: () => number};
   pty: PtyFiles;
   visible: import('./replay-visible').VisiblePorts;
@@ -103,6 +104,7 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
     const {prepare} = ports.commands;
     if (pass.kind === 'border') {
       await passes.border({
+        ports: ports.border,
         session: {...surface, commands: {prepare}, destination},
         border: {passes: pass.passes, backend: options.launch.backend}
       });

@@ -2,7 +2,7 @@
  * @file Drive the visible, soak and recovery passes selected by run.ts.
  * Own the PTY probe lifetime across setup, measurement and evidence failures.
  */
-import {runBorder} from './border';
+import {runBorderWithPorts, type BorderRunPorts} from './border';
 import {afterFailure, type LaunchSettings} from './replay-profile';
 import {
   type VisiblePorts,
@@ -59,6 +59,7 @@ type Evidence = ReturnType<typeof replayEvidence>;
 export type Pass = {session: Session; evidence: Evidence; onVisible: Observers['visible']};
 export type SoakPass = Pass & {session: SoakSession; soakDurationMs: number};
 export type BorderPass = {
+  ports: BorderRunPorts;
   session: ReplaySurface & {destination: string};
   border: Readonly<{passes: number; backend: LaunchSettings['backend']}>;
 };
@@ -109,9 +110,15 @@ async function runRepeated(pass: SoakPass) {
 }
 
 export const replayPasses = {
-  border({session, border}: BorderPass) {
+  border({session, border, ports}: BorderPass) {
     return withInstalledProbe(session, null, () =>
-      runBorder(session.page, session.destination, border.passes, border.backend)
+      runBorderWithPorts({
+        page: session.page,
+        destination: session.destination,
+        passes: border.passes,
+        requested: border.backend,
+        ports
+      })
     );
   },
   visible: runVisible,

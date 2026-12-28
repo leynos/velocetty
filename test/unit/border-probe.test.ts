@@ -1,9 +1,11 @@
 /** @file Check the delayed-wrap probe handle owns resize restoration. */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
 import type {Page} from 'playwright';
 import type {Probe} from '../replay/probe-lifecycle';
 import {openBorderProbe, type BorderPageProbe} from '../replay/border-probe';
 import type {BorderTrial} from '../replay/border-trace';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 type ProbeState = Readonly<{
   events: string[];
@@ -105,4 +107,54 @@ test('opens one handle, writes a step, and restores resize exactly once on close
 
     expect(events).toEqual(['resize:4x2', 'reset', 'write:M', 'dispose', 'resize:8x6']);
   });
+});
+
+test('generated step and failure sequences keep resize suspended until one close', async () => {
+  const scenarios = fc.record({
+    inputs: fc.array(fc.string({maxLength: 8}), {minLength: 1, maxLength: 8}),
+    fail: fc.boolean(),
+    failureIndex: fc.nat({max: 7}),
+    closeAfter: fc.nat({max: 8})
+  });
+  await fc.assert(
+    fc.asyncProperty(scenarios, async ({inputs, fail, failureIndex, closeAfter}) => {
+      await withProbe(async ({events, originalResize, term}) => {
+        const failure = new Error('generated terminal write failure');
+        const failureAt = fail ? failureIndex % inputs.length : -1;
+        const stepsBeforeClose = closeAfter % (inputs.length + 1);
+        let writeIndex = 0;
+        term.write = (input, callback) => {
+          events.push(`write:${input}`);
+          if (writeIndex++ === failureAt) throw failure;
+          callback?.();
+        };
+
+        const trial = {cols: 4, rows: 2, region: false, wrap: true, action: 'print'} as const;
+        const probe = await openBorderProbe(pageForProbe(events), trial);
+        expect(term.resize).not.toBe(originalResize);
+        const writes: string[] = [];
+        for (const [index, input] of inputs.slice(0, stepsBeforeClose).entries()) {
+          writes.push(`write:${input}`);
+          if (index === failureAt) {
+            await expect(probe.step(input)).rejects.toBe(failure);
+            break;
+          }
+          await probe.step(input);
+          term.resize(9, 9);
+          expect(term.resize).not.toBe(originalResize);
+          expect(events.filter((event) => event.startsWith('resize:'))).toEqual(['resize:4x2']);
+        }
+
+        await probe.close();
+        expect(term.resize).toBe(originalResize);
+        term.resize(9, 9);
+        await probe.close();
+        await expect(probe.step('after-close')).rejects.toThrow('Cannot write to a closed delayed-wrap probe');
+        expect(events.filter((event) => event.startsWith('write:'))).toEqual(writes);
+        expect(events.filter((event) => event.startsWith('resize:'))).toEqual(['resize:4x2', 'resize:9x9']);
+        expect(events.filter((event) => event === 'dispose')).toHaveLength(1);
+      });
+    }),
+    {numRuns: fastCheckRunCount(), seed: 408_402}
+  );
 });

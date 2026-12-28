@@ -6,7 +6,7 @@
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import type {Page} from 'playwright';
-import {classifyBackend, retainTrialFailure, type BorderRunPorts} from '../replay/border';
+import {retainTrialFailure, type BorderRunPorts} from '../replay/border';
 import {replayBackendSettings} from '../replay/backend-settings';
 import {compareTrial} from '../replay/border-comparison';
 import {readBorderObservation, type BorderObservation, type BorderRawObservation} from '../replay/border-reader';
@@ -247,13 +247,6 @@ test('readBorderObservation preserves viewport, scrollback and wraparound mode',
     viewport: raw.viewport,
     scrollback: raw.scrollback
   });
-});
-
-test('backend classification keeps WebGL, DOM and Canvas precedence explicit', () => {
-  expect(classifyBackend({contexts: 1, domRows: 1, canvases: 1})).toBe('WebGL');
-  expect(classifyBackend({contexts: 0, domRows: 1, canvases: 1})).toBe('DOM');
-  expect(classifyBackend({contexts: 0, domRows: 0, canvases: 1})).toBe('Canvas');
-  expect(classifyBackend({contexts: 0, domRows: 0, canvases: 0})).toBeNull();
 });
 
 test('replay backend settings keep seed renderer and Chromium arguments aligned', () => {

@@ -2180,8 +2180,8 @@ The harness in `test/replay/` uses these contracts.
 
 Set `REPORT` to a new scratch directory. The command accepts
 `border <backend> [stress]`. The default backend is `webgl`. Use `canvas` on
-xterm 5.3 or `dom` on the scoped xterm 6 checkout. Each pass checks 32 cases.
-The optional `stress` argument runs 20 passes.
+xterm 5.3 or `dom` with xterm.js 6.0.0. Each pass checks 32 cases. The optional
+`stress` argument runs 20 passes.
 
 ```bash
 for backend in webgl canvas; do
@@ -2189,18 +2189,28 @@ for backend in webgl canvas; do
 done
 ```
 
-For the DOM fallback, save the absolute path of this branch's
-`test/replay/run.ts` in `SCRIPT`. Change to the worktree with the staged xterm
-6 application. The runner passes `--disable-gpu` and checks for mounted rows.
+The DOM fallback needs the application built from the xterm.js 6.0.0 migration
+in [PR #434](https://github.com/leynos/velocetty/pull/434). The 5.3 application
+selects Canvas when WebGL is off. Running a DOM test against it would test the
+wrong renderer. Start from this replay checkout. Use a fresh sibling worktree
+for the migration and build its Electron entry. The runner passes
+`--disable-gpu` and checks for mounted rows.
 
 ```bash
+SCRIPT="$PWD/test/replay/run.ts"
+git fetch origin pull/434/head
+git donkey issue-344-dom-check FETCH_HEAD --no-pull
+cd ../issue-344-dom-check
+bun install --frozen-lockfile
+make build-fast
 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT/dom" border dom
 ```
 
 See the
 [pinned wrap results and evidence files](baud-to-the-bone-baseline.md#circle-ii-delayed-wrap).
 
-Keep this as a manual renderer qualification run. It launches a real Electron
+The Linux fast lane runs the Canvas stress command and a seeded comparison
+failure. Qualify WebGL and DOM separately. Each run launches a real Electron
 renderer with backend-specific Chromium arguments, and its result describes the
 renderer environment named in the baseline. Unit tests check the command and
 harness decisions; they do not replace this renderer evidence.

@@ -257,8 +257,11 @@ screenshot attempt marked `unverified`. A missing status is also unverified.
 
 ### DOM fallback after the scoped migration
 
-Run the probe from the staged xterm 6 checkout, using the absolute path to this
-branch's replay script. Set `REPORT` to a new scratch evidence directory.
+Use the [delayed-wrap setup](developers-guide.md#delayed-wrap) to build
+xterm.js 6.0.0 from the migration in
+[PR #434](https://github.com/leynos/velocetty/pull/434). Run from that worktree
+with `SCRIPT` set to the absolute path of the 5.3 replay script and `REPORT`
+set to a new scratch evidence directory.
 
 ```bash
 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT" border dom

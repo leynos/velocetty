@@ -101,6 +101,7 @@ function options(destination: string, overrides: Partial<Options>): Request {
       launch,
       clock: {now},
       fixture: {readFixture},
+      border: {evidence: {difference: async () => {}, report: async () => {}}, logger: console},
       evidence: {createEvidence},
       pty: ptyFiles,
       visible: values.visible,

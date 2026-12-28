@@ -3,15 +3,11 @@
  * The runner compares cursor, wrap, scroll and guard rows with the trace oracle,
  * retaining failure evidence through injected ports. replay-passes.ts invokes it.
  */
+import type {ReplayBackend} from './backend-settings';
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {compareTrial, type TrialComparison} from './border-comparison';
-import {
-  fileBorderEvidenceWriter,
-  type BorderDifferenceInput,
-  type BorderEvidenceWriter,
-  type BorderTrialRecord
-} from './border-evidence';
+import {type BorderDifferenceInput, type BorderEvidenceWriter, type BorderTrialRecord} from './border-evidence';
 import {openBorderProbe, type BorderProbeOpener} from './border-probe';
 import {
   openBorderBackendMonitor,
@@ -20,7 +16,7 @@ import {
   type BorderBackendTransition
 } from './border-backend-monitor';
 import type {BorderObservation} from './border-reader';
-import {borderTrace, variations, type BorderTraceStep, type BorderTrial} from './border-trace';
+import {borderTrace, variations, type BorderTrial} from './border-trace';
 
 export {borderTrace, variations} from './border-trace';
 export type {BorderAction, BorderCheckpoint, BorderTraceStep, BorderTrial} from './border-trace';
@@ -38,26 +34,14 @@ export type BorderRunRequest = Readonly<{
   page: Page;
   destination: string;
   passes: number;
-  requested?: string;
-  ports?: BorderRunPorts;
+  requested?: ReplayBackend;
+  ports: BorderRunPorts;
 }>;
 
-const defaultPorts: BorderRunPorts = {evidence: fileBorderEvidenceWriter, logger: console};
-
-/** Example: classifyBackend({contexts: 0, domRows: 1, canvases: 1}) returns DOM. */
-export function classifyBackend({
-  contexts,
-  domRows,
-  canvases
-}: Readonly<{contexts: number; domRows: number; canvases: number}>): BorderBackend | null {
-  if (contexts > 0) return 'WebGL';
-  if (domRows > 0) return 'DOM';
-  if (canvases > 0) return 'Canvas';
-  return null;
-}
+const backendName: Record<ReplayBackend, BorderBackend> = {webgl: 'WebGL', dom: 'DOM', canvas: 'Canvas'};
 
 function rendererTransitionError(
-  requested: string | undefined,
+  requested: ReplayBackend | undefined,
   transitions: readonly BorderBackendTransition[]
 ): Error {
   const expectation = requested ? `requested ${requested} renderer` : 'selected renderer';
@@ -67,7 +51,7 @@ function rendererTransitionError(
 async function assertRendererStable({
   monitor,
   requested
-}: Readonly<{monitor: BorderBackendMonitor; requested?: string}>): Promise<void> {
+}: Readonly<{monitor: BorderBackendMonitor; requested?: ReplayBackend}>): Promise<void> {
   const transitions = await monitor.transitions();
   if (transitions.length > 0) throw rendererTransitionError(requested, transitions);
 }
@@ -92,23 +76,18 @@ export async function retainTrialFailure({
   throw comparison.error;
 }
 
-async function checkTrial({
-  page,
-  destination,
-  backend,
-  monitor,
-  requested,
-  trial,
-  ports
-}: Readonly<{
+type TrialContext = Readonly<{
   page: Page;
   destination: string;
   backend: BorderBackend;
   monitor: BorderBackendMonitor;
-  requested?: string;
+  requested?: ReplayBackend;
   trial: BorderTrial;
   ports: BorderRunPorts;
-}>): Promise<BorderTrialRecord> {
+}>;
+
+async function checkTrial(context: TrialContext): Promise<BorderTrialRecord> {
+  const {page, trial, ports} = context;
   const trace = borderTrace(trial);
   const probe = await (ports.openProbe ?? openBorderProbe)(page, trial);
   let record: BorderTrialRecord | undefined;
@@ -117,22 +96,11 @@ async function checkTrial({
   try {
     const observations: BorderObservation[] = [];
     for (const [index, step] of trace.entries()) {
-      const checkpoint = await checkCheckpoint({
-        page,
-        trial,
-        step,
-        index,
-        trace,
-        observations,
-        destination,
-        backend,
-        monitor,
-        requested,
-        probe,
-        ports
-      });
-      observations.push(checkpoint.observation);
-      record = checkpoint.record;
+      await assertRendererStable(context);
+      const observation = await probe.step(step.input);
+      record = {trial, trace: trace.slice(0, index + 1), observed: [...observations, observation]};
+      await checkCheckpoint(context, record);
+      observations.push(observation);
     }
   } catch (error) {
     traceFailed = true;
@@ -168,49 +136,25 @@ async function finishTrace({
   if (traceFailed) throw traceError;
 }
 
-async function checkCheckpoint({
-  page,
-  trial,
-  step,
-  index,
-  trace,
-  observations,
-  destination,
-  backend,
-  monitor,
-  requested,
-  probe,
-  ports
-}: Readonly<{
-  page: Page;
-  trial: BorderTrial;
-  step: BorderTraceStep;
-  index: number;
-  trace: readonly BorderTraceStep[];
-  observations: readonly BorderObservation[];
-  destination: string;
-  backend: BorderBackend;
-  monitor: BorderBackendMonitor;
-  requested?: string;
-  probe: Awaited<ReturnType<BorderProbeOpener>>;
-  ports: BorderRunPorts;
-}>): Promise<Readonly<{observation: BorderObservation; record: BorderTrialRecord}>> {
-  await assertRendererStable({monitor, requested});
-  const observation = await probe.step(step.input);
-  const prefix = trace.slice(0, index + 1);
-  const observed = [...observations, observation];
-  const record = {trial, trace: prefix, observed};
-  let comparison = compareTrial(prefix, observed);
+async function qualifyRenderer(
+  {monitor, requested}: TrialContext,
+  comparison: TrialComparison
+): Promise<TrialComparison> {
   // Keep the observed checkpoint even when a context change invalidates the run.
   const transitions = await monitor.transitions();
   if (transitions.length > 0) {
     const failure = rendererTransitionError(requested, transitions);
     if (comparison.passed) throw failure;
     const error = new AggregateError([comparison.error, failure], `${comparison.error.message}. ${failure.message}`);
-    comparison = {...comparison, error};
+    return {...comparison, error};
   }
+  return comparison;
+}
+
+async function checkCheckpoint(context: TrialContext, record: BorderTrialRecord) {
+  const {destination, backend, page, ports} = context;
+  const comparison = await qualifyRenderer(context, compareTrial(record.trace, record.observed));
   await retainTrialFailure({comparison, input: {destination, backend, page, record}, ports});
-  return {observation, record};
 }
 
 async function collectBorderTrials({
@@ -226,7 +170,7 @@ async function collectBorderTrials({
   destination: string;
   backend: BorderBackend;
   monitor: BorderBackendMonitor;
-  requested?: string;
+  requested?: ReplayBackend;
   passes: number;
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord[]> {
@@ -275,7 +219,7 @@ async function collectStableTrials({
   destination: string;
   backend: BorderBackend;
   monitor: BorderBackendMonitor;
-  requested?: string;
+  requested?: ReplayBackend;
   passes: number;
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord[]> {
@@ -283,7 +227,7 @@ async function collectStableTrials({
   let runError: unknown;
   let runFailed = false;
   try {
-    if (requested) assert.equal(backend.toLowerCase(), requested);
+    if (requested) assert.equal(backend, backendName[requested]);
     trials = await collectBorderTrials({page, destination, backend, monitor, requested, passes, ports});
     await assertRendererStable({monitor, requested});
   } catch (error) {
@@ -298,18 +242,13 @@ async function collectStableTrials({
   return trials;
 }
 
-/** Example: runBorder(page, folder, 1, 'webgl') records 32 trials for the requested backend. */
-export function runBorder(page: Page, destination: string, passes: number, requested?: string): Promise<void> {
-  return runBorderWithPorts({page, destination, passes, requested});
-}
-
 /** Example: runBorderWithPorts(request) writes evidence through the supplied ports. */
 export async function runBorderWithPorts({
   page,
   destination,
   passes,
   requested,
-  ports = defaultPorts
+  ports
 }: BorderRunRequest): Promise<void> {
   const monitor = await (ports.openBackendMonitor ?? openBorderBackendMonitor)(page);
   const backend = monitor.backend;

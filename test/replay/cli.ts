@@ -5,6 +5,7 @@
 import xterm from '../../node_modules/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
+import {fileBorderEvidenceWriter} from './border-evidence';
 import {replayEvidence} from './run-evidence';
 import {z} from 'zod';
 import {selectPass, type ReplayRequest} from './run';
@@ -60,6 +61,7 @@ export function replayOptions(argv: readonly string[] = process.argv): ReplayReq
       rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js')
     },
     ports: {
+      border: {evidence: fileBorderEvidenceWriter, logger: console},
       evidence: {createEvidence: replayEvidence},
       pty: localPtyFiles,
       clock: {now: () => performance.now()},

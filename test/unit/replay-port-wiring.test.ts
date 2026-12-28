@@ -7,6 +7,7 @@ import {expect, test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import type {ElectronApplication, Page} from 'playwright';
 import type {ReplayRequest} from '../replay/run';
+import {borderTrace} from '../replay/border-trace';
 import {runReplay} from '../replay/run';
 import type {Pass, SoakSession as Session} from '../replay/replay-passes';
 import {runSoak} from '../replay/replay-soak';
@@ -70,6 +71,7 @@ function replayTestRequest(ports: InjectedPorts, events: string[]): ReplayReques
       visible: ports.visible,
       commands: ports.commands,
       soak: ports.soak,
+      border: {evidence: {difference: uncalled, report: uncalled}, logger: console},
       evidence: {createEvidence: fakeEvidence}
     },
     observe: {visible: () => {}, recovery: () => {}}
@@ -215,8 +217,7 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
   expect(events).toEqual(['visible-pass', 'app-close', 'profile-cleanup']);
 });
 
-test('runReplay forwards border backend and stress count to the selected pass once', async () => {
-  const events: string[] = [];
+function borderRequest(events: string[]) {
   const request = replayTestRequest(
     {
       visible: asTestDouble<ReplayRequest['ports']['visible']>({}),
@@ -236,6 +237,48 @@ test('runReplay forwards border backend and stress count to the selected pass on
   );
   request.launch.backend = 'dom';
   request.config.pass = {kind: 'border', passes: 20};
+  return request;
+}
+
+test('the real border pass retains mismatches through the supplied writer', async () => {
+  const events: string[] = [];
+  const request = borderRequest(events);
+  const ports: ReplayRequest['ports'] = {
+    ...request.ports,
+    commands: {
+      ...request.ports.commands,
+      prepare: async () => async () => {
+        events.push('uninstall');
+      }
+    },
+    border: {
+      evidence: {
+        difference: async () => {
+          events.push('difference');
+        },
+        report: uncalled
+      },
+      logger: {log: uncalled, warn: uncalled},
+      openBackendMonitor: async () => ({backend: 'DOM', transitions: async () => [], close: async () => []}),
+      openProbe: async (_page, trial) => ({
+        step: async () => {
+          const first = borderTrace(trial).at(0);
+          if (!first) throw new Error('missing checkpoint');
+          return {...first.expected, base: first.expected.base + 1};
+        },
+        close: async () => {
+          events.push('close');
+        }
+      })
+    }
+  };
+  await expect(runReplay({...request, ports})).rejects.toThrow();
+  expect(events).toEqual(['difference', 'close', 'uninstall', 'app-close', 'profile-cleanup']);
+});
+
+test('runReplay forwards border backend and stress count to the selected pass once', async () => {
+  const events: string[] = [];
+  const request = borderRequest(events);
   let selectedCount = 0;
 
   await runReplay(request, {

@@ -44,12 +44,29 @@ export function openBorderBackendMonitorInPage(): PageMonitor {
     return false;
   }
 
-  function readBackend(): BorderBackend | null {
-    const hasWebGL = [...document.querySelectorAll('.term_wrapper')].some((element) => hasLiveWebGLContext(element));
-    if (hasWebGL) return 'WebGL';
-    if (document.querySelector('.xterm-rows')) return 'DOM';
-    if (document.querySelector('.xterm-screen canvas')) return 'Canvas';
+  // Playwright serializes this page function without its module scope.
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- Keep the pure classifier inside the serialized page function.
+  function classifyBackend({
+    webgl,
+    domRows,
+    canvas
+  }: {
+    webgl: boolean;
+    domRows: boolean;
+    canvas: boolean;
+  }): BorderBackend | null {
+    if (webgl) return 'WebGL';
+    if (domRows) return 'DOM';
+    if (canvas) return 'Canvas';
     return null;
+  }
+
+  function readBackend(): BorderBackend | null {
+    return classifyBackend({
+      webgl: [...document.querySelectorAll('.term_wrapper')].some((element) => hasLiveWebGLContext(element)),
+      domRows: document.querySelector('.xterm-rows') !== null,
+      canvas: document.querySelector('.xterm-screen canvas') !== null
+    });
   }
 
   function recordBackend() {
