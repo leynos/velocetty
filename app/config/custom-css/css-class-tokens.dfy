@@ -382,6 +382,7 @@ lemma Escape() ensures lexStateAt("'\\'", 3).single_string? {}
 lemma QuotedUrl() ensures lexStateAt("url(')", 6).single_string? {}
 lemma UpperUrl() ensures lexStateAt("URL(", 4).url_pre? {}
 lemma BareUrl() ensures classTokensSpec("url(.a)", 7) == [] {}
+lemma EmptyUrl() ensures lexStateAt("url()", 5).normal? {}
 lemma HyphenDigit() ensures classTokensSpec(".-1a", 4) == [] {}
 lemma TrailingDot() ensures classTokensSpec(".", 1) == [] {}
 lemma Identifier() ensures classTokensSpec(".ab", 3) == [ClassToken("ab", 0)]

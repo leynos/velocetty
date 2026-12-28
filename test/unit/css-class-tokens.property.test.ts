@@ -112,6 +112,8 @@ const cases = [
   {name: 'double quoted strings', css: '".tab_tab" .header_header', expected: ['header_header']},
   {name: 'single quoted strings', css: "'.tab_tab' .header_header", expected: ['header_header']},
   {name: 'escaped quotes', css: '"x\\".tab_tab" .header_header', expected: ['header_header']},
+  {name: 'empty URLs end before the next selector', css: 'url().tab_tab{}', expected: ['tab_tab']},
+  {name: 'whitespace-only URLs', css: 'url(  ).tab_tab{}', expected: ['tab_tab']},
   {name: 'unquoted URLs', css: 'url(.tab_tab) .header_header', expected: ['header_header']},
   {name: 'case insensitive URLs', css: 'URL(.tab_tab) .header_header', expected: ['header_header']},
   {name: 'quoted URLs', css: 'url(".tab_tab") .header_header', expected: ['header_header']},
