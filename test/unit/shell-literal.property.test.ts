@@ -5,7 +5,7 @@ import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {insertDroppedPath} from '../../app/ui/session-input';
 import {literalResult, unverifiedConpty} from '../../app/utils/shell-quoting';
 
-const safeText = fc.string({unit: 'binary'}).filter((text) => !/\p{Cc}/u.test(text));
+const safeText = fc.string({unit: 'binary'}).filter((text) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text));
 const names = fc
   .array(fc.oneof(safeText, fc.constantFrom("'", '‘', '’', '‚', '‛', '"', '%', '!')))
   .map((parts) => parts.join(''));
@@ -31,8 +31,12 @@ test('PowerShell and POSIX literal delimiters round-trip without changing the pa
   );
 });
 
-test('every supported family refuses Unicode controls anywhere in the path', () => {
-  const code = fc.oneof(fc.integer({min: 0, max: 31}), fc.integer({min: 127, max: 159}));
+test('every supported family refuses Unicode controls and line separators anywhere in the path', () => {
+  const code = fc.oneof(
+    fc.integer({min: 0, max: 31}),
+    fc.integer({min: 127, max: 159}),
+    fc.constantFrom(0x20_28, 0x20_29)
+  );
   fc.assert(
     fc.property(names, code, names, (start, control, end) => {
       const value = start + String.fromCodePoint(control) + end;
