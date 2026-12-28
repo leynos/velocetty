@@ -480,10 +480,11 @@ consume or reset the warning.
 
 `app/config/custom-css/advisory-policy.ts` checks the root and every profile.
 Any non-empty `termCSS` after trimming, including a comment, creates the
-`inert-term-css` finding. The reporter sends one warning when that finding
-first appears. Editing the rules or moving them to another profile leaves the
-finding active. Clearing all values rearms the warning. Reporter instances keep
-separate histories even if they share a notifier.
+`inert-term-css` finding. The reporter returns a `warn` transition when that
+finding first appears. Only `reportConfigWarnings` sends the notification.
+Editing the rules or moving them to another profile leaves the finding active.
+Clearing all values rearms the warning. Reporter instances keep separate
+histories even if they share a notifier.
 
 The `CustomCssNotifier` port accepts a title and body. Extend the policy and
 reporter together for new findings and reuse this port. Keep Electron out of

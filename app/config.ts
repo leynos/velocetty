@@ -183,7 +183,7 @@ export type ConfigurationSetupOptions = Readonly<{
 export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
 
 export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: ConfigurationSetupOptions) => {
-  const customCss = createCustomCssAdvisoryReporter({notify});
+  const customCss = createCustomCssAdvisoryReporter();
   const configWatch = createConfigWatchRuntime({
     customCss,
     configTree,

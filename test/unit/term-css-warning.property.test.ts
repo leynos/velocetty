@@ -44,17 +44,13 @@ test('each reporter warns once per rising edge of its own configuration history'
   const event = fc.record({source: fc.constantFrom('first', 'second'), config: configuration});
   fc.assert(
     fc.property(fc.array(event, {maxLength: 24}), (events) => {
-      const calls: string[] = [];
-      const notify = (title: string) => calls.push(title);
       const reporters = {
-        first: createCustomCssAdvisoryReporter({notify}),
-        second: createCustomCssAdvisoryReporter({notify})
+        first: createCustomCssAdvisoryReporter(),
+        second: createCustomCssAdvisoryReporter()
       };
       const notified: string[] = [];
       for (const {source, config} of events) {
-        const before = calls.length;
-        reporters[source].reportConfig(config);
-        notified.push(...calls.slice(before).map(() => source));
+        if (reporters[source].reportConfig(config).transition === 'warn') notified.push(source);
       }
       for (const key of ['first', 'second']) {
         const history = events.filter(({source}) => source === key).map(({config}) => config);
