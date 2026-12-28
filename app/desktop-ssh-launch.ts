@@ -2,7 +2,7 @@
 import type Session from './session';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {SshDestination} from './utils/ssh-address';
-import type {SshLaunch} from './utils/ssh-launch';
+import type {SshLaunch} from './openssh-adapter';
 
 type SessionOptions = ConstructorParameters<typeof Session>[0] & Omit<sessionExtraOptions, 'profile'>;
 export type SshStartupSession = Readonly<{

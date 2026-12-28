@@ -274,7 +274,11 @@ Scope notes:
 - [ ] 4.1.2. Implement backend command registry and permission checks. Requires
   1.1.2 and 1.2.1. See [velocetty-design.md](velocetty-design.md) §Command
   registry and dispatcher.
-  - [ ] Validate args again server-side.
+  - [ ] Validate args again server-side for backend registry commands. The
+    [renderer bridge](renderer-bridge.md) already validates its named IPC
+    operations in main. The registry still needs to validate arguments for
+    commands dispatched by ID, as scoped in the
+    [frontend dispatcher plan](execplans/4-1-1-implement-frontend-command-dispatcher.md).
   - IPC tracing remains deferred until a command correlation contract can
     distinguish validation time from existing operation spans. The restricted
     bridge counts rejected requests by channel and category without recording

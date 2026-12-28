@@ -6,7 +6,7 @@
  * launch adapter; both paths announce and clean up the same decorated session.
  * Session input follows the same registry.
  */
-import type {SshLaunch} from '../utils/ssh-launch';
+import type {SshLaunch} from '../openssh-adapter';
 import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
 import {warnRenderer, type RendererWarning} from '../renderer-warning';
 import type {configOptions} from '@shared/types/config';

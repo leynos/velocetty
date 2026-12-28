@@ -1,17 +1,12 @@
 /** @file Verify open-event ordering across application launch, decorator import and reload. */
 import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
-import {buildLaunch} from '../../app/utils/ssh-launch';
+import {buildLaunch} from '../../app/openssh-adapter';
 import type {SshDestination} from '../../app/utils/ssh-address';
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {createOpenPermissionStore} from '../../app/open-permissions';
 import {createOpenQueue} from '../../app/window-opens';
-import {
-  quietQueueDiagnostics,
-  activationWindow,
-  reloadActivationWindow,
-  idleSessions
-} from '../testUtils/activation-window';
+import {quietQueueDiagnostics, activationWindow, idleSessions} from '../testUtils/activation-window';
 
 import {registerDesktopOpens} from '../../app/desktop-opens';
 type Window = Electron.BrowserWindow;
@@ -30,14 +25,14 @@ test('two cold opens and two delayed by decorator import reach the initialized w
   open('cold-a');
   open('cold-b');
   active = activationWindow();
-  const deliver = queue.bind(active, idleSessions, initial, initial);
+  const deliver = queue.bind(active, idleSessions, undefined, initial);
   open('loading-a');
   open('loading-b');
   expect(delivered).toEqual([]);
   deliver();
   expect(delivered).toEqual(['cold-a', 'cold-b', 'loading-a', 'loading-b']);
   open('ready');
-  reloadActivationWindow(active);
+  queue.awaitDocument(active);
   open('reload');
   expect(delivered.at(-1)).toBe('ready');
   deliver();

@@ -1,6 +1,6 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
 import {createLaunchDiagnostics} from './utils/launch-diagnostics.js';
-import {buildLaunch, sshExecutable} from './utils/ssh-launch.js';
+import {buildLaunch, sshExecutable} from './openssh-adapter.js';
 import {registerDesktopOpens} from './desktop-opens.js';
 import {createDesktopSshLaunchPortFactory} from './desktop-ssh-launch.js';
 import {createLaunchFailureReporter as createFailureReporter} from './launch-failure.js';
@@ -74,9 +74,13 @@ export const startApplication = async ({
       build: (destination) => buildLaunch(destination, executable),
       startupExit: diagnostics.startupExit
     });
-    const createLaunchFailureReporter: WindowLaunchFailureFactory = ({rpc, readLiveSessionCount, startLocalSession}) =>
+    const createLaunchFailureReporter: WindowLaunchFailureFactory = ({
+      notify,
+      readLiveSessionCount,
+      startLocalSession
+    }) =>
       createFailureReporter({
-        rpc,
+        notify,
         readLiveSessionCount,
         startLocalSession: () => diagnostics.measure('recovery', startLocalSession),
         reportRecovery: diagnostics.recovery

@@ -1,5 +1,4 @@
 /** @file Exercise coalesced main-process recovery for failed desktop launches. */
-import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {
   createLaunchFailureNotificationCommand,
@@ -8,6 +7,7 @@ import {
 } from '../../app/launch-failure';
 import type {RecoveryOutcome} from '../../app/utils/launch-diagnostics';
 import type {SshDestination} from '../../app/utils/ssh-address';
+import {windowLaunchNotifications} from '../../app/ui/window-activation';
 import {createOpenQueue} from '../../app/window-opens';
 
 const notice = ['add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true}];
@@ -42,7 +42,7 @@ function recoveryFixture() {
   let liveSessions = 0;
   let localSessions = 0;
   const reportFailure = createLaunchFailureReporter({
-    rpc,
+    notify: windowLaunchNotifications(rpc),
     readLiveSessionCount: () => liveSessions,
     startLocalSession: () => {
       liveSessions += 1;
@@ -74,10 +74,7 @@ function bindQueuedLaunches(
   reportFailure: () => void,
   launch: (request: SshDestination) => void
 ) {
-  // SAFETY: The window binding listens only to navigation events.
-  // oxlint-disable-next-line unicorn/prefer-event-target -- Electron uses positional arguments.
-  const window = Object.assign({} as Electron.BrowserWindow, {webContents: new EventEmitter()});
-  return queue.bind(window, {launch, failed: reportFailure}, undefined, () => {
+  return queue.bind({}, {launch, failed: reportFailure}, undefined, () => {
     throw new Error('Cold launch was lost');
   });
 }
@@ -162,7 +159,7 @@ test('a failed local fallback reports a bounded notice and allows later recovery
   const tasks: (() => void)[] = [];
   const recoveryOutcomes: RecoveryOutcome[] = [];
   const failed = createLaunchFailureReporter({
-    rpc,
+    notify: windowLaunchNotifications(rpc),
     readLiveSessionCount: () => 0,
     startLocalSession: () => {
       throw new Error('private local PTY details');
@@ -202,4 +199,31 @@ test('the notification command sends fixed SSH and recovery messages through its
   notify('ssh-launch-failed');
   notify('local-recovery-failed');
   expect(messages).toEqual(['Unable to start OpenSSH.', 'Unable to start a local terminal.']);
+});
+
+test('a replacement window delivers cold opens before its own initial activation', () => {
+  const received: string[] = [];
+  const sessions = {launch: () => {}, failed: () => {}};
+  const defaultSession = () => received.push('default');
+  let ready: (() => void) | undefined;
+  let starting = true;
+  const queue = createOpenQueue({
+    getLastFocusedWindow: () => null,
+    createWindow: (initial) => {
+      if (starting) return {kind: 'not-ready'};
+      ready = queue.bind({}, sessions, initial, defaultSession);
+      return {kind: 'created'};
+    },
+    diagnostics: queueDiagnostics
+  });
+  queue.route(() => received.push('cold'));
+  const first = {};
+  queue.bind(first, sessions, undefined, defaultSession);
+  // The first window closes without its init event, leaving no focused target.
+  starting = false;
+  queue.route(() => received.push('replacement'));
+  ready?.();
+  expect(received).toEqual(['cold', 'replacement']);
+  ready?.();
+  expect(received).toEqual(['cold', 'replacement', 'default']);
 });

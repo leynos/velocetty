@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
-import {inspectSshLaunch} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch} from '../../app/openssh-adapter';
 import {notificationLink} from '../../app/utils/notification-link';
 
 const field = fc.stringMatching(/^[a-z][a-z0-9]{0,18}$/);

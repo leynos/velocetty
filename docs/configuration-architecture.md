@@ -220,14 +220,17 @@ command, and re-exports the query surface.
 
 The applied configuration reaches the main process the same way: through
 explicit parameters rather than a module-level channel. `app/start.ts` exports
-`startMainProcess({markerSink})`, which the shared start-up sequence calls once
-`config.setup()` has run, so the window, menu, and command wiring all happen
-after the configuration exists. Inside that function the composition root
-builds the command table with `createCommandTable(dependencies)`, where
-`CommandDependencies` supplies every side effect a handler may perform —
-opening a window, opening the configuration, updating plugins, installing the
-CLI, the context-menu adapters, the application-menu popup, the golden-path
-message, the profile names, the Hamburger-menu query, and the marker sink.
+`startMainProcess(options: StartMainProcessOptions)`, which the shared start-up
+sequence calls once `config.setup()` has run, so the window, menu and command
+wiring all happen after the configuration exists. Its options include the
+`markerSink` and `fileSystem` ports plus `opens`, `createSshLaunchPort`,
+`createLaunchFailureReporter` and `sessionRuntime` for desktop activation and
+session creation. Inside that function the composition root builds the command
+table with `createCommandTable(dependencies)`, where `CommandDependencies`
+supplies every side effect a handler may perform — opening a window, opening
+the configuration, updating plugins, installing the CLI, the context-menu
+adapters, the application-menu popup, the golden-path message, the profile
+names, the Hamburger-menu query, and the marker sink.
 `createCommandDispatcher(table)` turns that table into the `CommandDispatcher`
 handed to `newWindow`, `createMenu`, and `contextMenuTemplate`; none of them
 imports a handler, and none of them reads the configuration root for a command
@@ -249,16 +252,17 @@ builds a sink that writes a line only while the lane flag holds, and
 `silentMarkerSink` drops every line for a caller with no stream to report to.
 There is no process-wide channel: the entry point chooses the sink and passes
 it to `startApplication` in `app/startup.mts`, which hands it to
-`config.setup({markerSink})` and to `startMainProcess({markerSink})` in
-`app/start.ts`. The configuration root passes it to `createConfigWatchRuntime`
-and reports the start-up path markers through it, while the main process gives
-the same sink to the command table and to every window it creates. Both entry
-points select a sink from the same lane flag, and both run the shared start-up
-sequence in `app/startup.mts`. The packaged build is itself what the lane
-launches, so `app/index.mts` cannot leave the sink silent: it builds one with
-`createMarkerSink` and `RUN_E2E`, which writes nothing in an ordinary launch
-and writes every line in a lane run. Only `app/e2e-entry.mts` starts the
-shortcut probe and reads `VELOCETTY_E2E_PRESS_FILE`.
+`config.setup({markerSink})` and alongside the other `StartMainProcessOptions`
+to `startMainProcess` in `app/start.ts`. The configuration root passes it to
+`createConfigWatchRuntime` and reports the start-up path markers through it,
+while the main process gives the same sink to the command table and to every
+window it creates. Both entry points select a sink from the same lane flag, and
+both run the shared start-up sequence in `app/startup.mts`. The packaged build
+is itself what the lane launches, so `app/index.mts` cannot leave the sink
+silent: it builds one with `createMarkerSink` and `RUN_E2E`, which writes
+nothing in an ordinary launch and writes every line in a lane run. Only
+`app/e2e-entry.mts` starts the shortcut probe and reads
+`VELOCETTY_E2E_PRESS_FILE`.
 
 Every marker takes that route. The RPC server in `app/rpc.ts` receives the sink
 as a dependency — through `createRPC` from `app/ui/window.ts` — and reports

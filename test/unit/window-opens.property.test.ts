@@ -2,12 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {createOpenQueue} from '../../app/window-opens';
-import {
-  quietQueueDiagnostics,
-  activationWindow,
-  reloadActivationWindow,
-  idleSessions
-} from '../testUtils/activation-window';
+import {quietQueueDiagnostics, activationWindow, idleSessions} from '../testUtils/activation-window';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 type Open = (target: Target) => void;
@@ -50,7 +45,7 @@ function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
   function reload() {
     if (!active) return;
     state.ready = false;
-    reloadActivationWindow(active);
+    queue.awaitDocument(active);
   }
   function open(id: number) {
     sent.push(id);

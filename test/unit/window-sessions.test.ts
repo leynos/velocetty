@@ -10,7 +10,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {registerWindowSessions, type SessionPorts, type SessionRpc} from '../../app/ui/window-sessions';
 import {createDesktopSshLaunchPortFactory} from '../../app/desktop-ssh-launch';
-import {buildLaunch} from '../../app/utils/ssh-launch';
+import {buildLaunch} from '../../app/openssh-adapter';
 import {asSessionId} from '../../app/utils/shared-ids';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 

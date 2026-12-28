@@ -3,7 +3,7 @@ import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {registerDesktopOpens} from '../../app/desktop-opens';
 import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
-import {buildLaunch} from '../../app/utils/ssh-launch';
+import {buildLaunch} from '../../app/openssh-adapter';
 import {sshArgument} from '../../app/utils/ssh-arguments';
 
 function desktop(platform: string, args: string[], fail = false) {
