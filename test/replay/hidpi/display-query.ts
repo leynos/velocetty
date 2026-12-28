@@ -68,7 +68,7 @@ export async function inspectWindow(
 export async function inspectPane(page: Page) {
   const buffers = await drawingBuffers(page);
   const metrics = await page.evaluate(() => {
-    const screen = document.querySelector('.xterm-screen');
+    const screen = globalThis.__baudProbe.term.element?.querySelector('.xterm-screen');
     if (!screen) throw new Error('Missing terminal viewport');
     const {term} = globalThis.__baudProbe;
     const bounds = screen.getBoundingClientRect();
@@ -84,12 +84,14 @@ export async function inspectPane(page: Page) {
       dpr: devicePixelRatio,
       logical: {width: innerWidth, height: innerHeight},
       terminal: bounds.toJSON(),
+      domRows: screen.querySelectorAll('.xterm-rows > div').length,
+      grid: {columns: term.cols, rows: term.rows},
       cssCell: {width: bounds.width / term.cols, height: bounds.height / term.rows},
       font: {family: term.options.fontFamily, size: term.options.fontSize},
       canvases
     };
   });
   const canvas = metrics.canvases.some((item) => item.layer === 'xterm-text-layer');
-  const renderer = rendererFor(buffers.length, canvas);
+  const renderer = rendererFor(buffers.length, canvas, metrics.domRows > 0 && metrics.domRows === metrics.grid.rows);
   return {...metrics, renderer, drawingBuffers: buffers};
 }

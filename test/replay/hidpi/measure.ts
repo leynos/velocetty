@@ -12,6 +12,7 @@ import {waitForFit} from '../pty-fit';
 import {defaultPtyTimeouts} from '../pty-options';
 import {localPtyFiles} from '../pty-files';
 import {electronWindowEvaluationPort} from './display-query';
+import {exerciseScale} from './turnover';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {compareText} from './surface';
@@ -199,7 +200,16 @@ export async function measure(app: ElectronApplication, home: string, config: Co
       capture: () => readTrial(app, page, protocol, ports.lookup)
     });
     const fonts = await mountMeasureAndRemoveFontSample(page);
-    return await persistTrial({app, config, ports, trial, fonts});
+    if (trial.pane.renderer !== config.renderer) {
+      throw new Error(`Expected ${config.renderer}, observed ${trial.pane.renderer}`);
+    }
+    const report = await persistTrial({app, config, ports, trial, fonts});
+    if (process.env.HIDPI_SCALE_CYCLE === '1') {
+      const cycle = await exerciseScale({app, page, save: ports.save, capture: () => captureFrame(app, page)});
+      await ports.save('scale-cycle.json', JSON.stringify(cycle, null, 2));
+      if (!cycle.selectionPreserved) throw new Error('The selected sentinel changed during the scale cycle');
+    }
+    return report;
   } finally {
     protocol.dispose();
   }
