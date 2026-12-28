@@ -18,10 +18,10 @@ import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
 import {createPluginSettingsPersistence} from './runtime/plugin-settings-persistence';
-import {isFunction, isObject, isString} from './utils/runtime-guards';
+import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
-import type {createPluginCssAdvice, PluginCssPorts} from './plugin-css-advice';
+import type {PluginCssPorts} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import type {PluginCssReader} from './plugin-css-composition';
 import {createPluginLoader} from './plugins-load';
@@ -471,26 +471,14 @@ export const onWindow = (win: BrowserWindow) => {
   });
 };
 
-function cssText(value: unknown) {
-  return isString(value) ? value : '';
-}
-
 function acceptsDecoration(result: unknown, type: 'object' | 'function') {
   return Boolean(result) && (type === 'object' ? isObject(result) : isFunction(result));
 }
 
-// Only configuration decoration supplies an observer. Other hooks can operate
-// on classes or objects whose properties should never be read as CSS.
-function decorateEntity(
-  base: any,
-  key: string,
-  type: 'object' | 'function',
-  observe?: ReturnType<NonNullable<typeof observeDecoration>>
-) {
+function decorateEntity(base: any, key: string, type: 'object' | 'function') {
   let decorated = base;
   modules.forEach((plugin) => {
     if (plugin[key]) {
-      const before = observe && decorated.css;
       let res: unknown;
       try {
         res = plugin[key](decorated);
@@ -504,7 +492,6 @@ function decorateEntity(
       }
       if (acceptsDecoration(res, type)) {
         decorated = res;
-        observe?.(plugin._name, cssText(before), cssText(decorated.css));
       } else {
         // The user-facing text names the plugin and hook; the log records only
         // the bounded category, because a plugin's name may be user data.
@@ -537,18 +524,8 @@ export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']):
   });
 }
 
-/** The remote module exposes the same reader as IPC. Before startup it throws a pending error. */
-export let getDeprecatedConfig: PluginCssReader = () => {
-  throw new Error('Plug-in CSS inspection is pending');
-};
-
-let observeDecoration: ReturnType<typeof createPluginCssAdvice>['observeDecoration'] | undefined;
-
-/** Example: bindPluginCssReader(reader, advice.observeDecoration) keeps reads independent of decoration. */
-export function bindPluginCssReader(reader: PluginCssReader, observe: NonNullable<typeof observeDecoration>) {
-  observeDecoration = observe;
-  getDeprecatedConfig = reader;
-}
+/** Example: the remote module delegates to the same cached reader as IPC. */
+export const getDeprecatedConfig: PluginCssReader = () => app.plugins.getDeprecatedConfig();
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');
@@ -578,7 +555,7 @@ export const getDecoratedConfig = (profile: string) => {
   // The composition helper copies the imported palette before decoration, so
   // in-place plugin edits cannot remove the colours decoration falls back to.
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) =>
-    decorateEntity(baseConfig, 'decorateConfig', 'object', observeDecoration?.(cssText(baseConfig.css)))
+    decorateObject(baseConfig, 'decorateConfig')
   );
   return config.htermConfigTranslate(fixedConfig);
 };

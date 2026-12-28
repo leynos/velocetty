@@ -10,7 +10,7 @@ import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
-import {requirePluginCssSnapshot, registerPluginCssReader} from '../../app/plugin-css-composition';
+import {requirePluginCssSnapshot, registerPluginCssReader, windowCssCommands} from '../../app/plugin-css-composition';
 import {pluginCssNotifications} from '../../app/plugin-css-ports';
 import {warnPluginCss} from '../../lib/utils/plugin-css-warnings';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
@@ -282,7 +282,7 @@ test('a descendant pseudo-class is distinct from a pseudo-class on the retired s
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: descendant']);
 });
 
-test('a window hook can enable CSS after inspection without replaying the decorator', () => {
+test('a window hook can enable CSS after startup while reads leave advice unchanged', () => {
   let enabled = false;
   let calls = 0;
   const plugin = {
@@ -296,17 +296,19 @@ test('a window hook can enable CSS after inspection without replaying the decora
       return config;
     }
   };
-  const {advice, base, notices, getDeprecatedConfig} = start([plugin]);
-  expect(getDeprecatedConfig()).toEqual({});
-  plugin.onWindowClass();
-  for (let window = 0; window < 2; window++) {
-    const config = structuredClone(base);
-    const observe = advice.observeDecoration(config.css);
-    const before = config.css;
-    const decorated = plugin.decorateConfig(config);
-    observe(plugin._name, before, decorated.css);
-    expect(getDeprecatedConfig()).toEqual({late: {css: [], retiredHooks: ['tab_tab']}});
+  const {advice, ports, base, notices, getDeprecatedConfig} = start([plugin]);
+  const commands = windowCssCommands(plugin.onWindowClass, () => advice.inspect(ports), getDeprecatedConfig);
+  expect(commands.getDeprecatedConfig()).toEqual({});
+  commands.onWindowClass({});
+  const snapshot = {late: {css: [], retiredHooks: ['tab_tab']}};
+  expect(commands.getDeprecatedConfig()).toEqual(snapshot);
+  expect(calls).toBe(2);
+  enabled = false;
+  for (let read = 0; read < 2; read++) {
+    expect(plugin.decorateConfig(structuredClone(base)).css).toBe(base.css);
+    expect(commands.getDeprecatedConfig()).toEqual(snapshot);
   }
-  expect(calls).toBe(3);
+  expect(calls).toBe(4);
+  commands.onWindowClass({});
   expect(notices).toHaveLength(1);
 });
