@@ -42,7 +42,7 @@ export function addSession({uid, shell, pid, cols = null, rows = null, splitDire
   };
 }
 
-type SessionLaunch = Readonly<{cwd?: string | undefined}>;
+type SessionLaunch = Readonly<{cwd?: string | undefined; requestId?: string}>;
 
 /** Request a new session and forward decorated profile context to RPC. */
 export function requestSession(profile?: string, launch: SessionLaunch = {}) {
@@ -52,7 +52,8 @@ export function requestSession(profile?: string, launch: SessionLaunch = {}) {
       effect: () => {
         const {ui} = getState();
         const cwd = launch.cwd ?? ui.cwd;
-        transport.emit('new', {cwd, profile: profile ? asProfileId(profile) : undefined});
+        const options = {cwd, profile: profile ? asProfileId(profile) : undefined};
+        transport.emit('new', launch.requestId ? {...options, requestId: launch.requestId} : options);
       }
     });
   };

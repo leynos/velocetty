@@ -3,28 +3,26 @@ import {expect, test} from 'bun:test';
 import {createTransportMock} from '../testUtils/transport-mock';
 import {createSessionInputHandler} from '../../app/ui/session-input';
 import {asSessionId} from '../../app/utils/shared-ids';
-import {afterSessionOutput, fileInput, openPath} from '../../lib/actions/open-path';
+import {openPath} from '../../lib/actions/open-path';
+import {afterSessionOutput, fileInput} from '../../lib/actions/session-file-transport';
 import {droppedInput} from '../../app/utils/dropped-url';
-
-function capture(path: string, directory: boolean) {
-  const calls: Array<string | undefined> = [];
-  openPath(path, directory, {start: (cwd) => calls.push(cwd), queueFile: (file) => calls.push(`file ${file}`)});
-  return calls;
-}
 
 test('directories start exactly one session and never queue terminal input', () => {
   for (const path of ["/tmp/it's a directory", '/tmp/"quotes"', '/tmp/line\nbreak']) {
-    expect(capture(path, true)).toEqual([path]);
+    expect(openPath(path, 'directory')).toEqual({ok: true, kind: 'directory', cwd: path});
   }
 });
 
 test('controls in file names never reach either insertion route', () => {
-  for (const character of ['\n', '\r', '\t', '\u001B', '\u007F', '\u009B', '\u2028']) {
+  for (const character of ['\n', '\r', '\t', '\u001B', '\u007F', '\u009B', '\u2028', '\u2029']) {
     const file = `one${character}two`;
-    expect(capture(file, false)).toEqual([]);
-    expect(droppedInput(`file:///C:/${encodeURIComponent(file)}`)).toBeUndefined();
+    expect(openPath(file, 'regular-file')).toEqual({ok: false, reason: 'control-character'});
+    expect(droppedInput(`file:///C:/${encodeURIComponent(file)}`, process.platform)).toEqual({
+      ok: false,
+      reason: 'control-character'
+    });
   }
-  expect(capture('one two', false)).toEqual(['file one two', undefined]);
+  expect(openPath('one two', 'regular-file')).toEqual({ok: true, kind: 'regular-file', path: 'one two'});
 });
 
 test('the receiving shell quotes one file and only submits accepted executables', () => {
@@ -39,14 +37,14 @@ test('the receiving shell quotes one file and only submits accepted executables'
     foregroundExecutable: () => session.pty.process,
     platform: 'linux'
   });
-  receive({uid, ...fileInput("a b'c", false)});
-  receive({uid, ...fileInput("a b'c", true)});
+  receive({uid, ...fileInput("a b'c", 'regular-file')});
+  receive({uid, ...fileInput("a b'c", 'executable-file')});
   expect(writes).toEqual(["'a b''c'", "& 'a b''c'\n"]);
   for (const control of ['\r', '\t', '\n', '\u001B', '\u2028', '\u2029']) {
-    receive({uid, ...fileInput(`bad${control}`, true)});
+    receive({uid, ...fileInput(`bad${control}`, 'executable-file')});
   }
   session.pty.process = 'unknown';
-  receive({uid, ...fileInput('ignored', true)});
+  receive({uid, ...fileInput('ignored', 'executable-file')});
   expect(writes).toHaveLength(2);
 });
 
@@ -64,9 +62,9 @@ test('an unverified ConPTY session cannot auto-submit a file', () => {
     },
     platform: 'win32'
   });
-  receive({uid, ...fileInput('run.exe', true)});
+  receive({uid, ...fileInput('run.exe', 'executable-file')});
   expect(writes).toEqual([]);
-  receive({uid, ...fileInput('read me.txt', false)});
+  receive({uid, ...fileInput('read me.txt', 'regular-file')});
   expect(writes).toEqual(['"read me.txt"']);
 });
 
@@ -77,14 +75,19 @@ test('only the target session triggers insertion, exactly once and never after e
     const {transportMock: events, state} = createTransportMock();
     const writes: string[] = [];
     // SAFETY: The mock forwards the exact payloads below, but erases listener parameter types.
-    afterSessionOutput(events as Parameters<typeof afterSessionOutput>[0], uid, () => writes.push('file'));
+    afterSessionOutput(
+      events as Parameters<typeof afterSessionOutput>[0],
+      uid,
+      () => writes.push('file'),
+      () => writes.push('cancelled')
+    );
     events.emit('session data', `${other}prompt`);
     events.emit('session exit', {uid: other});
     expect(writes).toEqual([]);
     if (closed) events.emit('session exit', {uid});
     events.emit('session data', `${uid}prompt`);
     events.emit('session data', `${uid}echo`);
-    expect(writes).toEqual(closed ? [] : ['file']);
+    expect(writes).toEqual(closed ? ['cancelled'] : ['file']);
     expect(state.listenersByEvent).toEqual({});
   }
 });

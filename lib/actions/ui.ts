@@ -6,7 +6,8 @@
  * movement includes the settings tab while the terminal keeps its session.
  */
 import {stat} from 'node:fs';
-import {afterSessionOutput, fileInput, openPath} from './open-path';
+import {openPath} from './open-path';
+import {fileInput, queueFile} from './session-file-transport';
 
 import type parseUrl from 'parse-url';
 
@@ -30,7 +31,7 @@ import {
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
-import {isExecutable} from '../utils/file';
+import {openFileKind} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -229,6 +230,28 @@ export function windowGeometryChange() {
   return refreshFontSmoothing({});
 }
 
+function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch: HyperDispatch) {
+  const route = openPath(path, kind);
+  if (!route.ok) {
+    notify('Unable to open file', 'The file name contains a control character or line separator.');
+    return;
+  }
+  if (route.kind === 'directory') {
+    dispatch(requestSession(undefined, {cwd: route.cwd}));
+    return;
+  }
+  const requestId = crypto.randomUUID();
+  const input = fileInput(route.path, route.kind);
+  queueFile(
+    transport,
+    requestId,
+    (uid) => dispatch(sendSessionData({uid, ...input})),
+    () => notify('Unable to open file', 'The session ended before producing output.')
+  );
+  dispatch(requestSession(undefined, {requestId}));
+}
+
+/** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */
 export function openFile(path: string) {
   return (dispatch: HyperDispatch) => {
     dispatch({
@@ -236,19 +259,11 @@ export function openFile(path: string) {
       effect() {
         stat(path, (err, stats) => {
           if (err) {
-            notify('Unable to open path', `"${path}" doesn't exist.`, {error: err});
+            notify('Unable to open path', 'The path could not be inspected.');
             dispatch(requestSession());
             return;
           }
-          openPath(path, stats.isDirectory(), {
-            start: (cwd) => dispatch(requestSession(undefined, {cwd})),
-            queueFile: (file) => {
-              const input = fileInput(file, stats.isFile() && isExecutable(stats));
-              transport.once('session add', ({uid}) => {
-                afterSessionOutput(transport, uid, () => dispatch(sendSessionData({uid, ...input})));
-              });
-            }
-          });
+          launchPath(path, openFileKind(stats), dispatch);
         });
       }
     });

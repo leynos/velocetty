@@ -171,3 +171,21 @@ test('an occupied decorated identifier leaves the original session reachable', (
   bus.emit('data', {uid, data: 'still live'});
   expect(original?.writes).toEqual(['still live']);
 });
+
+test('the launch request follows the decorated session without entering PTY options', () => {
+  const requestId = '7238a1b4-20b0-487f-a717-b84acf7e6d66';
+  const {bus, created, events, sessions} = fixture('decorated');
+  bus.emit('new', {requestId, cwd: '/chosen'});
+  expect([...sessions.keys()]).toEqual(['decorated']);
+  expect(created).toMatchObject([{uid: 'decorated', cwd: '/chosen'}]);
+  expect(created[0]).not.toHaveProperty('requestId');
+  expect(events).toMatchObject([['session add', {uid: 'decorated', requestId}]]);
+});
+
+test('an invalid launch request identifier cannot create a PTY', () => {
+  const {bus, created, sessions, events} = fixture();
+  bus.emit('new', {requestId: 'invalid'});
+  expect(created).toHaveLength(0);
+  expect(sessions.size).toBe(0);
+  expect(events).toMatchObject([['add notification', {dismissable: true}]]);
+});

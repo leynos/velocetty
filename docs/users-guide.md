@@ -278,9 +278,21 @@ quoting, and line endings elsewhere in the file are preserved.
 ## Opening directories and files
 
 Opening a directory starts a session with that working directory. Velocetty
-sends no command to the shell. Opening an ordinary file inserts its quoted path
-at the new prompt. Opening an executable also submits the command. File names
-containing control characters or line separators are refused.
+sends no command to the shell. Opening an ordinary file requests insertion of
+its quoted path after the new session first produces output. The
+[quoting rules for dropped files](#dropping-a-file-into-a-session) apply.
+
+On Unix, Velocetty submits an executable only if it can identify a supported
+foreground shell and quote the path successfully. An unsupported shell receives
+nothing. Windows classifies every regular file as executable for this action.
+ConPTY cannot verify the foreground shell, so opening a file on Windows starts
+a session without inserting or submitting its path.
+
+File names containing control characters or line separators are refused.
+Velocetty displays a notification and starts no session for that file. If a
+session ends before producing output, a notification explains the cancellation.
+Neither case sends terminal input. See the
+[migration note](migration-dropped-paths.md#opening-directories-and-files).
 
 ## Dropping a file into a session
 

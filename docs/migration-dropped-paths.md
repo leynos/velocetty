@@ -31,3 +31,11 @@ delimiters, dollar signs or backticks can also be refused. See
 the same quoting rules as drops. Windows applies the restricted ConPTY rules
 before inserting double-quoted paths. A refused list inserts nothing, even when
 the clipboard also contains text.
+
+## Opening directories and files
+
+Opening a directory now starts the session in that directory. Velocetty no
+longer types a `cd` command. Opening a file uses the quoting and refusal rules
+for dropped paths. Automatic submission requires a supported Unix foreground
+shell, so Windows refuses that step for all regular files. See
+[Opening directories and files](users-guide.md#opening-directories-and-files).

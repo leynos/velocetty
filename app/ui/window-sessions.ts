@@ -59,10 +59,9 @@ type WindowSessions<S extends WindowPty> = {
 
 function sessionOptions<S extends WindowPty>(
   {sessions, profileName, configuration, ports}: WindowSessions<S>,
-  request: sessionExtraOptions
+  options: sessionExtraOptions
 ): SessionOptions {
   const uid = asSessionId(ports.nextId());
-  const options = parseSessionExtraOptions(request);
   const profile = asProfileId(options.profile || profileName);
   const active = options.activeUid ? sessions.get(options.activeUid) : undefined;
   const cwd = preservedWorkingDirectory({preserveCWD: configuration().preserveCWD, active, profile}, ports.directories);
@@ -89,13 +88,15 @@ function sessionOptions<S extends WindowPty>(
 
 function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
   const {sessions, ports, rpc, outputRouter} = window;
-  const options = sessionOptions(window, request);
+  // Correlation belongs to the renderer request, outside decorated PTY options.
+  const {requestId, ...launch} = parseSessionExtraOptions(request);
+  const options = sessionOptions(window, launch);
   const {uid} = options;
   if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
   const session = ports.create(options);
   sessions.set(uid, session);
   outputRouter.attach(uid, session);
-  rpc.emit('session add', {
+  const added = {
     rows: options.rows,
     cols: options.cols,
     uid,
@@ -104,7 +105,8 @@ function addSession<S extends WindowPty>(window: WindowSessions<S>, request: ses
     pid: session.pty?.pid ?? null,
     activeUid: options.activeUid || undefined,
     profile: options.profile
-  });
+  };
+  rpc.emit('session add', requestId ? {...added, requestId} : added);
   session.on('exit', () => {
     rpc.emit('session exit', {uid});
     ports.forgetRenderer(uid);

@@ -1154,6 +1154,39 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## Opening directories and files
+
+The UI action in `lib/actions/ui.ts` inspects the path and uses `openFileKind`
+in `lib/utils/file.ts` to classify it. The pure `openPath(path, kind)` in
+`lib/actions/open-path.ts` returns a directory launch, a file to queue or a
+control-character refusal. Directories go straight to
+`requestSession(profile?, launch)` in `lib/actions/sessions.ts`. The
+`launch.cwd` override takes precedence over the UI directory. No terminal write
+is queued. For files, reject controls and Unicode line and paragraph separators
+before requesting a session. Display only a fixed notification on refusal,
+failed inspection or cancellation. Never log a path or the filesystem exception.
+
+For a file, register `queueFile` from `lib/actions/session-file-transport.ts`
+before dispatching the launch. The optional `requestId` is a fresh UUID echoed
+from `new` to `session add` by `app/ui/window-sessions.ts`. It correlates
+requests, leaving the main process responsible for generating the session UID.
+Other additions cannot claim the file. The adapter's `afterSessionOutput` waits
+for non-empty output from the matching UID and cancels on an early exit. Both
+outcomes remove the listeners. Output is a readiness signal and does not
+establish the shell's editing context.
+
+The `fileInput(data, kind)` adapter sets `MainEvents['data'].escaped` to `true`
+for ordinary insertion or `'executable'` for submission. The receiving session
+quotes both forms. The latter appends a newline in the same write only after
+successful quoting. PowerShell also requires its call operator. Windows
+classifies all regular files as executable and ConPTY refuses automatic
+submission. The session input rules below also apply to open actions.
+
+Run `RUN_E2E=1 bun test test/e2e/open-directory.e2e.test.ts` with Electron's
+native node-pty build installed. The test forwards the Redux launch through a
+transport double and checks the child PTY's initial working directory and the
+absence of a terminal write. Issue #238 has no separate roadmap entry.
+
 ## Dropped paths and session input
 
 In `app/ui/window.ts`, `newWindow` calls `registerWindowSessions` from
@@ -1191,10 +1224,13 @@ For a recognized shell, `literalResult` applies these rules.
 - cmd.exe receives `two words` as `"two words"`. Double quotes, exclamation
   marks and percent signs are refused to avoid ambiguous expansion.
 
-All shells refuse Unicode control characters. Missing PTYs, failed process
-lookups and unknown shells also prevent a write. The main process logs a fixed
-reason and an allowlisted shell name or `unknown`. A refusal contributes no
-input-to-write latency sample. Never include path or process details.
+For an open action, the executable mode above follows the same foreground
+lookup and quoting rules. An exit before the first output cancels the queued
+file in the renderer. All shells refuse Unicode controls and line separators.
+Missing PTYs, failed process lookups and unknown shells also prevent a write.
+The main process logs a fixed reason and an allowlisted shell name or
+`unknown`. A refusal contributes no input-to-write latency sample. Never
+include path or process details.
 
 With Linux, Bash, pwsh and the Electron ABI build of node-pty installed, run
 `bun run build` to emit the session adapter. Then run
