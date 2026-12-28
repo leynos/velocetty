@@ -541,6 +541,11 @@ still ignores tokens inside strings and comments. The reporter combines names
 across profiles before notifying. The `getDeprecatedConfig` query reads the
 snapshot without running decorators or sending notifications.
 
+`PluginCssReaderResult` distinguishes a pending read from a ready snapshot on
+both sides of the bridge. The IPC payload remains the ready findings map.
+`createPluginCssLifecycle` in `app/plugin-css-lifecycle.ts` owns reload
+subscriptions and metrics so the inspection can run without instrumentation.
+
 Each completed inspection emits a debug record with the trigger and duration in
 milliseconds. The process totals count inspections, failed decorators and
 retired hooks per plug-in. Repeated failures increment the counter again.

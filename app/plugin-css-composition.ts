@@ -1,7 +1,8 @@
 /** @file Adapt the application snapshot to the shared IPC and remote query. */
 import type {IpcCommands} from '@shared/types/common';
 import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
-import {createPluginCssAdvice, type InspectionRecord, type PluginCssSnapshot} from './plugin-css-advice';
+import {createPluginCssAdvice, type PluginCssSnapshot} from './plugin-css-advice';
+import {createPluginCssLifecycle, type InspectionRecord} from './plugin-css-lifecycle';
 
 export type PluginCssReader = IpcCommands['getDeprecatedConfig'];
 
@@ -58,7 +59,7 @@ export function createPluginCssReaders({
   now(): number;
   record(value: InspectionRecord): void;
 }) {
-  const advice = createPluginCssAdvice(reporter, {now, record});
+  const advice = createPluginCssLifecycle(createPluginCssAdvice(reporter), {now, record});
   const read = requirePluginCssSnapshot(advice.read);
   return {advice, read};
 }
