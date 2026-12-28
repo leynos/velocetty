@@ -41,7 +41,7 @@ import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
-import {trackWindow} from './window-tracking';
+import {trackBrowserWindow} from './window-tracking';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
@@ -314,14 +314,7 @@ export const startMainProcess = ({
             onCreated: fn,
             profileName
           });
-          trackWindow({
-            window: hwin,
-            windows: windowSet,
-            url,
-            loadURL: (target) => hwin.loadURL(target),
-            onClose: (listener) => hwin.on('close', listener),
-            clean: () => hwin.clean()
-          });
+          trackBrowserWindow(hwin, windowSet, url);
           return hwin;
         }
 

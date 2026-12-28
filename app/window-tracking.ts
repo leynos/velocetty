@@ -1,19 +1,16 @@
 /** @file Track window ownership and remove closed windows from the application registry. */
-export type WindowTrackingOptions<TWindow> = Readonly<{
-  window: TWindow;
-  windows: Set<TWindow>;
-  url: string;
+type TrackedWindow = Readonly<{
   loadURL: (url: string) => Promise<void>;
-  onClose: (listener: () => void) => void;
+  on: (event: 'close', listener: () => void) => void;
   clean: () => void;
 }>;
 
-/** Registers a window and its close cleanup. Example: trackWindow({window, windows, url, ...ports}). */
-export function trackWindow<TWindow>({window, windows, url, loadURL, onClose, clean}: WindowTrackingOptions<TWindow>) {
+/** Example: trackBrowserWindow(window, registry, url) loads a registered renderer. */
+export function trackBrowserWindow<Window extends TrackedWindow>(window: Window, windows: Set<Window>, url: string) {
   windows.add(window);
-  void loadURL(url);
-  onClose(() => {
-    clean();
+  void window.loadURL(url);
+  window.on('close', () => {
+    window.clean();
     windows.delete(window);
   });
 }
