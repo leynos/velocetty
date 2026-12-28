@@ -76,7 +76,7 @@ jobs:
           if [[ $SYSTEM == linux ]]; then
             sudo apt-get update
             sudo apt-get install -y rpm2cpio cpio xvfb libgtk-3-0 libnss3
-            GOBIN="$PWD/target/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.4
+            sh bin/install-nfpm.sh
             echo "$PWD/target/bin" >> "$GITHUB_PATH"
           fi
           if [[ $ARCH == arm64 && $SYSTEM != macos ]]; then
