@@ -50,7 +50,9 @@ function stage(root: string, directory: string, electron: number, bun = electron
   header[18] = bun;
   writeFileSync(path.join(staged, 'resources/bin/bun'), header);
   header[18] = electron;
-  writeFileSync(path.join(staged, 'chrome-sandbox'), header, {mode: 0o755});
+  const helper = path.join(staged, 'chrome-sandbox');
+  writeFileSync(helper, header);
+  chmodSync(helper, 0o755);
 }
 
 function withFixture(check: (root: string) => void) {
