@@ -1,5 +1,7 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
-import type {DesktopOpens} from './desktop-opens';
+import type {DesktopWindowOpenBinding} from './desktop-opens';
+import type {DesktopSshLaunchPortFactory} from './desktop-ssh-launch';
+import type {WindowLaunchFailureFactory} from './launch-failure';
 import {installDevExtensions} from './dev-extensions';
 import path from 'node:path';
 
@@ -218,9 +220,12 @@ export type StartMainProcessOptions = Readonly<{
    * discards every line.
    */
   readonly markerSink: E2EMarkerSink;
-  /** The one file-system port the process shares; start-up created it. */
-  readonly opens: DesktopOpens;
+  /** The process-activation ports composed by start-up. */
+  readonly opens: DesktopWindowOpenBinding;
   readonly fileSystem: ConfigFileSystemPort;
+  readonly createSshLaunchPort: DesktopSshLaunchPortFactory;
+  readonly createLaunchFailureReporter: WindowLaunchFailureFactory;
+  readonly sessionRuntime: Readonly<{argv: readonly string[]; platform: string}>;
 }>;
 
 /**
@@ -239,7 +244,14 @@ export type StartMainProcessOptions = Readonly<{
  * startMainProcess({markerSink: silentMarkerSink}); // an ordinary launch
  * ```
  */
-export const startMainProcess = ({markerSink, fileSystem, opens}: StartMainProcessOptions): void => {
+export const startMainProcess = ({
+  markerSink,
+  fileSystem,
+  opens,
+  createSshLaunchPort,
+  createLaunchFailureReporter,
+  sessionRuntime
+}: StartMainProcessOptions): void => {
   const backpressureDiagnostics = createBackpressureDiagnostics();
   configureSettingsRuntime(fileSystem);
 
@@ -294,7 +306,7 @@ export const startMainProcess = ({markerSink, fileSystem, opens}: StartMainProce
             {
               diagnostics: backpressureDiagnostics
             },
-            opens,
+            {opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime},
             fn,
             profileName
           );

@@ -1,7 +1,7 @@
 /** @file Creates and manages the main application window. */
-import {buildLaunch, type SshLaunch} from '../utils/ssh-launch';
-import type {DesktopOpens} from '../desktop-opens';
-import {createLaunchFailureReporter} from '../launch-failure';
+import type {DesktopWindowOpenBinding} from '../desktop-opens';
+import type {WindowLaunchFailureFactory} from '../launch-failure';
+import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -35,6 +35,13 @@ import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
+type SessionOptions = ConstructorParameters<typeof Session>[0] & Omit<sessionExtraOptions, 'profile'>;
+type WindowActivationPorts = Readonly<{
+  opens: DesktopWindowOpenBinding;
+  createSshLaunchPort: DesktopSshLaunchPortFactory;
+  createLaunchFailureReporter: WindowLaunchFailureFactory;
+  sessionRuntime: Readonly<{argv: readonly string[]; platform: string}>;
+}>;
 
 const handleDroppedURL = (url: string) => {
   const protocol = new URL(url).protocol;
@@ -143,6 +150,11 @@ function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: con
   return window;
 }
 
+function createSession(options: SessionOptions): Session {
+  const DecoratedSession = decorateSessionClass(Session);
+  return new DecoratedSession(options);
+}
+
 /**
  * Creates a window and the RPC server that serves it.
  *
@@ -157,7 +169,7 @@ function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: con
  * @param profileName - The profile whose configuration the window uses.
  * @returns The window, ready to load its page.
  *
- * Example: newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, opens).
+ * Example: newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, activation).
  */
 export function newWindow(
   options_: BrowserWindowConstructorOptions,
@@ -165,33 +177,30 @@ export function newWindow(
   execCommand: CommandDispatcher,
   markerSink: E2EMarkerSink,
   outputDependencies: WindowOutputDependencies,
-  opens: DesktopOpens,
+  activation: WindowActivationPorts,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
   const window = createProfileWindow(options_, cfg, profileName);
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const reportLaunchFailure = createLaunchFailureReporter({
+  const reportLaunchFailure = activation.createLaunchFailureReporter({
     rpc,
     hasLiveSession: () => sessions.size > 0,
-    reportRecovery: opens.diagnostics.recovery,
-    startLocalSession: () => opens.diagnostics.measure('recovery', () => addLocalSession({}))
+    startLocalSession: () => addLocalSession({})
   });
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
-  const deliver = opens.bind(
-    window,
-    {
-      launch: (destination) => attachSession({}, buildLaunch(destination, opens.executable)),
-      failed: reportLaunchFailure
-    },
-    fn,
-    (win) => {
-      win.rpc.emit('termgroup add req', {});
-    }
-  );
+  const sshLaunchPort = activation.createSshLaunchPort({
+    createOptions: () => createSessionOptions(),
+    createSession,
+    attachSession: attachPreparedSession,
+    failed: reportLaunchFailure
+  });
+  const deliver = activation.opens.bind(window, sshLaunchPort, fn, (win) => {
+    win.rpc.emit('termgroup add req', {});
+  });
   rpc.on('init', () => {
     window.show();
     updateBackgroundColor();
@@ -205,7 +214,7 @@ export function newWindow(
     }
   });
 
-  function createSession(extraOptions: sessionExtraOptions = {}, ssh?: SshLaunch) {
+  function createSessionOptions(extraOptions: sessionExtraOptions = {}): SessionOptions {
     const uid = uuidv4();
     const extraOptionsFiltered = parseSessionExtraOptions(extraOptions);
 
@@ -213,7 +222,11 @@ export function newWindow(
     const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
     const cwd = preservedWorkingDirectory(configuration(), activeSession, profile);
     const profileCfg = app.plugins.getDecoratedConfig(profile);
-    const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory, process.argv, process.platform);
+    const workingDirectory = launchWorkingDirectory(
+      profileCfg.workingDirectory,
+      activation.sessionRuntime.argv,
+      activation.sessionRuntime.platform
+    );
 
     // remove the rows and cols, the wrong value of them will break layout when init create
     const defaultOptions = Object.assign(
@@ -229,17 +242,10 @@ export function newWindow(
         uid: asSessionId(uid)
       }
     );
-    const decorated = decorateSessionOptions(defaultOptions);
-    const options = ssh ? {...decorated, ...ssh} : decorated;
-    const DecoratedSession = decorateSessionClass(Session);
-    const session = new DecoratedSession(options);
-    if (ssh) session.once('ssh startup exit', opens.diagnostics.startupExit);
-    return {session, options};
+    return decorateSessionOptions(defaultOptions);
   }
 
-  function attachSession(extraOptions: sessionExtraOptions, ssh?: SshLaunch) {
-    const {session, options} = createSession(extraOptions, ssh);
-
+  function attachPreparedSession(session: Session, options: SessionOptions) {
     sessions.set(options.uid, session);
     outputRouter.attach(options.uid, session);
     rpc.emit('session add', {
@@ -262,7 +268,8 @@ export function newWindow(
 
   function addLocalSession(extraOptions: sessionExtraOptions) {
     try {
-      attachSession(extraOptions);
+      const options = createSessionOptions(extraOptions);
+      attachPreparedSession(createSession(options), options);
     } catch (error) {
       if (error instanceof InvalidSessionExtraOptionsError) {
         rpc.emit('add notification', {

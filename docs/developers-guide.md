@@ -865,9 +865,9 @@ There is no single-instance lock. macOS delivers `open-url`. In
 `app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
 platform and system root. `inspectSshAddress` in `app/utils/ssh-address.ts`
 validates the URL and returns a destination containing only host, login and
-port. The queue holds that destination. Only the window's session adapter calls
-`buildLaunch` to construct arguments for the selected client. A refusal leaves
-the default session available.
+port. The queue holds that destination. The desktop launch adapter in
+`app/desktop-ssh-launch.ts` calls the injected builder to construct arguments
+for the selected client. A refusal leaves the default session available.
 
 `createLaunchFailureReporter` in `app/launch-failure.ts` coalesces requests for
 local recovery. In `app/utils/launch-diagnostics.ts`, `failureKind` classifies

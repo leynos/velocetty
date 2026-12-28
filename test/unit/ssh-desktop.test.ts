@@ -1,6 +1,6 @@
 /** @file Deliver OS activations through an isolated process queue without opening network connections. */
 import {EventEmitter} from 'node:events';
-import {expect, spyOn, test} from 'bun:test';
+import {expect, test} from 'bun:test';
 import {registerDesktopOpens} from '../../app/desktop-opens';
 import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
 import {buildLaunch} from '../../app/utils/ssh-launch';
@@ -11,11 +11,19 @@ function desktop(platform: string, args: string[], fail = false) {
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const app = new EventEmitter() as Electron.App;
   const received: string[] = [];
+  const warnings: unknown[][] = [];
+  const debug: unknown[][] = [];
   const diagnostics = createLaunchDiagnostics(
     () => 0,
     () => {}
   );
-  const queue = registerDesktopOpens(app, platform, args, {diagnostics, executable: '/usr/bin/ssh'});
+  const queue = registerDesktopOpens(app, platform, args, {
+    diagnostics,
+    log: {
+      warn: (event, fields) => warnings.push([event, fields]),
+      debug: (event, fields) => debug.push([event, fields])
+    }
+  });
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const contents = new EventEmitter();
   // SAFETY: Desktop routing needs only webContents and the file delivery port.
@@ -40,7 +48,7 @@ function desktop(platform: string, args: string[], fail = false) {
     );
   };
   const open = (url: string) => app.emit('open-url', {preventDefault() {}}, url);
-  return {app, received, bind, open, contents, window, readLaunchCounts: diagnostics.readLaunchCounts};
+  return {app, received, warnings, debug, bind, open, contents, window, readLaunchCounts: diagnostics.readLaunchCounts};
 }
 
 for (const platform of ['win32', 'linux']) {
@@ -52,6 +60,10 @@ for (const platform of ['win32', 'linux']) {
     first.bind()();
     expect(first.received).toEqual(['-l alice -p 22 host.example.']);
     expect(second.received).toEqual(['host2']);
+    expect(first.debug).toEqual([
+      ['[desktop-open]', {category: 'queued', count: 1}],
+      ['[desktop-open]', {category: 'delivered', count: 1}]
+    ]);
   });
 }
 
@@ -74,35 +86,23 @@ test('only the final desktop URL is considered and macOS waits for open-url', ()
 });
 
 test('a refused activation leaves the default terminal available and never logs the link', () => {
-  const warn = spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    for (const platform of ['linux', 'win32', 'darwin']) {
-      const url = 'ssh://example.org/not-a-host';
-      const {received, bind, open} = desktop(platform, ['hyper', url]);
-      if (platform === 'darwin') open(url);
-      bind()();
-      expect(received).toEqual(['default']);
-    }
-    expect(warn.mock.calls).toEqual(
-      Array.from({length: 3}, () => ['[desktop-open]', {category: 'invalid-ssh-url', reason: 'syntax'}])
-    );
-  } finally {
-    warn.mockRestore();
+  for (const platform of ['linux', 'win32', 'darwin']) {
+    const url = 'ssh://example.org/not-a-host';
+    const {received, warnings, bind, open} = desktop(platform, ['hyper', url]);
+    if (platform === 'darwin') open(url);
+    bind()();
+    expect(received).toEqual(['default']);
+    expect(warnings).toEqual([['[desktop-open]', {category: 'invalid-ssh-url', reason: 'syntax'}]]);
   }
 });
 
 test('a PTY factory failure does not discard the next file', () => {
-  const warn = spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    const {app, bind, received} = desktop('linux', ['hyper', 'ssh://alice@host:2222'], true);
-    const ready = bind();
-    app.emit('open-file', {}, 'file');
-    ready();
-    expect(received).toEqual(['failed', 'file']);
-    expect(warn.mock.calls).toEqual([['[desktop-open]', {category: 'ssh-launch-failed', kind: 'TypeError'}]]);
-  } finally {
-    warn.mockRestore();
-  }
+  const {app, bind, received, warnings} = desktop('linux', ['hyper', 'ssh://alice@host:2222'], true);
+  const ready = bind();
+  app.emit('open-file', {}, 'file');
+  ready();
+  expect(received).toEqual(['failed', 'file']);
+  expect(warnings).toEqual([['[desktop-open]', {category: 'ssh-launch-failed', kind: 'TypeError'}]]);
 });
 
 test('a desktop activation creates a window when the last one has closed', () => {
