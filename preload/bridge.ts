@@ -1,4 +1,5 @@
 /** @file Build the named renderer bridge shared by production and E2E preloads. */
+import {windowChannels} from '../shared/src/ipc/window-channels';
 import {ipcRenderer, webFrame} from 'electron';
 import type {RendererBridge} from '../shared/src/ipc/bridge';
 import type {MainEvents, IpcCommands} from '../shared/src/types/common';
@@ -94,7 +95,7 @@ export function createRendererBridge(tagEvent: EventTagger = noEventTags): Rende
     events: eventPort.events,
     platform: process.platform,
     debugOutput: process.env.VELOCETTY_OUTPUT_DEBUG === '1',
-    readBootstrap: () => ipcRenderer.sendSync('window:bootstrap'),
+    readBootstrap: () => ipcRenderer.sendSync(windowChannels.bootstrap),
     onReady(fn) {
       ready.add(fn);
       if (channel) fn(channel, profileName);
@@ -111,8 +112,8 @@ export function createRendererBridge(tagEvent: EventTagger = noEventTags): Rende
     onConfig: (fn) => observe('config change', fn),
     onPlugins: (fn) => observe('plugins change', fn),
     zoomWindows: () => webFrame.setZoomFactor(1.2),
-    readBell: () => ipcRenderer.invoke('window:bell'),
-    inspectOpenPath: (filePath) => ipcRenderer.invoke('window:inspectOpenPath', filePath),
-    openPermittedPath: (filePath) => ipcRenderer.invoke('window:openPermittedPath', filePath)
+    readBell: () => ipcRenderer.invoke(windowChannels.bell),
+    inspectOpenPath: (filePath) => ipcRenderer.invoke(windowChannels.inspectOpenPath, filePath),
+    openPermittedPath: (filePath) => ipcRenderer.invoke(windowChannels.openPermittedPath, filePath)
   };
 }

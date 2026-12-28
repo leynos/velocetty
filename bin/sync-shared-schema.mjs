@@ -19,7 +19,8 @@ for (const schemaName of schemaNames) {
 // The packaged CommonJS app cannot resolve the renderer's @shared alias.
 for (const [source, target] of [
   ['requests.ts', 'commands.ts'],
-  ['events.ts', 'events.ts']
+  ['events.ts', 'events.ts'],
+  ['window-channels.ts', 'window-channels.ts']
 ]) {
   copyFileSync(
     path.resolve(import.meta.dirname, '../shared/src/ipc', source),

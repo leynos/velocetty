@@ -84,6 +84,13 @@ Node built-ins (including `node:` imports), native binaries, or installed
 packages containing `binding.gyp` or a `.node` binary. Put privileged
 operations in main and add a named capability to the preload.
 
+The renderer bundle uses the browser implementation of `events`, a runtime
+dependency in `package.json`. Import `'events/'` with the trailing slash in
+`lib/`, as `lib/utils/rpc.ts` does. Bare `'events'` resolves to the Node
+built-in and fails the boundary check. The `declare module 'events/'` shim in
+`typings/ext-modules.d.ts` gives TypeScript the event emitter types for that
+package specifier.
+
 Roadmap item `1.1.1` establishes explicit package boundaries for new
 development:
 
@@ -187,7 +194,15 @@ copy keeps the packaged CommonJS application independent of the renderer alias.
 The file transport test checks that both copies match. Define renderer events in
 `shared/src/ipc/events.ts`. The preload checks each payload before sending it.
 The same sync command copies the event validator to `app/ipc/events.ts` so the
-main process can independently reject malformed events.
+main process can independently reject malformed events. It also copies
+`shared/src/ipc/window-channels.ts`, keeping the preload and main process
+channel names in sync. The renderer validates the bootstrap snapshot before
+passing it to decorators.
+
+The operating system can send several open events while a decorator loads.
+`app/window-opens.ts` queues them until the renderer signals readiness. The
+first ready window drains cold-start requests before its own queued requests.
+Subsequent events go directly to the ready window.
 
 Only the transport adapters access the preload directly. The boundary check
 rejects computed imports and CommonJS module names in the renderer. Its one

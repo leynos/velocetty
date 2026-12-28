@@ -13,15 +13,11 @@ import {importFresh} from '../testUtils/import-fresh';
 import {registerModuleMock} from '../testUtils/mock-module';
 
 type IpcMainListener = (event: Electron.IpcMainEvent, payload: {ev: string; data?: unknown}) => void;
-import {registerRenderer} from '../../app/renderer-requests';
+import {ownsRendererEvent, rendererEvent} from '../testUtils/renderer-event';
 function ownedEvent(source: FakeWebContents) {
-  const senderFrame = {url: 'file:///app/index.html'};
-  // SAFETY: Only identity and the registered top-level URL are consumed.
-  const sender: object = Object.assign(source, {mainFrame: senderFrame});
-  // SAFETY: Registration stores the object as an identity key only.
-  registerRenderer(sender as Electron.WebContents, senderFrame.url);
-  // SAFETY: The listener reads only the sender and its main frame.
-  return {sender, senderFrame} as Electron.IpcMainEvent;
+  const event = rendererEvent();
+  Object.assign(event, {sender: source, senderFrame: source.mainFrame});
+  return event;
 }
 const ipcMainOnMock = mock((_channel: string, _listener: IpcMainListener) => {});
 const ipcMainRemoveListenerMock = mock((_channel: string, _listener: IpcMainListener) => {});
@@ -32,12 +28,15 @@ registerModuleMock('uuid', () => ({
 
 // eslint-disable-next-line unicorn/prefer-event-target -- The Electron WebContents fixture must preserve EventEmitter's `emit` behavior.
 class FakeWebContents extends EventEmitter {
+  id = 17;
+  mainFrame = {url: 'file:///app/index.html'};
   send = mock((..._args: unknown[]) => {});
   removeAllListeners = mock(() => super.removeAllListeners());
 }
 
 const createWindowStub = () => {
   const webContents = new FakeWebContents();
+  const ownsDocument = ownsRendererEvent(ownedEvent(webContents));
   let isDestroyed = false;
 
   const win = {
@@ -52,6 +51,7 @@ const createWindowStub = () => {
   return {
     win,
     webContents,
+    ownsDocument,
     setDestroyed: (value: boolean) => {
       isDestroyed = value;
     }
@@ -94,8 +94,8 @@ beforeEach(() => {
 });
 
 test('registers IPC channel and emits init after renderer loads', () => {
-  const {win, webContents} = createWindowStub();
-  const server = new Server(win, silentMarkerSink);
+  const {win, webContents, ownsDocument} = createWindowStub();
+  const server = new Server(win, silentMarkerSink, ownsDocument);
 
   expect(ipcMainOnMock).toHaveBeenCalledWith(server.id, expect.any(Function));
 
@@ -107,9 +107,9 @@ test('registers IPC channel and emits init after renderer loads', () => {
 });
 
 test('reports renderer readiness to the sink it was given', () => {
-  const {win, webContents} = createWindowStub();
+  const {win, webContents, ownsDocument} = createWindowStub();
   const {lines, sink} = createRecordingSink();
-  const server = new Server(win, sink);
+  const server = new Server(win, sink, ownsDocument);
 
   webContents.emit('did-finish-load');
 
@@ -120,9 +120,9 @@ test('reports renderer readiness to the sink it was given', () => {
 });
 
 test('reports a high-severity renderer message to the sink it was given', () => {
-  const {win, webContents} = createWindowStub();
+  const {win, webContents, ownsDocument} = createWindowStub();
   const {lines, sink} = createRecordingSink();
-  const server = new Server(win, sink);
+  const server = new Server(win, sink, ownsDocument);
 
   webContents.emit('console-message', {level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'});
 
@@ -133,9 +133,9 @@ test('reports a high-severity renderer message to the sink it was given', () => 
 });
 
 test('ignores a renderer message below the error level', () => {
-  const {win, webContents} = createWindowStub();
+  const {win, webContents, ownsDocument} = createWindowStub();
   const {lines, sink} = createRecordingSink();
-  const server = new Server(win, sink);
+  const server = new Server(win, sink, ownsDocument);
 
   webContents.emit('console-message', {level: 'warning', message: 'just a warning', lineNumber: 7, sourceId: 'app.js'});
 
@@ -147,8 +147,8 @@ test('a silent sink reports nothing, as a shipped build requires', () => {
   const logSpy = spyOn(console, 'log').mockImplementation(() => {});
   const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
   try {
-    const {win, webContents} = createWindowStub();
-    const server = new Server(win, silentMarkerSink);
+    const {win, webContents, ownsDocument} = createWindowStub();
+    const server = new Server(win, silentMarkerSink, ownsDocument);
 
     webContents.emit('did-finish-load');
     webContents.emit('console-message', {level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'});
@@ -167,13 +167,13 @@ test('a silent sink reports nothing, as a shipped build requires', () => {
 });
 
 test('routes renderer-to-main events through typed listeners', () => {
-  const {win} = createWindowStub();
-  const server = new Server(win, silentMarkerSink);
+  const {win, ownsDocument, webContents} = createWindowStub();
+  const server = new Server(win, silentMarkerSink, ownsDocument);
 
   const commandListener = mock((_command: string) => {});
   server.on('command', commandListener);
 
-  server.ipcListener(ownedEvent(win.webContents), {ev: 'command', data: asCommandId('tab:new')});
+  server.ipcListener(ownedEvent(webContents), {ev: 'command', data: asCommandId('tab:new')});
 
   expect(commandListener).toHaveBeenCalledWith('tab:new');
 
@@ -181,27 +181,27 @@ test('routes renderer-to-main events through typed listeners', () => {
 });
 
 test('a command carrying a press token prints that token, and leaves none behind', () => {
-  const {win} = createWindowStub();
-  const server = new Server(win, silentMarkerSink);
+  const {win, ownsDocument, webContents} = createWindowStub();
+  const server = new Server(win, silentMarkerSink, ownsDocument);
   const markers: string[] = [];
   server.on('command', (command) => markers.push(formatCommandExecutedMarker(command)));
 
   // The first press's command lands while the second press is running, and it
   // still prints its own token: attribution comes from the message, not from
   // whichever press happens to be current.
-  server.ipcListener(ownedEvent(win.webContents), {
+  server.ipcListener(ownedEvent(webContents), {
     ev: 'command',
     data: asCommandId('window:new'),
     pressToken: '#1'
   });
-  server.ipcListener(ownedEvent(win.webContents), {
+  server.ipcListener(ownedEvent(webContents), {
     ev: 'command',
     data: asCommandId('window:new'),
     pressToken: '#2'
   });
   // A message with no token, which is every message a real renderer sends, is
   // untagged: the previous press's token must not survive its dispatch.
-  server.ipcListener(ownedEvent(win.webContents), {ev: 'command', data: asCommandId('window:new')});
+  server.ipcListener(ownedEvent(webContents), {ev: 'command', data: asCommandId('window:new')});
 
   expect(markers).toEqual([
     '[e2e] command-executed window:new press=#1',
@@ -213,13 +213,13 @@ test('a command carrying a press token prints that token, and leaves none behind
 });
 
 test('a press token that is not a string is ignored rather than echoed', () => {
-  const {win} = createWindowStub();
-  const server = new Server(win, silentMarkerSink);
+  const {win, ownsDocument, webContents} = createWindowStub();
+  const server = new Server(win, silentMarkerSink, ownsDocument);
   const markers: string[] = [];
   server.on('command', (command) => markers.push(formatCommandExecutedMarker(command)));
 
   // The token arrives over IPC, so it is parsed rather than trusted.
-  server.ipcListener(ownedEvent(win.webContents), {
+  server.ipcListener(ownedEvent(webContents), {
     ev: 'command',
     data: asCommandId('window:new'),
     pressToken: 42
@@ -231,8 +231,8 @@ test('a press token that is not a string is ignored rather than echoed', () => {
 });
 
 test('emits events to renderer only while window is alive', () => {
-  const {win, webContents, setDestroyed} = createWindowStub();
-  const server = new Server(win, silentMarkerSink);
+  const {win, webContents, ownsDocument, setDestroyed} = createWindowStub();
+  const server = new Server(win, silentMarkerSink, ownsDocument);
 
   expect(server.emit('reload')).toBe(true);
   expect(webContents.send).toHaveBeenCalledWith(server.id, {ch: 'reload', data: undefined});
@@ -244,8 +244,8 @@ test('emits events to renderer only while window is alive', () => {
 });
 
 test('destroy removes listeners from emitter, webContents, and ipcMain', () => {
-  const {win, webContents} = createWindowStub();
-  const server = new Server(win, silentMarkerSink);
+  const {win, webContents, ownsDocument} = createWindowStub();
+  const server = new Server(win, silentMarkerSink, ownsDocument);
 
   const listener = mock(() => {});
   server.on('close', listener);
@@ -257,14 +257,16 @@ test('destroy removes listeners from emitter, webContents, and ipcMain', () => {
 });
 
 test('only the owning document can dispatch schema-valid RPC payloads', () => {
-  const {win} = createWindowStub();
+  const {win, ownsDocument, webContents} = createWindowStub();
   const {sink, lines} = createRecordingSink();
-  const warnings: string[][] = [];
-  const server = new Server(win, sink, (channel, category) => warnings.push([channel, category]));
+  const warnings: Array<[string, string, number?]> = [];
+  const server = new Server(win, sink, ownsDocument, (channel, category, senderId) =>
+    warnings.push([channel, category, senderId])
+  );
   const received: unknown[] = [];
   server.on('new', (options) => received.push(options));
   server.on('command', (command) => lines.push(formatCommandExecutedMarker(command)));
-  const owned = ownedEvent(win.webContents);
+  const owned = ownedEvent(webContents);
   const foreign = ownedEvent(createWindowStub().webContents);
   const command = {ev: 'command', data: asCommandId('tab:new')} as const;
   try {
@@ -277,10 +279,10 @@ test('only the owning document can dispatch schema-valid RPC payloads', () => {
     server.ipcListener(owned, {ev: 'new', data: {rows: 24}});
     server.ipcListener(owned, command);
     expect(warnings).toEqual([
-      ['window:event', 'unregistered-document'],
-      ['window:event', 'unregistered-document'],
-      ['window:event', 'invalid-event'],
-      ['window:event', 'invalid-event']
+      ['window:event', 'unregistered-document', 17],
+      ['window:event', 'unregistered-document', 17],
+      ['window:event', 'invalid-event', 17],
+      ['window:event', 'invalid-event', 17]
     ]);
     expect(received).toEqual([{rows: 24}]);
     expect(lines).toEqual(['[e2e] command-executed tab:new']);

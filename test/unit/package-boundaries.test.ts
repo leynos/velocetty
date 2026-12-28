@@ -197,10 +197,22 @@ test(
     try {
       await writeFixture(root, 'app/package.json', JSON.stringify({dependencies: {'@fixture/native-addon': '1.0.0'}}));
       await writeFixture(root, 'app/node_modules/@fixture/native-addon/prebuilds/linux/addon.node', 'fixture');
+      await writeFixture(
+        root,
+        'lib/equals.ts',
+        [
+          "import shell = require('electron');",
+          "import filesystem = require('node:fs');",
+          "import addon = require('@fixture/native-addon');"
+        ].join('\n')
+      );
       await writeFixture(root, 'lib/renderer.mjs', "import '@fixture/native-addon/runtime';\n");
 
       const result = runChecker(root);
       expect(result.status).toBe(1);
+      for (const name of ['electron', 'node:fs', '@fixture/native-addon']) {
+        expect(result.stderr).toContain(`lib/equals.ts: ${name} (privileged renderer import)`);
+      }
       expect(result.stderr).toContain('lib/renderer.mjs: @fixture/native-addon/runtime (privileged renderer import)');
     } finally {
       await rm(root, {recursive: true, force: true});

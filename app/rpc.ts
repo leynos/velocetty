@@ -1,7 +1,7 @@
 /** @file Main-process RPC server wiring for renderer IPC. */
 import {warnRenderer, type RendererWarning} from './renderer-warning';
 import {validEvent} from './ipc/events';
-import {ownsDocument} from './renderer-requests';
+import type {RendererDocumentOwner} from './renderer-requests';
 import {EventEmitter} from 'node:events';
 
 import {ipcMain} from 'electron';
@@ -50,6 +50,7 @@ export class Server {
   constructor(
     win: RpcServerWindow,
     markerSink: E2EMarkerSink,
+    private readonly ownsDocument: RendererDocumentOwner,
     private readonly warn: RendererWarning = warnRenderer
   ) {
     // eslint-disable-next-line unicorn/prefer-event-target -- `TypedEmitter` exposes EventEmitter's typed `on`, `once`, and removal contract.
@@ -104,16 +105,16 @@ export class Server {
     payload: {ev: U; data?: MainEvents[U]; pressToken?: unknown}
   ) => {
     if (!isObject(payload) || !isString(payload.ev)) {
-      this.warn('window:event', 'invalid-event');
+      this.warn('window:event', 'invalid-event', _event.sender.id);
       return false;
     }
     const {ev, data, pressToken} = payload;
-    if (_event.sender !== this.wc || !ownsDocument(_event)) {
-      this.warn('window:event', 'unregistered-document');
+    if (_event.sender !== this.wc || !this.ownsDocument(_event)) {
+      this.warn('window:event', 'unregistered-document', _event.sender.id);
       return false;
     }
     if (!validEvent(ev, data)) {
-      this.warn('window:event', 'invalid-event');
+      this.warn('window:event', 'invalid-event', _event.sender.id);
       return false;
     }
     // Only the end-to-end lane's page wrapper tags a command, so the token is
@@ -160,8 +161,8 @@ export class Server {
   }
 }
 
-const createRPC = (win: BrowserWindow, markerSink: E2EMarkerSink) => {
-  return new Server(win, markerSink);
+const createRPC = (win: BrowserWindow, markerSink: E2EMarkerSink, ownsDocument: RendererDocumentOwner) => {
+  return new Server(win, markerSink, ownsDocument);
 };
 
 export default createRPC;

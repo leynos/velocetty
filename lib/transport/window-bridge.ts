@@ -2,23 +2,12 @@
 import {z} from 'zod';
 import type {RendererBridge} from '@shared/ipc/bridge';
 import type {IpcCommands, MainEvents} from '@shared/types/common';
-import {ipcResponseSchemas} from './ipc-schemas';
+import {windowSnapshot as snapshot} from '@shared/ipc/responses';
 
 declare global {
   var velocetty: RendererBridge | undefined;
 }
 
-const entry = z.object({name: z.string(), version: z.string().nullable(), url: z.url({protocol: /^file$/})});
-const snapshot = z.object({
-  name: z.string(),
-  release: z.string(),
-  config: ipcResponseSchemas.getDecoratedConfig,
-  entries: z.array(entry),
-  deprecated: ipcResponseSchemas.getDeprecatedConfig
-});
-
-// Electron loads this module in each renderer document, so validated bootstrap
-// state remains local to that document's module graph.
 let current: z.infer<typeof snapshot> | undefined;
 const invalidate = () => {
   current = undefined;

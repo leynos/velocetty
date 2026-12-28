@@ -3,12 +3,13 @@
  * window-bootstrap.ts checks the document and consumes its one-use permission
  * before invoking this main-process adapter.
  */
+import type {InspectionResult} from '../open-permissions';
 import {stat} from 'node:fs/promises';
 
 import {fileErrorCategory} from '../renderer-warning';
 
 /** Example: a directory yields a described result without executable access. */
-export async function describeOpenFile(file: string, inspect = stat) {
+export async function describeOpenFile(file: string, inspect = stat): Promise<InspectionResult> {
   try {
     const data = await inspect(file);
     return {

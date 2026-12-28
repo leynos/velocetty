@@ -4,9 +4,16 @@
  * consumes one permit before awaiting filesystem inspection.
  */
 import type {WebContents} from 'electron';
-import type {OpenPathResult} from '@shared/ipc/bridge';
 
-type InspectionResult = Exclude<OpenPathResult, {kind: 'not-permitted'}>;
+/** A file inspection describes filesystem state without exposing transport data. */
+export type OpenInspection =
+  | Readonly<{kind: 'described'; directory: boolean; executable: boolean}>
+  | Readonly<{kind: 'not-permitted'}>
+  | Readonly<{kind: 'missing'}>
+  | Readonly<{kind: 'denied'}>
+  | Readonly<{kind: 'unavailable'}>;
+
+export type InspectionResult = Exclude<OpenInspection, {kind: 'not-permitted'}>;
 type Grants<Owner extends object> = WeakMap<Owner, Map<string, number>>;
 
 export type OpenPermissionStore<Owner extends object> = Readonly<{
@@ -16,12 +23,12 @@ export type OpenPermissionStore<Owner extends object> = Readonly<{
     owner: Owner,
     path: string,
     inspect: (path: string) => Promise<InspectionResult>
-  ): Promise<OpenPathResult>;
+  ): Promise<OpenInspection>;
   consumeOpenPermission(
     owner: Owner,
     path: string,
     inspect: (path: string) => Promise<InspectionResult>
-  ): Promise<OpenPathResult>;
+  ): Promise<OpenInspection>;
   takeDirectory(owner: Owner, path: string): boolean;
   restoreDirectory(owner: Owner, path: string): void;
 }>;

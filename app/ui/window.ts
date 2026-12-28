@@ -1,4 +1,4 @@
-/** @file Creates and manages the main application window. */
+/** @file Connect the terminal window to RPC, session launch and queued open requests. */
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
@@ -13,7 +13,9 @@ import type {E2EMarkerSink} from '../config/e2e-marker-sink';
 import {icon} from '../config/paths';
 import fetchNotifications from '../notifications';
 import notify from '../notify';
+import {windowWarning} from '../renderer-warning';
 import createRPC from '../rpc';
+import type {RendererDocumentOwner} from '../renderer-requests';
 import type Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
@@ -21,6 +23,7 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
+import {deliverOpens} from '../window-opens';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
@@ -76,13 +79,14 @@ function createOutputRouter(
  * @param outputDependencies - The output services supplied by the process root.
  *   Keep these named services separate from options_ because the window options
  *   are passed to Electron and plugins. Only the router needs diagnostics.
+ * @param ownsDocument - The process registry's owner check for renderer events.
  * @param fn - Runs once the window exists, before it is returned.
  * @param profileName - The profile whose configuration the window uses.
  * @returns The window, ready to load its page.
  *
  * @example
  * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics});
+ * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, ownsDocument);
  * ```
  */
 export function newWindow(
@@ -91,6 +95,7 @@ export function newWindow(
   execCommand: CommandDispatcher,
   markerSink: E2EMarkerSink,
   outputDependencies: WindowOutputDependencies,
+  ownsDocument: RendererDocumentOwner,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
@@ -100,6 +105,10 @@ export function newWindow(
   const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
   const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
 
+  window.pendingOpens = [];
+  window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) window.pendingOpens ??= [];
+  });
   window.profileName = profileName;
 
   window.uid = classOpts.uid;
@@ -107,7 +116,7 @@ export function newWindow(
   app.plugins.onWindowClass(window);
   window.uid = classOpts.uid;
 
-  const rpc = createRPC(window, markerSink);
+  const rpc = createRPC(window, markerSink, ownsDocument);
   const sessions = new Map<string, Session>();
   const outputRouter = createOutputRouter(rpc, outputDependencies);
 
@@ -146,12 +155,7 @@ export function newWindow(
       };
     }
 
-    // app.windowCallback is the createWindow callback
-    // that can be set before the 'ready' app event
-    // and createWindow definition. It's executed in place of
-    // the callback passed as parameter, and deleted right after.
-    (app.windowCallback || fn)(window);
-    app.windowCallback = undefined;
+    deliverOpens<BrowserWindow>(app, window, fn);
     fetchNotifications(window);
     // auto updates
     if (isDev) {
@@ -167,6 +171,7 @@ export function newWindow(
     outputRouter,
     profileName,
     configuration: () => cfg,
+    warn: windowWarning(window.webContents.id),
     ports: windowSessionPorts(window.webContents)
   });
 

@@ -25,9 +25,36 @@ async function installDecorator(profile: Awaited<ReturnType<typeof createIsolate
       fileName: 'renderer.mjs',
       // Resolve the import only after preload has already received the main init.
       contents: `await new Promise(resolve => globalThis.velocetty.onReady(() => resolve()));
+        const root = document.documentElement;
+        const opens = [];
+        globalThis.velocetty.onMessage(({ch, data}) => {
+          if (ch === 'open file') {
+            opens.push(data.path);
+            root.dataset.deliveredOpens = JSON.stringify(opens);
+          }
+        });
+        await new Promise(resolve => {
+          window.addEventListener('resume-decorator', resolve, {once: true});
+          root.dataset.waitingForOpens = 'ready';
+        });
         export default {onRendererWindow(win){win.document.documentElement.dataset.bridgeDecorator='ready';}}`
     })
   ]);
+}
+
+async function sendDuringImport(app: ElectronApplication, page: Page, paths: string[]) {
+  await page.locator('html[data-waiting-for-opens="ready"]').waitFor({state: 'attached', timeout: 15_000});
+  await app.evaluate(({app}, files) => {
+    for (const file of files) {
+      // SAFETY: this synthetic OS notification only exercises the preventDefault acknowledgement.
+      const event = {preventDefault() {}} as Electron.Event;
+      app.emit('open-file', event, file);
+    }
+  }, paths);
+  expect(await page.locator('html').getAttribute('data-delivered-opens')).toBeNull();
+  await page.evaluate(() => {
+    globalThis.dispatchEvent(new Event('resume-decorator'));
+  });
 }
 
 async function expectIsolatedPreferences(app: ElectronApplication, page: Page) {
@@ -98,7 +125,14 @@ launchTest(
         const page = await app.firstWindow({timeout: 60_000});
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.name));
+        const paths = [profile.tempHome, profile.velocettyConfigDir];
+        await sendDuringImport(app, page, paths);
         await waitForRendererReady(page, 45_000);
+        await page.waitForFunction(
+          (expected) => document.documentElement.dataset.deliveredOpens === expected,
+          JSON.stringify(paths),
+          {timeout: 15_000}
+        );
         expect(
           await page.evaluate(() => ['require', 'process', 'ipcRenderer'].filter((key) => key in globalThis))
         ).toEqual([]);

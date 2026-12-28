@@ -233,3 +233,15 @@ export const fileResponses = {
   inspectOpenPath: openPathResultSchema,
   openPermittedPath: openPathResultSchema
 };
+
+const entry = z.object({name: z.string(), version: z.string().nullable(), url: z.url({protocol: /^file$/})});
+export const windowSnapshot = z.object({
+  name: z.string(),
+  release: z.string(),
+  config: ipcResponseSchemas.getDecoratedConfig,
+  entries: z.array(entry),
+  deprecated: ipcResponseSchemas.getDeprecatedConfig
+});
+
+// Electron loads this module in each renderer document, so validated bootstrap
+// state remains local to that document's module graph.

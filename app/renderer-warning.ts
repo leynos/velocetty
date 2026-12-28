@@ -13,6 +13,8 @@ type Category =
   | 'unregistered-document'
   | 'invalid-arguments'
   | 'unknown-profile'
+  | 'directory-not-granted'
+  | 'pty-creation-failed'
   | 'invalid-event'
   | 'missing'
   | 'denied'
@@ -20,7 +22,7 @@ type Category =
   | 'ENOENT'
   | 'EACCES'
   | 'EPERM';
-export type RendererWarning = (channel: Channel, category: Category) => void;
+export type RendererWarning = (channel: Channel, category: Category, senderId?: number) => void;
 
 /** Example: a missing file reports ENOENT without disclosing the path. */
 export function fileErrorCategory(error: unknown) {
@@ -28,6 +30,11 @@ export function fileErrorCategory(error: unknown) {
   return result.success ? result.data.code : 'unavailable';
 }
 
-/** Example: warnRenderer('window:event', 'invalid-event') logs only two labels. */
-export const warnRenderer: RendererWarning = (channel, category) =>
-  console.warn('[renderer-request]', {channel, category});
+/** Example: warnRenderer('window:event', 'invalid-event') reports a closed category. */
+export const warnRenderer: RendererWarning = (channel, category, senderId) =>
+  console.warn('[renderer-request]', {channel, category, senderId});
+
+/** Example: retain a numeric identifier even if the sender closes during a file read. */
+export function windowWarning(senderId: number, warn: RendererWarning = warnRenderer): RendererWarning {
+  return (channel, category) => warn(channel, category, senderId);
+}

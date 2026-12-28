@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 import {release} from 'node:os';
 import type {OpenPathResult} from '@shared/ipc/bridge';
 import {createOpenPermissionStore} from '../../app/open-permissions';
-import {ownsDocument, rendererRequests} from '../../app/renderer-requests';
+import {createRendererDocumentRegistry, rendererRequests} from '../../app/renderer-requests';
 import type {WindowBootstrapPorts} from '../../app/window-bootstrap';
 import {registerModuleMock} from '../testUtils/mock-module';
 import {rendererEvent} from '../testUtils/renderer-event';
@@ -27,10 +27,17 @@ const electron = () => ({ipcMain, BrowserWindow: {fromWebContents: () => ({profi
 const file = import.meta.path;
 const directory = `${file}/folder`;
 const permissions = createOpenPermissionStore<Electron.WebContents>();
+const documents = createRendererDocumentRegistry();
 let bell = file;
 const warnings: string[][] = [];
 const inspections: string[] = [];
 let bootstrap: typeof import('../../app/window-bootstrap');
+
+function registeredRendererEvent() {
+  const event = rendererEvent();
+  documents.registerRenderer(event.sender, event.sender.mainFrame.url);
+  return event;
+}
 
 beforeAll(async () => {
   const resolve = createRequire(new URL('../../app/window-bootstrap.ts', import.meta.url));
@@ -47,7 +54,7 @@ beforeAll(async () => {
   bootstrap.registerWindowBootstrap(
     {
       ipcMain,
-      ownsDocument,
+      ownsDocument: documents.ownsDocument,
       profile: () => 'work',
       getDecoratedConfig: plugins.getDecoratedConfig,
       getDeprecatedConfig: plugins.getDeprecatedConfig,
@@ -87,15 +94,15 @@ function bootstrapWindow(event: Electron.IpcMainEvent, ...args: unknown[]) {
   return event.returnValue;
 }
 function foreign() {
-  const event = rendererEvent();
+  const event = registeredRendererEvent();
   Object.assign(event.sender.mainFrame, {url: 'file:///another.html'});
   return event;
 }
 
 test.serial('bootstrap requires the registered top frame and no arguments', () => {
-  const event = rendererEvent();
+  const event = registeredRendererEvent();
   expect(bootstrapWindow(foreign())).toBeNull();
-  expect(bootstrapWindow({...event, senderFrame: rendererEvent().senderFrame})).toBeNull();
+  expect(bootstrapWindow({...event, senderFrame: registeredRendererEvent().senderFrame})).toBeNull();
   expect(bootstrapWindow(event, null)).toBeNull();
   expect(bootstrapWindow(event)).toEqual({
     name: 'work',
@@ -109,13 +116,13 @@ test.serial('bootstrap requires the registered top frame and no arguments', () =
 test.serial('only the owning document can read its configured bell', async () => {
   warnings.length = 0;
   expect(await invoke('window:bell', foreign())).toBeNull();
-  expect(await invoke('window:bell', rendererEvent(), file)).toBeNull();
-  expect(await invoke('window:bell', rendererEvent())).toBe(
+  expect(await invoke('window:bell', registeredRendererEvent(), file)).toBeNull();
+  expect(await invoke('window:bell', registeredRendererEvent())).toBe(
     Buffer.from(await Bun.file(file).bytes()).toString('base64')
   );
   bell = `${file}.missing`;
   try {
-    expect(await invoke('window:bell', rendererEvent())).toBeNull();
+    expect(await invoke('window:bell', registeredRendererEvent())).toBeNull();
   } finally {
     bell = file;
     expect(warnings).toEqual([
@@ -129,7 +136,7 @@ test.serial('only the owning document can read its configured bell', async () =>
 test.serial('read-only inspection and explicit open each enforce document-scoped grants', async () => {
   warnings.length = 0;
   inspections.length = 0;
-  const event = rendererEvent();
+  const event = registeredRendererEvent();
   const inspect = (path: string, ...args: unknown[]) => invoke('window:inspectOpenPath', event, path, ...args);
   const open = (path: string, ...args: unknown[]) => invoke('window:openPermittedPath', event, path, ...args);
   const regular: OpenPathResult = {
@@ -148,7 +155,7 @@ test.serial('read-only inspection and explicit open each enforce document-scoped
   expect(inspections).toEqual([]);
 
   permissions.permitOpen(event.sender, file);
-  expect(await invoke('window:inspectOpenPath', rendererEvent(), file)).toEqual({kind: 'not-permitted'});
+  expect(await invoke('window:inspectOpenPath', registeredRendererEvent(), file)).toEqual({kind: 'not-permitted'});
   const repeatedQueries = await Promise.all([inspect(file), inspect(file)]);
   expect(repeatedQueries).toEqual([regular, regular]);
   expect(permissions.hasOpenPermission(event.sender, file)).toBe(true);
@@ -162,8 +169,8 @@ test.serial('read-only inspection and explicit open each enforce document-scoped
 });
 
 test.serial('directory launch grants are created only by successful commands and stay per owner', async () => {
-  const event = rendererEvent();
-  const other = rendererEvent();
+  const event = registeredRendererEvent();
+  const other = registeredRendererEvent();
   permissions.permitOpen(event.sender, directory);
   permissions.permitOpen(event.sender, directory);
   permissions.permitOpen(event.sender, `${file}.missing`);
@@ -200,19 +207,28 @@ test.serial('the typed request wrapper refuses foreign documents before invoking
   const inputs: string[] = [];
   const {ipcMain: ipc} = await import('electron');
   warnings.length = 0;
-  rendererRequests(ipc, (channel, category) => warnings.push([channel, category])).handle(
+  rendererRequests(ipc, documents.ownsDocument, (channel, category) => warnings.push([channel, category])).handle(
     'clipboard.writeText',
     (_event, text) => {
       inputs.push(text);
     }
   );
   expect(() => invoke('clipboard.writeText', foreign(), 'rejected')).toThrow('Unrecognized renderer');
-  expect(() => invoke('clipboard.writeText', rendererEvent(), false)).toThrow('Invalid command arguments');
+  expect(() => invoke('clipboard.writeText', registeredRendererEvent(), false)).toThrow('Invalid command arguments');
   expect(warnings).toEqual([
     ['clipboard.writeText', 'unregistered-document'],
     ['clipboard.writeText', 'invalid-arguments']
   ]);
   expect(inputs).toEqual([]);
-  await invoke('clipboard.writeText', rendererEvent(), 'accepted');
+  await invoke('clipboard.writeText', registeredRendererEvent(), 'accepted');
   expect(inputs).toEqual(['accepted']);
+});
+
+test('open replies expose only public file flags and outcome categories', () => {
+  const described = {kind: 'described', directory: true, executable: false, path: file} as const;
+  expect(bootstrap.openPathReply(described)).toEqual({kind: 'described', directory: true, executable: false});
+  for (const kind of ['missing', 'denied', 'unavailable', 'not-permitted'] as const) {
+    const failure = {kind, cause: new Error(file)};
+    expect(bootstrap.openPathReply(failure)).toEqual({kind});
+  }
 });

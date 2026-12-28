@@ -125,6 +125,10 @@ const isStaticImportOrExport = (node) =>
   (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && Boolean(node.moduleSpecifier);
 
 const extractStaticImportSpecifier = (node) => {
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    const target = node.moduleReference.expression;
+    return ts.isStringLiteralLike(target) ? target.text : null;
+  }
   if (!isStaticImportOrExport(node)) {
     return null;
   }

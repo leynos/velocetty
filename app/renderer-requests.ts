@@ -1,24 +1,41 @@
 /** @file Bind privileged commands to the registered application document. */
-import type {IpcMain, IpcMainInvokeEvent, WebContents} from 'electron';
+import type {IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents} from 'electron';
 import type {IpcCommands} from '@shared/types/common';
 import {requestSchemas} from './ipc/commands';
 
 import {warnRenderer, type RendererWarning} from './renderer-warning';
 
-const documents = new WeakMap<WebContents, string>();
+/** The document identity carried by an Electron main-process IPC event. */
+export type RendererDocumentEvent = Pick<IpcMainEvent | IpcMainInvokeEvent, 'sender' | 'senderFrame'>;
 
-/** Example: register the expected file URL before loading the application. */
-export function registerRenderer(contents: WebContents, url: string) {
-  documents.set(contents, url);
+/** A port that decides whether one IPC event came from a registered document. */
+export type RendererDocumentOwner = (event: RendererDocumentEvent) => boolean;
+
+/** The process-scoped document registry supplied by the main composition root. */
+export type RendererDocumentRegistry = Readonly<{
+  registerRenderer(contents: WebContents, url: string): void;
+  ownsDocument: RendererDocumentOwner;
+}>;
+
+/** Creates document ownership state for one main-process composition. */
+export function createRendererDocumentRegistry(): RendererDocumentRegistry {
+  const documents = new WeakMap<WebContents, string>();
+  return {
+    registerRenderer(contents, url) {
+      documents.set(contents, url);
+    },
+    ownsDocument({sender, senderFrame}) {
+      return Boolean(senderFrame && senderFrame === sender.mainFrame && senderFrame.url === documents.get(sender));
+    }
+  };
 }
 
-/** Example: a subframe sharing a window cannot act for its parent. */
-export function ownsDocument({sender, senderFrame}: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>) {
-  return Boolean(senderFrame && senderFrame === sender.mainFrame && senderFrame.url === documents.get(sender));
-}
-
-/** Example: rendererRequests(ipcMain).handle('clipboard.readText', readText). */
-export function rendererRequests(ipc: IpcMain, warn: RendererWarning = warnRenderer) {
+/** Example: rendererRequests(ipcMain, ownsDocument).handle('clipboard.readText', readText). */
+export function rendererRequests(
+  ipc: Pick<IpcMain, 'handle'>,
+  ownsDocument: RendererDocumentOwner,
+  warn: RendererWarning = warnRenderer
+) {
   return {
     handle<K extends keyof IpcCommands>(
       channel: K,
@@ -29,12 +46,12 @@ export function rendererRequests(ipc: IpcMain, warn: RendererWarning = warnRende
     ) {
       ipc.handle(channel, (event, ...args: unknown[]) => {
         if (!ownsDocument(event)) {
-          warn(channel, 'unregistered-document');
+          warn(channel, 'unregistered-document', event.sender.id);
           throw new Error('Unrecognized renderer');
         }
         const result = requestSchemas[channel].safeParse(args);
         if (!result.success) {
-          warn(channel, 'invalid-arguments');
+          warn(channel, 'invalid-arguments', event.sender.id);
           throw new TypeError('Invalid command arguments');
         }
         // SAFETY: Each tuple is checked by its channel schema. The settings handlers

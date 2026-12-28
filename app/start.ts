@@ -2,13 +2,13 @@
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {registerWindowBootstrap, permitOpen} from './window-bootstrap';
-import {registerRenderer} from './renderer-requests';
+import {registerWindowBootstrap, windowBootstrapPorts} from './window-bootstrap';
+import {createRendererDocumentRegistry} from './renderer-requests';
 
-import {app, BrowserWindow, Menu, screen, session} from 'electron';
+import {app, BrowserWindow, Menu, clipboard, ipcMain, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
-import parseUrl from 'parse-url';
+import {registerWindowOpens} from './window-opens';
 import {isString} from './utils/runtime-guards';
 
 import {createCommandTable, createReloadableDispatcher} from './commands';
@@ -32,7 +32,8 @@ import * as windowUtils from './utils/window-utils';
 
 import {randomUUID} from 'node:crypto';
 
-import {registerClipboardIpcHandlers} from './clipboard';
+import {createClipboardAdapter, registerClipboardIpcHandlers} from './clipboard';
+import {linuxForeground} from './utils/linux-foreground';
 import {cfgPath} from './config/paths';
 import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
@@ -43,11 +44,19 @@ import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
 
 const windowSet = new Set<BrowserWindow>();
+const rendererDocuments = createRendererDocumentRegistry();
+const ownsDocument = rendererDocuments.ownsDocument;
 
-registerWindowBootstrap();
+registerWindowBootstrap(windowBootstrapPorts(ownsDocument));
 
 // Register before any window loads so renderers can paste from first paint.
-registerClipboardIpcHandlers();
+registerClipboardIpcHandlers(ipcMain, ownsDocument, {
+  clipboard: createClipboardAdapter(clipboard),
+  windowFromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
+  platform: process.platform,
+  foregroundExecutable: linuxForeground
+});
+plugins.registerPluginIpcHandlers(ipcMain, ownsDocument);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
@@ -187,7 +196,9 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
       spans: config.configSpans,
       log: logSettingsLine,
       writerRuntime: configWriterRuntime
-    })
+    }),
+    ipcMain,
+    ownsDocument
   );
 }
 
@@ -323,11 +334,12 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             {
               diagnostics: backpressureDiagnostics
             },
+            ownsDocument,
             fn,
             profileName
           );
           windowSet.add(hwin);
-          registerRenderer(hwin.webContents, url);
+          rendererDocuments.registerRenderer(hwin.webContents, url);
           void hwin.loadURL(url);
 
           // the window can be closed by the browser process itself
@@ -410,32 +422,4 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
   );
 };
 
-/**
- * Get last focused BrowserWindow or create new if none and callback
- * @param callback Function to call with the BrowserWindow
- */
-function GetWindow(callback: (win: BrowserWindow) => void) {
-  const lastWindow = app.getLastFocusedWindow();
-  if (lastWindow) {
-    callback(lastWindow);
-  } else if (Object.hasOwn(app, 'createWindow')) {
-    app.createWindow(callback);
-  } else {
-    // If createWindow doesn't exist yet ('ready' event was not fired),
-    // sets his callback to an app.windowCallback property.
-    app.windowCallback = callback;
-  }
-}
-
-app.on('open-file', (_event, path) => {
-  GetWindow((win: BrowserWindow) => {
-    permitOpen(win.webContents, path);
-    win.rpc.emit('open file', {path});
-  });
-});
-
-app.on('open-url', (_event, sshUrl) => {
-  GetWindow((win: BrowserWindow) => {
-    win.rpc.emit('open ssh', parseUrl(sshUrl));
-  });
-});
+registerWindowOpens(app);

@@ -7,7 +7,7 @@ declare global {
       plugins: typeof import('../app/plugins');
       getWindows: () => Set<BrowserWindow>;
       getLastFocusedWindow: () => BrowserWindow | null;
-      windowCallback?: (win: BrowserWindow) => void;
+      pendingOpens?: Array<(win: BrowserWindow) => void>;
       createWindow: (
         fn?: (win: BrowserWindow) => void,
         options?: {size?: [number, number]; position?: [number, number]},
@@ -18,6 +18,7 @@ declare global {
 
     // type Server = import('./rpc').Server;
     interface BrowserWindow {
+      pendingOpens?: Array<(win: BrowserWindow) => void>;
       uid: string;
       sessions: Map<any, any>;
       focusTime: number;

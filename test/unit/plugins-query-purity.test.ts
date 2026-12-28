@@ -30,3 +30,14 @@ test('the decorated-config getters do not persist plugin settings', async () => 
 
   expect(calls).toEqual([]);
 });
+
+test('plugin IPC handlers require the process IPC and document owner at registration', async () => {
+  const source = await pluginsSource();
+
+  expect(source).not.toContain('ipcMain as _ipcMain');
+  expect(source).not.toContain('rendererRequests(_ipcMain)');
+  expect(source).toContain(
+    "export function registerPluginIpcHandlers(ipc: Pick<IpcMain, 'handle'>, ownsDocument: RendererDocumentOwner): void"
+  );
+  expect(source).toContain('const requests = rendererRequests(ipc, ownsDocument);');
+});

@@ -1,16 +1,17 @@
 /** @file Register document-scoped bootstrap queries and explicit open commands. */
+import {windowChannels} from './ipc/window-channels';
 import {BrowserWindow, ipcMain} from 'electron';
 import type {IpcMainEvent, IpcMainInvokeEvent, WebContents} from 'electron';
 import {readFile} from 'node:fs/promises';
 import {release} from 'node:os';
 import type {OpenPathResult} from '@shared/ipc/bridge';
 import {openPathArguments} from './ipc/commands';
-import {warnRenderer, fileErrorCategory, type RendererWarning} from './renderer-warning';
+import {windowWarning, warnRenderer, type RendererWarning} from './renderer-warning';
 import {describeOpenFile} from './utils/describe-open-file';
 import {getDecoratedConfig, getDeprecatedConfig} from './plugins';
-import {openPermissions, type OpenPermissionStore} from './open-permissions';
+import {openPermissions, type OpenPermissionStore, type OpenInspection} from './open-permissions';
 import {rendererEntries} from './renderer-entries';
-import {ownsDocument} from './renderer-requests';
+import {readWindowBell} from './window-bell';
 
 export {permitOpen} from './open-permissions';
 
@@ -44,26 +45,38 @@ function profile(sender: WebContents) {
   return win.profileName;
 }
 
-const defaultPorts: WindowBootstrapPorts = {
-  ipcMain,
-  ownsDocument,
-  profile,
-  getDecoratedConfig,
-  getDeprecatedConfig,
-  rendererEntries,
-  release,
-  readFile,
-  inspectFile: describeOpenFile,
-  permissions: openPermissions
-};
+/** Example: construct production ports once with the application document registry. */
+export function windowBootstrapPorts(ownsDocument: WindowBootstrapPorts['ownsDocument']): WindowBootstrapPorts {
+  return {
+    ipcMain,
+    ownsDocument,
+    profile,
+    getDecoratedConfig,
+    getDeprecatedConfig,
+    rendererEntries,
+    release,
+    readFile,
+    inspectFile: describeOpenFile,
+    permissions: openPermissions
+  };
+}
+
+/** Example: a successful lookup exposes only the two advertised file flags. */
+export function openPathReply(result: OpenInspection): OpenPathResult {
+  if (result.kind === 'described') {
+    return {kind: result.kind, directory: result.directory, executable: result.executable};
+  }
+  return {kind: result.kind};
+}
 
 function registerOpenPathHandler(
   ports: WindowBootstrapPorts,
-  channel: 'window:inspectOpenPath' | 'window:openPermittedPath',
+  channel: typeof windowChannels.inspectOpenPath | typeof windowChannels.openPermittedPath,
   run: (owner: WebContents, path: string) => Promise<InspectionResult | {kind: 'not-permitted'}>,
-  warn: RendererWarning
+  report: RendererWarning
 ) {
   ports.ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+    const warn = windowWarning(event.sender.id, report);
     if (!ports.ownsDocument(event)) {
       warn(channel, 'unregistered-document');
       return {kind: 'not-permitted'};
@@ -76,18 +89,15 @@ function registerOpenPathHandler(
     const result = await run(event.sender, request.data[0]);
     if (result.kind === 'not-permitted') warn(channel, 'denied');
     else if (result.kind !== 'described') warn(channel, result.kind);
-    return result;
+    return openPathReply(result);
   });
 }
 
 /** Example: call once before creating windows, alongside clipboard registration. */
-export function registerWindowBootstrap(
-  ports: WindowBootstrapPorts = defaultPorts,
-  warn: RendererWarning = warnRenderer
-) {
-  ports.ipcMain.on('window:bootstrap', (event, ...args: unknown[]) => {
+export function registerWindowBootstrap(ports: WindowBootstrapPorts, warn: RendererWarning = warnRenderer) {
+  ports.ipcMain.on(windowChannels.bootstrap, (event, ...args: unknown[]) => {
     if (!ports.ownsDocument(event) || args.length > 0) {
-      warn('window:bootstrap', args.length > 0 ? 'invalid-arguments' : 'unregistered-document');
+      warn(windowChannels.bootstrap, args.length > 0 ? 'invalid-arguments' : 'unregistered-document', event.sender.id);
       event.returnValue = null;
       return;
     }
@@ -100,30 +110,23 @@ export function registerWindowBootstrap(
       deprecated: ports.getDeprecatedConfig()
     };
   });
-  ports.ipcMain.handle('window:bell', async (event, ...args: unknown[]) => {
+  ports.ipcMain.handle(windowChannels.bell, async (event, ...args: unknown[]) => {
     if (!ports.ownsDocument(event) || args.length > 0) {
-      warn('window:bell', args.length > 0 ? 'invalid-arguments' : 'unregistered-document');
+      warn(windowChannels.bell, args.length > 0 ? 'invalid-arguments' : 'unregistered-document', event.sender.id);
       return null;
     }
     const file = ports.getDecoratedConfig(ports.profile(event.sender)).bellSoundURL;
-    if (!file) return null;
-    try {
-      const contents = await ports.readFile(file);
-      return Buffer.from(contents).toString('base64');
-    } catch (error) {
-      warn('window:bell', fileErrorCategory(error));
-      return null;
-    }
+    return readWindowBell(file, ports.readFile, windowWarning(event.sender.id, warn));
   });
   registerOpenPathHandler(
     ports,
-    'window:inspectOpenPath',
+    windowChannels.inspectOpenPath,
     (owner, path) => ports.permissions.inspectOpenPath(owner, path, ports.inspectFile),
     warn
   );
   registerOpenPathHandler(
     ports,
-    'window:openPermittedPath',
+    windowChannels.openPermittedPath,
     (owner, path) => ports.permissions.consumeOpenPermission(owner, path, ports.inspectFile),
     warn
   );

@@ -1,20 +1,56 @@
 /** @file Verify the registered document, frame identity and closed command set. */
 import path from 'node:path';
+import type {IpcMain, IpcMainInvokeEvent} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 import {createTerminalWindow} from '../../app/ui/terminal-window';
 import {expect, test} from 'bun:test';
-import {ownsDocument} from '../../app/renderer-requests';
+import {createRendererDocumentRegistry, rendererRequests} from '../../app/renderer-requests';
 import {validEvent} from '../../app/ipc/events';
 import {requestSchemas} from '../../app/ipc/commands';
-import {rendererEvent} from '../testUtils/renderer-event';
+import {ownsRendererEvent, rendererEvent} from '../testUtils/renderer-event';
 
-test('authorize only the registered main frame before navigation', () => {
+// SAFETY: Renderer IPC events expose the same fields required by invoke handlers in this fixture.
+const invokeEvent = (event: Electron.IpcMainEvent): IpcMainInvokeEvent => event as IpcMainInvokeEvent;
+
+test('a registry authorizes only the registered main frame at its expected URL', () => {
   const event = rendererEvent();
-  expect(ownsDocument(event)).toBe(true);
-  expect(ownsDocument({...event, senderFrame: null})).toBe(false);
-  expect(ownsDocument({...event, senderFrame: rendererEvent().senderFrame})).toBe(false);
+  const registry = createRendererDocumentRegistry();
+  registry.registerRenderer(event.sender, event.sender.mainFrame.url);
+
+  expect(registry.ownsDocument(event)).toBe(true);
+  expect(registry.ownsDocument({...event, senderFrame: null})).toBe(false);
+  expect(registry.ownsDocument(rendererEvent())).toBe(false);
+  expect(registry.ownsDocument({...event, senderFrame: rendererEvent().senderFrame})).toBe(false);
   Object.assign(event.sender.mainFrame, {url: 'file:///other.html'});
-  expect(ownsDocument(event)).toBe(false);
+  expect(registry.ownsDocument(event)).toBe(false);
+});
+
+test('rendererRequests rejects unregistered senders and subframes through its owner port', () => {
+  type Handler = Parameters<IpcMain['handle']>[1];
+  const handlers = new Map<string, Handler>();
+  const ipc: Pick<IpcMain, 'handle'> = {
+    handle: (channel, handler) => {
+      handlers.set(channel, handler);
+    }
+  };
+  const trusted = rendererEvent();
+  const ownsDocument = ownsRendererEvent(trusted);
+  const warnings: Array<[string, string, number?]> = [];
+  rendererRequests(ipc, ownsDocument, (channel, category, senderId) =>
+    warnings.push([channel, category, senderId])
+  ).handle('clipboard.readText', () => 'copied text');
+  const handler = handlers.get('clipboard.readText');
+  if (!handler) throw new Error('Expected a registered clipboard handler.');
+
+  expect(handler(invokeEvent(trusted))).toBe('copied text');
+  expect(() => handler(invokeEvent(rendererEvent()))).toThrow('Unrecognized renderer');
+  expect(() => handler(invokeEvent({...trusted, senderFrame: rendererEvent().senderFrame}))).toThrow(
+    'Unrecognized renderer'
+  );
+  expect(warnings).toEqual([
+    ['clipboard.readText', 'unregistered-document', 17],
+    ['clipboard.readText', 'unregistered-document', 17]
+  ]);
 });
 test('reject unknown capabilities and unexpected argument shapes', () => {
   expect(Object.hasOwn(requestSchemas, 'child_process.exec')).toBe(false);

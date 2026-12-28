@@ -4,15 +4,15 @@ import {writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 
-import {app, BrowserWindow as WindowOwner, dialog, ipcMain as _ipcMain} from 'electron';
-import type {BrowserWindow, App, MenuItemConstructorOptions} from 'electron';
+import {app, BrowserWindow as WindowOwner, dialog} from 'electron';
+import type {BrowserWindow, App, IpcMain, MenuItemConstructorOptions} from 'electron';
 import React from 'react';
 
 import Config from 'electron-store';
 import ms from 'ms';
 import ReactDom from 'react-dom';
 
-import {rendererRequests} from './renderer-requests';
+import {rendererRequests, type RendererDocumentOwner} from './renderer-requests';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
@@ -604,18 +604,20 @@ export const decorateSessionClass = <T>(Session: T): T => {
 
 export {toDependencies as _toDependencies};
 
-const ipcMain = rendererRequests(_ipcMain);
-
-ipcMain.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
-ipcMain.handle('getPaths', () => getPaths());
-ipcMain.handle('getBasePaths', () => getBasePaths());
-ipcMain.handle('getDeprecatedConfig', () => getDeprecatedConfig());
-ipcMain.handle('getDecoratedConfig', (event, profile) => {
-  if (WindowOwner.fromWebContents(event.sender)?.profileName !== profile) {
-    warnRenderer('getDecoratedConfig', 'unknown-profile');
-    throw new Error('Unexpected window profile');
-  }
-  return getDecoratedConfig(profile);
-});
-ipcMain.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
-ipcMain.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());
+/** Registers plugin queries with the process IPC and document owner supplied by start.ts. */
+export function registerPluginIpcHandlers(ipc: Pick<IpcMain, 'handle'>, ownsDocument: RendererDocumentOwner): void {
+  const requests = rendererRequests(ipc, ownsDocument);
+  requests.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
+  requests.handle('getPaths', () => getPaths());
+  requests.handle('getBasePaths', () => getBasePaths());
+  requests.handle('getDeprecatedConfig', () => getDeprecatedConfig());
+  requests.handle('getDecoratedConfig', (event, profile) => {
+    if (WindowOwner.fromWebContents(event.sender)?.profileName !== profile) {
+      warnRenderer('getDecoratedConfig', 'unknown-profile');
+      throw new Error('Unexpected window profile');
+    }
+    return getDecoratedConfig(profile);
+  });
+  requests.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
+  requests.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());
+}

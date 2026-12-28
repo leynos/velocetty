@@ -3,7 +3,7 @@
  * The type-only reference includes the preload implementation without running Electron.
  */
 import type {IpcMain} from 'electron';
-import {rendererRequests} from '../../app/renderer-requests';
+import {rendererRequests, type RendererDocumentOwner} from '../../app/renderer-requests';
 import {expect, test} from 'bun:test';
 import type {RendererBridge} from '@shared/ipc/bridge';
 import {asSessionId, type IpcCommands, type MainEvents} from '@shared/types/common';
@@ -31,8 +31,8 @@ function contract(bridge: RendererBridge, preload: Preload) {
   return {getPaths, incomplete, invalid, preload};
 }
 
-function handlerContract(ipc: IpcMain) {
-  const requests = rendererRequests(ipc);
+function handlerContract(ipc: IpcMain, ownsDocument: RendererDocumentOwner) {
+  const requests = rendererRequests(ipc, ownsDocument);
   requests.handle('clipboard.writeText', (_event, text: string) => {
     void text;
   });

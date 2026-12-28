@@ -4,6 +4,7 @@ import {realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import type {OpenPathResult, RendererBridge} from '@shared/ipc/bridge';
 import {createOpenPermissionStore} from '../../app/open-permissions';
+import {createRendererDocumentRegistry} from '../../app/renderer-requests';
 import type {WindowBootstrapPorts} from '../../app/window-bootstrap';
 import {registerModuleMock} from '../testUtils/mock-module';
 import {importFresh} from '../testUtils/import-fresh';
@@ -18,6 +19,8 @@ function registerHandle(channel: string, handler: InvokeHandler) {
 const calls: Array<[string, ...unknown[]]> = [];
 const sent: Array<[string, unknown]> = [];
 const event = rendererEvent();
+const documents = createRendererDocumentRegistry();
+documents.registerRenderer(event.sender, event.sender.mainFrame.url);
 let initListener: ((event: Electron.IpcRendererEvent, uid: string, profile: string) => void) | undefined;
 const ipcMain: WindowBootstrapPorts['ipcMain'] = {
   handle: registerHandle,
@@ -64,7 +67,7 @@ test('two rapid open commands consume two independent permits through the named 
   const entries = await import('../../app/renderer-entries');
   const ports: WindowBootstrapPorts = {
     ipcMain,
-    ownsDocument: (candidate) => candidate.sender === event.sender && candidate.senderFrame === event.senderFrame,
+    ownsDocument: documents.ownsDocument,
     profile: () => 'work',
     getDecoratedConfig: plugins.getDecoratedConfig,
     getDeprecatedConfig: plugins.getDeprecatedConfig,

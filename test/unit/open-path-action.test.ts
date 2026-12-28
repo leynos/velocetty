@@ -116,7 +116,9 @@ test.serial('the open action uses its injected request identifier for file corre
   await launchFile(file, () => requestId);
   expect(transportMock.emit.mock.calls[0]).toEqual(['new', expect.objectContaining({requestId})]);
   transportMock.emit('session data', `${uid}prompt`);
-  expect(input()).toEqual([['data', {uid, data: file, escaped: true, inputSentAtMs: undefined}]]);
+  expect(input()).toEqual([
+    ['data', {uid, data: file, escaped: process.platform === 'win32' ? 'executable' : true, inputSentAtMs: undefined}]
+  ]);
 });
 
 test.serial('requestSession uses a launch override without changing the UI cwd fallback', async () => {

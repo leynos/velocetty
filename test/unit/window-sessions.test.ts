@@ -80,7 +80,9 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     rendererInfo: () => {},
     forgetRenderer: (uid) => forgotten.push(uid)
   };
+  const warnings: string[][] = [];
   registerWindowSessions({
+    warn: (channel, category) => warnings.push([channel, category]),
     rpc,
     sessions,
     ports,
@@ -88,7 +90,7 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     profileName: 'default',
     outputRouter: {attach: (uid, session) => attached.push([uid, session])}
   });
-  return {bus, events, sessions, created, attached, forgotten, samples, restoredDirectories};
+  return {bus, events, sessions, created, attached, forgotten, samples, restoredDirectories, warnings};
 }
 
 for (const decoratedId of [undefined, 'decorated']) {
@@ -187,12 +189,13 @@ test('the launch request follows the decorated session without entering PTY opti
 });
 
 test('a failed PTY factory restores its one-shot directory grant', () => {
-  const {bus, created, restoredDirectories} = fixture(undefined, () => {
+  const {bus, created, restoredDirectories, warnings} = fixture(undefined, () => {
     throw new Error('PTY creation failed');
   });
   expect(() => bus.emit('new', {cwd: '/chosen'})).toThrow('PTY creation failed');
   expect(created).toHaveLength(1);
   expect(restoredDirectories).toEqual(['/chosen']);
+  expect(warnings).toEqual([['window:event', 'pty-creation-failed']]);
 });
 
 test('an invalid launch request identifier cannot create a PTY', () => {
@@ -204,8 +207,9 @@ test('an invalid launch request identifier cannot create a PTY', () => {
 });
 
 test('an unknown profile cannot start a session, but a configured profile can', () => {
-  const {bus, created, events} = fixture();
+  const {bus, created, events, warnings} = fixture();
   bus.emit('new', {profile: 'unknown'});
+  expect(warnings).toEqual([['window:event', 'unknown-profile']]);
   expect(created).toEqual([]);
   expect(events).toEqual([
     [
@@ -222,8 +226,9 @@ test('an unknown profile cannot start a session, but a configured profile can', 
 });
 
 test('an unapproved directory cannot override main-process session selection', () => {
-  const {bus, created, sessions, events} = fixture();
+  const {bus, created, sessions, events, warnings} = fixture();
   bus.emit('new', {cwd: '/unapproved'});
+  expect(warnings).toEqual([['window:event', 'directory-not-granted']]);
   expect(created).toHaveLength(0);
   expect(sessions.size).toBe(0);
   expect(events).toMatchObject([['add notification', {dismissable: true}]]);

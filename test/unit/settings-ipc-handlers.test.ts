@@ -15,6 +15,7 @@ import {harnessWithFile} from '../testUtils/settings-service-harness';
 
 import type {SettingsService} from '../../app/settings/settings-service';
 import type {SettingsSnapshot, SettingTarget, SettingsWriteOutcome} from '@shared/settings/protocol';
+import {createRendererDocumentRegistry} from '../../app/renderer-requests';
 
 const SNAPSHOT: SettingsSnapshot = {
   revision: 1,
@@ -32,10 +33,12 @@ const editableTarget: SettingTarget = {scope: 'core', key: 'fontSize'};
 import {rendererEvent} from '../testUtils/renderer-event';
 
 const trustedEvent = rendererEvent();
+const documents = createRendererDocumentRegistry();
+documents.registerRenderer(trustedEvent.sender, trustedEvent.sender.mainFrame.url);
 
 let handlers: Map<string, IpcHandleListener>;
 let calls: string[];
-let registerSettingsIpcHandlers: (service: SettingsService) => void;
+let registerSettingsIpcHandlers: typeof import('../../app/settings/settings-ipc').registerSettingsIpcHandlers;
 
 const serviceDouble = (): SettingsService => ({
   readSnapshot: () => {
@@ -79,9 +82,13 @@ beforeEach(() => {
   calls = [];
 });
 
+const register = (service: SettingsService) => {
+  registerSettingsIpcHandlers(service, getElectronMock().ipcMain, documents.ownsDocument);
+};
+
 test.serial('a service refusal crosses the IPC boundary with its reason intact', async () => {
   const refusal: SettingsWriteOutcome = {kind: 'failed', reason: 'user-config-unreadable'};
-  registerSettingsIpcHandlers({
+  register({
     readSnapshot: () => SNAPSHOT,
     resetValue: async () => refusal,
     setValue: async () => refusal
@@ -97,7 +104,7 @@ test.serial('a service refusal crosses the IPC boundary with its reason intact',
 test.serial('an unreadable file reaches the renderer as a refusal', async () => {
   const harness = harnessWithFile('{config: {fontSize: 14}}');
   harness.port.queueFault('readText', 'EACCES');
-  registerSettingsIpcHandlers(harness.service);
+  register(harness.service);
 
   const outcome = await handlerFor('settings:setValue')(trustedEvent, editableTarget, 16);
 
@@ -106,7 +113,7 @@ test.serial('an unreadable file reaches the renderer as a refusal', async () => 
 });
 
 test.serial('registers a handler for each settings command', () => {
-  registerSettingsIpcHandlers(serviceDouble());
+  register(serviceDouble());
 
   expect([...handlers.keys()].toSorted()).toEqual(['settings:getSnapshot', 'settings:resetValue', 'settings:setValue']);
 });
@@ -144,7 +151,7 @@ for (const refusal of REFUSAL_CASES) {
   // Serial: these cases share the module-level `calls` log, so running them
   // concurrently would let one case observe another case's service call.
   test.serial(refusal.name, async () => {
-    registerSettingsIpcHandlers(serviceDouble());
+    register(serviceDouble());
 
     const outcome = await handlerFor(refusal.channel)(trustedEvent, ...refusal.args);
 
@@ -154,7 +161,7 @@ for (const refusal of REFUSAL_CASES) {
 }
 
 test.serial('an editable target reaches the service, and the snapshot is read through', async () => {
-  registerSettingsIpcHandlers(serviceDouble());
+  register(serviceDouble());
 
   const outcome = await handlerFor('settings:setValue')(trustedEvent, editableTarget, 16);
 
