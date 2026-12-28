@@ -2,11 +2,11 @@
 import type {DesktopWindowOpenBinding} from './desktop-opens';
 import type {DesktopSshLaunchPortFactory} from './desktop-ssh-launch';
 import type {WindowLaunchFailureFactory} from './launch-failure';
-import {installDevExtensions} from './dev-extensions';
+import {developmentTools, installDevExtensions} from './dev-extensions';
 import path from 'node:path';
 
 import {initialize as remoteInitialize} from '@electron/remote/main';
-import {app, BrowserWindow, Menu, screen} from 'electron';
+import {app, BrowserWindow, Menu, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
 import type {VelocettyRuntimeGlobals} from '../typings/runtime-globals';
@@ -257,7 +257,13 @@ export const startMainProcess = ({
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
-    installDevExtensions(isDev)
+    installDevExtensions({
+      isDev,
+      forceDownload: Boolean(process.env.UPGRADE_EXTENSIONS),
+      source: () => developmentTools(app.getAppPath()),
+      registry: () => session.defaultSession.extensions,
+      warn: (error) => console.warn('DevTools extension install failed:', error)
+    })
       .then(() => {
         function createWindow(
           fn?: (win: BrowserWindow) => void,

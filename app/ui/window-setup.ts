@@ -1,9 +1,6 @@
 /** @file Adapt window configuration and directory selection to the Electron host. */
-import type {BrowserWindowConstructorOptions} from 'electron';
 import type {configOptions} from '@shared/types/config';
 import type Session from '../session';
-import isDev from 'electron-is-dev';
-import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 import {
   launchWorkingDirectory as selectLaunchDirectory,
   preservedWorkingDirectory as selectPreservedDirectory
@@ -11,33 +8,7 @@ import {
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
-import {icon, homeDirectory} from '../config/paths';
-
-/** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
-export function createWindowOptions(
-  cfg: configOptions,
-  options: BrowserWindowConstructorOptions
-): BrowserWindowConstructorOptions {
-  return {
-    minWidth: 370,
-    minHeight: 190,
-    backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
-    titleBarStyle: 'hiddenInset',
-    title: 'Hyper.app',
-    // we want to go frameless on Windows and Linux
-    frame: process.platform === 'darwin',
-    transparent: process.platform === 'darwin',
-    icon,
-    show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
-    acceptFirstMouse: true,
-    webPreferences: {
-      nodeIntegration: true,
-      navigateOnDragDrop: true,
-      contextIsolation: false
-    },
-    ...options
-  };
-}
+import {homeDirectory} from '../config/paths';
 
 /** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory, argv, platform). */
 export function launchWorkingDirectory(

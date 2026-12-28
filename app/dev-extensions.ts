@@ -1,14 +1,27 @@
 /** @file Install optional development tools without blocking application startup. */
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {app, session} from 'electron';
 import {isString} from './utils/runtime-guards';
 
-/** Example: installDevExtensions(false) resolves without downloading extensions. */
-export async function installDevExtensions(isDev: boolean) {
-  if (!isDev) {
-    return [];
-  }
+type ExtensionSource = Readonly<{
+  ids: readonly string[];
+  download: (id: string, forceDownload: boolean) => Promise<string>;
+}>;
+
+type ExtensionHost = Readonly<{
+  isDev: boolean;
+  forceDownload: boolean;
+  source: () => Promise<ExtensionSource>;
+  registry: () => {
+    getExtension: (id: string) => {id: string} | null | undefined;
+    removeExtension: (id: string) => void;
+    loadExtension: (folder: string, options: {allowFileAccess: boolean}) => Promise<{name: string}>;
+  };
+  warn: (error: unknown) => void;
+}>;
+
+/** Example: developmentTools(app.getAppPath()) resolves the packaged downloader on demand. */
+export async function developmentTools(appPath: string): Promise<ExtensionSource> {
   const {REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS} = await import('electron-devtools-installer');
   // electron-devtools-installer 3.x does not re-export this helper from its
   // public API, so it is reached through the package's `dist` subpath. That
@@ -19,22 +32,27 @@ export async function installDevExtensions(isDev: boolean) {
   // as this app does for its other CommonJS-only dependencies, keeps the
   // declared and actual shapes in agreement.
   const downloadChromeExtension: typeof import('electron-devtools-installer/dist/downloadChromeExtension.js')['default'] =
-    createRequire(path.resolve(app.getAppPath(), 'start.js'))(
+    createRequire(path.resolve(appPath, 'start.js'))(
       'electron-devtools-installer/dist/downloadChromeExtension.js'
     ).default;
 
-  const extensions = [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS];
-  const forceDownload = Boolean(process.env.UPGRADE_EXTENSIONS);
+  const ids = [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS].map((tool) => (isString(tool) ? tool : tool.id));
+  return {ids, download: downloadChromeExtension};
+}
 
+/** Example: a production host skips both the package loader and the session registry. */
+export async function installDevExtensions(host: ExtensionHost) {
+  if (!host.isDev) return [];
+  const {ids, download} = await host.source();
+  const registry = host.registry();
   const results = await Promise.allSettled(
-    extensions.map(async (extensionReference) => {
-      const extensionId = isString(extensionReference) ? extensionReference : extensionReference.id;
-      const extensionFolder = await downloadChromeExtension(extensionId, forceDownload);
-      const installedExtension = session.defaultSession.extensions.getExtension(extensionId);
+    ids.map(async (extensionId) => {
+      const extensionFolder = await download(extensionId, host.forceDownload);
+      const installedExtension = registry.getExtension(extensionId);
       if (installedExtension) {
-        session.defaultSession.extensions.removeExtension(extensionId);
+        registry.removeExtension(extensionId);
       }
-      const loadedExtension = await session.defaultSession.extensions.loadExtension(extensionFolder, {
+      const loadedExtension = await registry.loadExtension(extensionFolder, {
         allowFileAccess: true
       });
       return loadedExtension.name;
@@ -44,7 +62,7 @@ export async function installDevExtensions(isDev: boolean) {
   for (const result of results) {
     if (result.status === 'rejected') {
       // DevTools installs can fail on Linux arm64; don't block the app from opening.
-      console.warn('DevTools extension install failed:', result.reason);
+      host.warn(result.reason);
     }
   }
 

@@ -9,7 +9,9 @@ import isDev from 'electron-is-dev';
 import {v4 as uuidv4} from 'uuid';
 import {parseSessionExtraOptions, InvalidSessionExtraOptionsError} from './session-options';
 import {bindWindowActivation, type WindowActivationPorts, type WindowSessionOptions} from './window-activation';
-import {createWindowOptions, launchWorkingDirectory, preservedWorkingDirectory} from './window-setup';
+import {icon} from '../config/paths';
+import {createWindowOptions} from './window-options';
+import {launchWorkingDirectory, preservedWorkingDirectory} from './window-setup';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
@@ -131,7 +133,9 @@ function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: con
 function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: configOptions, profileName: string) {
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
+  const debug = Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG);
+  const options = createWindowOptions(cfg, options_, {platform: process.platform, debug, isDev, icon});
+  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(options));
   window.profileName = profileName;
   remoteEnable(window.webContents);
   window.uid = classOpts.uid;
