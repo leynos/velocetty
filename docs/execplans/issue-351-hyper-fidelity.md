@@ -101,8 +101,14 @@ surfaces. Check their bases before each edit.
   The first probe did not establish blur; the second used an app-owned helper
   window and confirmed the main window lost focus.
 - [x] 2026-12-28. Add native packaged focus and fullscreen observation to the
-  existing macOS and Windows build jobs. The focused Linux Xvfb probe passes;
-  native CI artefacts and review remain pending.
+  existing macOS and Windows build jobs. The Linux Xvfb probe passed.
+- [x] 2026-12-28. Inspect the
+      [native CI run at 802c8edd](https://github.com/leynos/velocetty/actions/runs/52333079924).
+  Windows artefact `18066616475` and macOS artefact `18066362272` both record
+  900 × 600 focused and blurred, 1024 × 768 fullscreen and 900 × 600 restored.
+  The four crops per platform cover 69 and 35 CSS pixels of application chrome
+  respectively. They exclude the operating system's window decorations. Both
+  build jobs passed.
 - [ ] Verify native surfaces on macOS and Windows.
 
 ## Surprises & discoveries
