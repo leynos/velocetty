@@ -147,6 +147,11 @@
   ],
   "deviations": [0, 0],
   "tolerance": 0,
+  "provenance": {
+    "hostAndControl": "Ibara 2026-12-28 02:00 UTC, packaged software Canvas",
+    "applicationOnlyRerun": "2e38dafa",
+    "matchingTrial": "packaged-wayland"
+  },
   "control": {
     "changed": 72368,
     "rejected": true
