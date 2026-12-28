@@ -69,7 +69,7 @@ const logSettingsLine = (message: string): void => console.error(message);
 
 // expose to plugins
 app.config = config;
-app.plugins = {...plugins, ...windowCssCommands(plugins.onWindowClass, inspectPluginCss, readPluginCss)};
+app.plugins = {...plugins, ...windowCssCommands(plugins, inspectPluginCss, readPluginCss)};
 app.getWindows = () => new Set(windowSet); // return a clone
 
 // function to retrieve the last focused window in windowSet;

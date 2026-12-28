@@ -537,8 +537,9 @@ before notifying. The `getDeprecatedConfig` query reads the snapshot without
 running decorators or sending notifications.
 
 Window hooks can enable CSS after initial inspection. The window command
-refreshes findings after those hooks run and before renderer startup. Reads of
-decorated configuration cannot change the snapshot or send CSS warnings.
+refreshes findings after `onWindowClass` and `onWindow`, including the
+`onWindow` call on each successful plug-in reload. Reads of decorated
+configuration cannot change the snapshot or send CSS warnings.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
