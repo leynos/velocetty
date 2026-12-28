@@ -2017,9 +2017,24 @@ path.
 The fast lane in `test/e2e/electron.e2e.test.ts` and the seeded probe in
 `test/e2e/renderer-console.e2e.test.ts` share `test/e2e/spawn-output.ts`. Its
 `setupSpawnOutputHandlers` attaches the tracker to both child streams.
-`createSpawnOutputTracker` accumulates partial writes before matching. It parses
-`[e2e][renderer-error]` lines with `extractRendererErrorMessage` and excludes
-messages recognized by `isNonCriticalRendererError`.
+`createSpawnOutputTracker` decodes stdout and stderr independently so a warning
+on one pipe cannot interrupt an error marker on the other. Use `hasOutput` for
+launch markers and `getDiagnosticOutput` for complete lines across both pipes.
+Reserve the interleaved `getOutput` for debugging.
+
+The following modules in `test/e2e/` support those checks.
+
+- `spawn-lifecycle.ts` controls the child process. It exports `sandboxArgs`,
+  `waitForSpawnLaunch`, `waitForOptionalLaunchMarker`, `waitForStability` and
+  `cleanupSpawnedProcess`. The tracker in `spawn-output.ts` owns the output.
+- `spawn-diagnostics.ts` builds packaged and development timeout reports from
+  the per-stream markers, child state and raw output tail.
+- The tracker calls `criticalRendererErrors` in `renderer-error-detection.ts`
+  to extract critical messages from `[e2e][renderer-error]` lines without
+  launching Electron. It imports `extractRendererErrorMessage` and
+  `isNonCriticalRendererError` from `electron-e2e-helpers.ts`.
+- `console-probe.mjs` drives the seeded warning and error in a disposable
+  Electron window for `renderer-console.e2e.test.ts`.
 
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
