@@ -53,3 +53,13 @@ export async function persistJsonReport(
   const serialized = JSON.stringify(report);
   await write(file, serialized);
 }
+
+/** Example: saveEndpoint('tab', reference) retains the positive and negative controls. */
+export async function saveEndpoint(
+  prefix: string,
+  reference: {first: Buffer; withoutB: Buffer},
+  write: BinaryFileWriter = writeBinaryFile
+) {
+  await write(`${prefix}-reference.png`, reference.first);
+  await write(`${prefix}-without-b.png`, reference.withoutB);
+}

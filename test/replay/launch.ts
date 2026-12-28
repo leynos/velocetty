@@ -32,7 +32,7 @@ type BuildIdentity = Readonly<{
   artifact: Readonly<{kind: 'app.asar' | 'renderer/bundle.js'; path: string; sha256: string}>;
   xterm: Readonly<{generation: Revision; capabilities: RuntimeCapabilities}>;
 }>;
-type Probe = Pick<ProbeArguments, 'destination' | 'revision' | 'rounds'> & {
+export type Probe = Pick<ProbeArguments, 'destination' | 'revision' | 'rounds'> & {
   page: Page;
   app: ElectronApplication;
   actual: Renderer;
@@ -103,7 +103,8 @@ async function identifyBuild(
   app: ElectronApplication,
   page: Page,
   entry: string,
-  expectedGeneration: Revision
+  expectedGeneration: Revision,
+  digest: typeof sha256File
 ): Promise<BuildIdentity> {
   const location = await app.evaluate(({app: electron}) => ({
     appPath: electron.getAppPath(),
@@ -114,7 +115,7 @@ async function identifyBuild(
     throw new Error(`Expected packaged=${expectedPackaged}, running packaged=${location.packaged}`);
   }
   const artifactPath = artifactPathFor(entry, location.appPath);
-  const sha256 = await sha256File(artifactPath);
+  const sha256 = await digest(artifactPath);
   const capabilities = await page.evaluate(() => {
     const {term} = globalThis.__baudProbe;
     return {
@@ -134,11 +135,8 @@ async function identifyBuild(
   };
 }
 
-/** Example: runProbe captures a single isolated application with the requested renderer. */
-export async function runProbe(options: ProbeArguments, work: (probe: Probe) => Promise<void>) {
-  const {destination, entry, binary, renderer} = options;
-  await mkdir(destination);
-  const profile = await createIsolatedE2EEnvironment();
+type FilmstripProfile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
+async function seedProfile(profile: FilmstripProfile, renderer: Renderer) {
   await profile.seedFile({
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
@@ -155,22 +153,53 @@ export async function runProbe(options: ProbeArguments, work: (probe: Probe) => 
       localPlugins: []
     })
   });
-  const app = await _electron.launch({
-    executablePath: binary,
-    args: ['--no-sandbox', '--use-angle=swiftshader', ...(entry === 'packaged' ? [] : [entry])],
-    env: {...profile.env, RUN_E2E: '1'}
-  });
+}
+
+export const filmstripLaunch = {
+  createProfile: createIsolatedE2EEnvironment,
+  mkdir,
+  seedProfile,
+  digest: sha256File,
+  launch: _electron.launch.bind(_electron),
+  identifyBuild,
+  waitForRendererReady,
+  installProbe,
+  detectRenderer
+};
+
+/** Example: runProbe(options, work, filmstripLaunch) cleans up even when identification fails. */
+export async function runProbe(
+  options: ProbeArguments,
+  work: (probe: Probe) => Promise<void>,
+  ports: typeof filmstripLaunch
+) {
+  const {destination, entry, binary, renderer} = options;
+  await ports.mkdir(destination);
+  const profile = await ports.createProfile();
   try {
-    const page = await app.firstWindow({timeout: 90_000});
-    await waitForRendererReady(page, 45_000);
-    await installProbe(page);
-    await page.waitForTimeout(1500);
-    const build = await identifyBuild(app, page, entry, options.revision);
-    const actual = await detectRenderer(page);
-    requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
-    await work({page, app, destination, actual, revision: build.xterm.generation, rounds: options.rounds, build});
+    await ports.seedProfile(profile, renderer);
+    const app = await ports.launch({
+      executablePath: binary,
+      args: ['--no-sandbox', '--use-angle=swiftshader', ...(entry === 'packaged' ? [] : [entry])],
+      env: {...profile.env, RUN_E2E: '1'}
+    });
+    try {
+      const page = await app.firstWindow({timeout: 90_000});
+      await ports.waitForRendererReady(page, 45_000);
+      const uninstall = await ports.installProbe(page);
+      try {
+        await page.waitForTimeout(1500);
+        const build = await ports.identifyBuild(app, page, entry, options.revision, ports.digest);
+        const actual = await ports.detectRenderer(page);
+        requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
+        await work({page, app, destination, actual, revision: build.xterm.generation, rounds: options.rounds, build});
+      } finally {
+        await uninstall();
+      }
+    } finally {
+      await app.close();
+    }
   } finally {
-    await app.close();
     await profile.cleanup();
   }
 }

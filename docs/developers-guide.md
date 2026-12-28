@@ -2174,7 +2174,7 @@ xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.
 ```
 
 The synchronized replay uses the following boundaries under `test/replay/`. The
-tests in `test/unit/filmstrip-architecture.test.ts` check these ports.
+tests in `test/unit/filmstrip-report.test.ts` check these ports.
 
 - `filmstrip.ts` defines the split writes, parser checkpoints, endpoint
   comparison and timing rules. `filmstrip-capture.ts` polls an injected capture
