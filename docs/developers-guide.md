@@ -855,15 +855,21 @@ accepts only HTTP and HTTPS links. A rejected link leaves the notification text
 visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
 `activateWebLink` to check the destination again on click.
 
-The SSH activation path starts in `app/desktop-opens.ts` before asynchronous
+[ADR 017](adrs/adr-0017-ssh-desktop-activation.md) records the choice of system
+client and notification link policy. The SSH activation path starts with
+`registerDesktopOpens` in `app/desktop-opens.ts` before asynchronous
 configuration. Windows and Linux start separate processes. Each checks its own
 final launch argument for an `ssh://` prefix with `sshArgument` in
 `app/utils/ssh-arguments.ts`. The URL parser rejects more than 2048 characters.
 There is no single-instance lock. macOS delivers `open-url`. In
 `app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
-platform and system root. `sshLaunch` validates the URL and supplies separate
-arguments for the selected executable. A refusal leaves the default session
-available.
+platform and system root. `inspectSshAddress` in `app/utils/ssh-address.ts`
+validates the URL. `inspectSshLaunch` supplies separate arguments for the
+selected executable. A refusal leaves the default session available.
+
+`createLaunchFailureReporter` in `app/launch-failure.ts` coalesces requests for
+local recovery. In `app/utils/launch-diagnostics.ts`, `failureKind` classifies
+errors and `reportRecovery` records bounded recovery outcomes.
 
 `app/window-opens.ts` owns the process queue. Its `bind` method associates a
 window with the main-process session factory. Window creation, full navigation

@@ -15,3 +15,6 @@ OpenSSH starts, a failed connection never triggers a local shell retry.
 Notification links accept HTTP and HTTPS only. Other destinations are removed
 while the message remains visible. See the
 [user guide](users-guide.md#opening-ssh-links).
+
+[ADR 017](adrs/adr-0017-ssh-desktop-activation.md) explains how Velocetty
+selects a terminal for these links and handles launch failures.
