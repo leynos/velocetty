@@ -4,14 +4,27 @@
  * adapters keep file writes, parser assertions and logging outside this loop.
  */
 import {createHash} from 'node:crypto';
+import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {pollForStableFinal} from './filmstrip-capture';
 import {filmstripWrites, matchesFinal, expectedCheckpoints, requireRendererMatch, type JsonObject} from './filmstrip';
 import {parseProbeArguments, runProbe, filmstripLaunch, type Probe} from './launch';
 import {detectRenderer} from './filmstrip-queries';
-import {saveEndpoint, persistFilmstripFrames, type CapturedFrame} from './filmstrip-persistence';
-import {finishFilmstripCycle} from './filmstrip-report';
+import {
+  saveEndpoint,
+  persistFilmstripFrames,
+  persistJsonReport,
+  type BinaryFileWriter,
+  type CapturedFrame,
+  type TextFileWriter
+} from './filmstrip-persistence';
+import {
+  finishFilmstripCycle,
+  reportComparisonToConsole,
+  type ComparisonReporter,
+  type JsonReportWriter
+} from './filmstrip-report';
 import {hide} from './surfaces';
 
 const deadlineMs = 1000;
@@ -139,17 +152,29 @@ export async function captureRecord(
 }
 
 type Mode = 'initial' | 'resize' | 'restored';
-type ScenarioPorts = {
+export type ScenarioPorts = {
   restoreTab: () => Promise<void>;
   resize: (columns: number) => Promise<void>;
+  settle: (milliseconds: number) => Promise<void>;
   renderer: () => ReturnType<typeof detectRenderer>;
   terminal: TerminalCapture;
 };
 
+export type FilmstripEvidencePorts = Readonly<{
+  writePng: BinaryFileWriter;
+  writeJson: JsonReportWriter;
+  report: ComparisonReporter;
+}>;
+export type RunScenarioPorts = Readonly<{scenario: ScenarioPorts; evidence: FilmstripEvidencePorts}>;
+
 /** Example: the restored pair must use the same active renderer after a tab switch. */
 export async function observePair(mode: Mode, actual: Probe['actual'], ports: ScenarioPorts) {
-  if (mode === 'restored') await ports.restoreTab();
+  if (mode === 'restored') {
+    await ports.restoreTab();
+    await ports.settle(1000);
+  }
   await ports.resize(mode === 'initial' ? 18 : 12);
+  await ports.settle(750);
   requireRendererMatch(actual, await ports.renderer());
   const reference = await endpointReference(ports.terminal);
   const controlCapture = await captureRecord(ports.terminal, false, reference.hash);
@@ -161,12 +186,13 @@ type Pair = Awaited<ReturnType<typeof observePair>>;
 async function savePair(
   {actual, revision, build}: Probe,
   {prefix, mode, epochMs}: {prefix: string; mode: Mode; epochMs: number},
-  {reference, controlCapture, syncCapture}: Pair
+  {reference, controlCapture, syncCapture}: Pair,
+  evidence: FilmstripEvidencePorts
 ) {
-  await saveEndpoint(prefix, reference);
+  await saveEndpoint(prefix, reference, evidence.writePng);
   const endpointHash = reference.hash;
-  const control = await persistFilmstripFrames(`${prefix}-control`, controlCapture.frames);
-  const synchronized = await persistFilmstripFrames(`${prefix}-sync`, syncCapture.frames);
+  const control = await persistFilmstripFrames(`${prefix}-control`, controlCapture.frames, evidence.writePng);
+  const synchronized = await persistFilmstripFrames(`${prefix}-sync`, syncCapture.frames, evidence.writePng);
   const report = {
     actual,
     revision,
@@ -180,14 +206,17 @@ async function savePair(
     sync: synchronized,
     syncFinalObservation: syncCapture.finalObservation
   } satisfies JsonObject;
-  await finishFilmstripCycle({
-    reportFile: `${prefix}.json`,
-    report,
-    mode,
-    control,
-    synchronized,
-    revision
-  });
+  await finishFilmstripCycle(
+    {
+      reportFile: `${prefix}.json`,
+      report,
+      mode,
+      control,
+      synchronized,
+      revision
+    },
+    {writeJson: evidence.writeJson, report: evidence.report}
+  );
 }
 
 function scenarioPorts({page, app}: Probe, clock: Pick<Performance, 'now'>): ScenarioPorts {
@@ -195,12 +224,11 @@ function scenarioPorts({page, app}: Probe, clock: Pick<Performance, 'now'>): Sce
     async restoreTab() {
       const restore = await hide(page, app, 'hidden');
       await restore();
-      await page.waitForTimeout(1000);
     },
     async resize(columns) {
       await page.evaluate((cols) => globalThis.__baudProbe.term.resize(cols, 4), columns);
-      await page.waitForTimeout(750);
     },
+    settle: (milliseconds) => page.waitForTimeout(milliseconds),
     renderer: () => detectRenderer(page),
     terminal: {
       write: (data) => write(page, data),
@@ -211,18 +239,37 @@ function scenarioPorts({page, app}: Probe, clock: Pick<Performance, 'now'>): Sce
 }
 
 /** Example: record an initial, resized and restored pair for each requested round. */
-export async function runScenarios(probe: Probe, clock: Pick<Performance, 'now' | 'timeOrigin'>) {
-  const ports = scenarioPorts(probe, clock);
+export async function runScenarios(
+  probe: Probe,
+  clock: Pick<Performance, 'now' | 'timeOrigin'>,
+  ports: RunScenarioPorts
+) {
   for (let cycle = 0; cycle < probe.rounds; cycle += 1) {
     for (const mode of ['initial', 'resize', 'restored'] as const) {
-      const pair = await observePair(mode, probe.actual, ports);
+      const pair = await observePair(mode, probe.actual, ports.scenario);
       const prefix = path.join(probe.destination, `${cycle}-${mode}`);
-      await savePair(probe, {prefix, mode, epochMs: clock.timeOrigin}, pair);
+      await savePair(probe, {prefix, mode, epochMs: clock.timeOrigin}, pair, ports.evidence);
     }
   }
 }
 
+const writePng: BinaryFileWriter = (file, content) => writeFile(file, content);
+const writeText: TextFileWriter = (file, content) => writeFile(file, content);
+const productionEvidencePorts: FilmstripEvidencePorts = {
+  writePng,
+  writeJson: (file, report) => persistJsonReport(file, report, writeText),
+  report: reportComparisonToConsole
+};
+
 if (import.meta.main) {
   const options = parseProbeArguments(process.argv.slice(2));
-  await runProbe(options, (probe) => runScenarios(probe, performance), filmstripLaunch);
+  await runProbe(
+    options,
+    (probe) =>
+      runScenarios(probe, performance, {
+        scenario: scenarioPorts(probe, performance),
+        evidence: productionEvidencePorts
+      }),
+    filmstripLaunch
+  );
 }

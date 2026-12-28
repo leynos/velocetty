@@ -80,6 +80,15 @@ test('reject exposed clear, missing positive control and late observation', () =
   expect(() => verifyPair(control, atomic, true)).toThrow('window');
 });
 
+test('a partial-only change is exposed in strict and non-strict comparisons', () => {
+  const partialOnly = strip('AAPB');
+  const control = strip('ACPB');
+
+  expect(classify(partialOnly)).toMatchObject({exposed: true, intermediate: true});
+  expect(() => verifyPair(control, partialOnly, true)).toThrow('Partial frame visible');
+  expect(verifyPair(control, partialOnly, false)).toMatchObject({exposed: true, intermediate: true});
+});
+
 test('a commit first seen after the deadline is not an atomic pass', () => {
   const sync = strip('AAAB');
   sync[3].captureCompletedAtMs = 1000;
@@ -198,12 +207,12 @@ for (const synchronized of [true, false]) {
   test(`preserves split writes for synchronized=${synchronized}`, () => {
     expect(filmstripWrites(synchronized)).toEqual({
       initial: '\x1B[?25l\x1B[2J\x1B[HSTABLE A',
-      begin: (synchronized ? '\x1B[?2026h' : '') + '\x1B[',
+      begin: `${synchronized ? '\x1B[?2026h' : ''}\x1B[`,
       clear: '2J\x1B[H',
       prefix: 'READY ',
       leadingByte: [195],
       trailingByte: [169],
-      end: ' B' + (synchronized ? '\x1B[?2026l' : '')
+      end: ` B${synchronized ? '\x1B[?2026l' : ''}`
     });
   });
 }

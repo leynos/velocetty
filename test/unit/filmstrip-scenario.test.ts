@@ -5,7 +5,14 @@ import type {ElectronApplication, Page} from 'playwright';
 import {liveContexts} from '../replay/contexts';
 import {verifyPair} from '../replay/filmstrip';
 import {detectRenderer} from '../replay/filmstrip-queries';
-import {filmstripLaunch, parseProbeArguments, runProbe, type RuntimeCapabilities} from '../replay/launch';
+import {artifactPathFor, createBuildIdentityReader} from '../replay/filmstrip-build-identity';
+import {
+  filmstripLaunch,
+  parseProbeArguments,
+  runProbe,
+  type RunProbePorts,
+  type RuntimeCapabilities
+} from '../replay/launch';
 import {observePair} from '../replay/synchronized';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
@@ -19,6 +26,9 @@ function scenario(hashes = 'XBBACPBBAAABB') {
     },
     resize: async (cols: number) => {
       events.push(`resize ${cols}`);
+    },
+    settle: async (milliseconds: number) => {
+      events.push(`settle ${milliseconds}`);
     },
     renderer: async () => {
       events.push('renderer');
@@ -83,7 +93,7 @@ function launchPorts(capabilities: RuntimeCapabilities, detectedRenderer: 'webgl
       events.push('profile:cleanup');
     }
   } satisfies Awaited<ReturnType<typeof filmstripLaunch.createProfile>>;
-  const ports: typeof filmstripLaunch = {
+  const ports: RunProbePorts = {
     ...filmstripLaunch,
     createProfile: async () => {
       events.push('profile:create');
@@ -95,14 +105,14 @@ function launchPorts(capabilities: RuntimeCapabilities, detectedRenderer: 'webgl
     seedProfile: async () => {
       events.push('profile:seed');
     },
-    digest: async (file) => {
-      events.push(`digest:${file}`);
-      return 'fake-sha256';
-    },
     launch: async () => {
       events.push('app:launch');
       return app;
     },
+    identifyBuild: createBuildIdentityReader(async (file) => {
+      events.push(`digest:${file}`);
+      return 'fake-sha256';
+    }),
     waitForRendererReady: async () => {
       events.push('renderer:ready');
     },
@@ -125,8 +135,9 @@ for (const mode of ['initial', 'resize', 'restored'] as const) {
     const {ports, events, writes} = scenario();
     const {reference, controlCapture, syncCapture} = await observePair(mode, 'dom', ports);
     expect(events).toEqual([
-      ...(mode === 'restored' ? ['hide', 'restore'] : []),
+      ...(mode === 'restored' ? ['hide', 'restore', 'settle 1000'] : []),
       mode === 'initial' ? 'resize 18' : 'resize 12',
+      'settle 750',
       'renderer'
     ]);
     expect(reference.hash).toBe('B');
@@ -155,7 +166,7 @@ test('restored mode waits for hide and tab restoration before resizing', async (
   releaseRestore();
   await pending;
 
-  expect(events.slice(0, 4)).toEqual(['hide', 'restore', 'resize 12', 'renderer']);
+  expect(events.slice(0, 6)).toEqual(['hide', 'restore', 'settle 1000', 'resize 12', 'settle 750', 'renderer']);
 });
 
 test('a renderer switch stops capture before the terminal receives any bytes', async () => {
@@ -198,7 +209,7 @@ test('runProbe rejects a runtime revision mismatch and closes both owned resourc
     'probe:install',
     'page:wait:1500',
     'app:location',
-    'digest:/fake/app/renderer/bundle.js',
+    `digest:${artifactPathFor('dev', '/fake/app')}`,
     'page:capabilities',
     'probe:uninstall',
     'app:close',
