@@ -66,6 +66,22 @@ function createWindowOptions(
   };
 }
 
+/** Example: bind the title bar controls once when the window opens. */
+function registerWindowControls(rpc: ReturnType<typeof createRPC>, window: BrowserWindow) {
+  rpc.on('unmaximize', () => {
+    window.unmaximize();
+  });
+  rpc.on('maximize', () => {
+    window.maximize();
+  });
+  rpc.on('minimize', () => {
+    window.minimize();
+  });
+  rpc.on('close', () => {
+    window.close();
+  });
+}
+
 /** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
 function createOutputRouter(
   rpc: ReturnType<typeof createRPC>,
@@ -188,15 +204,7 @@ export function newWindow(
     ports: windowSessionPorts()
   });
 
-  rpc.on('unmaximize', () => {
-    window.unmaximize();
-  });
-  rpc.on('maximize', () => {
-    window.maximize();
-  });
-  rpc.on('minimize', () => {
-    window.minimize();
-  });
+  registerWindowControls(rpc, window);
   rpc.on('open external', ({url}) => {
     void shell.openExternal(url);
   });
@@ -219,9 +227,6 @@ export function newWindow(
   window.on('move', () => {
     const position = window.getPosition();
     rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
-  });
-  rpc.on('close', () => {
-    window.close();
   });
   rpc.on('command', (command) => {
     const focusedWindow = BrowserWindow.getFocusedWindow();
