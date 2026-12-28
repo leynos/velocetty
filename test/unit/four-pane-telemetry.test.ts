@@ -78,6 +78,10 @@ test('the interval snapshot resets callback latencies and peak parser bytes', as
 
 test('pane sampling excludes off-screen terminals without registering them', async () => {
   const oldRegistry = globalThis.measuredPanes;
+  const oldMount = globalThis.fourPaneMount;
+  const oldReader = globalThis.fourPaneGeneration;
+  const oldGenerations = globalThis.fourPaneTerminalGenerations;
+  const oldGenerationCounter = globalThis.nextFourPaneTerminalGeneration;
   const oldDpr = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
   const mountedTerm = z
     .custom<Terminal>((candidate) => z.object({buffer: z.object({active: z.object({})})}).safeParse(candidate).success)
@@ -95,7 +99,8 @@ test('pane sampling excludes off-screen terminals without registering them', asy
     .parse({
       __reactFiber$test: {
         stateNode: {
-          term: mountedTerm
+          term: mountedTerm,
+          props: {uid: 'test-terminal'}
         }
       },
       querySelector: () => null
@@ -109,9 +114,7 @@ test('pane sampling excludes off-screen terminals without registering them', asy
   };
   const page = z
     .custom<Page>((candidate) => z.object({locator: z.function()}).safeParse(candidate).success)
-    .parse({
-      locator: () => ({all: async () => [active, hidden]})
-    });
+    .parse({evaluate: async (run: () => void) => run(), locator: () => ({all: async () => [active, hidden]})});
   try {
     globalThis.measuredPanes = undefined;
     Object.defineProperty(globalThis, 'devicePixelRatio', {value: 1, configurable: true});
@@ -124,6 +127,10 @@ test('pane sampling excludes off-screen terminals without registering them', asy
     expect(registeredTerm(host)).toBe(mountedTerm);
   } finally {
     globalThis.measuredPanes = oldRegistry;
+    globalThis.fourPaneMount = oldMount;
+    globalThis.fourPaneGeneration = oldReader;
+    globalThis.fourPaneTerminalGenerations = oldGenerations;
+    globalThis.nextFourPaneTerminalGeneration = oldGenerationCounter;
     if (oldDpr) Object.defineProperty(globalThis, 'devicePixelRatio', oldDpr);
     else Reflect.deleteProperty(globalThis, 'devicePixelRatio');
   }

@@ -109,6 +109,8 @@ test('counter mapping retains missing totals and parser callback latency before 
 test('reject missing work, unknown renderers, over-cap contexts and partial recovery', () => {
   const markers = ['▘▝▖▗', 'notcurses-demo', 'BAUD-CHAFA-2', 'EffectRegistry Demo'];
   const panes = markers.map((line) => ({lines: [line], webgl: false, canvas: false, dom: true}));
+  panes[3]?.lines.push('Click buttons to see effects! Mouse support enabled.');
+  panes[3]?.lines.push('Controls: 1/2/3 - Click buttons, c - Clear message, q/Esc - Quit');
   expect(runningWorkloads(panes)).toBe(true);
   expect(runningWorkloads(panes.slice(0, 3))).toBe(false);
   expect(runningWorkloads(panes.toReversed())).toBe(false);
@@ -118,6 +120,19 @@ test('reject missing work, unknown renderers, over-cap contexts and partial reco
   expect(() => requirePanes(panes, 1)).toThrow('renderer');
   expect(() => requireRecovery([true, true, true, false])).toThrow('recover');
   expect(() => requireRecovery([true, true, true])).toThrow('recover');
+});
+
+test('workload startup waits for the dashboard controls, not only its title', () => {
+  const markers = ['▘▝▖▗', 'notcurses-demo', 'BAUD-CHAFA-2', 'EffectRegistry Demo'];
+  const panes = markers.map((line) => ({lines: [line]}));
+  expect(runningWorkloads(panes)).toBe(false);
+
+  const dashboard = panes[3];
+  dashboard.lines.push(
+    'Click buttons to see effects! Mouse support enabled.',
+    'Controls: 1/2/3 - Click buttons, c - Clear message, q/Esc - Quit'
+  );
+  expect(runningWorkloads(panes)).toBe(true);
 });
 
 test('each current pane state retains its expected workload checkpoint', () => {

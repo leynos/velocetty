@@ -21,18 +21,26 @@ export function requireTransition({minimized, divider}: Transition) {
   if (divider.before === divider.after) throw new Error('Divider did not move');
 }
 
-const workloads = [/[▘▝▖▗]/u, /notcurses-demo/u, /BAUD-CHAFA-/u, /EffectRegistry Demo/u];
-const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
+export const workloadMarkers = [/[▘▝▖▗]/u, /notcurses-demo/u, /BAUD-CHAFA-/u, /EffectRegistry Demo/u] as const;
+export const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
 
-/** Example: runningWorkloads(state) rejects four idle shells with echoed launch commands. */
+const dashboardReadinessText = [
+  'Click buttons to see effects! Mouse support enabled.',
+  'Controls: 1/2/3 - Click buttons, c - Clear message, q/Esc - Quit'
+] as const;
+
+/** Example: runningWorkloads(state) rejects a dashboard title without its controls. */
 export function runningWorkloads(state: Pick<Pane, 'lines'>[]) {
-  return workloads.every((marker, index) => marker.test(state[index]?.lines.join('\n') ?? ''));
+  const markersVisible = workloadMarkers.every((marker, index) => marker.test(state[index]?.lines.join('\n') ?? ''));
+  if (!markersVisible) return false;
+  const dashboard = state[3]?.lines.join('\n') ?? '';
+  return dashboardReadinessText.every((text) => dashboard.includes(text));
 }
 
 /** Example: requireWorkloadCheckpoints(state) rejects a pane that lost its visible workload checkpoint. */
 export function requireWorkloadCheckpoints(state: Pick<Pane, 'lines'>[]) {
-  if (state.length !== workloads.length) throw new Error('Expected four visible workload checkpoints');
-  const missing = workloads.flatMap((marker, index) =>
+  if (state.length !== workloadMarkers.length) throw new Error('Expected four visible workload checkpoints');
+  const missing = workloadMarkers.flatMap((marker, index) =>
     marker.test(state[index]?.lines.join('\n') ?? '') ? [] : [workloadNames[index]]
   );
   if (missing.length > 0) throw new Error(`Missing visible workload checkpoint: ${missing.join(', ')}`);

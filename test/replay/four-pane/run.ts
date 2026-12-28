@@ -9,6 +9,7 @@ import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/elec
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {samplePanes, captureEvidence} from './observe';
+import {recoverBeforeReporting, submitRecoveryMarker} from './recovery';
 
 const [binary, folder, backend] = process.argv.slice(2);
 if (!binary || !folder || !['gpu-off', 'swiftshader'].includes(backend))
@@ -97,8 +98,13 @@ async function recover({page, app}: Surface) {
     await panes(page).nth(index).click();
     await press(page, 'Control+c');
     await Bun.sleep(400);
-    await page.keyboard.type(`echo RETURN-${index}'-OK'`, {delay: 20});
-    await press(page, 'Enter');
+    await submitRecoveryMarker(
+      {
+        type: (text, options) => page.keyboard.type(text, options),
+        submit: () => press(page, 'Enter')
+      },
+      index
+    );
   }
   await Bun.sleep(1000);
   const state = await samplePanes(page);
@@ -143,8 +149,9 @@ try {
     try {
       await run({page, app});
       if (seconds) {
-        events.push(await soak({page, app, folder, seconds, theme}));
-        await recover({page, app});
+        const result = await soak({page, app, folder, seconds, theme});
+        events.push(result);
+        await recoverBeforeReporting(result.incompleteSamples, () => recover({page, app}));
       }
     } catch (error) {
       events.push({failure: await samplePanes(page).catch(() => [])});

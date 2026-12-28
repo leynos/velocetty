@@ -99,28 +99,60 @@ shell prompts, blank or frozen images and lost writes. Keep the first failing
 sample, its four crops, the corresponding key and the preceding sample as a
 compact reproduction.
 
+Each soak sample also checks a changing content witness in every pane against
+the independent `xterm-screen` capture. The recap block glyphs, Notcurses box
+timer, Chafa frame label and dashboard progress glyphs identify cells in their
+own terminal buffers. The runner compares the before and after buffer cells
+with those same raster cells. Each changed cell must show a material pixel
+change and visible ink. A missing marker, changed grid, stale capture, blank
+cell or mismatched pane makes the sample fail. The three non-dashboard
+witnesses use a 2.5-second polling budget after the dashboard input. Each retry
+compares a new pair of consecutive captures so that a timer restarting between
+demos can become visible again. The runner retains the first complete verified
+pair for each pane within that input sample's retry window. Different panes may
+be verified on different attempts, so the evidence does not claim that all four
+panes painted at the same instant. Each retained checkpoint records its attempt
+number, elapsed time, terminal UID and mount generation, and before/after
+screen-frame SHA-256 digests. Retries only read and capture; they do not send
+another input. The runner never combines cells or deltas from separate pairs.
+Every pane's UID and mount generation must remain stable from before the input
+through the last retry; a change makes the sample incomplete. A capture already
+in progress may finish after the polling deadline. Inspect `rasterAttempts` for
+elapsed times, missing pane indices and identity failures. Sampling can delay
+later interactions and cause them to bunch.
+
+An incomplete presentation is recorded in `incompleteSamples`. The runner
+continues collecting evidence and tries to recover the shells before failing
+the command. This preserves later observations when a brief slide is missed.
+The run cannot pass with any incomplete sample.
+
 The original `inputToTwoFrames` timer remains available as a proxy. The new
 `presentation` distribution measures the elapsed time from sending the key
 through capture of the dashboard status animation. On the pinned registry the
 key starts a 300 ms slide on row nine (zero-based). After two animation frames,
-the probe polls for progress glyphs for up to 900 ms from the keypress. It
-retains the left 80% of that row as `input-N-before.png` and
-`input-N-after.png`. The parser identifies the exact progress-glyph cells; the
-capture is then decoded independently and compared cell by cell. Each expected
-glyph cell must have at least four pixels, covering at least 4% of its area,
-with a material RGB change from the before capture. Changes elsewhere in the
-crop do not count. `response.progressEvidence` records the parser's expected
-cells and the cells confirmed by the raster check. The sample also requires
-stable geometry and a resting-to-sliding parser transition. Missed responses
-remain `null` and increment `unobserved`. Inspect both crops. This is an
-application capture upper bound including automation overhead. It cannot
-measure physical scan-out or prove what a user perceived. A missing observation
-is insufficient evidence of either success or dropped input.
+the probe checks successive parser and raster pairs for up to 900 ms from the
+keypress. A partial paint triggers another capture after 15 ms. Each attempt
+uses the same resting reference and a fresh parser reading. Every expected cell
+must change in one capture. `response.attempts` records the elapsed time and
+result of each capture, including unsuccessful attempts. The probe retains the
+left 80% of that row as `input-N-before.png` and `input-N-after.png`. The
+parser identifies the exact progress-glyph cells; the capture is then decoded
+independently and compared cell by cell. Each expected glyph cell must have at
+least four pixels, covering at least 4% of its area, with a material RGB change
+from the before capture. Changes elsewhere in the crop do not count.
+`response.progressEvidence` records the parser's expected cells and the cells
+confirmed by the raster check. The sample also requires stable geometry and a
+resting-to-sliding parser transition. Missed responses remain `null` and
+increment `unobserved`. Inspect both crops. This is an application capture
+upper bound including automation overhead. It cannot measure physical scan-out
+or prove what a user perceived. A missing observation is insufficient evidence
+of either success or dropped input.
 
 At every recorded sample, each pane's visible xterm buffer must still contain
-its expected workload checkpoint. These four checks use terminal state; the
-dashboard progress check uses the separately captured raster. A missing marker
-or a slide with no matching raster change fails the run.
+its expected workload marker, and each changed witness cell must be confirmed
+in that pane's own retained raster pair within the same input sample. The
+dashboard progress response must also pass its existing parser-to-raster check.
+A marker without matching pixel evidence is incomplete and fails the run.
 
 ### Interpret the counters
 

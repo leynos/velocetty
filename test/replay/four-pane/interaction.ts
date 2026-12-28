@@ -5,6 +5,8 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright';
 import {captureAreas, type Surface, type Area} from './captures';
+import {hasMaterialRasterChange} from './presented';
+import {waitForCondition} from '../../e2e/terminal-restore-probe';
 type Banner = {area: Area; columns: number; screenWidth: number; sliding: boolean; progressCells: number[]};
 
 async function banner(page: Page): Promise<Banner> {
@@ -75,22 +77,7 @@ async function captureProgressCells(surface: Surface, beforePng: Buffer, afterPn
 
 /** Return cells where the independent capture contains a material per-pixel change. */
 export function rasterChangedCells(evidence: readonly CellRasterEvidence[]) {
-  return evidence.flatMap(({column, before, after}) => {
-    const beforePixels = Buffer.from(before, 'base64');
-    const afterPixels = Buffer.from(after, 'base64');
-    if (beforePixels.length !== afterPixels.length || beforePixels.length % 4 !== 0) return [];
-    const pixelCount = beforePixels.length / 4;
-    const requiredDifferences = Math.max(4, Math.ceil(pixelCount * 0.04));
-    let changedPixels = 0;
-    for (let offset = 0; offset < beforePixels.length; offset += 4) {
-      const difference =
-        Math.abs((beforePixels[offset] ?? 0) - (afterPixels[offset] ?? 0)) +
-        Math.abs((beforePixels[offset + 1] ?? 0) - (afterPixels[offset + 1] ?? 0)) +
-        Math.abs((beforePixels[offset + 2] ?? 0) - (afterPixels[offset + 2] ?? 0));
-      if (difference >= 72) changedPixels++;
-    }
-    return changedPixels >= requiredDifferences ? [column] : [];
-  });
+  return evidence.flatMap(({column, before, after}) => (hasMaterialRasterChange(before, after) ? [column] : []));
 }
 
 /** Example: only changed raster cells at all expected progress glyphs confirm a visible slide. */
@@ -107,11 +94,42 @@ export function observedChange(before: Banner, after: Banner, changedCells: read
   );
 }
 
+type Observation = {elapsed: number; observed: boolean};
+
+/** Example: a partially painted first frame cannot supply cells to a later capture. */
+export async function waitForSlide<T extends Observation>(capture: () => Promise<T>, pause: () => Promise<void>) {
+  const attempts: Observation[] = [];
+  for (;;) {
+    const frame = await capture();
+    const {elapsed, observed} = frame;
+    attempts.push({elapsed, observed});
+    if (observed || elapsed >= 900) return {frame, attempts};
+    await pause();
+  }
+}
+
+async function captureSlide(surface: Surface, before: Banner, first: Buffer, begin: number) {
+  const after = await banner(surface.page);
+  const [last] = await captureAreas(surface, [after.area]);
+  const elapsed = performance.now() - begin;
+  const rasterEvidence = await captureProgressCells(surface, first, last, after);
+  const visibleChangedCells = rasterChangedCells(rasterEvidence);
+  const observed = elapsed <= 900 && observedChange(before, after, visibleChangedCells);
+  return {after, last, elapsed, visibleChangedCells, observed};
+}
+
 /** Example: step zero presses 1 and waits for the status banner to start sliding. */
 export async function interact(surface: Surface, step: number, folder: string) {
   const {page} = surface;
   const key = String(1 + (step % 3));
-  await page.locator('.term_wrapper').nth(3).click();
+  const dashboard = page.locator('.term_wrapper').nth(3);
+  const terminalInput = dashboard.locator('.xterm-helper-textarea');
+  await dashboard.click();
+  await waitForCondition(
+    () => terminalInput.evaluate((node) => node === document.activeElement),
+    5000,
+    'Dashboard terminal input did not acquire focus'
+  );
   const before = await banner(page);
   const [first] = await captureAreas(surface, [before.area]);
   const begin = performance.now();
@@ -120,16 +138,11 @@ export async function interact(surface: Surface, step: number, folder: string) {
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   );
   const input = performance.now() - begin;
-  let after = await banner(page);
-  while (!after.sliding && performance.now() - begin < 900) {
-    await Bun.sleep(15);
-    after = await banner(page);
-  }
-  const [last] = await captureAreas(surface, [after.area]);
-  const elapsed = performance.now() - begin;
-  const rasterEvidence = await captureProgressCells(surface, first, last, after);
-  const visibleChangedCells = rasterChangedCells(rasterEvidence);
-  const observed = observedChange(before, after, visibleChangedCells);
+  const {frame, attempts} = await waitForSlide(
+    () => captureSlide(surface, before, first, begin),
+    () => Bun.sleep(15)
+  );
+  const {after, last, elapsed, visibleChangedCells, observed} = frame;
   const prefix = path.join(folder, `input-${step}`);
   await Promise.all([writeFile(`${prefix}-before.png`, first), writeFile(`${prefix}-after.png`, last)]);
   return {
@@ -137,6 +150,7 @@ export async function interact(surface: Surface, step: number, folder: string) {
     key,
     before: {...before, hash: hash(first)},
     after: {...after, hash: hash(last)},
+    attempts,
     progressEvidence: {expectedCells: after.progressCells, visibleChangedCells},
     presentationMs: observed ? elapsed : null
   };

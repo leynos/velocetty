@@ -1,0 +1,175 @@
+/** @file Check complete paired samples across active workloads within the observation budget. */
+import {createHash} from 'node:crypto';
+import {captureRasterCellPairs, type Surface} from './captures';
+import {capturePaneScreens, samplePanes} from './observe';
+import type {interact} from './interaction';
+import {
+  assessDashboardRaster,
+  assessPaneRaster,
+  inspectPaneDelta,
+  retainVerifiedPaneCheckpoints,
+  terminalIdentityFailure,
+  type AttemptedPanePresentationEvidence,
+  type PaneCheckpointState,
+  type PanePresentationEvidence,
+  type WorkloadName
+} from './presented';
+
+const rasterCheckedPanes = [0, 1, 2] as const;
+const workloadRasterWaitMs = 2500;
+
+type CheckpointRun = {
+  run: Surface;
+  before: PaneCheckpointState[];
+  beforeFrames: Buffer[];
+  response: Awaited<ReturnType<typeof interact>>;
+};
+
+async function captureCheckpoint(input: CheckpointRun) {
+  const {run, before} = input;
+  const after = await samplePanes(run.page);
+  const deltas = rasterCheckedPanes.map((pane) =>
+    inspectPaneDelta(paneStateAt(before, pane), paneStateAt(after, pane), pane)
+  );
+  const afterFrames = await capturePaneScreens(run);
+  const dashboardIdentityFailure = terminalIdentityFailure(paneStateAt(before, 3), paneStateAt(after, 3));
+  const evidence = await presentedCheckpointEvidence(input, deltas, afterFrames);
+  if (dashboardIdentityFailure) {
+    const dashboard = evidence.findIndex((item) => item.pane === 3);
+    const item = evidence.at(dashboard);
+    if (dashboard !== -1 && item) {
+      evidence[dashboard] = {...item, status: 'incomplete', reason: dashboardIdentityFailure};
+    }
+  }
+  const invalid =
+    dashboardIdentityFailure !== null || deltas.some((delta) => delta.status === 'incomplete' && !delta.retryable);
+  return {after, afterFrames, evidence, invalid};
+}
+
+function frameHash(frame: Buffer | undefined) {
+  return frame ? createHash('sha256').update(frame).digest('hex') : null;
+}
+
+function attemptEvidence(
+  input: CheckpointRun,
+  {after, afterFrames, evidence}: Awaited<ReturnType<typeof captureCheckpoint>>,
+  attempt: number,
+  elapsedMs: number
+): AttemptedPanePresentationEvidence[] {
+  return evidence.map((item) => {
+    const beforeState = input.before.at(item.pane);
+    const afterState = after.at(item.pane);
+    return {
+      ...item,
+      attempt,
+      elapsedMs,
+      beforeUid: beforeState?.uid ?? null,
+      afterUid: afterState?.uid ?? null,
+      beforeGeneration: beforeState?.generation ?? null,
+      afterGeneration: afterState?.generation ?? null,
+      beforeHash: frameHash(input.beforeFrames.at(item.pane)),
+      afterHash: frameHash(afterFrames.at(item.pane))
+    };
+  });
+}
+
+function assessAttempt(
+  baselinePanes: PaneCheckpointState[],
+  input: CheckpointRun,
+  checkpoint: Awaited<ReturnType<typeof captureCheckpoint>>,
+  {attempt, elapsedMs}: {attempt: number; elapsedMs: number}
+) {
+  const identityFailures = baselinePanes.flatMap((baseline, pane) => {
+    const reason = terminalIdentityFailure(baseline, paneStateAt(checkpoint.after, pane));
+    return reason ? [{pane, reason}] : [];
+  });
+  const current = attemptEvidence(input, checkpoint, attempt, elapsedMs).map((item) => {
+    const failure = identityFailures.find(({pane}) => pane === item.pane);
+    return failure ? {...item, status: 'incomplete' as const, reason: failure.reason} : item;
+  });
+  return {identityFailures, current};
+}
+
+/** Example: a restarting workload supplies a fresh pair without repeating the dashboard key. */
+export async function waitForWorkloadRasterChanges(initial: CheckpointRun) {
+  let input = initial;
+  const start = performance.now();
+  const rasterAttempts = [];
+  let presentedCheckpoints: AttemptedPanePresentationEvidence[] = [];
+  let attempt = 0;
+  for (;;) {
+    const checkpoint = await captureCheckpoint(input);
+    const {after, afterFrames, invalid} = checkpoint;
+    attempt++;
+    const elapsedMs = performance.now() - start;
+    const {identityFailures, current} = assessAttempt(initial.before, input, checkpoint, {attempt, elapsedMs});
+    const sampleInvalid = invalid || identityFailures.length > 0;
+    presentedCheckpoints = sampleInvalid ? current : retainVerifiedPaneCheckpoints(presentedCheckpoints, current);
+    const pending = presentedCheckpoints.filter((item) => item.status !== 'verified').map((item) => item.pane);
+    rasterAttempts.push({attempt, elapsedMs, pending, identityFailures});
+    // Keep the single dashboard observation while checking the other workloads independently.
+    const settled = pending.every((pane) => pane === 3);
+    const finished = sampleInvalid || settled;
+    if (finished || elapsedMs >= workloadRasterWaitMs) {
+      return {afterState: after, presentedCheckpoints, rasterAttempts};
+    }
+    // Retry only reads within this sample; the caller's one input is never repeated.
+    input = {run: initial.run, response: initial.response, before: after, beforeFrames: afterFrames};
+    await Bun.sleep(40);
+  }
+}
+
+function emptyPane(): PaneCheckpointState {
+  return {uid: '', generation: -1, lines: [], cols: 0, rows: 0, webgl: false, dom: false, canvas: false};
+}
+
+function paneStateAt(states: readonly PaneCheckpointState[], pane: number) {
+  return states.at(pane) ?? emptyPane();
+}
+
+function incompletePaneEvidence(pane: number, workload: WorkloadName, reason: string): PanePresentationEvidence {
+  return {pane, workload, status: 'incomplete', marker: '', expectedCells: [], confirmedCells: [], reason};
+}
+
+async function presentedCheckpointEvidence(
+  {run, before, beforeFrames, response}: CheckpointRun,
+  deltas: ReturnType<typeof inspectPaneDelta>[],
+  afterFrames: Buffer[]
+): Promise<PanePresentationEvidence[]> {
+  const requests = deltas.flatMap((assessment) => {
+    if (assessment.status !== 'ready') return [];
+    const {pane, cells} = assessment.checkpoint;
+    const priorState = before.at(pane);
+    const priorFrame = beforeFrames.at(pane);
+    const currentFrame = afterFrames.at(pane);
+    if (!priorState) return [];
+    if (!priorFrame || !currentFrame) return [];
+    return [
+      {
+        pane,
+        before: priorFrame,
+        after: currentFrame,
+        columns: priorState.cols,
+        rows: priorState.rows,
+        cells
+      }
+    ];
+  });
+  const captures = await captureRasterCellPairs(run, requests);
+  const observed = deltas.map((assessment) => {
+    if (assessment.status !== 'ready') {
+      return incompletePaneEvidence(assessment.pane, assessment.workload, assessment.reason);
+    }
+    const capture = captures.find(({pane}) => pane === assessment.checkpoint.pane);
+    if (!capture?.valid) return assessPaneRaster(assessment.checkpoint, []);
+    return assessPaneRaster(assessment.checkpoint, capture.cells);
+  });
+  observed.push(
+    assessDashboardRaster({
+      presentationMs: response.presentationMs,
+      expectedCells: response.progressEvidence.expectedCells,
+      visibleChangedCells: response.progressEvidence.visibleChangedCells
+    })
+  );
+  return observed;
+}

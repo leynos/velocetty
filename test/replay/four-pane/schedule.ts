@@ -2,6 +2,12 @@
 import {summarize, counters} from './summary';
 import {interact} from './interaction';
 import {
+  requireCompletePresentedCheckpoints,
+  type AttemptedPanePresentationEvidence,
+  type PaneCheckpointState,
+  type PanePresentationEvidence
+} from './presented';
+import {
   requirePanes,
   requireTransition,
   requireWorkloadCheckpoints,
@@ -15,7 +21,8 @@ import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
-import {samplePanes, captureEvidence} from './observe';
+import {capturePaneScreens, samplePanes, captureEvidence} from './observe';
+import {waitForWorkloadRasterChanges} from './checkpoints';
 import {distribution, takeIntervalSnapshot, instrument} from './telemetry';
 import {createWorkloadContinuity, recordWorkloadProgress} from './continuity';
 
@@ -101,11 +108,11 @@ async function restore(page: Page) {
   return performance.now() - start;
 }
 
-async function readSample({app, page}: Run) {
+async function readSample({app, page}: Run, state?: PaneCheckpointState[]) {
   const memory = await resources(app, page);
-  const state = await samplePanes(page);
+  const current = state ?? (await samplePanes(page));
   const contexts = await liveContexts(page);
-  return {memory, load: loadavg(), contexts, state};
+  return {memory, load: loadavg(), contexts, state: current};
 }
 
 type Sample = Awaited<ReturnType<typeof readSample>> & {metrics: Awaited<ReturnType<typeof takeIntervalSnapshot>>};
@@ -116,6 +123,7 @@ type SampleRecord = Sample & {
   response: Awaited<ReturnType<typeof interact>>;
   transition: Awaited<ReturnType<typeof exercise>> | null;
   hashes: string[];
+  presentedCheckpoints: readonly AttemptedPanePresentationEvidence[];
 };
 
 async function persistSample(folder: string, record: SampleRecord) {
@@ -192,6 +200,39 @@ async function waitUntil(deadline: number) {
   }
 }
 
+async function measureInteraction(run: Run, step: number) {
+  const {page, folder} = run;
+  const before = await samplePanes(page);
+  const beforeFrames = await capturePaneScreens(run);
+  const response = await interact(run, step, folder);
+  const {afterState, presentedCheckpoints, rasterAttempts} = await waitForWorkloadRasterChanges({
+    run,
+    before,
+    beforeFrames,
+    response
+  });
+  const readings = await readSample(run, afterState);
+  // Reset only after the resource and pane reads so the interval includes capture.
+  const sample = {...readings, metrics: await takeIntervalSnapshot(page)};
+  return {response, sample, presentedCheckpoints, rasterAttempts};
+}
+
+type IncompleteSample = Readonly<{step: number; reason: string}>;
+
+// Finish the schedule and recovery so an early miss cannot censor later samples.
+function recordPresentation(
+  incomplete: IncompleteSample[],
+  step: number,
+  evidence: readonly PanePresentationEvidence[]
+) {
+  try {
+    requireCompletePresentedCheckpoints(evidence);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    incomplete.push({step, reason: error.message});
+  }
+}
+
 /** Example: pass seconds=1800 after the startup checks for a reference run. */
 export async function soak(run: Run) {
   const {page, folder, seconds} = run;
@@ -208,23 +249,32 @@ export async function soak(run: Run) {
   const paneReturnToViewportMs: number[] = [];
   const presentations: number[] = [];
   const points = [];
+  const incompleteSamples: IncompleteSample[] = [];
   for (let step = 0; sampleDue({step, elapsed: performance.now() - start, seconds}); step++) {
     console.log('Sampling', step);
     const elapsed = performance.now() - start;
     const transition = step % 6 === 0 ? await exercise(run, step / 6) : null;
     if (transition) paneReturnToViewportMs.push(transition.paneReturnToViewportMs);
-    const response = await interact(run, step, folder);
+    const {response, sample, presentedCheckpoints, rasterAttempts} = await measureInteraction(run, step);
     const {input, presentationMs} = response;
     if (presentationMs !== null) presentations.push(presentationMs);
     timings.push(input);
-    const readings = await readSample(run);
-    // Keep the reset after the resource and pane reads, as in the trial runs.
-    const sample = {...readings, metrics: await takeIntervalSnapshot(page)};
     points.push(counters(sample));
     const hashes = step % 6 === 0 ? await captureEvidence(run, folder, `sample-${step}`) : [];
-    const record = {step, elapsed, input, response, transition, hashes, ...sample};
+    const record = {
+      step,
+      elapsed,
+      input,
+      response,
+      transition,
+      hashes,
+      presentedCheckpoints,
+      rasterAttempts,
+      ...sample
+    };
     await persistSample(folder, record);
     validateSample(sample, transition);
+    recordPresentation(incompleteSamples, step, presentedCheckpoints);
     requireWorkloadProgress(continuity, sample, start);
     const next = Math.min((step + 1) * 10_000, seconds * 1000);
     await waitUntil(start + next);
@@ -239,6 +289,7 @@ export async function soak(run: Run) {
   const aggregate = summarizeSamples(points, presentations, timings, paneReturnToViewportMs);
   return {
     duration,
+    incompleteSamples,
     summary: aggregate.summary,
     hashes,
     presentation: aggregate.presentation,
