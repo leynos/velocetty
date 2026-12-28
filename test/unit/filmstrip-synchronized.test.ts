@@ -3,6 +3,7 @@
  * The runner must preserve capture evidence and reports without using disk or
  * a live Electron process in this unit suite.
  */
+import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import {expectedCheckpoints} from '../replay/filmstrip';
@@ -78,7 +79,7 @@ function expectedFrame({
 
 function expectedPngWrites() {
   return modes.flatMap((mode, round) => {
-    const prefix = `/evidence/run/0-${mode}`;
+    const prefix = path.join('/evidence/run', `0-${mode}`);
     const captureBase = round * cycleCaptures.length;
     return [
       {file: `${prefix}-reference.png`, content: `png-${captureBase + 1}-endpoint-B`},
@@ -97,7 +98,7 @@ function expectedPngWrites() {
 
 function expectedInitialJson() {
   return {
-    file: '/evidence/run/0-initial.json',
+    file: path.join('/evidence/run', '0-initial.json'),
     report: {
       actual: 'dom',
       revision: '6.0',
@@ -219,7 +220,7 @@ test('runScenarios emits the complete JSON payload through its writer port', asy
 test('runScenarios writes each report before calling the comparison reporter', async () => {
   const harness = await runInMemoryScenario();
   expect(harness.events.filter((event) => event.startsWith('json:') || event.startsWith('report:'))).toEqual(
-    modes.flatMap((mode) => [`json:/evidence/run/0-${mode}.json`, `report:${mode}`])
+    modes.flatMap((mode) => [`json:${path.join('/evidence/run', `0-${mode}.json`)}`, `report:${mode}`])
   );
   expect(harness.reported).toEqual(
     modes.map((mode) => ({
