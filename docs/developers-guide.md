@@ -536,10 +536,9 @@ tokens inside strings and comments. The reporter combines names across profiles
 before notifying. The `getDeprecatedConfig` query reads the snapshot without
 running decorators or sending notifications.
 
-A window hook can enable CSS after the initial inspection. The live decoration
-path records those contributions without invoking the decorator again. The
-snapshot retains additions across windows until the next full inspection of all
-profiles.
+Window hooks can enable CSS after initial inspection. The window command
+refreshes findings after those hooks run and before renderer startup. Reads of
+decorated configuration cannot change the snapshot or send CSS warnings.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list

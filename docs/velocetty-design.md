@@ -1363,6 +1363,17 @@ remote UI requirements.
 
 ### Plugin runtime
 
+#### Plug-in CSS inspection
+
+The composition root in `app/start.ts` supplies profile and plug-in ports to
+the inspection command. It runs at startup, on configuration and plug-in
+changes and after window hooks. The lexical scanner matches class tokens
+against the retired-hook registry. The advisory reporter returns decisions to
+the command for delivery. Remote and IPC readers share a cached snapshot. The
+[migration guide](migration-custom-css.md) lists the supported hooks.
+
+#### Loading plug-ins
+
 
 
 Frontend loads enabled plugins using dynamic import of their `dist/plugin.js`
