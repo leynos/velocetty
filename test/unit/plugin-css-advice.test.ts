@@ -261,6 +261,7 @@ test('formatting inherited CSS preserves ownership but changing literal whitespa
   const modules = load({
     first: {decorateConfig: (config) => ({...config, css: '.tab_tab { color: red; content: "a b"; }'})},
     spaces: {decorateConfig: (config) => ({...config, css: config.css.replace('{ ', '{  ')})},
+    declaration: {decorateConfig: (config) => ({...config, css: config.css.replace('color:', 'color :')})},
     compact: {decorateConfig: (config) => ({...config, css: '.tab_tab{color:red;content:"a b";}'})},
     literal: {decorateConfig: (config) => ({...config, css: config.css.replace('a b', 'a  b')})}
   });
@@ -268,4 +269,15 @@ test('formatting inherited CSS preserves ownership but changing literal whitespa
   base.css = '';
   advice.start(ports);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: literal']);
+});
+
+test('a descendant pseudo-class is distinct from a pseudo-class on the retired selector', () => {
+  const modules = load({
+    first: {decorateConfig: (config) => ({...config, css: '.tab_tab:hover { color: red; }'})},
+    descendant: {decorateConfig: (config) => ({...config, css: config.css.replace(':hover', ' :hover')})}
+  });
+  const {base, notices, advice, ports} = fixture(modules);
+  base.css = '';
+  advice.start(ports);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: descendant']);
 });

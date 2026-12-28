@@ -530,11 +530,11 @@ at-rule header, so adding a layer before an unchanged selector does not
 transfer ownership. Replacing a red rule with a blue one or appending a
 duplicate counts as a new contribution. This is a lexical comparison.
 Whitespace runs outside literals collapse to one space. Layout around braces,
-commas and semicolons and after colons is ignored. Descendant combinators and
-quoted whitespace remain significant. The scanner still ignores tokens inside
-strings and comments. The reporter combines names across profiles before
-notifying. The `getDeprecatedConfig` query reads the snapshot without running
-decorators or sending notifications.
+commas and semicolons and around declaration colons is ignored. Descendant
+combinators and quoted whitespace remain significant. The scanner still ignores
+tokens inside strings and comments. The reporter combines names across profiles
+before notifying. The `getDeprecatedConfig` query reads the snapshot without
+running decorators or sending notifications.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
