@@ -1,4 +1,6 @@
 /** @file Package a staged Linux build with nFPM. Run bun bin/package-linux.ts after make build-fast. */
+import path from 'node:path';
+import {appBuilderPath} from 'app-builder-bin';
 import {version} from '../app/package.json';
 
 type Architecture = 'amd64' | 'arm64';
@@ -6,7 +8,9 @@ type Architecture = 'amd64' | 'arm64';
 /** Example: an x86-64 ELF executable maps to nFPM's amd64. */
 export function packageArchitecture(header: Uint8Array): Architecture {
   const elf64 = [127, 69, 76, 70, 2, 1];
-  if (!elf64.every((byte, index) => header[index] === byte)) throw new Error('Expected a little-endian ELF64 binary');
+  if (header.length < 20 || !elf64.every((byte, index) => header[index] === byte)) {
+    throw new Error('Expected a little-endian ELF64 binary');
+  }
   const machine = new DataView(header.buffer, header.byteOffset, header.length).getUint16(18, true);
   if (machine === 62) return 'amd64';
   if (machine === 183) return 'arm64';
@@ -14,21 +18,51 @@ export function packageArchitecture(header: Uint8Array): Architecture {
 }
 
 async function readArchitecture(file: string) {
-  const bytes = await Bun.file('dist/linux-unpacked/' + file)
-    .slice(0, 20)
-    .arrayBuffer();
+  const bytes = await Bun.file(file).slice(0, 20).arrayBuffer();
   return packageArchitecture(new Uint8Array(bytes));
 }
 
-/** Example: packageLinux() produces a deb and an rpm from the same staged payload. */
-async function packageLinux() {
-  const [arch, bunArch] = await Promise.all(['hyper', 'resources/bin/bun'].map((file) => readArchitecture(file)));
-  if (arch !== bunArch) throw new Error('Bundled Bun and Electron architectures differ');
-  const label = arch === 'amd64' ? 'x64' : 'arm64';
-  const env = {...process.env, PACKAGE_ARCH: arch, PACKAGE_VERSION: version};
+function linuxTarget(label: string) {
+  if (label === 'x64') return {stage: 'dist/linux-unpacked', arch: 'amd64'};
+  if (label === 'arm64') return {stage: 'dist/linux-arm64-unpacked', arch: 'arm64'};
+  throw new Error('Expected Linux x64 or arm64');
+}
+
+// Use the same icon-set conversion as electron-builder's LinuxTargetHelper.
+function prepareIcons() {
+  const args = ['icon', '--format', 'set', '--root', path.resolve('build'), '--root', process.cwd()];
+  const result = Bun.spawnSync([appBuilderPath, ...args, '--out', path.resolve('dist/.icon-set')], {stderr: 'inherit'});
+  if (!result.success) throw new Error('Failed to prepare Linux desktop icons');
+}
+
+// nFPM expands metadata variables but treats tree source paths literally.
+async function stageManifest(stage: string, label: string) {
+  const template = await Bun.file('build/linux/nfpm.yaml').text();
+  const config = `dist/nfpm-${label}.yaml`;
+  await Bun.write(config, template.replace(`\${PACKAGE_STAGE}`, stage));
+  return config;
+}
+
+async function checkBinaries(stage: string, arch: string) {
+  const [electron, bun] = await Promise.all(
+    ['hyper', 'resources/bin/bun'].map((file) => readArchitecture(path.join(stage, file)))
+  );
+  if (electron !== bun) throw new Error('Bundled Bun and Electron architectures differ');
+  if (electron !== arch) throw new Error('Staged Electron does not match the requested architecture');
+}
+
+/** Example: packageLinux('arm64') builds both formats from linux-arm64-unpacked. */
+export async function packageLinux(label: string = process.arch) {
+  const {stage, arch} = linuxTarget(label);
+  await checkBinaries(stage, arch);
+  const nfpm = Bun.which('nfpm');
+  if (!nfpm) throw new Error('Missing nFPM on PATH. Run sh bin/install-nfpm.sh and add target/bin to PATH.');
+  prepareIcons();
+  const config = await stageManifest(stage, label);
+  const env = {...process.env, PACKAGE_STAGE: stage, PACKAGE_ARCH: arch, PACKAGE_VERSION: version};
   for (const format of ['deb', 'rpm']) {
     const target = `dist/Hyper-${version}-${label}.${format}`;
-    const result = Bun.spawnSync(['nfpm', 'package', '-f', 'build/linux/nfpm.yaml', '-p', format, '-t', target], {
+    const result = Bun.spawnSync([nfpm, 'package', '-f', config, '-p', format, '-t', target], {
       env,
       stdout: 'inherit',
       stderr: 'inherit'
@@ -36,4 +70,4 @@ async function packageLinux() {
     if (!result.success) throw new Error(`nFPM failed to create ${target}`);
   }
 }
-if (import.meta.main) await packageLinux();
+if (import.meta.main) await packageLinux(process.argv[2]);

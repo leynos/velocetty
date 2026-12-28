@@ -183,7 +183,8 @@ Velocetty integrates with development environments through:
 4. **Cross-Platform Distribution** - macOS: DMG and ZIP (x64 and arm64) -
 
    Windows: NSIS installer (x64 and arm64) - Linux: deb, rpm, AppImage, snap,
-   and pacman packages
+   and pacman packages. Electron-builder remains the default packager.
+   `make package-linux` offers a separate nFPM path for deb and rpm.
 
 ##### Major system components
 
@@ -247,16 +248,17 @@ policy boundary.
 
 ###### Technology Stack
 
-| Layer              | Technology         | Version | Purpose                           |
-| ------------------ | ------------------ | ------- | --------------------------------- |
-| Runtime Shell      | Electron           | 40.2.1  | Desktop application framework     |
-| Main Process       | Node.js/TypeScript | 5.4.5   | OS integration, PTY management    |
-| Renderer Framework | React              | 19.2.4  | UI component architecture         |
-| State Management   | Redux              | 5.0.1   | Centralized state with middleware |
-| Terminal Core      | xterm.js           | 5.3.0   | Terminal emulation and rendering  |
-| GPU Rendering      | xterm-addon-webgl  | 0.16.0  | Hardware-accelerated display      |
-| Build System       | esbuild            | 0.25.12 | Module bundling and optimization  |
-| Packaging          | electron-builder   | 24.13.3 | Cross-platform distribution       |
+| Layer              | Technology         | Version | Purpose                                     |
+| ------------------ | ------------------ | ------- | ------------------------------------------- |
+| Runtime Shell      | Electron           | 40.2.1  | Desktop application framework               |
+| Main Process       | Node.js/TypeScript | 5.4.5   | OS integration, PTY management              |
+| Renderer Framework | React              | 19.2.4  | UI component architecture                   |
+| State Management   | Redux              | 5.0.1   | Centralized state with middleware           |
+| Terminal Core      | xterm.js           | 5.3.0   | Terminal emulation and rendering            |
+| GPU Rendering      | xterm-addon-webgl  | 0.16.0  | Hardware-accelerated display                |
+| Build System       | esbuild            | 0.25.12 | Module bundling and optimization            |
+| Packaging          | electron-builder   | 24.13.3 | Default cross-platform distribution         |
+| Linux packaging    | nFPM               | 2.49.0  | Opt-in deb and rpm via `make package-linux` |
 
 ###### Architectural Patterns
 
@@ -907,12 +909,12 @@ ______________________________________________________________________
 
 ##### Description (2.1.10 Cross-platform support)
 
-| Aspect                | Details                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------ |
-| **Overview**          | Consistent functionality across macOS, Windows, and Linux with platform-appropriate integrations |
-| **Business Value**    | Enables teams with mixed development environments to standardize on a single terminal solution   |
-| **User Benefits**     | Same features and appearance regardless of OS, platform-native behaviours where appropriate      |
-| **Technical Context** | Build configuration in `electron-builder.json`; platform utilities in `app/utils/`               |
+| Aspect                | Details                                                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview**          | Consistent functionality across macOS, Windows, and Linux with platform-appropriate integrations                                        |
+| **Business Value**    | Enables teams with mixed development environments to standardize on a single terminal solution                                          |
+| **User Benefits**     | Same features and appearance regardless of OS, platform-native behaviours where appropriate                                             |
+| **Technical Context** | Default packaging in `electron-builder.json`, optional Linux packages in `build/linux/nfpm.yaml` and platform utilities in `app/utils/` |
 
 ##### Dependencies (2.1.10 Cross-platform support)
 
@@ -1472,13 +1474,13 @@ ______________________________________________________________________
 
 #### 2.4.6 Cross-platform support (F-010)
 
-| Consideration                  | Details                                                                                                   |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| **Technical Constraints**      | node-pty behaviour varies by platform (ConPTY vs WinPTY on Windows); platform-specific build requirements |
-| **Performance Requirements**   | Native module rebuilding for each platform/architecture combination                                       |
-| **Scalability Considerations** | x64 and arm64 builds for macOS and Windows; multiple Linux package formats                                |
-| **Security Implications**      | Platform-specific security models (Gatekeeper on macOS, SmartScreen on Windows)                           |
-| **Maintenance Requirements**   | electron-builder configuration for all targets; platform-specific testing required                        |
+| Consideration                  | Details                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| **Technical Constraints**      | node-pty behaviour varies by platform (ConPTY vs WinPTY on Windows); platform-specific build requirements            |
+| **Performance Requirements**   | Native module rebuilding for each platform/architecture combination                                                  |
+| **Scalability Considerations** | x64 and arm64 builds for macOS and Windows; multiple Linux package formats                                           |
+| **Security Implications**      | Platform-specific security models (Gatekeeper on macOS, SmartScreen on Windows)                                      |
+| **Maintenance Requirements**   | Test default electron-builder targets and the [nFPM packages](adrs/adr-0012-linux-nfpm.md) on their native platforms |
 
 ______________________________________________________________________
 

@@ -1,0 +1,89 @@
+/** @file Exercise the native packaging command in isolated staging trees without downloading nFPM. */
+import {expect, test} from 'bun:test';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {version} from '../../app/package.json';
+
+const linuxTest = test.skipIf(process.platform !== 'linux');
+const script = path.resolve('bin/package-linux.ts');
+const stub = `#!/bin/sh
+printf '%s %s %s %s\\n' "$PACKAGE_ARCH" "$PACKAGE_VERSION" "$PACKAGE_STAGE" "$*" >> calls
+[ "$5" != "$FAIL_FORMAT" ] || exit 1
+: > "$7"
+`;
+
+function stage(root: string, directory: string, electron: number, bun = electron) {
+  const staged = path.join(root, 'dist', directory);
+  mkdirSync(path.join(staged, 'resources/bin'), {recursive: true});
+  const header = new Uint8Array(20);
+  header.set([127, 69, 76, 70, 2, 1]);
+  header[18] = electron;
+  writeFileSync(path.join(staged, 'hyper'), header);
+  header[18] = bun;
+  writeFileSync(path.join(staged, 'resources/bin/bun'), header);
+}
+
+function withFixture(check: (root: string) => void) {
+  const root = mkdtempSync(path.join(tmpdir(), 'linux-package-'));
+  try {
+    symlinkSync(path.resolve('build'), path.join(root, 'build'));
+    writeFileSync(path.join(root, 'nfpm'), stub, {mode: 0o755});
+    check(root);
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+}
+
+function run(cwd: string, arch: string, failFormat = '') {
+  return Bun.spawnSync([process.execPath, script, arch], {
+    cwd,
+    env: {...process.env, PATH: cwd, FAIL_FORMAT: failFormat}
+  });
+}
+
+for (const [label, arch, directory] of [
+  ['x64', 'amd64', 'linux-unpacked'],
+  ['arm64', 'arm64', 'linux-arm64-unpacked']
+] as const) {
+  linuxTest(`packages the ${label} tree, even alongside another architecture`, () => {
+    withFixture((root) => {
+      stage(root, 'linux-arm64-unpacked', 183);
+      stage(root, 'linux-unpacked', 62);
+      const result = run(root, label);
+      expect(result.exitCode).toBe(0);
+      const config = `dist/nfpm-${label}.yaml`;
+      expect(readFileSync(path.join(root, config), 'utf8')).toContain(`src: dist/${directory}/`);
+      const calls = readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n');
+      const expected = ['deb', 'rpm'].map((format) => {
+        const target = `dist/Hyper-${version}-${label}.${format}`;
+        expect(existsSync(path.join(root, target))).toBe(true);
+        return `${arch} ${version} dist/${directory} package -f ${config} -p ${format} -t ${target}`;
+      });
+      expect(calls).toEqual(expected);
+    });
+  });
+}
+
+linuxTest('packages a clean Arm64 tree and propagates nFPM failure immediately', () => {
+  withFixture((root) => {
+    stage(root, 'linux-arm64-unpacked', 183);
+    const result = run(root, 'arm64', 'deb');
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain(`nFPM failed to create dist/Hyper-${version}-arm64.deb`);
+    expect(readFileSync(path.join(root, 'calls'), 'utf8')).not.toContain('-p rpm');
+  });
+});
+
+linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
+  withFixture((root) => {
+    stage(root, 'linux-unpacked', 62, 183);
+    expect(run(root, 'x64').stderr.toString()).toContain('architectures differ');
+    stage(root, 'linux-unpacked', 183);
+    expect(run(root, 'x64').stderr.toString()).toContain('does not match');
+    stage(root, 'linux-unpacked', 62);
+    rmSync(path.join(root, 'nfpm'));
+    expect(run(root, 'x64').stderr.toString()).toContain('Missing nFPM');
+    expect(existsSync(path.join(root, 'calls'))).toBe(false);
+  });
+});

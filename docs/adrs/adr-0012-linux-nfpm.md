@@ -1,0 +1,48 @@
+# ADR 012. Build Linux deb and rpm packages with nFPM
+
+## Status
+
+Proposed on 2026-12-28 for
+[issue 300](https://github.com/leynos/velocetty/issues/300).
+
+## Context
+
+The Ruby runtime bundled with electron-builder's fpm requires `libcrypt.so.1`.
+Current Linux images can lack that library. The deep test lane only needs the
+unpacked directory. The default package jobs can select system fpm, but
+maintaining Ruby and its dependencies solely to create Debian and RPM archives
+adds work to every build image.
+
+## Decision
+
+Offer `make package-linux` alongside the default electron-builder workflow. Use
+the existing directory build and native Bun binary. Select the native staging
+tree and verify both executable headers before packaging. Use
+electron-builder's icon generator, preserve the SSH desktop association and
+include a package-owned CLI link.
+
+Pin nFPM 2.49.0 by SHA-256 for each supported Linux host. Generate a manifest
+from `build/linux/nfpm.yaml` with the selected staging directory. Supply the
+architecture and application version to both archive formats. See the
+[build instructions](../developers-guide.md#build-linux-packages-with-nfpm).
+
+## Alternatives
+
+- Waiting for an upstream nFPM backend leaves the current Ruby dependency in
+  place. The existing deb and rpm options forward arguments to fpm.
+- Pinning an older base image preserves the obsolete runtime requirement.
+- Dropping native packages would remove the RPM needed for
+  [weekly packaging](https://github.com/leynos/velocetty/issues/339).
+
+## Consequences and open questions
+
+The default multi-format build keeps electron-builder and system fpm. Changes
+to dependencies, icons and desktop integration must be checked against both
+paths. nFPM writes archives directly and needs no rpmbuild macros. Its
+compression defaults may differ from fpm's. Package managers track the link
+under `/usr/bin` and leave local overrides alone.
+
+Before switching a release job, confirm the supported glibc baseline for native
+modules, exercise installation, PTY startup and removal on each native
+architecture, and compare prerelease ordering and metadata. Keep the weekly
+publication decision separate from this opt-in build target.

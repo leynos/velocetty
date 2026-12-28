@@ -1586,19 +1586,38 @@ sh bin/install-nfpm.sh
 PATH="$PWD/target/bin:$PATH" make package-linux
 ```
 
-To reuse an existing `dist/linux-unpacked` from this revision, run
-`PATH="$PWD/target/bin:$PATH" bun bin/package-linux.ts`. The driver checks the
-ELF architectures of Electron and Bun before producing both formats. It reads
-the application version from `app/package.json`. nFPM encodes the prerelease
-separator as a tilde for package ordering.
+To reuse a staged build from this revision, run
+`PATH="$PWD/target/bin:$PATH" bun bin/package-linux.ts`. The native directory is
+`dist/linux-unpacked` on x64 and `dist/linux-arm64-unpacked` on Arm64. Leave
+the directory names unchanged. To inspect a specific staged build, append `x64`
+or `arm64` to the command. The driver checks both Electron and Bun ELF headers
+against that selection and rejects mixed architectures.
 
-The package installs the staged tree in `/opt/Hyper`, a desktop entry and a
-96-pixel icon. A package-owned `/usr/bin/hyper` link replaces install and
-removal scripts. This leaves user-managed links in `/usr/local/bin` alone. nFPM
-writes archives directly, so this path needs neither Ruby nor rpmbuild macros.
-The default multi-format workflow still uses the RPM baseline below for
-compatibility with the other Linux targets. Check both formats before using
-this path for weekly releases.
+The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
+takes the version from `app/package.json`. nFPM encodes the prerelease
+separator as a tilde for package ordering. Both formats install the staged tree
+in `/opt/Hyper` and a desktop entry declaring the SSH URL scheme. The build
+uses the same `app-builder-bin` icon conversion as electron-builder for 16, 32,
+48, 64, 128, 256, 512 and 1,024 pixels. It also includes the 96-pixel PNG. A
+package-owned `/usr/bin/hyper` link replaces install and removal scripts. This
+leaves user-managed links in `/usr/local/bin` alone.
+
+For the opt-in archive test, install `dpkg-deb`, `rpm`, `rpm2cpio`, `cpio`, GNU
+diffutils and desktop-file-utils. Run the following from the repository root.
+It rebuilds both packages, extracts them into temporary directories under
+`dist` and checks the payload, executable bits, link and desktop files.
+
+```sh
+PATH="$PWD/target/bin:$PATH" bash test/e2e/linux-packages.sh
+```
+
+On a disposable target system, install the native package and check that
+`gio mime x-scheme-handler/ssh` lists `hyper.desktop`. Launch Hyper and run a
+command in its terminal to confirm that the PTY module loads on the target's
+glibc. Remove the package and verify that its files are gone. Repeat on each
+supported architecture before adopting this path for weekly releases. The
+default multi-format workflow still uses the RPM baseline below.
+[ADR 012](adrs/adr-0012-linux-nfpm.md) records the trade-offs.
 
 ### RPM packaging baseline on RPM 6 hosts
 

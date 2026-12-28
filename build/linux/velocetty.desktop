@@ -7,3 +7,4 @@ Terminal=false
 Type=Application
 Categories=System;TerminalEmulator;
 StartupWMClass=Hyper
+MimeType=x-scheme-handler/ssh;
