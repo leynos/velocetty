@@ -2,6 +2,7 @@
 import {expect, test} from 'bun:test';
 import {assertGrid, grid} from '../replay/hidpi/grid';
 import {changedPixels, digest, doubled, hasImageTile, verifyReference} from '../replay/hidpi/raster';
+import {compareText} from '../replay/hidpi/surface';
 
 test('a deliberately enlarged bitmap repeats each source pixel across a two-by-two tile', () => {
   const black = [0, 0, 0, 255];
@@ -45,9 +46,13 @@ test('a changed bitmap, renderer, zoom or parser snapshot cannot stand in for th
     window: {scaleFactor: 1, zoom: 1.2},
     pane: {renderer: 'canvas'},
     cells: trial.cells,
+    deviations: [0, 0],
     frames: [digest(png), digest(png), digest(png)]
   };
   expect(() => verifyReference(reference, png, trial)).not.toThrow();
+  expect(() => verifyReference({...reference, deviations: [0, 1]}, png, trial)).toThrow();
+  const stale = {...reference, frames: [digest(png), digest(png), digest(Buffer.from('other'))]};
+  expect(() => verifyReference(stale, png, trial)).toThrow('capture');
   expect(() => verifyReference(reference, Buffer.from('stale'), trial)).toThrow('capture');
   for (const change of [{cells: 'different'}, {renderer: 'webgl'}, {zoom: 1}]) {
     expect(() => verifyReference(reference, png, {...trial, ...change})).toThrow('Mismatched');
@@ -61,4 +66,20 @@ test('a frame without the completed two-colour SIXEL layer cannot establish the 
   expect(hasImageTile(frame)).toBe(false);
   data.set([0, 153, 255, 255], 4);
   expect(hasImageTile(frame)).toBe(true);
+});
+
+test('chrome and a shifted doubled grid cannot masquerade as higher-resolution terminal text', () => {
+  const pane = {dpr: 2, terminal: {x: 0, y: 2, width: 12, height: 14}};
+  const source = Buffer.alloc(12 * 16 * 4);
+  for (let i = 0; i < source.length; i += 4) source.writeUInt32LE(i, i);
+  const enlarged = doubled({width: 12, height: 16, data: source});
+  const trial = {...enlarged, data: Buffer.from(enlarged.data)};
+  trial.data.fill(255, 0, 4 * 24 * 4);
+  expect(compareText(trial, enlarged, pane)).toMatchObject({changed: 0, mixed: 0});
+  trial.data.copyWithin(4, 0);
+  const shifted = compareText(trial, enlarged, pane);
+  expect(shifted.changed).toBeGreaterThan(0);
+  expect(shifted.mixed).toBe(0);
+  trial.data.writeUInt32LE(12_345, 4 * (24 * 10 + 8));
+  expect(compareText(trial, enlarged, pane).mixed).toBeGreaterThan(0);
 });

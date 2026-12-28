@@ -121,3 +121,31 @@ changed pixels between its three frames. The doubled 1× image differed from the
 2× capture by 72,368 pixels. Both trials had the same terminal cell
 fingerprint. This checks the comparison algorithm independently of WSLg scale
 negotiation.
+
+## Rechecking the recorded trials
+
+The [capture manifest](evidence/hidpi-5.3/manifest.json) maps each PNG digest
+to one lossless file. Repeated frames share the same file. Each cell digest
+names a JSON snapshot of the fields passed to the replay fingerprint. Run
+`bun test test/unit/hidpi-archive.test.ts` to check both sets independently.
+
+The development, packaged and SwiftShader captures used eight fields per cell
+(`1789ee31`). The host comparison recorded fifteen (`36f6b9af`). Compare
+fingerprints within a schema. The extra cell attributes change the digest even
+when the captured pixels are identical.
+
+The revised enlargement check examines the first eight terminal rows, excluding
+window chrome and the image tile. It counts mixed 2 × 2 blocks at all four
+pixel offsets and takes the minimum. An exactly doubled image has a zero count
+at one offset even if moved by a pixel. Rechecking the archived Wayland frame
+against X11 gave 60,738 changed pixels and a minimum of 7,963 mixed blocks.
+This rules out exact doubling in the text crop. It does not establish font
+quality, native GPU acceleration or host compositor behaviour.
+
+On the post-restart WSLg run, the default, X11 and Wayland development launches
+requested WebGL. Electron reported WebGL disabled and all three used Canvas.
+The Wayland socket was available under `/mnt/wslg/runtime-dir`. Supplying that
+directory as `XDG_RUNTIME_DIR` for the probe process alone produced three
+identical 1600 × 800 frames, matching the earlier Wayland application digest.
+The probe observed a surface attach but could not confirm the backend
+independently on this run. No global display settings changed.

@@ -13,6 +13,7 @@ import {deliver, prepare, waitForFit} from '../pty';
 import {localPtyFiles} from '../pty-files';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
+import {compareText} from './surface';
 import {controlDecision, changedPixels, decode, digest, hasImageTile, negativeControl} from './raster';
 
 const config = configuration(process.argv.slice(2), process.env);
@@ -123,7 +124,7 @@ async function measure(app: ElectronApplication, home: string) {
     const cells = await checkGrid(page);
     const pane = await inspectPane(page);
     const window = await inspectWindow(app, protocol, lookup);
-    let changed = null;
+    let textSurface = null;
     if (config.reference) {
       if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
       const {image, png} = await negativeControl(app, config.reference, {
@@ -132,7 +133,7 @@ async function measure(app: ElectronApplication, home: string) {
         zoom: window.zoom
       });
       await save('enlarged.png', png);
-      changed = changedPixels(first, image);
+      textSurface = compareText(first, image, pane);
     }
     const report = buildReport({
       config,
@@ -142,7 +143,7 @@ async function measure(app: ElectronApplication, home: string) {
       first,
       hashes,
       deviations,
-      changed,
+      textSurface,
       host: await hostCapture(app)
     });
     await saveJson('report.json', report);
@@ -161,7 +162,7 @@ type Observations = {
   first: {width: number; height: number};
   hashes: string[];
   deviations: number[];
-  changed: number | null;
+  textSurface: ReturnType<typeof compareText> | null;
   host: Awaited<ReturnType<typeof hostCapture>>;
 };
 
@@ -173,7 +174,7 @@ function buildReport({
   first,
   hashes,
   deviations,
-  changed,
+  textSurface,
   host
 }: Observations) {
   return {
@@ -186,7 +187,8 @@ function buildReport({
     physical: {width: first.width, height: first.height},
     frames: hashes,
     deviations,
-    ...controlDecision(deviations, changed),
+    textSurface,
+    ...controlDecision(deviations, textSurface?.changed ?? null, textSurface?.mixed),
     host
   };
 }

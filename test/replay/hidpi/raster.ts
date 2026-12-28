@@ -59,6 +59,7 @@ const referenceSchema = z.object({
   window: z.object({scaleFactor: z.literal(1), zoom: z.number()}),
   pane: z.object({renderer: z.enum(['webgl', 'canvas'])}),
   cells: z.string(),
+  deviations: z.tuple([z.literal(0), z.literal(0)]),
   frames: z.array(z.string()).length(3)
 });
 
@@ -67,7 +68,8 @@ type Comparison = {cells: string; renderer: string; zoom: number};
 /** Example: verifyReference(report, png, trial) rejects unrelated displays or stale captures. */
 export function verifyReference(report: unknown, png: Buffer, trial: Comparison) {
   const info = referenceSchema.parse(report);
-  if (info.cells !== trial.cells || info.frames[0] !== digest(png)) throw new Error('Mismatched cells or capture');
+  if (info.cells !== trial.cells || info.frames.some((hash) => hash !== digest(png)))
+    throw new Error('Mismatched cells or capture');
   if (info.pane.renderer !== trial.renderer || info.window.zoom !== trial.zoom)
     throw new Error('Mismatched renderer or browser zoom');
 }
@@ -88,8 +90,12 @@ export async function negativeControl(app: ElectronApplication, directory: strin
 }
 
 /** Example: a change equal to the largest observed deviation is inconclusive. */
-export function controlDecision(deviations: readonly number[], changed: number | null) {
+export function controlDecision(
+  deviations: readonly number[],
+  changed: number | null,
+  mixed = Number.POSITIVE_INFINITY
+) {
   if (deviations.length === 0) throw new Error('Missing repeated frame comparisons');
   const tolerance = Math.max(...deviations);
-  return {tolerance, control: changed === null ? null : {changed, rejected: changed > tolerance}};
+  return {tolerance, control: changed === null ? null : {changed, rejected: changed > tolerance && mixed > tolerance}};
 }
