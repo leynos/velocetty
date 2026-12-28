@@ -1010,13 +1010,14 @@ roadmap item.
 - Requirements and gaps: RM-1.4.19-b, D-4, D-5.
 - Red: add `test/unit/custom-css-advisory-reporter.test.ts` (REPORTER).
 - Green: create a reporter in `app/config/custom-css/advisory-reporter.ts`.
-  Call `reportConfig` from the configuration command before the early return in
-  the deprecation check. Render the decision with
-  `app/config/custom-css-presentation.ts` and deliver its warning there. In
-  `app/plugin-css-advice.ts`, call `reportPluginHooks` when refreshing findings
-  and deliver any new warning. Call `forgetPlugin` on removal. The
-  `getDeprecatedConfig` query returns cached `retiredHooks` on each plugin's
-  record; update `shared/src/types/common.ts:192` and
+  Call `reportLegacy` separately for the earlier deprecated classes so their
+  suppression state cannot mask a new retired hook. Call `reportConfig` from
+  the configuration command before the early return in the deprecation check.
+  Render the decision with `app/config/custom-css-presentation.ts` and deliver
+  its warning there. In `app/plugin-css-advice.ts`, call `reportPluginHooks`
+  when refreshing findings and deliver any new warning. Call `forgetPlugin` on
+  removal. The `getDeprecatedConfig` query returns cached `retiredHooks` on
+  each plugin's record; update `shared/src/types/common.ts:192` and
   `lib/transport/ipc-schemas.ts:110`
   (`retiredHooks: z.array(z.string()).optional()`), and make the renderer's
   existing `console.warn` in `lib/utils/plugins.ts:653-659` mention retired
@@ -1328,6 +1329,7 @@ In `app/config/custom-css/hook-advice.ts`:
 
 ```ts
 export type CustomCssAdvisory =
+  | Readonly<{kind: 'legacy'; names: readonly string[]}>
   | Readonly<{kind: 'config'; names: readonly string[]; inert: boolean}>
   | Readonly<{kind: 'plugin'; name: string; names: readonly string[]}>;
 ```
@@ -1336,6 +1338,7 @@ In `app/config/custom-css/advisory-reporter.ts`:
 
 ```ts
 export const createCustomCssAdvisoryReporter: () => {
+  readonly reportLegacy: (names: readonly string[]) => CustomCssAdvisory | undefined;
   readonly reportConfig: (config: AdvisoryConfig) => CustomCssAdvisory | undefined;
   readonly reportPluginHooks: (name: string, names: readonly string[]) => CustomCssAdvisory | undefined;
   readonly forgetPlugin: (name: string) => void;

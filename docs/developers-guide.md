@@ -509,10 +509,12 @@ registries as appropriate, their migration guidance, the users' guide and the
 `retired-style-hooks` unit and property tests. Keep generated class names out
 of both registries. `hook-advice.ts` collects root and profile findings.
 `createCustomCssAdvisoryReporter` in `advisory-reporter.ts` returns advice when
-findings change. Its `reportConfig` and `reportPluginHooks` methods return
-structured decisions. The configuration and plug-in adapters call
-`renderCustomCssAdvisory` and deliver notifications. The
-`custom-css-advisory-reporter` tests check messages and suppression.
+findings change. Its `reportConfig`, `reportLegacy` and `reportPluginHooks`
+methods return structured decisions. Startup and reload supply the applied
+configuration. Legacy selectors have an independent suppression key, so a new
+retired selector cannot repeat an unchanged legacy warning. The configuration
+and plug-in adapters call `renderCustomCssAdvisory` and deliver notifications.
+The `custom-css-advisory-reporter` tests check messages and suppression.
 
 `app/start.ts` creates the inspection service and binds its reader through
 `app/plugin-css-composition.ts`. A pending snapshot rejects a premature query.
@@ -527,11 +529,12 @@ fragments once each, ignoring comments. A closing brace ends a fragment. A
 semicolon or opening brace also ends an at-rule header, so adding a layer
 before an unchanged selector does not transfer ownership. Replacing a red rule
 with a blue one or appending a duplicate counts as a new contribution. This is
-a lexical comparison. Reformatting within a fragment can change attribution.
-The scanner still ignores tokens inside strings and comments. The reporter
-combines names across profiles before returning its decision. The
-`getDeprecatedConfig` query reads the snapshot without running decorators or
-sending notifications.
+a lexical comparison. Whitespace runs outside literals collapse to one space.
+Layout around braces, commas, semicolons and declaration colons is ignored.
+Descendant combinators and quoted whitespace remain significant. The scanner
+still ignores tokens inside strings and comments. The reporter combines names
+across profiles before notifying. The `getDeprecatedConfig` query reads the
+snapshot without running decorators or sending notifications.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list

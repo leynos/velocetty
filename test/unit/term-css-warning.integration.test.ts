@@ -63,6 +63,7 @@ test.serial('the inert-key warning leaves the existing deprecated-class notifica
   try {
     harness.setConfig(configuration('.x-screen {}'));
     harness.configModule.setup();
+    await reload(harness, '.x-screen {}');
     expect(warnings(harness)).toEqual([
       warning,
       ['Configuration warning', 'Your configuration uses some deprecated CSS classes (x-screen)']

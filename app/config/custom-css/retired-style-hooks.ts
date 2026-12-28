@@ -140,40 +140,110 @@ export function findRetiredStyleHooks(css: string): readonly RetiredHookFinding[
   return findings;
 }
 
+function isComment({previous, state, next}: {previous: LexState; state: LexState; next: string}) {
+  if (['comment', 'comment-star'].includes(previous)) return true;
+  return state === 'comment' || (state === 'slash' && next === '*');
+}
+
 /** Skip comment text without joining identifiers before scanning the sheet. */
 function* significantUnits(css: string) {
   let state: LexState = 'normal';
   for (let index = 0; index < css.length; index++) {
     const previous: LexState = state;
     state = stepLexState(previous, css, index);
-    if (previous === 'comment' || previous === 'comment-star') continue;
-    if (state === 'comment') continue;
-    if (state === 'slash' && css[index + 1] === '*') continue;
-    yield {index, structural: previous === 'normal' && state === 'normal'};
+    if (isComment({previous, state, next: css[index + 1]})) continue;
+    yield {index, unit: css[index], structural: previous === 'normal' && state === 'normal'};
   }
 }
 
-function endsFragment(fragment: string, unit: string) {
+/** Only a declaration can discard the space before its first colon.
+ * For example, the next opening brace preserves the combinator in `.tab_tab :hover {`.
+ */
+function declarationColons(units: ReturnType<typeof significantUnits>) {
+  const positions = new Set<number>();
+  let firstColon: number | undefined;
+  for (const {index, structural, unit} of units) {
+    if (!structural) continue;
+    if (unit === ':') firstColon ??= index;
+    if (!'{};'.includes(unit)) continue;
+    if (unit !== '{' && firstColon !== undefined) positions.add(firstColon);
+    firstColon = undefined;
+  }
+  return positions;
+}
+
+function layoutAt({unit, structural, index}: {unit: string; structural: boolean; index: number}, colons: Set<number>) {
+  if (!structural) return {space: false, trimBefore: false, trimAfter: false};
+  return {
+    space: ' \t\r\n\f'.includes(unit),
+    trimBefore: colons.has(index) || '{};,'.includes(unit),
+    trimAfter: '{};,:'.includes(unit)
+  };
+}
+
+/** Preserve descendant combinators and literal text while ignoring layout around delimiters. */
+function* comparisonUnits(css: string) {
+  const colons = declarationColons(significantUnits(css));
+  let pendingSpace = false;
+  let afterDelimiter = true;
+  for (const token of significantUnits(css)) {
+    const layout = layoutAt(token, colons);
+    if (layout.space) {
+      pendingSpace = !afterDelimiter;
+      continue;
+    }
+    const prefix = pendingSpace && !layout.trimBefore ? ' ' : '';
+    yield {...token, text: prefix + token.unit};
+    pendingSpace = false;
+    afterDelimiter = layout.trimAfter;
+  }
+}
+
+function endsFragment({fragment, unit, structural}: {fragment: string; unit: string; structural: boolean}) {
+  if (!structural) return false;
   if (unit === '}') return true;
-  if (unit !== ';' && unit !== '{') return false;
+  if (![';', '{'].includes(unit)) return false;
   return fragment.trimStart().startsWith('@');
 }
 
+function retiredTokenOffsets(tokens: ReturnType<typeof scanClassTokens>) {
+  const retired = tokens.filter(({name}) => retiredByName.has(name));
+  return new Map(retired.map(({start, name}) => [start, name]));
+}
+
 /** Preserve source offsets and count unchanged fragments independently of comments. */
-function* retiredFragments(css: string) {
-  const tokens = new Map(scanClassTokens(css).map(({start, name}) => [start, name]));
+function retiredFragments(css: string) {
+  return groupFragments(comparisonUnits(css), retiredTokenOffsets(scanClassTokens(css)));
+}
+
+function* groupFragments(units: ReturnType<typeof comparisonUnits>, tokens: Map<number, string>) {
   const names = new Set<string>();
   let fragment = '';
-  for (const {index, structural} of significantUnits(css)) {
+  for (const {index, structural, unit, text} of units) {
     const name = tokens.get(index);
-    if (name && retiredByName.has(name)) names.add(name);
-    fragment += css[index];
-    if (!structural || !endsFragment(fragment, css[index])) continue;
+    if (name) names.add(name);
+    fragment += text;
+    if (!endsFragment({fragment, unit, structural})) continue;
     if (names.size > 0) yield {fragment: fragment.trim(), hooks: [...names]};
     names.clear();
     fragment = '';
   }
   if (names.size > 0) yield {fragment: fragment.trim(), hooks: [...names]};
+}
+
+function consumeFragment(remaining: Map<string, number>, {fragment}: {fragment: string}) {
+  const count = remaining.get(fragment);
+  if (!count) return false;
+  remaining.set(fragment, count - 1);
+  return true;
+}
+
+function countFragments(fragments: ReturnType<typeof retiredFragments>) {
+  const remaining = new Map<string, number>();
+  for (const {fragment} of fragments) {
+    remaining.set(fragment, (remaining.get(fragment) ?? 0) + 1);
+  }
+  return remaining;
 }
 
 /**
@@ -183,15 +253,11 @@ function* retiredFragments(css: string) {
  */
 export function introducedHooks(before: string, after: string) {
   if (before === after) return [];
-  const remaining = new Map<string, number>();
-  for (const {fragment} of retiredFragments(before)) {
-    remaining.set(fragment, (remaining.get(fragment) ?? 0) + 1);
-  }
+  const remaining = countFragments(retiredFragments(before));
   const added = new Set<string>();
-  for (const {fragment, hooks} of retiredFragments(after)) {
-    const count = remaining.get(fragment) ?? 0;
-    if (count > 0) remaining.set(fragment, count - 1);
-    else for (const hook of hooks) added.add(hook);
+  for (const item of retiredFragments(after)) {
+    if (consumeFragment(remaining, item)) continue;
+    for (const hook of item.hooks) added.add(hook);
   }
   return [...added];
 }

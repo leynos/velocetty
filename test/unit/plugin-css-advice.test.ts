@@ -4,6 +4,7 @@
  * Module resolution uses local fixtures. The loaded decorators, configuration
  * snapshots and notification command follow the same path as app/plugins.ts.
  */
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import type {configOptions} from '@shared/types/config';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
@@ -40,7 +41,7 @@ function fixture(modules: CssPlugin[]) {
   const notices: string[][] = [];
   const configChanges: Array<() => void> = [];
   const pluginChanges: Array<() => void> = [];
-  const advice = createPluginCssAdvice();
+  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
   const ports: PluginCssPorts = {
     getConfigs: () => [base],
     getModules: () => modules,
@@ -254,4 +255,29 @@ test('a layer declaration does not claim the following decorator’s selector', 
   base.css = '';
   advice.start(ports);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first']);
+});
+
+test('formatting inherited CSS preserves ownership but changing literal whitespace does not', () => {
+  const modules = load({
+    first: {decorateConfig: (config) => ({...config, css: '.tab_tab { color: red; content: "a b"; }'})},
+    spaces: {decorateConfig: (config) => ({...config, css: config.css.replace('{ ', '{  ')})},
+    declaration: {decorateConfig: (config) => ({...config, css: config.css.replace('color:', 'color :')})},
+    compact: {decorateConfig: (config) => ({...config, css: '.tab_tab{color:red;content:"a b";}'})},
+    literal: {decorateConfig: (config) => ({...config, css: config.css.replace('a b', 'a  b')})}
+  });
+  const {base, notices, advice, ports} = fixture(modules);
+  base.css = '';
+  advice.start(ports);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: literal']);
+});
+
+test('a descendant pseudo-class is distinct from a pseudo-class on the retired selector', () => {
+  const modules = load({
+    first: {decorateConfig: (config) => ({...config, css: '.tab_tab:hover { color: red; }'})},
+    descendant: {decorateConfig: (config) => ({...config, css: config.css.replace(':hover', ' :hover')})}
+  });
+  const {base, notices, advice, ports} = fixture(modules);
+  base.css = '';
+  advice.start(ports);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: descendant']);
 });
