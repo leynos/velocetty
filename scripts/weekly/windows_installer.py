@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -293,13 +294,17 @@ def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, Path]:
         try:
             previous = packages.previous
             current = packages.current
+            print("MSI trial: install previous", file=sys.stderr, flush=True)
             _msiexec(
                 runner, "/i", packages.previous_path, log_dir / "install-previous.log"
             )
+            print("MSI trial: verify previous", file=sys.stderr, flush=True)
             upgraded_from, _ = _verify_installed(previous, packages.arch, runner)
+            print("MSI trial: upgrade", file=sys.stderr, flush=True)
             _msiexec(
                 runner, "/i", packages.current_path, log_dir / "upgrade-current.log"
             )
+            print("MSI trial: verify upgrade", file=sys.stderr, flush=True)
             version, executable = _verify_installed(current, packages.arch, runner)
             _require(
                 not _installed_product(previous, runner).installed,
@@ -309,6 +314,7 @@ def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, Path]:
                 _version(version) > _version(upgraded_from),
                 "Installed current MSI is not newer than the previous version",
             )
+            print("MSI trial: check terminal", file=sys.stderr, flush=True)
             runner(
                 ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
                 check=True,
@@ -316,6 +322,7 @@ def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, Path]:
             )
             return upgraded_from, executable
         finally:
+            print("MSI trial: clean up", file=sys.stderr, flush=True)
             _remove_installed_products(
                 (packages.current, packages.previous), runner, log_dir
             )
@@ -348,6 +355,7 @@ def qualify(
         and all(package.is_file() for package in (previous, current)),
         "Previous and current MSI files must be distinct regular files",
     )
+    print("MSI trial: inspect packages", file=sys.stderr, flush=True)
     previous_metadata = _metadata(previous, runner)
     current_metadata = _metadata(current, runner)
     _verify_package_pair(previous_metadata, current_metadata, arch)
@@ -366,6 +374,7 @@ def qualify(
             "Disposable runner already has a related Hyper MSI installed"
         )
     upgraded_from, executable = _run_upgrade(packages, runner)
+    print("MSI trial: verify removal", file=sys.stderr, flush=True)
     _verify_removed(packages, runner, executable)
     return {
         "upgraded_from": upgraded_from,

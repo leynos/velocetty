@@ -3,7 +3,9 @@
 import json
 import subprocess
 import unittest
+from contextlib import redirect_stderr
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -290,6 +292,26 @@ class WindowsInstallerQualification(unittest.TestCase):
         self.assertEqual(runner.events[-1], "uninstall:1.2.0.0")
         self.assertFalse(runner.active)
         self.assertFalse(runner.executable.exists())
+
+    def test_progress_on_failed_smoke_identifies_cleanup_without_paths(self):
+        progress = StringIO()
+        with (
+            redirect_stderr(progress),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.qualify(self.runner(fail_smoke=True))
+        self.assertEqual(
+            progress.getvalue().splitlines(),
+            [
+                "MSI trial: inspect packages",
+                "MSI trial: install previous",
+                "MSI trial: verify previous",
+                "MSI trial: upgrade",
+                "MSI trial: verify upgrade",
+                "MSI trial: check terminal",
+                "MSI trial: clean up",
+            ],
+        )
 
     def test_failed_pty_smoke_still_uninstalls_the_current_product(self):
         runner = self.runner(fail_smoke=True)
