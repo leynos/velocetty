@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
+import {z} from 'zod';
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, '..', '..');
 const CHECKER = path.join(REPOSITORY_ROOT, 'scripts', 'check-proof-freshness.mjs');
@@ -116,4 +117,17 @@ test('an empty proof list exits successfully without generating', () => {
   } finally {
     fixture.remove();
   }
+});
+
+test('the proof workflow covers every registered LemmaScript source', () => {
+  const sources = readFileSync(path.join(REPOSITORY_ROOT, 'LemmaScript-files.txt'), 'utf8')
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/)[0])
+    .filter((source) => source && !source.startsWith('#'));
+  const workflow = readFileSync(path.join(REPOSITORY_ROOT, '.github/workflows/proofs.yml'), 'utf8');
+  const pullRequest = z.object({paths: z.array(z.string())});
+  const trigger = z.object({on: z.object({pull_request: pullRequest})});
+  const {paths} = trigger.parse(Bun.YAML.parse(workflow)).on.pull_request;
+  const patterns = paths.map((pattern) => new Bun.Glob(pattern));
+  expect(sources.filter((source) => !patterns.some((pattern) => pattern.match(source)))).toEqual([]);
 });
