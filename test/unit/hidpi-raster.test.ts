@@ -35,6 +35,8 @@ test('the grid oracle rejects a missing sentinel or damaged continuation cell ev
   expect(() => assertGrid(rows)).toThrow('contents');
   rows[13].text = 'HIDPI-END';
   expect(() => assertGrid(rows)).not.toThrow();
+  const corrupted = rows.map((row, i) => (i === 1 ? {...row, text: 'other'} : row));
+  expect(() => assertGrid(corrupted)).toThrow('contents');
   rows[6].cells[3][1] = 1;
   expect(() => assertGrid(rows)).toThrow('double-width');
 });
@@ -82,4 +84,14 @@ test('chrome and a shifted doubled grid cannot masquerade as higher-resolution t
   expect(shifted.mixed).toBe(0);
   trial.data.writeUInt32LE(12_345, 4 * (24 * 10 + 8));
   expect(compareText(trial, enlarged, pane).mixed).toBeGreaterThan(0);
+});
+
+test('the first eight text rows exclude a lower image pixel', () => {
+  const pane = {dpr: 2, terminal: {x: 0, y: 2, width: 12, height: 14}};
+  const enlarged = doubled({width: 12, height: 16, data: Buffer.alloc(12 * 16 * 4)});
+  const trial = {...enlarged, data: Buffer.from(enlarged.data)};
+  trial.data[4 * (24 * 20 + 3)] = 1;
+  expect(compareText(trial, enlarged, pane).changed).toBe(0);
+  trial.data[4 * (24 * 19 + 3)] = 1;
+  expect(compareText(trial, enlarged, pane).changed).toBe(1);
 });

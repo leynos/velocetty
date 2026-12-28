@@ -1,0 +1,170 @@
+{
+  "requested": {
+    "backend": "x11",
+    "renderer": "canvas",
+    "args": [
+      "--ozone-platform=x11",
+      "--force-device-scale-factor=2",
+      "--use-angle=swiftshader",
+      "dist/app/e2e-entry.mjs"
+    ]
+  },
+  "workspaceXterm": "5.3.0",
+  "window": {
+    "versions": {
+      "electron": "45.2.1",
+      "chromium": "156.0.8078.75"
+    },
+    "packaged": false,
+    "scaleFactor": 2,
+    "displaySize": {
+      "width": 960,
+      "height": 540
+    },
+    "contentSize": [800, 400],
+    "zoom": 1.2,
+    "gpu": {
+      "2d_canvas": "enabled",
+      "direct_rendering_display_compositor": "disabled_off_ok",
+      "gpu_compositing": "enabled",
+      "multiple_raster_threads": "enabled_on",
+      "opengl": "enabled_on",
+      "rasterization": "enabled",
+      "raw_draw": "disabled_off_ok",
+      "skia_graphite": "disabled_off",
+      "trees_in_viz": "disabled_off",
+      "video_decode": "enabled",
+      "video_encode": "disabled_software",
+      "vulkan": "disabled_off",
+      "webgl": "enabled",
+      "webgpu": "unavailable_software",
+      "webgpu_on_vk_via_gl_interop": "disabled_off",
+      "webnn": "disabled_off"
+    },
+    "backend": "x11",
+    "x11": true,
+    "wayland": {
+      "attached": false,
+      "scales": [],
+      "protocols": []
+    }
+  },
+  "pane": {
+    "dpr": 2.4000000953674316,
+    "logical": {
+      "width": 666,
+      "height": 333
+    },
+    "terminal": {
+      "x": 13.997395515441895,
+      "y": 45.99609375,
+      "width": 382.9947814941406,
+      "height": 256.9986877441406,
+      "top": 45.99609375,
+      "right": 396.9921770095825,
+      "bottom": 302.9947814941406,
+      "left": 13.997395515441895
+    },
+    "cssCell": {
+      "width": 8.325973510742188,
+      "height": 18.357049124581472
+    },
+    "font": {
+      "family": "Adwaita Mono",
+      "size": 14
+    },
+    "canvases": [
+      {
+        "layer": "xterm-text-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9986877441406
+        },
+        "backing": {
+          "width": 919,
+          "height": 617
+        }
+      },
+      {
+        "layer": "xterm-selection-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9986877441406
+        },
+        "backing": {
+          "width": 919,
+          "height": 617
+        }
+      },
+      {
+        "layer": "xterm-link-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9986877441406
+        },
+        "backing": {
+          "width": 919,
+          "height": 617
+        }
+      },
+      {
+        "layer": "xterm-cursor-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9986877441406
+        },
+        "backing": {
+          "width": 919,
+          "height": 617
+        }
+      },
+      {
+        "layer": "xterm-image-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9986877441406
+        },
+        "backing": {
+          "width": 383,
+          "height": 257
+        }
+      }
+    ],
+    "renderer": "canvas",
+    "drawingBuffers": []
+  },
+  "fixture": {
+    "geometry": {
+      "columns": 46,
+      "rows": 14
+    },
+    "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+  },
+  "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+  "physical": {
+    "width": 1600,
+    "height": 800
+  },
+  "frames": [
+    "a2bc8585032e0126e18b1d3ccce3c84f886e19533f8d8d93e1beb4cd20ee89db",
+    "a2bc8585032e0126e18b1d3ccce3c84f886e19533f8d8d93e1beb4cd20ee89db",
+    "a2bc8585032e0126e18b1d3ccce3c84f886e19533f8d8d93e1beb4cd20ee89db"
+  ],
+  "deviations": [0, 0],
+  "textSurface": {
+    "area": {
+      "left": 34,
+      "top": 111,
+      "right": 952,
+      "bottom": 462
+    },
+    "changed": 26936,
+    "mixed": 6393
+  },
+  "tolerance": 0,
+  "control": {
+    "changed": 26936,
+    "rejected": true
+  },
+  "host": null
+}

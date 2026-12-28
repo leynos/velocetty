@@ -1,7 +1,5 @@
 /** @file Compare native-size frames and construct a deliberately enlarged reference, independently of cells. */
 import {createHash} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
-import path from 'node:path';
 import type {ElectronApplication} from 'playwright';
 import {z} from 'zod';
 
@@ -45,8 +43,8 @@ export function doubled({width, height, data}: Pixels): Pixels {
   return {width: width * 2, height: height * 2, data: result};
 }
 
-/** Example: decode(app, png) uses Electron's existing PNG decoder without a new runtime dependency. */
-export async function decode(app: ElectronApplication, png: Buffer) {
+/** Example: decodeInApp(app, png) uses Electron's existing PNG decoder and can fail on invalid PNG data or IPC errors. */
+export async function decodeInApp(app: ElectronApplication, png: Buffer) {
   const frame = await app.evaluate(({nativeImage}, bytes) => {
     const image = nativeImage.createFromBuffer(Buffer.from(bytes, 'base64'));
     if (image.isEmpty()) throw new Error('Invalid PNG');
@@ -74,12 +72,10 @@ export function verifyReference(report: unknown, png: Buffer, trial: Comparison)
     throw new Error('Mismatched renderer or browser zoom');
 }
 
-/** Example: negativeControl(app, directory, trial) supplies a checked 1× reference for a 2× run. */
-export async function negativeControl(app: ElectronApplication, directory: string, trial: Comparison) {
-  const info: unknown = JSON.parse(await readFile(path.join(directory, 'report.json'), 'utf8'));
-  const png = await readFile(path.join(directory, 'app-0.png'));
+/** Example: negativeControl(app, info, png, trial) supplies a checked 1× reference for a 2× run. */
+export async function negativeControl(app: ElectronApplication, info: unknown, png: Buffer, trial: Comparison) {
   verifyReference(info, png, trial);
-  const image = doubled(await decode(app, png));
+  const image = doubled(await decodeInApp(app, png));
   const encoded = await app.evaluate(
     ({nativeImage}, {width, height, data}) => {
       return nativeImage.createFromBitmap(Buffer.from(data, 'base64'), {width, height}).toPNG().toString('base64');

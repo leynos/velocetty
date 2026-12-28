@@ -1990,11 +1990,19 @@ bun test/replay/hidpi/run.ts "$OUT/wayland-webgl" wayland webgl
 The driver accepts `default`, `x11` or `wayland` and `canvas` or `webgl`. In
 the same directory, `launch.ts` configures the disposable profile, `display.ts`
 inspects surface and renderer evidence, `grid.ts` checks terminal contents and
-`raster.ts` compares captured pixels.
+`raster.ts` compares captured pixels. The `compareText` function in
+`test/replay/hidpi/surface.ts` checks the 2× text surface in the first eight
+terminal rows, excluding window chrome and the SIXEL tile. Run
+`bun test test/unit/hidpi-archive.test.ts` to verify the archived evidence. The
+driver records a separate browser font sample in `fonts.json`. This measures
+browser font resolution for the sample, not each canvas glyph. `report.ts`
+validates the delivered bytes and builds the report from the observations.
 
 - Set `HIDPI_EXECUTABLE` to the absolute packaged executable path to replace
   the development entry.
 - Set `HIDPI_FORCE_SCALE` to `1` or `2` only for synthetic scale controls.
+- Set `HIDPI_FONT` to a locally installed family for matched trials. Inspect
+  `fonts.json` for the browser sample and keep the family fixed across scales.
 - Set `HIDPI_SWIFTSHADER=1` to request software ANGLE rendering.
 - Set `HIDPI_REFERENCE_1X` to a comparable 1× run directory when checking
   whether a 2× trial rejects a doubled bitmap.

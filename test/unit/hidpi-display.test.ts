@@ -69,3 +69,27 @@ test('an enlargement must exceed the largest repeated-frame deviation', () => {
   expect(controlDecision([4, 1], null).control).toBeNull();
   expect(() => controlDecision([], 3)).toThrow('Missing');
 });
+
+test('the enlargement control requires both kinds of change to exceed noise', () => {
+  for (const mixed of [3, 4, 5]) {
+    expect(controlDecision([4, 1], 9, mixed).control?.rejected).toBe(mixed > 4);
+  }
+});
+
+test('a zero native handle cannot belong to the application on X11', async () => {
+  const calls: number[] = [];
+  expect(
+    await xOwnership(0, 15, async (id) => {
+      calls.push(id);
+      return '_NET_WM_PID(CARDINAL) = 15';
+    })
+  ).toEqual({kind: 'foreign'});
+  expect(calls).toEqual([]);
+});
+
+test('the matched font control keeps the original baseline separate', () => {
+  const args = ['out', 'x11', 'canvas'];
+  expect(configuration(args, {}).fontFamily).toBe('DejaVu Sans Mono');
+  expect(configuration(args, {HIDPI_FONT: 'Adwaita Mono'}).fontFamily).toBe('Adwaita Mono');
+  expect(() => configuration(args, {HIDPI_FONT: 'unexpected'})).toThrow();
+});

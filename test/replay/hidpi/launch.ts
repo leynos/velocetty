@@ -1,8 +1,8 @@
 /** @file Parse HiDPI launch options and scope the disposable Electron profile to one measurement. */
 import path from 'node:path';
 import {z} from 'zod';
-import {_electron, type ElectronApplication} from 'playwright';
-import {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
+import type {_electron, ElectronApplication} from 'playwright';
+import type {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
 
 const trial = z.tuple([z.string().min(1), z.enum(['default', 'x11', 'wayland']), z.enum(['canvas', 'webgl'])]);
 const supportedScale = z.enum(['1', '2']).optional();
@@ -28,6 +28,8 @@ export function configuration(argv: string[], env: Readonly<Record<string, strin
   ];
 
   return {
+    fontFamily: z.enum(['DejaVu Sans Mono', 'Adwaita Mono']).default('DejaVu Sans Mono').parse(env.HIDPI_FONT),
+    environment: {LANG: 'C.UTF-8', RUN_E2E: '1', SHELL: '/bin/bash', WAYLAND_DEBUG: 'client'},
     directory,
     backend,
     renderer,
@@ -40,13 +42,14 @@ export function configuration(argv: string[], env: Readonly<Record<string, strin
 
 export type Configuration = ReturnType<typeof configuration>;
 
-/** Example: launch(config, measure) closes Electron and removes the profile even on failure. */
+/** Example: launch(config, ports, measure) closes Electron and removes the profile even on failure. */
 export async function launch(
   config: Configuration,
+  ports: {launch: typeof _electron.launch; createProfile: typeof createIsolatedE2EEnvironment},
   measure: (app: ElectronApplication, home: string, config: Configuration) => Promise<void>
 ) {
   const {renderer, binary, args} = config;
-  const profile = await createIsolatedE2EEnvironment();
+  const profile = await ports.createProfile();
   try {
     await profile.seedFile({
       configDir: profile.velocettyConfigDir,
@@ -55,7 +58,7 @@ export async function launch(
         config: {
           shell: '/bin/bash',
           shellArgs: ['--noprofile', '--norc'],
-          fontFamily: 'DejaVu Sans Mono',
+          fontFamily: config.fontFamily,
           fontSize: 14,
           imageSupport: true,
           webGLRenderer: renderer === 'webgl',
@@ -65,10 +68,10 @@ export async function launch(
         localPlugins: []
       })
     });
-    const app = await _electron.launch({
+    const app = await ports.launch({
       executablePath: path.resolve(binary ?? 'node_modules/electron/dist/electron'),
       args,
-      env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1', SHELL: '/bin/bash', WAYLAND_DEBUG: 'client'}
+      env: {...profile.env, ...config.environment}
     });
     try {
       await measure(app, profile.tempHome, config);

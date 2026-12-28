@@ -149,3 +149,71 @@ directory as `XDG_RUNTIME_DIR` for the probe process alone produced three
 identical 1600 × 800 frames, matching the earlier Wayland application digest.
 The probe observed a surface attach but could not confirm the backend
 independently on this run. No global display settings changed.
+
+## Compare the same typeface at two scales
+
+The [matched fixture](evidence/hidpi-5.3/matched/) uses Adwaita Mono Regular
+(SHA-256 `3c1b7072fe32be57cd7a603513e6caf5af498011bbf12372aee5fc790a3762f5`).
+Check the files with `sha256sum -c SHA256SUMS` in that directory. The fixture
+uses a nominal size of 14 in each application. Blood uses points and Electron
+applies Linux zoom, so compare the scales within each application.
+
+Run these controls from the prepared Velocetty worktree with an absolute
+scratch directory in `OUT`. Close each instance before the next run.
+
+```sh
+(
+  unset WAYLAND_DISPLAY
+  export HIDPI_FONT='Adwaita Mono' HIDPI_SWIFTSHADER=1
+  for scale in 1 2; do
+    if [ "$scale" = 2 ]; then export HIDPI_REFERENCE_1X="$OUT/mono1"; fi
+    HIDPI_FORCE_SCALE="$scale" xvfb-run -a -s '-screen 0 1920x1080x24' \
+      bun test/replay/hidpi/run.ts "$OUT/mono$scale" x11 canvas
+  done
+)
+```
+
+For the Wayland control, use a disposable checkout of
+[Manday](https://github.com/leynos/manday/tree/4b3dadaee4d14fd202144ca722083d5d8fa75547)
+with Blood and Blood UI 0.0.22. Apply the supplied fixture with
+`git apply --unidiff-zero /absolute/path/to/manday.patch`, then `make build`.
+The patch registers the Fedora font file as face 16. For each scale, start a
+fresh Xvfb session with the screen above. Inside it, run the following with
+`scale` set to 1 or 2 and Weston 14.0.2 installed.
+
+```sh
+(
+  set -eu
+  out="$OUT/control$scale"
+  export XDG_RUNTIME_DIR="$out/runtime" WAYLAND_DISPLAY=test454
+  mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$out/home"
+  weston --no-config --socket=test454 --backend=x11 --renderer=pixman \
+    --shell=kiosk-shell.so --width=800 --height=400 --scale="$scale" &
+  west=$!
+  trap 'kill "$west" 2>/dev/null || true' EXIT
+  sleep 1
+  HOME="$out/home" WAYLAND_DEBUG=client timeout 12 ./manday 2>"$out/protocol" &
+  client=$!
+  sleep 4
+  kill -0 "$client"
+  id=$(xdotool search --onlyvisible --name '.*' | tail -1)
+  xdotool getwindowgeometry "$id"
+  for i in 1 2; do import -window "$id" "$out/$i.png"; sleep 0.4; done
+  wait "$client" || test "$?" = 124
+)
+```
+
+Check the buffer scale in the protocol trace and verify the window dimensions
+before comparing RGB samples. At each scale the two Weston captures matched, as
+did the three Electron frames. The browser resolved all 15 probe glyphs to
+Adwaita Mono. This sample cannot identify every Canvas fallback glyph.
+
+Compare the 1600 × 800 captures against the 800 × 400 controls enlarged by
+repeating each pixel twice on both axes. The terminal text region changed at
+26,936 pixels and contained 6,393 mixed blocks. In Manday, count pixels with
+any changed RGB channel using half-open logical bounds multiplied by two.
+Across x = [0, 450), the title at y = [15, 36) changed at 5,621 pixels, box
+drawing at [36, 120) at 9,616 and thin rules at [220, 310) at 2,000. Both
+clients rasterized additional detail. Manday showed missing glyphs for some CJK
+and emoji text. These software controls leave Windows composition, window
+chrome, icon fallback and native GPU comparisons open.

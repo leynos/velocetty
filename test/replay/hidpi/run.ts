@@ -2,8 +2,11 @@
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
-import xterm from '../../../node_modules/xterm/package.json';
-import {configuration, launch, type Configuration} from './launch';
+import {_electron} from 'playwright';
+import {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
+import {mountMeasureAndRemoveFontSample} from '../browser-fonts';
+import {verifyDelivery, buildReport} from './report';
+import {configuration, launch} from './launch';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
@@ -14,7 +17,7 @@ import {localPtyFiles} from '../pty-files';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {compareText} from './surface';
-import {controlDecision, changedPixels, decode, digest, hasImageTile, negativeControl} from './raster';
+import {changedPixels, decodeInApp, digest, hasImageTile, negativeControl} from './raster';
 
 const config = configuration(process.argv.slice(2), process.env);
 const {directory} = config;
@@ -47,7 +50,7 @@ async function frames(app: ElectronApplication, page: Page) {
   await waitForCondition(
     async () => {
       const png = await captureFrame(app, page);
-      return hasImageTile(await decode(app, png));
+      return hasImageTile(await decodeInApp(app, png));
     },
     10_000,
     'Missing presented SIXEL tile'
@@ -55,25 +58,33 @@ async function frames(app: ElectronApplication, page: Page) {
   const pictures = [];
   for (let index = 0; index < 3; index++) {
     const picture = await captureFrame(app, page);
-    await save(`app-${index}.png`, picture);
     pictures.push(picture);
   }
-  const first = await decode(app, pictures[0]);
+  const first = await decodeInApp(app, pictures[0]);
   const deviations = [];
-  for (const picture of pictures.slice(1)) deviations.push(changedPixels(first, await decode(app, picture)));
-  return {first, deviations, hashes: pictures.map((picture) => digest(picture))};
+  for (const picture of pictures.slice(1)) deviations.push(changedPixels(first, await decodeInApp(app, picture)));
+  return {first, pictures, deviations, hashes: pictures.map((picture) => digest(picture))};
 }
 
-async function hostCapture(app: ElectronApplication) {
-  if (!config.hostCapture) return null;
+async function targetHostWindow(app: ElectronApplication) {
   // Target only this disposable window when capturing from the host.
   const title = `Velocetty-HiDPI-${app.process().pid}`;
   await app.evaluate(({BrowserWindow}, label) => BrowserWindow.getAllWindows()[0].setTitle(label), title);
+  return title;
+}
+
+async function requestHostCapture(app: ElectronApplication) {
+  if (!config.hostCapture) return null;
+  const title = await targetHostWindow(app);
   await saveJson('ready.json', {pid: app.process().pid, title, logical: [800, 400]});
   const file = Bun.file(path.join(directory, 'host.png'));
   await waitForCondition(() => file.exists(), 90_000, 'Host capture timed out');
+  return readHostCapture(app);
+}
+
+async function readHostCapture(app: ElectronApplication) {
   const png = await readFile(path.join(directory, 'host.png'));
-  const {width, height} = await decode(app, png);
+  const {width, height} = await decodeInApp(app, png);
   return {width, height, sha256: digest(png)};
 }
 
@@ -108,11 +119,8 @@ async function checkGrid(page: Page) {
     throw new Error('Grid resized during capture');
   assertGrid(state.lines);
   const raw = Buffer.from(state.writes.map((entry) => entry.data).join(''));
-  if (!raw.equals(grid))
-    throw new Error(`Unexpected PTY delivery: received ${raw.length} bytes (${digest(raw)}), expected ${grid.length}`);
-  await saveJson('cells.json', state);
-  const {cells} = fingerprint(state, '');
-  return cells;
+  verifyDelivery(raw);
+  return {state, cells: fingerprint(state, '').cells};
 }
 
 async function measure(app: ElectronApplication, home: string) {
@@ -120,14 +128,19 @@ async function measure(app: ElectronApplication, home: string) {
   try {
     const page = await app.firstWindow();
     await prepareGrid(app, page, home);
-    const {first, deviations, hashes} = await frames(app, page);
-    const cells = await checkGrid(page);
+    const {first, pictures, deviations, hashes} = await frames(app, page);
+    const {state, cells} = await checkGrid(page);
+    await Promise.all(pictures.map((picture, index) => save(`app-${index}.png`, picture)));
+    await saveJson('cells.json', state);
+    await saveJson('fonts.json', await mountMeasureAndRemoveFontSample(page));
     const pane = await inspectPane(page);
     const window = await inspectWindow(app, protocol, lookup);
     let textSurface = null;
     if (config.reference) {
       if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
-      const {image, png} = await negativeControl(app, config.reference, {
+      const info: unknown = JSON.parse(await readFile(path.join(config.reference, 'report.json'), 'utf8'));
+      const bytes = await readFile(path.join(config.reference, 'app-0.png'));
+      const {image, png} = await negativeControl(app, info, bytes, {
         cells,
         renderer: pane.renderer,
         zoom: window.zoom
@@ -144,7 +157,7 @@ async function measure(app: ElectronApplication, home: string) {
       hashes,
       deviations,
       textSurface,
-      host: await hostCapture(app)
+      host: await requestHostCapture(app)
     });
     await saveJson('report.json', report);
     console.log(JSON.stringify(report));
@@ -154,44 +167,9 @@ async function measure(app: ElectronApplication, home: string) {
   }
 }
 
-type Observations = {
-  config: Configuration;
-  window: Awaited<ReturnType<typeof inspectWindow>>;
-  pane: Awaited<ReturnType<typeof inspectPane>>;
-  cells: string;
-  first: {width: number; height: number};
-  hashes: string[];
-  deviations: number[];
-  textSurface: ReturnType<typeof compareText> | null;
-  host: Awaited<ReturnType<typeof hostCapture>>;
-};
-
-function buildReport({
-  config: {backend, renderer, args},
-  window,
-  pane,
-  cells,
-  first,
-  hashes,
-  deviations,
-  textSurface,
-  host
-}: Observations) {
-  return {
-    requested: {backend, renderer, args},
-    workspaceXterm: xterm.version,
-    window,
-    pane,
-    fixture: {geometry, sha256: digest(grid)},
-    cells,
-    physical: {width: first.width, height: first.height},
-    frames: hashes,
-    deviations,
-    textSurface,
-    ...controlDecision(deviations, textSurface?.changed ?? null, textSurface?.mixed),
-    host
-  };
-}
-
 await mkdir(directory);
-await launch(config, measure);
+await launch(
+  config,
+  {launch: (options) => _electron.launch(options), createProfile: createIsolatedE2EEnvironment},
+  measure
+);
