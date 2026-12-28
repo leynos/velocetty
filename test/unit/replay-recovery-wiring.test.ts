@@ -46,6 +46,7 @@ function makeFrame(trace: Buffer, picture: string): Frame {
 
 function makeScenario(trace: Buffer, recovered: Frame): Scenario {
   const schedule = {
+    shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'},
     requested: [],
     emitted: []
   };
@@ -126,6 +127,7 @@ function makePorts(scenario: Scenario, reference: Frame, journal: Journal, event
         surface: {hide: unexpected, visiblePaneCount: unexpected, nextFrame: unexpected},
         terminal: {
           snapshot: unexpected,
+          readLocale: unexpected,
           deliverSchedule: unexpected,
           waitForParser: unexpected,
           resetProbe: unexpected,

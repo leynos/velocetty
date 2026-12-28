@@ -4,6 +4,7 @@
  * call fails instead of silently bypassing the supplied ports.
  */
 import {expect, test} from 'bun:test';
+import {readShellLocale} from '../replay/pty';
 import type {ElectronApplication, Page} from 'playwright';
 import {z} from 'zod';
 import {
@@ -39,7 +40,7 @@ function makePtyFiles(): PtyFiles {
     copyFile: async () => {},
     symlink: async () => {},
     writeFile: async () => {},
-    readText: async () => '',
+    readText: async () => JSON.stringify({LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}),
     exists: async () => false,
     executablePath: 'bun'
   };
@@ -85,6 +86,7 @@ function makePorts(calls: Record<string, number>): RecoveryBrowserPorts {
         count('snapshot');
         return state;
       },
+      readLocale: readShellLocale,
       deliverSchedule: async () => {
         count('deliverSchedule');
         return schedule;
@@ -134,6 +136,7 @@ test('restore telemetry reads use the injected browser ports throughout recovery
 
   const scenario = await driveRecoveryScenario(makeInput(), observe, makePorts(calls));
 
+  expect(scenario.pressure.schedule).toMatchObject({shellLocale: {LANG: 'C', LC_ALL: 'C', LC_CTYPE: 'C'}});
   expect(observations).toEqual([
     'hide',
     'delivery',
@@ -170,3 +173,19 @@ test('reference replay uses the same injected browser ports for reset, delivery 
 
   expect(calls).toMatchObject({resetProbe: 1, paint: 2, deliverSchedule: 1, picture: 1, snapshot: 1});
 });
+
+for (const failure of ['missing', 'incomplete']) {
+  test(`recovery rejects ${failure} writer locale after delivery`, async () => {
+    const calls: Record<string, number> = {};
+    const input = makeInput();
+    input.ptyFiles.readText = async () => {
+      if (failure === 'missing') throw new Error('missing writer locale');
+      return '{}';
+    };
+    await expect(driveRecoveryScenario(input, async () => {}, makePorts(calls))).rejects.toThrow(
+      failure === 'missing' ? 'missing writer locale' : 'Writer locale mismatch'
+    );
+    expect(calls.deliverSchedule).toBe(1);
+    expect(calls.restore).toBeUndefined();
+  });
+}

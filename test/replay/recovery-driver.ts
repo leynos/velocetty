@@ -34,6 +34,7 @@ export type RecoveryBrowserPorts = Readonly<{
   }>;
   terminal: Readonly<{
     snapshot: typeof snapshot;
+    readLocale: typeof replayPtyCommands.readShellLocale;
     deliverSchedule: typeof replayPtyCommands.deliverSchedule;
     waitForParser: typeof replayPtyCommands.waitForParser;
     resetProbe: typeof resetProbe;
@@ -62,6 +63,7 @@ export const browserRecoveryPorts: RecoveryBrowserPorts = {
   },
   terminal: {
     snapshot,
+    readLocale: replayPtyCommands.readShellLocale,
     deliverSchedule: replayPtyCommands.deliverSchedule,
     waitForParser: replayPtyCommands.waitForParser,
     resetProbe,
@@ -112,7 +114,9 @@ async function deliverHidden(
     mode === 'over-pool'
       ? await sampleContexts(delivery, (count) => void observe({type: 'context', channel: 'delivery', count}), read)
       : {schedule: await delivery, counts: [], peak: 0, observations: 0};
-  return {pressure, before: await driver.terminal.snapshot(page)};
+  const before = await driver.terminal.snapshot(page);
+  const shellLocale = await driver.terminal.readLocale(home, input.ptyFiles);
+  return {pressure: {...pressure, schedule: {...pressure.schedule, shellLocale}}, before};
 }
 
 async function retainRestoreFrames({

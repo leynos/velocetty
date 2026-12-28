@@ -1,4 +1,5 @@
 /** @file Verify PTY waits, file transport and locale reads stay behind injected ports. */
+import path from 'node:path';
 import {expect, test} from 'bun:test';
 import type {Page} from 'playwright';
 import type {PtyFiles} from '../replay/pty-files';
@@ -86,16 +87,16 @@ test('the handshake uses injected readiness and file ports with configured timeo
   expect(events).toEqual([
     'ready:37',
     'click:.xterm',
-    'copy:/profile/writer.ts',
-    'copy:/profile/protocol.ts',
-    'copy:/profile/schedule.ts',
-    'symlink:/profile/bun',
+    `copy:${path.join('/profile', 'writer.ts')}`,
+    `copy:${path.join('/profile', 'protocol.ts')}`,
+    `copy:${path.join('/profile', 'schedule.ts')}`,
+    `symlink:${path.join('/profile', 'bun')}`,
     'shell-command',
     'press:Enter',
-    'write:/profile/block',
-    'write:/profile/go',
+    `write:${path.join('/profile', 'block')}`,
+    `write:${path.join('/profile', 'go')}`,
     'condition:43:PTY handshake timed out',
-    'exists:/profile/go'
+    `exists:${path.join('/profile', 'go')}`
   ]);
 });
 
@@ -140,8 +141,8 @@ test('schedule delivery returns timing only and leaves locale reading to its cal
 
   expect(Object.keys(result)).toEqual(['requested', 'emitted']);
   expect(events).toContain('condition:29:PTY acknowledgement missing');
-  expect(events).toContain('read:/profile/emissions');
-  expect(events).not.toContain('read:/profile/locale');
+  expect(events).toContain(`read:${path.join('/profile', 'emissions')}`);
+  expect(events).not.toContain(`read:${path.join('/profile', 'locale')}`);
 });
 
 test('the shipped timeouts retain the established replay limits', () => {
