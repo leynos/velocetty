@@ -150,6 +150,17 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
   );
 }
 
+function trackWindow(hwin: BrowserWindow) {
+  windowSet.add(hwin);
+  void hwin.loadURL(url);
+
+  // the window can be closed by the browser process itself
+  hwin.on('close', () => {
+    hwin.clean();
+    windowSet.delete(hwin);
+  });
+}
+
 /** Preserves dock activation and platform-specific application closure. Example: registerWindowLifecycle(createWindow). */
 function registerWindowLifecycle(createWindow: () => BrowserWindow): void {
   // mac only. when the dock icon is clicked
@@ -287,15 +298,7 @@ export const startMainProcess = ({markerSink, fileSystem, opens}: StartMainProce
             fn,
             profileName
           );
-          windowSet.add(hwin);
-          void hwin.loadURL(url);
-
-          // the window can be closed by the browser process itself
-          hwin.on('close', () => {
-            hwin.clean();
-            windowSet.delete(hwin);
-          });
-
+          trackWindow(hwin);
           return hwin;
         }
 

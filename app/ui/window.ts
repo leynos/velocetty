@@ -1,6 +1,6 @@
 /** @file Creates and manages the main application window. */
 import type {SshLaunch} from '../utils/ssh-launch';
-import type {OpenQueue} from '../window-opens';
+import {type OpenQueue, reportLaunchFailure} from '../window-opens';
 import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
@@ -62,6 +62,35 @@ function createOutputRouter(
 }
 
 function registerWindowGeometry(window: BrowserWindow, rpc: ReturnType<typeof createRPC>) {
+  rpc.on('unmaximize', () => {
+    window.unmaximize();
+  });
+  rpc.on('maximize', () => {
+    window.maximize();
+  });
+  rpc.on('minimize', () => {
+    window.minimize();
+  });
+  // pass on the full screen events from the window to react
+  rpc.win.on('enter-full-screen', () => {
+    rpc.emit('enter full screen');
+  });
+  rpc.win.on('leave-full-screen', () => {
+    rpc.emit('leave full screen');
+  });
+  // Keep track of focus time of every window, to figure out
+  // which one of the existing window is the last focused.
+  // Works nicely even if a window is closed and removed.
+  const updateFocusTime = () => {
+    window.focusTime = process.uptime();
+  };
+
+  window.on('focus', updateFocusTime);
+
+  // Ensure focusTime is set on window open. The focus event doesn't
+  // fire from the dock (see bug #583)
+  updateFocusTime();
+
   // Same deal as above, grabbing the window titlebar when the window
   // is maximized on Windows results in unmaximize, without hitting any
   // app buttons
@@ -154,10 +183,7 @@ export function newWindow(
     window,
     {
       launch: (launch) => addSession({}, launch),
-      failed: () => {
-        if (sessions.size === 0) rpc.emit('termgroup add req', {});
-        rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
-      }
+      failed: () => reportLaunchFailure(rpc, sessions.size === 0)
     },
     fn,
     (win) => {
@@ -186,7 +212,7 @@ export function newWindow(
     const activeSession = extraOptionsFiltered.activeUid ? sessions.get(extraOptionsFiltered.activeUid) : undefined;
     const cwd = preservedWorkingDirectory(cfg, activeSession, profile);
     const profileCfg = app.plugins.getDecoratedConfig(profile);
-    const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory);
+    const workingDirectory = launchWorkingDirectory(profileCfg.workingDirectory, process.argv, process.platform);
 
     // remove the rows and cols, the wrong value of them will break layout when init create
     const defaultOptions = Object.assign(
@@ -254,15 +280,6 @@ export function newWindow(
       session.exit();
     }
   });
-  rpc.on('unmaximize', () => {
-    window.unmaximize();
-  });
-  rpc.on('maximize', () => {
-    window.maximize();
-  });
-  rpc.on('minimize', () => {
-    window.minimize();
-  });
   rpc.on('resize', ({uid, cols, rows}) => {
     const session = sessions.get(uid);
     if (session) {
@@ -311,13 +328,6 @@ export function newWindow(
   rpc.on('command', (command) => {
     const focusedWindow = BrowserWindow.getFocusedWindow();
     execCommand(asCommandId(command), focusedWindow!);
-  });
-  // pass on the full screen events from the window to react
-  rpc.win.on('enter-full-screen', () => {
-    rpc.emit('enter full screen');
-  });
-  rpc.win.on('leave-full-screen', () => {
-    rpc.emit('leave full screen');
   });
   const deleteSessions = () => {
     outputRouter.closeAll();
@@ -373,17 +383,6 @@ export function newWindow(
     }
   });
 
-  // Keep track of focus time of every window, to figure out
-  // which one of the existing window is the last focused.
-  // Works nicely even if a window is closed and removed.
-  const updateFocusTime = () => {
-    window.focusTime = process.uptime();
-  };
-
-  window.on('focus', () => {
-    updateFocusTime();
-  });
-
   // the window can be closed by the browser process itself
   window.clean = () => {
     app.config.winRecord(window);
@@ -392,9 +391,5 @@ export function newWindow(
     cfgUnsubscribe();
     pluginsUnsubscribe();
   };
-  // Ensure focusTime is set on window open. The focus event doesn't
-  // fire from the dock (see bug #583)
-  updateFocusTime();
-
   return window;
 }

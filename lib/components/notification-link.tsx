@@ -3,11 +3,16 @@ import type {MouseEvent} from 'react';
 
 type Props = Readonly<{href: string; open: (url: string) => void}>;
 
+function webDestination(href: string) {
+  const url = URL.parse(href);
+  return url && ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+}
+
 /** Example: both update and message links validate their current target on click. */
 export const activateWebLink = (open: Props['open']) => (event: MouseEvent<HTMLAnchorElement>) => {
   event.preventDefault();
-  const url = URL.parse(event.currentTarget.href);
-  if (url && ['http:', 'https:'].includes(url.protocol)) open(url.href);
+  const destination = webDestination(event.currentTarget.href);
+  if (destination) open(destination);
   else console.warn('[notification]', {category: 'invalid-web-link'});
 };
 

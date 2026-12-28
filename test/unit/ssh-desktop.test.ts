@@ -24,7 +24,7 @@ function desktop(platform: string, args: string[], fail = false) {
       window,
       {
         launch: ({shellArgs}: SshLaunch) => {
-          if (fail) throw new Error('PTY unavailable');
+          if (fail) throw new TypeError('PTY unavailable for alice@host:2222');
           received.push(shellArgs.join(' '));
         },
         failed: () => received.push('failed')
@@ -84,9 +84,15 @@ test('a refused activation leaves the default terminal available and never logs 
 });
 
 test('a PTY factory failure does not discard the next file', () => {
-  const {app, bind, received} = desktop('linux', ['hyper', 'ssh://host'], true);
-  const ready = bind();
-  app.emit('open-file', {}, 'file');
-  ready();
-  expect(received).toEqual(['failed', 'file']);
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const {app, bind, received} = desktop('linux', ['hyper', 'ssh://alice@host:2222'], true);
+    const ready = bind();
+    app.emit('open-file', {}, 'file');
+    ready();
+    expect(received).toEqual(['failed', 'file']);
+    expect(warn.mock.calls).toEqual([['[desktop-open]', {category: 'ssh-launch-failed', kind: 'TypeError'}]]);
+  } finally {
+    warn.mockRestore();
+  }
 });

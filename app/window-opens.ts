@@ -7,6 +7,18 @@ type SessionPort = {launch: (request: SshLaunch) => void; failed: () => void};
 type Target = {waiting?: Open[]; sessions: SessionPort};
 type Windows = Partial<Pick<Electron.App, 'createWindow' | 'getLastFocusedWindow'>>;
 
+// Arbitrary error names and messages can contain connection details.
+function failureKind(error: unknown) {
+  if (!(error instanceof Error)) return 'unknown';
+  return ['Error', 'TypeError', 'RangeError', 'SystemError'].includes(error.name) ? error.name : 'other';
+}
+
+/** Example: notify the window and request a local session only for an empty window. */
+export function reportLaunchFailure(rpc: Pick<BrowserWindow['rpc'], 'emit'>, empty: boolean) {
+  if (empty) rpc.emit('termgroup add req', {});
+  rpc.emit('add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true});
+}
+
 /** Example: register a window before loading its page and drain early opens on RPC init. */
 export function createOpenQueue(app: Windows) {
   const cold: Open[] = [];
@@ -35,8 +47,8 @@ export function createOpenQueue(app: Windows) {
       const {sessions} = targetFor(window);
       try {
         sessions.launch(request);
-      } catch {
-        console.warn('[desktop-open]', {category: 'ssh-launch-failed'});
+      } catch (error) {
+        console.warn('[desktop-open]', {category: 'ssh-launch-failed', kind: failureKind(error)});
         sessions.failed();
       }
     });

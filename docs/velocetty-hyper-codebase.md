@@ -1925,22 +1925,22 @@ configuration.
 
 #### 3.2.5 Utility libraries
 
-| Category               | Package          | Version                             | Purpose                           |
-| ---------------------- | ---------------- | ----------------------------------- | --------------------------------- |
-| **File Operations**    | `fs-extra`       | 11.2.0                              | Enhanced file system operations   |
-| **File Watching**      | `chokidar`       | 3.6.0                               | Configuration hot-reload          |
-| **HTTP Client**        | `got`            | 12.4.1                              | Plugin registry requests          |
-| **Electron HTTP**      | `electron-fetch` | 1.9.1                               | Main process HTTP requests        |
-| **Retry Logic**        | `async-retry`    | 1.3.3                               | Retryable network operations      |
-| **Storage**            | `electron-store` | 8.2.0                               | Window state persistence          |
-| **Utility Functions**  | `lodash`         | 4.17.21                             | General utilities                 |
-| **UUID Generation**    | `uuid`           | 9.0.1                               | Unique identifier generation      |
-| **Version Parsing**    | `semver`         | 7.6.0                               | Semantic version comparison       |
-| **Time Parsing**       | `ms`             | 2.1.3                               | Human-readable time strings       |
-| **URL Parsing**        | `parse-url`      | 8.1.0                               | SSH URL handling                  |
-| **Colour Utilities**   | `color`          | 4.2.3                               | Colour manipulation               |
-| **Class Names**        | `clsx`           | 2.1.0                               | Conditional className composition |
-| **Keyboard Shortcuts** | `mousetrap`      | Fork: `chabou/mousetrap#useCapture` | Keyboard shortcut handling        |
+| Category               | Package          | Version                             | Purpose                                  |
+| ---------------------- | ---------------- | ----------------------------------- | ---------------------------------------- |
+| **File Operations**    | `fs-extra`       | 11.2.0                              | Enhanced file system operations          |
+| **File Watching**      | `chokidar`       | 3.6.0                               | Configuration hot-reload                 |
+| **HTTP Client**        | `got`            | 12.4.1                              | Plugin registry requests                 |
+| **Electron HTTP**      | `electron-fetch` | 1.9.1                               | Main process HTTP requests               |
+| **Retry Logic**        | `async-retry`    | 1.3.3                               | Retryable network operations             |
+| **Storage**            | `electron-store` | 8.2.0                               | Window state persistence                 |
+| **Utility Functions**  | `lodash`         | 4.17.21                             | General utilities                        |
+| **UUID Generation**    | `uuid`           | 9.0.1                               | Unique identifier generation             |
+| **Version Parsing**    | `semver`         | 7.6.0                               | Semantic version comparison              |
+| **Time Parsing**       | `ms`             | 2.1.3                               | Human-readable time strings              |
+| **URL Parsing**        | `parse-url`      | 8.1.0                               | Legacy dependency. SSH uses the URL API. |
+| **Colour Utilities**   | `color`          | 4.2.3                               | Colour manipulation                      |
+| **Class Names**        | `clsx`           | 2.1.0                               | Conditional className composition        |
+| **Keyboard Shortcuts** | `mousetrap`      | Fork: `chabou/mousetrap#useCapture` | Keyboard shortcut handling               |
 
 ### 3.3 Open source dependencies
 
@@ -6907,12 +6907,12 @@ ______________________________________________________________________
 
 Velocetty registers as the handler for `ssh://` protocol URLs:
 
-| Attribute        | Specification                                                      |
-| ---------------- | ------------------------------------------------------------------ |
-| **Protocol**     | `ssh://`                                                           |
-| **Registration** | `electron-builder.json`                                            |
-| **Handler**      | Main process routes to renderer via `rpc.emit('open ssh', parsed)` |
-| **Fallback**     | Default system SSH client if parsing fails                         |
+| Attribute        | Specification                                                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Protocol**     | `ssh://`                                                                                                                                                        |
+| **Registration** | `electron-builder.json`                                                                                                                                         |
+| **Handler**      | Main-process `app/desktop-opens.ts` validates via `app/utils/ssh-launch.ts` and queues through `app/window-opens.ts` for system OpenSSH with separate arguments |
+| **Fallback**     | A refused link leaves the initial local terminal available. If OpenSSH cannot start, an empty window requests a local terminal.                                 |
 
 ______________________________________________________________________
 

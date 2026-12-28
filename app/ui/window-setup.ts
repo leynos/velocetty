@@ -39,12 +39,13 @@ export function createWindowOptions(
   };
 }
 
-/** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
-export function launchWorkingDirectory(configuredDirectory: string | undefined): string {
-  return selectLaunchDirectory(
-    {argument: process.argv[1], platform: process.platform, configuredDirectory, homeDirectory},
-    path
-  );
+/** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory, argv, platform). */
+export function launchWorkingDirectory(
+  configuredDirectory: string | undefined,
+  argv: readonly string[],
+  platform: string
+): string {
+  return selectLaunchDirectory({argument: argv[1], platform, configuredDirectory, homeDirectory}, path);
 }
 
 /** Carries a matching pane's valid directory into a new session. Example: preservedWorkingDirectory(cfg, active, profile). */
