@@ -9,7 +9,9 @@ import {capture as terminalCapture, waitForCondition} from '../e2e/terminal-rest
 import {liveContexts} from '../replay/contexts';
 import {paint, picture} from '../replay/presentation';
 import {snapshot, resetProbe} from '../replay/probe';
-import {deliver, prepare, waitForFit, waitForParser} from '../replay/pty';
+import {replayPtyCommands} from '../replay/pty-runtime';
+import {waitForFit} from '../replay/pty-fit';
+import {defaultPtyTimeouts} from '../replay/pty-options';
 import {hide} from '../replay/surfaces';
 import {localPtyFiles} from '../replay/pty-files';
 import {requireDistinctStart, type RapidCapture} from './rapid-observation';
@@ -94,7 +96,7 @@ async function hideInExistingTab(page: Page) {
 
 async function restoreSurface(page: Page, restore: () => Promise<void>, mode: RapidMode) {
   if (mode === 'hidden') {
-    const fit = waitForFit(page);
+    const fit = waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
     await restore();
     await fit;
     return;
@@ -129,8 +131,8 @@ async function recordReference({app, page, home, mode, destination, artifacts, w
   const blank = await readCapture(page);
   await artifacts.writePng(path.join(destination, 'rapid-reference-start.png'), blank.image);
   stage('reference-delivery');
-  await deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
-  await waitForParser(page, workload.bytes.length);
+  await replayPtyCommands.deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
+  await replayPtyCommands.waitForParser(page, workload.bytes.length);
   await paint(page);
   const reference = await readCapture(page);
   const referenceBounds = await screenBounds(page);
@@ -168,18 +170,18 @@ async function driveBurst(
 ) {
   stage('scenario-delivery');
   const deliveryStarted = now();
-  await deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
+  await replayPtyCommands.deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
   const writerAcknowledged = now();
 
   let restoreStarted: number | null = null;
-  const fit = restore && mode === 'hidden' ? waitForFit(page) : Promise.resolve();
+  const fit = restore && mode === 'hidden' ? waitForFit(page, defaultPtyTimeouts.fitDebounceMs) : Promise.resolve();
   if (restore) {
     stage('restore-surface');
     restoreStarted = now();
     await restore();
   }
   stage('parser-barrier');
-  const parserReady = await waitForParser(page, workload.bytes.length).then(() => now());
+  const parserReady = await replayPtyCommands.waitForParser(page, workload.bytes.length).then(() => now());
   await fit;
   if (restore) await waitForReferencePresentation(page, referenceBounds, referenceOpacity);
 
@@ -246,7 +248,7 @@ export async function runRapidReplay({app, home, destination, mode, artifacts, n
   const workload = rapidTrace();
   let stage = 'prepare';
   try {
-    const uninstall = await prepare(page, home, null, localPtyFiles);
+    const uninstall = await replayPtyCommands.prepare(page, home, null, localPtyFiles);
 
     let report;
     try {

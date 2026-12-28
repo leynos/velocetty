@@ -141,10 +141,12 @@ On 28 December 2026 the revised harness at `295624d3` completed 541 cycles in
 The 95th percentile was 16.7 ms. This later run preserves the earlier failures
 as observations without assigning a cause.
 
-On the same day, the packaged 5.3 replay at `53aa9af5` on Ibara completed 544
-cycles in 600.664 seconds. All 2,176 checkpoints matched with no delayed
-checkpoints. The p95 frame interval was 17.8 ms under Xvfb. This run used the
-corrected glyph controls for the separate rapid-redraw trials.
+On the same day, the 5.3 replay at `53aa9af5` on Ibara completed 544 cycles in
+600.664 seconds. All 2,176 checkpoints matched with no delayed checkpoints. The
+p95 frame interval was 17.8 ms under Xvfb. Both this soak and the separate
+rapid-redraw trials launched `node_modules/electron/dist/electron` with
+`dist/app/e2e-entry.mjs`. Only the packaged launch and resize smoke used
+`dist/linux-unpacked/hyper`.
 
 The frozen trace includes DEC private mode 2026 bytes. xterm.js 5.3 lacks
 synchronized presentation semantics. Replaying the trace checks delivery,
