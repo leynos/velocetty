@@ -82,9 +82,14 @@ test.skipIf(process.platform !== 'linux')(
   () => {
     const output = mkdtempSync(path.join(tmpdir(), 'velocetty-package-icons-'));
     try {
+      // The canary build replaces the working copy before packaging.
+      const standard = path.join(output, 'standard.icns');
+      const tracked = Bun.spawnSync(['git', 'show', 'HEAD:build/icon.icns']);
+      expect(tracked.exitCode).toBe(0);
+      writeFileSync(standard, tracked.stdout);
       const variants = new Map<string, Map<number, Buffer>>();
       for (const [name, source] of [
-        ['standard', 'build/icon.icns'],
+        ['standard', standard],
         ['canary', 'build/canary.icns']
       ] as const) {
         variants.set(name, renderVariant(name, source, output));
