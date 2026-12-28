@@ -12,6 +12,7 @@ import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
 import {z} from 'zod';
 
+import {webUrl} from '../utils/web-url';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
@@ -364,7 +365,8 @@ export function newWindow(
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
   });
   rpc.on('open external', ({url}) => {
-    void shell.openExternal(url);
+    const destination = webUrl(url);
+    if (destination) void shell.openExternal(destination).catch(() => console.warn('Unable to open external link'));
   });
   rpc.on('open context menu', (selection) => {
     Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});

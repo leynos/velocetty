@@ -1,0 +1,109 @@
+/** @file Check popup denial and activated OSC 8 links in an isolated packaged application. */
+import {expect, test} from 'bun:test';
+import {_electron, type ElectronApplication, type Page} from 'playwright';
+import type {Terminal} from 'xterm';
+import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
+import {capture, waitForCondition} from './terminal-restore-probe';
+
+const packagedTest = process.env.RUN_E2E === '1' ? test : test.skip;
+
+async function recordBrowserRequests(app: ElectronApplication) {
+  // Replace only the OS handoff inside this disposable Electron process.
+  const requests = await app.evaluateHandle(({shell}) => {
+    const urls: string[] = [];
+    shell.openExternal = async (url) => {
+      urls.push(url);
+    };
+    return urls;
+  });
+  return () => requests.evaluate((urls) => [...urls]);
+}
+
+async function checkPopups(app: ElectronApplication, page: Page) {
+  const results = await page.evaluate(() =>
+    ['', 'about:blank', 'https://example.org/'].map((url) => globalThis.open(url) === null)
+  );
+  expect(results).toEqual([true, true, true]);
+  expect(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length)).toBe(1);
+}
+
+async function mountLink(page: Page) {
+  await page
+    .locator('.xterm-screen')
+    .first()
+    .evaluate(async (element) => {
+      // Wait out the initial fit so xterm does not invalidate the hovered link
+      // between pointer down and pointer up. Keep the cursor off the link row.
+      await document.fonts.ready;
+      await new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof globalThis.setTimeout>;
+        const observer = new ResizeObserver(() => {
+          globalThis.clearTimeout(timer);
+          timer = globalThis.setTimeout(() => {
+            observer.disconnect();
+            requestAnimationFrame(() => resolve());
+          }, 500);
+        });
+        observer.observe(element);
+      });
+    });
+  await capture.install(page);
+  return page.evaluate(async () => {
+    // SAFETY: The mounted terminal returned by the existing restore probe is xterm's public instance.
+    const term = globalThis.__velocettyRestoreCapture?.terminal as Terminal | undefined;
+    if (!term) throw new Error('No active xterm instance');
+    const link = '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
+    await new Promise<void>((resolve) => term.write(`\x1B[2J\x1B[H${link}`, resolve));
+    const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+    if (!screen) throw new Error('No mounted terminal screen');
+    return {x: screen.left + (screen.width * 2.5) / term.cols, y: screen.top + screen.height / (2 * term.rows)};
+  });
+}
+
+async function checkActivation(app: ElectronApplication, page: Page) {
+  const opened = await recordBrowserRequests(app);
+  const {x, y} = await mountLink(page);
+  await page.mouse.move(x, y);
+  await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'attached', timeout: 5000});
+  await page.mouse.click(x, y);
+  expect(await opened()).toEqual([]);
+  await page.keyboard.down('Control');
+  await page.mouse.click(x, y);
+  await page.keyboard.up('Control');
+  await waitForCondition(
+    async () => {
+      const urls = await opened();
+      return urls.length > 0;
+    },
+    5000,
+    'No browser request for the OSC 8 link'
+  );
+  expect(await opened()).toEqual(['https://example.org/labelled']);
+}
+
+packagedTest(
+  'denies renderer popups and routes only activated OSC 8 links to the external browser',
+  async () => {
+    const home = await createIsolatedE2EEnvironment();
+    try {
+      await home.seedFile({
+        configDir: home.velocettyConfigDir,
+        fileName: 'config.json5',
+        contents: JSON.stringify({config: {webLinksActivationKey: 'ctrl'}})
+      });
+      const {pathToBinary, launchArgs} = resolveLaunchConfig();
+      const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: home.env});
+      try {
+        const page = await app.firstWindow();
+        await waitForRendererReady(page, 30_000);
+        await checkPopups(app, page);
+        await checkActivation(app, page);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await home.cleanup();
+    }
+  },
+  60_000
+);

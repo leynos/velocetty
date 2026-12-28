@@ -1,5 +1,4 @@
 /** @file Terminal renderer component and xterm integration. */
-import * as electron from 'electron';
 import React from 'react';
 
 import Color from 'color';
@@ -45,8 +44,6 @@ import _SearchBox from './search-box';
 import * as styles from './term.module.css';
 
 import 'xterm/css/xterm.css';
-
-const {shell} = electron;
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
@@ -341,6 +338,18 @@ export default class Term extends React.PureComponent<
     transport.emit('info renderer', {uid: asSessionId(uid), type, reason, runtimeMetrics});
   }
 
+  private attachWebLinks() {
+    // A cached xterm can outlive the pane that owns its current settings.
+    const activate = createWebLinkHandler(
+      () => this.props.webLinksActivationKey,
+      (url) => transport.emit('open external', {url})
+    );
+    const links = new WebLinksAddon(activate);
+    this.term.options.linkHandler = {activate};
+    this.term.loadAddon(links);
+    this.disposableListeners.push(links);
+  }
+
   private initializeTerminal() {
     const {props} = this;
 
@@ -350,18 +359,16 @@ export default class Term extends React.PureComponent<
     this.termRef.className = `${styles.termFit} term_fit term_term`;
 
     this.termWrapperRef?.append(this.termRef);
+    this.attachWebLinks();
 
     if (props.term) {
       // get the cached plugins
       this.fitAddon = props.fitAddon!;
       this.searchAddon = props.searchAddon!;
     } else {
-      const activate = createWebLinkHandler(props.webLinksActivationKey, (url) => shell.openExternal(url));
-      this.term.options.linkHandler = {activate};
       this.term.attachCustomKeyEventHandler(this.keyboardHandler);
       this.term.loadAddon(this.fitAddon);
       this.term.loadAddon(this.searchAddon);
-      this.term.loadAddon(new WebLinksAddon(activate));
       this.term.open(this.termRef);
 
       this.term.loadAddon(new Unicode11Addon());
