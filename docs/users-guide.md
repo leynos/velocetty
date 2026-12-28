@@ -281,6 +281,22 @@ does not change the rules. Escaped names may go undetected. See
 [the 4.0.0 CSS migration guide](migration-custom-css.md) for replacement
 selectors and plug-in changes.
 
+The warning lists the first five names in alphabetical order. To check the
+rest, compare your stylesheet with the
+[full list of retired classes](migration-custom-css.md#all-retired-class-names).
+A name in a declaration value can also trigger a warning. Check that it is a
+selector before removing it.
+
+| Retired group   | Migration                                                         |
+| --------------- | ----------------------------------------------------------------- |
+| Header          | No supported replacement yet.                                     |
+| Tab             | No supported replacement yet.                                     |
+| Tab strip       | No supported replacement yet.                                     |
+| Split pane      | Use the supported terminal hooks for pane styling.                |
+| Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
+| Notification    | No supported replacement.                                         |
+| Application     | Scope application rules to `#hyper`.                              |
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the

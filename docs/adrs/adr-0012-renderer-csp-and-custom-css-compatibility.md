@@ -11,7 +11,7 @@ Accepted under the decisions in
 
 ## Context and problem statement
 
-The migration to CSS Modules retained four terminal classes but replaced 49
+The migration to CSS Modules retained four terminal classes but replaced 53
 other Hyper classes. The original plan promised wider compatibility. Existing
 themes can now fail silently. Moving scripts into the application bundle also
 allows a narrower Content Security Policy (CSP).

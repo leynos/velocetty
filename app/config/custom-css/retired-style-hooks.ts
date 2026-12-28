@@ -85,7 +85,16 @@ const namesByGroup: Record<RetiredHookGroup, readonly string[]> = {
     'tabs_title',
     'tabs_visible'
   ],
-  'split-pane': ['splitpane_divider', 'splitpane_pane', 'splitpane_panes', 'splitpane_shim'],
+  'split-pane': [
+    'splitpane_divider',
+    'splitpane_pane',
+    'splitpane_panes',
+    'splitpane_shim',
+    'splitpane_panes_horizontal',
+    'splitpane_panes_vertical',
+    'splitpane_divider_horizontal',
+    'splitpane_divider_vertical'
+  ],
   'terminal-layout': [
     'terms_termGroup',
     'terms_termGroupActive',
@@ -107,7 +116,7 @@ const groups: readonly RetiredHookGroup[] = [
   'application'
 ];
 
-/** The 49 class names the 1.4.17 CSS Modules migration retired. */
+/** The 53 class names the 1.4.17 CSS Modules migration retired. */
 export const RETIRED_STYLE_HOOKS: readonly RetiredStyleHook[] = groups.flatMap((group) =>
   namesByGroup[group].map((className) => ({
     className,

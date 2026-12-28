@@ -38,10 +38,10 @@ test('retired names are well formed and distinct from supported and generated na
   const names = RETIRED_STYLE_HOOKS.map(({className}) => className);
   const supported = new Set(SUPPORTED_STYLE_HOOKS.map(({selector}) => selector.slice(1)));
   const generated = generatedNames();
-  expect(names).toHaveLength(49);
+  expect(names).toHaveLength(53);
   expect(new Set(names).size).toBe(names.length);
   for (const name of names) {
-    expect(name).toMatch(/^[a-z]+_[A-Za-z]+$/);
+    expect(name).toMatch(/^[a-z]+_[A-Za-z]+(?:_(?:horizontal|vertical))?$/);
     expect(supported.has(name)).toBe(false);
     expect(generated.has(name)).toBe(false);
   }
@@ -58,4 +58,13 @@ test('retired hooks are reported once, at their first exact live occurrence', ()
 
 test('a generated-name prefix, string, and URL do not produce findings', () => {
   expect(findRetiredStyleHooks('.tab_tabTab " .tab_tab " url(.header_header)')).toEqual([]);
+});
+
+test('the orientation suffixes emitted by the former split pane are retired', () => {
+  for (const element of ['panes', 'divider']) {
+    for (const direction of ['horizontal', 'vertical']) {
+      const name = `splitpane_${element}_${direction}`;
+      expect(findRetiredStyleHooks(`.${name} {}`).map(({hook}) => hook.className)).toEqual([name]);
+    }
+  }
 });

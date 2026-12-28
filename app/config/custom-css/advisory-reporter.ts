@@ -7,6 +7,10 @@
 import {termCssDecision, type TermCssDecision, type TermCssFinding} from './advisory-policy';
 import {advice, configFindings, hookNames, type AdvisoryConfig} from './hook-advice';
 
+type Advisory = Readonly<{names: readonly string[]}> &
+  ({kind: 'config'; inert: boolean} | {kind: 'plugin'; name: string});
+type PluginComparison = [name: string, baseCss: string, decoratedCss: string];
+
 /** Notification port owned by the configuration composition root. */
 export type CustomCssNotifier = (title: string, body: string) => void;
 export type CustomCssAdvisoryPorts = Readonly<{notify: CustomCssNotifier}>;
@@ -18,7 +22,11 @@ export type CustomCssAdvisoryPorts = Readonly<{notify: CustomCssNotifier}>;
 export const createCustomCssAdvisoryReporter = ({notify}: CustomCssAdvisoryPorts) => {
   let previousTermCss: TermCssFinding = 'clear';
   const previous = new Map<string, string>();
-  function report(source: string, title: string, names: readonly string[], inert = false) {
+  function report(finding: Advisory) {
+    const {names} = finding;
+    const inert = finding.kind === 'config' && finding.inert;
+    const source = finding.kind === 'config' ? 'config' : `plugin:${finding.name}`;
+    const title = finding.kind === 'config' ? 'Configuration warning' : `Plugin warning: ${finding.name}`;
     if (!inert && names.length === 0) {
       previous.delete(source);
       return;
@@ -29,23 +37,29 @@ export const createCustomCssAdvisoryReporter = ({notify}: CustomCssAdvisoryPorts
     previous.set(source, key);
   }
 
+  /** Example: fold repeated findings from two profiles into one warning. */
+  function reportPluginHooks(name: string, names: readonly string[]): void {
+    report({kind: 'plugin', name, names: [...new Set(names)].toSorted()});
+  }
+
   return {
+    reportPluginHooks,
     reportConfig(config: AdvisoryConfig): TermCssDecision {
       const decision = termCssDecision(previousTermCss, config);
       const {names, inert} = configFindings(config);
-      report('config', 'Configuration warning', names, inert);
+      report({kind: 'config', names, inert});
       previousTermCss = decision.finding;
       return decision;
     },
     forgetPlugin(name: string) {
       previous.delete(`plugin:${name}`);
     },
-    reportPlugin(name: string, baseCss: string, decoratedCss: string) {
+    reportPlugin(...[name, baseCss, decoratedCss]: PluginComparison) {
       const inherited = new Set(hookNames(baseCss));
       const names = hookNames(decoratedCss)
         .filter((hook) => !inherited.has(hook))
         .toSorted();
-      report(`plugin:${name}`, `Plugin warning: ${name}`, names);
+      reportPluginHooks(name, names);
       return names;
     }
   };

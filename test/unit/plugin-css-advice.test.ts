@@ -7,7 +7,12 @@
 import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
-import {startPluginCssAdvice, type CssPlugin} from '../../app/plugin-css-advice';
+import {
+  createPluginCssAdvice,
+  registerPluginCssReader,
+  type PluginCssPorts,
+  type CssPlugin
+} from '../../app/plugin-css-advice';
 import {warnPluginCss} from '../../lib/utils/plugin-css-warnings';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
 
@@ -32,27 +37,105 @@ function load(fixtures: Record<string, CssPlugin>) {
   return loader(Object.keys(fixtures).map((name) => path.resolve('local', name)));
 }
 
-function start(modules: CssPlugin[]) {
+function fixture(modules: CssPlugin[]) {
   const base = {...makeParsedConfig({}).config, css: '.header_header{}'};
   const notices: string[][] = [];
   const configChanges: Array<() => void> = [];
   const pluginChanges: Array<() => void> = [];
-  const getDeprecatedConfig = startPluginCssAdvice({
-    getConfig: () => base,
+  const advice = createPluginCssAdvice();
+  const ports: PluginCssPorts = {
+    getConfigs: () => [base],
     getModules: () => modules,
     deprecatedClasses: ({css}) => (css.includes('.x-screen') ? ['x-screen'] : []),
     notify: (title, body) => notices.push([title, body]),
     onConfigChange: (refresh) => configChanges.push(refresh),
     onPluginChange: (refresh) => pluginChanges.push(refresh)
-  });
+  };
   return {
     base,
     notices,
-    getDeprecatedConfig,
+    ports,
+    advice,
+    getDeprecatedConfig: advice.read,
     reload: () => configChanges.forEach((refresh) => refresh()),
     reloadPlugins: () => pluginChanges.forEach((refresh) => refresh())
   };
 }
+
+function start(modules: CssPlugin[]) {
+  const context = fixture(modules);
+  context.advice.start(context.ports);
+  return context;
+}
+
+test('the injected IPC reader distinguishes pending inspection from a clean snapshot', () => {
+  const {advice, ports} = fixture([]);
+  const handlers: Array<typeof advice.read> = [];
+  registerPluginCssReader(
+    {
+      handle(channel, reader) {
+        expect(channel).toBe('getDeprecatedConfig');
+        handlers.push(reader);
+      }
+    },
+    advice.read
+  );
+  expect(handlers).toHaveLength(1);
+  expect(handlers[0]).toThrow('Plug-in CSS inspection is pending');
+  advice.start(ports);
+  expect(handlers[0]()).toEqual({});
+  expect(() => advice.start(ports)).toThrow('Plug-in CSS inspection already started');
+});
+
+test('profiles chain decorators in order and merge findings once without inheriting earlier names', () => {
+  let calls = 0;
+  const modules = load({
+    first: {
+      decorateConfig(config) {
+        config.fontSize++;
+        config.css += '.tabs_nav{}.x-screen{}';
+        return config;
+      }
+    },
+    second: {
+      decorateConfig(config) {
+        calls++;
+        if (config.fontSize === 21) config.css += '.tab_tab{}';
+        return config;
+      }
+    }
+  });
+  const {base, ports, advice, notices, reloadPlugins} = fixture(modules);
+  const ordinary = {...base, fontSize: 12};
+  const large = {...base, fontSize: 20};
+  advice.start({...ports, getConfigs: () => [ordinary, large]});
+  const expected = {
+    first: {css: ['x-screen'], retiredHooks: ['tabs_nav']},
+    second: {css: [], retiredHooks: ['tab_tab']}
+  };
+  const first = advice.read();
+  const second = advice.read();
+  expect(first).toEqual(expected);
+  expect(second).toEqual(expected);
+  expect(first).not.toBe(second);
+  expect(calls).toBe(2);
+  expect(large.fontSize).toBe(20);
+  expect(ordinary.css).toBe(base.css);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: second']);
+  reloadPlugins();
+  expect(calls).toBe(4);
+  expect(notices).toHaveLength(2);
+});
+
+test('restoring a hook from the undecorated profile after another decorator removes it stays clean', () => {
+  const modules = load({
+    remove: {decorateConfig: (config) => ({...config, css: ''})},
+    restore: {decorateConfig: (config) => ({...config, css: '.header_header{}'})}
+  });
+  const {getDeprecatedConfig, notices} = start(modules);
+  expect(getDeprecatedConfig()).toEqual({});
+  expect(notices).toEqual([]);
+});
 
 test('only a new selector warrants a named warning and a renderer finding', () => {
   let decorations = 0;

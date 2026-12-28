@@ -512,12 +512,14 @@ of both registries. `hook-advice.ts` collects root and profile findings.
 `CustomCssNotifier` to report changed findings once per source. The
 `custom-css-advisory-reporter` tests check exact messages and suppression.
 
-After plug-in initialization, `app/start.ts` calls `watchPluginCss` in
-`app/plugins.ts`. The command in `app/plugin-css-advice.ts` inspects each
-decorator against a fresh copy of the undecorated configuration at start-up and
-on configuration or plug-in reload. Only newly introduced retired names belong
-to that plug-in. The `getDeprecatedConfig` query returns a copy of these
-findings without running decorators or sending notifications.
+After plug-in initialization, `app/start.ts` starts the CSS lifecycle from
+`app/plugin-css-composition.ts` with ports supplied by `app/plugins.ts`. The
+command in `app/plugin-css-advice.ts` applies decorators in load order to a
+fresh copy of each profile at start-up and on configuration or plug-in reload.
+A plug-in warning covers newly introduced names absent from the undecorated
+profile. The reporter combines names across profiles before notifying. The
+`getDeprecatedConfig` query reads the snapshot without running decorators or
+sending notifications.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
