@@ -5,7 +5,7 @@
 import {replayEvidence} from '../replay/run-evidence';
 import {expect, spyOn, test} from 'bun:test';
 import type {Page, ElectronApplication} from 'playwright';
-import {mkdtemp, readFile, rm, stat} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
@@ -17,7 +17,8 @@ import {replayPtyCommands} from '../replay/pty-runtime';
 import {resetProbe} from '../replay/probe';
 import {recovery} from '../replay/recovery';
 import {checkpointPassSteps} from '../replay/replay-checkpoints';
-import {assertFinalSentinel, verify} from '../replay/compare';
+import {retainContextEvidence} from '../replay/recovery-evidence';
+import {ReplayMismatch, assertFinalSentinel, verify} from '../replay/compare';
 
 import {afterFailure} from '../replay/replay-profile';
 
@@ -292,3 +293,43 @@ for (const stage of ['startup', 'replay'] as const) {
     });
   });
 }
+
+async function unexpectedVisiblePass(): Promise<never> {
+  throw new Error('Unexpected visible pass');
+}
+
+test('the runner retains the recovery mismatch when its context journal cannot be written', async () => {
+  await withEvidence(async (destination) => {
+    const expected = {cells: 'stable', picture: 'fresh'};
+    const actual = {...expected, picture: 'stale'};
+    const difference = {cells: false, picture: true};
+    const mismatch = new ReplayMismatch('cleanup', expected, actual, difference);
+    const app: Pick<ElectronApplication, 'firstWindow' | 'close'> = {
+      // SAFETY: The injected recovery pass uses the real journal but never accesses the page.
+      firstWindow: async () => ({}) as Page,
+      close: async () => {}
+    };
+    const input = options(destination, {
+      mode: 'hidden',
+      createProfile: () => createIsolatedE2EEnvironment(),
+      // SAFETY: Only firstWindow and close are used by this pass.
+      launchApp: async () => app as ElectronApplication
+    });
+    const run = runReplay(input, {
+      visible: unexpectedVisiblePass,
+      soak: unexpectedVisiblePass,
+      recover: async (surface, mode) => {
+        // A directory blocks just the journal write, leaving failure.json writable.
+        await mkdir(path.join(surface.destination, `${mode}-contexts.json`));
+        return retainContextEvidence(surface.destination, mode, async () => {
+          throw mismatch;
+        });
+      }
+    });
+    await expect(run).rejects.toMatchObject({cause: mismatch});
+    const report = await failure(destination);
+    expect(report.mode).toBe('hidden');
+    expect(report.errors).toEqual([mismatch.message, expect.stringContaining('hidden-contexts.json')]);
+    expect(report.mismatch).toMatchObject({checkpoint: 'cleanup', expected, actual, difference});
+  });
+});
