@@ -1,5 +1,10 @@
 # Weekly package qualification
 
+For download and installation, see the
+[users’ guide](users-guide.md#installing-weekly-builds). The
+[developers’ guide](developers-guide.md#weekly-package-tooling) explains how to
+verify the workflow offline.
+
 The Weekly packages workflow is scheduled for 04:30 UTC each Monday. A manual
 dispatch from the default branch uses the Monday of the run's UTC creation
 week. Re-running a job retains the original run date and commit. Six native
@@ -13,6 +18,10 @@ RPM and portable archive share electron-builder's native staging tree. Keep
 x86-64 builds in `dist/linux-unpacked` and Arm64 builds in
 `dist/linux-arm64-unpacked`. The workflow passes `x64` or `arm64` to the
 packager and checks both extracted packages against the runner architecture.
+The weekly job stages the directory directly with electron-builder before
+running `bun bin/package-linux.ts "$ARCH"`. Locally, `make package-linux`
+consumes the existing `make build-fast` stage. The nFPM path uses the
+checked-in icon export in `build/linux/icons`.
 
 Windows on Arm requires #35's native toolchain and snapshot-free renderer. Keep
 publication disabled until both changes have landed. Windows MSI uses
@@ -50,11 +59,18 @@ different commit cannot overwrite the week's release.
 
 Leave `WEEKLY_PRUNE` unset during qualification. Test the policy locally with
 `python3 -m unittest discover -s scripts/weekly`. The tests use fixtures for
-every release operation. When enabled, retention keeps the newest six managed
-weeklies. It requires the automation author, a dedicated marker, a Monday tag,
-a complete asset set and an unchanged tag target. Manual releases, stable
-releases and drafts are excluded. A retry of an older week cannot prune newer
-releases. Use manual dispatch with `cleanup` checked to retry retention for the
-current week without building packages. Inspect the tag if release removal
-succeeded but tag removal failed. The job never infers ownership from a tag
-name alone.
+every release operation. When enabled, retention keeps the newest six complete
+managed weeklies. It requires the automation author, a dedicated marker, a
+Monday tag, a complete asset set and an unchanged tag target. Manual releases,
+stable releases and drafts are excluded. A retry of an older week cannot prune
+newer releases. Use manual dispatch with `cleanup` checked to retry retention
+for the current week without building packages. Inspect the tag if release
+removal succeeded but tag removal failed. The job never infers ownership from a
+tag name alone.
+
+Each cleanup decision appears on standard error in the retention job log and in
+the GitHub Actions step summary. Check the tag and reason on each kept, skipped
+or removed line. An incomplete historical release cannot displace one of the
+six complete weeklies. If the current tag has moved or a candidate changes
+between reads, cleanup fails. Inspect the named release and its target before
+retrying. See the [weekly decision](adrs/adr-0014-weekly-publication.md).

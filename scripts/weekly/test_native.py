@@ -1,6 +1,5 @@
 """Exercise the weekly Linux staging contract without a runner or release API."""
 
-import os
 import sys
 import tarfile
 import unittest
@@ -20,8 +19,6 @@ class LinuxStaging(unittest.TestCase):
                 self.subTest(arch=arch),
                 TemporaryDirectory() as root,
                 chdir(root),
-                patch.object(native.platform, "machine", return_value=arch),
-                patch.dict(os.environ, GITHUB_SHA=SHA),
                 patch.object(native, "smoke") as smoke,
             ):
                 for folder, label in (
@@ -32,7 +29,7 @@ class LinuxStaging(unittest.TestCase):
                     tree.mkdir(parents=True)
                     (tree / "hyper").write_text(label)
                 Path(f"dist/Hyper-test-{expected}.rpm").write_text(expected)
-                native.stage(TAG, "linux", arch)
+                native.stage(TAG, "linux", arch, native.Runner(SHA, arch))
                 base = Path("target/weekly") / f"Velocetty-{TAG}-linux-{arch}"
                 archive = base.with_suffix(".tar.gz")
                 with (
@@ -44,6 +41,7 @@ class LinuxStaging(unittest.TestCase):
                 smoke.assert_any_call(base.with_suffix(".rpm").resolve(), "linux", arch)
 
     def test_weekly_workflow_passes_arch_without_renaming_linux_stage(self):
+        """Guard the former Arm64 stage rename specifically. Native staging is tested above."""
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/weekly.yml").read_text()
         self.assertNotIn("mv dist/linux-arm64-unpacked", workflow)
@@ -126,5 +124,48 @@ class LinuxSmoke(unittest.TestCase):
                     "content": "Unexpected Linux launcher",
                 }[problem]
                 with self.assertRaisesRegex(ValueError, reason):
+                    native.smoke(Path("test.rpm"), "linux", "x86_64")
+                run.assert_not_called()
+
+
+class BinaryHeaders(unittest.TestCase):
+    def test_native_machine_fields(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "helper")
+            for system, prefix, codes in (
+                ("linux", b"\x7fELF\x02\x01" + bytes(12), (62, 183)),
+                ("macos", b"\xcf\xfa\xed\xfe", (0x1000007, 0x100000C)),
+                ("windows", b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0", (0x8664, 0xAA64)),
+            ):
+                for code, arch in zip(codes, ("x86_64", "aarch64"), strict=True):
+                    path.write_bytes(prefix + code.to_bytes(4, "little"))
+                    self.assertEqual(native.architecture(path, system), arch)
+                for invalid in (b"garbage", prefix, prefix + bytes(4)):
+                    path.write_bytes(invalid)
+                    with self.assertRaises(ValueError):
+                        native.architecture(path, system)
+            path.write_bytes(b"MZ" + bytes(58) + b"\x40\0\0\0XX\0\0\x64\x86")
+            with self.assertRaisesRegex(ValueError, "Missing PE header"):
+                native.architecture(path, "windows")
+
+    @unittest.skipUnless(
+        sys.platform == "linux", "Requires Linux executable permissions"
+    )
+    def test_wrong_helper_or_pty_prevents_smoke(self):
+        for component in ("pty.node", "resources/bin/bun"):
+            with (
+                TemporaryDirectory() as folder,
+                patch.object(
+                    native, "extracted", return_value=nullcontext(Path(folder))
+                ),
+                patch.object(native, "run") as run,
+            ):
+                root = Path(folder)
+                linux_payload(root, False)
+                binary = root / component
+                binary.write_bytes(
+                    binary.read_bytes()[:18] + (183).to_bytes(2, "little")
+                )
+                with self.assertRaisesRegex(ValueError, "Wrong architecture"):
                     native.smoke(Path("test.rpm"), "linux", "x86_64")
                 run.assert_not_called()

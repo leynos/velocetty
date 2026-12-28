@@ -3,9 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date
-from hashlib import file_digest
 from itertools import chain, product
-from pathlib import Path
 
 FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
 ARCHES = ("x86_64", "aarch64")
@@ -33,15 +31,6 @@ def names(tag: str, platform: str, arch: str) -> set[str]:
     return {f"Velocetty-{tag}-{platform}-{arch}.{ext}" for ext in FORMATS[platform]}
 
 
-def digest(path: Path) -> str:
-    """Hash the bytes that will be uploaded without buffering an entire installer."""
-    require(not path.is_symlink(), "Symlink package")
-    require(path.is_file(), "Expected a regular package")
-    require(path.stat().st_size, "Empty package")
-    with path.open("rb") as stream:
-        return file_digest(stream, "sha256").hexdigest()
-
-
 @dataclass(frozen=True)
 class Package:
     """The trusted native job records identity after installation and PTY smoke."""
@@ -59,58 +48,131 @@ def expected_packages(tag: str) -> set[str]:
     return set().union(*(names(tag, os, arch) for os, arch in product(FORMATS, ARCHES)))
 
 
-def check_package(item: Package, tag: str, sha: str, root: Path):
+def check_package(item: Package, tag: str, sha: str, hashes: dict[str, str]):
     """Reject receipts copied across jobs or changed after native smoke."""
-    require(item.name in names(tag, item.platform, item.arch), "Mislabelled package")
-    require(item.commit == sha, "Wrong commit")
-    require(item.smoke is True, "Missing smoke result")
-    require(digest(root / item.name) == item.checksum, "Checksum mismatch")
+    require(item.platform in FORMATS, f"Invalid platform: {item.name}")
+    require(item.arch in ARCHES, f"Invalid architecture: {item.name}")
+    require(
+        item.name in names(tag, item.platform, item.arch),
+        f"Mislabelled package: {item.name}",
+    )
+    require(item.commit == sha, f"Wrong commit: {item.name}")
+    require(item.smoke is True, f"Missing smoke result: {item.name}")
+    require(item.name in hashes, f"Missing package: {item.name}")
+    require(hashes[item.name] == item.checksum, f"Checksum mismatch: {item.name}")
 
 
-def manifest(root: Path, packages: list[Package], tag: str, sha: str) -> str:
-    """Return SHA256SUMS only when ten distinct packages match the selected commit."""
+def manifest(
+    packages: list[Package], hashes: dict[str, str], tag: str, sha: str
+) -> str:
+    """Return SHA256SUMS only for an exact set of ten verified receipts."""
     require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid commit")
     missing = expected_packages(tag)
+    extra = hashes.keys() - missing
+    require(not extra, f"Unexpected packages: {sorted(extra)}")
     lines = []
     for item in packages:
-        require(item.name in missing, "Unexpected or duplicate package")
-        check_package(item, tag, sha, root)
+        require(item.name in missing, f"Unexpected or duplicate package: {item.name}")
+        check_package(item, tag, sha, hashes)
         missing.remove(item.name)
         lines.append(f"{item.checksum}  {item.name}\n")
-    require(not missing, "Incomplete weekly matrix")
+    require(not missing, f"Incomplete weekly matrix: {sorted(missing)}")
     return "".join(sorted(lines))
 
 
-def owned(release):
-    """Require both the automation identity and marker on the first line."""
-    return release.get("author", {}).get("login") == "github-actions[bot]" and (
-        release.get("body") or ""
-    ).startswith(MARKER + "\n")
+@dataclass(frozen=True)
+class ReleaseRecord:
+    """GitHub adapter snapshot. Preserve duplicate names and incomplete uploads."""
+
+    identity: int
+    tag: str
+    target: str
+    draft: bool
+    prerelease: bool
+    automation: bool
+    marked: bool
+    assets: tuple[tuple[str, str], ...]
 
 
-def managed(release: dict) -> bool:
-    """Recognize a published automation-owned weekly and ignore drafts and lookalikes."""
-    if not release.items() >= {"draft": False, "prerelease": True}.items():
-        return False
-    if not owned(release):
+def owned(release: ReleaseRecord) -> bool:
+    return release.automation and release.marked and release.prerelease
+
+
+def managed(release: ReleaseRecord) -> bool:
+    """Recognize only published weekly releases owned by automation."""
+    if release.draft or not owned(release):
         return False
     try:
-        week(release.get("tag_name", ""))
+        week(release.tag)
     except ValueError:
         return False
     return True
 
 
-def retention(pages: list[list[dict]], verified_tag: str | None) -> list[dict]:
-    """Select older releases only after validating the newest successful weekly."""
+def validate_owner(release: ReleaseRecord, sha: str):
+    """Protect manual drafts and retries with a different target."""
+    week(release.tag)
+    require(owned(release), f"Unmanaged release: {release.tag}")
+    require(release.target == sha, f"Different weekly commit: {release.tag}")
+
+
+def verify_assets(release: ReleaseRecord, expected: dict[str, str]):
+    """Require exactly one uploaded asset per expected digest."""
+    actual = dict(release.assets)
+    added = sorted(actual.keys() - expected.keys())
+    missing = sorted(expected.keys() - actual.keys())
+    changed = sorted(
+        name
+        for name in actual.keys() & expected.keys()
+        if actual[name] != expected[name]
+    )
+    duplicates = sorted(
+        name for name in actual if sum(key == name for key, _ in release.assets) > 1
+    )
+    if actual != expected or duplicates:
+        raise ValueError(
+            f"Remote assets differ for {release.tag}: added {added}, missing {missing}, changed {changed}, duplicate {duplicates}"
+        )
+
+
+def complete(release: ReleaseRecord) -> bool:
+    """Incomplete uploads never count towards the six retained releases."""
+    expected = expected_packages(release.tag) | {"SHA256SUMS"}
+    valid = {
+        name
+        for name, digest in release.assets
+        if re.fullmatch("sha256:[0-9a-f]{64}", digest)
+    }
+    return valid == expected and len(release.assets) == len(expected)
+
+
+def verify_complete(release: ReleaseRecord):
+    require(complete(release), f"Incomplete weekly: {release.tag}")
+
+
+def managed_weeks(pages: list[list[ReleaseRecord]]) -> dict[str, ReleaseRecord]:
+    """Coalesce repeated page entries without conflating distinct releases."""
+    by_tag = {}
+    for release in chain.from_iterable(pages):
+        if not managed(release):
+            continue
+        if by_tag.setdefault(release.tag, release) != release:
+            raise ValueError(f"Ambiguous weekly: {release.tag}")
+    return by_tag
+
+
+def retention(
+    pages: list[list[ReleaseRecord]], verified_tag: str | None
+) -> list[ReleaseRecord]:
+    """Only the newest verified week can initiate pruning of older complete weeks."""
     if verified_tag is None:
         return []
-    by_tag = {
-        release["tag_name"]: release
-        for release in chain.from_iterable(pages)
-        if managed(release)
-    }
-    ordered = sorted(by_tag, reverse=True)
-    if not ordered or ordered[0] != verified_tag:
+    by_tag = managed_weeks(pages)
+    if max(by_tag, default=None) != verified_tag:
         return []
-    return [by_tag[tag] for tag in ordered[6:]]
+    ordered = [
+        by_tag[tag] for tag in sorted(by_tag, reverse=True) if complete(by_tag[tag])
+    ]
+    if not ordered or ordered[0].tag != verified_tag:
+        return []
+    return ordered[6:]

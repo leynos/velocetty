@@ -9,10 +9,11 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from policy import Package, digest, names
+from artifacts import digest
+from policy import Package, names
 
 # Both the portable archive and nFPM must consume the same native builder tree.
 LINUX_STAGE = {
@@ -27,6 +28,14 @@ def run(*args):
 
 
 def architecture(path: Path, system: str) -> str:
+    """Reject unknown machine codes and truncated headers consistently."""
+    try:
+        return decode_header(path, system)
+    except (KeyError, struct.error) as error:
+        raise ValueError(f"Invalid executable architecture: {path}") from error
+
+
+def decode_header(path: Path, system: str) -> str:
     """Decode the machine field of a thin Electron, Bun or native PTY binary."""
     with path.open("rb") as stream:
         header = stream.read(64)
@@ -137,10 +146,32 @@ def smoke(package: Path, system: str, arch: str):
         run(*prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
 
 
-def stage(tag: str, system: str, arch: str):
+@dataclass(frozen=True)
+class Runner:
+    """Native build inputs read once at the CLI boundary."""
+
+    commit: str
+    machine: str
+
+
+def package(dest: Path, arch: str):
+    """Stage one installer or archive from the native build tree."""
+    if dest.name.endswith(".tar.gz"):
+        run("tar", "-czf", dest, "-C", LINUX_STAGE[arch], ".")
+    else:
+        (source,) = Path("dist").glob("*" + dest.suffix)
+        shutil.copyfile(source, dest)
+
+
+def write_receipts(path: Path, packages: list[Package]):
+    """Persist receipts only after every format passes smoke."""
+    path.write_text(json.dumps([asdict(item) for item in packages]), encoding="utf-8")
+
+
+def stage(tag: str, system: str, arch: str, runner: Runner):
     """Stage the two native formats on Linux or Windows, or the macOS installer."""
     if (
-        platform.machine().lower()
+        runner.machine.lower()
         not in {"x86_64": ("amd64", "x86_64"), "aarch64": ("arm64", "aarch64")}[arch]
     ):
         raise ValueError("Expected native runner")
@@ -149,21 +180,11 @@ def stage(tag: str, system: str, arch: str):
     receipts = []
     for name in sorted(names(tag, system, arch)):
         dest = (out / name).resolve()
-        if name.endswith(".tar.gz"):
-            run("tar", "-czf", dest, "-C", LINUX_STAGE[arch], ".")
-        else:
-            (source,) = Path("dist").glob("*" + dest.suffix)
-            shutil.copyfile(source, dest)
+        package(dest, arch)
         smoke(dest, system, arch)
-        receipts.append(
-            asdict(
-                Package(
-                    name, system, arch, os.environ["GITHUB_SHA"], digest(dest), True
-                )
-            )
-        )
-    (out / f"{system}-{arch}.json").write_text(json.dumps(receipts))
+        receipts.append(Package(name, system, arch, runner.commit, digest(dest), True))
+    write_receipts(out / f"{system}-{arch}.json", receipts)
 
 
 if __name__ == "__main__":
-    stage(*sys.argv[1:])
+    stage(*sys.argv[1:], runner=Runner(os.environ["GITHUB_SHA"], platform.machine()))

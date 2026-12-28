@@ -1,85 +1,236 @@
-"""Exercise the GitHub release boundary with fixtures only."""
+"""Exercise draft admission, interrupted cleanup and evidence using a local release port."""
 
+import json
 import unittest
+from contextlib import redirect_stderr
+from dataclasses import asdict, replace
+from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import publish
-from policy import expected_packages
-from test_policy import SHA, TAG, release
+from artifacts import digest, upload_set
+from policy import MARKER, verify_assets
+from release_api import Github, release_record
+from retention import cleanup
+from test_policy import SHA, TAG, matrix, release
+
+BUILD = publish.Build("example/repo", "https://example.invalid", "123", SHA)
 
 
-def complete(index):
-    """Make a release shaped like a verified weekly, including checksum metadata."""
-    value = release(index)
-    value["target_commitish"] = SHA
-    value["assets"] = [
-        {"name": name, "state": "uploaded", "digest": "sha256:" + "a" * 64}
-        for name in expected_packages(value["tag_name"]) | {"SHA256SUMS"}
-    ]
-    return value
+def downloads(root: Path):
+    """Use real receipt bytes and packages in temporary download directories."""
+    for item in matrix():
+        folder = root / f"{item.platform}-{item.arch}"
+        folder.mkdir(parents=True, exist_ok=True)
+        file = folder / item.name
+        file.write_bytes(item.name.encode())
+        record = replace(item, checksum=digest(file))
+        receipt = folder / "receipt.json"
+        items = json.loads(receipt.read_text()) if receipt.exists() else []
+        receipt.write_text(json.dumps([*items, asdict(record)]))
+
+
+class FakeReleases:
+    """Record semantic mutations independently of the GitHub CLI argument format."""
+
+    def __init__(self, items):
+        self.items = items
+        self.changes = []
+        self.moved = set()
+        self.interrupt = False
+
+    def pages(self):
+        return [self.items[::2], self.items[1::2]]
+
+    def target(self, tag):
+        return "b" * 40 if tag in self.moved else SHA
+
+    def tag_exists(self, tag):
+        return False
+
+    def create_draft(self, tag, sha, notes):
+        self.changes.append(("draft", tag))
+        self.items.append(replace(release(0), draft=True, assets=()))
+
+    def upload(self, tag, files):
+        self.changes.append(("upload", tag))
+        assets = tuple(sorted((file.name, "sha256:" + digest(file)) for file in files))
+        self.items[0] = replace(self.items[0], assets=assets)
+
+    def publish(self, tag):
+        self.changes.append(("publish", tag))
+        self.items[0] = replace(self.items[0], draft=False)
+
+    def delete(self, tag):
+        self.items = [item for item in self.items if item.tag != tag]
+        self.changes.append(("remove", tag))
+        if self.interrupt:
+            self.interrupt = False
+            raise TimeoutError
 
 
 class Publication(unittest.TestCase):
-    def test_partial_publication_never_prunes(self):
-        releases = [complete(index) for index in range(7)]
-        releases[0]["assets"].pop()
-        with (
-            patch.object(publish, "pages", return_value=[releases]),
-            patch.object(publish, "gh") as gh,
-        ):
-            with self.assertRaises(ValueError):
-                publish.cleanup(TAG)
-            gh.assert_not_called()
-
-    def test_changed_tag_cannot_be_removed(self):
-        releases = [complete(index) for index in range(7)]
-        with (
-            patch.object(publish, "pages", return_value=[releases]),
-            patch.object(publish, "gh", return_value="b" * 40) as gh,
-        ):
-            with self.assertRaises(ValueError):
-                publish.cleanup(TAG)
-            self.assertEqual(gh.call_count, 1)
-            self.assertEqual(gh.call_args.args[0], "api")
-
-    def test_cleanup_can_resume(self):
-        releases = [complete(index) for index in range(8)]
-        removed = []
-
-        def fake(*args):
-            if args[0] == "api":
-                return SHA
-            self.assertEqual(args[:2], ("release", "delete"))
-            removed.append(args[2])
-            releases.remove(
-                next(entry for entry in releases if entry["tag_name"] == args[2])
+    def test_create_upload_publish_and_read_only_retry(self):
+        api = FakeReleases([])
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            downloads(root)
+            publish.publish(api, root, TAG, BUILD)
+            self.assertEqual(
+                api.changes, [("draft", TAG), ("upload", TAG), ("publish", TAG)]
             )
-            if len(removed) == 1:
-                raise TimeoutError
-            return ""
+            self.assertFalse(api.items[0].draft)
+            self.assertEqual(
+                dict(api.items[0].assets), upload_set(root, TAG, SHA).expected
+            )
+            api.changes.clear()
+            publish.publish(api, root, TAG, BUILD)
+            self.assertEqual(api.changes, [])
 
-        with (
-            patch.object(publish, "pages", return_value=[releases]),
-            patch.object(publish, "gh", side_effect=fake),
+    def test_extra_files_or_links_prevent_remote_writes(self):
+        api = FakeReleases([])
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            downloads(root)
+            job = next(root.iterdir())
+            extra = job / "extra.rpm"
+            extra.write_text("extra")
+            with self.assertRaisesRegex(ValueError, "extra.rpm"):
+                publish.publish(api, root, TAG, BUILD)
+            extra.unlink()
+            extra.symlink_to(job / "receipt.json")
+            with self.assertRaisesRegex(ValueError, "extra.rpm"):
+                publish.publish(api, root, TAG, BUILD)
+            self.assertEqual(api.changes, [])
+
+    def test_find_and_draft_retries_do_not_mutate(self):
+        draft = replace(release(0), draft=True)
+        api = FakeReleases([draft])
+        self.assertEqual(publish.ensure_draft(api, TAG, BUILD), draft)
+        for invalid in (
+            [draft, draft],
+            [replace(draft, target="b" * 40)],
+            [replace(draft, automation=False)],
+            [replace(draft, marked=False)],
+            [replace(draft, prerelease=False)],
         ):
-            with self.assertRaises(TimeoutError):
-                publish.cleanup(TAG)
-            publish.cleanup(TAG)
-            publish.cleanup(TAG)
-        self.assertEqual(releases, [complete(index) for index in range(6)])
-        self.assertEqual(len(removed), 2)
+            api.items = invalid
+            with self.assertRaisesRegex(ValueError, TAG):
+                publish.ensure_draft(api, TAG, BUILD)
+        self.assertEqual(api.changes, [])
+
+    def test_existing_tag_blocks_create(self):
+        run = Mock(return_value="1\n")
+        with self.assertRaisesRegex(ValueError, TAG):
+            publish.create_draft(Github(run), TAG, BUILD)
+        self.assertIn("matching-refs", run.call_args.args[1])
+        self.assertTrue(all(call.args[0] == "api" for call in run.call_args_list))
+
+    def test_missing_tag_creates_only_a_prerelease_draft(self):
+        run = Mock(return_value="0\n")
+        publish.create_draft(Github(run), TAG, BUILD)
+        writes = [call.args for call in run.call_args_list if call.args[0] == "release"]
+        (creation,) = writes
+        self.assertEqual(creation[1:3], ("create", TAG))
+        self.assertTrue(
+            {"--draft", "--prerelease", "--latest=false", SHA} <= set(creation)
+        )
+        notes = creation[creation.index("--notes") + 1]
+        self.assertTrue(notes.startswith(MARKER + "\n"))
+        self.assertIn("/actions/runs/123", notes)
 
     def test_bad_remote_digest_blocks_edit(self):
-        draft = complete(0)
-        draft["draft"] = True
-        expected = {item["name"]: item["digest"] for item in draft["assets"]}
-        draft["assets"][0]["digest"] = "sha256:" + "b" * 64
-        with (
-            patch.object(publish, "find", return_value=draft),
-            patch.object(publish, "gh") as gh,
-        ):
-            with self.assertRaises(ValueError):
-                publish.upload(Path("fixtures"), expected, TAG)
-            self.assertEqual(gh.call_count, 1)
-            self.assertEqual(gh.call_args.args[:2], ("release", "upload"))
+        api = FakeReleases([replace(release(0), draft=True)])
+
+        def corrupt(tag, files):
+            FakeReleases.upload(api, tag, files)
+            first, *rest = api.items[0].assets
+            api.items[0] = replace(api.items[0], assets=((first[0], "bad"), *rest))
+
+        api.upload = corrupt
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            downloads(root)
+            with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
+                publish.publish(api, root, TAG, BUILD)
+        self.assertEqual(api.changes, [("upload", TAG)])
+
+    def test_asset_diagnostics_name_each_difference(self):
+        record = replace(release(0), assets=(("extra", "x"), ("changed", "bad")))
+        with self.assertRaisesRegex(ValueError, "extra.*missing-file.*changed"):
+            verify_assets(record, {"missing-file": "x", "changed": "ok"})
+
+    def test_github_translation_rejects_unfinished_assets(self):
+        payload = {
+            "id": 7,
+            "tag_name": TAG,
+            "target_commitish": SHA,
+            "draft": False,
+            "prerelease": True,
+            "author": {"login": "github-actions[bot]"},
+            "body": MARKER + "\nnotes",
+            "assets": [{"name": "test", "state": "new", "digest": "untrusted"}],
+        }
+        self.assertEqual(
+            release_record(payload),
+            replace(release(0), identity=7, assets=(("test", ""),)),
+        )
+        payload["author"] = None
+        payload["body"] = "text" + MARKER + "\n"
+        self.assertFalse(release_record(payload).automation)
+        self.assertFalse(release_record(payload).marked)
+
+
+class Retention(unittest.TestCase):
+    def setUp(self):
+        self.log = StringIO()
+        self.enterContext(redirect_stderr(self.log))
+        self.api = FakeReleases([release(i) for i in range(7)])
+
+    def test_partial_publication_never_prunes(self):
+        self.api.items[0] = replace(release(0), assets=())
+        with self.assertRaisesRegex(ValueError, TAG):
+            cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])
+
+    def test_changed_tag_cannot_be_removed(self):
+        self.api.moved.add(release(6).tag)
+        with self.assertRaisesRegex(ValueError, release(6).tag):
+            cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])
+
+    def test_moved_latest_tag_cannot_trigger_retention(self):
+        self.api.moved.add(TAG)
+        with self.assertRaisesRegex(ValueError, TAG):
+            cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])
+
+    def test_competing_retry_does_not_delete_replaced_release(self):
+        first = self.api.pages()
+        self.api.items[-1] = replace(release(6), identity=100)
+        self.api.pages = Mock(side_effect=[first, self.api.pages()])
+        with self.assertRaisesRegex(ValueError, "Candidate changed.*" + release(6).tag):
+            cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])
+
+    def test_cleanup_can_resume(self):
+        self.api.items.append(release(7))
+        self.api.interrupt = True
+        with self.assertRaises(TimeoutError):
+            cleanup(self.api, TAG)
+        cleanup(self.api, TAG)
+        cleanup(self.api, TAG)
+        self.assertEqual(self.api.items, [release(i) for i in range(6)])
+        self.assertEqual(self.api.changes, [("remove", release(i).tag) for i in (6, 7)])
+
+    def test_summary_explains_all_decisions(self):
+        self.api.items.append(replace(release(8), draft=True))
+        with TemporaryDirectory() as folder:
+            summary = Path(folder) / "summary"
+            cleanup(self.api, TAG, summary)
+            for output in (summary.read_text(), self.log.getvalue()):
+                self.assertIn(TAG + ": kept", output)
+                self.assertIn(release(6).tag + ": removed", output)
+                self.assertIn(release(8).tag + ": skipped", output)

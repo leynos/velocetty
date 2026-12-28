@@ -1,0 +1,106 @@
+"""Translate GitHub CLI results into immutable records for the weekly workflow.
+
+Only this adapter knows the release payload shape and command syntax.
+"""
+
+import json
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Protocol
+
+from policy import MARKER, ReleaseRecord
+
+
+class ReleaseApi(Protocol):
+    """Operations raise subprocess.SubprocessError on CLI failure. Never retry writes implicitly."""
+
+    def pages(self) -> list[list[ReleaseRecord]]: ...
+    def tag_exists(self, tag: str) -> bool: ...
+    def target(self, tag: str) -> str: ...
+    def create_draft(self, tag: str, sha: str, notes: str) -> None: ...
+    def upload(self, tag: str, files: tuple[Path, ...]) -> None: ...
+    def publish(self, tag: str) -> None: ...
+    def delete(self, tag: str) -> None: ...
+
+
+def release_record(row: dict) -> ReleaseRecord:
+    """Keep stable release identity and each individual upload, including failed ones."""
+    assets = tuple(
+        sorted(
+            (
+                item["name"],
+                (item.get("digest") or "") if item["state"] == "uploaded" else "",
+            )
+            for item in row["assets"]
+        )
+    )
+    return ReleaseRecord(
+        row["id"],
+        row["tag_name"],
+        row["target_commitish"],
+        row["draft"] is not False,
+        row["prerelease"] is True,
+        (row.get("author") or {}).get("login") == "github-actions[bot]",
+        (row.get("body") or "").startswith(MARKER + "\n"),
+        assets,
+    )
+
+
+def run_cli(*args: str) -> str:
+    """Bound a single GitHub operation and propagate non-zero exits."""
+    return subprocess.check_output(["gh", *args], text=True, timeout=1200)
+
+
+class Github:
+    """The publication workflow supplies the real runner. Adapter tests inject a recorder."""
+
+    def __init__(self, run: Callable[..., str] = run_cli):
+        self.run = run
+
+    def pages(self):
+        raw = self.run(
+            "api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"
+        )
+        return [[release_record(row) for row in page] for page in json.loads(raw)]
+
+    def tag_exists(self, tag):
+        count = self.run(
+            "api",
+            "repos/{owner}/{repo}/git/matching-refs/tags/" + tag,
+            "--jq",
+            "length",
+        )
+        return count.strip() != "0"
+
+    def target(self, tag):
+        return self.run(
+            "api", "repos/{owner}/{repo}/git/ref/tags/" + tag, "--jq", ".object.sha"
+        ).strip()
+
+    def create_draft(self, tag, sha, notes):
+        self.run(
+            "release",
+            "create",
+            tag,
+            "--draft",
+            "--prerelease",
+            "--latest=false",
+            "--target",
+            sha,
+            "--title",
+            f"Velocetty {tag}",
+            "--notes",
+            notes,
+        )
+
+    def upload(self, tag, files):
+        self.run("release", "upload", tag, *map(str, files), "--clobber")
+
+    def publish(self, tag):
+        self.run(
+            "release", "edit", tag, "--draft=false", "--prerelease", "--latest=false"
+        )
+
+    def delete(self, tag):
+        self.run("release", "delete", tag, "--yes", "--cleanup-tag")

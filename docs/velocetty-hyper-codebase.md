@@ -2328,11 +2328,17 @@ flowchart LR
 
 ##### GitHub actions workflows
 
-| Workflow              | Purpose                           |
-| --------------------- | --------------------------------- |
-| `nodejs.yml`          | Multi-platform CI build and test  |
-| `codeql-analysis.yml` | Security vulnerability scanning   |
-| `e2e_comment.yml`     | Post E2E results to pull requests |
+| Workflow              | Purpose                                            |
+| --------------------- | -------------------------------------------------- |
+| `nodejs.yml`          | Multi-platform CI build and test                   |
+| `weekly.yml`          | Weekly package qualification and gated pre-release |
+| `codeql-analysis.yml` | Security vulnerability scanning                    |
+| `e2e_comment.yml`     | Post E2E results to pull requests                  |
+
+The [weekly workflow](../.github/workflows/weekly.yml) uses six native jobs at
+one commit. It checks architecture and terminal startup for ten packages.
+Separate opt-in jobs publish the verified pre-release and keep the newest six
+complete managed weeklies. See [weekly qualification](weekly-packages.md).
 
 ##### CI pipeline features
 

@@ -1,0 +1,74 @@
+"""Run the real weekly cleanup CLI against a file-backed, offline GitHub substitute."""
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from policy import MARKER
+from test_policy import SHA, TAG, release
+
+# Keep PATH restricted to the fixture. No installed executable or credentials
+# are available to the subprocess, even when run on a maintainer's machine.
+FAKE = """
+import json
+import sys
+from pathlib import Path
+
+source=Path('releases.json')
+items=json.loads(source.read_text())
+args=sys.argv[1:]
+if args[0]=='api' and '--paginate' in args and '--slurp' in args:
+    print(json.dumps([items[1::2],items[::2]]))
+elif args[0]=='api' and '/git/ref/tags/' in args[1]:
+    print(next(r['target_commitish'] for r in items if args[1].endswith('/'+r['tag_name'])))
+elif args[:2]==['release','delete'] and '--cleanup-tag' in args and '--yes' in args:
+    source.write_text(json.dumps([r for r in items if r['tag_name']!=args[2]]))
+else:
+    sys.exit('unexpected fake operation')
+"""
+
+
+def payload(index):
+    item = release(index)
+    return {
+        "id": index,
+        "tag_name": item.tag,
+        "target_commitish": SHA,
+        "draft": False,
+        "prerelease": True,
+        "author": {"login": "github-actions[bot]"},
+        "body": MARKER + "\nnotes",
+        "assets": [
+            {"name": name, "state": "uploaded", "digest": digest}
+            for name, digest in item.assets
+        ],
+    }
+
+
+@unittest.skipUnless(os.name == "posix", "Requires a POSIX executable fixture")
+class OfflineCli(unittest.TestCase):
+    def test_seventh_build_removes_oldest_only_and_retry_preserves_six(self):
+        entry = Path(__file__).resolve().with_name("publish.py")
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            gh = root / "gh"
+            gh.write_text(f"#!{sys.executable}\n" + FAKE)
+            gh.chmod(0o700)
+            source = root / "releases.json"
+            items = [payload(index) for index in range(7)]
+            source.write_text(json.dumps(items))
+            for _ in range(2):
+                subprocess.run(
+                    [sys.executable, str(entry), "cleanup", TAG],
+                    cwd=root,
+                    env={"PATH": folder, "GITHUB_STEP_SUMMARY": "summary"},
+                    capture_output=True,
+                    check=True,
+                    timeout=15,
+                )
+                self.assertEqual(json.loads(source.read_text()), items[:6])
+            self.assertEqual((root / "summary").read_text().count(": removed"), 1)

@@ -1764,6 +1764,40 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
 
+## Weekly package tooling
+
+Use Python 3.13 and the standard library. From the repository root, run
+`python3 -m unittest discover -s scripts/weekly -v`. The read-only
+`weekly-policy` job in Node CI runs the same tests. They generate binary
+headers, check every proper subset of the ten-package matrix and shuffle
+release pages with a fixed seed. The cleanup CLI test restricts `PATH` to a
+local fake GitHub CLI and supplies no credentials.
+
+The [weekly workflow](../.github/workflows/weekly.yml) runs these components
+under `scripts/weekly/`.
+
+- `native.py <tag> <system> <cpu>` stages each format from the current native
+  build, verifies architectures and writes receipts after PTY smoke. For
+  example, the Linux Arm64 job passes `weekly-2026-12-21 linux aarch64`. To
+  exercise one installed executable independently, run
+  `bun test/e2e/weekly-smoke.ts /absolute/path/to/hyper` on a disposable
+  machine with a display. Use `xvfb-run -a` before Bun on headless Linux.
+- `artifacts.py` reads the six downloaded jobs and hashes the packages.
+  `policy.py` checks the receipts, builds the checksum manifest and selects
+  older complete weeklies from immutable release records.
+- `publish.py publish <tag>` validates the full matrix, finds or creates
+  the managed draft, uploads the assets and checks remote digests before
+  publishing. Draft preparation and upload are internal steps. The
+  `release_api.py` adapter owns GitHub CLI operations.
+- `publish.py cleanup <tag>` invokes `retention.py` to recheck eligibility,
+  ownership and tag targets before each deletion. Only the workflow should
+  invoke the two write-capable modes.
+
+Leave `WEEKLY_PUBLISH` and `WEEKLY_PRUNE` unset during qualification. Each
+requires the exact value `true` to enable its job. The manual `cleanup` input
+skips building and publication and still requires the prune gate. Review the
+[qualification and recovery procedure](weekly-packages.md) first.
+
 ## GPU fallback launch switch
 
 Use the `VELOCETTY_DISABLE_GPU` environment variable when debugging renderer
