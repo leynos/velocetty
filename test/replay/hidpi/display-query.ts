@@ -5,18 +5,48 @@ import {backendFor, rendererFor} from './display-policy';
 import type {observeWayland} from './wayland';
 import {xOwnership, type Lookup} from './x11-ownership';
 
-/** Example: inspectWindow(app, protocol, lookup) checks an XID against the application PID. */
+type WindowBounds = Readonly<{x: number; y: number; width: number; height: number}>;
+type WindowQueryTarget = Readonly<{
+  getBounds: () => WindowBounds;
+  getNativeWindowHandle: () => Buffer;
+  getContentSize: () => readonly number[];
+  webContents: Readonly<{getZoomFactor: () => number}>;
+}>;
+type WindowEvaluationContext = Readonly<{
+  app: Readonly<{isPackaged: boolean; getGPUFeatureStatus: () => Readonly<{gpu_compositing: string}>}>;
+  BrowserWindow: Readonly<{getAllWindows: () => readonly WindowQueryTarget[]}>;
+  screen: Readonly<{
+    getDisplayMatching: (bounds: WindowBounds) => Readonly<{
+      scaleFactor: number;
+      size: Readonly<{width: number; height: number}>;
+    }>;
+  }>;
+}>;
+export type ElectronWindowEvaluationPort = Readonly<{
+  evaluate: <Result>(callback: (context: WindowEvaluationContext) => Result) => Promise<Result>;
+}>;
+
+/** Example: adapt the full Playwright application before passing it to inspectWindow. */
+export function electronWindowEvaluationPort(app: ElectronApplication): ElectronWindowEvaluationPort {
+  return {evaluate: (callback) => app.evaluate(callback)};
+}
+
+/** Example: inspectWindow(electronWindowEvaluationPort(app), protocol, lookup) checks an XID. */
 export async function inspectWindow(
-  app: ElectronApplication,
+  app: ElectronWindowEvaluationPort,
   protocol: ReturnType<typeof observeWayland>,
   lookup: Lookup
 ) {
-  const {handle, pid, ...info} = await app.evaluate(({app: electron, BrowserWindow, screen}) => {
+  const {handle, handleCause, pid, ...info} = await app.evaluate(({app: electron, BrowserWindow, screen}) => {
     const window = BrowserWindow.getAllWindows()[0];
     const display = screen.getDisplayMatching(window.getBounds());
-    const handle = window.getNativeWindowHandle();
+    const nativeHandle = window.getNativeWindowHandle();
     return {
-      handle: handle.length >= 4 ? handle.readUInt32LE(0) : 0,
+      handle: nativeHandle.length >= 4 ? nativeHandle.readUInt32LE(0) : undefined,
+      handleCause:
+        nativeHandle.length >= 4
+          ? undefined
+          : `Native window handle contains ${nativeHandle.length} bytes; expected at least 4`,
       pid: process.pid,
       versions: {electron: process.versions.electron, chromium: process.versions.chrome},
       packaged: electron.isPackaged,
@@ -27,7 +57,7 @@ export async function inspectWindow(
       gpu: electron.getGPUFeatureStatus()
     };
   });
-  const ownership = await xOwnership(handle, pid, lookup);
+  const ownership = await xOwnership(handle, pid, lookup, handleCause);
   const wayland = protocol.read();
   const backend = backendFor(ownership.kind, wayland.attached);
   const x11 = ownership.kind === 'unavailable' ? null : ownership.kind === 'owned';

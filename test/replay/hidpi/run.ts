@@ -2,6 +2,7 @@
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
+import {assertControlRejected} from './report';
 import {measure} from './measure';
 import {decodeInApp} from './codec';
 import {digest} from './raster';
@@ -63,6 +64,6 @@ await launch(
       xtermVersion: xterm.version
     });
     console.log(JSON.stringify(report));
-    if (report.control && !report.control.rejected) throw new Error('The raster oracle accepted a bitmap enlargement');
+    assertControlRejected(report);
   }
 );

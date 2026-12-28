@@ -7,8 +7,11 @@ import {verifyDelivery, buildReport} from './report';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {fingerprint} from '../compare';
 import {snapshot} from '../probe';
-import {deliver, prepare, waitForFit} from '../pty';
+import {replayPtyCommands} from '../pty-runtime';
+import {waitForFit} from '../pty-fit';
+import {defaultPtyTimeouts} from '../pty-options';
 import {localPtyFiles} from '../pty-files';
+import {electronWindowEvaluationPort} from './display-query';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {compareText} from './surface';
@@ -53,8 +56,8 @@ async function frames(app: ElectronApplication, page: Page) {
   return {first, pictures, deviations, hashes: pictures.map((picture) => digest(picture))};
 }
 
-async function prepareGrid(app: ElectronApplication, page: Page, home: string) {
-  await prepare(page, home, null, localPtyFiles);
+async function resizeViewport(app: ElectronApplication, page: Page, home: string) {
+  await replayPtyCommands.prepare(page, home, null, localPtyFiles);
   // Wait for the debounced application fit after an actual viewport change.
   await app.evaluate(({BrowserWindow}) => {
     const win = BrowserWindow.getAllWindows()[0];
@@ -62,7 +65,9 @@ async function prepareGrid(app: ElectronApplication, page: Page, home: string) {
     win.setContentSize(800, 400);
   });
   await waitForCondition(() => page.evaluate(() => globalThis.__baudProbe.term.cols > 12), 10_000, 'Missing fit');
-  await waitForFit(page);
+}
+
+async function writeGrid(page: Page, home: string) {
   const resizeToast = page.getByTestId('notification-indicator').filter({hasText: /^\d+x\d+$/});
   const faded = () => resizeToast.evaluateAll((nodes) => nodes.every((node) => getComputedStyle(node).opacity === '0'));
   await paint(page);
@@ -75,7 +80,22 @@ async function prepareGrid(app: ElectronApplication, page: Page, home: string) {
   }, geometry);
   await paint(page);
   await waitForCondition(faded, 8000, 'Resize notification remains visible');
-  await deliver(page, home, grid, {offset: grid.length, io: localPtyFiles});
+  await replayPtyCommands.deliver(page, home, grid, {offset: grid.length, io: localPtyFiles});
+}
+
+type TrialSteps<T> = Readonly<{
+  prepareViewport(): Promise<void>;
+  waitForFit(): Promise<void>;
+  prepareGrid(): Promise<void>;
+  capture(): Promise<T>;
+}>;
+
+/** Example: an unfinished viewport fit must block both the grid write and the first screenshot. */
+export async function captureFittedGrid<T>(steps: TrialSteps<T>) {
+  await steps.prepareViewport();
+  await steps.waitForFit();
+  await steps.prepareGrid();
+  return steps.capture();
 }
 
 async function checkGrid(page: Page) {
@@ -96,48 +116,76 @@ type Ports = {
   xtermVersion: string;
 };
 
+async function readTrial(
+  app: ElectronApplication,
+  page: Page,
+  protocol: ReturnType<typeof observeWayland>,
+  lookup: Ports['lookup']
+) {
+  const captures = await frames(app, page);
+  const gridState = await checkGrid(page);
+  const pane = await inspectPane(page);
+  const window = await inspectWindow(electronWindowEvaluationPort(app), protocol, lookup);
+  return {...captures, ...gridState, pane, window};
+}
+
+type PersistTrialInput = Readonly<{
+  app: ElectronApplication;
+  config: Configuration;
+  ports: Ports;
+  trial: Awaited<ReturnType<typeof readTrial>>;
+  fonts: Awaited<ReturnType<typeof mountMeasureAndRemoveFontSample>>;
+}>;
+
+async function persistTrial({app, config, ports, trial, fonts}: PersistTrialInput) {
+  const {first, pictures, deviations, hashes, state, cells, pane, window} = trial;
+  const {save, loadReference, requestHostCapture, xtermVersion} = ports;
+  const saveJson = (name: string, data: unknown) => save(name, JSON.stringify(data, null, 2));
+  await Promise.all(pictures.map((picture, index) => save(`app-${index}.png`, picture)));
+  await saveJson('cells.json', state);
+  await saveJson('fonts.json', fonts);
+  let textSurface = null;
+  if (config.reference) {
+    if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
+    const {info, bytes} = await loadReference(config.reference);
+    const {image, png} = await negativeControl(app, info, bytes, {
+      cells,
+      font: terminalFont.parse(pane.font),
+      renderer: pane.renderer,
+      zoom: window.zoom
+    });
+    await save('enlarged.png', png);
+    textSurface = compareText(first, image, pane);
+  }
+  const report = buildReport({
+    xtermVersion,
+    config,
+    window,
+    pane,
+    cells,
+    first,
+    hashes,
+    deviations,
+    textSurface,
+    host: await requestHostCapture(app)
+  });
+  await saveJson('report.json', report);
+  return report;
+}
+
 /** Example: measure(app, home, config, ports) returns only after the report is persisted. */
 export async function measure(app: ElectronApplication, home: string, config: Configuration, ports: Ports) {
-  const {save, lookup, loadReference, requestHostCapture, xtermVersion} = ports;
-  const saveJson = (name: string, data: unknown) => save(name, JSON.stringify(data, null, 2));
   const protocol = observeWayland(app.process().stderr);
   try {
     const page = await app.firstWindow();
-    await prepareGrid(app, page, home);
-    const {first, pictures, deviations, hashes} = await frames(app, page);
-    const {state, cells} = await checkGrid(page);
-    await Promise.all(pictures.map((picture, index) => save(`app-${index}.png`, picture)));
-    await saveJson('cells.json', state);
-    await saveJson('fonts.json', await mountMeasureAndRemoveFontSample(page));
-    const pane = await inspectPane(page);
-    const window = await inspectWindow(app, protocol, lookup);
-    let textSurface = null;
-    if (config.reference) {
-      if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
-      const {info, bytes} = await loadReference(config.reference);
-      const {image, png} = await negativeControl(app, info, bytes, {
-        cells,
-        font: terminalFont.parse(pane.font),
-        renderer: pane.renderer,
-        zoom: window.zoom
-      });
-      await save('enlarged.png', png);
-      textSurface = compareText(first, image, pane);
-    }
-    const report = buildReport({
-      xtermVersion,
-      config,
-      window,
-      pane,
-      cells,
-      first,
-      hashes,
-      deviations,
-      textSurface,
-      host: await requestHostCapture(app)
+    const trial = await captureFittedGrid({
+      prepareViewport: () => resizeViewport(app, page, home),
+      waitForFit: () => waitForFit(page, defaultPtyTimeouts.fitDebounceMs),
+      prepareGrid: () => writeGrid(page, home),
+      capture: () => readTrial(app, page, protocol, ports.lookup)
     });
-    await saveJson('report.json', report);
-    return report;
+    const fonts = await mountMeasureAndRemoveFontSample(page);
+    return await persistTrial({app, config, ports, trial, fonts});
   } finally {
     protocol.dispose();
   }

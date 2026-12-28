@@ -96,3 +96,11 @@ test('the matched font control keeps the original baseline separate', () => {
   expect(configuration(args, {HIDPI_FONT: 'Adwaita Mono'}).fontFamily).toBe('Adwaita Mono');
   expect(() => configuration(args, {HIDPI_FONT: 'unexpected'})).toThrow();
 });
+
+const decide = (count: number) =>
+  controlDecision([4, 1], {changed: 9, mixed: 9, bands: [count, count, count, 0]}).control?.rejected;
+
+test('three bands must strictly exceed the measured tolerance and floor', () => {
+  expect(decide(4)).toBe(false);
+  expect(decide(5)).toBe(true);
+});
