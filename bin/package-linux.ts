@@ -3,7 +3,7 @@
  * Supply the verified launcher and binary headers to the planner, then execute its jobs in order.
  */
 import {constants} from 'node:fs';
-import {access, cp, lstat, mkdtemp, rm, unlink} from 'node:fs/promises';
+import {access, chmod, cp, lstat, mkdtemp, rm, unlink} from 'node:fs/promises';
 import path from 'node:path';
 
 import {version} from '../app/package.json';
@@ -24,6 +24,9 @@ async function createPackageStage(target: ReturnType<typeof linuxTarget>) {
   const packageStage = await mkdtemp(path.join('dist', `nfpm-${target.label}-`));
   try {
     await cp(target.stage, packageStage, {recursive: true});
+    // nFPM copies this directory mode to /opt/Hyper. The private temporary
+    // directory starts at 0700, which would exclude every desktop user.
+    await chmod(packageStage, 0o755);
     await unlink(path.join(packageStage, 'chrome-sandbox'));
     return packageStage;
   } catch (error) {

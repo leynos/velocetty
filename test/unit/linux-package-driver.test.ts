@@ -32,6 +32,7 @@ printf '%s %s %s %s %s\\n' "$PACKAGE_ARCH" "$PACKAGE_VERSION" "$PACKAGE_STAGE" "
 if [ "$1" = "package" ]; then
   [ -f "$PACKAGE_SANDBOX_HELPER" ] || exit 78
   [ -f "$PACKAGE_STAGE/hyper" ] || exit 79
+  [ "$(/usr/bin/stat -c %a "$PACKAGE_STAGE")" = 755 ] || exit 81
   [ ! -e "$PACKAGE_STAGE/chrome-sandbox" ] || exit 80
   printf '%s\\n' "$PACKAGE_STAGE" >> stages
 fi

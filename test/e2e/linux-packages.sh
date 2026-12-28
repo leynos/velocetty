@@ -39,6 +39,7 @@ awk '
 
 for format in deb rpm; do
   root=$out/$format
+  test "$(stat -c %a "$root/opt/Hyper")" = 755
   grep -F '/opt/Hyper/hyper' "$root.list"
   diff -qr --no-dereference "$stage" "$root/opt/Hyper"
   test -x "$root/opt/Hyper/hyper"
