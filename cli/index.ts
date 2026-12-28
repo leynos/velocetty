@@ -24,6 +24,7 @@ import {z} from 'zod';
 import {version} from '../app/package.json';
 
 import * as api from './api';
+import {buildLaunchEnv, guiExecutable, partitionDisplayFlags} from './linux-launch';
 
 let commandPromise: Promise<void> | undefined;
 
@@ -263,22 +264,6 @@ args.command('<default>', 'Launch Hyper');
 
 args.option(['v', 'verbose'], 'Verbose mode', false);
 
-/** Builds the environment the launched app should inherit. */
-const buildLaunchEnv = (isVerbose: boolean): NodeJS.ProcessEnv => {
-  const env = Object.assign({}, process.env, {
-    // this will signal Hyper that it was spawned from this module
-    HYPER_CLI: '1',
-    ELECTRON_NO_ATTACH_CONSOLE: '1'
-  });
-
-  delete env.ELECTRON_RUN_AS_NODE;
-
-  if (isVerbose) {
-    env.ELECTRON_ENABLE_LOGGING = '1';
-  }
-  return env;
-};
-
 /**
  * Resolves positional arguments to directories that exist.
  *
@@ -308,8 +293,8 @@ const waitForVerboseChild = (child: ChildProcess): Promise<null> => {
   return new Promise((c) => child.once('exit', () => c(null)));
 };
 
-/** The parsed flags `args` supplies; only `verbose` affects launching. */
-type LaunchFlags = {verbose: boolean};
+/** The parsed flags `args` supplies; only `verbose` comes from the general parser. */
+type LaunchFlags = {verbose: boolean; display: string[]};
 
 const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) => {
   const options: SpawnOptions = {
@@ -325,7 +310,7 @@ const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) => {
     }
   }
 
-  const child = spawn(process.execPath, args_, options);
+  const child = spawn(guiExecutable(process.platform, process.execPath), [...args_, ...flags.display], options);
   if (flags.verbose) {
     return waitForVerboseChild(child);
   }
@@ -341,7 +326,8 @@ const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) => {
  * boolean, so anything other than `true` means it was not passed.
  */
 const parseLaunchFlags = (argv: string[]): LaunchFlags => {
-  const parsed = args.parse(argv, {
+  const {display, command} = partitionDisplayFlags(process.platform, argv);
+  const parsed = args.parse(command, {
     name: 'hyper',
     version: false,
     mri: {
@@ -350,7 +336,7 @@ const parseLaunchFlags = (argv: string[]): LaunchFlags => {
     mainColor: 'yellow',
     subColor: 'dim'
   });
-  return {verbose: parsed.verbose === true};
+  return {verbose: parsed.verbose === true, display};
 };
 
 const main = (argv: string[]) => {

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Keep the desktop entry, AppImage and unpacked GUI on the same path.
+set -eu
+root=$(dirname -- "$(readlink -f -- "$0")")
+if [[ -n ${ELECTRON_RUN_AS_NODE:-} || -z ${WSL_DISTRO_NAME:-} || -z ${WAYLAND_DISPLAY:-} ]]; then
+  exec "$root/hyper-electron" "$@"
+fi
+ELECTRON_RUN_AS_NODE=1 exec "$root/hyper-electron" "$root/resources/bin/hyper-start.mjs" "$@"

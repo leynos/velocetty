@@ -48,6 +48,10 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
+    if (process.platform === 'linux' && process.env.VELOCETTY_DISPLAY_DIAGNOSTICS === '1') {
+      const {observeFirstDisplay} = await import('./utils/display-diagnostics.js');
+      observeFirstDisplay();
+    }
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the

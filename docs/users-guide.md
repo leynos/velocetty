@@ -17,6 +17,40 @@
   - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
   - [Settings tab architecture](settings-tab-architecture.md)
 
+## Sharper Linux text on Windows Subsystem for Linux
+
+On Windows Subsystem for Linux with graphical support (WSLg), the desktop
+shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
+native Wayland when the local Wayland socket accepts connections. This lets the
+compositor negotiate the display scale. No global `.wslgconfig` changes or
+forced scale factor are required.
+
+To select a backend for one launch, use one of the following commands.
+
+```sh
+hyper --ozone-platform=wayland
+hyper --ozone-platform=x11
+bun run app --ozone-platform=x11
+```
+
+If the compositor disappears or rejects the Wayland protocol after accepting a
+connection, retry with X11. The launcher does not restart the application
+automatically. For automation, `--ozone-platform=headless` selects a display
+without a visible window.
+
+To check the first window, launch the application directly from a terminal.
+
+```sh
+VELOCETTY_DISPLAY_DIAGNOSTICS=1 /opt/Hyper/hyper
+```
+
+Look for a single `[velocetty-display]` line with the Ozone backend, display
+scale, browser zoom and device pixel ratio (DPR). A backend of `auto` means
+Electron did not expose a recognized selection. At display scale 2 and Linux
+zoom 1.2, expect a DPR near 2.4. These numbers alone cannot establish whether
+Windows enlarged the final image. The diagnostic line omits arguments, paths
+and terminal contents.
+
 ## Where configuration lives
 
 Velocetty reads configuration from a Velocetty-named directory. A Hyper-named

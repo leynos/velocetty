@@ -1439,6 +1439,54 @@ command or keybinding behaviour:
   repeated evaluation, and parser edge cases such as empty expressions, stray
   operators, identifier variants, and string-escape handling.
 
+## Linux display selection
+
+The development runner and the packaged Linux launcher share
+`build/linux/hyper-ozone.mjs`. They append `--ozone-platform=wayland` before
+Electron starts only when all of the following hold.
+
+- The environment contains `WSL_DISTRO_NAME` and `WAYLAND_DISPLAY`. The X11
+  display is absent or local (`:0` or `:0.0`).
+- The Wayland socket path is absolute or relative to an absolute
+  `XDG_RUNTIME_DIR`, and accepts a connection within 500 ms.
+- The invocation has no explicit Ozone backend, headless switch or literal
+  argument separator. Node-mode commands bypass the launcher.
+
+Appended switches preserve the leading directory or informational argument. The
+Linux packaging hook keeps the desktop entry at `/opt/Hyper/hyper` and moves
+the Electron binary beside it as `hyper-electron`. Package architecture checks
+should inspect that binary and verify that `hyper` is executable. The CLI in
+`resources/bin/hyper` still runs in Node mode and starts windows through the
+public entry point. The wrapper replaces itself with Electron, retaining its
+process ID and the existing sandbox options.
+
+Run `bun test test/unit/linux-launch.test.ts` for the socket, staging and
+argument contracts. For a packaged smoke test, use the
+[display diagnostics](users-guide.md#sharper-linux-text-on-windows-subsystem-for-linux)
+with the default, explicit X11 and headless launches. Compare the default with
+explicit Wayland on WSLg. Check that the terminal accepts keyboard input and
+clipboard paste, and verify the physical raster independently at native scale.
+A virtual X display alone cannot qualify WSLg.
+
+### Packaged WSLg result on 28 December 2026
+
+The [default launch report](evidence/hidpi-5.3/default-wayland/report.json)
+records the software-rendered Canvas trial on Ibara with Electron 45.2.1 and
+xterm.js 5.3.0. Before this change, the [baseline](hidpi-baseline.md) selected
+XWayland by default. With the launcher and no explicit backend, the 800 × 400
+window selected Wayland at scale 2, zoom 1.2 and DPR 2.4. All three application
+frames were 1600 × 800. Their digests, the terminal cells and the Windows host
+capture matched the
+[explicit Wayland trial](evidence/hidpi-5.3/wayland/report.json). The 1472 ×
+600 terminal crop matched native pixels exactly. The doubled 1× control
+differed by 72,368 pixels. This comparison covers the terminal crop only.
+Window chrome and accelerated rendering require separate checks.
+
+In separate Xvfb trials, the packaged default and explicit X11 launches
+reported scale 1, zoom 1.2 and DPR 1.2 with the same terminal bounds. Both and
+the headless launch accepted keyboard input and a Ctrl+Shift+V paste into the
+disposable shell. These trials used a private clipboard.
+
 ## esbuild build pipeline and safeguards
 
 The repository now bundles with esbuild by default:

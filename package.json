@@ -7,7 +7,7 @@
     "fmt": "bun node_modules/@biomejs/biome/bin/biome format --write .",
     "preinstall": "bun bin/ensure-bun.mjs && bun bin/ensure-node-gyp-build.mjs",
     "start": "echo 'please run `bun run dev` in one tab and then `bun run app` in another one'",
-    "app": "bunx cross-env ELECTRONMON_LOGLEVEL=error bun node_modules/electronmon/bin/cli.js dist/app",
+    "app": "bun bin/run-app.mjs",
     "dev": "bun node_modules/concurrently/dist/bin/concurrently.js -n \"esbuild,TypeScript\" -c \"cyan.bold,blue.bold\" \"bun ./build/esbuild/build.ts --watch --mode=development\" \"bunx tsgo --build -v --pretty --watch --preserveWatchOutput\" -k",
     "build:shared": "bun bin/ensure-dist-dir.js && bunx tsgo --project shared/tsconfig.json",
     "build:frontend": "bunx tsgo --project frontend/tsconfig.json --noEmit",
