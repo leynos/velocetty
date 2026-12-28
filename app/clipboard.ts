@@ -3,11 +3,11 @@ import {BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
 import type {IpcMainWithCommands} from '@shared/types/common';
-import {quoteShellPaths} from './utils/clipboard-arguments';
+import {resolveFileArguments, type ClipboardReport} from './utils/clipboard-arguments';
 import {isString} from './utils/runtime-guards';
-import {foregroundShell} from './utils/shell-literal';
+import {linuxForeground} from './utils/linux-foreground';
 
-import {readClipboardFilePaths} from './utils/clipboard-paths';
+import {readClipboardFilePaths, readClipboardSnapshot} from './utils/clipboard-paths';
 import type {ClipboardItemPort, ClipboardPort, ClipboardPayload} from './utils/clipboard-paths';
 
 // SAFETY: `IpcMain` gained the channel-typed `handle` overload used here; the
@@ -53,6 +53,8 @@ const clipboardPort: ClipboardPort = {
     )
 };
 
+const report: ClipboardReport = (reason, shell) => console.warn('[Clipboard] Refused file paste', {reason, shell});
+
 /**
  * Registers clipboard IPC handlers.
  *
@@ -63,19 +65,32 @@ const clipboardPort: ClipboardPort = {
  * - `registerClipboardIpcHandlers()` makes `transport.invoke('clipboard.readFilePaths')`
  *   available to every renderer.
  */
-export const registerClipboardIpcHandlers = (platform = process.platform) => {
+export const registerClipboardIpcHandlers = (
+  platform = process.platform,
+  foregroundExecutable: (pid: number) => string = linuxForeground
+) => {
   ipcMain.handle('clipboard.readFileArguments', async (event, uid) => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    if (!window || !isString(uid)) return '';
-    const session = window.sessions.get(uid);
-    const paths = await readClipboardFilePaths(clipboardPort);
-    if (paths.length === 0) return null;
-    // An empty result suppresses insertion. Only a missing file list should
-    // fall back to plain text when the session has gone away.
-    if (!session || window.isDestroyed()) return '';
-    if (window.sessions.get(uid) !== session) return '';
-    const shell = foregroundShell(session, platform);
-    return shell ? quoteShellPaths(paths, shell) : '';
+    if (!window) {
+      report('missing-window', 'unknown');
+      return '';
+    }
+    if (!isString(uid) || uid.length === 0) {
+      report('invalid-uid', 'unknown');
+      return '';
+    }
+    const result = await resolveFileArguments(
+      {
+        platform,
+        foregroundExecutable,
+        report,
+        sessionFor: (id) => window.sessions.get(id),
+        isLive: () => !window.isDestroyed(),
+        read: () => readClipboardSnapshot(clipboardPort)
+      },
+      uid
+    );
+    return result.kind === 'refused' ? '' : result.text;
   });
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());

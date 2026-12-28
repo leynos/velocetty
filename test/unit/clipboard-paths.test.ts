@@ -15,7 +15,12 @@ import {pathToFileURL} from 'node:url';
 
 import {describe, expect, test} from 'bun:test';
 
-import {CLIPBOARD_URI_LIST_MIME, parseUriList, readClipboardFilePaths} from '../../app/utils/clipboard-paths';
+import {
+  CLIPBOARD_URI_LIST_MIME,
+  parseUriList,
+  readClipboardFilePaths,
+  readClipboardSnapshot
+} from '../../app/utils/clipboard-paths';
 import type {ClipboardItemPort} from '../../app/utils/clipboard-paths';
 
 /** Absolute path in the platform temp directory. */
@@ -24,7 +29,7 @@ const tempPath = (name: string): string => path.join(tmpdir(), name);
 /** `file:` URL whose decoded path is `tempPath(name)`. */
 const tempUri = (name: string): URL => pathToFileURL(tempPath(name));
 
-const createItem = (types: string[], payload: string | Blob): ClipboardItemPort => ({
+const createItem = (types: string[], payload: string | Blob | null): ClipboardItemPort => ({
   types,
   getType: async (type: string) => {
     if (!types.includes(type)) {
@@ -101,4 +106,20 @@ describe('readClipboardFilePaths', () => {
   test('returns an empty list for an empty clipboard', async () => {
     await expect(readClipboardFilePaths({read: async () => []})).resolves.toEqual([]);
   });
+});
+
+test('an unreadable or malformed file item suppresses the entire snapshot', async () => {
+  const valid = createItem([CLIPBOARD_URI_LIST_MIME], tempUri('safe').href);
+  const plain = createItem(['text/plain'], 'unused');
+  for (const invalid of [
+    null,
+    '',
+    '# comment',
+    'https://example.org/',
+    'file:///bad%zz',
+    `${tempUri('safe').href}\ninvalid`
+  ]) {
+    const clipboard = createClipboard([plain, valid, createItem([CLIPBOARD_URI_LIST_MIME], invalid)]);
+    expect(await readClipboardSnapshot(clipboard)).toEqual({kind: 'invalid-list'});
+  }
 });

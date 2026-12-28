@@ -101,11 +101,9 @@ packaging changes.[^electron-40-blog]
 - Address Electron 40 breaking changes such as the renderer clipboard API
   deprecations.[^electron-40-blog] The renderer `clipboard` module is now
   removed entirely (RFC 0019), so terminal paste and quick-edit copy route
-  through `clipboard.readFileArguments`, `clipboard.readText`, and
+  through `clipboard.readFilePaths`, `clipboard.readText`, and
   `clipboard.writeText` commands registered in `app/clipboard.ts` and invoked
-  with `lib/transport`. The main process quotes each path for the session owned
-  by the requesting window. Only a missing list or clipboard read failure falls
-  back to plain text. A refused list yields an empty string.
+  with `lib/transport`.
 - Validate macOS packaging outputs after the dSYM archive format change.
   [^electron-40-blog]
 
@@ -126,6 +124,14 @@ packaging changes.[^electron-40-blog]
 Electron 40 brings a modern runtime stack and security baseline. A staged
 upgrade reduces operational risk while aligning the application with the latest
 supported Electron release.[^electron-40-release]
+
+## Addendum dated 28 December 2026
+
+The terminal now requests `clipboard.readFileArguments` with the destination
+session ID. The main process quotes copied files for the receiving session.
+Plain text is eligible only when the same clipboard snapshot has no file list.
+An unreadable list, a refused argument or a changed session suppresses the
+paste. This also applies to quick edit without a selection.
 
 [^electron-40-release]: <https://www.electronjs.org/releases/stable?version=40>
 [^electron-40-blog]: <https://www.electronjs.org/blog/electron-40-0>

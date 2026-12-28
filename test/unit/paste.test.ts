@@ -46,3 +46,8 @@ test('PowerShell keeps interpolation characters literal across multiple paths', 
 test('declines the whole file list if any path contains a terminal control', () => {
   expect(quoteShellPaths(['plain', 'line\nbreak'], 'bash')).toBe('');
 });
+
+test('a single refused literal prevents the entire paste', () => {
+  expect(quoteShellPaths(['plain', 'x%y'], 'cmd.exe')).toBe('');
+  expect(quoteShellPaths(['plain'], 'fish')).toBe('');
+});
