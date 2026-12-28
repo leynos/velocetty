@@ -8,6 +8,7 @@ import {version} from '../../app/package.json';
 const linuxTest = test.skipIf(process.platform !== 'linux');
 const script = path.resolve('bin/package-linux.ts');
 const stub = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "GitVersion: 2.49.0"; exit 0; fi
 printf '%s %s %s %s\\n' "$PACKAGE_ARCH" "$PACKAGE_VERSION" "$PACKAGE_STAGE" "$*" >> calls
 [ "$5" != "$FAIL_FORMAT" ] || exit 1
 : > "$7"
@@ -28,7 +29,9 @@ function withFixture(check: (root: string) => void) {
   const root = mkdtempSync(path.join(tmpdir(), 'linux-package-'));
   try {
     symlinkSync(path.resolve('build'), path.join(root, 'build'));
-    writeFileSync(path.join(root, 'nfpm'), stub, {mode: 0o755});
+    mkdirSync(path.join(root, 'target/bin'), {recursive: true});
+    writeFileSync(path.join(root, 'nfpm'), '#!/bin/sh\nexit 77\n', {mode: 0o755});
+    writeFileSync(path.join(root, 'target/bin/nfpm'), stub, {mode: 0o755});
     check(root);
   } finally {
     rmSync(root, {recursive: true, force: true});
@@ -82,7 +85,10 @@ linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
     stage(root, 'linux-unpacked', 183);
     expect(run(root, 'x64').stderr.toString()).toContain('does not match');
     stage(root, 'linux-unpacked', 62);
-    rmSync(path.join(root, 'nfpm'));
+    const installed = path.join(root, 'target/bin/nfpm');
+    writeFileSync(installed, stub.replace('2.49.0', '2.48.0'));
+    expect(run(root, 'x64').stderr.toString()).toContain('Expected nFPM 2.49.0');
+    rmSync(installed);
     expect(run(root, 'x64').stderr.toString()).toContain('Missing nFPM');
     expect(existsSync(path.join(root, 'calls'))).toBe(false);
   });

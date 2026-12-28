@@ -1583,15 +1583,20 @@ used in CI and packages its contents.
 
 ```sh
 sh bin/install-nfpm.sh
-PATH="$PWD/target/bin:$PATH" make package-linux
+make package-linux
 ```
 
-To reuse a staged build from this revision, run
-`PATH="$PWD/target/bin:$PATH" bun bin/package-linux.ts`. The native directory is
-`dist/linux-unpacked` on x64 and `dist/linux-arm64-unpacked` on Arm64. Leave
-the directory names unchanged. To inspect a specific staged build, append `x64`
-or `arm64` to the command. The driver checks both Electron and Bun ELF headers
-against that selection and rejects mixed architectures.
+To reuse a staged build from this revision, run `bun bin/package-linux.ts`. The
+driver only accepts nFPM 2.49.0 at `target/bin/nfpm`, installed from a
+checksum-verified archive. It ignores other copies on `PATH`. If
+`/usr/bin/hyper` already points at the bundled script, start-up leaves
+`/usr/local/bin` alone so uninstall removes the CLI.
+
+The native directory is `dist/linux-unpacked` on x64 and
+`dist/linux-arm64-unpacked` on Arm64. Leave the directory names unchanged. To
+inspect a specific staged build, append `x64` or `arm64` to the command. The
+driver checks both Electron and Bun ELF headers against that selection and
+rejects mixed architectures.
 
 The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
@@ -1608,7 +1613,7 @@ It rebuilds both packages, extracts them into temporary directories under
 `dist` and checks the payload, executable bits, link and desktop files.
 
 ```sh
-PATH="$PWD/target/bin:$PATH" bash test/e2e/linux-packages.sh
+bash test/e2e/linux-packages.sh
 ```
 
 On a disposable target system, install the native package and check that

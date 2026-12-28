@@ -70,12 +70,21 @@ async function checkBinaries(stage: string, arch: string) {
   if (electron !== arch) throw new Error('Staged Electron does not match the requested architecture');
 }
 
+async function verifiedPackager() {
+  const nfpm = path.resolve('target/bin/nfpm');
+  if (!(await Bun.file(nfpm).exists())) throw new Error('Missing nFPM. Run sh bin/install-nfpm.sh.');
+  const check = Bun.spawnSync([nfpm, '--version']);
+  if (!check.success || !/^GitVersion:[ \t]+2\.49\.0$/m.test(check.stdout.toString())) {
+    throw new Error('Expected nFPM 2.49.0 from sh bin/install-nfpm.sh');
+  }
+  return nfpm;
+}
+
 /** Example: packageLinux('arm64') builds both formats from linux-arm64-unpacked. */
 export async function packageLinux(label: string = process.arch) {
   const {stage, arch} = linuxTarget(label);
   await checkBinaries(stage, arch);
-  const nfpm = Bun.which('nfpm');
-  if (!nfpm) throw new Error('Missing nFPM on PATH. Run sh bin/install-nfpm.sh and add target/bin to PATH.');
+  const nfpm = await verifiedPackager();
   prepareIcons();
   const config = await stageManifest(stage, label);
   const env = {...process.env, PACKAGE_STAGE: stage, PACKAGE_ARCH: arch, PACKAGE_VERSION: version};

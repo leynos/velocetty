@@ -9,6 +9,7 @@ import {mkdirpSync} from 'fs-extra';
 import * as Registry from 'native-reg';
 import type {ValueType} from 'native-reg';
 import sudoPrompt from 'sudo-prompt';
+import {hasPackagedLink} from './packaged-cli';
 import {errorCode} from './error-code';
 import {isString} from './runtime-guards';
 
@@ -273,6 +274,24 @@ const reportInstalled = (body: string): InstallReport => ({title: 'Hyper CLI ins
 
 const reportFailure = (body: string): InstallReport => ({title: 'Hyper CLI installation failed', body});
 
+async function installUnixCli(withNotification: boolean) {
+  // AppImages are mounted on run at a temporary path, don't create symlink
+  if (process.env.APPIMAGE) {
+    console.log('Skipping CLI symlink creation as it is an AppImage install');
+    return;
+  }
+  try {
+    if (process.platform === 'linux' && (await hasPackagedLink(cliScriptPath, readLink))) {
+      logNotify(withNotification, reportInstalled('The system package provides /usr/bin/hyper.'));
+      return;
+    }
+    await addSymlink(!withNotification);
+    logNotify(withNotification, reportInstalled(`Symlink created at ${cliLinkPath}`));
+  } catch (error) {
+    logNotify(withNotification, reportFailure(`${error}`));
+  }
+}
+
 export const installCLI = async (withNotification: boolean) => {
   if (process.platform === 'win32') {
     try {
@@ -285,17 +304,7 @@ export const installCLI = async (withNotification: boolean) => {
       logNotify(withNotification, reportFailure(`Failed to add Hyper CLI path to user PATH ${error}`));
     }
   } else if (process.platform === 'darwin' || process.platform === 'linux') {
-    // AppImages are mounted on run at a temporary path, don't create symlink
-    if (process.env.APPIMAGE) {
-      console.log('Skipping CLI symlink creation as it is an AppImage install');
-      return;
-    }
-    try {
-      await addSymlink(!withNotification);
-      logNotify(withNotification, reportInstalled(`Symlink created at ${cliLinkPath}`));
-    } catch (error) {
-      logNotify(withNotification, reportFailure(`${error}`));
-    }
+    await installUnixCli(withNotification);
   } else {
     logNotify(withNotification, reportFailure(`Unsupported platform ${process.platform}`));
   }
