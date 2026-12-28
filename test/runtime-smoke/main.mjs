@@ -1,4 +1,8 @@
-/** @file Launch the standalone browser fixture with the pinned Electron binary. */
+/**
+ * @file Launch the #318 browser fixture with the pinned Electron runtime.
+ * Load fixture.html and call globalThis.exercise() from the fixture.js bundle
+ * to isolate browser API failures from Velocetty integration problems.
+ */
 import {app, BrowserWindow} from 'electron';
 import {fileURLToPath} from 'node:url';
 

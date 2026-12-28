@@ -14,8 +14,9 @@ cp test/runtime-smoke/{fixture.html,fixture.js,main.mjs} target/fixture/
   bun add --ignore-scripts --exact @xterm/xterm@6.0.0 @xterm/addon-webgl@0.19.0
   bun build fixture.js --outfile bundle.js
 )
+profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
 timeout 150 xvfb-run -a node_modules/electron/dist/electron \
-  --no-sandbox --user-data-dir="$PWD/target/profile" --use-angle=swiftshader \
+  --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader \
   target/fixture/main.mjs
 timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
 ```
@@ -36,3 +37,10 @@ The 5.3 packaged binary launched with electron-mksnapshot 45.2.1 and node-pty
 and 17 by 76 afterwards. Exiting Bash closed the window. The test selects a
 clean Bash session without profile scripts. An earlier probe using the default
 shell timed out waiting for dimensions.
+
+The 28 December 2026 repeat on Ibara under Xvfb used a separate profile and the
+same runtime versions. The shell and mounted terminal agreed at both sizes,
+initially 16 rows by 57 columns and then 17 rows by 76 columns in the 650 × 400
+window. Initial geometry varies with the display. The probe waits for the
+renderer grid to change, then compares the live PTY dimensions with the mounted
+grid. An arbitrary change in the shell dimensions cannot pass.

@@ -1976,6 +1976,23 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Runtime smoke harness
+
+Before changing xterm, prepare the locked Electron install, `xvfb-run` and a
+staged Linux application built for the pinned Electron ABI. Follow the
+[xterm runtime smoke procedure](xterm-runtime-smoke.md) to install
+`@xterm/xterm@6.0.0` and `@xterm/addon-webgl@0.19.0` with `--ignore-scripts`
+inside `target/fixture` and build the bundle. Use a clean profile for each run.
+The first command checks DOM and WebGL in isolation. The second uses its own
+disposable profile to check Bash startup, PTY resize and shell exit.
+
+```bash
+profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
+timeout 150 xvfb-run -a node_modules/electron/dist/electron \
+  --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader target/fixture/main.mjs
+timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
+```
+
 ### Real Electron terminal replay
 
 The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0

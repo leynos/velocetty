@@ -1,8 +1,13 @@
-/** @file Check packaged Linux startup, shell size propagation and exit against a staged executable. */
+/**
+ * @file Verify the installed Linux shell and PTY before changing xterm for #318.
+ * Launch the unpacked executable with a fresh profile from electron-e2e-helpers,
+ * compare stty with the mounted grid observed by terminal-restore-probe before
+ * and after a native resize, and confirm that exiting Bash closes the window.
+ */
 import path from 'node:path';
 import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../e2e/electron-e2e-helpers';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
+import {installTerminalObserver, waitForCondition} from '../e2e/terminal-restore-probe';
 
 const executablePath = process.argv[2];
 if (!executablePath) throw new Error('Pass the absolute path of the unpacked executable');
@@ -26,6 +31,13 @@ try {
     const page = await app.firstWindow();
     await waitForRendererReady(page, 45_000);
     await page.locator('.xterm').first().click();
+    await installTerminalObserver(page);
+    const grid = () =>
+      page.evaluate(() => {
+        const term = globalThis.__velocettyRestoreCapture?.terminal;
+        if (!term) throw new Error('Missing terminal observer');
+        return `${term.rows} ${term.cols}`;
+      });
     const size = async (name: string) => {
       await page.keyboard.insertText('stty size > "$HOME/' + name + '"');
       await page.keyboard.press('Enter');
@@ -43,10 +55,11 @@ try {
       return text.trim();
     };
     const before = await size('initial');
+    if (before !== (await grid())) throw new Error('Initial PTY and terminal dimensions disagree');
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]?.setSize(650, 400));
-    await page.waitForTimeout(1000);
+    await waitForCondition(async () => (await grid()) !== before, 15_000, 'Terminal grid did not resize');
     const after = await size('resized');
-    if (before === after) throw new Error('Shell size did not change');
+    if (after === before || after !== (await grid())) throw new Error('Resized PTY and terminal dimensions disagree');
     console.log(before, after);
     const closed = page.waitForEvent('close', {timeout: 15_000});
     await page.keyboard.insertText('exit');

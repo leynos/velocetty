@@ -1,4 +1,8 @@
-/** @file Exercise scoped xterm outside Velocetty. Build in target/fixture. */
+/**
+ * @file Exercise the scoped xterm 6 DOM-to-WebGL transition for the #318 baseline.
+ * fixture.html loads this bundle in the window created by main.mjs. The launcher
+ * calls exercise to check text retention, resize and atlas creation.
+ */
 import {Terminal} from '@xterm/xterm';
 import {WebglAddon} from '@xterm/addon-webgl';
 
