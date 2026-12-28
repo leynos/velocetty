@@ -77,7 +77,6 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y rpm2cpio cpio xvfb libgtk-3-0 libnss3
             sh bin/install-nfpm.sh
-            echo "$PWD/target/bin" >> "$GITHUB_PATH"
           fi
           if [[ $ARCH == arm64 && $SYSTEM != macos ]]; then
             echo SKIP_V8_SNAPSHOT=1 >> "$GITHUB_ENV"
