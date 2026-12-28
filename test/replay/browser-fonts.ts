@@ -7,12 +7,12 @@ import {createFontSampleEvaluator, createFontSampleSession, withFontSample} from
 import {readFontOptions} from './probe';
 
 /** Example: measure the mounted terminal before comparing its glyphs with the baseline. */
-export async function mountMeasureAndRemoveFontSample(page: Page) {
+export async function mountMeasureAndRemoveFontSample(page: Page, text?: string) {
   const {fontFamily, fontSize} = await readFontOptions(page);
   if (!fontFamily || !fontSize) throw new Error('Missing mounted terminal font settings');
   return withFontSample({
     evaluate: createFontSampleEvaluator(page),
     createSession: () => createFontSampleSession(page),
-    fontOptions: {fontFamily, fontSize}
+    fontOptions: {fontFamily, fontSize, text}
   });
 }
