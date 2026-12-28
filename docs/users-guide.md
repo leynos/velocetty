@@ -25,9 +25,11 @@ native Wayland when the local Wayland socket accepts connections. This lets the
 compositor negotiate the display scale. No global `.wslgconfig` changes or
 forced scale factor are required. If WSLg's default `wayland-0` socket is not
 reachable through the inherited `XDG_RUNTIME_DIR`, the launcher checks
-`/mnt/wslg/runtime-dir/wayland-0` and uses that runtime directory for the
-application process only when the socket accepts a connection. Explicit Ozone
-and headless switches keep their existing precedence.
+`/mnt/wslg/runtime-dir/wayland-0` and passes the absolute socket path as
+`WAYLAND_DISPLAY` when it accepts a connection. This preserves the runtime
+directory for commands in the terminal. An inherited `WAYLAND_SOCKET` disables
+automatic socket selection. Explicit Ozone and headless switches keep their
+existing precedence.
 
 To select a backend for one launch, use one of the following commands.
 
@@ -48,12 +50,12 @@ To check the first window, launch the application directly from a terminal.
 VELOCETTY_DISPLAY_DIAGNOSTICS=1 /opt/Hyper/hyper
 ```
 
-Look for a single `[velocetty-display]` line with the Ozone backend, display
-scale, browser zoom and device pixel ratio (DPR). A backend of `auto` means
-Electron did not expose a recognized selection. At display scale 2 and Linux
-zoom 1.2, expect a DPR near 2.4. These numbers alone cannot establish whether
-Windows enlarged the final image. The diagnostic line omits arguments, paths
-and terminal contents.
+Look for a single `[velocetty-display]` line with the requested Ozone backend,
+display scale, browser zoom and device pixel ratio (DPR). This records
+selection only. A backend of `auto` means Electron did not expose a recognized
+selection. At display scale 2 and Linux zoom 1.2, expect a DPR near 2.4. These
+numbers alone cannot establish whether Windows enlarged the final image. The
+diagnostic line omits arguments, paths and terminal contents.
 
 ## Where configuration lives
 

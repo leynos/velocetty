@@ -1451,8 +1451,9 @@ Electron starts only when all of the following hold.
   `XDG_RUNTIME_DIR`. Each candidate must accept a connection within 500 ms.
 - If the default relative socket, `wayland-0`, is not reachable there, WSLg's
   `/mnt/wslg/runtime-dir/wayland-0` is tried. After a successful connection,
-  the launcher sets `XDG_RUNTIME_DIR` to `/mnt/wslg/runtime-dir` only in the
-  launched process environment. It does not change the caller's environment.
+  the launcher sets `WAYLAND_DISPLAY` to the absolute socket path and leaves
+  `XDG_RUNTIME_DIR` intact. An inherited `WAYLAND_SOCKET` takes precedence over
+  paths, so the launcher skips both probes in that case.
 - This fallback does not apply to custom or absolute socket names, explicit
   Ozone or headless switches, remote X displays, or invocations after `--`.
 - The invocation has no explicit Ozone backend, headless switch or literal
@@ -1477,16 +1478,23 @@ A virtual X display alone cannot qualify WSLg.
 ### Packaged WSLg result on 28 December 2026
 
 The [default launch report](evidence/hidpi-5.3/default-wayland/report.json)
-records the software-rendered Canvas trial on Ibara with Electron 45.2.1 and
-xterm.js 5.3.0. Before this change, the [baseline](hidpi-baseline.md) selected
-XWayland by default. With the launcher and no explicit backend, the 800 × 400
-window selected Wayland at scale 2, zoom 1.2 and DPR 2.4. All three application
-frames were 1600 × 800. Their digests, the terminal cells and the Windows host
-capture matched the
+records the earlier 02:00 UTC software Canvas trial on Ibara with Electron
+45.2.1 and xterm.js 5.3.0. Before this change, the
+[baseline](hidpi-baseline.md) selected XWayland by default. With the launcher
+and no explicit backend, the 800 × 400 window selected Wayland at scale 2, zoom
+1.2 and DPR 2.4. All three application frames were 1600 × 800. Their digests,
+the terminal cells and the Windows host capture matched the
 [explicit Wayland trial](evidence/hidpi-5.3/wayland/report.json). The 1472 ×
 600 terminal crop matched native pixels exactly. The doubled 1× control
 differed by 72,368 pixels. This comparison covers the terminal crop only.
 Window chrome and accelerated rendering require separate checks.
+
+The later packaged rerun at `2e38dafa` compared application frames only.
+Default and explicit Wayland matched the earlier application image. The host
+capture and doubled control in the linked report belong to the earlier trial.
+The launcher log records the selected switch. Use the bounded Wayland protocol
+and X11 window checks in the baseline procedure to verify the connection
+independently. Leave ambiguous results unqualified.
 
 In separate Xvfb trials, the packaged default and explicit X11 launches
 reported scale 1, zoom 1.2 and DPR 1.2 with the same terminal bounds. Both and

@@ -70,7 +70,7 @@ linux('a listening socket adds one switch after positional arguments, a missing 
   }
 });
 
-linux('default WSLg socket fallback changes only the launched process environment', async () => {
+linux('default WSLg fallback preserves the terminal runtime directory', async () => {
   const fallbackRuntimeDir = '/mnt/wslg/runtime-dir';
   const env = {...wsl, XDG_RUNTIME_DIR: '/run/user/1000'};
   const args = [literal];
@@ -84,9 +84,20 @@ linux('default WSLg socket fallback changes only the launched process environmen
 
   expect(attempts).toEqual(['/run/user/1000/wayland-0', '/mnt/wslg/runtime-dir/wayland-0']);
   expect(launch.args).toEqual([literal, '--ozone-platform=wayland']);
-  expect(launch.env).toEqual({...env, XDG_RUNTIME_DIR: fallbackRuntimeDir});
+  expect(launch.env).toEqual({...env, WAYLAND_DISPLAY: path.join(fallbackRuntimeDir, 'wayland-0')});
   expect(env.XDG_RUNTIME_DIR).toBe('/run/user/1000');
   expect(args).toEqual([literal]);
+});
+
+linux('an inherited Wayland descriptor bypasses pathname selection', async () => {
+  const env = {...wsl, WAYLAND_SOCKET: '4', XDG_RUNTIME_DIR: '/run/user/1000'};
+  const args = [literal];
+  const launch = await resolveDisplayLaunch(env, args, {
+    canConnect: async () => {
+      throw new Error('The inherited descriptor takes precedence');
+    }
+  });
+  expect(launch).toEqual({args, env});
 });
 
 linux('missing or unusable WSLg sockets leave the launch environment and arguments unchanged', async () => {

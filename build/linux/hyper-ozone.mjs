@@ -6,6 +6,7 @@ const WSLG_RUNTIME_DIR = '/mnt/wslg/runtime-dir';
 
 function isLocalWsl(env) {
   if (!env.WSL_DISTRO_NAME || env.ELECTRON_RUN_AS_NODE) return false;
+  if (env.WAYLAND_SOCKET !== undefined) return false;
   return !env.DISPLAY || /^:0(?:\.0)?$/.test(env.DISPLAY);
 }
 
@@ -67,5 +68,5 @@ export async function resolveDisplayLaunch(env, args, options) {
   if (alternateSocket === socket) return {args, env};
   if (!(await canReachSocket(alternateSocket, connect))) return {args, env};
 
-  return selectWayland({...env, XDG_RUNTIME_DIR: runtimeDir}, args);
+  return selectWayland({...env, WAYLAND_DISPLAY: alternateSocket}, args);
 }
