@@ -1,5 +1,5 @@
 /**
- * @file Drive the production plug-in loader, CSS inspection and renderer warning adapter.
+ * @file Drive the production plug-in loader, CSS inspection and notification command.
  *
  * Module resolution uses local fixtures. The loaded decorators, configuration
  * snapshots and notification command follow the same path as app/plugins.ts.
@@ -221,4 +221,14 @@ test('two decorators adding the same retired hook each receive a warning', () =>
   });
   const {notices} = start(modules);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: second']);
+});
+
+test('replacement of a retired rule belongs to its decorator, unrelated additions do not', () => {
+  const modules = load({
+    first: {decorateConfig: (config) => ({...config, css: '.tab_tab { color: red }'})},
+    unrelated: {decorateConfig: (config) => ({...config, css: '.ordinary {} ' + config.css})},
+    replacement: {decorateConfig: (config) => ({...config, css: '.tab_tab { color: blue }'})}
+  });
+  const {notices} = start(modules);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: replacement']);
 });

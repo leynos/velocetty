@@ -47,8 +47,11 @@ Table 3. Selector compatibility.
 ## Decision outcome
 
 Adopt self-only scripts and deny objects, base URLs and form submissions. The
-sixel smoke test needs no WebAssembly exception. Defer style restrictions until
-injected styles and terminal rendering have compatible replacements.
+Node-enabled baseline passes the sixel smoke test without a WebAssembly
+exception. Sandboxed renderers need `wasm-unsafe-eval` for the sixel decoder.
+Enable that permission only with the sandbox transition and retain the ban on
+JavaScript string evaluation. Defer style restrictions until injected styles
+and terminal rendering have compatible replacements.
 
 Ratify the retirement as a breaking change. Support the root, full-screen state
 and four terminal classes in the [guide](../users-guide.md#custom-css). Treat

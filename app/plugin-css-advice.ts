@@ -7,7 +7,7 @@
 import type {IpcCommands} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
-import {retiredHookCounts} from './config/custom-css/retired-style-hooks';
+import {introducedHooks} from './config/custom-css/retired-style-hooks';
 import {hookNames} from './config/custom-css/hook-advice';
 import type {NotificationDetails} from './utils/notification-log';
 
@@ -49,15 +49,13 @@ function inspectProfile(base: configOptions, modules: readonly CssPlugin[], port
     if (!name || !plugin.decorateConfig) continue;
     try {
       // Capture before calling a decorator that may mutate its argument.
-      const before = retiredHookCounts(current.css);
+      const before = current.css;
       const previousLegacy = ports.deprecatedClasses(current);
       const decorated = plugin.decorateConfig(current);
       const legacy = ports
         .deprecatedClasses(decorated)
         .filter((item) => !previousLegacy.includes(item) || baseLegacy.includes(item));
-      const hooks = [...retiredHookCounts(decorated.css)].flatMap(([hook, count]) =>
-        !inherited.has(hook) && count > (before.get(hook) ?? 0) ? [hook] : []
-      );
+      const hooks = introducedHooks(before, decorated.css).filter((hook) => !inherited.has(hook));
       addFindings(result, name, legacy, hooks);
       current = decorated;
     } catch (error) {
@@ -85,6 +83,22 @@ function inspectPlugins(ports: PluginCssPorts): Findings {
   return Object.fromEntries(next);
 }
 
+function deliverChanges(
+  {reportPluginHooks, forgetPlugin}: ReturnType<typeof createCustomCssAdvisoryReporter>,
+  notify: PluginCssPorts['notify'],
+  previous: Findings | undefined,
+  next: Findings
+) {
+  for (const [name, finding] of Object.entries(next)) {
+    const warning = reportPluginHooks(name, finding.retiredHooks ?? []);
+    if (warning) notify(`Plugin warning: ${name}`, warning);
+  }
+  // Unloading or clearing a finding rearms its warning.
+  for (const name of Object.keys(previous ?? {})) {
+    if (!Object.hasOwn(next, name)) forgetPlugin(name);
+  }
+}
+
 /** Example: read() throws while pending, then returns a fresh snapshot after start(ports). */
 export function createPluginCssAdvice() {
   let snapshot: Findings | undefined;
@@ -94,14 +108,10 @@ export function createPluginCssAdvice() {
   }
   function start(ports: PluginCssPorts) {
     if (snapshot) throw new Error('Plug-in CSS inspection already started');
-    const {reportPluginHooks, forgetPlugin} = createCustomCssAdvisoryReporter({notify: ports.notify});
+    const reporter = createCustomCssAdvisoryReporter();
     const refresh = () => {
       const next = inspectPlugins(ports);
-      for (const [name, finding] of Object.entries(next)) reportPluginHooks(name, finding.retiredHooks ?? []);
-      // Unloading or clearing a finding rearms its warning.
-      for (const name of Object.keys(snapshot ?? {})) {
-        if (!Object.hasOwn(next, name)) forgetPlugin(name);
-      }
+      deliverChanges(reporter, ports.notify, snapshot, next);
       snapshot = next;
     };
     refresh();
