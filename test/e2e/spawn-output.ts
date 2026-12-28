@@ -59,19 +59,22 @@ export const createSpawnOutputTracker = () => {
   };
 };
 
+/**
+ * Decode each pipe independently so a read ending inside a UTF-8 sequence
+ * never combines with bytes from the other stream.
+ * @example setupSpawnOutputHandlers(child, tracker) preserves split emoji in renderer errors.
+ */
 export const setupSpawnOutputHandlers = (
-  spawned: ReturnType<typeof spawn>,
+  spawned: Pick<ReturnType<typeof spawn>, 'stdout' | 'stderr'>,
   outputTracker: ReturnType<typeof createSpawnOutputTracker>
 ) => {
-  spawned.stdout?.on('data', (data) => {
-    const chunk = data.toString();
+  spawned.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
     outputTracker.appendOutputChunk(chunk);
     if (debugE2E) {
       process.stdout.write(chunk);
     }
   });
-  spawned.stderr?.on('data', (data) => {
-    const chunk = data.toString();
+  spawned.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
     outputTracker.appendOutputChunk(chunk);
     if (debugE2E) {
       process.stderr.write(chunk);
