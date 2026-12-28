@@ -17,14 +17,32 @@ mkdir "$out/deb" "$out/rpm"
 
 dpkg-deb -c "$base.deb" > "$out/deb.list"
 rpm -qlp "$base.rpm" > "$out/rpm.list"
+rpm -qp --qf '[%{FILEMODES:octal} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES}\n]' "$base.rpm" > "$out/rpm-metadata"
 dpkg-deb -x "$base.deb" "$out/deb"
 (cd "$out/rpm" && rpm2cpio "$base.rpm" | cpio -idm --quiet)
+
+awk '
+  substr($1, 4, 1) ~ /[sS]/ || substr($1, 7, 1) ~ /[sS]/ {
+    count++
+    if ($2 != "root/root" || $NF != "./opt/Hyper/chrome-sandbox") exit 1
+  }
+  END { if (count != 1) exit 1 }
+' "$out/deb.list"
+grep -Fx '104755 root:root /opt/Hyper/chrome-sandbox' "$out/rpm-metadata"
+awk '
+  $1 ~ /^10[2-7]/ {
+    count++
+    if ($1 != "104755" || $2 != "root:root" || $3 != "/opt/Hyper/chrome-sandbox") exit 1
+  }
+  END { if (count != 1) exit 1 }
+' "$out/rpm-metadata"
 
 for format in deb rpm; do
   root=$out/$format
   grep -F '/opt/Hyper/hyper' "$root.list"
   diff -qr --no-dereference "$stage" "$root/opt/Hyper"
   test -x "$root/opt/Hyper/hyper"
+  test -x "$root/opt/Hyper/chrome-sandbox"
   test -x "$root/opt/Hyper/resources/bin/bun"
   test -x "$root/opt/Hyper/resources/bin/hyper"
   test "$(readlink "$root/usr/bin/hyper")" = /opt/Hyper/resources/bin/hyper

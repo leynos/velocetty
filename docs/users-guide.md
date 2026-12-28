@@ -32,7 +32,9 @@ local CLI.
 On Debian or Ubuntu, run `sudo apt install ./Hyper-version-x64.deb`. On Fedora
 or Rocky Linux, run `sudo dnf install ./Hyper-version-x64.rpm`. The package
 installs the application in `/opt/Hyper` and registers a desktop entry for SSH
-links. Start Hyper from the application menu or run `/usr/bin/hyper`.
+links. It also installs Electron's `chrome-sandbox` as a root-owned setuid
+helper so Chromium can retain its sandbox where unprivileged user namespaces
+are unavailable. Start Hyper from the application menu or run `/usr/bin/hyper`.
 
 The package owns the `/usr/bin/hyper` link. When it points to the bundled
 script, the application leaves `/usr/local/bin` alone. The CLI installation

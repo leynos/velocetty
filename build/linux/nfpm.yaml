@@ -13,6 +13,13 @@ contents:
   - src: ${PACKAGE_STAGE}/
     dst: /opt/Hyper
     type: tree
+  - src: ${PACKAGE_SANDBOX_HELPER}
+    dst: /opt/Hyper/chrome-sandbox
+    expand: true
+    file_info:
+      owner: root
+      group: root
+      mode: 04755
   - src: build/linux/velocetty.desktop
     dst: /usr/share/applications/hyper.desktop
   - src: build/linux/icons/icon_16x16.png

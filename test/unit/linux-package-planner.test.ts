@@ -9,7 +9,7 @@ import {packageLinux, type PackagePorts} from '../../bin/package-linux';
 import {linuxTarget, planPackages} from '../../bin/package-linux/plan';
 import {verifyNfpmVersion} from '../../bin/package-linux/nfpm';
 
-const template = `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\nsrc: \${PACKAGE_STAGE}/`;
+const template = `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\ncontents:\n  - src: \${PACKAGE_STAGE}/\n    dst: /opt/Hyper\n    type: tree\n  - src: \${PACKAGE_SANDBOX_HELPER}\n    dst: /opt/Hyper/chrome-sandbox\n    expand: true\n    file_info:\n      owner: root\n      group: root\n      mode: 04755`;
 
 function header(machine: number) {
   const bytes = new Uint8Array(20);
@@ -25,9 +25,27 @@ for (const [label, stage, arch, machine] of [
   test(`plans ${label} manifests and both output formats without host state`, () => {
     const target = linuxTarget(label);
     const bytes = header(machine);
-    const plan = planPackages({target, electron: bytes, bun: bytes, template, version: '1.2.3'});
-    expect(plan.manifest).toBe(`arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\nsrc: ${stage}/`);
-    expect(plan.env).toEqual({PACKAGE_ARCH: arch, PACKAGE_STAGE: stage, PACKAGE_VERSION: '1.2.3'});
+    const packageStage = `dist/nfpm-${label}-test`;
+    const sandboxHelper = `${stage}/chrome-sandbox`;
+    const plan = planPackages({
+      target,
+      packageStage,
+      sandboxHelper,
+      electron: bytes,
+      chromeSandbox: bytes,
+      bun: bytes,
+      template,
+      version: '1.2.3'
+    });
+    expect(plan.manifest).toBe(
+      `arch: \${PACKAGE_ARCH}\nversion: \${PACKAGE_VERSION}\ncontents:\n  - src: ${packageStage}/\n    dst: /opt/Hyper\n    type: tree\n  - src: \${PACKAGE_SANDBOX_HELPER}\n    dst: /opt/Hyper/chrome-sandbox\n    expand: true\n    file_info:\n      owner: root\n      group: root\n      mode: 04755`
+    );
+    expect(plan.env).toEqual({
+      PACKAGE_ARCH: arch,
+      PACKAGE_STAGE: packageStage,
+      PACKAGE_SANDBOX_HELPER: sandboxHelper,
+      PACKAGE_VERSION: '1.2.3'
+    });
     expect(plan.config).toBe(`dist/nfpm-${label}.yaml`);
     expect(plan.jobs).toEqual(
       ['deb', 'rpm'].map((format) => ({format, output: `dist/Hyper-1.2.3-${label}.${format}`}))
@@ -37,9 +55,21 @@ for (const [label, stage, arch, machine] of [
 
 test('rejects an unsupported target, mixed staged runtimes and a mismatched tree', () => {
   expect(() => linuxTarget('ia32')).toThrow('Expected Linux x64 or arm64');
-  const input = {target: linuxTarget('x64'), electron: header(183), template, version: '1'};
+  const input = {
+    target: linuxTarget('x64'),
+    packageStage: 'dist/nfpm-x64-test',
+    sandboxHelper: 'dist/linux-unpacked/chrome-sandbox',
+    electron: header(183),
+    chromeSandbox: header(62),
+    bun: header(62),
+    template,
+    version: '1'
+  };
   expect(() => planPackages({...input, bun: header(62)})).toThrow('architectures differ');
   expect(() => planPackages({...input, bun: header(183)})).toThrow('does not match');
+  expect(() => planPackages({...input, electron: header(62), chromeSandbox: header(183)})).toThrow(
+    'Chromium sandbox helper does not match'
+  );
 });
 
 test('requires a successful nFPM probe and an exact release version line', () => {

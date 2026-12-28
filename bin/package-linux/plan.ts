@@ -25,24 +25,44 @@ export function linuxTarget(label: string) {
 
 type PlanInput = Readonly<{
   target: ReturnType<typeof linuxTarget>;
+  packageStage: string;
+  sandboxHelper: string;
   electron: Uint8Array;
+  chromeSandbox: Uint8Array;
   bun: Uint8Array;
   template: string;
   version: string;
 }>;
 
 /** Example: matching x64 headers produce a deb and an rpm sharing the amd64 manifest. */
-export function planPackages({target, electron, bun, template, version}: PlanInput) {
-  const {label, stage, arch} = target;
+export function planPackages({
+  target,
+  packageStage,
+  sandboxHelper,
+  electron,
+  chromeSandbox,
+  bun,
+  template,
+  version
+}: PlanInput) {
+  const {label, arch} = target;
   const runtime = packageArchitecture(electron);
   if (runtime !== packageArchitecture(bun)) throw new Error('Bundled Bun and Electron architectures differ');
   if (runtime !== arch) throw new Error('Staged Electron does not match the requested architecture');
+  if (runtime !== packageArchitecture(chromeSandbox)) {
+    throw new Error('Staged Chromium sandbox helper does not match the requested architecture');
+  }
 
   // nFPM expands metadata variables but treats tree source paths literally.
   return {
     config: `dist/nfpm-${label}.yaml`,
-    manifest: template.replace(`\${PACKAGE_STAGE}`, stage),
-    env: {PACKAGE_STAGE: stage, PACKAGE_ARCH: arch, PACKAGE_VERSION: version},
+    manifest: template.replace(`\${PACKAGE_STAGE}`, packageStage),
+    env: {
+      PACKAGE_STAGE: packageStage,
+      PACKAGE_SANDBOX_HELPER: sandboxHelper,
+      PACKAGE_ARCH: arch,
+      PACKAGE_VERSION: version
+    },
     jobs: ['deb', 'rpm'].map((format) => ({format, output: `dist/Hyper-${version}-${label}.${format}`}))
   };
 }

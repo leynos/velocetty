@@ -1,18 +1,40 @@
 /** @file Exercise the native packaging command in isolated staging trees without downloading nFPM. */
 import {expect, test} from 'bun:test';
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {z} from 'zod';
 import {version} from '../../app/package.json';
 
-const packageSource = z.object({src: z.string(), type: z.string().optional()});
+const packageSource = z.object({
+  src: z.string(),
+  dst: z.string().optional(),
+  type: z.string().optional(),
+  expand: z.boolean().optional(),
+  file_info: z.object({owner: z.string(), group: z.string(), mode: z.number()}).optional()
+});
 const manifestSchema = z.object({contents: z.array(packageSource)});
 const linuxTest = test.skipIf(process.platform !== 'linux');
 const script = path.resolve('bin/package-linux.ts');
 const stub = `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "GitVersion: 2.49.0"; exit 0; fi
-printf '%s %s %s %s\\n' "$PACKAGE_ARCH" "$PACKAGE_VERSION" "$PACKAGE_STAGE" "$*" >> calls
+printf '%s %s %s %s %s\\n' "$PACKAGE_ARCH" "$PACKAGE_VERSION" "$PACKAGE_STAGE" "$PACKAGE_SANDBOX_HELPER" "$*" >> calls
+if [ "$1" = "package" ]; then
+  [ -f "$PACKAGE_SANDBOX_HELPER" ] || exit 78
+  [ -f "$PACKAGE_STAGE/hyper" ] || exit 79
+  [ ! -e "$PACKAGE_STAGE/chrome-sandbox" ] || exit 80
+  printf '%s\\n' "$PACKAGE_STAGE" >> stages
+fi
 [ "$5" != "$FAIL_FORMAT" ] || exit 1
 : > "$7"
 `;
@@ -26,6 +48,8 @@ function stage(root: string, directory: string, electron: number, bun = electron
   writeFileSync(path.join(staged, 'hyper'), header);
   header[18] = bun;
   writeFileSync(path.join(staged, 'resources/bin/bun'), header);
+  header[18] = electron;
+  writeFileSync(path.join(staged, 'chrome-sandbox'), header, {mode: 0o755});
 }
 
 function withFixture(check: (root: string) => void) {
@@ -62,19 +86,40 @@ for (const [label, arch, directory] of [
       expect(result.exitCode).toBe(0);
       const config = `dist/nfpm-${label}.yaml`;
       const yaml = readFileSync(path.join(root, config), 'utf8');
-      expect(yaml).toContain(`src: dist/${directory}/`);
+      expect(yaml).toContain('mode: 04755');
       const manifest = manifestSchema.parse(Bun.YAML.parse(yaml));
+      const sandboxEntries = manifest.contents.filter(({file_info}) => file_info !== undefined);
+      expect(sandboxEntries).toEqual([
+        {
+          src: '${PACKAGE_SANDBOX_HELPER}',
+          dst: '/opt/Hyper/chrome-sandbox',
+          expand: true,
+          file_info: {owner: 'root', group: 'root', mode: 4755}
+        }
+      ]);
+      const tree = manifest.contents.find(({type}) => type === 'tree');
+      expect(tree?.src).toMatch(new RegExp(`^dist/nfpm-${label}-`));
+      expect(tree?.src).not.toBe(`dist/${directory}/`);
       // The stub records calls but does not open icons or the desktop entry.
       for (const {src, type} of manifest.contents) {
-        if (type !== 'symlink') expect(existsSync(path.join(root, src)), src).toBe(true);
+        if (src === '${PACKAGE_SANDBOX_HELPER}') {
+          expect(existsSync(path.join(root, 'dist', directory, 'chrome-sandbox'))).toBe(true);
+        } else if (type !== 'symlink' && type !== 'tree') {
+          expect(existsSync(path.join(root, src)), src).toBe(true);
+        }
       }
       const calls = readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n');
+      const packageStage = readFileSync(path.join(root, 'stages'), 'utf8').trim().split('\n')[0];
+      expect(packageStage).toMatch(new RegExp(`^dist/nfpm-${label}-`));
+      expect(existsSync(path.join(root, packageStage))).toBe(false);
       const expected = ['deb', 'rpm'].map((format) => {
         const target = `dist/Hyper-${version}-${label}.${format}`;
         expect(existsSync(path.join(root, target))).toBe(true);
-        return `${arch} ${version} dist/${directory} package -f ${config} -p ${format} -t ${target}`;
+        return `${arch} ${version} ${packageStage} dist/${directory}/chrome-sandbox package -f ${config} -p ${format} -t ${target}`;
       });
       expect(calls).toEqual(expected);
+      const sourceHelper = path.join(root, 'dist', directory, 'chrome-sandbox');
+      expect(statSync(sourceHelper).mode & 0o7777).toBe(0o755);
     });
   });
 }
@@ -103,6 +148,24 @@ linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
     expect(run(root, 'x64').stderr.toString()).toContain('Missing nFPM');
     expect(existsSync(path.join(root, 'calls'))).toBe(false);
   });
+});
+
+linuxTest('rejects a missing or symbolic staged sandbox helper', () => {
+  for (const kind of ['missing', 'symbolic'] as const) {
+    withFixture((root) => {
+      stage(root, 'linux-unpacked', 62);
+      const helper = path.join(root, 'dist/linux-unpacked/chrome-sandbox');
+      if (kind === 'missing') rmSync(helper);
+      else {
+        rmSync(helper);
+        symlinkSync('hyper', helper);
+      }
+      const result = run(root, 'x64');
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr.toString()).toContain('staged Chromium sandbox helper');
+      expect(existsSync(path.join(root, 'calls'))).toBe(false);
+    });
+  }
 });
 
 linuxTest('checks the native runtime behind the executable WSLg launcher', () => {

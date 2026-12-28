@@ -26,6 +26,7 @@ esac
 
 test "$(readlink /usr/bin/hyper)" = /opt/Hyper/resources/bin/hyper
 test "$(readlink -f /usr/bin/hyper)" = /opt/Hyper/resources/bin/hyper
+test "$(stat -c '%a %U:%G' /opt/Hyper/chrome-sandbox)" = '4755 root:root'
 useradd -m packagecheck
 mkdir -p /usr/local/bin
 chown packagecheck /usr/local/bin
@@ -41,7 +42,7 @@ test "$(runuser -u packagecheck -- /usr/bin/hyper version)" = "$version"
 status=0
 runuser -u packagecheck -- env -u ELECTRON_IS_DEV -u APPIMAGE RUN_E2E=1 \
   timeout --kill-after=5s 25s xvfb-run -a /opt/Hyper/hyper \
-  --no-sandbox --disable-gpu > /package-app.log 2>&1 || status=$?
+  --disable-gpu > /package-app.log 2>&1 || status=$?
 test "$status" = 124 || { cat /package-app.log; exit 1; }
 grep -F '[e2e] renderer-ready' /package-app.log
 grep -F 'The system package provides /usr/bin/hyper.' /package-app.log

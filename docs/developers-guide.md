@@ -1612,6 +1612,14 @@ The runtime dependencies in `build/linux/nfpm.yaml` include `alsa-lib` and
 `mesa-libgbm` for RPM, and `libasound2` and `libgbm1` for deb. Check both
 formats on clean systems whenever either dependency list changes.
 
+The package driver copies the staged tree for packaging and removes only its
+root `chrome-sandbox` from that copy. nFPM adds the staged Electron helper as a
+separate file with owner and group `root` and mode `04755`. The original
+staging tree is unchanged. Archive checks confirm that this is the only setuid
+or setgid entry in either format. The disposable-container smoke test checks
+the installed ownership and mode, then launches Hyper without disabling
+Chromium's sandbox.
+
 The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
 separator as a tilde for package ordering. Both formats install the staged tree

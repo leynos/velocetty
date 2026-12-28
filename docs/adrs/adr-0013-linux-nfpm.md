@@ -33,6 +33,12 @@ from `build/linux/nfpm.yaml` with the selected staging directory. Supply the
 architecture and application version to both archive formats. See the
 [build instructions](../developers-guide.md#build-linux-packages-with-nfpm).
 
+Preserve Chromium's sandbox on hosts where unprivileged user namespaces are
+unavailable. The driver copies the staged tree without changing the source,
+then packages its official `chrome-sandbox` as the only file with an explicit
+setuid mode. Both package formats record `root:root` ownership and mode
+`04755`. Archive checks reject any additional setuid or setgid entry.
+
 ## Alternatives
 
 - Waiting for an upstream nFPM backend leaves the current Ruby dependency in
@@ -48,6 +54,10 @@ to dependencies, icons and desktop integration must be checked against both
 paths. nFPM writes archives directly and needs no rpmbuild macros. Its
 compression defaults may differ from fpm's. Package managers track the link
 under `/usr/bin` and leave local overrides alone.
+
+The setuid helper is a deliberate package capability. Keep the exception
+limited to Electron's staged `chrome-sandbox`, and test startup as an ordinary
+user in disposable install containers without disabling the Chromium sandbox.
 
 Before switching a release job, confirm the supported glibc baseline for native
 modules, exercise installation, PTY startup and removal on each native
