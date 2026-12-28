@@ -1151,6 +1151,34 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## Dropped paths and session input
+
+`app/ui/window.ts` registers `createSessionInputHandler` from
+`app/utils/shell-literal.ts` for the renderer's `data` event. Ordinary input
+passes through unchanged. For `escaped: true`, `submitDroppedPath` accepts a
+`DropSession` with a configured `shell`, a nullable `pty` and a `write` method.
+It calls `foregroundShell(session, platform)` before `quoteShellLiteral`. Unix
+uses `pty.process`, including nested shells. Windows uses the configured shell
+because ConPTY reports a terminal name. Both require a live PTY.
+
+- sh, bash, zsh, dash, ksh and ash receive `O'Brien` as `'O'\''Brien'`.
+- powershell and pwsh receive `O'Brien` as `'O''Brien'`. U+2018 through
+  U+201B also double inside the literal.
+- cmd.exe receives `two words` as `"two words"`. Double quotes, exclamation
+  marks and percent signs are refused to avoid ambiguous expansion.
+
+All shells refuse Unicode control characters. Missing PTYs, failed process
+lookups and unknown shells also prevent a write. The main process logs a fixed
+reason and an allowlisted shell name or `unknown`. A refusal contributes no
+input-to-write latency sample. Never include path or process details.
+
+With Linux, Bash, pwsh and the Electron ABI build of node-pty installed, run
+`RUN_E2E=1 bun test test/e2e/dropped-path.e2e.test.ts`. The fast lane discovers
+the test automatically. It runs the renderer action with a transport double and
+sends its messages through the window data handler to real PowerShell nested in
+a Bash PTY. This checks the session boundary without requiring a desktop drag
+gesture.
+
 ## Terminal output during hide and restore
 
 [ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.

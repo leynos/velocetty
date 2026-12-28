@@ -14,7 +14,7 @@ import {z} from 'zod';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
-import {submitDroppedPath} from '../utils/shell-literal';
+import {createSessionInputHandler} from '../utils/shell-literal';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
 import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
@@ -339,25 +339,14 @@ export function newWindow(
       session.resize({cols, rows});
     }
   });
-  rpc.on('data', ({uid, data, escaped, inputSentAtMs}) => {
-    if (!uid) {
-      return;
-    }
-
-    const session = sessions.get(uid);
-    if (session) {
-      const writeTimestampMs = clock.now();
-
-      if (escaped) {
-        if (!submitDroppedPath(session, data)) return;
-      } else {
-        session.write(data);
-      }
-      if (inputSentAtMs !== undefined) {
-        recordInputSendToWriteLatency(asRendererUid(uid), writeTimestampMs - inputSentAtMs);
-      }
-    }
-  });
+  rpc.on(
+    'data',
+    createSessionInputHandler({
+      sessions,
+      now: clock.now,
+      record: (uid, elapsed) => recordInputSendToWriteLatency(asRendererUid(uid), elapsed)
+    })
+  );
   rpc.on('info renderer', ({uid, type, reason, runtimeMetrics}) => {
     // Used in the "About" dialog
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);

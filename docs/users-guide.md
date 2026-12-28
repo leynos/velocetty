@@ -275,6 +275,28 @@ quoting, and line endings elsewhere in the file are preserved.
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
 
+## Dropping a file into a session
+
+Drop a file at a shell prompt to insert its path as one quoted argument.
+Velocetty does not press Enter. Check the command before submitting it.
+
+- In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
+  Embedded apostrophes use the shell's escaped apostrophe syntax.
+- In PowerShell (powershell or pwsh), single quotes around the path protect
+  spaces and variables. Embedded straight and typographic single quotes are
+  doubled.
+- In cmd.exe, the path uses double quotes. Paths containing a double quote,
+  exclamation mark or percent sign are refused.
+
+Nothing appears in the terminal and no notification opens if the path contains
+a control character, the shell is unsupported or Velocetty cannot identify the
+foreground program. Try a supported shell or type the argument yourself using
+the correct syntax for the current prompt.
+
+On Windows the configured shell determines the quoting, even if you started
+another shell inside it. Open a new session with the intended shell before
+dropping a file. See the [migration note](migration-dropped-paths.md).
+
 ## Returning to a busy terminal
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows

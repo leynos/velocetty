@@ -4,13 +4,23 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
-import {submitDroppedPath} from '../../app/utils/shell-literal.ts';
+import {execFileSync} from 'node:child_process';
+import {createSessionInputHandler} from '../../app/utils/shell-literal.ts';
 
 const requireFromApp = createRequire(new URL('../../app/package.json', import.meta.url));
 const {spawn} = requireFromApp('node-pty');
+const filename = "Archive O'Brien ‘a’ ‚b‛ $name `end";
+const input = JSON.stringify(['refused\r', filename]);
+const messages = JSON.parse(execFileSync('bun', ['test/e2e/dropped-path-renderer.mjs', input], {encoding: 'utf8'}));
 const pty = spawn('/bin/bash', ['--noprofile', '--norc'], {cols: 160, rows: 25, env: {...process.env, TERM: 'dumb'}});
 const session = {shell: '/bin/bash', pty, write: (data) => pty.write(data)};
-const filename = "Archive O'Brien ‘a’ ‚b‛ $name `end";
+const reports = [];
+const receive = createSessionInputHandler({
+  sessions: new Map([['target', session]]),
+  now: () => 0,
+  record: () => assert.fail('Untimed drop reported a latency'),
+  report: (reason) => reports.push(reason)
+});
 let output = '';
 pty.onData((text) => {
   output = (output + text).slice(-8192);
@@ -30,8 +40,8 @@ try {
   await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not own the foreground PTY');
 
   pty.write('function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop ');
-  assert.equal(submitDroppedPath(session, 'refused\r'), false);
-  assert.equal(submitDroppedPath(session, filename), true);
+  for (const message of messages) receive(message);
+  assert.deepEqual(reports, ['control-character']);
   pty.write('\r');
   await waitUntil(() => output.includes(JSON.stringify([filename])), 'PowerShell did not receive one literal argument');
 } finally {

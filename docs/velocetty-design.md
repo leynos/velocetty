@@ -214,6 +214,15 @@ explicit extension points.
 
 
 
+### Dropped file paths
+
+The renderer selects the active session. The main process resolves its shell
+immediately before writing a dropped path. Unknown shell syntax and ambiguous
+expansion make a literal argument unreliable, so the handler refuses the drop
+and records a bounded reason. The
+[session input contract](developers-guide.md#dropped-paths-and-session-input)
+covers platform limits and tests.
+
 ## Proposed target architecture
 
 
