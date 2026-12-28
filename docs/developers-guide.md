@@ -1454,6 +1454,16 @@ Only on `win32` with `arm64`, `build/esbuild/run-esbuild.ts` must await
 static import would try the unavailable native binding before registration. See
 the [Windows arm64 build decisions](velocetty-design.md#windows-arm64-build).
 
+Both watch and one-shot builds await
+`createRendererBuildOptions(mode, rootDir, host)`. The host provides the
+platform and architecture. The optional fourth argument supplies the
+registration and loading functions for tests. Importing the build module alone
+leaves Parcel untouched.
+
+`createRendererExternalsPlugin(useSnapshot = true)` keeps bare imports such as
+React shared with plug-ins. Windows arm64 passes `false` to bundle modules
+whose relative virtual paths would otherwise require the V8 snapshot.
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build

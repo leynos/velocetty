@@ -12,9 +12,15 @@ import {createNodeBuiltinsPlugin} from './esbuild-plugins/node-builtins-plugin';
 import {createRendererExternalsPlugin} from './esbuild-plugins/renderer-externals-plugin';
 import {registerParcelWasm, shouldRegisterParcelWasm} from './parcel-wasm';
 
-const windowsArm = shouldRegisterParcelWasm(process.platform, process.arch);
-if (windowsArm) await registerParcelWasm();
-const {default: postcssPlugin} = await import('@chialab/esbuild-plugin-postcss');
+type BuildHost = Pick<NodeJS.Process, 'platform' | 'arch'>;
+type RendererPorts = {register: () => Promise<void>; load: () => Promise<Plugin>};
+const rendererPorts: RendererPorts = {
+  register: () => registerParcelWasm(),
+  load: async () => {
+    const {default: postcss} = await import('@chialab/esbuild-plugin-postcss');
+    return postcss();
+  }
+};
 
 export type BuildMode = 'development' | 'production';
 export type BuildTarget = 'hyper-app' | 'renderer' | 'cli';
@@ -61,7 +67,15 @@ const createBaseBuildOptions = (mode: BuildMode, rootDir: string): BuildOptions 
   };
 };
 
-export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): BuildOptions => {
+export const createRendererBuildOptions = async (
+  mode: BuildMode,
+  rootDir: string,
+  host: BuildHost,
+  ports: RendererPorts = rendererPorts
+): Promise<BuildOptions> => {
+  const windowsArm = shouldRegisterParcelWasm(host.platform, host.arch);
+  if (windowsArm) await ports.register();
+  const postcss = await ports.load();
   const baseBuildOptions = createBaseBuildOptions(mode, rootDir);
 
   return {
@@ -80,7 +94,7 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
       '.module.css': 'local-css'
     },
     plugins: [
-      createPostcssPluginWithoutModules(),
+      createPostcssPluginWithoutModules(postcss),
       createRendererExternalsPlugin(!windowsArm),
       createNodeBuiltinsPlugin(),
       createIgnoreImportsPlugin()
@@ -166,12 +180,12 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
     renderer: {
       runOneShot: async ({mode, rootDir}) => {
         await copyRendererArtifacts({rootDir});
-        await build(createRendererBuildOptions(mode, rootDir));
+        await build(await createRendererBuildOptions(mode, rootDir, process));
         await mirrorRendererBundleToDistLib(rootDir);
       },
       runWatch: async ({mode, rootDir}) => {
         await copyRendererArtifacts({rootDir});
-        return watchBuild(createRendererBuildOptions(mode, rootDir));
+        return watchBuild(await createRendererBuildOptions(mode, rootDir, process));
       }
     },
     cli: {
@@ -242,8 +256,7 @@ export const runEsbuild = async (options: RunEsbuildOptions) => {
  *
  * @returns An esbuild plugin that wraps and re-emits captured PostCSS handlers.
  */
-const createPostcssPluginWithoutModules = (): Plugin => {
-  const basePlugin = postcssPlugin();
+const createPostcssPluginWithoutModules = (basePlugin: Plugin): Plugin => {
   return {
     ...basePlugin,
     name: 'postcss-no-modules',
