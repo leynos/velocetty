@@ -2154,6 +2154,29 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+### Synchronized update probe
+
+`test/replay/synchronized.ts` records parser checkpoints and screenshots for
+control and synchronized terminal updates, before and after resizing and tab
+restoration. It is a manual probe for comparing xterm.js 5.3, 5.5 and 6.0.
+
+Run it with Bash, Bun dependencies, Xvfb (`xvfb-run`) and DejaVu Sans Mono. Use
+a fresh output directory. Pass the destination, `packaged` or a built entry
+path, the Electron executable, renderer (`dom`, `webgl` or `canvas` where
+supported), and version (`5.3`, `5.5` or `6.0`). Append `--stress` to request
+ten cycles. For a packaged run, set `APP` to the absolute application
+executable path. For a development run, provide the built entry and its
+matching Electron binary.
+
+```bash
+xvfb-run -a bun test/replay/synchronized.ts "$OUT" packaged "$APP" dom 6.0
+xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.5 --stress
+```
+
+See the [synchronized filmstrip procedure](synchronized-filmstrip.md) for the
+comparison expectations, supported renderer combinations and limits of the
+sampled screenshots.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the

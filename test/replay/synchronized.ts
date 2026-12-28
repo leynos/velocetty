@@ -61,10 +61,7 @@ function checkText(pictures: Awaited<ReturnType<typeof record>>) {
   }
 }
 
-await runProbe(async ({page, app, destination, actual}) => {
-  const revision = process.argv[6];
-  if (!['5.3', '5.5', '6.0'].includes(revision)) throw new Error('Missing revision');
-  const rounds = process.argv.includes('--stress') ? 10 : 1;
+await runProbe(async ({page, app, destination, actual, revision, rounds}) => {
   for (let cycle = 0; cycle < rounds; cycle += 1) {
     for (const mode of ['initial', 'resize', 'restored']) {
       if (mode === 'restored') {

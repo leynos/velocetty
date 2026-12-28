@@ -1,20 +1,27 @@
 # Synchronized update filmstrip
 
-Run the probe on a quiet Linux display with Bash and DejaVu Sans Mono. Use a
-new output directory for each run. For an unpacked application, set `APP` to
-the absolute path of the executable. For a development build, use the matching
-Electron binary and built test entry. For example, run either command from the
-probe checkout.
+`test/replay/synchronized.ts` compares visible frames from an unbracketed
+control with frames captured while xterm.js applies a synchronized update. It
+also records parser text at each checkpoint. Run it manually on a quiet Linux
+display with Bash, Xvfb (`xvfb-run`), Bun dependencies and DejaVu Sans Mono.
+Use a new output directory for each run.
+
+For a packaged application, set `APP` to its absolute executable path. For a
+development build, supply the built test entry and the matching Electron
+binary. The arguments are the output directory, `packaged` or the entry path,
+the executable path, renderer, xterm.js version, and an optional `--stress`
+flag. Supported renderers are `canvas` and `webgl` on 5.3 and 5.5, and `dom` and
+`webgl` on 6.0. Supported versions are `5.3`, `5.5` and `6.0`.
 
 ```bash
 xvfb-run -a bun test/replay/synchronized.ts "$OUT" packaged "$APP" dom 6.0
-xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.5
+xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.5 --stress
 ```
 
-Choose `canvas` or `webgl` on 5.3 and 5.5, or `dom` or `webgl` after Canvas
-removal. Append `--stress` for ten cycles. The version argument selects the
-expectation and must match the build. The probe checks the active renderer
-before every pair and records it as `actual` in the JSON file.
+`--stress` requests ten cycles; without it the probe runs one cycle. The
+version selects the comparison expectation and must match the build. The probe
+checks the active renderer before each pair and records it as `actual` in the
+JSON file.
 
 Compare the four pictures for each control and synchronized pair at 18 columns,
 after resizing to 12 and after restoring the tab. Each JSON file lists the
