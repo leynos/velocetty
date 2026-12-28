@@ -112,6 +112,7 @@ test.each([
 test.each([
   ['darwin', 'arm64', '../../dist/mac-arm64/Hyper.app/Contents/MacOS/Hyper'],
   ['darwin', 'x64', '../../dist/mac/Hyper.app/Contents/MacOS/Hyper'],
+  ['win32', 'arm64', '../../dist/win-arm64-unpacked/Hyper.exe'],
   ['win32', 'x64', '../../dist/win-unpacked/Hyper.exe']
 ] as const)('resolveLaunchConfig() returns packaged paths for %s %s', (platform, arch, relativeBinaryPath) => {
   expect(

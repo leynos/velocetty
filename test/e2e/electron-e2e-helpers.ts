@@ -308,6 +308,9 @@ export const startRendererConsoleMonitor = (
 // Playwright inspector handshake on Apple silicon CI workers.
 const macBundle = (arch = process.arch) => (arch === 'arm64' ? 'mac-arm64' : 'mac');
 
+// The Windows lanes each build only the native installer and unpacked app.
+const windowsBundle = (arch = process.arch) => (arch === 'arm64' ? 'win-arm64-unpacked' : 'win-unpacked');
+
 /**
  * Resolves the packaged Electron binary path and platform-specific arguments.
  */
@@ -332,7 +335,7 @@ export const resolveLaunchConfig = (options: ResolveLaunchConfigOptions = {}) =>
       break;
     }
     case 'win32': {
-      pathToBinary = path.join(baseDir, '../../dist/win-unpacked/Hyper.exe');
+      pathToBinary = path.join(baseDir, '../../dist', windowsBundle(options.arch), 'Hyper.exe');
       break;
     }
     default: {

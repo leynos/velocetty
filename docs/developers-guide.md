@@ -1640,15 +1640,17 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   blob was LF-clean. When adding a file with an extension absent from
   `.gitattributes`, add the rule in the same change.
 - Node CI runs the same Windows install, lint, test, and build steps on
-  `windows-2022` (x64) and `windows-11-arm` (arm64). The arm64 lane checks that
-  both Node and Bun report `arm64` before installing dependencies. The pinned
-  Bun 1.4.3 includes a native Windows aarch64 build. As on Linux arm64, the
-  lane skips optional V8 snapshot generation and copying. The snapshot linker
-  loads `leveldown`, which lacks a Windows arm64 binary. The PostCSS build uses
-  The workspace uses node-gyp 12.4.0 for native dependencies and the Electron
-  node-pty rebuild because node-gyp 10 cannot detect Visual Studio 18. Parcel’s
-  bundled WebAssembly source maps on Windows arm64 because Parcel does not ship
-  a native binding for that platform.
+  `windows-2022` (x64) and `windows-11-arm` (arm64). Each lane verifies that
+  Node and Bun match the runner architecture. It builds a native NSIS installer
+  because the package includes the host Bun executable. The fast E2E tests
+  launch Electron from `win-unpacked` on x64 and `win-arm64-unpacked` on arm64.
+  The pinned Bun 1.4.3 includes a native Windows aarch64 build.
+- As on Linux arm64, the Windows arm64 lane skips optional V8 snapshot
+  generation and copying. The snapshot linker loads `leveldown`, which lacks a
+  Windows arm64 binary. The PostCSS build uses Parcel’s bundled WebAssembly
+  source maps on Windows arm64 because Parcel lacks a native binding there.
+- The workspace uses node-gyp 12.4.0 for native dependencies and the Electron
+  node-pty rebuild because node-gyp 10 cannot detect Visual Studio 18.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
