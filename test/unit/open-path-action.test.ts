@@ -13,6 +13,7 @@ import {asSessionId, asProfileId} from '@shared/types/common';
 import {createSessionInputHandler} from '../../app/ui/session-input';
 import {
   createOpenStore,
+  inspectPath,
   notification,
   openThroughStore,
   resetTransportMock,
@@ -164,4 +165,46 @@ test.serial('a refused open before a directory reply only requests conditional r
   } finally {
     transportMock.off('new', requested);
   }
+});
+
+test.serial('a refused open waits for an earlier directory inspection before requesting recovery', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const {describeOpenFile} = await import('../../app/utils/describe-open-file');
+  const pending = Promise.withResolvers<void>();
+  const refusal = Promise.withResolvers<void>();
+  const sent = Promise.withResolvers<void>();
+  const requested = () => sent.resolve();
+  inspectPath.mockImplementationOnce(async (path) => {
+    await pending.promise;
+    return describeOpenFile(path);
+  });
+  notification.mockImplementation(() => refusal.resolve());
+  transportMock.on('new', requested);
+  try {
+    store.dispatch(openFile(directory));
+    store.dispatch(openFile(invalid));
+    await refusal.promise;
+    const early = [...transportMock.emit.mock.calls];
+    pending.resolve();
+    await sent.promise;
+    expect(early).toEqual([]);
+    expect(transportMock.emit.mock.calls).toEqual([['new', {cwd: directory, profile: undefined}]]);
+  } finally {
+    pending.resolve();
+    transportMock.off('new', requested);
+  }
+});
+
+test.serial('two overlapping refusals still request one conditional recovery', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const both = Promise.withResolvers<void>();
+  notification.mockImplementation(() => {
+    if (notification.mock.calls.length === 2) both.resolve();
+  });
+  store.dispatch(openFile(invalid));
+  store.dispatch(openFile(invalid));
+  await both.promise;
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
 });

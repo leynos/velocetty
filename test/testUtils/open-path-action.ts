@@ -13,10 +13,11 @@ import {createTransportMock} from './transport-mock';
 
 export const {transportMock, state, resetTransportMock} = createTransportMock();
 export const notification = mock((_title: string, _body: string) => {});
+export const inspectPath = mock((path: string) => describeOpenFile(path));
 registerModuleMock('../../lib/transport/window-bridge', () => ({
   subscribeWindowChanges: () => () => {},
   bridge: () => ({
-    inspectOpenPath: (path: string) => describeOpenFile(path),
+    inspectOpenPath: inspectPath,
     openPermittedPath: (path: string) => describeOpenFile(path),
     onConfig: () => () => {},
     onPlugins: () => () => {}
