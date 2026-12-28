@@ -24,18 +24,23 @@ import {verify, assertFinalSentinel} from './compare';
 export function replayOptions(): ReplayRequest {
   const destination = process.argv[2];
   if (!destination) throw new Error('Pass a scratch evidence directory');
-  const result = z.enum(['--soak', 'hidden', 'minimized', 'over-pool']).optional().safeParse(process.argv.at(3));
+  const result = z
+    .enum(['--soak', 'hidden', 'minimized', 'over-pool', 'border'])
+    .optional()
+    .safeParse(process.argv.at(3));
   if (!result.success) throw new Error('Unknown replay mode');
   const mode = result.data;
+  const backend = z.enum(['canvas', 'dom', 'webgl']).default('webgl').parse(process.argv.at(4));
   return {
     launch: {
+      backend,
       seed: JSON.stringify({
         config: {
           shell: '/bin/bash',
           shellArgs: ['--noprofile', '--norc'],
           fontFamily: 'DejaVu Sans Mono',
           fontSize: 14,
-          webGLRenderer: true,
+          webGLRenderer: backend === 'webgl',
           webGLRendererMaxContexts: 1
         },
         plugins: [],
@@ -50,7 +55,7 @@ export function replayOptions(): ReplayRequest {
     config: {
       dependencies: {xterm: xterm.version, nodePty: pty.version, electronMksnapshot: snapshotTool.version},
       destination,
-      pass: selectPass(mode),
+      pass: selectPass(mode, process.argv[5] === 'stress' ? 20 : 1),
       soakDurationMs: 600_000,
       rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js')
     },

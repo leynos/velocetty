@@ -25,10 +25,15 @@ type MeasurementPorts = Readonly<{
   soak: import('./replay-passes').SoakPorts;
 }>;
 
-export type ReplaySelection = {kind: 'visible'} | {kind: 'soak'} | {kind: 'recovery'; mode: RecoveryMode};
+export type ReplaySelection =
+  | {kind: 'border'; passes: number}
+  | {kind: 'visible'}
+  | {kind: 'soak'}
+  | {kind: 'recovery'; mode: RecoveryMode};
 
 /** Example: selectPass('--soak') chooses a repeated run, never a recovery mode. */
-export function selectPass(mode?: RecoveryMode | '--soak'): ReplaySelection {
+export function selectPass(mode?: RecoveryMode | '--soak' | 'border', passes = 1): ReplaySelection {
+  if (mode === 'border') return {kind: 'border', passes};
   if (mode === undefined) return {kind: 'visible'};
   if (mode === '--soak') return {kind: 'soak'};
   return {kind: 'recovery', mode};
@@ -36,6 +41,7 @@ export function selectPass(mode?: RecoveryMode | '--soak'): ReplaySelection {
 
 // Preserve the original CLI label in failure.json for existing evidence readers.
 function failureLabel(pass: ReplaySelection) {
+  if (pass.kind === 'border') return 'border';
   if (pass.kind === 'recovery') return pass.mode;
   return pass.kind === 'soak' ? '--soak' : undefined;
 }
@@ -95,7 +101,12 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
       ptyFiles: ports.pty
     };
     const {prepare} = ports.commands;
-    if (pass.kind === 'recovery') {
+    if (pass.kind === 'border') {
+      await passes.border({
+        session: {...surface, commands: {prepare}, destination},
+        border: {passes: pass.passes, backend: options.launch.backend}
+      });
+    } else if (pass.kind === 'recovery') {
       const commands = {prepare, recovery: ports.commands.recovery};
       observe.recovery(await passes.recover({...surface, destination, commands}, pass.mode));
     } else {

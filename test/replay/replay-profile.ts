@@ -8,6 +8,7 @@ import type {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 
 export type LaunchPorts = {launchApp: typeof _electron.launch; createProfile: typeof createIsolatedE2EEnvironment};
 export type LaunchSettings = {
+  backend?: 'canvas' | 'dom' | 'webgl';
   seed: string;
   executablePath: string;
   entry: string;
@@ -38,7 +39,12 @@ export async function setup(options: LaunchSettings, {launchApp, createProfile}:
     });
     const app = await launchApp({
       executablePath,
-      args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', entry],
+      args: [
+        '--no-sandbox',
+        '--force-device-scale-factor=1',
+        options.backend === 'dom' ? '--disable-gpu' : '--use-angle=swiftshader',
+        entry
+      ],
       env: {
         ...profile.env,
         FONTCONFIG_FILE: fontConfigPath,
