@@ -14,7 +14,7 @@ import {z} from 'zod';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
-import {quoteShellLiteral} from '../utils/shell-literal';
+import {submitDroppedPath} from '../utils/shell-literal';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
 import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
@@ -346,10 +346,13 @@ export function newWindow(
 
     const session = sessions.get(uid);
     if (session) {
-      const payload = escaped ? quoteShellLiteral(data, session.shell) : data;
       const writeTimestampMs = clock.now();
 
-      session.write(payload);
+      if (escaped) {
+        if (!submitDroppedPath(session, data)) return;
+      } else {
+        session.write(data);
+      }
       if (inputSentAtMs !== undefined) {
         recordInputSendToWriteLatency(asRendererUid(uid), writeTimestampMs - inputSentAtMs);
       }

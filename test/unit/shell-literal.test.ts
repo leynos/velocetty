@@ -1,7 +1,7 @@
 /** @file Verify the shell grammar used for dropped filenames. */
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
-import {quoteShellLiteral} from '../../app/utils/shell-literal';
+import {quoteShellLiteral, submitDroppedPath} from '../../app/utils/shell-literal';
 
 const filename = "Archive O'Brien ‘a’ ‚b‛ $name `end";
 test('selects the session shell independently of the host', () => {
@@ -21,6 +21,34 @@ test.skipIf(!Bun.which('pwsh'))(
       timeout: 15_000
     });
     expect(output).toBe(filename);
+  },
+  20_000
+);
+
+test('refuses controls, ambiguous cmd expansion and unknown foreground programs without a write', () => {
+  const writes: string[] = [];
+  const session = {shell: 'bash', pty: {process: 'pwsh'}, write: (data: string) => writes.push(data)};
+  for (const value of ['a\rb', 'a\nb', 'a\x03b', 'a\x1Bb', 'a\u009Bb']) {
+    expect(submitDroppedPath(session, value, 'linux')).toBe(false);
+  }
+  session.pty.process = 'cmd.exe';
+  for (const value of ['%USERNAME%', '!name!', 'a"b']) expect(submitDroppedPath(session, value, 'linux')).toBe(false);
+  session.pty.process = 'editor';
+  expect(submitDroppedPath(session, filename, 'linux')).toBe(false);
+  expect(writes).toEqual([]);
+});
+
+test.skipIf(!Bun.which('pwsh'))(
+  'submits the drop to nested PowerShell as one unchanged argument',
+  () => {
+    const command = ['function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop '];
+    const session = {shell: '/bin/bash', pty: {process: 'pwsh'}, write: (data: string) => command.push(data)};
+    expect(submitDroppedPath(session, filename, 'linux')).toBe(true);
+    const output = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command.join('')], {
+      encoding: 'utf8',
+      timeout: 15_000
+    });
+    expect(JSON.parse(output)).toEqual([filename]);
   },
   20_000
 );
