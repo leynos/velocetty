@@ -206,20 +206,7 @@ function getDarwinAppPath(context) {
   );
 }
 
-/** Example: stageLinuxLauncher(appOutDir) preserves the ELF for the CLI and package architecture checks. */
-export function stageLinuxLauncher(appOutDir) {
-  const entry = path.join(appOutDir, 'hyper');
-  const runtime = path.join(appOutDir, 'hyper-electron');
-  const launcher = path.join(appOutDir, 'resources', 'bin', 'hyper-launch');
-  if (fs.existsSync(runtime)) throw new Error('Linux runtime already staged');
-  fs.accessSync(launcher, fs.constants.R_OK);
-  fs.renameSync(entry, runtime);
-  fs.copyFileSync(launcher, entry);
-  fs.chmodSync(entry, 0o755);
-}
-
 export default async function copySnapshotHook(context) {
-  if (context.electronPlatformName === 'linux') stageLinuxLauncher(context.appOutDir);
   if (shouldSkipSnapshotCopy()) {
     console.log('Skipping V8 snapshot copy because SKIP_V8_SNAPSHOT_COPY=1.');
     return;

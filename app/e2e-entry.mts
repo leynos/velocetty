@@ -10,7 +10,7 @@
 import {createMarkerSink} from './config/e2e-marker-sink.js';
 import {startShortcutProbe} from './config/e2e-shortcut-probe.js';
 import {createShortcutProbePorts} from './config/e2e-shortcut-probe-ports.js';
-import {startApplication} from './startup.mjs';
+import {shouldEnableDisplayDiagnostics, startApplication} from './startup.mjs';
 
 /** Whether this process is the end-to-end lane. */
 const isLaneRunning = (): boolean => process.env.RUN_E2E === '1';
@@ -18,9 +18,11 @@ const isLaneRunning = (): boolean => process.env.RUN_E2E === '1';
 // Built before start-up runs, because the composition root reports the
 // configuration paths it resolved while it initializes.
 const markerSink = createMarkerSink(isLaneRunning, (line) => console.log(line));
+const displayDiagnostics = shouldEnableDisplayDiagnostics(process.platform, process.env.VELOCETTY_DISPLAY_DIAGNOSTICS);
 
 await startApplication({
   markerSink,
+  displayDiagnostics,
   afterConfigurationSetup: () => {
     // Dormant outside the lane: the probe arms only when the flag is set, and
     // reads requests only from the file this entry point names.

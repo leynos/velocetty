@@ -6,6 +6,22 @@ import {configWriteState} from './config/config-write-state.js';
 import {createNodeConfigFileSystem} from './config/node-config-file-port.js';
 import {describeError} from './utils/error-code.js';
 
+/**
+ * Resolves whether the opt-in display diagnostic may run for one entry point.
+ *
+ * @param platform - The platform reported by the entry point.
+ * @param setting - The diagnostic environment value supplied by the entry point.
+ * @returns `true` only for Linux with an exact `1` opt-in.
+ *
+ * @example
+ * ```ts
+ * shouldEnableDisplayDiagnostics('linux', '1'); // true
+ * shouldEnableDisplayDiagnostics('win32', '1'); // false
+ * ```
+ */
+export const shouldEnableDisplayDiagnostics = (platform: string, setting: string | undefined): boolean =>
+  platform === 'linux' && setting === '1';
+
 /** What an entry point supplies to the shared start-up sequence. */
 export type StartApplicationOptions = Readonly<{
   /**
@@ -22,6 +38,8 @@ export type StartApplicationOptions = Readonly<{
    * launch outside the lane writes nothing.
    */
   readonly markerSink?: E2EMarkerSink;
+  /** Whether this entry point selected the Linux display diagnostic. */
+  readonly displayDiagnostics?: boolean;
 }>;
 
 /**
@@ -45,10 +63,11 @@ export type StartApplicationOptions = Readonly<{
  */
 export const startApplication = async ({
   afterConfigurationSetup,
-  markerSink = silentMarkerSink
+  markerSink = silentMarkerSink,
+  displayDiagnostics = false
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
-    if (process.platform === 'linux' && process.env.VELOCETTY_DISPLAY_DIAGNOSTICS === '1') {
+    if (displayDiagnostics) {
       const {observeFirstDisplay} = await import('./utils/display-diagnostics.js');
       observeFirstDisplay();
     }

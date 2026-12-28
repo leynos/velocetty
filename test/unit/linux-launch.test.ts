@@ -1,4 +1,6 @@
 /** @file Linux desktop and CLI contracts for choosing Ozone before Electron runs. */
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -7,7 +9,7 @@ import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
-import {stageLinuxLauncher} from '../../bin/cp-snapshot.mjs';
+import afterPack, {stageLinuxLauncher} from '../../bin/after-pack.mjs';
 import {candidateSocket, resolveDisplayLaunch} from '../../build/linux/hyper-ozone.mjs';
 import {guiExecutable, partitionDisplayFlags} from '../../cli/linux-launch';
 
@@ -30,7 +32,7 @@ linux('only a local WSLg session with a resolvable socket is eligible', () => {
   }
 });
 
-test('explicit flags take precedence and the CLI honours the literal argument separator', () => {
+test('explicit flags take precedence and partitionDisplayFlags honours the literal argument separator', () => {
   for (const flag of ['--ozone-platform=x11', '--ozone-platform=wayland', '--ozone-platform=headless']) {
     const argv = ['hyper', 'cli.js', flag, literal, '--', flag];
     expect(candidateSocket(wsl, [flag])).toBeUndefined();
@@ -168,7 +170,7 @@ linux('remote X11 and non-default Wayland sockets never use the WSLg fallback', 
   expect(attempts).not.toContain('/mnt/wslg/runtime-dir/wayland-0');
 });
 
-linux('staging keeps the public desktop path and makes the CLI return through the same launcher', () => {
+linux('staging keeps the public desktop path and makes the CLI return through the same launcher', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'hyper staging-'));
   const gui = path.join(directory, 'hyper');
   const runtime = path.join(directory, 'hyper-electron');
@@ -180,7 +182,8 @@ linux('staging keeps the public desktop path and makes the CLI return through th
     copyFileSync(new URL('../../build/linux/hyper', import.meta.url), path.join(bin, 'hyper'));
     const cli = path.join(directory, 'symlink to CLI');
     symlinkSync(path.join(bin, 'hyper'), cli);
-    stageLinuxLauncher(directory);
+    // Unknown architecture skips snapshot copying without skipping the launcher.
+    await afterPack({electronPlatformName: 'linux', appOutDir: directory});
     const args = [literal, '--user-data-dir=test', '--ozone-platform=x11'];
     const invoke = (file: string, env: NodeJS.ProcessEnv) =>
       execFileSync(file, args, {env, encoding: 'utf8'}).trimEnd().split('\n');
@@ -226,4 +229,71 @@ linux('the development runner passes the resolved socket and original runtime di
   } finally {
     rmSync(root, {force: true, recursive: true});
   }
+});
+
+linux('the CLI forwards explicit display flags and resolves same-named literal directories', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cli display-'));
+  try {
+    const preload = path.join(root, 'runtime.mjs');
+    const runtime = path.join(root, 'hyper-electron');
+    writeFileSync(preload, `Object.defineProperty(process, 'execPath', {value: ${JSON.stringify(runtime)}});`);
+    writeFileSync(path.join(root, 'hyper'), '#!/bin/bash\nprintf "%s\\n" "$HYPER_CLI" "$ELECTRON_RUN_AS_NODE" "$@"\n', {
+      mode: 0o755
+    });
+    const invoke = (...args: string[]) =>
+      execFileSync(process.execPath, ['--preload', preload, path.resolve('cli/index.ts'), '--verbose', ...args], {
+        cwd: root,
+        env: {...wsl, HOME: root, ELECTRON_RUN_AS_NODE: '1'},
+        encoding: 'utf8'
+      })
+        .trimEnd()
+        .split('\n');
+    for (const backend of ['x11', 'wayland', 'headless']) {
+      const flag = '--ozone-platform=' + backend;
+      const directory = path.join(root, flag);
+      mkdirSync(directory);
+      expect(invoke(flag)).toEqual(['1', '', flag]);
+      expect(invoke('--', flag)).toEqual(['1', '', directory]);
+    }
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+const displaySwitch = fc.constantFrom('--ozone-platform=wayland', '--ozone-platform=x11', '--ozone-platform=headless');
+const argumentsList = fc.array(
+  fc.string().map((text) => 'dir-' + text),
+  {maxLength: 10}
+);
+
+test('display selection preserves argument order and the complete literal suffix', () => {
+  fc.assert(
+    fc.property(argumentsList, fc.array(displaySwitch, {minLength: 1}), argumentsList, (before, flags, after) => {
+      const prefix = ['hyper', 'cli.js', ...before];
+      const suffix = ['--', ...after, ...flags];
+      const argv = [...prefix, ...flags, ...suffix];
+      expect(partitionDisplayFlags('linux', argv)).toEqual({command: [...prefix, ...suffix], display: flags});
+      expect(partitionDisplayFlags('win32', argv)).toEqual({command: argv, display: []});
+    }),
+    {seed: 455, numRuns: fastCheckRunCount()}
+  );
+});
+
+test('an explicit backend never probes sockets and an automatic choice adds at most one flag', async () => {
+  await fc.assert(
+    fc.asyncProperty(argumentsList, displaySwitch, fc.boolean(), async (args, flag, connected) => {
+      const probes: string[] = [];
+      const canConnect = async (socket: string) => {
+        probes.push(socket);
+        return {connected};
+      };
+      const explicit = await resolveDisplayLaunch(wsl, [...args, flag], {canConnect});
+      expect(explicit).toEqual({args: [...args, flag], env: wsl});
+      expect(probes).toHaveLength(0);
+      const automatic = await resolveDisplayLaunch(wsl, args, {canConnect});
+      expect(automatic.args).toEqual(connected ? [...args, '--ozone-platform=wayland'] : args);
+      expect(automatic.env).toEqual(wsl);
+    }),
+    {seed: 455, numRuns: fastCheckRunCount()}
+  );
 });

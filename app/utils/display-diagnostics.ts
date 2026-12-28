@@ -1,22 +1,106 @@
-/** @file Opt-in, one-shot Linux display measurements from the first mounted window. */
+/**
+ * @file Measures the selected Ozone backend and first-window display scale, zoom, and DPR.
+ *
+ * Purpose: one-shot, opt-in measurements used to qualify HiDPI behaviour under
+ * WSLg for #455. `app/index.mts` and `app/e2e-entry.mts` resolve
+ * `VELOCETTY_DISPLAY_DIAGNOSTICS` through `shouldEnableDisplayDiagnostics`,
+ * which enables it only on Linux with the exact value `1`.
+ * `app/startup.mts` lazily imports and calls `observeFirstDisplay` only when
+ * those entry points pass the enabled flag. The diagnostic emits one
+ * `[velocetty-display]` console line without paths or session data.
+ */
 import {app, screen} from 'electron';
+import type {BrowserWindow} from 'electron';
+import {z} from 'zod';
+
+type DisplayBackend = 'x11' | 'wayland' | 'headless' | 'auto';
+export type DisplayDiagnosticPorts<Window> = Readonly<{
+  onceFirstWindow(listener: (window: Window) => void): void;
+  onceLoaded(window: Window, listener: () => void): void;
+  backend(): string;
+  scale(window: Window): number;
+  zoom(window: Window): number;
+  devicePixelRatio(window: Window): Promise<number | null>;
+  log(...fields: string[]): void;
+}>;
+
+function displayBackend(value: string): DisplayBackend {
+  switch (value) {
+    case 'x11': {
+      return 'x11';
+    }
+    case 'wayland': {
+      return 'wayland';
+    }
+    case 'headless': {
+      return 'headless';
+    }
+    default: {
+      return 'auto';
+    }
+  }
+}
+
+/**
+ * Converts renderer DPR input to a finite number suitable for diagnostic output.
+ *
+ * @param value - The renderer result crossing Electron's JavaScript boundary.
+ * @returns A finite device-pixel ratio, or `null` for an invalid measurement.
+ *
+ * @example
+ * ```ts
+ * parseDevicePixelRatio(1.5); // 1.5
+ * parseDevicePixelRatio(Number.POSITIVE_INFINITY); // null
+ * ```
+ */
+export function parseDevicePixelRatio(value: unknown): number | null {
+  const parsedDpr = z.number().safeParse(value);
+  return parsedDpr.success ? parsedDpr.data : null;
+}
+
+/**
+ * Creates the one-shot observation flow from the ports supplied by its caller.
+ *
+ * @param ports - Event, measurement, and logging operations for one runtime.
+ * @returns A function that registers the first-window diagnostic.
+ *
+ * @example
+ * ```ts
+ * const observe = createDisplayDiagnosticObserver(ports);
+ * observe(); // samples one window after its page has loaded
+ * ```
+ */
+export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnosticPorts<Window>): () => void {
+  return () => {
+    ports.onceFirstWindow((window) => {
+      ports.onceLoaded(window, () => {
+        const backend = displayBackend(ports.backend());
+        const scale = ports.scale(window);
+        const zoom = ports.zoom(window);
+        void ports.devicePixelRatio(window).then(
+          (dpr) => {
+            ports.log('[velocetty-display]', JSON.stringify({backend, scale, zoom, dpr}));
+          },
+          () => ports.log('[velocetty-display] unavailable')
+        );
+      });
+    });
+  };
+}
 
 /** Example: observeFirstDisplay() logs only the selected backend, display scale, zoom and DPR. */
 export function observeFirstDisplay() {
-  app.once('browser-window-created', (_event, window) => {
-    window.webContents.once('did-finish-load', () => {
-      const selected = app.commandLine.getSwitchValue('ozone-platform');
-      const backend = ['x11', 'wayland', 'headless'].includes(selected) ? selected : 'auto';
-      const scale = screen.getDisplayMatching(window.getBounds()).scaleFactor;
-      const zoom = window.webContents.getZoomFactor();
-      // A page can navigate or close while the sample crosses process boundaries.
-      void window.webContents.executeJavaScript('window.devicePixelRatio').then(
-        (value: unknown) => {
-          const dpr = Number.isFinite(value) ? value : null;
-          console.log('[velocetty-display]', JSON.stringify({backend, scale, zoom, dpr}));
-        },
-        () => console.log('[velocetty-display] unavailable')
-      );
-    });
+  const observe = createDisplayDiagnosticObserver<BrowserWindow>({
+    onceFirstWindow: (listener) => app.once('browser-window-created', (_event, window) => listener(window)),
+    onceLoaded: (window, listener) => window.webContents.once('did-finish-load', listener),
+    backend: () => app.commandLine.getSwitchValue('ozone-platform'),
+    scale: (window) => screen.getDisplayMatching(window.getBounds()).scaleFactor,
+    zoom: (window) => window.webContents.getZoomFactor(),
+    devicePixelRatio: async (window) => {
+      const value: unknown = await window.webContents.executeJavaScript('window.devicePixelRatio');
+      return parseDevicePixelRatio(value);
+    },
+    log: (...fields) => console.log(...fields)
   });
+  observe();
 }
