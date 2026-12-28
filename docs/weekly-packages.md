@@ -8,13 +8,15 @@ verify the workflow offline.
 The Weekly packages workflow is scheduled for 04:30 UTC each Monday. A manual
 dispatch from the default branch uses the Monday of the run's UTC creation
 week. Re-running a job retains the original run date and commit. Six native
-jobs produce ten packages. Each runner verifies the architecture of Electron,
+jobs produce nine packages. Each runner verifies the architecture of Electron,
 bundled Bun and every built native Node module, including the PTY. It checks
-both V8 snapshot blobs before starting the extracted application. It then runs
-a shell command through its PTY and exits. The check ignores inactive vendor
-prebuilds for other platforms.
+both V8 snapshot blobs before launching the application and running a shell
+command through its PTY. The check ignores inactive vendor prebuilds for other
+platforms.
 
-Linux and Windows on Arm retain the unmodified Electron snapshots. Compare
+Each job generates only the host snapshot. Intel Macs cannot run the Arm64
+snapshot generator. Linux and Windows on Arm instead install the host Electron
+distribution explicitly and retain the unmodified Electron snapshots. Compare
 these with the matching files under `node_modules/electron/dist`. All other
 targets must match the job's architecture-specific `cache` directory, including
 the architecture suffix on the macOS V8 context snapshot. Missing, empty or
@@ -35,13 +37,15 @@ consumes the existing `make build-fast` stage and keeps the application
 version. The nFPM path uses the checked-in icon export in `build/linux/icons`.
 
 Windows on Arm requires #367 for #35's native toolchain and renderer without
-custom snapshots. Keep publication disabled until both changes have landed.
-Windows MSI uses administrative extraction and macOS uses expanded package
-contents. Those checks do not establish installation, removal or successive
-upgrades. Keep publication disabled until the six native targets have recorded
-installer qualification evidence on disposable hosts.
+custom snapshots. Keep publication disabled until both changes have landed. The
+Windows job sets aside the other architecture’s ConPTY helpers from the staging
+tree before packaging. Each format must pass native binary checks. Windows MSI
+uses administrative extraction and macOS uses expanded package contents. Those
+checks do not establish installation, removal or successive upgrades. Keep
+publication disabled until five installer trials and the Windows Arm64 portable
+trial pass on disposable hosts.
 
-The workflow builds both installers from the same commit. Only the Monday
+Each installer job builds two versions from the same commit. Only the Monday
 version changes. This checks version ordering and replacement. It cannot
 establish migration from arbitrary older application data. Windows and macOS
 use the two-digit year, month and day as three numeric installer version
@@ -49,11 +53,14 @@ fields. For example, 28 December 2026 becomes `26.12.28`. Only weekly jobs
 override the desktop build version.
 
 On Linux, Fedora installs the earlier RPM, upgrades it, verifies the files and
-removes the package in a disposable container. The hosted VM runs the PTY probe
-against a copy of the upgraded tree. Windows and macOS use fresh hosted VMs for
-the native installer transactions. No workstation should run these
-transactions. The pinned Windows builder still wraps Arm64 binaries in an x64
-MSI. This fails the installer architecture check and blocks publication.
+removes the package in a disposable container. The hosted VM checks the
+upgraded payload against the installed Debian package and runs the PTY probe as
+an ordinary user with the installed Chromium sandbox. Windows and macOS use
+fresh hosted VMs for the native installer transactions. No workstation should
+run these transactions. The pinned Windows builder still wraps Arm64 binaries
+in an x64 MSI. The maintainer deferred that installer to
+[#470](https://github.com/leynos/velocetty/issues/470). Only the portable ZIP
+is eligible on Windows Arm64. Keep the MSI platform check strict.
 
 Pull requests that change weekly automation have read-only permissions. The
 verification job checks all six records against the package files and existing
@@ -65,17 +72,24 @@ python3 scripts/weekly/qualification.py \
   "$WEEK" "$GITHUB_SHA" artifacts qualification-evidence
 ```
 
-The package artefact root contains the ten packages and their per-target
+The package artefact root contains the nine packages and their per-target
 receipts. The separate evidence directory must contain exactly
 `{platform}-{arch}.json` for Linux, Windows and macOS on `x86_64` and
-`aarch64`. Each file records the weekly `tag`, build `commit`, `platform` and
-`arch`; the immediately previous Monday `previous_tag`; `installed` and
-`removed` results; the nonempty prior package version in `upgraded_from`;
-`upgrade_succeeded` and `pty_smoke`; a `signature` object with explicit `state`
-and nonempty `disclosure`; and an `installer` object with its package `name`
-and raw lowercase SHA-256. Linux evidence names the RPM, Windows names the MSI
-and macOS names the PKG. The validator matches that digest against the actual
-package bytes and `Package` receipt. Every recorded check must be true.
+`aarch64`. Each record includes the preceding Monday as `previous_tag` and
+identifies the weekly `tag`, build `commit`, `platform` and `arch`. It includes
+`pty_smoke` and a `signature` object with explicit `state` and nonempty
+`disclosure`.
+
+- Installer records use `delivery: "installer"` and include the prior
+  version in `upgraded_from` and the `installed`, `upgrade_succeeded` and
+  `removed` results. The `installer` object names the Linux RPM, Windows x86-64
+  MSI or macOS PKG.
+- The Windows Arm64 record uses `delivery: "portable"` with `extracted`,
+  `launch_succeeded` and `cleaned_up` results. Its `package` object names the
+  ZIP. This trial makes no installer or upgrade claim.
+
+The validator checks the recorded name and lowercase SHA-256 digest against the
+package bytes and receipt. Every recorded check must be true.
 
 Use `state: "unsigned"` with a disclosure that says the package is unsigned. For
 `state: "signed"`, include the signature verification details in the

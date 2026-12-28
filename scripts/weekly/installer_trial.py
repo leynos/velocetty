@@ -1,7 +1,9 @@
-"""Generate installer evidence on a fresh GitHub-hosted machine for one target."""
+"""Generate native package evidence on a fresh GitHub-hosted machine."""
 
 import json
 import os
+import platform
+import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -18,22 +20,57 @@ def previous_tag(tag: str) -> str:
 
 
 def desktop_version(tag: str) -> str:
-    """Encode the Monday in three MSI comparison fields, e.g. 26.12.28."""
+    """Encode the Monday in three package version fields, e.g. 26.12.28."""
     day = week(tag)
     require(2000 <= day.year < 2100, "Outside the weekly installer version range")
     return f"{day.year - 2000}.{day.month}.{day.day}"
 
 
-def installer(tag: str, system: str, arch: str, folder: Path) -> Path:
-    """Select the single installer alongside the portable format, if present."""
-    (filename,) = (
-        name for name in names(tag, system, arch) if name.endswith(SUFFIX[system])
-    )
+def qualified_package(tag: str, system: str, arch: str, folder: Path) -> Path:
+    """Select the installer or portable ZIP qualified for one native target."""
+    suffix = ".zip" if system == "windows" and arch == "aarch64" else SUFFIX[system]
+    (filename,) = (name for name in names(tag, system, arch) if name.endswith(suffix))
     return folder / filename
 
 
+def _portable_trial(previous: Path, current: Path, arch: str, commit: str):
+    """Extract and PTY-smoke both Windows ARM64 ZIPs without claiming installation."""
+    import native
+
+    root = Path.cwd()
+    context = native.NativeContext(
+        "windows",
+        arch,
+        native.Runner(commit, platform.machine()),
+        native.NativePaths(
+            root / "cache",
+            root / "dist",
+            root / "target/weekly",
+            root / "node_modules/electron/dist",
+        ),
+        subprocess.run,
+    )
+    previous_digest = digest(previous)
+    current_digest = digest(current)
+    native.smoke(previous, context)
+    native.smoke(current, context)
+    require(digest(previous) == previous_digest, "Previous ZIP changed during smoke")
+    require(digest(current) == current_digest, "Current ZIP changed during smoke")
+    return {
+        "delivery": "portable",
+        "extracted": True,
+        "cleaned_up": True,
+        "launch_succeeded": True,
+        "pty_smoke": True,
+        "signature": {
+            "state": "unsigned",
+            "disclosure": "Portable ZIP is unsigned; no installer signature is present.",
+        },
+    }
+
+
 def hosted_runner(system: str, environment: dict[str, str]) -> None:
-    """Refuse system installation outside the disposable qualification job."""
+    """Refuse qualification commands outside the disposable hosted job."""
     expected = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
     require(environment.get("GITHUB_ACTIONS") == "true", "Requires GitHub Actions")
     require(
@@ -47,30 +84,48 @@ def hosted_runner(system: str, environment: dict[str, str]) -> None:
 
 
 def qualify(tag: str, system: str, arch: str) -> None:
-    """Run the matching adapter and retain its evidence outside the upload set."""
+    """Run installer lifecycle or portable smoke and retain its exact receipt."""
     hosted_runner(system, dict(os.environ))
-    if system == "windows":
-        from windows_installer import qualify as trial
-    elif system == "macos":
-        from macos_installer import qualify as trial
-    else:
-        from linux_installer import qualify as trial
-
     previous = previous_tag(tag)
-    old = installer(previous, system, arch, Path("target/previous"))
-    current = installer(tag, system, arch, Path("target/weekly"))
+    old = qualified_package(previous, system, arch, Path("target/previous"))
+    current = qualified_package(tag, system, arch, Path("target/weekly"))
     checksum = digest(current)
-    result = trial(old.resolve(strict=True), current.resolve(strict=True), arch)
-    require(checksum == digest(current), "Installer changed during qualification")
-    evidence = {
-        **result,
-        "tag": tag,
-        "previous_tag": previous,
-        "commit": os.environ["GITHUB_SHA"],
-        "platform": system,
-        "arch": arch,
-        "installer": {"name": current.name, "sha256": checksum},
-    }
+    if system == "windows" and arch == "aarch64":
+        result = _portable_trial(
+            old.resolve(strict=True),
+            current.resolve(strict=True),
+            arch,
+            os.environ["GITHUB_SHA"],
+        )
+        evidence = {
+            **result,
+            "tag": tag,
+            "previous_tag": previous,
+            "commit": os.environ["GITHUB_SHA"],
+            "platform": system,
+            "arch": arch,
+            "package": {"name": current.name, "sha256": checksum},
+        }
+    else:
+        if system == "windows":
+            from windows_installer import qualify as trial
+        elif system == "macos":
+            from macos_installer import qualify as trial
+        else:
+            from linux_installer import qualify as trial
+
+        result = trial(old.resolve(strict=True), current.resolve(strict=True), arch)
+        evidence = {
+            **result,
+            "delivery": "installer",
+            "tag": tag,
+            "previous_tag": previous,
+            "commit": os.environ["GITHUB_SHA"],
+            "platform": system,
+            "arch": arch,
+            "installer": {"name": current.name, "sha256": checksum},
+        }
+    require(checksum == digest(current), "Package changed during qualification")
     folder = Path("target/qualification")
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{system}-{arch}.json").write_text(

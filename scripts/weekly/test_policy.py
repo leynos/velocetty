@@ -11,8 +11,9 @@ from policy import (
     ARCHES,
     FORMATS,
     Package,
-    ReleaseRecord,
+    WeeklyRelease,
     expected_packages,
+    legacy_expected_packages,
     manifest,
     names,
     retention,
@@ -24,20 +25,19 @@ SHA = "a" * 40
 HASH = "a" * 64
 
 
-def release(index: int) -> ReleaseRecord:
-    """Index zero is the most recent complete release."""
+def release(index: int, legacy: bool = False) -> WeeklyRelease:
+    """Index zero is the most recent release, with optional former asset matrix."""
     day = date(2026, 12, 21) - timedelta(weeks=index)
     tag = f"weekly-{day}"
-    packages = tuple(
-        (name, "sha256:" + HASH) for name in sorted(expected_packages(tag))
-    )
+    package_names = legacy_expected_packages(tag) if legacy else expected_packages(tag)
+    packages = tuple((name, "sha256:" + HASH) for name in sorted(package_names))
     sums = "".join(f"{HASH}  {name}\n" for name, _ in packages)
     assets = tuple(
         sorted(
             (*packages, ("SHA256SUMS", "sha256:" + sha256(sums.encode()).hexdigest()))
         )
     )
-    return ReleaseRecord(index, tag, SHA, False, True, True, True, assets)
+    return WeeklyRelease(index, tag, SHA, True, True, assets)
 
 
 def matrix():
@@ -54,7 +54,7 @@ class Policy(unittest.TestCase):
         packages = matrix()
         first, *rest = packages
         hashes = {item.name: HASH for item in packages}
-        self.assertEqual(len(manifest(packages, hashes, TAG, SHA).splitlines()), 10)
+        self.assertEqual(len(manifest(packages, hashes, TAG, SHA).splitlines()), 9)
         for invalid in (
             rest,
             packages + [first],
@@ -67,6 +67,25 @@ class Policy(unittest.TestCase):
         hashes[first.name] = "b" * 64
         with self.assertRaisesRegex(ValueError, first.name):
             manifest(packages, hashes, TAG, SHA)
+
+    def test_current_matrix_keeps_arm64_zip_and_omits_deferred_msi(self):
+        current = expected_packages(TAG)
+        self.assertIn(f"Velocetty-{TAG}-windows-aarch64.zip", current)
+        self.assertNotIn(f"Velocetty-{TAG}-windows-aarch64.msi", current)
+        self.assertEqual(len(legacy_expected_packages(TAG)), 10)
+        stale_msi = Package(
+            f"Velocetty-{TAG}-windows-aarch64.msi",
+            "windows",
+            "aarch64",
+            SHA,
+            HASH,
+            True,
+        )
+        packages = matrix()
+        hashes = {item.name: HASH for item in packages}
+        hashes[stale_msi.name] = HASH
+        with self.assertRaisesRegex(ValueError, stale_msi.name):
+            manifest([*packages, stale_msi], hashes, TAG, SHA)
 
     def test_every_proper_subset_is_rejected(self):
         packages = matrix()
@@ -131,10 +150,8 @@ class Policy(unittest.TestCase):
                 replace(release(40 + i), **change)
                 for i, change in enumerate(
                     (
-                        {"draft": True},
-                        {"prerelease": False},
-                        {"marked": False},
-                        {"automation": False},
+                        {"published": False},
+                        {"ownership_confirmed": False},
                         {"tag": TAG + "-manual"},
                         {"assets": ()},
                     )

@@ -5,48 +5,22 @@ The workflow runs cleanup separately. Only the CLI reads GitHub environment valu
 
 import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from artifacts import Upload, upload_set
 from policy import (
-    MARKER,
-    ReleaseRecord,
+    WeeklyRelease,
     managed,
     require,
     validate_owner,
     verify_assets,
     week,
 )
-from release_api import Github, ReleaseApi
-from retention import cleanup
+from release_api import Build, Github, ReleaseApi, release_notes
 
 
-@dataclass(frozen=True)
-class Build:
-    """The initiating workflow run determines every asset and link."""
-
-    repository: str
-    server: str
-    run: str
-    sha: str
-
-
-def release_notes(tag: str, build: Build) -> str:
-    """Identify the build and explain the default stable updater."""
-    repo = f"{build.server}/{build.repository}"
-    return (
-        f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
-        f"[Commit]({repo}/commit/{build.sha}) · [Build and PTY checks]({repo}/actions/runs/{build.run})\n\n"
-        "Select your OS and CPU. Extract the portable archive or use the native installer. "
-        "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
-        f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
-        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
-    )
-
-
-def find(api: ReleaseApi, tag: str) -> ReleaseRecord | None:
+def find(api: ReleaseApi, tag: str) -> WeeklyRelease | None:
     """Reject ambiguous ownership across pages, including duplicate drafts."""
     matches = [r for page in api.pages() for r in page if r.tag == tag]
     require(len(matches) <= 1, f"Multiple releases share the tag: {tag}")
@@ -54,12 +28,16 @@ def find(api: ReleaseApi, tag: str) -> ReleaseRecord | None:
 
 
 def create_draft(api: ReleaseApi, tag: str, build: Build):
-    """Never attach a new draft to a pre-existing tag."""
+    """Check for a conflicting tag immediately before draft creation.
+
+    The check reduces stale reads. The workflow's weekly-publication
+    concurrency group serializes writes across runs.
+    """
     require(not api.tag_exists(tag), f"Tag already exists: {tag}")
     api.create_draft(tag, build.sha, release_notes(tag, build))
 
 
-def ensure_draft(api: ReleaseApi, tag: str, build: Build) -> ReleaseRecord:
+def ensure_draft(api: ReleaseApi, tag: str, build: Build) -> WeeklyRelease:
     """Create only a missing draft. An existing published release is a read-only retry."""
     existing = find(api, tag)
     if existing is None:
@@ -68,42 +46,44 @@ def ensure_draft(api: ReleaseApi, tag: str, build: Build) -> ReleaseRecord:
     if existing is None:
         raise ValueError(f"Missing draft: {tag}")
     validate_owner(existing, build.sha)
-    if existing.draft and api.tag_exists(tag):
+    if not existing.published and api.tag_exists(tag):
         require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
     return existing
 
 
-def checked_release(
-    api: ReleaseApi, original: ReleaseRecord, expected: dict[str, str]
-) -> ReleaseRecord:
-    """A replaced draft or mismatched remote upload must not become visible."""
+def read_original(
+    api: ReleaseApi, original: WeeklyRelease, reason: str
+) -> WeeklyRelease:
+    """Check identity and ownership again after a possible remote change."""
     current = find(api, original.tag)
     if current is None or current.identity != original.identity:
-        raise ValueError(f"Release changed: {original.tag}")
-    validate_owner(current, original.target)
+        raise ValueError(f"{reason}: {original.tag}")
+    validate_owner(current, original.commit)
+    return current
+
+
+def checked_release(
+    api: ReleaseApi, original: WeeklyRelease, expected: dict[str, str]
+) -> WeeklyRelease:
+    """A replaced draft or mismatched remote upload must not become visible."""
+    current = read_original(api, original, "Release changed")
     verify_assets(current, expected)
     return current
 
 
-def restore_published_release(api: ReleaseApi, original: ReleaseRecord) -> None:
+def restore_published_release(api: ReleaseApi, original: WeeklyRelease) -> None:
     """Return only the release published in this attempt to draft state."""
-    current = find(api, original.tag)
-    if current is None or current.identity != original.identity:
-        raise ValueError(f"Cannot safely restore changed release: {original.tag}")
-    validate_owner(current, original.target)
-    if current.draft:
+    current = read_original(api, original, "Cannot safely restore changed release")
+    if not current.published:
         return
 
     api.restore_draft(original.identity)
-    restored = find(api, original.tag)
-    if restored is None or restored.identity != original.identity:
-        raise ValueError(f"Draft restoration changed release: {original.tag}")
-    validate_owner(restored, original.target)
-    require(restored.draft, f"Draft restoration not confirmed: {original.tag}")
+    restored = read_original(api, original, "Draft restoration changed release")
+    require(not restored.published, f"Draft restoration not confirmed: {original.tag}")
 
 
 def publish_draft(
-    api: ReleaseApi, existing: ReleaseRecord, upload: Upload, build: Build
+    api: ReleaseApi, existing: WeeklyRelease, upload: Upload, build: Build
 ):
     """Recheck the uploaded draft and its tag before making it visible."""
     tag = existing.tag
@@ -112,40 +92,34 @@ def publish_draft(
         sums.write_bytes(upload.sums)
         api.upload(tag, (*upload.files, sums))
     staged = checked_release(api, existing, upload.expected)
-    require(staged.draft, f"Draft changed: {tag}")
+    require(not staged.published, f"Draft changed: {tag}")
     if api.tag_exists(tag):
         require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
     api.publish(tag)
 
 
 def publish(api: ReleaseApi, root: Path, tag: str, build: Build):
-    """Validate all ten packages before allowing a single remote mutation."""
+    """Validate the complete weekly matrix before allowing any remote mutation."""
     upload = upload_set(root, tag, build.sha)
     existing = ensure_draft(api, tag, build)
-    if existing.draft:
+    if not existing.published:
         publish_draft(api, existing, upload, build)
     final = checked_release(api, existing, upload.expected)
     if api.target(tag) != build.sha:
-        if existing.draft:
+        if not existing.published:
             restore_published_release(api, existing)
         raise ValueError(f"Moved weekly tag: {tag}")
     require(managed(final), f"Publication not confirmed: {tag}")
 
 
 if __name__ == "__main__":
-    mode, selected = sys.argv[1:]
+    (selected,) = sys.argv[1:]
     week(selected)
     client = Github()
-    if mode == "publish":
-        build = Build(
-            *(
-                os.environ["GITHUB_" + key]
-                for key in ("REPOSITORY", "SERVER_URL", "RUN_ID", "SHA")
-            )
+    build = Build(
+        *(
+            os.environ["GITHUB_" + key]
+            for key in ("REPOSITORY", "SERVER_URL", "RUN_ID", "SHA")
         )
-        publish(client, Path("artifacts"), selected, build)
-    elif mode == "cleanup":
-        summary = os.environ.get("GITHUB_STEP_SUMMARY")
-        cleanup(client, selected, Path(summary) if summary else None)
-    else:
-        raise ValueError("Unknown weekly operation")
+    )
+    publish(client, Path("artifacts"), selected, build)

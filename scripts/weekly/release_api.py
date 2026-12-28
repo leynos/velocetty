@@ -6,16 +6,42 @@ Only this adapter knows the release payload shape and command syntax.
 import json
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from policy import MARKER, ReleaseRecord
+from policy import WeeklyRelease, week
+
+MARKER = "<!-- velocetty:weekly:v1 -->"
+
+
+@dataclass(frozen=True)
+class Build:
+    """The initiating workflow run determines every asset and link."""
+
+    repository: str
+    server: str
+    run: str
+    sha: str
+
+
+def release_notes(tag: str, build: Build) -> str:
+    """Identify the build and explain the default stable updater."""
+    repo = f"{build.server}/{build.repository}"
+    return (
+        f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
+        f"[Commit]({repo}/commit/{build.sha}) · [Build and PTY checks]({repo}/actions/runs/{build.run})\n\n"
+        "Select your OS and CPU. Extract the portable archive or use the native installer. "
+        "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
+        f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
+        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
+    )
 
 
 class ReleaseApi(Protocol):
     """Operations raise subprocess.SubprocessError on CLI failure. Never retry writes implicitly."""
 
-    def pages(self) -> list[list[ReleaseRecord]]: ...
+    def pages(self) -> list[list[WeeklyRelease]]: ...
     def checksum_manifest(self, identity: int) -> str: ...
     def tag_exists(self, tag: str) -> bool: ...
     def target(self, tag: str) -> str: ...
@@ -26,7 +52,7 @@ class ReleaseApi(Protocol):
     def delete(self, tag: str) -> None: ...
 
 
-def release_record(row: dict) -> ReleaseRecord:
+def release_record(row: dict) -> WeeklyRelease:
     """Keep stable release identity and each individual upload, including failed ones."""
     assets = tuple(
         sorted(
@@ -37,14 +63,17 @@ def release_record(row: dict) -> ReleaseRecord:
             for item in row["assets"]
         )
     )
-    return ReleaseRecord(
+    ownership_confirmed = (
+        row["prerelease"] is True
+        and (row.get("author") or {}).get("login") == "github-actions[bot]"
+        and (row.get("body") or "").startswith(MARKER + "\n")
+    )
+    return WeeklyRelease(
         row["id"],
         row["tag_name"],
         row["target_commitish"],
-        row["draft"] is not False,
-        row["prerelease"] is True,
-        (row.get("author") or {}).get("login") == "github-actions[bot]",
-        (row.get("body") or "").startswith(MARKER + "\n"),
+        row["draft"] is False,
+        ownership_confirmed,
         assets,
     )
 

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from policy import MARKER
+from release_api import MARKER
 from test_policy import SHA, TAG, release
 
 # Keep PATH restricted to the fixture. No installed executable or credentials
@@ -63,7 +63,7 @@ def payload(index):
 @unittest.skipUnless(os.name == "posix", "Requires a POSIX executable fixture")
 class OfflineCli(unittest.TestCase):
     def test_seventh_build_removes_oldest_only_and_retry_preserves_six(self):
-        entry = Path(__file__).resolve().with_name("publish.py")
+        entry = Path(__file__).resolve().with_name("retention.py")
         with TemporaryDirectory() as folder:
             root = Path(folder)
             gh = root / "gh"
@@ -74,7 +74,7 @@ class OfflineCli(unittest.TestCase):
             source.write_text(json.dumps(items))
             for _ in range(2):
                 result = subprocess.run(
-                    [sys.executable, str(entry), "cleanup", TAG],
+                    [sys.executable, str(entry), TAG],
                     cwd=root,
                     env={"PATH": folder, "GITHUB_STEP_SUMMARY": "summary"},
                     capture_output=True,

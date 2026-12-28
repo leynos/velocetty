@@ -1,0 +1,73 @@
+"""Reject ambiguous weekly assets before opening the retention write path."""
+
+import unittest
+from dataclasses import replace
+
+from policy import complete, retention, verify_assets, verify_complete
+from retention import run_cleanup, verified_releases
+from test_policy import TAG, release
+from test_publication import FakeReleases, checksum_content
+
+
+class ReleaseEvidence(unittest.TestCase):
+    def setUp(self):
+        self.api = FakeReleases([release(index) for index in range(8)])
+
+    def test_verified_snapshot_does_not_write(self):
+        legacy = release(6, legacy=True)
+        self.api.items[6] = legacy
+        self.api.manifests[legacy.identity] = checksum_content(legacy)
+        snapshot = verified_releases(self.api, TAG)
+        self.assertEqual(snapshot.tag, TAG)
+        self.assertEqual(retention(snapshot.pages, TAG), [legacy, release(7)])
+        self.assertEqual(self.api.changes, [])
+
+    def test_exact_ten_asset_release_remains_verifiable(self):
+        legacy = release(6, legacy=True)
+        self.assertEqual(len(legacy.assets), 11)
+        self.assertTrue(complete(legacy))
+        verify_complete(legacy, checksum_content(legacy))
+
+        removed_msi = replace(
+            legacy,
+            assets=tuple(
+                item
+                for item in legacy.assets
+                if not item[0].endswith("windows-aarch64.msi")
+            ),
+        )
+        self.assertTrue(complete(removed_msi))
+        with self.assertRaisesRegex(ValueError, "Invalid SHA256SUMS"):
+            verify_complete(removed_msi, checksum_content(legacy))
+
+        changed = dict(legacy.assets)
+        arm_msi = next(name for name in changed if name.endswith("windows-aarch64.msi"))
+        changed[arm_msi] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "SHA256SUMS differs"):
+            verify_complete(
+                replace(legacy, assets=tuple(changed.items())), checksum_content(legacy)
+            )
+
+    def test_duplicate_upload_blocks_cleanup_even_with_identical_digest(self):
+        latest = self.api.items[0]
+        repeated = latest.assets[0]
+        duplicate = replace(latest, assets=(*latest.assets, repeated))
+        self.api.items[0] = duplicate
+        self.assertFalse(complete(duplicate))
+        self.assertEqual(retention(self.api.pages(), TAG), [])
+        with self.assertRaisesRegex(ValueError, "duplicate") as raised:
+            verify_assets(duplicate, dict(latest.assets))
+        self.assertIn(repeated[0], str(raised.exception))
+
+    def test_valid_manifest_with_wrong_upload_digest_blocks_every_removal(self):
+        latest = self.api.items[0]
+        assets = dict(latest.assets)
+        assets["SHA256SUMS"] = "sha256:" + "0" * 64
+        self.api.items[0] = replace(latest, assets=tuple(assets.items()))
+        with self.assertRaisesRegex(ValueError, "SHA256SUMS asset digest mismatch"):
+            verify_complete(
+                self.api.items[0], self.api.checksum_manifest(latest.identity)
+            )
+        with self.assertRaisesRegex(ValueError, "SHA256SUMS asset digest mismatch"):
+            run_cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])

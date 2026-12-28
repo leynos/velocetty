@@ -60,11 +60,12 @@ Choose `x86_64` for Intel or AMD 64-bit machines, or `aarch64` for Arm64
 machines, including Apple silicon. Download the matching package and
 `SHA256SUMS` into an empty directory.
 
-| System  | Installer | Portable archive |
-| ------- | --------- | ---------------- |
-| Linux   | RPM       | tar.gz           |
-| Windows | MSI       | ZIP              |
-| macOS   | PKG       | None             |
+| System         | Installer | Portable archive |
+| -------------- | --------- | ---------------- |
+| Linux          | RPM       | tar.gz           |
+| Windows x86-64 | MSI       | ZIP              |
+| Windows Arm64  | None      | ZIP              |
+| macOS          | PKG       | None             |
 
 On Linux, run the following command in the download directory. Check that the
 selected file reports `OK`.

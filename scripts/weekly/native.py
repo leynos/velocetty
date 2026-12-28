@@ -8,32 +8,43 @@ import struct
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
-from xml.etree import ElementTree
+from typing import NamedTuple
 
 from artifacts import digest
-from policy import Package, names
+from policy import Package, names, require
 
-# Both the portable archive and nFPM must consume the same native builder tree.
-LINUX_STAGE = {
-    "x86_64": "dist/linux-unpacked",
-    "aarch64": "dist/linux-arm64-unpacked",
-}
+ProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
-def run(*args):
-    """Stop the native job on a failed installation or shell probe."""
-    subprocess.run(args, check=True, timeout=600)
+class NativePaths(NamedTuple):
+    cache: Path
+    dist: Path
+    weekly: Path
+    electron_dist: Path
 
 
-def run_output(*args: str | Path) -> str:
-    """Capture one read-only installer metadata query."""
-    result = subprocess.run(
-        args, check=True, timeout=600, capture_output=True, text=True
+class InstallerMetadata(NamedTuple):
+    declared_architectures: frozenset[str] | None
+
+
+def run_command(process: ProcessRunner, *args: str | Path) -> None:
+    """Run one checked command through the caller's process adapter."""
+    process(list(args), check=True, timeout=600)
+
+
+def command_output(process: ProcessRunner, *args: str | Path) -> str:
+    """Capture one checked metadata query through the caller's process adapter."""
+    result = process(
+        list(args), check=True, timeout=600, capture_output=True, text=True
     )
-    return result.stdout.strip()
+    output = result.stdout.strip()
+    if not output:
+        raise ValueError(f"Command returned no output: {args[0]}")
+    return output
 
 
 def architecture(path: Path, system: str) -> str:
@@ -72,12 +83,13 @@ def windows_architecture(stream, header: bytes) -> str:
 
 
 @contextmanager
-def extracted(package: Path, folder: Path):
+def extract_package(package: Path, folder: Path, process: ProcessRunner):
     """Unpack portable files or stage the installer payload on the native runner."""
     if package.name.endswith(".tar.gz"):
-        run("tar", "-xzf", package, "-C", folder)
+        run_command(process, "tar", "-xzf", package, "-C", folder)
     elif package.suffix == ".rpm":
-        run(
+        run_command(
+            process,
             "bash",
             "-eo",
             "pipefail",
@@ -90,9 +102,9 @@ def extracted(package: Path, folder: Path):
     elif package.suffix == ".zip":
         shutil.unpack_archive(package, folder)
     elif package.suffix == ".msi":
-        run("msiexec", "/a", package, "/qn", f"TARGETDIR={folder}")
+        run_command(process, "msiexec", "/a", package, "/qn", f"TARGETDIR={folder}")
     else:
-        run("pkgutil", "--expand-full", package, folder / "expanded")
+        run_command(process, "pkgutil", "--expand-full", package, folder / "expanded")
     yield folder
 
 
@@ -171,99 +183,35 @@ def canonical_architecture(value: str) -> str:
         raise ValueError(f"Unsupported installer architecture: {value}") from error
 
 
-def distribution_architectures(
-    distribution: Path,
-) -> frozenset[str] | None:
-    """Read declared host architectures from one PKG Distribution document.
-
-    Example: a document declaring `hostArchitectures="arm64"` returns
-    `frozenset({"aarch64"})`; a document without the field returns `None`.
-    """
-    try:
-        document = ElementTree.parse(distribution)
-    except ElementTree.ParseError as error:
-        raise ValueError(
-            f"Invalid PKG Distribution metadata: {distribution}"
-        ) from error
-    values = tuple(
-        element.attrib["hostArchitectures"]
-        for element in document.iter()
-        if "hostArchitectures" in element.attrib
-    )
-    if not values:
-        return None
-    return frozenset(
-        canonical_architecture(label)
-        for value in values
-        for label in value.replace(",", " ").split()
-    )
-
-
-def pkg_architectures(root: Path) -> frozenset[str] | None:
-    """Read optional host architecture constraints from expanded PKG metadata.
-
-    Example: matching declarations in expanded `Distribution` files return the
-    canonical architecture set; absent declarations return `None`.
-    """
-    distributions = sorted(root.rglob("Distribution"), key=str)
-    if not distributions:
-        return None
-
-    declarations = tuple(
-        architectures
-        for path in distributions
-        if (architectures := distribution_architectures(path)) is not None
-    )
-    if not declarations:
-        return None
-    declared = frozenset().union(*declarations)
-    if not declared:
-        raise ValueError("Empty PKG hostArchitectures field")
-    return declared
-
-
 def installer_architectures(
-    package: Path, system: str, root: Path
-) -> frozenset[str] | None:
-    """Read an installer's architecture field when its format exposes one."""
+    package: Path, system: str, root: Path, process: ProcessRunner
+) -> InstallerMetadata:
+    """Read named installer metadata without printing from the verification unit."""
     suffix = package.suffix.lower()
-    if system == "linux" and suffix == ".rpm":
-        value = run_output("rpm", "-qp", "--qf", "%{ARCH}", package)
-        return frozenset({canonical_architecture(value)})
+    if system == "linux" and suffix in {".rpm", ".deb"}:
+        query = {
+            ".rpm": ("rpm", "-qp", "--qf", "%{ARCH}", package),
+            ".deb": ("dpkg-deb", "-f", package, "Architecture"),
+        }[suffix]
+        value = command_output(process, *query)
+        return InstallerMetadata(frozenset({canonical_architecture(value)}))
     if system == "windows" and suffix == ".msi":
         path = str(package).replace("'", "''")
-        script = (
-            "$installer = New-Object -ComObject WindowsInstaller.Installer; "
-            f"$database = $installer.OpenDatabase('{path}', 0); "
-            "$summary = $database.SummaryInformation(0); "
-            "Write-Output $summary.Property(7)"
+        script = f"$i=New-Object -ComObject WindowsInstaller.Installer; $d=$i.OpenDatabase('{path}',0); $s=$d.SummaryInformation(0); Write-Output $s.Property(7)"
+        value = command_output(
+            process,
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
         )
-        value = run_output(
-            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script
-        )
-        return frozenset({canonical_architecture(value)})
+        return InstallerMetadata(frozenset({canonical_architecture(value)}))
     if system == "macos" and suffix == ".pkg":
-        return pkg_architectures(root)
-    return None
+        from macos_installer import pkg_architectures
 
-
-def verify_installer_architecture(
-    package: Path, system: str, arch: str, root: Path
-) -> bool:
-    """Reject a package metadata field that disagrees with the requested target."""
-    declared = installer_architectures(package, system, root)
-    if declared is None:
-        if system == "macos" and package.suffix.lower() == ".pkg":
-            print(
-                f"No installer architecture metadata in {package}; "
-                "relying on packaged Mach-O headers."
-            )
-        return False
-    if arch not in declared:
-        raise ValueError(
-            f"Wrong installer architecture in {package}: expected {arch}, found {sorted(declared)}"
-        )
-    return True
+        return InstallerMetadata(pkg_architectures(root))
+    return InstallerMetadata(None)
 
 
 def require_linux_sandbox(root: Path) -> Path:
@@ -274,23 +222,23 @@ def require_linux_sandbox(root: Path) -> Path:
     return helpers[0]
 
 
-def verify_snapshots(binary: Path, system: str, arch: str) -> None:
+def verify_snapshots(binary: Path, context: "NativeContext") -> None:
     """Compare both packaged blobs with this native job's intended inputs."""
-    target = {"x86_64": "x64", "aarch64": "arm64"}[arch]
-    source = Path("cache", target)
+    target = {"x86_64": "x64", "aarch64": "arm64"}[context.arch]
+    source = context.paths.cache / target
     folder = binary.parent
-    context = "v8_context_snapshot.bin"
-    if system == "macos":
-        suffix = "arm64" if target == "arm64" else arch
-        context = f"v8_context_snapshot.{suffix}.bin"
+    context_name = "v8_context_snapshot.bin"
+    if context.system == "macos":
+        suffix = "arm64" if target == "arm64" else context.arch
+        context_name = f"v8_context_snapshot.{suffix}.bin"
         folder = (
             binary.parents[1]
             / "Frameworks/Electron Framework.framework/Versions/A/Resources"
         )
     elif target == "arm64":
         # The workflow skips both custom generation and copying on these hosts.
-        source = Path("node_modules/electron/dist")
-    for name in ("snapshot_blob.bin", context):
+        source = context.paths.electron_dist
+    for name in ("snapshot_blob.bin", context_name):
         verify_blob(source / name, folder / name)
 
 
@@ -302,75 +250,150 @@ def verify_blob(source: Path, installed: Path) -> None:
         raise ValueError(f"Unexpected snapshot: {installed}")
 
 
-def smoke(package: Path, system: str, arch: str):
-    """Check each executable architecture and wait for an actual terminal command."""
+def packaged_binary(root: Path, system: str) -> Path:
+    """Find the single launch entry while excluding the separate CLI helper."""
     executable = {"linux": "hyper", "windows": "Hyper.exe", "macos": "Hyper"}[system]
+    candidates = [
+        path
+        for path in root.rglob(executable)
+        if path.is_file() and path.parent.name != "bin"
+    ]
+    if len(candidates) != 1:
+        raise ValueError("Expected one packaged application entry")
+    return candidates[0]
+
+
+def verify_native_payload(root: Path, binary: Path, system: str, arch: str) -> None:
+    """Check helper completeness, Linux sandbox presence and native headers."""
+    modules = [path for path in root.rglob("*.node") if "prebuilds" not in path.parts]
+    helper_name = "bun.exe" if system == "windows" else "bun"
+    helpers = list(root.rglob(helper_name))
+    require(
+        any(path.name in {"pty.node", "conpty.node"} for path in modules)
+        and bool(helpers),
+        "Incomplete native payload",
+    )
+    runtime = linux_runtime(binary) if system == "linux" else binary
+    payloads = native_payloads(root, system)
+    if system == "linux" and require_linux_sandbox(root) not in payloads:
+        raise ValueError("Packaged Chromium sandbox helper is not a native binary")
+    check_architectures(
+        list(dict.fromkeys([runtime, *modules, *helpers, *payloads])), system, arch
+    )
+
+
+def verify_package_contents(
+    root: Path,
+    metadata: InstallerMetadata,
+    context: "NativeContext",
+) -> Path:
+    """Validate extracted payloads, metadata, sandbox and snapshots without launching."""
+    system, arch = context.system, context.arch
+    declared = metadata.declared_architectures
+    if declared is not None and arch not in declared:
+        raise ValueError(f"Wrong installer architecture: {sorted(declared)} not {arch}")
+    binary = packaged_binary(root, system)
+    verify_native_payload(root, binary, system, arch)
+    verify_snapshots(binary, context)
+    return binary
+
+
+def run_package_smoke(binary: Path, context: "NativeContext") -> None:
+    """Launch the checked package through Bun and wait for a PTY command."""
+    prefix = ["xvfb-run", "-a"] if context.system == "linux" else []
+    run_command(context.process, *prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
+
+
+def smoke(package: Path, context: "NativeContext") -> None:
+    """Check a package and launch it except for Linux's installed-package trial."""
     with (
         tempfile.TemporaryDirectory() as folder,
-        extracted(package, Path(folder)) as root,
+        extract_package(package, Path(folder), context.process) as root,
     ):
-        verify_installer_architecture(package, system, arch, root)
-        binaries = [
-            p for p in root.rglob(executable) if p.is_file() and p.parent.name != "bin"
-        ]
-        (binary,) = binaries
-        modules = [p for p in root.rglob("*.node") if "prebuilds" not in p.parts]
-        helpers = list(root.rglob("bun.exe" if system == "windows" else "bun"))
-        if (
-            not any(p.name in {"pty.node", "conpty.node"} for p in modules)
-            or not helpers
-        ):
-            raise ValueError("Incomplete native payload")
-        runtime = linux_runtime(binary) if system == "linux" else binary
-        payloads = native_payloads(root, system)
-        if system == "linux" and require_linux_sandbox(root) not in payloads:
-            raise ValueError("Packaged Chromium sandbox helper is not a native binary")
-        paths = list(dict.fromkeys([runtime, *modules, *helpers, *payloads]))
-        check_architectures(paths, system, arch)
-        verify_snapshots(binary, system, arch)
-        prefix = ["xvfb-run", "-a"] if system == "linux" else []
-        run(*prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
+        metadata = installer_architectures(
+            package, context.system, root, context.process
+        )
+        binary = verify_package_contents(root, metadata, context)
+        if context.system != "linux":
+            run_package_smoke(binary, context)
 
 
-@dataclass(frozen=True)
-class Runner:
+class Runner(NamedTuple):
     """Native build inputs read once at the CLI boundary."""
 
     commit: str
     machine: str
 
 
-def package(dest: Path, arch: str):
+class NativeContext(NamedTuple):
+    system: str
+    arch: str
+    identity: Runner
+    paths: NativePaths
+    process: ProcessRunner
+
+
+def package(dest: Path, context: NativeContext):
     """Stage one installer or archive from the native build tree."""
     if dest.name.endswith(".tar.gz"):
-        run("tar", "-czf", dest, "-C", LINUX_STAGE[arch], ".")
+        build_tree = (
+            context.paths.dist
+            / {
+                "x86_64": "linux-unpacked",
+                "aarch64": "linux-arm64-unpacked",
+            }[context.arch]
+        )
+        run_command(context.process, "tar", "-czf", dest, "-C", build_tree, ".")
     else:
-        (source,) = Path("dist").glob("*" + dest.suffix)
+        (source,) = context.paths.dist.glob("*" + dest.suffix)
         shutil.copyfile(source, dest)
 
 
-def write_receipts(path: Path, packages: list[Package]):
-    """Persist receipts only after every format passes smoke."""
-    path.write_text(json.dumps([asdict(item) for item in packages]), encoding="utf-8")
-
-
-def stage(tag: str, system: str, arch: str, runner: Runner):
+def stage(tag: str, context: NativeContext):
     """Stage the two native formats on Linux or Windows, or the macOS installer."""
     if (
-        runner.machine.lower()
-        not in {"x86_64": ("amd64", "x86_64"), "aarch64": ("arm64", "aarch64")}[arch]
+        context.identity.machine.lower()
+        not in {"x86_64": ("amd64", "x86_64"), "aarch64": ("arm64", "aarch64")}[
+            context.arch
+        ]
     ):
         raise ValueError("Expected native runner")
-    out = Path("target/weekly")
+    out = context.paths.weekly
     out.mkdir(parents=True)
     receipts = []
-    for name in sorted(names(tag, system, arch)):
+    for name in sorted(names(tag, context.system, context.arch)):
         dest = (out / name).resolve()
-        package(dest, arch)
-        smoke(dest, system, arch)
-        receipts.append(Package(name, system, arch, runner.commit, digest(dest), True))
-    write_receipts(out / f"{system}-{arch}.json", receipts)
+        package(dest, context)
+        smoke(dest, context)
+        receipts.append(
+            Package(
+                name,
+                context.system,
+                context.arch,
+                context.identity.commit,
+                digest(dest),
+                True,
+            )
+        )
+    (out / f"{context.system}-{context.arch}.json").write_text(
+        json.dumps([asdict(item) for item in receipts]), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":
-    stage(*sys.argv[1:], runner=Runner(os.environ["GITHUB_SHA"], platform.machine()))
+    root = Path.cwd()
+    paths = NativePaths(
+        root / "cache",
+        root / "dist",
+        root / "target/weekly",
+        root / "node_modules/electron/dist",
+    )
+    system, arch = sys.argv[2:4]
+    context = NativeContext(
+        system,
+        arch,
+        Runner(os.environ["GITHUB_SHA"], platform.machine()),
+        paths,
+        subprocess.run,
+    )
+    stage(sys.argv[1], context)

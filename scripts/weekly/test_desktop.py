@@ -4,7 +4,7 @@ import json
 import subprocess
 import unittest
 import zipfile
-from contextlib import chdir, nullcontext
+from contextlib import chdir
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +14,16 @@ import native
 from artifacts import digest
 from policy import names
 from test_policy import SHA, TAG
+
+
+def native_context(system: str, arch: str, process):
+    paths = native.NativePaths(
+        Path("cache"),
+        Path("dist"),
+        Path("target/weekly"),
+        Path("node_modules/electron/dist"),
+    )
+    return native.NativeContext(system, arch, native.Runner(SHA, arch), paths, process)
 
 
 def binary_header(system: str, arch: str) -> bytes:
@@ -162,7 +172,7 @@ class ProcessRecorder:
     runner_binary_exists: list[bool] = field(default_factory=list)
 
     def run(self, command, **options):
-        self.calls.append((command, dict(options)))
+        self.calls.append((tuple(command), dict(options)))
         if command[0] == "pkgutil":
             write_payload(Path(command[3]), self.system, self.arch)
         elif command[0] == "msiexec":
@@ -193,9 +203,13 @@ def assert_receipt_contract(
         testcase.assertEqual(receipt["checksum"], digest(staged / receipt["name"]))
 
 
-def assert_extraction_contract(testcase: unittest.TestCase, calls: list[tuple]) -> None:
+def assert_extraction_contract(
+    testcase: unittest.TestCase, calls: list[tuple], expected_count: int
+) -> None:
     commands = [command for command, _ in calls if command[0] in {"pkgutil", "msiexec"}]
-    testcase.assertEqual(len(commands), 1)
+    testcase.assertEqual(len(commands), expected_count)
+    if expected_count == 0:
+        return
     command = commands[0]
     if command[0] == "pkgutil":
         testcase.assertEqual(command[:2], ("pkgutil", "--expand-full"))
@@ -238,7 +252,7 @@ class DesktopStaging(unittest.TestCase):
             ("macos", "x86_64", ("pkg",)),
             ("macos", "aarch64", ("pkg",)),
             ("windows", "x86_64", ("msi", "zip")),
-            ("windows", "aarch64", ("msi", "zip")),
+            ("windows", "aarch64", ("zip",)),
         )
         for system, arch, extensions in cases:
             with (
@@ -249,10 +263,10 @@ class DesktopStaging(unittest.TestCase):
                 write_snapshot_sources(system, arch)
                 create_sources(system, arch)
                 recorder = ProcessRecorder(system, arch)
-                with patch.object(native.subprocess, "run", side_effect=recorder.run):
-                    native.stage(TAG, system, arch, native.Runner(SHA, arch))
+                native.stage(TAG, native_context(system, arch, recorder.run))
                 assert_receipt_contract(self, system, arch, len(extensions))
-                assert_extraction_contract(self, recorder.calls)
+                extraction_count = int("pkg" in extensions or "msi" in extensions)
+                assert_extraction_contract(self, recorder.calls, extraction_count)
                 assert_smoke_contract(self, system, recorder, len(extensions))
 
 
@@ -265,15 +279,15 @@ class DesktopPayloadRejections(unittest.TestCase):
             package = Path("fixture.zip")
             zip_payload(payload, package)
             calls = []
-            with (
-                patch.object(
-                    native.subprocess,
-                    "run",
-                    side_effect=lambda *args, **kwargs: calls.append((args[0], kwargs)),
-                ),
-                self.assertRaises(ValueError),
-            ):
-                native.smoke(package.resolve(), "windows", arch)
+
+            def process(command, **options):
+                calls.append((tuple(command), options))
+                raise AssertionError("The zip preflight must not execute a process")
+
+            with self.assertRaises(ValueError):
+                native.smoke(
+                    package.resolve(), native_context("windows", arch, process)
+                )
             return [args for args, _ in calls]
 
     def test_missing_and_malformed_desktop_components_fail_before_launch(self):
@@ -305,13 +319,14 @@ class DesktopPayloadRejections(unittest.TestCase):
             write_payload(
                 payload, system, arch, PayloadFaults(wrong_arch=frozenset({"bun"}))
             )
+            app = native_context(system, arch, lambda *_args, **_kwargs: None)
             with (
-                patch.object(native, "extracted", return_value=nullcontext(payload)),
-                patch.object(native, "run") as run,
+                patch.object(native, "verify_snapshots"),
                 self.assertRaisesRegex(ValueError, "Wrong architecture.*bun"),
             ):
-                native.smoke(Path("fixture.pkg"), system, arch)
-            run.assert_not_called()
+                native.verify_package_contents(
+                    payload, native.InstallerMetadata(None), app
+                )
 
     def test_native_header_decoding_covers_macos_and_windows_architectures(self):
         with TemporaryDirectory() as folder:
@@ -337,7 +352,7 @@ class DesktopCommandFailures(unittest.TestCase):
 
             def process(*args, **kwargs):
                 command = args[0]
-                calls.append((command, kwargs))
+                calls.append((tuple(command), kwargs))
                 if command[0] == "msiexec":
                     target = Path(command[4].removeprefix("TARGETDIR="))
                     write_payload(target, system, arch)
@@ -346,11 +361,8 @@ class DesktopCommandFailures(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, stdout="x64;1033\n")
                 raise subprocess.CalledProcessError(1, command)
 
-            with (
-                patch.object(native.subprocess, "run", side_effect=process),
-                self.assertRaises(subprocess.CalledProcessError),
-            ):
-                native.stage(TAG, system, arch, native.Runner(SHA, arch))
+            with self.assertRaises(subprocess.CalledProcessError):
+                native.stage(TAG, native_context(system, arch, process))
 
             self.assertEqual(calls[-1][0][:2], ("bun", "test/e2e/weekly-smoke.ts"))
             for command, kwargs in calls:

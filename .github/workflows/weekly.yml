@@ -108,13 +108,24 @@ jobs:
             printf '%s\r\n' '@ECHO OFF' 'node "%~dp0\..\node-gyp\bin\node-gyp.js" %*' > node_modules/.bin/node-gyp.cmd
             export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"
           fi
-          bun install --frozen-lockfile
+          # The default postinstall attempts both architectures on an Intel Mac.
+          # Generate only this job's snapshot, so it never runs a foreign mksnapshot.
+          SKIP_V8_SNAPSHOT=1 bun install --frozen-lockfile
+          # Arm builds skip snapshot generation, which otherwise installs the host Electron binary.
+          if [[ $ARCH == arm64 && $SYSTEM != macos ]]; then
+            bun run install-electron
+          else
+            npm_config_arch="$ARCH" bun run v8-snapshot:arch
+          fi
       - name: Calculate consecutive installer versions
         run: python3 scripts/weekly/installer_trial.py versions "$WEEK" >> "$GITHUB_ENV"
-      - name: Build two consecutive installers from this revision
+      - name: Build two consecutive target packages from this revision
         run: |
           set -eu
           bun run build
+          if [[ $SYSTEM == windows ]]; then
+            python3 scripts/weekly/stage_conpty.py "$ARCH"
+          fi
           mkdir -p target/previous
           builder=(bun bin/run-electron-builder.mjs --publish never "--$ARCH")
           case "$SYSTEM" in
@@ -123,8 +134,13 @@ jobs:
               bun bin/package-linux.ts "$ARCH" "$PREVIOUS_WEEK"
               extension=rpm ;;
             windows)
-              "${builder[@]}" --win msi "-c.extraMetadata.version=$PREVIOUS_VERSION"
-              extension=msi ;;
+              if [[ $CPU == aarch64 ]]; then
+                "${builder[@]}" --win zip "-c.extraMetadata.version=$PREVIOUS_VERSION"
+                extension=zip
+              else
+                "${builder[@]}" --win msi "-c.extraMetadata.version=$PREVIOUS_VERSION"
+                extension=msi
+              fi ;;
             macos)
               "${builder[@]}" --mac pkg "-c.extraMetadata.version=$PREVIOUS_VERSION"
               extension=pkg ;;
@@ -132,7 +148,12 @@ jobs:
           mv dist/*."$extension" "target/previous/Velocetty-$PREVIOUS_WEEK-$SYSTEM-$CPU.$extension"
           case "$SYSTEM" in
             linux) bun bin/package-linux.ts "$ARCH" "$WEEK" ;;
-            windows) "${builder[@]}" --win msi zip "-c.extraMetadata.version=$CURRENT_VERSION" ;;
+            windows)
+              if [[ $CPU == aarch64 ]]; then
+                "${builder[@]}" --win zip "-c.extraMetadata.version=$CURRENT_VERSION"
+              else
+                "${builder[@]}" --win msi zip "-c.extraMetadata.version=$CURRENT_VERSION"
+              fi ;;
             macos) "${builder[@]}" --mac pkg "-c.extraMetadata.version=$CURRENT_VERSION" ;;
           esac
           python3 scripts/weekly/native.py "$WEEK" "$SYSTEM" "$CPU"
@@ -168,7 +189,7 @@ jobs:
           pattern: qualification-*
           path: evidence
           merge-multiple: true
-      - name: Match installer evidence to the ten tested packages
+      - name: Match six target proofs to the nine uploaded packages
         env:
           WEEK: ${{ needs.plan.outputs.tag }}
         run: python3 scripts/weekly/qualification.py "$WEEK" "$GITHUB_SHA" artifacts evidence
@@ -190,7 +211,7 @@ jobs:
         with:
           pattern: package-*
           path: artifacts
-      - run: python3 scripts/weekly/publish.py publish "$WEEK"
+      - run: python3 scripts/weekly/publish.py "$WEEK"
         env:
           WEEK: ${{ needs.plan.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -210,7 +231,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
-      - run: python3 scripts/weekly/publish.py cleanup "$WEEK"
+      - run: python3 scripts/weekly/retention.py "$WEEK"
         env:
           WEEK: ${{ needs.plan.outputs.tag }}
           GH_TOKEN: ${{ github.token }}

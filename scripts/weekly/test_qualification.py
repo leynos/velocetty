@@ -1,4 +1,4 @@
-"""Exercise strict weekly installer qualification validation with local fixtures."""
+"""Exercise strict installer and portable weekly qualification with local fixtures."""
 
 import json
 import unittest
@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from policy import ARCHES, FORMATS, Package, names
-from qualification import main, validate_qualification
+from qualification import PortableEvidence, main, validate_qualification
 
 TAG = "weekly-2026-12-28"
 PREVIOUS_TAG = "weekly-2026-12-21"
@@ -51,7 +51,7 @@ class Qualification(unittest.TestCase):
                 installer = next(
                     item
                     for item in package_records
-                    if item["name"].endswith(self._extension(platform))
+                    if item["name"].endswith(self._extension(platform, arch))
                 )
                 record = {
                     "tag": TAG,
@@ -59,26 +59,44 @@ class Qualification(unittest.TestCase):
                     "platform": platform,
                     "arch": arch,
                     "previous_tag": PREVIOUS_TAG,
-                    "installed": True,
-                    "removed": True,
-                    "upgraded_from": "4.0.0-weekly-20261221",
-                    "upgrade_succeeded": True,
-                    "pty_smoke": True,
                     "signature": {
                         "state": "unsigned",
                         "disclosure": "Unsigned in qualification.",
                     },
-                    "installer": {
-                        "name": installer["name"],
-                        "sha256": installer["checksum"],
-                    },
                 }
+                if platform == "windows" and arch == "aarch64":
+                    record.update(
+                        delivery="portable",
+                        extracted=True,
+                        cleaned_up=True,
+                        launch_succeeded=True,
+                        pty_smoke=True,
+                        package={
+                            "name": installer["name"],
+                            "sha256": installer["checksum"],
+                        },
+                    )
+                else:
+                    record.update(
+                        delivery="installer",
+                        installed=True,
+                        removed=True,
+                        upgraded_from="4.0.0-weekly-20261221",
+                        upgrade_succeeded=True,
+                        pty_smoke=True,
+                        installer={
+                            "name": installer["name"],
+                            "sha256": installer["checksum"],
+                        },
+                    )
                 records[receipt_name] = record
                 self._write_evidence(receipt_name, record)
         return records
 
     @staticmethod
-    def _extension(platform):
+    def _extension(platform, arch):
+        if platform == "windows" and arch == "aarch64":
+            return ".zip"
         return {"linux": ".rpm", "windows": ".msi", "macos": ".pkg"}[platform]
 
     def _write_evidence(self, name, record):
@@ -89,18 +107,28 @@ class Qualification(unittest.TestCase):
             TAG, COMMIT, self.package_root, self.evidence_root
         )
 
+    @staticmethod
+    def _target_record(records, platform, arch=None):
+        return next(
+            record
+            for record in records
+            if record.platform == platform and (arch is None or record.arch == arch)
+        )
+
     def _replace_record(self, filename, **changes):
         changed = {**self.records[filename], **changes}
         self._write_evidence(filename, changed)
 
-    def test_six_target_records_match_uploaded_installers(self):
+    def test_receipts_cover_all_six_upload_targets(self):
         records = self._validate()
         self.assertEqual(len(records), 6)
         self.assertEqual(
             {(record.platform, record.arch) for record in records},
             {(platform, arch) for platform in FORMATS for arch in ARCHES},
         )
-        linux = next(record for record in records if record.platform == "linux")
+
+    def test_linux_receipt_proves_installer_lifecycle_and_pty_smoke(self):
+        linux = self._target_record(self._validate(), "linux")
         self.assertTrue(
             linux.installed
             and linux.removed
@@ -108,6 +136,19 @@ class Qualification(unittest.TestCase):
             and linux.pty_smoke
         )
         self.assertTrue(linux.installer_name.endswith(".rpm"))
+
+    def test_windows_arm64_receipt_proves_portable_smoke_without_installer_claims(self):
+        portable = self._target_record(self._validate(), "windows", "aarch64")
+        self.assertIsInstance(portable, PortableEvidence)
+        self.assertEqual(portable.delivery, "portable")
+        self.assertTrue(
+            portable.extracted
+            and portable.cleaned_up
+            and portable.launch_succeeded
+            and portable.pty_smoke
+        )
+        self.assertTrue(portable.package_name.endswith(".zip"))
+        self.assertFalse(hasattr(portable, "upgrade_succeeded"))
 
     def test_cli_accepts_the_agreed_tag_commit_and_directory_arguments(self):
         output = StringIO()
@@ -122,7 +163,7 @@ class Qualification(unittest.TestCase):
             )
         self.assertEqual(
             output.getvalue(),
-            f"Validated 6 installer qualification targets for {TAG}\n",
+            f"Validated 6 package qualification targets for {TAG}\n",
         )
 
     def test_signed_receipt_keeps_verification_details_in_disclosure(self):
@@ -169,10 +210,10 @@ class Qualification(unittest.TestCase):
         for changes, message in (
             ({"tag": "weekly-2026-12-21"}, "Wrong weekly tag"),
             ({"commit": "b" * 40}, "Wrong commit"),
-            ({"arch": "aarch64"}, "Wrong target filename"),
+            ({"platform": "macos"}, "Wrong target filename"),
             (
                 {"installer": {"name": "wrong.msi", "sha256": "a" * 64}},
-                "Wrong installer package",
+                "Wrong package for target",
             ),
             (
                 {
@@ -181,7 +222,7 @@ class Qualification(unittest.TestCase):
                         "sha256": "0" * 64,
                     }
                 },
-                "differs from package upload",
+                "Package digest differs from upload",
             ),
         ):
             with self.subTest(message=message):
@@ -209,6 +250,26 @@ class Qualification(unittest.TestCase):
                     self._replace_record(filename, **{field: invalid})
                     with self.assertRaisesRegex(ValueError, "Qualification failed"):
                         self._validate()
+
+    def test_portable_target_is_not_misreported_as_an_installer_upgrade(self):
+        filename = "windows-aarch64.json"
+        original = self.records[filename]
+        for changes, message in (
+            ({"delivery": "installer"}, "Wrong delivery kind"),
+            ({"extracted": False}, "Qualification failed"),
+            ({"cleaned_up": False}, "Qualification failed"),
+            ({"launch_succeeded": False}, "Qualification failed"),
+            ({"upgrade_succeeded": True}, "unexpected fields"),
+            (
+                {"package": {"name": "wrong.msi", "sha256": "a" * 64}},
+                "Wrong package for target",
+            ),
+        ):
+            with self.subTest(message=message):
+                self._write_evidence(filename, original)
+                self._replace_record(filename, **changes)
+                with self.assertRaisesRegex(ValueError, message):
+                    self._validate()
 
     def test_signature_state_and_nonempty_disclosure_are_required(self):
         filename = "macos-x86_64.json"

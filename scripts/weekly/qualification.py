@@ -1,12 +1,12 @@
-"""Validate offline installer qualification receipts.
+"""Validate offline native installer and portable package evidence.
 
 Example::
 
     python3 scripts/weekly/qualification.py weekly-2026-12-28 <commit> artifacts qualification-evidence
 
-The validator confirms six target records and ties each tested installer to
-the package upload receipts. It does not perform installation or signature
-verification.
+The validator confirms six target records and ties each tested package to the
+upload receipts. Windows ARM64 records portable extraction and smoke evidence
+without claiming installer lifecycle qualification.
 """
 
 import json
@@ -17,31 +17,41 @@ from datetime import timedelta
 from pathlib import Path
 
 from artifacts import Upload, upload_set
-from policy import ARCHES, FORMATS, require, week
+from policy import ARCHES, FORMATS, names, require, week
 
-INSTALLER_FORMATS = {"linux": "rpm", "windows": "msi", "macos": "pkg"}
-RECEIPT_KEYS = {
+COMMON_RECEIPT_KEYS = {
     "tag",
     "commit",
     "platform",
     "arch",
     "previous_tag",
+    "delivery",
+    "signature",
+}
+INSTALLER_RECEIPT_KEYS = COMMON_RECEIPT_KEYS | {
     "installed",
     "removed",
     "upgraded_from",
     "upgrade_succeeded",
     "pty_smoke",
-    "signature",
     "installer",
+}
+PORTABLE_RECEIPT_KEYS = COMMON_RECEIPT_KEYS | {
+    "extracted",
+    "cleaned_up",
+    "launch_succeeded",
+    "pty_smoke",
+    "package",
 }
 
 
 @dataclass(frozen=True)
-class TargetEvidence:
+class InstallerEvidence:
     """The validated install and upgrade observations for one native target."""
 
     platform: str
     arch: str
+    delivery: str
     previous_tag: str
     upgraded_from: str
     installed: bool
@@ -52,6 +62,38 @@ class TargetEvidence:
     disclosure: str
     installer_name: str
     installer_sha256: str
+
+
+@dataclass(frozen=True)
+class PortableEvidence:
+    """The extracted ZIP launch and cleanup observations for one target."""
+
+    platform: str
+    arch: str
+    delivery: str
+    previous_tag: str
+    extracted: bool
+    cleaned_up: bool
+    launch_succeeded: bool
+    pty_smoke: bool
+    signature_state: str
+    disclosure: str
+    package_name: str
+    package_sha256: str
+
+
+TargetEvidence = InstallerEvidence | PortableEvidence
+
+
+@dataclass(frozen=True)
+class PackageValidationContext:
+    """Identity and digest index used to validate one uploaded package."""
+
+    tag: str
+    platform: str
+    arch: str
+    package_hashes: dict[str, str]
+    label: str
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -89,15 +131,17 @@ def _true(value: object, label: str) -> bool:
     return True
 
 
-def _json_object(path: Path, keys: set[str], label: str) -> dict[str, object]:
-    """Read a strict JSON object and preserve a useful source label on errors."""
+def _json_object(path: Path, label: str) -> dict[str, object]:
+    """Read a unique-key JSON object and preserve its source on errors."""
     try:
         value = json.loads(
             path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object
         )
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(f"Invalid {label}: {path.name}") from error
-    return _object(value, keys, label)
+    if type(value) is not dict:
+        raise ValueError(f"Invalid {label}: expected an object")
+    return value
 
 
 def _expected_previous_tag(tag: str) -> str:
@@ -105,10 +149,60 @@ def _expected_previous_tag(tag: str) -> str:
     return f"weekly-{week(tag) - timedelta(days=7)}"
 
 
-def _expected_installer(tag: str, platform: str, arch: str) -> str:
-    """Select the installable format for a platform and CPU target."""
-    extension = INSTALLER_FORMATS[platform]
-    return f"Velocetty-{tag}-{platform}-{arch}.{extension}"
+def _delivery(platform: str, arch: str) -> str:
+    """Windows ARM64 is qualified as a portable archive, not an installer."""
+    return "portable" if platform == "windows" and arch == "aarch64" else "installer"
+
+
+def _expected_package(tag: str, platform: str, arch: str) -> str:
+    """Select the one package whose native runner produced this receipt."""
+    names_for_target = names(tag, platform, arch)
+    if platform == "windows" and arch == "x86_64":
+        suffix = ".msi"
+    elif platform == "linux":
+        suffix = ".rpm"
+    elif platform == "macos":
+        suffix = ".pkg"
+    else:
+        suffix = ".zip"
+    matches = sorted(name for name in names_for_target if name.endswith(suffix))
+    require(len(matches) == 1, f"No unique target package: {platform}-{arch}")
+    return matches[0]
+
+
+def _signature(data: dict[str, object], label: str) -> tuple[str, str]:
+    """Require a disclosed signature state without adding a parallel field."""
+    signature = _object(
+        data["signature"], {"state", "disclosure"}, f"{label} signature"
+    )
+    state = _string(signature["state"], f"{label} signature state")
+    require(state in {"signed", "unsigned"}, f"Invalid signature state: {label}")
+    disclosure = _string(signature["disclosure"], f"{label} signature disclosure")
+    return state, disclosure
+
+
+def _uploaded_package(
+    data: dict[str, object],
+    key: str,
+    context: PackageValidationContext,
+) -> tuple[str, str]:
+    """Tie the named installer or portable archive to its uploaded digest."""
+    package = _object(data[key], {"name", "sha256"}, f"{context.label} package")
+    package_name = _string(package["name"], f"{context.label} package name")
+    package_sha256 = _string(package["sha256"], f"{context.label} package SHA-256")
+    require(
+        re.fullmatch(r"[0-9a-f]{64}", package_sha256),
+        f"Invalid package SHA-256: {context.label}",
+    )
+    require(
+        package_name == _expected_package(context.tag, context.platform, context.arch),
+        f"Wrong package for target: {context.label}",
+    )
+    require(
+        context.package_hashes.get(package_name) == f"sha256:{package_sha256}",
+        f"Package digest differs from upload: {context.label}",
+    )
+    return package_name, package_sha256
 
 
 def _read_target(
@@ -117,66 +211,66 @@ def _read_target(
     commit: str,
     package_hashes: dict[str, str],
 ) -> TargetEvidence:
-    """Validate one target record against the matching uploaded package."""
-    data = _json_object(path, RECEIPT_KEYS, "qualification receipt")
-    receipt_tag = _string(data["tag"], f"{path.name} tag")
-    receipt_commit = _string(data["commit"], f"{path.name} commit")
-    platform = _string(data["platform"], f"{path.name} platform")
-    arch = _string(data["arch"], f"{path.name} arch")
+    """Validate one installer or portable record against the uploaded package."""
+    data = _json_object(path, "qualification receipt")
+    receipt_tag = _string(data.get("tag"), f"{path.name} tag")
+    receipt_commit = _string(data.get("commit"), f"{path.name} commit")
+    platform = _string(data.get("platform"), f"{path.name} platform")
+    arch = _string(data.get("arch"), f"{path.name} arch")
     require(receipt_tag == tag, f"Wrong weekly tag: {path.name}")
     require(receipt_commit == commit, f"Wrong commit: {path.name}")
     require(platform in FORMATS and arch in ARCHES, f"Unsupported target: {path.name}")
+    delivery = _string(data.get("delivery"), f"{path.name} delivery")
+    expected_delivery = _delivery(platform, arch)
+    require(delivery == expected_delivery, f"Wrong delivery kind: {path.name}")
     require(
         path.name == f"{platform}-{arch}.json", f"Wrong target filename: {path.name}"
     )
+    keys = PORTABLE_RECEIPT_KEYS if delivery == "portable" else INSTALLER_RECEIPT_KEYS
+    data = _object(data, keys, "qualification receipt")
 
     previous_tag = _string(data["previous_tag"], f"{path.name} previous_tag")
     require(
         previous_tag == _expected_previous_tag(tag),
         f"Expected the previous Monday tag: {path.name}",
     )
-    upgraded_from = _string(data["upgraded_from"], f"{path.name} upgraded_from")
-    installed = _true(data["installed"], f"{path.name} installation")
-    removed = _true(data["removed"], f"{path.name} removal")
-    upgrade_succeeded = _true(data["upgrade_succeeded"], f"{path.name} upgrade")
+    signature_state, disclosure = _signature(data, path.name)
+    package_key = "package" if delivery == "portable" else "installer"
+    package_name, package_sha256 = _uploaded_package(
+        data,
+        package_key,
+        PackageValidationContext(tag, platform, arch, package_hashes, path.name),
+    )
     pty_smoke = _true(data["pty_smoke"], f"{path.name} PTY smoke")
-
-    signature = _object(
-        data["signature"], {"state", "disclosure"}, f"{path.name} signature"
-    )
-    signature_state = _string(signature["state"], f"{path.name} signature state")
-    require(
-        signature_state in {"signed", "unsigned"},
-        f"Invalid signature state: {path.name}",
-    )
-    disclosure = _string(signature["disclosure"], f"{path.name} signature disclosure")
-
-    installer = _object(data["installer"], {"name", "sha256"}, f"{path.name} installer")
-    installer_name = _string(installer["name"], f"{path.name} installer name")
-    installer_sha256 = _string(installer["sha256"], f"{path.name} installer SHA-256")
-    require(
-        re.fullmatch(r"[0-9a-f]{64}", installer_sha256),
-        f"Invalid installer SHA-256: {path.name}",
-    )
-    expected_name = _expected_installer(tag, platform, arch)
-    require(installer_name == expected_name, f"Wrong installer package: {path.name}")
-    require(
-        package_hashes.get(installer_name) == f"sha256:{installer_sha256}",
-        f"Installer digest differs from package upload: {path.name}",
-    )
-    return TargetEvidence(
+    if delivery == "portable":
+        return PortableEvidence(
+            platform,
+            arch,
+            delivery,
+            previous_tag,
+            _true(data["extracted"], f"{path.name} extraction"),
+            _true(data["cleaned_up"], f"{path.name} cleanup"),
+            _true(data["launch_succeeded"], f"{path.name} launch"),
+            pty_smoke,
+            signature_state,
+            disclosure,
+            package_name,
+            package_sha256,
+        )
+    return InstallerEvidence(
         platform,
         arch,
+        delivery,
         previous_tag,
-        upgraded_from,
-        installed,
-        removed,
-        upgrade_succeeded,
+        _string(data["upgraded_from"], f"{path.name} upgraded_from"),
+        _true(data["installed"], f"{path.name} installation"),
+        _true(data["removed"], f"{path.name} removal"),
+        _true(data["upgrade_succeeded"], f"{path.name} upgrade"),
         pty_smoke,
         signature_state,
         disclosure,
-        installer_name,
-        installer_sha256,
+        package_name,
+        package_sha256,
     )
 
 
@@ -237,7 +331,7 @@ def validate_qualification(
     package_root: Path,
     evidence_root: Path,
 ) -> tuple[TargetEvidence, ...]:
-    """Validate all six installers and their exact uploaded package digests.
+    """Validate all six target records and their exact uploaded package digests.
 
     Example: `validate_qualification(tag, sha, artifacts, evidence)` returns six
     target records or raises `ValueError` before publication can use the evidence.
@@ -257,7 +351,7 @@ def main(arguments: list[str]) -> None:
     records = validate_qualification(
         tag, commit, Path(package_root), Path(evidence_root)
     )
-    print(f"Validated {len(records)} installer qualification targets for {tag}")
+    print(f"Validated {len(records)} package qualification targets for {tag}")
 
 
 if __name__ == "__main__":

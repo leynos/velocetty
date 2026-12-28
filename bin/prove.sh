@@ -137,7 +137,9 @@ scan_for_trust_constructs() {
   if [[ "$file" != *.dfy.gen ]]; then
     # `-H` keeps the `file:line:content` shape the caller strips, even though
     # only one file is searched.
-    grep -HnE "$trust_pattern" "$file" || true
+    local status=0
+    grep -HnE "$trust_pattern" "$file" || status=$?
+    ((status <= 1)) || fail "Could not scan trust constructs in '${file}'."
     return
   fi
   awk -v pattern="$trust_pattern" '
@@ -155,7 +157,8 @@ scan_for_trust_constructs() {
 # escaping the trust-construct scan.
 list_proof_artefacts() {
   local entry source base candidate
-  while IFS= read -r entry; do
+  # With pipefail, a failed list read reaches the caller even after partial output.
+  read_entries | while IFS= read -r entry; do
     read -r source _ <<<"$entry"
     base="${source%.ts}"
     for candidate in "${base}.dfy" "${base}.dfy.gen"; do
@@ -163,29 +166,48 @@ list_proof_artefacts() {
         printf '%s\n' "$candidate"
       fi
     done
-  done < <(read_entries)
+  done
 }
 
 check_forbidden_trust_constructs() {
   # A `while read` loop rather than `mapfile`, which is a bash 4 builtin:
   # macOS still ships bash 3.2, and this guard must run there too.
-  local matches='' file found
+  local matches='' file found artefacts
+  artefacts="$(list_proof_artefacts)" ||
+    fail "Could not list proof artefacts for the trust scan."
+  [[ -n "$artefacts" ]] ||
+    fail "No proof artefacts were available for the trust scan."
   while IFS= read -r file; do
-    found="$(scan_for_trust_constructs "$file")"
+    found="$(scan_for_trust_constructs "$file")" ||
+      fail "Could not scan trust constructs in '${file}'."
     if [[ -n "$found" ]]; then
       matches+="$found"$'\n'
     fi
-  done < <(list_proof_artefacts)
-  if [[ -n "$matches" ]]; then
-    # `emptyUserKeymaps` is the single admitted axiom; every other trust
-    # construct makes the proof vacuous.
-    local offending
-    offending="$(printf '%s\n' "$matches" | sed -E 's/^[^:]+:[0-9]+://' |
-      grep -vxF -f <(printf '%s\n' "${trusted_axiom_lines[@]}") || true)"
-    if [[ -n "$offending" ]]; then
-      printf '%s\n' "$offending" >&2
-      fail "Forbidden Dafny trust construct found; only the admitted axioms may be used."
+  done <<<"$artefacts"
+  [[ -n "$matches" ]] || return 0
+
+  # Compare each complete line in Bash. Git Bash can fail to open a
+  # process-substitution file; treating grep's error status as "no unmatched
+  # lines" would let an unadmitted axiom through.
+  local match source_line trusted is_admitted offending=''
+  while IFS= read -r match; do
+    [[ -n "$match" ]] || continue
+    source_line="${match#*:}"
+    source_line="${source_line#*:}"
+    is_admitted=false
+    for trusted in "${trusted_axiom_lines[@]}"; do
+      if [[ "$source_line" == "$trusted" ]]; then
+        is_admitted=true
+        break
+      fi
+    done
+    if [[ "$is_admitted" == false ]]; then
+      offending+="$source_line"$'\n'
     fi
+  done <<<"$matches"
+  if [[ -n "$offending" ]]; then
+    printf '%s' "$offending" >&2
+    fail "Forbidden Dafny trust construct found; only the admitted axioms may be used."
   fi
 }
 

@@ -1,11 +1,22 @@
 """Reconfirm weekly ownership, evidence and tag targets before each removal."""
 
+import os
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 
-from policy import ReleaseRecord, complete, managed, require, retention, verify_complete
-from release_api import ReleaseApi
+from policy import (
+    WeeklyRelease,
+    complete,
+    managed,
+    require,
+    retention,
+    verify_complete,
+    week,
+)
+from release_api import Github, ReleaseApi
 
 
 def report(message: str, summary: Path | None):
@@ -16,9 +27,15 @@ def report(message: str, summary: Path | None):
             print("    " + message, file=stream)
 
 
-def confirmed_pages(api: ReleaseApi, tag: str):
+@dataclass(frozen=True)
+class VerifiedReleases:
+    tag: str
+    pages: tuple[tuple[WeeklyRelease, ...], ...]
+
+
+def verified_releases(api: ReleaseApi, tag: str) -> VerifiedReleases:
     """Cleanup-only dispatch must independently confirm the selected published week."""
-    pages = api.pages()
+    pages = tuple(tuple(page) for page in api.pages())
     matches = [r for r in chain.from_iterable(pages) if r.tag == tag]
     require(
         len(matches) == 1 and managed(matches[0]), f"Publication not confirmed: {tag}"
@@ -33,25 +50,31 @@ def confirmed_pages(api: ReleaseApi, tag: str):
             continue
         verify_complete(release, api.checksum_manifest(release.identity))
         verified.add(release)
-    require(api.target(tag) == latest.target, f"Moved weekly tag: {tag}")
-    return pages
+    require(api.target(tag) == latest.commit, f"Moved weekly tag: {tag}")
+    return VerifiedReleases(tag, pages)
 
 
-def remove(api: ReleaseApi, old: ReleaseRecord, latest: str, summary: Path | None):
-    """Recalculate eligibility to protect against concurrent edits and stale snapshots."""
-    pages = confirmed_pages(api, latest)
+def remove(
+    api: ReleaseApi, old: WeeklyRelease, latest: str, notify: Callable[[str], None]
+):
+    """Recheck eligibility to reduce stale-snapshot risk.
+
+    The weekly-publication concurrency group serializes workflow runs.
+    A re-read cannot prevent a concurrent external edit.
+    """
+    pages = verified_releases(api, latest).pages
     matches = [r for r in chain.from_iterable(pages) if r.tag == old.tag]
     require(matches == [old], f"Candidate changed: {old.tag}")
     require(old in retention(pages, latest), f"Retention changed: {old.tag}")
-    require(api.target(old.tag) == old.target, f"Moved weekly tag: {old.tag}")
+    require(api.target(old.tag) == old.commit, f"Moved weekly tag: {old.tag}")
     # A release can disappear before its tag. Preserve evidence for a
     # maintainer even when the runner is interrupted between these writes.
-    report(f"{old.tag}: deleting release {old.identity} at {old.target}", summary)
+    notify(f"{old.tag}: deleting release {old.identity} at {old.commit}")
     api.delete(old.tag)
     require(not api.tag_exists(old.tag), f"Check orphaned weekly tag: {old.tag}")
 
 
-def preservation_reason(release: ReleaseRecord, latest: str) -> str:
+def preservation_reason(release: WeeklyRelease, latest: str) -> str:
     if not managed(release):
         return "skipped (unmanaged or draft)"
     if not complete(release):
@@ -61,13 +84,34 @@ def preservation_reason(release: ReleaseRecord, latest: str) -> str:
     return "kept (protected by retention)"
 
 
-def cleanup(api: ReleaseApi, tag: str, summary: Path | None = None):
-    """Only remove older managed releases after six complete successes remain."""
-    pages = confirmed_pages(api, tag)
-    candidates = retention(pages, tag)
-    for release in chain.from_iterable(pages):
+def cleanup(
+    api: ReleaseApi, snapshot: VerifiedReleases, notify: Callable[[str], None]
+) -> list[str]:
+    """Emit decisions before writes so interrupted runs leave an audit trail."""
+    decisions = []
+
+    def record(message: str) -> None:
+        decisions.append(message)
+        notify(message)
+
+    candidates = retention(snapshot.pages, snapshot.tag)
+    for release in chain.from_iterable(snapshot.pages):
         if release not in candidates:
-            report(f"{release.tag}: {preservation_reason(release, tag)}", summary)
+            record(f"{release.tag}: {preservation_reason(release, snapshot.tag)}")
     for old in candidates:
-        remove(api, old, tag, summary)
-        report(f"{old.tag}: removed (older than six complete weeklies)", summary)
+        remove(api, old, snapshot.tag, record)
+        record(f"{old.tag}: removed (older than six complete weeklies)")
+    return decisions
+
+
+def run_cleanup(api: ReleaseApi, tag: str, summary: Path | None = None):
+    """Connect the read-only preflight and removal command to the CLI reporter."""
+    week(tag)
+    snapshot = verified_releases(api, tag)
+    return cleanup(api, snapshot, lambda message: report(message, summary))
+
+
+if __name__ == "__main__":
+    (selected,) = sys.argv[1:]
+    output = os.environ.get("GITHUB_STEP_SUMMARY")
+    run_cleanup(Github(), selected, Path(output) if output else None)

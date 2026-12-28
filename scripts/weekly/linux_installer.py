@@ -1,12 +1,26 @@
-"""Exercise RPM transactions in Fedora and launch the upgraded payload on the host."""
+"""Qualify Fedora RPM upgrades and sandboxed Debian launches on hosted VMs."""
 
+import os
+import platform
+import stat
+import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
-from native import run, run_output
+from artifacts import digest
+from native import (
+    ProcessRunner,
+    command_output,
+    extract_package,
+    installer_architectures,
+    run_command,
+)
 from policy import require
 
 IMAGE = "quay.io/fedora/fedora:43"
+INSTALL_ROOT = Path("/opt/Hyper")
 TRANSACTION = """
 set -euo pipefail
 dnf -y -q install gtk3 libnotify nss libXScrnSaver libXtst xdg-utils at-spi2-core libuuid alsa-lib mesa-libgbm
@@ -24,18 +38,75 @@ test ! -e /usr/share/applications/hyper.desktop
 """
 
 
-def rpm_version(package: Path, arch: str) -> str:
-    """Check the name and architecture before passing a local RPM to Fedora."""
+class LinuxPaths(NamedTuple):
+    dist: Path
+    install_root: Path
+
+
+class RpmTransaction(NamedTuple):
+    previous: Path
+    current: Path
+    versions: tuple[str, str]
+
+
+class LinuxTrialPorts(NamedTuple):
+    process: ProcessRunner
+    paths: LinuxPaths
+    sandbox_stat: Callable[[Path], os.stat_result]
+
+
+def _require_disposable_runner(environment: dict[str, str]) -> None:
+    """Require an ordinary user in this repository's explicit hosted trial."""
+    require(platform.system() == "Linux", "Requires a Linux qualification runner")
+    require(environment.get("GITHUB_ACTIONS") == "true", "Requires GitHub Actions")
+    require(environment.get("CI") == "true", "Requires a CI runner")
+    require(
+        environment.get("WEEKLY_RUNNER_ENVIRONMENT") == "github-hosted",
+        "Requires a disposable GitHub-hosted VM",
+    )
+    require(
+        environment.get("WEEKLY_INSTALL_TRIAL") == "true", "Installer trial not enabled"
+    )
+    require(environment.get("RUNNER_OS") == "Linux", "Wrong operating system")
+    require(
+        all(
+            environment.get(key)
+            for key in ("GITHUB_RUN_ID", "GITHUB_WORKSPACE", "RUNNER_TEMP")
+        ),
+        "Missing hosted-runner identity",
+    )
+    require(os.geteuid() != 0, "The sandbox qualification must run as an ordinary user")
+
+
+def rpm_version(package: Path, arch: str, process: ProcessRunner) -> str:
+    """Check RPM name and architecture before passing a local package to Fedora."""
     spec = "%{NAME} %{ARCH} %{VERSION}"
-    name, cpu, version = run_output("rpm", "-qp", "--qf", spec, package).split()
+    name, cpu, version = command_output(
+        process, "rpm", "-qp", "--qf", spec, package
+    ).split()
     require((name, cpu) == ("hyper", arch), "Unexpected RPM target")
     return version
 
 
-def transaction(previous: Path, current: Path, versions: tuple[str, str], folder: Path):
-    """Export only the verified upgraded tree and always destroy the container."""
-    old, new = versions
-    container = run_output(
+def _current_debian_package(dist: Path, arch: str) -> Path:
+    """Select the unique current Debian side effect for the native build tree."""
+    label = {"x86_64": "x64", "aarch64": "arm64"}.get(arch)
+    require(label is not None, "Unsupported Linux architecture")
+    candidates = tuple(dist.glob(f"Hyper-*-{label}.deb"))
+    require(
+        len(candidates) == 1
+        and candidates[0].is_file()
+        and not candidates[0].is_symlink(),
+        f"Expected one current {label} Debian package in {dist}",
+    )
+    return candidates[0]
+
+
+def transaction(request: RpmTransaction, folder: Path, process: ProcessRunner) -> None:
+    """Export only the verified upgraded RPM tree and always destroy Fedora."""
+    old, new = request.versions
+    container = command_output(
+        process,
         "docker",
         "create",
         "--entrypoint",
@@ -49,28 +120,202 @@ def transaction(previous: Path, current: Path, versions: tuple[str, str], folder
     ).strip()
     require(bool(container), "Missing container ID")
     try:
-        run("docker", "cp", previous, f"{container}:/previous.rpm")
-        run("docker", "cp", current, f"{container}:/current.rpm")
-        run("docker", "start", "--attach", container)
-        status = run_output(
-            "docker", "inspect", "--format", "{{.State.ExitCode}}", container
+        run_command(
+            process, "docker", "cp", request.previous, f"{container}:/previous.rpm"
         )
-        require(status.strip() == "0", "Fedora transaction failed")
-        run("docker", "cp", f"{container}:/upgraded", folder / "Hyper")
+        run_command(
+            process, "docker", "cp", request.current, f"{container}:/current.rpm"
+        )
+        run_command(process, "docker", "start", "--attach", container)
+        status = command_output(
+            process, "docker", "inspect", "--format", "{{.State.ExitCode}}", container
+        )
+        require(status == "0", "Fedora transaction failed")
+        run_command(process, "docker", "cp", f"{container}:/upgraded", folder / "Hyper")
     finally:
-        run("docker", "rm", "--force", container)
+        run_command(process, "docker", "rm", "--force", container)
 
 
-def qualify(previous: Path, current: Path, arch: str) -> dict:
-    """Test the installed bytes under Xvfb without granting Docker extra privileges."""
-    old = rpm_version(previous, arch)
-    new = rpm_version(current, arch)
+def _installed(process: ProcessRunner) -> bool:
+    result = process(
+        ["dpkg-query", "-W", "--showformat=${Status}", "hyper"],
+        check=False,
+        timeout=60,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == 0:
+        return result.stdout.strip() == "install ok installed"
+    if result.returncode == 1:
+        return False
+    raise subprocess.CalledProcessError(
+        result.returncode, result.args, result.stdout, result.stderr
+    )
+
+
+def _verify_sandbox(path: Path, stat_path=os.lstat) -> None:
+    """Require the installed helper to have the Chromium setuid contract."""
+    info = stat_path(path)
+    require(stat.S_ISREG(info.st_mode), f"Invalid installed sandbox helper: {path}")
+    require(
+        (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (0, 0, 0o4755),
+        f"Installed sandbox helper must be root:root mode 4755: {path}",
+    )
+
+
+def _tree_nodes(root: Path) -> dict[Path, Path]:
+    require(not root.is_symlink() and root.is_dir(), f"Invalid package tree: {root}")
+    return {path.relative_to(root): path for path in root.rglob("*")}
+
+
+def _compare_regular_file(
+    relative: Path,
+    left: Path,
+    right: Path,
+    allow_installed_sandbox_mode: bool,
+) -> None:
+    left_mode = stat.S_IMODE(left.lstat().st_mode)
+    right_mode = stat.S_IMODE(right.lstat().st_mode)
+    sandbox_modes = (
+        allow_installed_sandbox_mode
+        and relative == Path("chrome-sandbox")
+        and left_mode in {0o755, 0o4755}
+        and right_mode == 0o4755
+    )
+    require(
+        left_mode == right_mode or sandbox_modes,
+        f"Package file mode differs: {relative}",
+    )
+    require(digest(left) == digest(right), f"Package file bytes differ: {relative}")
+
+
+def _compare_entry(
+    relative: Path,
+    left: Path,
+    right: Path,
+    allow_installed_sandbox_mode: bool,
+) -> None:
+    left_info, right_info = left.lstat(), right.lstat()
+    require(
+        stat.S_IFMT(left_info.st_mode) == stat.S_IFMT(right_info.st_mode),
+        f"Package entry type differs: {relative}",
+    )
+    if stat.S_ISLNK(left_info.st_mode):
+        require(
+            os.readlink(left) == os.readlink(right),
+            f"Package symlink differs: {relative}",
+        )
+        return
+    if stat.S_ISREG(left_info.st_mode):
+        _compare_regular_file(relative, left, right, allow_installed_sandbox_mode)
+        return
+    if stat.S_ISDIR(left_info.st_mode):
+        require(
+            stat.S_IMODE(left_info.st_mode) == stat.S_IMODE(right_info.st_mode),
+            f"Package directory mode differs: {relative}",
+        )
+        return
+    raise ValueError(f"Unsupported package entry type: {relative}")
+
+
+def compare_trees(
+    left: Path, right: Path, *, allow_installed_sandbox_mode: bool = False
+) -> None:
+    """Compare trees; only the portable sandbox may gain the installed setuid bit.
+
+    Debian and RPM metadata install chrome-sandbox root:root as 04755. The
+    portable archive preserves the builder's executable 0755 mode. All bytes,
+    links, other modes and entry types must still match.
+    """
+    left_nodes, right_nodes = _tree_nodes(left), _tree_nodes(right)
+    require(
+        stat.S_IMODE(left.stat().st_mode) == stat.S_IMODE(right.stat().st_mode),
+        "Package root directory modes differ",
+    )
+    if left_nodes.keys() != right_nodes.keys():
+        missing = sorted(str(path) for path in left_nodes.keys() - right_nodes.keys())
+        extra = sorted(str(path) for path in right_nodes.keys() - left_nodes.keys())
+        raise ValueError(
+            f"Package tree entries differ: missing={missing}, extra={extra}"
+        )
+    for relative, left_path in left_nodes.items():
+        _compare_entry(
+            relative,
+            left_path,
+            right_nodes[relative],
+            allow_installed_sandbox_mode,
+        )
+
+
+def _install_debian_trial(
+    package: Path,
+    rpm_tree: Path,
+    portable: Path,
+    ports: LinuxTrialPorts,
+) -> None:
+    root = ports.paths.install_root
+    process = ports.process
+    try:
+        run_command(
+            process,
+            "sudo",
+            "apt-get",
+            "install",
+            "--yes",
+            "--no-install-recommends",
+            package,
+        )
+        require(_installed(process), "Debian package did not install")
+        _verify_sandbox(root / "chrome-sandbox", ports.sandbox_stat)
+        compare_trees(rpm_tree, root)
+        with tempfile.TemporaryDirectory() as folder:
+            portable_root = Path(folder) / "application"
+            portable_root.mkdir()
+            with extract_package(portable, portable_root, process) as portable_tree:
+                compare_trees(portable_tree, root, allow_installed_sandbox_mode=True)
+        run_command(
+            process, "xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", root / "hyper"
+        )
+    finally:
+        if _installed(process):
+            run_command(process, "sudo", "apt-get", "purge", "--yes", "hyper")
+    require(not _installed(process), "Debian package remains installed")
+    require(not root.exists(), f"Installed application tree remains: {root}")
+
+
+def qualify(
+    previous: Path,
+    current: Path,
+    arch: str,
+    *,
+    ports: LinuxTrialPorts | None = None,
+) -> dict[str, object]:
+    """Upgrade RPM in Fedora, compare Debian/portable trees, and smoke as a user."""
+    _require_disposable_runner(dict(os.environ))
+    ports = ports or LinuxTrialPorts(
+        subprocess.run, LinuxPaths(Path("dist"), INSTALL_ROOT), os.lstat
+    )
+    require(not _installed(ports.process), "Existing Hyper Debian package")
+    require(not ports.paths.install_root.exists(), "Existing /opt/Hyper tree")
+    old = rpm_version(previous, arch, ports.process)
+    new = rpm_version(current, arch, ports.process)
     require(old != new, "Identical RPM versions")
-    run("rpm", "--checksig", current)
+    run_command(ports.process, "rpm", "--checksig", current)
+    deb = _current_debian_package(ports.paths.dist, arch)
+    metadata = installer_architectures(deb, "linux", ports.paths.dist, ports.process)
+    require(
+        metadata.declared_architectures == frozenset({arch}),
+        "Wrong Debian architecture",
+    )
+    portable = current.with_suffix(".tar.gz")
+    require(
+        portable.is_file() and not portable.is_symlink(),
+        f"Missing portable package: {portable}",
+    )
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        transaction(previous, current, (old, new), root)
-        run("xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", root / "Hyper/hyper")
+        transaction(RpmTransaction(previous, current, (old, new)), root, ports.process)
+        _install_debian_trial(deb, root / "Hyper", portable, ports)
     return {
         "upgraded_from": old,
         "installed": True,

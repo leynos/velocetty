@@ -20,9 +20,11 @@ qualification from release writes. Disable publication and pruning by default.
 A pull request that changes weekly automation exercises the six native jobs
 with read-only permissions. Each job builds two consecutive Monday versions
 from the same commit to test installer ordering independently of source
-changes. Verify all six installation records against the ten package hashes
-before any release job can run. Restrict writes to the default branch. After
-native qualification, allow `WEEKLY_PUBLISH` to publish only a complete,
+changes. Windows Arm64 qualifies a portable ZIP only until
+[#470](https://github.com/leynos/velocetty/issues/470) supplies a native MSI.
+Verify five installer records and one portable record against the nine package
+hashes before any release job can run. Restrict writes to the default branch.
+After native qualification, allow `WEEKLY_PUBLISH` to publish only a complete,
 verified pre-release under a dedicated Monday `weekly-YYYY-MM-DD` tag. Preserve
 the stable Latest pointer. A same-commit retry can resume an owned draft.
 

@@ -11,9 +11,9 @@ from unittest.mock import Mock
 
 import publish
 from artifacts import digest, upload_set
-from policy import MARKER, verify_assets
-from release_api import Github, release_record
-from retention import cleanup
+from policy import verify_assets
+from release_api import MARKER, Github, release_record
+from retention import run_cleanup as cleanup
 from test_policy import SHA, TAG, matrix, release
 
 BUILD = publish.Build("example/repo", "https://example.invalid", "123", SHA)
@@ -64,7 +64,7 @@ class FakeReleases:
 
     def create_draft(self, tag, sha, notes):
         self.changes.append(("draft", tag))
-        item = replace(release(0), draft=True, assets=())
+        item = replace(release(0), published=False, assets=())
         self.items.append(item)
         self.manifests[item.identity] = ""
 
@@ -80,13 +80,13 @@ class FakeReleases:
 
     def publish(self, tag):
         self.changes.append(("publish", tag))
-        self.items[0] = replace(self.items[0], draft=False)
+        self.items[0] = replace(self.items[0], published=True)
 
     def restore_draft(self, identity):
         self.changes.append(("restore-draft", identity))
         for index, item in enumerate(self.items):
             if item.identity == identity:
-                self.items[index] = replace(item, draft=True)
+                self.items[index] = replace(item, published=False)
                 return
         raise ValueError(f"Missing release identity: {identity}")
 
@@ -108,9 +108,14 @@ class Publication(unittest.TestCase):
             self.assertEqual(
                 api.changes, [("draft", TAG), ("upload", TAG), ("publish", TAG)]
             )
-            self.assertFalse(api.items[0].draft)
+            self.assertTrue(api.items[0].published)
             self.assertEqual(
                 dict(api.items[0].assets), upload_set(root, TAG, SHA).expected
+            )
+            self.assertEqual(len(api.items[0].assets), 10)
+            self.assertNotIn(
+                f"Velocetty-{TAG}-windows-aarch64.msi",
+                dict(api.items[0].assets),
             )
             api.changes.clear()
             publish.publish(api, root, TAG, BUILD)
@@ -127,7 +132,7 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
                 publish.publish(api, root, TAG, BUILD)
             self.assertEqual(api.changes, [])
-            api.items[0] = replace(api.items[0], draft=True)
+            api.items[0] = replace(api.items[0], published=False)
             api.tag_exists = lambda tag: tag in api.moved
             with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
                 publish.publish(api, root, TAG, BUILD)
@@ -146,7 +151,7 @@ class Publication(unittest.TestCase):
             downloads(Path(folder))
             with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
                 publish.publish(api, Path(folder), TAG, BUILD)
-        self.assertTrue(api.items[0].draft)
+        self.assertFalse(api.items[0].published)
         self.assertEqual(
             api.changes,
             [
@@ -171,7 +176,7 @@ class Publication(unittest.TestCase):
             downloads(Path(folder))
             with self.assertRaisesRegex(ValueError, "Release changed"):
                 publish.publish(api, Path(folder), TAG, BUILD)
-        self.assertFalse(api.items[0].draft)
+        self.assertTrue(api.items[0].published)
         self.assertEqual(
             [event for event, _ in api.changes], ["draft", "upload", "publish"]
         )
@@ -193,15 +198,13 @@ class Publication(unittest.TestCase):
             self.assertEqual(api.changes, [])
 
     def test_find_and_draft_retries_do_not_mutate(self):
-        draft = replace(release(0), draft=True)
+        draft = replace(release(0), published=False)
         api = FakeReleases([draft])
         self.assertEqual(publish.ensure_draft(api, TAG, BUILD), draft)
         for invalid in (
             [draft, draft],
-            [replace(draft, target="b" * 40)],
-            [replace(draft, automation=False)],
-            [replace(draft, marked=False)],
-            [replace(draft, prerelease=False)],
+            [replace(draft, commit="b" * 40)],
+            [replace(draft, ownership_confirmed=False)],
         ):
             api.items = invalid
             with self.assertRaisesRegex(ValueError, TAG):
@@ -266,7 +269,7 @@ class Publication(unittest.TestCase):
         )
 
     def test_bad_remote_digest_blocks_edit(self):
-        api = FakeReleases([replace(release(0), draft=True)])
+        api = FakeReleases([replace(release(0), published=False)])
 
         def corrupt(tag, files):
             FakeReleases.upload(api, tag, files)
@@ -301,10 +304,15 @@ class Publication(unittest.TestCase):
             release_record(payload),
             replace(release(0), identity=7, assets=(("test", ""),)),
         )
-        payload["author"] = None
-        payload["body"] = "text" + MARKER + "\n"
-        self.assertFalse(release_record(payload).automation)
-        self.assertFalse(release_record(payload).marked)
+        for field, value in (
+            ("author", None),
+            ("body", "text" + MARKER + "\n"),
+            ("prerelease", False),
+        ):
+            with self.subTest(field=field):
+                self.assertFalse(
+                    release_record({**payload, field: value}).ownership_confirmed
+                )
 
 
 class Retention(unittest.TestCase):
@@ -378,7 +386,7 @@ class Retention(unittest.TestCase):
         self.assertEqual(self.api.changes, [("remove", release(i).tag) for i in (6, 7)])
 
     def test_summary_explains_all_decisions(self):
-        self.api.items.append(replace(release(8), draft=True))
+        self.api.items.append(replace(release(8), published=False))
         with TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
             cleanup(self.api, TAG, summary)

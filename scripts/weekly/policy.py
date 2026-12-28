@@ -1,6 +1,7 @@
 """Verify the complete weekly package set and select managed retention candidates."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
@@ -8,7 +9,6 @@ from itertools import chain, product
 
 FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
 ARCHES = ("x86_64", "aarch64")
-MARKER = "<!-- velocetty:weekly:v1 -->"
 
 
 def require(condition, message: str) -> None:
@@ -26,15 +26,19 @@ def week(tag: str) -> date:
 
 
 def names(tag: str, platform: str, arch: str) -> set[str]:
-    """Return the required names for a native build, for example Linux RPM and tar."""
+    """Return the current package names for one native target."""
     week(tag)
+    require(platform in FORMATS, f"Unsupported platform: {platform}")
     require(arch in ARCHES, "Unsupported architecture")
-    return {f"Velocetty-{tag}-{platform}-{arch}.{ext}" for ext in FORMATS[platform]}
+    extensions = FORMATS[platform]
+    if platform == "windows" and arch == "aarch64":
+        extensions = ("zip",)
+    return {f"Velocetty-{tag}-{platform}-{arch}.{ext}" for ext in extensions}
 
 
 @dataclass(frozen=True)
 class Package:
-    """The trusted native job records identity after installation and PTY smoke."""
+    """The trusted native job records package identity after smoke checks."""
 
     name: str
     platform: str
@@ -45,8 +49,14 @@ class Package:
 
 
 def expected_packages(tag: str) -> set[str]:
-    """All ten names, including both Linux formats."""
+    """Return the exact nine-package matrix for a current weekly release."""
     return set().union(*(names(tag, os, arch) for os, arch in product(FORMATS, ARCHES)))
+
+
+def legacy_expected_packages(tag: str) -> set[str]:
+    """Return the former ten-package matrix for verifying existing releases."""
+    arm_msi = f"Velocetty-{tag}-windows-aarch64.msi"
+    return expected_packages(tag) | {arm_msi}
 
 
 def check_package(item: Package, tag: str, sha: str, hashes: dict[str, str]):
@@ -66,7 +76,7 @@ def check_package(item: Package, tag: str, sha: str, hashes: dict[str, str]):
 def manifest(
     packages: list[Package], hashes: dict[str, str], tag: str, sha: str
 ) -> str:
-    """Return SHA256SUMS only for an exact set of ten verified receipts."""
+    """Return SHA256SUMS only for an exact set of nine verified receipts."""
     require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid commit")
     missing = expected_packages(tag)
     extra = hashes.keys() - missing
@@ -82,26 +92,24 @@ def manifest(
 
 
 @dataclass(frozen=True)
-class ReleaseRecord:
-    """GitHub adapter snapshot. Preserve duplicate names and incomplete uploads."""
+class WeeklyRelease:
+    """Immutable publication state. Preserve duplicate names and incomplete uploads."""
 
     identity: int
     tag: str
-    target: str
-    draft: bool
-    prerelease: bool
-    automation: bool
-    marked: bool
+    commit: str
+    published: bool
+    ownership_confirmed: bool
     assets: tuple[tuple[str, str], ...]
 
 
-def owned(release: ReleaseRecord) -> bool:
-    return release.automation and release.marked and release.prerelease
+def owned(release: WeeklyRelease) -> bool:
+    return release.ownership_confirmed
 
 
-def managed(release: ReleaseRecord) -> bool:
+def managed(release: WeeklyRelease) -> bool:
     """Recognize only published weekly releases owned by automation."""
-    if release.draft or not owned(release):
+    if not release.published or not owned(release):
         return False
     try:
         week(release.tag)
@@ -110,14 +118,14 @@ def managed(release: ReleaseRecord) -> bool:
     return True
 
 
-def validate_owner(release: ReleaseRecord, sha: str):
+def validate_owner(release: WeeklyRelease, sha: str):
     """Protect manual drafts and retries with a different target."""
     week(release.tag)
     require(owned(release), f"Unmanaged release: {release.tag}")
-    require(release.target == sha, f"Different weekly commit: {release.tag}")
+    require(release.commit == sha, f"Different weekly commit: {release.tag}")
 
 
-def verify_assets(release: ReleaseRecord, expected: dict[str, str]):
+def verify_assets(release: WeeklyRelease, expected: dict[str, str]):
     """Require exactly one uploaded asset per expected digest."""
     actual = dict(release.assets)
     added = sorted(actual.keys() - expected.keys())
@@ -136,19 +144,20 @@ def verify_assets(release: ReleaseRecord, expected: dict[str, str]):
         )
 
 
-def complete(release: ReleaseRecord) -> bool:
-    """Incomplete uploads never count towards the six retained releases."""
-    expected = expected_packages(release.tag) | {"SHA256SUMS"}
+def complete(release: WeeklyRelease) -> bool:
+    """Recognize exact current or historical asset matrices for retention."""
+    current = expected_packages(release.tag) | {"SHA256SUMS"}
+    legacy = legacy_expected_packages(release.tag) | {"SHA256SUMS"}
     valid = {
         name
         for name, digest in release.assets
         if re.fullmatch("sha256:[0-9a-f]{64}", digest)
     }
-    return valid == expected and len(release.assets) == len(expected)
+    return len(release.assets) == len(valid) and valid in (current, legacy)
 
 
-def verify_complete(release: ReleaseRecord, sums: str):
-    """Match the published checksum file to the current uploaded asset digests."""
+def verify_complete(release: WeeklyRelease, sums: str):
+    """Match the published checksum file to all uploaded asset digests."""
     require(complete(release), f"Incomplete weekly: {release.tag}")
     assets = dict(release.assets)
     expected = {name: digest for name, digest in release.assets if name != "SHA256SUMS"}
@@ -169,7 +178,7 @@ def verify_complete(release: ReleaseRecord, sums: str):
     )
 
 
-def managed_weeks(pages: list[list[ReleaseRecord]]) -> dict[str, ReleaseRecord]:
+def managed_weeks(pages: Sequence[Sequence[WeeklyRelease]]) -> dict[str, WeeklyRelease]:
     """Coalesce repeated page entries without conflating distinct releases."""
     by_tag = {}
     for release in chain.from_iterable(pages):
@@ -181,8 +190,8 @@ def managed_weeks(pages: list[list[ReleaseRecord]]) -> dict[str, ReleaseRecord]:
 
 
 def retention(
-    pages: list[list[ReleaseRecord]], verified_tag: str | None
-) -> list[ReleaseRecord]:
+    pages: Sequence[Sequence[WeeklyRelease]], verified_tag: str | None
+) -> list[WeeklyRelease]:
     """Only the newest verified week can initiate pruning of older complete weeks."""
     if verified_tag is None:
         return []
