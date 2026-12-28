@@ -95,21 +95,47 @@ const runWithProof = (fixture: Fixture, {dafnySource, generated = GENERATED_STUB
 
 /** Runs the script in its fixture and captures the refusal it produced. */
 const runProve = (fixture: Fixture) => {
-  const result = spawnSync('bash', ['bin/prove.sh'], {
+  // Git Bash translates Windows paths on entry. Build the search path
+  // afterwards so stub shebangs use the same Bash instead of the WSL launcher.
+  const command = 'export PATH="$PWD/fake-bin:${BASH%/*}:$PATH"; exec "$BASH" bin/prove.sh';
+  const result = spawnSync('bash', ['-c', command], {
     cwd: fixture.root,
     encoding: 'utf8',
-    env: {
-      ...withoutGitEnv(process.env),
-      PATH: `${path.join(fixture.root, 'fake-bin')}:${process.env.PATH ?? ''}`
-    }
+    env: withoutGitEnv(process.env)
   });
-  return {status: result.status ?? 1, stderr: result.stderr, stdout: result.stdout};
+  if (result.error) throw new Error('Could not start the proof fixture', {cause: result.error});
+  if (result.status !== 0 && result.status !== 1) {
+    // Only the guard's own exit codes can satisfy a proof test. Preserve
+    // bounded diagnostics for runner failures without dumping its environment.
+    const detail = result.stderr.slice(-1024);
+    throw new Error(`Proof fixture exited with status ${result.status} and signal ${result.signal}: ${detail}`);
+  }
+  return {status: result.status, stderr: result.stderr, stdout: result.stdout};
 };
 
 /** Allow time for Git Bash and the verifier stubs when suites run concurrently. */
 const proofTest = (name: string, body: () => void): void => {
   test(name, body, 30_000);
 };
+
+proofTest('the proof fixture resolves its own tool before the runner tools', () => {
+  inFixture((fixture) => {
+    const folder = path.join(fixture.root, 'fake-bin');
+    const tool = path.join(folder, 'fixture-check');
+    writeStub({filePath: tool, body: '#!/usr/bin/env bash\nprintf "fixture-tool"\n'});
+    writeSource(fixture, {relativePath: 'bin/prove.sh', content: 'fixture-check\n'});
+    const result = runProve(fixture);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('fixture-tool');
+  });
+});
+
+proofTest('an abnormal runner exit keeps its status and child diagnostic', () => {
+  inFixture((fixture) => {
+    writeSource(fixture, {relativePath: 'bin/prove.sh', content: 'echo fixture-error >&2\nexit 111\n'});
+    expect(() => runProve(fixture)).toThrow(/status 111.*fixture-error/);
+  });
+});
 
 proofTest('prove refuses a missing proof-source list', () => {
   inFixture((fixture) => {
