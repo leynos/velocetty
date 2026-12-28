@@ -1679,8 +1679,16 @@ binary header reads, sandbox helper validation, stage creation and removal,
 writes and process launches. The modules under `bin/package-linux/` divide the
 remaining work.
 
-- `plan.ts` checks the architecture and prepares the package plan. The planner
-  tests use in-memory inputs and need no filesystem access.
+- In `plan.ts`, `packageArchitecture` reads the architecture from an ELF
+  header. `linuxTarget` chooses the staging directory and package architecture.
+  `planPackages` checks the staged binaries and prepares both package jobs. The
+  planner tests use in-memory inputs and need no filesystem access.
+- `bin/package-linux.ts` calls `bin/package-linux/render-icons.mjs` through
+  `iconRendererPath`. It passes the selected ICNS source and then the output
+  directory. The helper writes nine hicolor PNG files. Electron `nativeImage`
+  generates the 16, 48 and 96-pixel variants. The comparison test reads the
+  standard artwork from Git so it also works after a local canary selection.
+  The archive test checks the selected artwork.
 - `launcher.ts` locates the Electron executable. For a wrapped stage it checks
   the launcher's contents, helper scripts and permissions before returning
   `hyper-electron` for the architecture check.
