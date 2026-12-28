@@ -56,8 +56,11 @@ compression defaults may differ from fpm's. Package managers track the link
 under `/usr/bin` and leave local overrides alone.
 
 The setuid helper is a deliberate package capability. Keep the exception
-limited to Electron's staged `chrome-sandbox`, and test startup as an ordinary
-user in disposable install containers without disabling the Chromium sandbox.
+limited to Electron’s staged `chrome-sandbox`. Verify installation, CLI
+behaviour and removal in disposable Debian and RPM containers. The containers
+restrict Chromium namespace creation. Test the installed Debian package as an
+ordinary user on a separate disposable GitHub-hosted VM with the Chromium
+sandbox enabled.
 
 Before switching a release job, confirm the supported glibc baseline for native
 modules, exercise installation, PTY startup and removal on each native
