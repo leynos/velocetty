@@ -36,6 +36,9 @@ export const createCustomCssAdvisoryReporter = () => {
 
   return {
     reportPluginHooks,
+    reportLegacy(names: readonly string[]) {
+      return report('legacy', {kind: 'legacy', names});
+    },
     reportConfig(config: AdvisoryConfig): CustomCssAdvisory | undefined {
       return report('config', configFindings(config));
     },

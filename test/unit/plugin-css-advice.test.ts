@@ -4,6 +4,7 @@
  * Module resolution uses local fixtures. The loaded decorators, configuration
  * snapshots and notification command follow the same path as app/plugins.ts.
  */
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import type {configOptions} from '@shared/types/config';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
@@ -40,7 +41,7 @@ function fixture(modules: CssPlugin[]) {
   const notices: string[][] = [];
   const configChanges: Array<() => void> = [];
   const pluginChanges: Array<() => void> = [];
-  const advice = createPluginCssAdvice();
+  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
   const ports: PluginCssPorts = {
     getConfigs: () => [base],
     getModules: () => modules,

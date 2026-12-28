@@ -23,6 +23,12 @@ export function renderCustomCssAdvisory(
   advisory: CustomCssAdvisory,
   guideUrl: string = CUSTOM_CSS_GUIDE_URL
 ): RenderedCustomCssAdvisory {
+  if (advisory.kind === 'legacy') {
+    return {
+      title: 'Configuration warning',
+      body: `Your configuration uses some deprecated CSS classes (${advisory.names.join(', ')})`
+    };
+  }
   const messages: string[] = [];
   if (advisory.names.length > 0) messages.push(retiredSelectorMessage(advisory.names));
   if (advisory.kind === 'config' && advisory.inert) messages.push('termCSS has no effect. Move its rules to css.');

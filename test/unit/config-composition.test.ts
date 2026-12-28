@@ -7,6 +7,7 @@
  * runs the production `decorateProfileConfig` entry point over the
  * composition root's own adapters.
  */
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import {expect, mock, test} from 'bun:test';
 
 import type {ColorMap, configOptions, parsedConfig} from '@shared/types/config';
@@ -161,7 +162,7 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
     }
 
     const notices: Array<[string, string]> = [];
-    const advice = createPluginCssAdvice();
+    const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
     const ports = createPluginCssPorts({
       config: harness.configModule,
       getModules: () => modules,
