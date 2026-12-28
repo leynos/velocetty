@@ -137,39 +137,64 @@ type PersistTrialInput = Readonly<{
   fonts: Awaited<ReturnType<typeof mountMeasureAndRemoveFontSample>>;
 }>;
 
-async function persistTrial({app, config, ports, trial, fonts}: PersistTrialInput) {
-  const {first, pictures, deviations, hashes, state, cells, pane, window} = trial;
-  const {save, loadReference, requestHostCapture, xtermVersion} = ports;
+async function persistCapturedEvidence(
+  save: Ports['save'],
+  trial: PersistTrialInput['trial'],
+  fonts: PersistTrialInput['fonts']
+) {
+  const {pictures, state} = trial;
   const saveJson = (name: string, data: unknown) => save(name, JSON.stringify(data, null, 2));
   await Promise.all(pictures.map((picture, index) => save(`app-${index}.png`, picture)));
   await saveJson('cells.json', state);
   await saveJson('fonts.json', fonts);
-  let textSurface = null;
-  if (config.reference) {
-    if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
-    const {info, bytes} = await loadReference(config.reference);
-    const {image, png} = await negativeControl(app, info, bytes, {
-      cells,
-      font: terminalFont.parse(pane.font),
-      renderer: pane.renderer,
-      zoom: window.zoom
-    });
-    await save('enlarged.png', png);
-    textSurface = compareText(first, image, pane);
-  }
-  const report = buildReport({
-    xtermVersion,
-    config,
-    window,
-    pane,
+}
+
+async function referenceControl(
+  app: ElectronApplication,
+  config: Configuration,
+  ports: Ports,
+  trial: PersistTrialInput['trial']
+): Promise<Awaited<ReturnType<typeof negativeControl>> | null> {
+  if (!config.reference) return null;
+  const {cells, pane, window} = trial;
+  if (window.scaleFactor !== 2) throw new Error('The enlargement control requires a 2× trial');
+  const {info, bytes} = await ports.loadReference(config.reference);
+  return negativeControl(app, info, bytes, {
     cells,
-    first,
-    hashes,
-    deviations,
-    textSurface,
-    host: await requestHostCapture(app)
+    font: terminalFont.parse(pane.font),
+    renderer: pane.renderer,
+    zoom: window.zoom
   });
-  await saveJson('report.json', report);
+}
+
+function assembleReport(
+  config: Configuration,
+  xtermVersion: string,
+  trial: PersistTrialInput['trial'],
+  textSurface: ReturnType<typeof compareText> | null,
+  host: Awaited<ReturnType<Ports['requestHostCapture']>>
+) {
+  const {first, hashes, deviations, cells, pane, window} = trial;
+  return buildReport({xtermVersion, config, window, pane, cells, first, hashes, deviations, textSurface, host});
+}
+
+async function persistReport(save: Ports['save'], report: ReturnType<typeof buildReport>) {
+  await save('report.json', JSON.stringify(report, null, 2));
+}
+
+export async function persistTrial({app, config, ports, trial, fonts}: PersistTrialInput) {
+  const {save, requestHostCapture, xtermVersion} = ports;
+  await persistCapturedEvidence(save, trial, fonts);
+  const control = await referenceControl(app, config, ports, trial);
+  let textSurface = null;
+  if (control) {
+    await save('enlarged.png', control.png);
+    textSurface = compareText(trial.first, control.image, trial.pane);
+  }
+
+  const host = await requestHostCapture(app);
+  const report = assembleReport(config, xtermVersion, trial, textSurface, host);
+  await persistReport(save, report);
   return report;
 }
 
