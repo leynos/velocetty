@@ -1,7 +1,10 @@
-/** @file Identifies configuration in the inert terminal CSS setting. */
+/** @file Identify inert terminal CSS at the root and in profile overrides. */
+
+type Profile = Readonly<{config: {readonly termCSS?: string}}>;
 
 /** The part of an applied configuration this policy reads. */
-export type TermCssConfig = Readonly<{termCSS: string}>;
+export type TermCssConfig = Readonly<{termCSS: string; profiles?: readonly Profile[]}>;
 
-/** True for any non-whitespace value, including comment-only CSS. */
-export const hasInertTermCss = (config: TermCssConfig): boolean => config.termCSS.trim().length > 0;
+/** Example: hasInertTermCss({termCSS: "  "}) is false. Comment-only CSS still counts. */
+export const hasInertTermCss = ({termCSS, profiles = []}: TermCssConfig): boolean =>
+  termCSS.trim().length > 0 || profiles.some(({config}) => Boolean(config.termCSS?.trim()));

@@ -267,10 +267,10 @@ responding, see the [plug-in migration guide](migration-renderer-csp.md).
 ### Custom CSS
 
 Put terminal and application styling rules in the `css` configuration key. The
-`termCSS` key has no effect. If it contains anything other than whitespace,
-Velocetty shows one configuration warning; move those rules to `css` and clear
-`termCSS`. A comment-only value also triggers the warning because the key is
-still non-empty.
+`termCSS` key has no effect at the root or in a profile. Velocetty warns once
+when any value contains more than whitespace, including a comment. Move the
+rules to `css` and clear `termCSS` in every profile and at the root to reset
+the warning.
 
 ### When your config file has a problem
 
