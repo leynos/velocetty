@@ -1,4 +1,6 @@
-/** @file Model queued SSH failures and coalesced local-session recovery transitions. */
+/** @file Model queued SSH failures and coalesced local-session recovery transitions.
+ * The suite exercises launch-failure, launch-diagnostics, ssh-address, window-activation and window-opens.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {createLaunchFailureReporter} from '../../app/launch-failure';

@@ -1,4 +1,7 @@
-/** @file Turn an SSH URL into arguments for a direct PTY launch. */
+/** @file Turn an SSH URL into arguments for a direct PTY launch.
+ * inspectSshLaunch validates the address. startup.mts uses sshExecutable and buildLaunch to construct the
+ * SshLaunch consumed by desktop-ssh-launch without invoking a shell.
+ */
 import path from 'node:path';
 
 import {inspectSshAddress, type SshDestination} from './utils/ssh-address';

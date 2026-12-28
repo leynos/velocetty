@@ -1052,16 +1052,16 @@ snapshot of counters. The fixed keys distinguish accepted and rejected
 destinations, launch failures, early exits and local recovery starts, successes
 and failures. No destination or user data enters the counters.
 
-`app/window-opens.ts` owns the process queue. Its required window-creation and
-diagnostics ports make creation state and observability explicit. Its `bind`
-method associates a window with the main-process session factory. Window
-creation, full navigation and RPC initialization delimit the queue lifetime.
-The generic queue exposes `awaitDocument(window)` to hold deliveries while a
-document is being replaced. The Electron adapter in `app/desktop-opens.ts`
-calls it only for a full main-frame navigation. In-page navigation keeps the
-receiver. If a window closes before initialization, its replacement receives
-cold requests before the activation that created the replacement. The default
-session runs only when neither is present.
+`createOpenQueue` in `app/window-opens.ts` owns the process queue. Its required
+window-creation and diagnostics ports make creation state and observability
+explicit. Its `bind` method associates a window with the main-process session
+factory. Window creation, full navigation and RPC initialization delimit the
+queue lifetime. The generic queue exposes `awaitDocument(window)` to hold
+deliveries while a document is being replaced. The Electron adapter in
+`app/desktop-opens.ts` calls it only for a full main-frame navigation. In-page
+navigation keeps the receiver. If a window closes before initialization, its
+replacement receives cold requests before the activation that created the
+replacement. The default session runs only when neither is present.
 
 Each SSH request reaches the bound factory directly, with its executable and
 arguments applied after decoration. A synchronous failure reports
@@ -1081,7 +1081,7 @@ delivery. Launch counters are private to each diagnostics instance. Timings
 publish a snapshot so later events cannot change a previously reported count.
 
 `parseSessionExtraOptions` in `app/ui/session-options.ts` validates session
-options before window creation. An AppImage discovers the environment using the
+options before PTY creation. An AppImage discovers the environment using the
 default shell, and the session exit policy reports a quick SSH failure without
 retrying it as a shell. `createWindowOptions` in `app/ui/window-options.ts`
 combines the platform, debug flags, configuration and requested window values
@@ -1093,7 +1093,9 @@ skips both the download and registry access.
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
-production SSH registration and CLI setup. In
+production SSH registration and CLI setup. In the isolated window,
+`windowSessionPorts` in `app/ui/window-session-ports.ts` supplies the
+filesystem and process adapters to `app/ui/window-sessions.ts`. In
 `app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
 the active session's profile and directory. `launchWorkingDirectory` prefers an
 absolute launch argument, then the configured absolute directory, then the home
@@ -1106,10 +1108,10 @@ The dispatcher reaches every surface that runs a command:
   `services.outputDependencies` argument supplies the diagnostics port
   described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
-  full parameter order is shown below.
+  caller supplies one options object.
 
   ```text
-  newWindow(options_, cfg, services, fn?, profileName)
+  newWindow({bounds, cfg, services, runtime, initial, profileName})
   ```
 
 - `registerWindowSessions` in `app/ui/window-sessions.ts` receives its ports
@@ -1119,6 +1121,9 @@ The dispatcher reaches every surface that runs a command:
   `services.opens` binding comes from `createOpenQueue` in
   `app/window-opens.ts`. Passing it into `newWindow` binds queued desktop
   activations to the window before the renderer initializes.
+  `app/ui/window-events.ts` registers geometry and local session handlers. It
+  shows the window and updates its background before delivery, then fetches
+  notifications. Development builds skip the updater.
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.

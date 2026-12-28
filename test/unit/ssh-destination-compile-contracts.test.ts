@@ -1,4 +1,6 @@
-/** @file Pin the main-process SSH destination and the renderer boundary at type-check time. */
+/** @file Pin the main-process SSH destination and the renderer boundary at type-check time.
+ * The suite exercises ssh-address.
+ */
 import type {RendererEvents} from '@shared/types/common';
 import {expect, test} from 'bun:test';
 import type {SshDestination} from '../../app/utils/ssh-address';

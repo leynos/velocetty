@@ -6,6 +6,7 @@
  * launch adapter; both paths announce and clean up the same decorated session.
  * Session input follows the same registry.
  */
+import {registerLocalSessions} from './window-events';
 import type {SshLaunch} from '../openssh-adapter';
 import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
 import {warnRenderer, type RendererWarning} from '../renderer-warning';
@@ -188,19 +189,7 @@ function announceSession<S extends WindowPty>(
 /** Read the latest configuration per request. Example: registerWindowSessions({...window, configuration: () => cfg}). */
 export function registerWindowSessions<S extends WindowPty>(window: WindowSessions<S>) {
   const {rpc, sessions, ports} = window;
-  function start(request: sessionExtraOptions) {
-    try {
-      addSession(window, request);
-    } catch (error) {
-      if (!(error instanceof InvalidSessionExtraOptionsError)) throw error;
-      rpc.emit('add notification', {
-        text: `Unable to create session: ${error.message}`,
-        url: '',
-        dismissable: true
-      });
-    }
-  }
-  rpc.on('new', start);
+  const start = registerLocalSessions(rpc, (request) => addSession(window, request));
   // Registration is synchronous. Earlier requests already own a PTY even
   // while their session add replies are still in transit to this renderer.
   rpc.on('ensure session', () => {

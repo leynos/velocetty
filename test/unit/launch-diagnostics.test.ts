@@ -1,4 +1,6 @@
-/** @file Keep connection details out of desktop launch diagnostics. */
+/** @file Keep connection details out of desktop launch diagnostics.
+ * The suite exercises launch-diagnostics, openssh-adapter and ssh-address.
+ */
 import {expect, test} from 'bun:test';
 import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
 import {inspectSshLaunch} from '../../app/openssh-adapter';

@@ -1,4 +1,7 @@
-/** @file Register OS activation events and compose their process-queue routes. */
+/** @file Register OS activation events and compose their process-queue routes.
+ * start passes Electron events to registerDesktopOpens. The resulting DesktopWindowOpenBinding connects
+ * window-activation to the process queue.
+ */
 import {
   createDesktopActivationRoutes,
   createDesktopQueueDiagnostics,

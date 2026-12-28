@@ -1,4 +1,7 @@
-/** @file Compose a window-scoped SSH activation port from its session factory. */
+/** @file Compose a window-scoped SSH activation port from its session factory.
+ * startup.mts uses createDesktopSshLaunchPortFactory to connect window-activation to the session factory and observe
+ * early exits.
+ */
 import type Session from './session';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {SshDestination} from './utils/ssh-address';

@@ -1,4 +1,6 @@
-/** @file Track window ownership and remove closed windows from the application registry. */
+/** @file Track window ownership and remove closed windows from the application registry.
+ * start uses trackBrowserWindow to update the registry when Electron closes a window.
+ */
 type TrackedWindow = Readonly<{
   loadURL: (url: string) => Promise<void>;
   on: (event: 'close', listener: () => void) => void;

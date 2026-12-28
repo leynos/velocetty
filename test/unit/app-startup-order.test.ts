@@ -165,5 +165,5 @@ test('Finder listeners are installed synchronously before the first configuratio
   expect(main).not.toContain('registerDesktopOpens(app');
 
   const window = await readSource('app/ui/window.ts');
-  expect(window).toContain('windowSessionPorts(window.webContents, permissions, sessionRuntime)');
+  expect(window).toContain('windowSessionPorts(window.webContents, services.permissions, sessionRuntime)');
 });

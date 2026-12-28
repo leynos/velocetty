@@ -1,4 +1,6 @@
-/** @file Generate valid SSH connection fields and verify rejection and notification boundaries. */
+/** @file Generate valid SSH connection fields and verify rejection and notification boundaries.
+ * The suite exercises openssh-adapter and notification-link.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';

@@ -1,4 +1,7 @@
-/** @file Bound launch diagnostics to known outcomes without connection or process details. */
+/** @file Bound launch diagnostics to known outcomes without connection or process details.
+ * startup.mts calls createLaunchDiagnostics to time launches and createRecoveryLogCommand supplies its reporter.
+ * desktop-opens and desktop-activation use failureKind to classify errors.
+ */
 // Arbitrary error names and messages can contain connection details.
 export function failureKind(error: unknown) {
   if (!(error instanceof Error)) return 'unknown';

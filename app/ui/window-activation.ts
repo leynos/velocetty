@@ -1,4 +1,7 @@
-/** @file Compose SSH activation for one window and deliver it during RPC initialization. */
+/** @file Compose SSH activation for one window and deliver it during RPC initialization.
+ * window.ts uses prepareWindowRuntime for startup settings and bindWindowActivation for queued requests.
+ * windowLaunchNotifications adapts recovery notices to RPC.
+ */
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {BrowserWindow} from 'electron';
 import type {DesktopWindowOpenBinding} from '../desktop-opens';

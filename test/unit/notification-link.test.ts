@@ -1,4 +1,6 @@
-/** @file Click the notification link through React without starting an external application. */
+/** @file Click the notification link through React without starting an external application.
+ * The suite exercises notification-link.
+ */
 import {expect, spyOn, test} from 'bun:test';
 import {act, createElement} from 'react';
 

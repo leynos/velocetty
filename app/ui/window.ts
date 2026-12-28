@@ -24,6 +24,7 @@ import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
+import {registerWindowGeometry, windowLifecycle} from './window-events';
 import {registerWindowDrops} from './window-drops';
 import type {DesktopWindowOpenBinding} from '../desktop-opens';
 import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
@@ -59,9 +60,7 @@ function registerWindowEvents(
   execCommand: CommandDispatcher,
   outputRouter: SessionOutputRouter
 ): void {
-  rpc.on('unmaximize', () => window.unmaximize());
-  rpc.on('maximize', () => window.maximize());
-  rpc.on('minimize', () => window.minimize());
+  registerWindowGeometry(window, rpc);
   rpc.on('open external', ({url}) => void shell.openExternal(url));
   rpc.on('open context menu', (selection) => {
     Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
@@ -70,33 +69,12 @@ function registerWindowEvents(
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
   });
 
-  // Keep renderer geometry notifications alongside the native transitions.
-  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
   window.on('closed', () => outputRouter.closeAll());
-  window.on('maximize', onGeometryChange);
-  window.on('unmaximize', onGeometryChange);
-  window.on('minimize', onGeometryChange);
-  window.on('restore', onGeometryChange);
-  window.on('move', () => {
-    const position = window.getPosition();
-    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
-  });
   rpc.on('close', () => window.close());
   rpc.on('command', (command) => {
     const focusedWindow = BrowserWindow.getFocusedWindow();
     execCommand(asCommandId(command), focusedWindow!);
   });
-  rpc.win.on('enter-full-screen', () => rpc.emit('enter full screen'));
-  rpc.win.on('leave-full-screen', () => rpc.emit('leave full screen'));
-}
-
-function trackFocus(window: BrowserWindow) {
-  const update = () => {
-    window.focusTime = process.uptime();
-  };
-  window.on('focus', update);
-  // Opening from the dock can skip the initial focus event.
-  update();
 }
 
 function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: configOptions) {
@@ -138,6 +116,15 @@ type WindowServices = {
   sessionRuntime: Readonly<{argv: readonly string[]; platform: NodeJS.Platform}>;
 };
 
+type WindowRequest = {
+  bounds: BrowserWindowConstructorOptions;
+  cfg: configOptions;
+  services: WindowServices;
+  runtime: WindowCreationPorts;
+  initial: ((window: BrowserWindow) => void) | undefined;
+  profileName?: string;
+};
+
 /**
  * Create an isolated terminal window. Keep main-process services separate from
  * the options passed through plug-ins to the Electron constructor.
@@ -150,43 +137,18 @@ export function newWindow({
   runtime,
   initial: fn,
   profileName = getDefaultProfile()
-}: {
-  bounds: BrowserWindowConstructorOptions;
-  cfg: configOptions;
-  services: WindowServices;
-  runtime: WindowCreationPorts;
-  initial: ((window: BrowserWindow) => void) | undefined;
-  profileName?: string;
-}): BrowserWindow {
-  const {
-    execCommand,
-    markerSink,
-    outputDependencies,
-    ownsDocument,
-    permissions,
-    opens,
-    createSshLaunchPort,
-    createLaunchFailureReporter,
-    sessionRuntime
-  } = services;
-  const {debug, windowId} = prepareWindowRuntime(runtime);
-  const classOpts = {uid: windowId};
-  app.plugins.decorateWindowClass(classOpts);
-
-  const options = createWindowOptions(cfg, options_, {platform: sessionRuntime.platform, debug, isDev, icon});
-  const decorated = app.plugins.getDecoratedBrowserOptions(options);
-  const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
-
-  window.profileName = profileName;
-
-  window.uid = classOpts.uid;
-
-  app.plugins.onWindowClass(window);
-  window.uid = classOpts.uid;
-
-  const rpc = createRPC(window, markerSink, ownsDocument);
+}: WindowRequest): BrowserWindow {
+  const {sessionRuntime, opens, createSshLaunchPort, createLaunchFailureReporter} = services;
+  const window = createDecoratedWindow({
+    cfg,
+    bounds: options_,
+    runtime,
+    platform: sessionRuntime.platform,
+    profileName
+  });
+  const rpc = createRPC(window, services.markerSink, services.ownsDocument);
   const sessions = new Map<string, Session>();
-  const outputRouter = createOutputRouter(rpc, outputDependencies);
+  const outputRouter = createOutputRouter(rpc, services.outputDependencies);
 
   const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
   const sessionFactory = registerWindowSessions({
@@ -196,7 +158,7 @@ export function newWindow({
     profileName,
     configuration,
     warn: windowWarning(window.webContents.id),
-    ports: windowSessionPorts(window.webContents, permissions, sessionRuntime)
+    ports: windowSessionPorts(window.webContents, services.permissions, sessionRuntime)
   });
 
   bindWindowActivation({
@@ -213,24 +175,61 @@ export function newWindow({
         attachSession: sessionFactory.attachSession
       },
       callbacks: {initial: fn, defaultSession: (win) => win.rpc.emit('termgroup add req', {})},
-      lifecycle: {
-        beforeDelivery: () => {
-          window.show();
-          updateBackgroundColor();
-        },
-        afterDelivery: () => {
-          fetchNotifications(window);
-          if (isDev) {
-            console.log('ignoring auto updates during dev');
-          } else {
-            updater(window);
-          }
-        }
-      }
+      lifecycle: windowLifecycle(window, {updateBackgroundColor, fetchNotifications, updater, isDev})
     }
   });
 
-  registerWindowEvents(window, rpc, execCommand, outputRouter);
+  registerWindowEvents(window, rpc, services.execCommand, outputRouter);
+  registerWindowDrops(window.webContents, rpc, sessionRuntime.platform, (warning) =>
+    console.warn('[Window] Refused dropped link', warning)
+  );
+
+  bindWindowLifetime({window, rpc, sessions, outputRouter, updateBackgroundColor, cfgUnsubscribe});
+  return window;
+}
+
+/** Apply host isolation after plug-ins decorate the native window options. */
+function createDecoratedWindow({
+  cfg,
+  bounds,
+  runtime,
+  platform,
+  profileName
+}: Pick<WindowRequest, 'cfg' | 'bounds' | 'runtime'> & {platform: NodeJS.Platform; profileName: string}) {
+  const {debug, windowId} = prepareWindowRuntime(runtime);
+  const classOpts = {uid: windowId};
+  app.plugins.decorateWindowClass(classOpts);
+
+  const options = createWindowOptions(cfg, bounds, {platform, debug, isDev, icon});
+  const decorated = app.plugins.getDecoratedBrowserOptions(options);
+  const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
+
+  window.profileName = profileName;
+
+  window.uid = classOpts.uid;
+
+  app.plugins.onWindowClass(window);
+  window.uid = classOpts.uid;
+
+  return window;
+}
+
+type WindowLifetime = Pick<ReturnType<typeof subscribeToProfile>, 'updateBackgroundColor' | 'cfgUnsubscribe'> & {
+  window: BrowserWindow;
+  rpc: ReturnType<typeof createRPC>;
+  sessions: Map<string, Session>;
+  outputRouter: SessionOutputRouter;
+};
+
+/** Example: navigating a second time releases the previous document's PTYs before the new renderer starts. */
+function bindWindowLifetime({
+  window,
+  rpc,
+  sessions,
+  outputRouter,
+  updateBackgroundColor,
+  cfgUnsubscribe
+}: WindowLifetime) {
   const deleteSessions = () => {
     outputRouter.closeAll();
     sessions.forEach((session, key) => {
@@ -239,18 +238,12 @@ export function newWindow({
       sessions.delete(key);
     });
   };
-  // we reset the rpc channel only upon
-  // subsequent refreshes (ie: F5)
-  let i = 0;
+  // The initial navigation belongs to the sessions just registered.
+  let hasNavigated = false;
   window.webContents.on('did-navigate', () => {
-    if (i++) {
-      deleteSessions();
-    }
+    if (hasNavigated) deleteSessions();
+    hasNavigated = true;
   });
-
-  registerWindowDrops(window.webContents, rpc, sessionRuntime.platform, (warning) =>
-    console.warn('[Window] Refused dropped link', warning)
-  );
 
   // expose internals to extension authors
   window.rpc = rpc;
@@ -263,7 +256,7 @@ export function newWindow({
   // load plugins
   load();
 
-  const pluginsUnsubscribe = app.plugins.subscribe((err: any) => {
+  const pluginsUnsubscribe = app.plugins.subscribe((err: unknown) => {
     if (!err) {
       load();
       window.webContents.send('plugins change');
@@ -279,6 +272,4 @@ export function newWindow({
     cfgUnsubscribe();
     pluginsUnsubscribe();
   };
-  trackFocus(window);
-  return window;
 }

@@ -1,4 +1,6 @@
-/** @file Check grouped window activation ports and injected window runtime values. */
+/** @file Check grouped window activation ports and injected window runtime values.
+ * The suite exercises rpc, session and window-activation.
+ */
 import {expect, test} from 'bun:test';
 import type {BrowserWindow} from 'electron';
 import type createRPC from '../../app/rpc';

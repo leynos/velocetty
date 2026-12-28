@@ -1,4 +1,6 @@
-/** @file Exercise real window activation with an isolated session decorator that never starts SSH. */
+/** @file Exercise real window activation with an isolated session decorator that never starts SSH.
+ * Electron drives desktop-opens and window-activation through to the decorated session factory.
+ */
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {_electron, type ElectronApplication} from 'playwright';

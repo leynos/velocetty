@@ -30,6 +30,16 @@ test('fast SSH connection failure never retries as a local shell', () => {
   }
 });
 
+test('a clean fast SSH exit finishes without a failure diagnostic', () => {
+  const options = {kind: 'ssh' as const, shell: '/usr/bin/ssh', shellArgs: ['-p', '2222', 'alice@host']};
+  expect(resolveSessionExit(0, 10, options, defaults)).toEqual({kind: 'finished'});
+});
+
+test('a long-running SSH failure finishes without a startup diagnostic', () => {
+  const options = {kind: 'ssh' as const, shell: '/usr/bin/ssh', shellArgs: ['-p', '2222', 'alice@host']};
+  expect(resolveSessionExit(255, 1000, options, defaults)).toEqual({kind: 'finished'});
+});
+
 test('fast failure retries without shell arguments before changing the shell', () => {
   const customShell = '/missing-shell';
   const retryWithoutArguments = resolveSessionExit(2, 20, {shell: customShell, shellArgs: ['--login']}, defaults);

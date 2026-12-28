@@ -1,4 +1,7 @@
-/** @file Install optional development tools without blocking application startup. */
+/** @file Install optional development tools without blocking application startup.
+ * start calls installDevExtensions with developmentTools to keep the optional installer outside the startup
+ * path.
+ */
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {isString} from './utils/runtime-guards';

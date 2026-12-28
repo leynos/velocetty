@@ -1,4 +1,7 @@
-/** @file Compose failure notices, live-session queries and local recovery policy. */
+/** @file Compose failure notices, live-session queries and local recovery policy.
+ * startup.mts builds createLaunchFailureReporter around createLiveSessionQuery and createLocalRecoveryPolicy.
+ * window-activation calls createLaunchFailureNotificationCommand to deliver notices.
+ */
 import type {RecoveryReporter} from './utils/launch-diagnostics';
 
 type NotificationKind = 'ssh-launch-failed' | 'local-recovery-failed';
