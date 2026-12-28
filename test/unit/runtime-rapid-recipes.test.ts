@@ -1,15 +1,17 @@
 /** @file Exercise the documented trial loops with a simulated runner and no Electron launches. */
-import {readFileSync} from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {mkdtempSync, rmSync, readFileSync} from 'node:fs';
 import {expect, test} from 'bun:test';
 
-function recipe(guide: string) {
+function recipe(guide: string, needle = 'exec bun --no-install test/runtime-smoke/rapid-cli.ts') {
   const markdown = readFileSync(`docs/${guide}.md`, 'utf8');
   const block = markdown
     .split('```bash\n')
     .slice(1)
     .map((part) => part.split('```')[0])
-    .find((code) => code.includes('exec bun --no-install test/runtime-smoke/rapid-cli.ts'));
-  if (!block) throw new Error(`Missing rapid replay recipe in ${guide}`);
+    .find((code) => code.includes(needle));
+  if (!block) throw new Error(`Missing smoke recipe in ${guide}`);
   return block;
 }
 
@@ -58,3 +60,29 @@ test('rapid-cli exits unsuccessfully when the Electron trial rejects', () => {
   expect(result.stderr.toString()).toContain('Injected rapid trial rejection');
   expect(result.exitCode).toBe(1);
 });
+
+for (const guide of ['developers-guide', 'xterm-runtime-smoke']) {
+  test.skipIf(process.platform === 'win32')(`${guide} preserves each desktop smoke failure`, () => {
+    const script = recipe(guide, 'test/runtime-smoke/packaged.ts');
+    // Exercise the complete command block without installing packages or opening Electron.
+    const shell = `
+      bun() { return 0; }
+      cp() { return 0; }
+      mktemp() { echo profile; }
+      timeout() { echo "$1"; [[ "$1" != "$FAIL" ]]; }
+    `;
+    for (const failure of ['150', '135', 'none']) {
+      const root = mkdtempSync(path.join(tmpdir(), 'runtime-smoke-'));
+      try {
+        const result = Bun.spawnSync(['bash', '-c', shell + script], {
+          cwd: root,
+          env: {...process.env, FAIL: failure}
+        });
+        expect(result.stdout.toString().trim().split('\n')).toEqual(failure === '150' ? ['150'] : ['150', '135']);
+        expect(result.exitCode).toBe(failure === 'none' ? 0 : 1);
+      } finally {
+        rmSync(root, {recursive: true, force: true});
+      }
+    }
+  });
+}

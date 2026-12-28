@@ -7,19 +7,22 @@ below exercises xterm 6 independently of application integration. Run from the
 worktree root after preparing the locked Electron installation.
 
 ```bash
-mkdir -p target/fixture
-cp test/runtime-smoke/{fixture.html,fixture.js,main.mjs} target/fixture/
 (
-  cd target/fixture
-  echo '{"private":true}' > package.json
-  bun add --ignore-scripts --exact @xterm/xterm@6.0.0 @xterm/addon-webgl@0.19.0
-  bun build fixture.js --outfile bundle.js
+  set -eu
+  mkdir -p target/fixture
+  cp test/runtime-smoke/{fixture.html,fixture.js,main.mjs} target/fixture/
+  (
+    cd target/fixture
+    echo '{"private":true}' > package.json
+    bun add --ignore-scripts --exact @xterm/xterm@6.0.0 @xterm/addon-webgl@0.19.0
+    bun build fixture.js --outfile bundle.js
+  )
+  profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
+  timeout 150 xvfb-run -a node_modules/electron/dist/electron \
+    --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader \
+    target/fixture/main.mjs
+  timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
 )
-profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
-timeout 150 xvfb-run -a node_modules/electron/dist/electron \
-  --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader \
-  target/fixture/main.mjs
-timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
 ```
 
 Run only with trusted local inputs. The second command needs a staged Linux

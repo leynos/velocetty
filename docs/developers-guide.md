@@ -1987,10 +1987,13 @@ The first command checks DOM and WebGL in isolation. The second uses its own
 disposable profile to check Bash startup, PTY resize and shell exit.
 
 ```bash
-profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
-timeout 150 xvfb-run -a node_modules/electron/dist/electron \
-  --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader target/fixture/main.mjs
-timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
+(
+  set -eu
+  profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
+  timeout 150 xvfb-run -a node_modules/electron/dist/electron \
+    --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader target/fixture/main.mjs
+  timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
+)
 ```
 
 #### Rapid PTY redraws
