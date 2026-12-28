@@ -1069,8 +1069,16 @@ arguments applied after decoration. A synchronous failure reports
 activation. An empty window requests a default session. An existing SSH process
 that exits quickly never triggers a shell retry. `bindWindowActivation` in
 `app/ui/window-activation.ts` composes the per-window launch port,
-process-queue binding and ordered RPC-init delivery. Here, `newWindow` supplies
-the window-specific session and UI callbacks.
+process-queue binding and ordered RPC-init delivery. `newWindow` supplies the
+window-specific session and UI callbacks. Startup passes debug flags and the
+identifier generator through named window options. The registry uses
+`trackWindow` in `app/window-tracking.ts` to clean up closed windows.
+
+In `app/desktop-opens.ts`, `registerOsEvents` routes the launch argument and
+subsequent OS events through the same queue. The window gate distinguishes
+startup from a ready process without a window factory. Only startup defers
+delivery. Launch counters are private to each diagnostics instance. Timings
+publish a snapshot so later events cannot change a previously reported count.
 
 `parseSessionExtraOptions` in `app/ui/session-options.ts` validates session
 options before window creation. An AppImage discovers the environment using the

@@ -27,13 +27,7 @@ function reportRouteFailure(result: OpenRouteResult, log: DesktopOpenLogger) {
   log.warn('[desktop-open]', {...fields, kind});
 }
 
-/** Example: Linux launches one application process per desktop activation. */
-export function registerDesktopOpens(
-  app: Electron.App,
-  {platform, argv}: Readonly<{platform: string; argv: readonly string[]}>,
-  permissions: Pick<OpenPermissionStore<Electron.WebContents>, 'permitOpen'>,
-  services: Readonly<{diagnostics: LaunchDiagnostics; log: DesktopOpenLogger}>
-): DesktopWindowOpenBinding {
+function createWindowGate(app: Electron.App) {
   let creatorState: WindowCreatorState = {kind: 'starting'};
   const createWindow = (open: (window: BrowserWindow) => void): WindowCreationResult => {
     if (creatorState.kind === 'starting') return {kind: 'not-ready'};
@@ -45,9 +39,48 @@ export function registerDesktopOpens(
       return {kind: 'failed', error};
     }
   };
-  const queue = createOpenQueue({
+  return {
     getLastFocusedWindow: () => (creatorState.kind === 'starting' ? null : app.getLastFocusedWindow()),
     createWindow,
+    markWindowCreationReady(create: WindowCreator | null) {
+      creatorState = {kind: 'ready', create};
+    }
+  };
+}
+
+function registerOsEvents(
+  app: Electron.App,
+  launch: string | undefined,
+  routes: ReturnType<typeof createDesktopActivationRoutes>,
+  log: DesktopOpenLogger
+) {
+  const openSsh = (url: string) => {
+    const result = routes.openSsh(url);
+    if (result) reportRouteFailure(result, log);
+  };
+  const openFile = (path: string) => reportRouteFailure(routes.openFile(path), log);
+  if (launch) openSsh(launch);
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    openSsh(url);
+  });
+  app.on('open-file', (event, path) => {
+    event.preventDefault();
+    openFile(path);
+  });
+}
+
+/** Example: Linux launches one application process per desktop activation. */
+export function registerDesktopOpens(
+  app: Electron.App,
+  {platform, argv}: Readonly<{platform: string; argv: readonly string[]}>,
+  permissions: Pick<OpenPermissionStore<Electron.WebContents>, 'permitOpen'>,
+  services: {diagnostics: LaunchDiagnostics; log: DesktopOpenLogger}
+): DesktopWindowOpenBinding {
+  const gate = createWindowGate(app);
+  const queue = createOpenQueue({
+    getLastFocusedWindow: gate.getLastFocusedWindow,
+    createWindow: gate.createWindow,
     diagnostics: createDesktopQueueDiagnostics(services)
   });
   const routes = createDesktopActivationRoutes({
@@ -58,21 +91,7 @@ export function registerDesktopOpens(
       window.rpc.emit('open file', {path});
     }
   });
-  const openSsh = (url: string) => {
-    const result = routes.openSsh(url);
-    if (result) reportRouteFailure(result, services.log);
-  };
-  const openFile = (path: string) => reportRouteFailure(routes.openFile(path), services.log);
-  const launch = sshArgument(platform, argv);
-  if (launch) openSsh(launch);
-  app.on('open-url', (event, url) => {
-    event.preventDefault();
-    openSsh(url);
-  });
-  app.on('open-file', (event, path) => {
-    event.preventDefault();
-    openFile(path);
-  });
+  registerOsEvents(app, sshArgument(platform, argv), routes, services.log);
   return {
     bind(window, sessions, initial, defaultSession) {
       const deliver = queue.bind(window, sessions, initial, defaultSession);
@@ -81,8 +100,6 @@ export function registerDesktopOpens(
       });
       return deliver;
     },
-    markWindowCreationReady: (create) => {
-      creatorState = {kind: 'ready', create};
-    }
+    markWindowCreationReady: gate.markWindowCreationReady
   };
 }

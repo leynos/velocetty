@@ -15,20 +15,51 @@ export type WindowActivationPorts = Readonly<{
   createLaunchFailureReporter: WindowLaunchFailureFactory;
   sessionRuntime: Readonly<{argv: readonly string[]; platform: string}>;
 }>;
-type WindowActivationInput<Options extends WindowSessionOptions> = Readonly<{
-  window: BrowserWindow;
-  rpc: ReturnType<typeof createRPC>;
-  activation: WindowActivationPorts;
+export type WindowCreationPorts = Readonly<{
+  debugFlags: Readonly<{hyper: boolean; hyperterm: boolean}>;
+  createIdentifier: () => string;
+}>;
+export type PreparedWindowRuntime = Readonly<{
+  debug: boolean;
+  windowId: string;
+  createIdentifier: WindowCreationPorts['createIdentifier'];
+}>;
+export type WindowSessionPorts<Options extends WindowSessionOptions = WindowSessionOptions> = Readonly<{
+  sessionRuntime: Readonly<{argv: readonly string[]; platform: string}>;
   readLiveSessionCount: () => number;
   startLocalSession: () => void;
   createSessionOptions: () => Options;
   createSession: (options: Options & SshLaunch) => Session;
   attachSession: (session: Session, options: Options & SshLaunch) => void;
-  initial: ((window: BrowserWindow) => void) | undefined;
-  defaultSession: (window: BrowserWindow) => void;
+}>;
+export type WindowActivationLifecycle = Readonly<{
   beforeDelivery: () => void;
   afterDelivery: () => void;
 }>;
+export type WindowActivationCallbacks = Readonly<{
+  initial: ((window: BrowserWindow) => void) | undefined;
+  defaultSession: (window: BrowserWindow) => void;
+}>;
+export type BoundWindowActivationPorts<Options extends WindowSessionOptions = WindowSessionOptions> = Readonly<{
+  launch: Pick<WindowActivationPorts, 'opens' | 'createSshLaunchPort' | 'createLaunchFailureReporter'>;
+  sessions: WindowSessionPorts<Options>;
+  lifecycle: WindowActivationLifecycle;
+  callbacks: WindowActivationCallbacks;
+}>;
+type WindowActivationInput<Options extends WindowSessionOptions = WindowSessionOptions> = Readonly<{
+  window: BrowserWindow;
+  rpc: ReturnType<typeof createRPC>;
+  activation: BoundWindowActivationPorts<Options>;
+}>;
+
+/** Example: prepareWindowRuntime(flags) keeps window IDs and debug policy injectable. */
+export function prepareWindowRuntime({debugFlags, createIdentifier}: WindowCreationPorts): PreparedWindowRuntime {
+  return {
+    debug: debugFlags.hyper || debugFlags.hyperterm,
+    windowId: createIdentifier(),
+    createIdentifier
+  };
+}
 
 /** Example: notify('ssh-launch-failed') emits a fixed notice without launch data. */
 export function windowLaunchNotifications(rpc: Pick<BrowserWindow['rpc'], 'emit'>) {
@@ -41,33 +72,25 @@ export function windowLaunchNotifications(rpc: Pick<BrowserWindow['rpc'], 'emit'
 export function bindWindowActivation<Options extends WindowSessionOptions>({
   window,
   rpc,
-  activation,
-  readLiveSessionCount,
-  startLocalSession,
-  createSessionOptions,
-  createSession,
-  attachSession,
-  initial,
-  defaultSession,
-  beforeDelivery,
-  afterDelivery
+  activation
 }: WindowActivationInput<Options>) {
-  const reportFailure = activation.createLaunchFailureReporter({
+  const {launch, sessions, lifecycle, callbacks} = activation;
+  const reportFailure = launch.createLaunchFailureReporter({
     notify: windowLaunchNotifications(rpc),
-    readLiveSessionCount,
-    startLocalSession
+    readLiveSessionCount: sessions.readLiveSessionCount,
+    startLocalSession: sessions.startLocalSession
   });
-  const sshLaunchPort = activation.createSshLaunchPort({
-    createOptions: createSessionOptions,
-    createSession,
-    attachSession,
+  const sshLaunchPort = launch.createSshLaunchPort({
+    createOptions: sessions.createSessionOptions,
+    createSession: sessions.createSession,
+    attachSession: sessions.attachSession,
     failed: reportFailure
   });
-  const deliver = activation.opens.bind(window, sshLaunchPort, initial, defaultSession);
+  const deliver = launch.opens.bind(window, sshLaunchPort, callbacks.initial, callbacks.defaultSession);
 
   rpc.on('init', () => {
-    beforeDelivery();
+    lifecycle.beforeDelivery();
     deliver();
-    afterDelivery();
+    lifecycle.afterDelivery();
   });
 }

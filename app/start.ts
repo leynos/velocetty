@@ -16,6 +16,7 @@ import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
+import {trackBrowserWindow} from './window-tracking';
 import {newWindow} from './ui/window';
 import {BackpressureDiagnostics} from './runtime/output-diagnostics';
 import {installCLI} from './utils/cli-install';
@@ -228,10 +229,14 @@ function createWindowFactory(
     profileName: string = config.getDefaultProfile()
   ): BrowserWindow {
     const cfg = plugins.getDecoratedConfig(profileName);
-    const window = newWindow(
-      createWindowBounds(options, cfg),
+    const window = newWindow({
+      bounds: createWindowBounds(options, cfg),
       cfg,
-      {
+      runtime: {
+        debugFlags: {hyper: Boolean(process.env.HYPER_DEBUG), hyperterm: Boolean(process.env.HYPERTERM_DEBUG)},
+        createIdentifier: randomUUID
+      },
+      services: {
         execCommand,
         markerSink,
         outputDependencies: {diagnostics},
@@ -242,16 +247,11 @@ function createWindowFactory(
         createLaunchFailureReporter,
         sessionRuntime
       },
-      fn,
+      initial: fn,
       profileName
-    );
-    windowSet.add(window);
-    rendererDocuments.registerRenderer(window.webContents, url);
-    void window.loadURL(url);
-    window.on('close', () => {
-      window.clean();
-      windowSet.delete(window);
     });
+    rendererDocuments.registerRenderer(window.webContents, url);
+    trackBrowserWindow(window, windowSet, url);
     return window;
   };
 }

@@ -147,19 +147,6 @@ test('a desktop activation creates a window when the last one has closed', () =>
   expect(received).toEqual(['host.invalid']);
 });
 
-test('a ready process reports unavailable window creation instead of cold-queueing', () => {
-  const {app, received, warnings, open, markWindowCreationReady} = desktop('darwin', []);
-  app.getLastFocusedWindow = () => null;
-  markWindowCreationReady(null);
-
-  open('ssh://host.invalid');
-
-  expect(received).toEqual([]);
-  expect(warnings).toEqual([
-    ['[desktop-open]', {category: 'window-open-failed', reason: 'window-creation-unavailable', kind: 'unavailable'}]
-  ]);
-});
-
 test('desktop counters distinguish receipt from an unsuccessful launch', () => {
   const {bind, open, readLaunchCounts} = desktop('darwin', [], true);
   bind()();
@@ -171,3 +158,38 @@ test('desktop counters distinguish receipt from an unsuccessful launch', () => {
     expect(after[key]).toBe(before[key] + 1);
   }
 });
+
+test('a failed file delivery does not interrupt the next activation', () => {
+  const {app, window, received, warnings, bind, open} = desktop('darwin', []);
+  bind()();
+  window.rpc.emit = () => {
+    throw new TypeError('private path');
+  };
+  app.emit('open-file', {preventDefault() {}}, 'first');
+  open('ssh://second.invalid');
+  expect(received).toEqual(['default', 'second.invalid']);
+  expect(warnings).toEqual([
+    ['[desktop-open]', {category: 'window-open-failed', reason: 'activation-delivery-failed', kind: 'TypeError'}]
+  ]);
+});
+
+for (const [reason, kind] of [
+  ['window-creation-unavailable', 'unavailable'],
+  ['window-creation-failed', 'RangeError'],
+  ['window-target-unregistered', 'unknown']
+] as const) {
+  test(`desktop activation reports ${reason} without launching a session`, () => {
+    const {app, window, warnings, received, open, markWindowCreationReady} = desktop('darwin', []);
+    app.getLastFocusedWindow = () => (reason === 'window-target-unregistered' ? window : null);
+    markWindowCreationReady(
+      reason === 'window-creation-unavailable'
+        ? null
+        : () => {
+            throw new RangeError('private details');
+          }
+    );
+    open('ssh://host.invalid');
+    expect(received).toEqual([]);
+    expect(warnings).toEqual([['[desktop-open]', {category: 'window-open-failed', reason, kind}]]);
+  });
+}

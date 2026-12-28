@@ -1,70 +1,124 @@
-/** @file Check exactly-once open delivery across cold start and repeated renderer loads. */
+/** @file Model process activations and document readiness without a live desktop. */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
-import {createOpenQueue} from '../../app/window-opens';
-import {quietQueueDiagnostics, activationWindow, idleSessions} from '../testUtils/activation-window';
+import {createOpenQueue, type WindowCreationResult} from '../../app/window-opens';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
-type Open = (target: Target) => void;
-type Target = Electron.BrowserWindow;
-const operations = ['open', 'create', 'init', 'reload'] as const;
-const action = fc.constantFrom(...operations);
-function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
-  const received: number[] = [];
-  const sent: number[] = [];
-  const state = {ready: false};
-  let visible = 0;
-  let active: Target | null = null;
-  let deliver: (() => void) | undefined;
-  let ready = false;
-  const queue = createOpenQueue({
-    getLastFocusedWindow: () => active,
-    diagnostics: quietQueueDiagnostics,
+type Creation = WindowCreationResult['kind'];
+type Activation = 'file' | 'ssh';
+type Handle = Readonly<{key: symbol}>;
+
+function harness() {
+  const received: string[] = [];
+  let focused: Handle | null = null;
+  let creation: Creation = 'not-ready';
+  let ready: (() => void) | undefined;
+  const sessions = {
+    launch: ({host}: {host: string}) => received.push(host),
+    failed: () => received.push('failed')
+  };
+  const queue = createOpenQueue<Handle>({
+    getLastFocusedWindow: () => focused,
     createWindow: (open) => {
-      if (!ready) return {kind: 'not-ready'};
-      create(open);
-      return {kind: 'created'};
+      if (creation === 'failed') return {kind: creation, error: new Error('creation failed')};
+      if (creation === 'created') bind(open);
+      return {kind: creation};
+    },
+    diagnostics: {
+      measureLaunch: (command) => command(),
+      failed: () => received.push('error'),
+      queued: () => {},
+      delivered: () => {}
     }
   });
-  function create(initial?: Open) {
-    active = activationWindow();
-    deliver = queue.bind(active, idleSessions, initial, () => {});
-    return active;
+  function bind(initial?: (window: Handle) => void) {
+    focused = {key: Symbol()};
+    ready = queue.bind(focused, sessions, initial, () => received.push('default'));
   }
-  function init() {
-    if (!active) create();
-    state.ready = true;
-    visible = sent.length;
-    deliver?.();
+  function send(kind: Activation, id: string) {
+    return kind === 'file'
+      ? queue.route(() => received.push(id))
+      : queue.ssh({kind: 'destination', host: id, login: '', port: ''});
   }
-  function prepareWindow() {
-    if (active) return;
-    ready = true;
-    if (sent.length > 0) create();
-  }
-  function reload() {
-    if (!active) return;
-    state.ready = false;
-    queue.awaitDocument(active);
-  }
-  function open(id: number) {
-    sent.push(id);
-    if (state.ready) visible++;
-    queue.route(() => received.push(id));
-  }
-  const steps = {open, create: prepareWindow, init, reload};
-  for (const [id, step] of actions.entries()) {
-    steps[step](id);
-    expect(received).toEqual(sent.slice(0, visible));
-  }
-  init();
-  expect(received).toEqual(sent);
+  return {
+    received,
+    bind,
+    send,
+    init: () => {
+      if (!ready) throw new Error('No bound window');
+      ready();
+    },
+    close: () => {
+      focused = null;
+    },
+    setCreation: (result: Creation) => {
+      creation = result;
+    }
+  };
 }
 
-test('creating a window for a file does not replay that file on reload', () => {
-  verifySequence(['create', 'open', 'init', 'reload', 'open', 'init']);
+const activations = fc.array(fc.constantFrom<Activation>('file', 'ssh'), {maxLength: 8});
+const lifecycle = fc.record({
+  creation: fc.constantFrom<Creation>('created', 'failed', 'unavailable'),
+  before: activations,
+  after: activations,
+  reload: fc.boolean()
 });
 
-test('opens wait for init and then arrive exactly once in order', () => {
-  fc.assert(fc.property(fc.array(action, {maxLength: 80}), verifySequence), {numRuns: fastCheckRunCount()});
+test('a replacement drains cold requests before its explicit activation, once', () => {
+  const desktop = harness();
+  desktop.send('file', 'first');
+  desktop.send('ssh', 'second');
+  desktop.bind();
+  desktop.close();
+  desktop.setCreation('created');
+  desktop.send('ssh', 'third');
+  expect(desktop.received).toEqual([]);
+  desktop.init();
+  desktop.init();
+  expect(desktop.received).toEqual(['first', 'second', 'third', 'default']);
+});
+
+test('activation order follows the process backlog and each document initialization', () => {
+  fc.assert(
+    fc.property(activations, fc.array(lifecycle, {minLength: 1, maxLength: 6}), (cold, windows) => {
+      const desktop = harness();
+      const expected: string[] = [];
+      const backlog = cold.map((kind, index) => {
+        const id = `cold-${index}`;
+        expect(desktop.send(kind, id).kind).toBe('queued');
+        return id;
+      });
+      for (const [index, step] of windows.entries()) {
+        desktop.setCreation(step.creation);
+        const id = `initial-${index}`;
+        const created = step.creation === 'created';
+        expect(desktop.send('ssh', id).kind).toBe(created ? 'window-created' : 'failed');
+        if (!created) desktop.bind();
+        const waiting = step.before.map((kind, i) => {
+          const label = `${id}-before-${i}`;
+          expect(desktop.send(kind, label).kind).toBe('queued');
+          return label;
+        });
+        expect(desktop.received).toEqual(expected);
+        desktop.init();
+        const fallback = backlog.length === 0 ? ['default'] : [];
+        const first = created ? [id] : fallback;
+        expected.push(...backlog.splice(0), ...first, ...waiting);
+        expect(desktop.received).toEqual(expected);
+        for (const [i, kind] of step.after.entries()) {
+          const label = `${id}-after-${i}`;
+          expect(desktop.send(kind, label).kind).toBe('delivered');
+          expected.push(label);
+        }
+        if (step.reload) {
+          desktop.init();
+          expected.push('default');
+        }
+        expect(desktop.received).toEqual(expected);
+        desktop.close();
+      }
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
 });

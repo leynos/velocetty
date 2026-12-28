@@ -4,7 +4,7 @@ import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
 import isDev from 'electron-is-dev';
-import {v4 as uuidv4} from 'uuid';
+
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asSessionId} from '../utils/shared-ids';
 import type {CommandDispatcher} from '../commands';
@@ -27,7 +27,7 @@ import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 import {registerWindowDrops} from './window-drops';
 import type {DesktopWindowOpenBinding} from '../desktop-opens';
 import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
-import {bindWindowActivation} from './window-activation';
+import {bindWindowActivation, prepareWindowRuntime, type WindowCreationPorts} from './window-activation';
 import type {WindowLaunchFailureFactory} from '../launch-failure';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
@@ -141,12 +141,24 @@ type WindowServices = {
 /**
  * Create an isolated terminal window. Keep main-process services separate from
  * the options passed through plug-ins to the Electron constructor.
- * Example: newWindow({width,height}, cfg, services, undefined, 'default').
+ * Example: newWindow({bounds, cfg, services, runtime, profileName: 'default'}).
  */
-export function newWindow(
-  options_: BrowserWindowConstructorOptions,
-  cfg: configOptions,
-  {
+export function newWindow({
+  bounds: options_,
+  cfg,
+  services,
+  runtime,
+  initial: fn,
+  profileName = getDefaultProfile()
+}: {
+  bounds: BrowserWindowConstructorOptions;
+  cfg: configOptions;
+  services: WindowServices;
+  runtime: WindowCreationPorts;
+  initial: ((window: BrowserWindow) => void) | undefined;
+  profileName?: string;
+}): BrowserWindow {
+  const {
     execCommand,
     markerSink,
     outputDependencies,
@@ -156,14 +168,11 @@ export function newWindow(
     createSshLaunchPort,
     createLaunchFailureReporter,
     sessionRuntime
-  }: WindowServices,
-  fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile()
-): BrowserWindow {
-  const classOpts = Object.assign({uid: uuidv4()});
+  } = services;
+  const {debug, windowId} = prepareWindowRuntime(runtime);
+  const classOpts = {uid: windowId};
   app.plugins.decorateWindowClass(classOpts);
 
-  const debug = Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG);
   const options = createWindowOptions(cfg, options_, {platform: sessionRuntime.platform, debug, isDev, icon});
   const decorated = app.plugins.getDecoratedBrowserOptions(options);
   const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
@@ -193,24 +202,30 @@ export function newWindow(
   bindWindowActivation({
     window,
     rpc,
-    activation: {opens, createLaunchFailureReporter, createSshLaunchPort, sessionRuntime},
-    readLiveSessionCount: () => sessions.size,
-    startLocalSession: sessionFactory.startLocalSession,
-    createSessionOptions: sessionFactory.createOptions,
-    createSession: sessionFactory.createSession,
-    attachSession: sessionFactory.attachSession,
-    initial: fn,
-    defaultSession: (win) => win.rpc.emit('termgroup add req', {}),
-    beforeDelivery: () => {
-      window.show();
-      updateBackgroundColor();
-    },
-    afterDelivery: () => {
-      fetchNotifications(window);
-      if (isDev) {
-        console.log('ignoring auto updates during dev');
-      } else {
-        updater(window);
+    activation: {
+      launch: {opens, createLaunchFailureReporter, createSshLaunchPort},
+      sessions: {
+        sessionRuntime,
+        readLiveSessionCount: () => sessions.size,
+        startLocalSession: sessionFactory.startLocalSession,
+        createSessionOptions: sessionFactory.createOptions,
+        createSession: sessionFactory.createSession,
+        attachSession: sessionFactory.attachSession
+      },
+      callbacks: {initial: fn, defaultSession: (win) => win.rpc.emit('termgroup add req', {})},
+      lifecycle: {
+        beforeDelivery: () => {
+          window.show();
+          updateBackgroundColor();
+        },
+        afterDelivery: () => {
+          fetchNotifications(window);
+          if (isDev) {
+            console.log('ignoring auto updates during dev');
+          } else {
+            updater(window);
+          }
+        }
       }
     }
   });
