@@ -94,9 +94,8 @@ function deliverChanges(
     if (warning) notify(`Plugin warning: ${name}`, warning);
   }
   // Unloading or clearing a finding rearms its warning.
-  for (const name of Object.keys(previous ?? {})) {
-    if (!Object.hasOwn(next, name)) forgetPlugin(name);
-  }
+  const removed = Object.keys(previous ?? {}).filter((name) => !Object.hasOwn(next, name));
+  for (const name of removed) forgetPlugin(name);
 }
 
 /** Example: read() throws while pending, then returns a fresh snapshot after start(ports). */
@@ -106,19 +105,22 @@ export function createPluginCssAdvice() {
     if (!snapshot) throw new Error('Plug-in CSS inspection is pending');
     return structuredClone(snapshot);
   }
+  const reporter = createCustomCssAdvisoryReporter();
+  let started = false;
+  function inspect(ports: PluginCssPorts) {
+    const next = inspectPlugins(ports);
+    deliverChanges(reporter, ports.notify, snapshot, next);
+    snapshot = next;
+  }
   function start(ports: PluginCssPorts) {
-    if (snapshot) throw new Error('Plug-in CSS inspection already started');
-    const reporter = createCustomCssAdvisoryReporter();
-    const refresh = () => {
-      const next = inspectPlugins(ports);
-      deliverChanges(reporter, ports.notify, snapshot, next);
-      snapshot = next;
-    };
+    if (started) throw new Error('Plug-in CSS inspection already started');
+    started = true;
+    const refresh = () => inspect(ports);
     refresh();
     ports.onConfigChange(refresh);
     ports.onPluginChange(refresh);
   }
-  return {start, read};
+  return {start, inspect, read};
 }
 
 /** Example: registerPluginCssReader(ipcMain, advice.read) exposes only the snapshot query. */

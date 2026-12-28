@@ -232,3 +232,15 @@ test('replacement of a retired rule belongs to its decorator, unrelated addition
   const {notices} = start(modules);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: replacement']);
 });
+
+test('adding only a CSS comment leaves the first decorator as the sole contributor', () => {
+  const modules = load({
+    first: {decorateConfig: append},
+    metadata: {decorateConfig: (config) => ({...config, css: '/* theme metadata */' + config.css})},
+    notes: {decorateConfig: (config) => ({...config, css: config.css.replace('{}', '{/* note */}')})}
+  });
+  const {base, notices, advice, ports} = fixture(modules);
+  base.css = '';
+  advice.start(ports);
+  expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first']);
+});
