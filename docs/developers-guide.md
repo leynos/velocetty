@@ -2003,10 +2003,12 @@ temporary file. A delivery mismatch therefore leaves the captured parser state
 available. Fault controls run separately after comparison and before the
 assembled report is saved.
 
-`recovery-driver.ts` drives the surface and PTY through browser ports.
-`recovery-observer.ts` records stages and saves each restore frame before
-requesting another from the read-only iterator in `presentation.ts`.
-`recovery.ts` composes those observations into a report and checks the verdict.
+`recovery-driver.ts` drives the surface and PTY through browser ports. For each
+of eight restore frames, the driver waits for a paint and calls the
+single-frame reader in `presentation.ts`. The driver waits for
+`recovery-observer.ts` to save the sample and record the restore stage before
+starting the next iteration. `recovery.ts` composes those observations into a
+report and checks the verdict.
 
 The Linux aarch64 job installs `fontconfig` and `ttf-bitstream-vera` during x64
 snapshot sysroot preparation. These host packages let the replay checks resolve
