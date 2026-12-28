@@ -7109,12 +7109,17 @@ but is architecturally required for Velocetty's plugin system.
 Velocetty implements a Content Security Policy via HTML meta tag in
 `app/index.html`:
 
-| Directive     | Value    | Purpose                  |
-| ------------- | -------- | ------------------------ |
-| `script-src`  | `'self'` | Load the renderer bundle |
-| `object-src`  | `'none'` | Block embedded objects   |
-| `base-uri`    | `'none'` | Block injected base URLs |
-| `form-action` | `'none'` | Block form submissions   |
+| Directive     | Value                       | Purpose                                       |
+| ------------- | --------------------------- | --------------------------------------------- |
+| `script-src`  | `'self' 'wasm-unsafe-eval'` | Load the bundle and compile sixel WebAssembly |
+| `object-src`  | `'none'`                    | Block embedded objects                        |
+| `base-uri`    | `'none'`                    | Block injected base URLs                      |
+| `form-action` | `'none'`                    | Block form submissions                        |
+
+With Node integration enabled the original sixel probe passed. In a sandboxed
+window the decoder failed to store the image until WebAssembly compilation was
+allowed. The `'wasm-unsafe-eval'` keyword grants that capability to the
+document. JavaScript string evaluation and inline scripts remain blocked.
 
 **Security Analysis**: The renderer has no inline scripts. The former timing
 scripts now run inside the renderer bundle. The policy does not restrict inline
