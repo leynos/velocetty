@@ -106,6 +106,8 @@ test('invalid dimensions produce one bounded diagnostic per handler', () => {
     {
       category: 'empty-or-oversized-raster',
       axisLimit: DEFAULT_SIXEL_LIMITS.axis,
+      width: 0,
+      height: 33,
       widthRejected: true,
       heightRejected: false,
       pixelBudgetRejected: false
@@ -165,13 +167,43 @@ test('a shared terminal state prevents a duplicate guard and reports a pixel-onl
   handler.unhook(true);
   handler.unhook(true);
   expect(releases).toEqual(['released', 'released']);
+  expect(state.metrics.snapshot()).toMatchObject({rejected: 2, suppressedWarnings: 1, pixelBudgetRejected: 2});
   expect(diagnostics).toEqual([
     {
       category: 'empty-or-oversized-raster',
       axisLimit: 8,
+      width: 4,
+      height: 4,
       widthRejected: false,
       heightRejected: false,
       pixelBudgetRejected: true
     }
   ]);
+});
+
+test('malformed dimensions have bounded diagnostics and independent terminal counters', () => {
+  const state = createGuardState();
+  const diagnostics: SixelDiagnostic[] = [];
+  const options = {state, report: (event: SixelDiagnostic) => diagnostics.push(event)};
+  const handler = {
+    _dec: {width: Number.NaN, height: 100_000, release: () => {}},
+    unhook: (_success: boolean) => false
+  };
+  const unsupported = {dispose: () => {}};
+  const addon = {...unsupported, _handlers: new Map([['sixel', handler]])};
+  protectImages(addon, options);
+  handler.unhook(true);
+  protectImages(unsupported, options);
+  protectImages(unsupported, options);
+  expect(diagnostics).toHaveLength(2);
+  expect(diagnostics[0]).toMatchObject({width: null, height: 65_535});
+  expect(state.metrics.snapshot()).toEqual({
+    rejected: 1,
+    widthRejected: 1,
+    heightRejected: 1,
+    pixelBudgetRejected: 0,
+    suppressedWarnings: 0,
+    disabledHandlers: 1
+  });
+  expect(createGuardState().metrics.snapshot()).toMatchObject({rejected: 0, disabledHandlers: 0});
 });

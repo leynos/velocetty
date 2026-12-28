@@ -2515,7 +2515,17 @@ identity. If the registry contract is unavailable, `loadImages()` reports
 disabled for that terminal. Repeated invalid rasters report
 `empty-or-oversized-raster` at most once per handler; registry mismatches are
 reported at most once per add-on. These diagnostics contain only bounded
-categories, limit values, and rejection flags. Recheck this private boundary
-during the #319 and #321 upgrades. Run the Sixel bounds unit and property
-tests, the real-parser probe, and the Electron renderer CSP test to confirm
-ordinary images still render.
+categories, limits, rejection flags and dimensions. Safe integer dimensions are
+clipped to 0–65,535. Other values appear as `null`.
+
+Pass one `createGuardState()` result to `loadImages()` per terminal to inspect
+`state.metrics.snapshot()`. Its unsigned counters saturate at 4,294,967,295.
+The snapshot counts rejected rasters, each failing bound, suppressed warnings
+and disabled handlers. A raster can violate both axis limits. These events
+occur independently of visibility changes. The restore summary only runs after
+restore outcomes, so it cannot reliably surface image diagnostics. See
+[ADR 016](adrs/adr-0016-sixel-finalization.md).
+
+Recheck this private boundary during the #319 and #321 upgrades. Run the Sixel
+bounds unit and property tests, the real-parser probe, and the Electron
+renderer CSP test to confirm ordinary images still render.

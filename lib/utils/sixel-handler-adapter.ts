@@ -6,6 +6,7 @@
  */
 
 import {evaluateSixelRaster, type SixelLimits} from './sixel-raster-policy';
+import {diagnosticDimension, SixelMetrics} from './sixel-metrics';
 import {z} from 'zod';
 
 type SixelDecoder = Readonly<{
@@ -29,6 +30,8 @@ export type SixelDiagnostic =
   | Readonly<{
       category: 'empty-or-oversized-raster';
       axisLimit: number;
+      width: number | null;
+      height: number | null;
       widthRejected: boolean;
       heightRejected: boolean;
       pixelBudgetRejected: boolean;
@@ -44,6 +47,7 @@ export type GuardInstallationResult = Readonly<{status: 'installed'}> | Readonly
 
 /** Example: share a state only between guard operations on the same terminal. */
 export const createGuardState = () => ({
+  metrics: new SixelMetrics(),
   warnedRegistries: new WeakSet<object>(),
   warnedHandlers: new WeakSet<object>(),
   guardedHandlers: new WeakSet<object>()
@@ -73,7 +77,7 @@ export function installSixelFinalizerGuard(
   handler: SixelHandler,
   limits: SixelLimits,
   report: SixelDiagnosticReporter,
-  {guardedHandlers, warnedHandlers}: GuardState
+  {guardedHandlers, warnedHandlers, metrics}: GuardState
 ): GuardInstallationResult {
   if (guardedHandlers.has(handler)) return {status: 'already-installed'};
 
@@ -88,11 +92,15 @@ export function installSixelFinalizerGuard(
     const decision = evaluateSixelRaster(decoder.width, decoder.height, limits);
     if (decision.status === 'accepted') return originalUnhook(true);
 
-    if (!warnedHandlers.has(handler)) {
+    const suppressed = warnedHandlers.has(handler);
+    metrics.recordRejection(decision, suppressed);
+    if (!suppressed) {
       warnedHandlers.add(handler);
       report({
         category: 'empty-or-oversized-raster',
         axisLimit: limits.axis,
+        width: diagnosticDimension(decoder.width),
+        height: diagnosticDimension(decoder.height),
         widthRejected: decision.widthRejected,
         heightRejected: decision.heightRejected,
         pixelBudgetRejected: decision.pixelBudgetRejected
@@ -109,9 +117,10 @@ export function installSixelFinalizerGuard(
 export function reportRegistryMismatch(
   addon: SixelAddonOwner,
   report: SixelDiagnosticReporter,
-  {warnedRegistries}: GuardState
+  {warnedRegistries, metrics}: GuardState
 ): void {
   if (warnedRegistries.has(addon)) return;
   warnedRegistries.add(addon);
+  metrics.recordDisabledHandler();
   report({category: 'registry-contract-mismatch'});
 }

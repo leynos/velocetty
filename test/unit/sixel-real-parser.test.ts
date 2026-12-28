@@ -37,6 +37,8 @@ for (const mode of ['production', 'reduced'] as const) {
       {
         category: 'empty-or-oversized-raster',
         axisLimit: mode === 'production' ? 4096 : 8,
+        width: 0,
+        height: 33,
         widthRejected: true,
         heightRejected: mode === 'reduced',
         pixelBudgetRejected: false
