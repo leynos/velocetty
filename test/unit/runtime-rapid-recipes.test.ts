@@ -86,3 +86,23 @@ for (const guide of ['developers-guide', 'xterm-runtime-smoke']) {
     }
   });
 }
+
+for (const guide of ['developers-guide', 'baud-to-the-bone-baseline']) {
+  test.skipIf(process.platform === 'win32')(`${guide} stops after each failed baseline command`, () => {
+    const block = recipe(guide, '"$REPORT/short"');
+    const commands = guide === 'developers-guide' ? ['130', '800', 'offline'] : ['130', '800'];
+    const shell = `
+      readonly REPORT
+      python3() { echo "$2"; [[ "$2" != "$FAIL" ]]; }
+      unshare() { echo offline; [[ "$FAIL" != offline ]]; }
+    `;
+    for (const failure of [...commands, 'none', 'missing']) {
+      const result = Bun.spawnSync(['bash', '-c', shell + block], {
+        env: {...process.env, REPORT: failure === 'missing' ? '' : '/fixture/report', FAIL: failure}
+      });
+      const count = failure === 'none' ? commands.length : commands.indexOf(failure) + 1;
+      expect(result.stdout.toString().trim()).toBe(commands.slice(0, count).join('\n'));
+      expect(result.exitCode === 0).toBe(failure === 'none');
+    }
+  });
+}

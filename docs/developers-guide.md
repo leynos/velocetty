@@ -2079,26 +2079,34 @@ absolute scratch evidence directory. The offline command uses `unshare` and
 `ip` to enable loopback alone for local Playwright communication.
 
 ```bash
-export REPORT
-unset WAYLAND_DISPLAY
-python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
-python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
-unshare -Urn sh -c '
-  ip link set lo up && ip -br a &&
-    python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
-'
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  export REPORT
+  unset WAYLAND_DISPLAY
+  python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+  python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+  unshare -Urn sh -c '
+    ip link set lo up && ip -br a &&
+      python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
+  '
+)
 ```
 
 Run the manual recovery modes on a separate 640 × 480, 24-bit X display managed
 by IceWM so that minimization changes the actual window state.
 
 ```bash
-for mode in hidden minimized over-pool; do
-  python3 test/replay/bounded_xvfb.py 130 sh -ec '
-    icewm >/dev/null 2>&1 &
-    exec bun test/replay/run.ts "$1" "$2"
-  ' replay "$REPORT/$mode" "$mode" || exit 1
-done
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  for mode in hidden minimized over-pool; do
+    python3 test/replay/bounded_xvfb.py 130 sh -ec '
+      icewm >/dev/null 2>&1 &
+      exec bun test/replay/run.ts "$1" "$2"
+    ' replay "$REPORT/$mode" "$mode" || exit 1
+  done
+)
 ```
 
 Inspect `report.json` for successful measurements, `failure.json` for a

@@ -15,9 +15,13 @@ local fixtures in this unsandboxed test instance. Set `REPORT` to an absolute
 scratch evidence directory and use a fresh subdirectory per run.
 
 ```bash
-unset WAYLAND_DISPLAY
-python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
-python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  unset WAYLAND_DISPLAY
+  python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+  python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+)
 ```
 
 The Linux fast Electron lane also runs the bounded pinned replay through
@@ -38,12 +42,16 @@ For offline verification on Linux, enable only loopback inside an isolated
 network namespace. Playwright needs loopback to reach the local test process.
 
 ```bash
-export REPORT
-export BUN_INSTALL_CACHE_DIR="$REPORT/empty-cache"
-unshare -Urn sh -c '
-  ip link set lo up && ip -br a &&
-    python3 test/replay/bounded_xvfb.py 130 bun --no-install test/replay/run.ts "$REPORT/offline"
-'
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  export REPORT
+  export BUN_INSTALL_CACHE_DIR="$REPORT/empty-cache"
+  unshare -Urn sh -c '
+    ip link set lo up && ip -br a &&
+      python3 test/replay/bounded_xvfb.py 130 bun --no-install test/replay/run.ts "$REPORT/offline"
+  '
+)
 ```
 
 The disposable writer uses only Bun, built-in modules and the copied protocol
@@ -55,12 +63,16 @@ supervisor starts Xvfb and reaps the window manager and detached processes. It
 returns status 124 on timeout.
 
 ```bash
-for mode in hidden minimized over-pool; do
-  python3 test/replay/bounded_xvfb.py 130 sh -ec '
-    icewm >/dev/null 2>&1 &
-    exec bun test/replay/run.ts "$1" "$2"
-  ' replay "$REPORT/$mode" "$mode" || exit 1
-done
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  for mode in hidden minimized over-pool; do
+    python3 test/replay/bounded_xvfb.py 130 sh -ec '
+      icewm >/dev/null 2>&1 &
+      exec bun test/replay/run.ts "$1" "$2"
+    ' replay "$REPORT/$mode" "$mode" || exit 1
+  done
+)
 ```
 
 ## Read the evidence
