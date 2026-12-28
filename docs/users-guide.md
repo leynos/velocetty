@@ -297,6 +297,13 @@ selector before removing it.
 | Notification    | No supported replacement.                                         |
 | Application     | Scope application rules to `#hyper`.                              |
 
+### Inline sixel images
+
+With `imageSupport` enabled (the default), programs can display sixel images in
+the terminal. The sandboxed renderer needs permission to compile WebAssembly
+for the image decoder. The policy grants this permission throughout the
+renderer document while keeping JavaScript string evaluation blocked.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the
