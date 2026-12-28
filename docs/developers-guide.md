@@ -2025,6 +2025,18 @@ a diagnostic for local profiling. Its value varies with host load, and no
 consumer relies on the message or timing. Tests check renderer readiness
 instead of asserting that log.
 
+The sixel check calls `observeSixelOutput` in `test/e2e/sixel-probe.ts`. It
+sends a UID-prefixed `session data` event and looks for adjacent red and green
+blocks in a screenshot of the terminal. On Linux and macOS, `seedSixelShell`
+also configures a temporary Bun shell. Pressing Enter must produce blue and
+yellow blocks through the PTY. Windows checks the renderer route alone because
+ConPTY can consume device control strings.
+
+`hasSixelTile` in `test/e2e/sixel-tile.ts` reads the screenshot bytes without
+modifying them or inspecting terminal internals. Each route requires a frame
+without its tile before accepting the expected colours. Run
+`bun test test/unit/sixel-tile.test.ts` to check the pixel comparison.
+
 The positive control runs in a separate development window, even when the
 normal launch uses the packaged app. `test/e2e/spawn-console-probe.ts` starts
 `test/e2e/console-probe.mjs` with a disposable profile and a 30-second process
