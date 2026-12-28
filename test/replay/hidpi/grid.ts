@@ -1,0 +1,27 @@
+/** @file Synthetic one-way terminal grid shared by device-scale trials. The final sentinel follows the SIXEL. */
+
+export const geometry = {columns: 46, rows: 14};
+const lines = [
+  String.raw`HI-DPI  0123456789  Il1|  O0  /\  ()[]  {}  @#`,
+  '┌───────────────┬───────────────┐',
+  '│  ─── │ ═══ ║  │  ⠁ ⠃ ⠇ ⡇ ⣇ ⣧ ⣷ ⣿ │',
+  '├───────────────┼───────────────┤',
+  '│  ╭──╮ ╭──╮    │  ◇  ◆  ○  ●   │',
+  '└───────────────┴───────────────┘',
+  'e\u0301 界 漢字 🚀',
+  '\x1B[31mred \x1B[32mgreen \x1B[34mblue \x1B[0mnormal'
+];
+// Two alternating six-pixel strips. Advertise an explicit 24 × 12 raster.
+const image = '\x1BP0;1;0q"1;1;24;12#1;2;100;60;0#2;2;0;60;100#1!12~#2!12~-#2!12~#1!12~\x1B\\';
+const sentinel = 'HIDPI-END';
+export const grid = Buffer.from(`\x1B[?25l\x1B[2J\x1B[H${lines.join('\r\n')}\x1B[10;1H${image}\x1B[14;1H${sentinel}`);
+
+/** Example: assertGrid(snapshot.lines) rejects stale or corrupted text independently of the raster. */
+export function assertGrid(rows: readonly {text: string; cells: readonly (readonly unknown[])[]}[]) {
+  const plain = [...lines.slice(0, 7), 'red green blue normal'];
+  if (plain.some((text, index) => rows[index]?.text !== text) || rows[13]?.text !== sentinel)
+    throw new Error('Unexpected synthetic grid contents');
+  const mixed = rows[6].cells;
+  if (mixed.at(0)?.[0] !== 'e\u0301' || mixed[0][1] !== 1 || mixed.at(2)?.[1] !== 2 || mixed.at(3)?.[1] !== 0)
+    throw new Error('Unexpected combining or double-width cells');
+}

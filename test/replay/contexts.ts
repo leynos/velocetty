@@ -9,7 +9,13 @@ type Mounted = {webglAddon?: {_renderer?: {_gl?: WebGL2RenderingContext}}};
 type Fiber = {stateNode?: Mounted; return?: Fiber};
 
 /** Example: liveContexts(page) measures actual live pane renderers, excluding the atlas. */
-export function liveContexts(page: Page) {
+export async function liveContexts(page: Page) {
+  const buffers = await drawingBuffers(page);
+  return buffers.length;
+}
+
+/** Example: drawingBuffers(page) reports each live renderer's physical dimensions without probing new contexts. */
+export function drawingBuffers(page: Page) {
   return page.evaluate(() => {
     const contexts = new Set<WebGL2RenderingContext>();
     function collect(element: Element) {
@@ -25,6 +31,7 @@ export function liveContexts(page: Page) {
       }
     }
     document.querySelectorAll('.term_wrapper').forEach((element) => collect(element));
-    return [...contexts].filter((gl) => !gl.isContextLost()).length;
+    const live = [...contexts].filter((gl) => !gl.isContextLost());
+    return live.map((gl) => ({width: gl.drawingBufferWidth, height: gl.drawingBufferHeight}));
   });
 }
