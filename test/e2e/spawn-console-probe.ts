@@ -4,7 +4,7 @@
  */
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {expect} from 'bun:test';
+import {sandboxArgs} from './spawn-lifecycle';
 import electron from 'electron';
 
 import {createIsolatedE2EEnvironment} from './electron-e2e-helpers';
@@ -13,9 +13,7 @@ import {createSpawnOutputTracker, setupSpawnOutputHandlers} from './spawn-output
 /** Example: await spawnConsoleProbe('csp') to inspect a real Chromium policy diagnostic. */
 export async function spawnConsoleProbe(mode: 'console' | 'csp') {
   const home = await createIsolatedE2EEnvironment();
-  const disableSandbox =
-    process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1');
-  const args = disableSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : [];
+  const args = sandboxArgs(process.platform, process.env);
   try {
     const child = spawn(String(electron), [...args, 'test/e2e/console-probe.mjs', mode], {
       env: {...home.env, RUN_E2E: '1'},
@@ -23,12 +21,9 @@ export async function spawnConsoleProbe(mode: 'console' | 'csp') {
       killSignal: 'SIGKILL'
     });
     const tracker = createSpawnOutputTracker();
-    setupSpawnOutputHandlers(child, tracker);
+    setupSpawnOutputHandlers(child, tracker, process.env.E2E_DEBUG === '1');
     const [code, signal] = await once(child, 'close');
-    const output = tracker.getOutput();
-    expect({code, signal}, output.slice(-2000)).toEqual({code: 0, signal: null});
-    expect(output).toContain('[e2e] renderer-ready');
-    return tracker;
+    return {code, signal, tracker};
   } finally {
     await home.cleanup();
   }
