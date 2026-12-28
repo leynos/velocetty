@@ -516,10 +516,14 @@ retired selector cannot repeat an unchanged legacy warning. The configuration
 and plug-in adapters call `renderCustomCssAdvisory` and deliver notifications.
 The `custom-css-advisory-reporter` tests check messages and suppression.
 
-`app/plugin-css-composition.ts` creates one inspection service. The remote
-module exports its reader directly. Startup binds that same reader to IPC and
-the window commands. A pending snapshot rejects a premature query. Opening a
-window during `onApp` triggers inspection before creation. After
+Startup supplies the clock, logger and reporter to `createPluginCssReaders` in
+`app/plugin-css-composition.ts`. IPC, the window commands and the remote
+module's single-use binding share one reader. Before the first inspection, a
+read throws `PluginCssPendingError` and an IPC invocation rejects. A failed
+remote read leaves the loaded modules available. The renderer warns without
+exception details and retries on the next plug-in reload.
+
+Opening a window during `onApp` triggers inspection before creation. After
 initialization, the lifecycle in `app/plugin-css-lifecycle.ts` starts regular
 inspection and restores the normal window factory. With ports from
 `app/plugin-css-ports.ts`, the command in `app/plugin-css-advice.ts` applies

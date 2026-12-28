@@ -1,15 +1,22 @@
 /** @file Adapt the application snapshot to the shared IPC and remote query. */
 import type {IpcCommands} from '@shared/types/common';
-import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
-import {createPluginCssAdvice, type PluginCssSnapshot} from './plugin-css-advice';
+import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import {createPluginCssAdvice, type InspectionRecord, type PluginCssSnapshot} from './plugin-css-advice';
 
 export type PluginCssReader = IpcCommands['getDeprecatedConfig'];
+
+export class PluginCssPendingError extends Error {
+  constructor() {
+    super('Plug-in CSS inspection is pending');
+    this.name = 'PluginCssPendingError';
+  }
+}
 
 /** Example: a pending snapshot rejects a premature IPC read instead of returning a clean result. */
 export function requirePluginCssSnapshot(read: () => PluginCssSnapshot): PluginCssReader {
   return () => {
     const snapshot = read();
-    if (snapshot.kind === 'pending') throw new Error('Plug-in CSS inspection is pending');
+    if (snapshot.kind === 'pending') throw new PluginCssPendingError();
     return snapshot.findings;
   };
 }
@@ -41,10 +48,32 @@ export function windowCssCommands<Window>(
   };
 }
 
-// Electron remote requires the module by path. Both entry points must bind
-// the same reader without consulting the mutable plug-in surface on app.
-export const pluginCssAdvice = createPluginCssAdvice(createCustomCssAdvisoryReporter(), {
-  now: () => performance.now(),
-  record: (record) => console.debug('[plugin-css] inspection', record)
-});
-export const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);
+/** Example: wire the IPC and remote readers to one process-owned inspection. */
+export function createPluginCssReaders({
+  reporter,
+  now,
+  record
+}: {
+  reporter: ReturnType<typeof createCustomCssAdvisoryReporter>;
+  now(): number;
+  record(value: InspectionRecord): void;
+}) {
+  const advice = createPluginCssAdvice(reporter, {now, record});
+  const read = requirePluginCssSnapshot(advice.read);
+  return {advice, read};
+}
+
+/** Example: an early remote query reports pending until startup supplies the process reader. */
+export function createRemoteCssBinding() {
+  let reader: PluginCssReader | undefined;
+  return {
+    bind(read: PluginCssReader) {
+      if (reader) throw new Error('Plug-in CSS reader already bound');
+      reader = read;
+    },
+    read(): ReturnType<PluginCssReader> {
+      if (!reader) throw new PluginCssPendingError();
+      return reader();
+    }
+  };
+}

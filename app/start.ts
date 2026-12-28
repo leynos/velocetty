@@ -15,7 +15,8 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
-import {registerPluginCssReader, pluginCssAdvice, readPluginCss, windowCssCommands} from './plugin-css-composition';
+import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import {registerPluginCssReader, createPluginCssReaders, windowCssCommands} from './plugin-css-composition';
 import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from './plugin-css-lifecycle';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
@@ -57,6 +58,12 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
+const {advice: pluginCssAdvice, read: readPluginCss} = createPluginCssReaders({
+  reporter: createCustomCssAdvisoryReporter(),
+  now: () => performance.now(),
+  record: (record) => console.debug('[plugin-css] inspection', record)
+});
+plugins.bindPluginCssReader(readPluginCss);
 const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
 registerPluginCssReader(ipcMain, readPluginCss);
 

@@ -203,6 +203,7 @@ export type IpcCommands = SettingsIpcCommands & {
   getLoadedPluginVersions: () => {name: string; version: string}[];
   getPaths: () => {plugins: string[]; localPlugins: string[]};
   getBasePaths: () => {path: string; localPath: string};
+  /** @throws PluginCssPendingError before first inspection. IPC callers receive a rejected invocation. */
   getDeprecatedConfig: () => Record<string, {css: string[]; retiredHooks?: string[]}>;
   getDecoratedConfig: (profile: string) => configOptions;
   getDecoratedKeymaps: () => Record<string, string[]>;
