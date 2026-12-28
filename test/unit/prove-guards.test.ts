@@ -5,6 +5,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {admittedAxioms, axiomBatch} from '../testUtils/prove-axiom-lines';
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, '..', '..');
 const PROVE_SCRIPT = path.join(REPOSITORY_ROOT, 'bin', 'prove.sh');
@@ -178,15 +181,9 @@ const runProve = (fixture: Fixture) => {
   return {status: result.status ?? 1, stderr: result.stderr, stdout: result.stdout};
 };
 
-/**
- * Each of these tests spawns `bin/prove.sh`, so the default five-second budget
- * is too tight once the suite runs its files concurrently.
- */
-const proofTimeoutMs = 30_000;
-
-/** Declares a test that runs the prover script within that budget. */
+/** Allow time for Git Bash and the verifier stubs when suites run concurrently. */
 const proofTest = (name: string, body: () => void): void => {
-  test(name, body, proofTimeoutMs);
+  test(name, body, 30_000);
 };
 
 proofTest('prove refuses a missing proof-source list', () => {
@@ -363,24 +360,6 @@ proofTest('prove refuses an early vacuous summary followed by a positive one', (
   });
 });
 
-proofTest('prove admits the StringSplit axiom and then verifies', () => {
-  inFixture((fixture) => {
-    const result = runWithProof(fixture, {
-      dafnySource: 'function {:axiom} StringSplit(s: string, d: string): seq<string>\n'
-    });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
-  });
-});
-
-proofTest('prove refuses an axiom line that is not admitted', () => {
-  inFixture((fixture) => {
-    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} OtherAxiom(): int\n'});
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Forbidden Dafny trust construct found');
-  });
-});
-
 proofTest('prove refuses when the trust scanner itself fails', () =>
   inFixture((fixture) => {
     const body = '#!/usr/bin/env bash\nif [[ "$1" == "-HnE" ]]; then exit 2; fi\nexec /usr/bin/grep "$@"\n';
@@ -391,10 +370,28 @@ proofTest('prove refuses when the trust scanner itself fails', () =>
   })
 );
 
-proofTest('prove admits only the emptyUserKeymaps axiom and then verifies', () => {
+for (const line of admittedAxioms) {
+  proofTest(`prove admits and verifies ${line}`, () =>
+    inFixture((fixture) => {
+      const result = runWithProof(fixture, {dafnySource: `${line}\n`});
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
+    })
+  );
+}
+
+proofTest('prove rejects every trust line except the two exact declarations', () =>
   inFixture((fixture) => {
-    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} emptyUserKeymaps(): UserKeymaps\n'});
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
-  });
-});
+    // Batch diagnostics so Git Bash runs at most three times, even on failure.
+    fc.assert(
+      fc.property(axiomBatch, (lines) => {
+        const rejected = lines.filter((line) => !admittedAxioms.includes(line));
+        const result = runWithProof(fixture, {dafnySource: `${lines.join('\n')}\n`});
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Forbidden Dafny trust construct found');
+        expect(result.stderr.split(/\r?\n/).slice(0, rejected.length)).toEqual(rejected);
+      }),
+      {numRuns: Math.min(fastCheckRunCount(), 3), endOnFailure: true}
+    );
+  })
+);
