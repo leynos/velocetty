@@ -7,7 +7,7 @@ import {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {fingerprint} from '../compare';
 import {snapshot} from '../probe';
-import {deliver, prepare} from '../pty';
+import {deliver, prepare, waitForFit} from '../pty';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {changedPixels, decode, digest, hasImageTile, negativeControl} from './raster';
@@ -88,6 +88,7 @@ async function prepareGrid(app: ElectronApplication, page: Page, home: string) {
     win.setContentSize(800, 400);
   });
   await waitForCondition(() => page.evaluate(() => globalThis.__baudProbe.term.cols > 12), 10_000, 'Missing fit');
+  await waitForFit(page);
   const resizeToast = page.getByTestId('notification-indicator').filter({hasText: /^\d+x\d+$/});
   const faded = () => resizeToast.evaluateAll((nodes) => nodes.every((node) => getComputedStyle(node).opacity === '0'));
   await paint(page);
@@ -109,7 +110,8 @@ async function checkGrid(page: Page) {
     throw new Error('Grid resized during capture');
   assertGrid(state.lines);
   const raw = Buffer.from(state.writes.map((entry) => entry.data).join(''));
-  if (!raw.equals(grid)) throw new Error('Unexpected PTY delivery');
+  if (!raw.equals(grid))
+    throw new Error(`Unexpected PTY delivery: received ${raw.length} bytes (${digest(raw)}), expected ${grid.length}`);
   await saveJson('cells.json', state);
   const {cells} = fingerprint(state, '');
   return cells;

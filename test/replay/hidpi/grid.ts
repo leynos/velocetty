@@ -16,12 +16,18 @@ const image = '\x1BP0;1;0q"1;1;24;12#1;2;100;60;0#2;2;0;60;100#1!12~#2!12~-#2!12
 const sentinel = 'HIDPI-END';
 export const grid = Buffer.from(`\x1B[?25l\x1B[2J\x1B[H${lines.join('\r\n')}\x1B[10;1H${image}\x1B[14;1H${sentinel}`);
 
+type GridRow = {text: string; cells: readonly (readonly unknown[])[]};
+
+function hasMixedWidths(cells: GridRow['cells']) {
+  const combined = cells.at(0);
+  if (combined?.[0] !== 'e\u0301' || combined[1] !== 1) return false;
+  return cells.at(2)?.[1] === 2 && cells.at(3)?.[1] === 0;
+}
+
 /** Example: assertGrid(snapshot.lines) rejects stale or corrupted text independently of the raster. */
-export function assertGrid(rows: readonly {text: string; cells: readonly (readonly unknown[])[]}[]) {
+export function assertGrid(rows: readonly GridRow[]) {
   const plain = [...lines.slice(0, 7), 'red green blue normal'];
   if (plain.some((text, index) => rows[index]?.text !== text) || rows[13]?.text !== sentinel)
     throw new Error('Unexpected synthetic grid contents');
-  const mixed = rows[6].cells;
-  if (mixed.at(0)?.[0] !== 'e\u0301' || mixed[0][1] !== 1 || mixed.at(2)?.[1] !== 2 || mixed.at(3)?.[1] !== 0)
-    throw new Error('Unexpected combining or double-width cells');
+  if (!hasMixedWidths(rows[6].cells)) throw new Error('Unexpected combining or double-width cells');
 }
