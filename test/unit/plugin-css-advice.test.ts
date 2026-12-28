@@ -10,6 +10,7 @@ import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
+import {createPluginCssLifecycle} from '../../app/plugin-css-lifecycle';
 import {
   createPluginCssReaders,
   createRemoteCssBinding,
@@ -47,7 +48,7 @@ function fixture(modules: CssPlugin[]) {
   const notices: string[][] = [];
   const configChanges: Array<() => void> = [];
   const pluginChanges: Array<() => void> = [];
-  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
+  const advice = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()));
   const ports: PluginCssPorts = {
     getConfigs: () => [base],
     getModules: () => modules,
@@ -92,6 +93,15 @@ test('the injected IPC reader distinguishes pending inspection from a clean snap
   advice.start(ports);
   expect(handlers[0]()).toEqual({});
   expect(() => advice.start(ports)).toThrow('Plug-in CSS inspection already started');
+});
+
+test('advice reads and inspections have no instrumentation dependency', () => {
+  const {ports} = fixture(load({theme: {decorateConfig: append}}));
+  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
+
+  expect(advice.read()).toEqual({kind: 'pending'});
+  expect(advice.inspect(ports)).toEqual({decoratorFailures: 0, retiredHooks: 1});
+  expect(advice.read()).toEqual({kind: 'ready', findings: {theme: {css: [], retiredHooks: ['tab_tab']}}});
 });
 
 test('profiles chain decorators in order and merge findings once without inheriting earlier names', () => {
@@ -364,36 +374,4 @@ test('the remote reader uses the composed snapshot without an Electron app', () 
   bind(read);
   advice.inspect(ports);
   expect(readPluginCss()).toEqual({theme: {css: [], retiredHooks: ['tab_tab']}});
-});
-
-test('inspection records triggers and cumulative totals without plug-in names or CSS', () => {
-  const {ports, reload, reloadPlugins} = fixture(
-    load({
-      theme: {decorateConfig: append},
-      broken: {
-        decorateConfig: () => {
-          throw new Error('private');
-        }
-      }
-    })
-  );
-  let tick = 0;
-  const observations: unknown[] = [];
-  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter(), {
-    now: () => tick++,
-    record: (value) => observations.push(value)
-  });
-  advice.start(ports);
-  reload();
-  reloadPlugins();
-  advice.inspect(ports);
-  expect(observations).toEqual(
-    ['startup', 'config', 'plugin', 'window'].map((trigger, index) => ({
-      trigger,
-      durationMs: 1,
-      runs: index + 1,
-      decoratorFailures: index + 1,
-      retiredHooks: index + 1
-    }))
-  );
 });

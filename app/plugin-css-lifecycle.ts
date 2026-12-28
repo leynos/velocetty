@@ -1,4 +1,37 @@
 /** @file Order plug-in initialization and CSS inspection before the first window. */
+import type {PluginCssAdvice, PluginCssInspectionPorts, PluginCssPorts} from './plugin-css-advice';
+
+type Trigger = 'startup' | 'window' | 'config' | 'plugin';
+type Counts = {runs: number; decoratorFailures: number; retiredHooks: number};
+export type InspectionRecord = Counts & {trigger: Trigger; durationMs: number};
+type Instrumentation = Readonly<{now(): number; record(value: InspectionRecord): void}>;
+
+/** Example: record cumulative advice outcomes while lifecycle owns subscriptions. */
+export function createPluginCssLifecycle(advice: PluginCssAdvice, instrumentation?: Instrumentation) {
+  const counts: Counts = {runs: 0, decoratorFailures: 0, retiredHooks: 0};
+  let started = false;
+
+  function inspect(ports: PluginCssInspectionPorts, trigger: Trigger = 'window') {
+    const startedAt = instrumentation?.now() ?? 0;
+    const result = advice.inspect(ports);
+    counts.runs++;
+    counts.decoratorFailures += result.decoratorFailures;
+    counts.retiredHooks += result.retiredHooks;
+    if (instrumentation) {
+      instrumentation.record({...counts, trigger, durationMs: instrumentation.now() - startedAt});
+    }
+  }
+
+  function start(ports: PluginCssPorts) {
+    if (started) throw new Error('Plug-in CSS inspection already started');
+    started = true;
+    inspect(ports, 'startup');
+    ports.onConfigChange(() => inspect(ports, 'config'));
+    ports.onPluginChange(() => inspect(ports, 'plugin'));
+  }
+
+  return {inspect, read: advice.read, start};
+}
 
 /** Side effects needed to expose and initialize plug-in views before opening a window. */
 export type PluginCssStartupPorts = Readonly<{

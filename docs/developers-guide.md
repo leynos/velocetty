@@ -542,6 +542,11 @@ first inspection, a read throws `PluginCssPendingError` and an IPC invocation
 rejects. A failed remote read leaves loaded modules available. The renderer
 warns without exception details and retries on the next plug-in reload.
 
+`PluginCssReaderResult` distinguishes a pending read from a ready snapshot on
+both sides of the bridge. The IPC payload remains the ready findings map.
+`createPluginCssLifecycle` in `app/plugin-css-lifecycle.ts` owns reload
+subscriptions and metrics so the inspection can run without instrumentation.
+
 Each completed inspection emits a debug record with the trigger and duration in
 milliseconds. The process totals count inspections, failed decorators and
 retired hooks per plug-in. Repeated failures increment the counter again.

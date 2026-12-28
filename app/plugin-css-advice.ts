@@ -5,6 +5,7 @@
  * of the last completed inspection without running decorators or notifying.
  */
 import type {configOptions} from '@shared/types/config';
+import type {PluginCssReaderResult} from '@shared/types/common';
 import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {introducedHooks} from './config/custom-css/retired-style-hooks';
 import {hookNames, type CustomCssAdvisory} from './config/custom-css/hook-advice';
@@ -15,7 +16,7 @@ export type CssPlugin = {
 };
 
 export type Findings = Record<string, {css: string[]; retiredHooks: string[]}>;
-export type PluginCssSnapshot = {kind: 'pending'} | {kind: 'ready'; findings: Findings};
+export type PluginCssSnapshot = PluginCssReaderResult<Findings>;
 type Subscribe = (refresh: () => void) => void;
 export type PluginCssPorts = Readonly<{
   getConfigs(): readonly configOptions[];
@@ -26,6 +27,8 @@ export type PluginCssPorts = Readonly<{
   onConfigChange: Subscribe;
   onPluginChange: Subscribe;
 }>;
+export type PluginCssInspectionPorts = Omit<PluginCssPorts, 'onConfigChange' | 'onPluginChange'>;
+export type PluginCssInspectionResult = Readonly<{decoratorFailures: number; retiredHooks: number}>;
 
 type Inspection = {
   findings: Map<string, {css: Set<string>; hooks: Set<string>}>;
@@ -39,7 +42,12 @@ function addFindings(result: Inspection, name: string, legacy: string[], hooks: 
   result.findings.set(name, found);
 }
 
-function inspectProfile(base: configOptions, modules: readonly CssPlugin[], ports: PluginCssPorts, result: Inspection) {
+function inspectProfile(
+  base: configOptions,
+  modules: readonly CssPlugin[],
+  ports: PluginCssInspectionPorts,
+  result: Inspection
+) {
   let current = structuredClone(base);
   const inherited = new Set(hookNames(base.css));
   const baseLegacy = ports.deprecatedClasses(base);
@@ -63,7 +71,7 @@ function inspectProfile(base: configOptions, modules: readonly CssPlugin[], port
   }
 }
 
-function inspectPlugins(ports: PluginCssPorts) {
+function inspectPlugins(ports: PluginCssInspectionPorts) {
   const result: Inspection = {findings: new Map(), failures: new Map()};
   const modules = ports.getModules().filter((plugin) => plugin.decorateConfig);
   if (modules.length === 0) return {next: {}, failures: result.failures};
@@ -77,7 +85,7 @@ function inspectPlugins(ports: PluginCssPorts) {
 
 function deliverChanges(
   {reportPluginHooks, forgetPlugin}: ReturnType<typeof createCustomCssAdvisoryReporter>,
-  warnPlugin: PluginCssPorts['warnPlugin'],
+  warnPlugin: PluginCssInspectionPorts['warnPlugin'],
   previous: Findings | undefined,
   next: Findings
 ) {
@@ -90,44 +98,25 @@ function deliverChanges(
   for (const name of removed) forgetPlugin(name);
 }
 
-type Trigger = 'startup' | 'window' | 'config' | 'plugin';
-type Counts = {runs: number; decoratorFailures: number; retiredHooks: number};
-export type InspectionRecord = Counts & {trigger: Trigger; durationMs: number};
-type Instrumentation = Readonly<{now(): number; record(value: InspectionRecord): void}>;
-
-/** Example: two profiles naming the same retired hook in one theme count once. */
+/** Example: count the retired hooks in a completed advice snapshot. */
 function countHooks(findings: Findings) {
   return Object.values(findings).reduce((sum, finding) => sum + finding.retiredHooks.length, 0);
 }
 
-/** Example: read() reports pending, then returns a fresh snapshot after start(ports). */
-export function createPluginCssAdvice(
-  reporter: ReturnType<typeof createCustomCssAdvisoryReporter>,
-  metrics?: Instrumentation
-) {
-  const counts: Counts = {runs: 0, decoratorFailures: 0, retiredHooks: 0};
+/** Example: read() reports pending, then returns a fresh snapshot after inspect(ports). */
+export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
   let snapshot: Findings | undefined;
   function read(): PluginCssSnapshot {
     return snapshot ? {kind: 'ready', findings: structuredClone(snapshot)} : {kind: 'pending'};
   }
-  let started = false;
-  function inspect(ports: PluginCssPorts, trigger: Trigger = 'window') {
-    const startedAt = metrics?.now() ?? 0;
+  function inspect(ports: PluginCssInspectionPorts): PluginCssInspectionResult {
     const {next, failures} = inspectPlugins(ports);
     for (const [name, error] of failures) ports.reportFailure(name, error);
     deliverChanges(reporter, ports.warnPlugin, snapshot, next);
     snapshot = next;
-    counts.runs++;
-    counts.decoratorFailures += failures.size;
-    counts.retiredHooks += countHooks(next);
-    metrics?.record({...counts, trigger, durationMs: metrics.now() - startedAt});
+    return {decoratorFailures: failures.size, retiredHooks: countHooks(next)};
   }
-  function start(ports: PluginCssPorts) {
-    if (started) throw new Error('Plug-in CSS inspection already started');
-    started = true;
-    inspect(ports, 'startup');
-    ports.onConfigChange(() => inspect(ports, 'config'));
-    ports.onPluginChange(() => inspect(ports, 'plugin'));
-  }
-  return {start, inspect, read};
+  return {inspect, read};
 }
+
+export type PluginCssAdvice = ReturnType<typeof createPluginCssAdvice>;
