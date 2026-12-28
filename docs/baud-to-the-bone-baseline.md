@@ -148,6 +148,29 @@ rapid-redraw trials launched `node_modules/electron/dist/electron` with
 `dist/app/e2e-entry.mjs`. Only the packaged launch and resize smoke used
 `dist/linux-unpacked/hyper`.
 
+At `f5c4fdab`, the revised writer and checkpoint capture ran twice on Ibara.
+After 441 seconds of completed cycles the first run failed at byte three. The
+writer interval was 53.14 ms against a 4 ms target. With CPUs 16–31 available
+to the replay and the original timing limits, the retry completed 550 cycles in
+600.313 seconds. All 2,200 checkpoints matched without delay. The p95 frame
+interval was 17.7 ms. These observations do not establish the cause of the
+first failure. Both rapid-redraw trials in each of the four visibility modes
+matched parser state and images. All 24 recorded PNG hashes matched the saved
+files.
+
+The repeat at `3fe7f2b4`, using replay harness `64b80f6d`, completed 551 cycles
+in 600.624 seconds on the same host. All 2,204 checkpoints matched without a
+delayed frame. The p95 frame interval was 17.7 ms. Two rapid-redraw trials in
+each visibility mode matched text, cursor, grid, buffer, cells and images. The
+SHA-256 digests of all 24 saved images matched their reports.
+
+At `e3eaede1`, the revised harness from `893363be` completed 546 cycles in
+600.195 seconds. All 2,184 checkpoints matched. No frames were delayed and the
+p95 interval was 17.7 ms. Both rapid redraw trials in each of four visibility
+modes matched the parser, grid, cursor, buffer, cell state and image. We
+verified all 24 PNG digests against the retained files. These observations
+cover Ibara under Xvfb with software rendering.
+
 The frozen trace includes DEC private mode 2026 bytes. xterm.js 5.3 lacks
 synchronized presentation semantics. Replaying the trace checks delivery,
 parser state and the sampled image. It cannot establish that intermediate
