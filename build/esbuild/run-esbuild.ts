@@ -13,6 +13,8 @@ import postcssPlugin from '@chialab/esbuild-plugin-postcss';
 
 export type BuildMode = 'development' | 'production';
 export type BuildTarget = 'hyper-app' | 'renderer' | 'cli';
+export type PreloadBuildKind = 'production' | 'e2e';
+type PreloadBuildTarget = Readonly<{rootDir: string; kind: PreloadBuildKind}>;
 
 type RunEsbuildOptions = {
   mode: BuildMode;
@@ -148,15 +150,25 @@ const mirrorRendererBundleToDistLib = async (rootDir: string) => {
   );
 };
 
-async function bundlePreload(rootDir: string) {
-  await build({
-    entryPoints: [path.join(rootDir, 'preload', 'index.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    external: ['electron'],
-    outfile: path.join(rootDir, 'dist', 'app', 'preload.cjs')
-  });
+const preloadOutputPath = ({rootDir, kind}: PreloadBuildTarget): string =>
+  path.join(rootDir, 'dist', 'app', kind === 'production' ? 'preload.cjs' : 'preload.e2e.cjs');
+
+/** Creates the isolated Electron bundle for one preload entry point. */
+export const createPreloadBuildOptions = ({rootDir, kind}: PreloadBuildTarget): BuildOptions => ({
+  entryPoints: [path.join(rootDir, 'preload', kind === 'production' ? 'index.ts' : 'e2e.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  external: ['electron'],
+  outfile: preloadOutputPath({rootDir, kind})
+});
+
+async function bundlePreloads(rootDir: string) {
+  for (const kind of ['production', 'e2e'] as const) {
+    const target = {rootDir, kind};
+    await mkdir(path.dirname(preloadOutputPath(target)), {recursive: true});
+    await build(createPreloadBuildOptions(target));
+  }
 }
 
 const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
@@ -172,13 +184,13 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
     },
     renderer: {
       runOneShot: async ({mode, rootDir}) => {
-        await bundlePreload(rootDir);
+        await bundlePreloads(rootDir);
         await copyRendererArtifacts({rootDir});
         await build(createRendererBuildOptions(mode, rootDir));
         await mirrorRendererBundleToDistLib(rootDir);
       },
       runWatch: async ({mode, rootDir}) => {
-        await bundlePreload(rootDir);
+        await bundlePreloads(rootDir);
         await copyRendererArtifacts({rootDir});
         return watchBuild(createRendererBuildOptions(mode, rootDir));
       }

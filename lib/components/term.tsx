@@ -93,7 +93,8 @@ const TranslatedSearchBox = (props: TranslatedSearchBoxProps) => {
   );
 };
 
-const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || hostPlatform === 'win32';
+const isWindows = () =>
+  ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || hostPlatform() === 'win32';
 
 // map old hterm constants to xterm.js
 const CURSOR_STYLES = {
@@ -186,7 +187,7 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
     letterSpacing: props.letterSpacing,
     allowTransparency: needTransparency,
     macOptionClickForcesSelection: props.macOptionSelectionMode === 'force',
-    ...(isWindows && props.windowsPty && {windowsPty: props.windowsPty}),
+    ...(isWindows() && props.windowsPty && {windowsPty: props.windowsPty}),
     theme: {
       foreground: props.foregroundColor,
       background: backgroundColor,

@@ -77,6 +77,13 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 ## Package boundaries
 
+The privileged renderer import rule in `scripts/check-package-boundaries.mjs`
+covers JavaScript and TypeScript under `lib/`, including JSX and module
+variants. There are no renderer exceptions for Electron, `@electron/remote`,
+Node built-ins (including `node:` imports), native binaries, or installed
+packages containing `binding.gyp` or a `.node` binary. Put privileged
+operations in main and add a named capability to the preload.
+
 Roadmap item `1.1.1` establishes explicit package boundaries for new
 development:
 
@@ -134,12 +141,17 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
 
 ## Transport abstraction practice
 
+Only `lib/transport/window-bridge.ts` reads `globalThis.velocetty`. The
+renderer initializes its configuration and plug-in subscriptions at boot. The
+`RendererBridge` contract in `shared/src/ipc/bridge.ts` lists the named
+operations that `preload/index.ts` exposes. The preload keeps `ipcRenderer`
+private. Use `lib/transport/file-transport.ts` for validated bell and file
+inspection responses.
+
 - All internal Velocetty renderer code (command-layer modules **and**
   component-level UI modules) must use `lib/transport/` adapters instead of
   direct Electron inter-process communication (IPC) imports or `window.rpc`
   calls.
-- `window.rpc` remains available as a global for backward-compatible
-  plugin API access only; internal Velocetty modules must not depend on it.
 - For command execution and renderer event streams, use
   `RendererCommandTransport` from `@shared/types/transport` and `transport` from
   `lib/transport` (barrel module). Do not import the Electron-specific adapter
@@ -147,7 +159,7 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
 - Keep host-specific IPC details inside `lib/transport` adapters and
   keep command modules only concerned with transport contracts.
 - IPC responses are validated at the transport boundary via zod schemas
-  in `lib/transport/ipc-schemas.ts`. When adding a new `IpcCommands` entry, add
+  in `shared/src/ipc/responses.ts`. When adding a new `IpcCommands` entry, add
   a corresponding schema to the registry so responses are validated before
   reaching application code.
 - Add or update transport adapter tests when changing invocation or
@@ -165,6 +177,20 @@ Package-local build checks are available via:
 - `bun run build:frontend`
 - `bun run build:backend`
 - `bun run build:packages`
+
+## Main-process IPC boundary
+
+`app/renderer-requests.ts` accepts calls only from the registered top frame at
+its expected document URL. Add argument tuples to `shared/src/ipc/requests.ts`
+and run `bun bin/sync-shared-schema.mjs` to update `app/ipc/commands.ts`. The
+copy keeps the packaged CommonJS application independent of the renderer alias.
+The file transport test checks that both copies match. Validate events in
+`app/ipc/events.ts`.
+
+Only the main process grants file inspection after an operating system open
+event. Each grant belongs to one window. Inspecting a directory permits one
+launch there. The selected profile supplies the shell and its arguments. See
+[ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 
 ## Command registry practice
 
@@ -679,6 +705,11 @@ inspection, sinks, and applied state — differ, but each seam is small enough t
 exercise without Electron or a real clock.
 
 ### Plugin loading
+
+The main process resolves browser entries from loaded directories in
+`app/renderer-entries.ts`. A browser decorator ships as `renderer.mjs`. See
+[Migrating renderer decorators](renderer-bridge.md) for the export format and
+the limits on access to the host.
 
 `createPluginLoader` in `app/plugins-load.ts` builds the loader for one
 configured list of plugin directories. Its dependencies are
@@ -1607,6 +1638,22 @@ command or keybinding behaviour:
   operators, identifier variants, and string-escape handling.
 
 ## esbuild build pipeline and safeguards
+
+The renderer target in `build/esbuild/run-esbuild.ts` bundles two preload
+entries. `preload/index.ts` produces `dist/app/preload.cjs`, which contains the
+production bridge and no shortcut probe. `preload/e2e.ts` produces
+`dist/app/preload.e2e.cjs` with the test-only keyboard attribution probe. The
+main process selects the second entry only when `RUN_E2E=1`. The E2E prepare
+step checks both files so an incomplete app output is rebuilt before either
+suite runs. Electron Builder packages this same `dist/app` directory, so both
+entries are available to development and packaged launches. The renderer bundle
+does not import Electron; each preload entry is bundled separately with
+Electron external. The renderer no longer externalizes desktop modules. The
+`xterm-addon-ligatures` alias selects the source entry and `font-ligatures`
+resolves to `lib/utils/browser-fonts.ts`, so the add-on falls back to its
+default patterns. Run the fast Electron suite after changing these aliases or
+the preload. The renderer isolation test checks the named API and the actual
+window preferences.
 
 The repository now bundles with esbuild by default:
 

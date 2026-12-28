@@ -1,4 +1,4 @@
-# Migrating renderer decorators
+# Migrating renderer decorators for 4.0.0
 
 This is a breaking change for plugin authors. The application no longer loads a
 plugin's Node entry into the renderer. Keep main-process hooks in that entry.

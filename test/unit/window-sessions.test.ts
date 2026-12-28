@@ -47,6 +47,7 @@ function fixture(decoratedId?: string) {
   const samples: Array<[string, number]> = [];
   const ports: SessionPorts<FakeSession> = {
     nextId: () => `generated-${created.length}`,
+    takeDirectory: (path) => path === '/chosen',
     hasProfile: (name) => name === 'work',
     profileConfig: () => ({workingDirectory: '/default', shell: 'bash', shellArgs: []}),
     decorate: (options) => (decoratedId ? {...options, uid: asSessionId(decoratedId)} : options),
@@ -207,4 +208,12 @@ test('an unknown profile cannot start a session, but a configured profile can', 
   ]);
   bus.emit('new', {profile: 'work'});
   expect(created).toMatchObject([{profile: 'work'}]);
+});
+
+test('an unapproved directory cannot override main-process session selection', () => {
+  const {bus, created, sessions, events} = fixture();
+  bus.emit('new', {cwd: '/unapproved'});
+  expect(created).toHaveLength(0);
+  expect(sessions.size).toBe(0);
+  expect(events).toMatchObject([['add notification', {dismissable: true}]]);
 });

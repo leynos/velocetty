@@ -6,7 +6,8 @@
  */
 import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {app} from 'electron';
+import {app, type WebContents} from 'electron';
+import {takeDirectory} from '../open-permissions';
 import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
 
@@ -20,10 +21,11 @@ import {linuxForeground} from '../utils/linux-foreground';
 import {asRendererUid} from '../utils/shared-ids';
 import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from '../utils/renderer-utils';
 
-/** Example: newWindow supplies windowSessionPorts() alongside its RPC and output router. */
-export function windowSessionPorts(): SessionPorts<Session> {
+/** Example: newWindow supplies windowSessionPorts(window.webContents) alongside its RPC and output router. */
+export function windowSessionPorts(owner: WebContents): SessionPorts<Session> {
   return {
     nextId: () => uuidv4(),
+    takeDirectory: (path) => takeDirectory(owner, path),
     hasProfile: (name) => getProfiles().some((profile) => profile.name === name),
     profileConfig: (profile) => app.plugins.getDecoratedConfig(profile),
     decorate: decorateSessionOptions,

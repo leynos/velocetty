@@ -2,11 +2,12 @@
 /** @file Enforces one-way imports across frontend, backend, and shared layers. */
 import {readdirSync, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
-import {isBuiltin} from 'node:module';
 import ts from 'typescript';
+import {findNativePackages, isPrivilegedRendererImport} from './native-packages.mjs';
 
 const rootDir = process.cwd();
-const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
+const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+const nativePackages = findNativePackages(rootDir);
 
 const layerDefinitions = {
   frontend: ['frontend/src', 'lib'],
@@ -96,6 +97,14 @@ const isAllowedImportException = (filePath, importSpecifier) =>
 const isSourceFile = (filePath) => sourceExtensions.has(path.extname(filePath));
 
 const getScriptKind = (filePath) => {
+  if (filePath.endsWith('.jsx')) {
+    return ts.ScriptKind.JSX;
+  }
+
+  if (['.js', '.mjs', '.cjs'].includes(path.extname(filePath))) {
+    return ts.ScriptKind.JS;
+  }
+
   if (filePath.endsWith('.tsx')) {
     return ts.ScriptKind.TSX;
   }
@@ -326,10 +335,6 @@ const isAppSharedRuntimeImport = (filePath, importSpecifier, isTypeOnly) =>
   !isTypeOnly &&
   isDisallowedAliasSpecifier(importSpecifier, ['@shared/']);
 
-const privileged = /^(?:electron|@electron\/remote|node-pty|native-reg|native-process-working-directory)(?:$|\/)/;
-const requiresMainProcess = (name) =>
-  name.startsWith('node:') || isBuiltin(name) || privileged.test(name) || name.endsWith('.node');
-
 const violations = [];
 
 for (const roots of Object.values(layerDefinitions)) {
@@ -343,7 +348,7 @@ for (const roots of Object.values(layerDefinitions)) {
       const rules = layerRules[layer];
       const relativePath = toNormalizedRelativePath(filePath);
       for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath)) {
-        if (relativePath.startsWith('lib/') && requiresMainProcess(importSpecifier)) {
+        if (relativePath.startsWith('lib/') && isPrivilegedRendererImport(importSpecifier, nativePackages)) {
           violations.push({file: relativePath, importSpecifier, layer, reason: 'privileged renderer import'});
           continue;
         }

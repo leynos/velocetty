@@ -10,6 +10,7 @@ export const CONFIG_RELOAD = 'CONFIG_RELOAD';
 export interface ConfigLoadAction {
   readonly type: typeof CONFIG_LOAD;
   readonly config: configOptions;
+  readonly windowsBuild?: number;
   readonly now?: number;
 }
 
@@ -17,6 +18,7 @@ export interface ConfigLoadAction {
 export interface ConfigReloadAction {
   readonly type: typeof CONFIG_RELOAD;
   readonly config: configOptions;
+  readonly windowsBuild?: number;
   readonly now: number;
 }
 

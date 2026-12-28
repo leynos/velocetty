@@ -264,6 +264,23 @@ The renderer blocks inline scripts, inline `on*` event handlers and
 `javascript:` URLs. Custom CSS remains available. If a plug-in stops
 responding, see the [plug-in migration guide](migration-renderer-csp.md).
 
+### Inline sixel images
+
+With `imageSupport` enabled (the default), programs can display sixel images in
+the terminal. The sandboxed renderer needs permission to compile WebAssembly
+for the image decoder. The policy grants this permission throughout the
+renderer document while keeping JavaScript string evaluation blocked.
+
+### Browser plug-ins and ligatures
+
+Version 4.0.0 loads browser decorators only from `renderer.mjs`. If a plug-in
+lacks this file, its tab decorations disappear. Its main-process hooks still
+run. See [Migrating renderer decorators](renderer-bridge.md).
+
+The sandboxed terminal uses default ligature patterns. The ligature add-on no
+longer reads locally installed font files, so custom ligatures may look
+different.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the

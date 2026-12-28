@@ -1,0 +1,36 @@
+/**
+ * @file Check the isolated preload and IPC schema contracts during type checking.
+ * The type-only reference includes the preload implementation without running Electron.
+ */
+import {expect, test} from 'bun:test';
+import type {RendererBridge} from '@shared/ipc/bridge';
+import {asSessionId, type IpcCommands, type MainEvents} from '@shared/types/common';
+import {requestSchemas} from '../../app/ipc/commands';
+
+type Preload = typeof import('../../preload/index');
+type SameKeys<A, B> = {[K in keyof A | keyof B]: K extends keyof A & keyof B ? true : false}[
+  | keyof A
+  | keyof B] extends true
+  ? true
+  : false;
+const commandsMatch: SameKeys<RendererBridge['commands'], IpcCommands> = true;
+const schemasMatch: SameKeys<typeof requestSchemas, IpcCommands> = true;
+
+function contract(bridge: RendererBridge, preload: Preload) {
+  const {getPaths, ...rest} = bridge.commands;
+  // @ts-expect-error A preload cannot omit a declared command.
+  const incomplete: RendererBridge = {...bridge, commands: rest};
+  const invalid: MainEvents['data'] = {
+    uid: asSessionId('00000000-0000-4000-8000-000000000001'),
+    data: 'file',
+    // @ts-expect-error Only boolean or executable escape modes are supported.
+    escaped: 'insert'
+  };
+  return {getPaths, incomplete, invalid, preload};
+}
+
+test('the command and schema keys match the isolated preload contract', () => {
+  expect([commandsMatch, schemasMatch]).toEqual([true, true]);
+  expect(requestSchemas).toHaveProperty('getPaths');
+  void contract;
+});

@@ -1,14 +1,73 @@
 /** @file Check the real terminal document and its sandboxed preload. */
 import {expect, test} from 'bun:test';
-import {_electron} from 'playwright';
+import path from 'node:path';
+import {_electron, type ElectronApplication, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
 const launchTest = process.env.RUN_E2E === '1' ? test : test.skip;
+
+async function installDecorator(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) {
+  const name = 'isolated-fixture';
+  const configDir = path.join(profile.velocettyConfigDir, 'plugins', 'local', name);
+  await Promise.all([
+    profile.seedFile({
+      configDir: profile.velocettyConfigDir,
+      fileName: 'config.json5',
+      contents: JSON.stringify({config: {autoUpdatePlugins: false}, plugins: [], localPlugins: [name]})
+    }),
+    profile.seedFile({
+      configDir,
+      fileName: 'package.json',
+      contents: JSON.stringify({name, version: '1.0.0', main: 'index.js'})
+    }),
+    profile.seedFile({configDir, fileName: 'index.js', contents: 'exports.decorateConfig = config => config;'}),
+    profile.seedFile({
+      configDir,
+      fileName: 'renderer.mjs',
+      contents: "export default {onRendererWindow(win){win.document.documentElement.dataset.bridgeDecorator='ready';}};"
+    })
+  ]);
+}
+
+async function expectIsolatedPreferences(app: ElectronApplication, page: Page) {
+  const win = await app.browserWindow(page);
+  const preferences = await win.evaluate(({webContents}) => {
+    // SAFETY: Electron's main-process inspection method is absent from its public types.
+    const contents = webContents as Electron.WebContents & {getLastWebPreferences(): Electron.WebPreferences};
+    const {nodeIntegration, contextIsolation, sandbox} = contents.getLastWebPreferences();
+    return {nodeIntegration, contextIsolation, sandbox};
+  });
+  expect(preferences).toMatchObject({nodeIntegration: false, contextIsolation: true, sandbox: true});
+}
+
+async function expectRestrictedBridge(page: Page) {
+  const methods = await page.evaluate(() => {
+    const api = globalThis.velocetty ?? {};
+    const fields = new Set(['commands', 'events', 'platform', 'debugOutput']);
+    return Object.keys(api)
+      .filter((key) => !fields.has(key))
+      .toSorted();
+  });
+  expect(methods).toEqual([
+    'describeOpenFile',
+    'onConfig',
+    'onMessage',
+    'onPlugins',
+    'onReady',
+    'readBell',
+    'readBootstrap',
+    'zoomWindows'
+  ]);
+  expect(await page.evaluate(() => Object.keys(globalThis.velocetty ?? {}).toSorted())).toEqual(
+    [...methods, 'commands', 'events', 'platform', 'debugOutput'].toSorted()
+  );
+}
 
 launchTest(
   'start a terminal with only the restricted renderer bridge',
   async () => {
     const profile = await createIsolatedE2EEnvironment();
     try {
+      await installDecorator(profile);
       const {pathToBinary, launchArgs} = resolveLaunchConfig();
       const app = await _electron.launch({
         executablePath: pathToBinary,
@@ -23,7 +82,9 @@ launchTest(
         expect(
           await page.evaluate(() => ['require', 'process', 'ipcRenderer'].filter((key) => key in globalThis))
         ).toEqual([]);
-        expect(await page.evaluate(() => Object.keys(globalThis.velocetty ?? {}))).toContain('onReady');
+        await expectIsolatedPreferences(app, page);
+        await expectRestrictedBridge(page);
+        await page.locator('html[data-bridge-decorator="ready"]').waitFor({state: 'attached', timeout: 10_000});
         await page.locator('.xterm').first().waitFor({state: 'visible'});
         expect(
           await page.evaluate(() =>
@@ -38,5 +99,5 @@ launchTest(
       await profile.cleanup();
     }
   },
-  125_000
+  120_000
 );

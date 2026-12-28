@@ -10,6 +10,7 @@
  * store, or a real plugin directory.
  */
 import path from 'node:path';
+import {lstatSync} from 'node:fs';
 
 import {errorCode} from './utils/error-code';
 import type {NotificationDetails} from './utils/notification-log';
@@ -42,6 +43,14 @@ export type PluginLoaderDependencies = Readonly<{
   readonly warn: (message: string) => void;
 }>;
 
+type LoadedDirectory = Readonly<{root: string; version: string | null}>;
+
+/** Example: rendererFile(root) omits missing entries, directories and symbolic links. */
+export function rendererFile(root: string) {
+  const file = path.join(root, 'renderer.mjs');
+  return lstatSync(file, {throwIfNoEntry: false})?.isFile() ? file : undefined;
+}
+
 /**
  * Builds the loader for one configured list of plugin directories.
  *
@@ -58,9 +67,10 @@ export type PluginLoaderDependencies = Readonly<{
  * load(['/home/ada/.config/velocetty/plugins/hyper-cwd']);
  * ```
  */
-export const createPluginLoader =
-  <Module extends PluginModule>(dependencies: PluginLoaderDependencies) =>
-  (pluginPaths: readonly string[]): Module[] => {
+export function createPluginLoader<Module extends PluginModule>(dependencies: PluginLoaderDependencies) {
+  let loaded: readonly LoadedDirectory[] = [];
+  const loadBatch = (pluginPaths: readonly string[]): Module[] => {
+    const directories: LoadedDirectory[] = [];
     const {availableExtensions, log, notify, requireModule, warn} = dependencies;
 
     /**
@@ -74,7 +84,7 @@ export const createPluginLoader =
       try {
         const mod = requireModule<Module>(pluginPath);
         const exposed = Object.keys(mod).some((key) => availableExtensions.has(key));
-        if (!exposed) {
+        if (!exposed && !rendererFile(pluginPath)) {
           // The user has to find this entry in their configuration, so the
           // notification names it; the console reads nothing at all here.
           notify(
@@ -114,8 +124,14 @@ export const createPluginLoader =
       }
     };
 
-    return pluginPaths.flatMap((pluginPath, index) => {
+    const modules = pluginPaths.flatMap((pluginPath, index) => {
       const value = load(pluginPath, index + 1);
-      return value === undefined ? [] : [value];
+      if (!value) return [];
+      directories.push({root: pluginPath, version: value._version ?? null});
+      return [value];
     });
+    loaded = directories;
+    return modules;
   };
+  return Object.assign(loadBatch, {directories: () => loaded});
+}

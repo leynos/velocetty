@@ -6,7 +6,7 @@
  * load-config, then transport and plugin wiring, then first render.
  */
 import './tailwind.css';
-import {bridge, platform} from './transport/window-bridge';
+import {bridge, initializeWindowBridge, platform} from './transport/window-bridge';
 import {asSessionId} from '@shared/types/common';
 
 import {OutputRegistry} from './utils/output-registry';
@@ -147,7 +147,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
 
       return root;
     },
-    platform,
+    platform: platform(),
     plugins,
     rpc,
     transport,
@@ -156,6 +156,8 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
   });
 };
 async function boot() {
+  // Install cache invalidation before decorators read the first snapshot.
+  initializeWindowBridge();
   await plugins.loadDecorators();
   startRenderer({VELOCETTY_OUTPUT_DEBUG: bridge().debugOutput ? '1' : '0'});
   // Decision D-2 in #250 keeps this at the bundle boundary. Navigation time

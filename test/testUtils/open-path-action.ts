@@ -14,13 +14,20 @@ import {createTransportMock} from './transport-mock';
 export const {transportMock, state, resetTransportMock} = createTransportMock();
 export const notification = mock((_title: string, _body: string) => {});
 registerModuleMock('../../lib/transport/window-bridge', () => ({
-  bridge: () => ({describeOpenFile, onConfig: () => () => {}, onPlugins: () => () => {}}),
-  platform: process.platform,
+  bridge: () => ({
+    describeOpenFile: async (path: string) => {
+      const result = await describeOpenFile(path);
+      return result.kind === 'described' ? {directory: result.directory, executable: result.executable} : null;
+    },
+    onConfig: () => () => {},
+    onPlugins: () => () => {}
+  }),
+  platform: () => process.platform,
   readWindow: () => {
     throw new Error('unexpected window bootstrap');
   },
   windowPort: {},
-  hasBridge: false
+  hasBridge: () => false
 }));
 registerModuleMock('../../lib/utils/ipc', () => ({ipcRenderer: {on: mock(() => {}), removeListener: mock(() => {})}}));
 registerModuleMock('../../lib/transport', () => ({transport: transportMock}));

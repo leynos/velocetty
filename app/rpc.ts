@@ -1,4 +1,5 @@
 /** @file Main-process RPC server wiring for renderer IPC. */
+import {warnRenderer, type RendererWarning} from './renderer-warning';
 import {validEvent} from './ipc/events';
 import {ownsDocument} from './renderer-requests';
 import {EventEmitter} from 'node:events';
@@ -46,7 +47,11 @@ export class Server {
   win: RpcServerWindow;
   id!: string;
 
-  constructor(win: RpcServerWindow, markerSink: E2EMarkerSink) {
+  constructor(
+    win: RpcServerWindow,
+    markerSink: E2EMarkerSink,
+    private readonly warn: RendererWarning = warnRenderer
+  ) {
     // eslint-disable-next-line unicorn/prefer-event-target -- `TypedEmitter` exposes EventEmitter's typed `on`, `once`, and removal contract.
     this.rawEmitter = new EventEmitter();
     this.emitter = this.rawEmitter;
@@ -98,10 +103,19 @@ export class Server {
     _event: Electron.IpcMainEvent,
     payload: {ev: U; data?: MainEvents[U]; pressToken?: unknown}
   ) => {
-    if (!isObject(payload) || !isString(payload.ev)) return false;
+    if (!isObject(payload) || !isString(payload.ev)) {
+      this.warn('window:event', 'invalid-event');
+      return false;
+    }
     const {ev, data, pressToken} = payload;
-    if (_event.sender !== this.wc || !ownsDocument(_event)) return false;
-    if (!validEvent(ev, data)) return false;
+    if (_event.sender !== this.wc || !ownsDocument(_event)) {
+      this.warn('window:event', 'unregistered-document');
+      return false;
+    }
+    if (!validEvent(ev, data)) {
+      this.warn('window:event', 'invalid-event');
+      return false;
+    }
     // Only the end-to-end lane's page wrapper tags a command, so the token is
     // absent for every message a real renderer sends. It is parsed here because
     // it arrives over IPC. Binding it around this synchronous dispatch is what

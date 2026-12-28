@@ -36,6 +36,7 @@ type WindowPty = DropSession & {
 type SessionOptions = sessionExtraOptions & {uid: SessionId; profile: ProfileId};
 export type SessionPorts<S extends WindowPty> = {
   nextId(): string;
+  takeDirectory(path: string): boolean;
   hasProfile(name: string): boolean;
   profileConfig(profile: string): Pick<configOptions, 'workingDirectory' | 'shell' | 'shellArgs'>;
   decorate(options: SessionOptions): SessionOptions;
@@ -58,6 +59,12 @@ type WindowSessions<S extends WindowPty> = {
   ports: SessionPorts<S>;
 };
 
+function authorizeDirectory(ports: {takeDirectory(path: string): boolean}, path?: string) {
+  if (path !== undefined && !ports.takeDirectory(path)) {
+    throw new InvalidSessionExtraOptionsError('Directory was not opened by this window');
+  }
+}
+
 function sessionOptions<S extends WindowPty>(
   {sessions, profileName, configuration, ports}: WindowSessions<S>,
   options: sessionExtraOptions
@@ -67,6 +74,7 @@ function sessionOptions<S extends WindowPty>(
   if (profile !== profileName && !ports.hasProfile(profile)) {
     throw new InvalidSessionExtraOptionsError('Unknown terminal profile');
   }
+  authorizeDirectory(ports, options.cwd);
   const active = options.activeUid ? sessions.get(options.activeUid) : undefined;
   const cwd = preservedWorkingDirectory({preserveCWD: configuration().preserveCWD, active, profile}, ports.directories);
   const {workingDirectory, shell, shellArgs} = ports.profileConfig(profile);

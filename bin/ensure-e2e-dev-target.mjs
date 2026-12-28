@@ -18,7 +18,9 @@ const requiredTargetFiles = [
   'dist/app/e2e-entry.mjs',
   'dist/app/index.html',
   'dist/app/package.json',
-  'dist/app/renderer/bundle.js'
+  'dist/app/renderer/bundle.js',
+  'dist/app/preload.cjs',
+  'dist/app/preload.e2e.cjs'
 ];
 
 const tsBuildInfoPath = path.join(repositoryRoot, 'dist/app/tsconfig.tsbuildinfo');

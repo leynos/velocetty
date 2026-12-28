@@ -43,6 +43,12 @@ import Notification from '../components/notification';
 
 import {getConfig as getRendererConfig, subscribe as subscribeRendererConfig} from './config';
 import notify from './notify';
+import {
+  reportDecoratorFailure,
+  serialDecoratorLoader,
+  stageDecorators,
+  type StagedDecorator
+} from './renderer-decorators';
 import {ObjectTypedKeys} from './object';
 import {
   asTabDecorationProviderId,
@@ -83,9 +89,17 @@ type PluginHook = ((...args: unknown[]) => PluginHookResult) & {
   _pluginName?: string;
   _pluginVersion?: string | null;
 };
+type BrowserPluginModule = hyperPlugin & {
+  decorateNotification?: PluginHook;
+  decorateSearchBox?: PluginHook;
+  decorateSplitPane?: PluginHook;
+  decorateTabs?: PluginHook;
+  decorateTerm?: PluginHook;
+  decorateTermGroup?: PluginHook;
+};
 
 import {readWindow, hasBridge} from '../transport/window-bridge';
-let modules: hyperPlugin[] = [];
+let modules: StagedDecorator<BrowserPluginModule>[] = [];
 
 // cache of decorated components
 let decorated: Partial<Record<string, React.ComponentClass<any>>> = {};
@@ -107,6 +121,39 @@ const buildProviderId = (pluginName: string, providerId: string): TabDecorationP
   asTabDecorationProviderId(`${pluginName}.${providerId}`);
 
 const isPluginHook = (value: unknown): value is PluginHook => typeof value === 'function';
+
+const isRenderableComponent = <P>(value: unknown): value is React.ComponentClass<P> => {
+  if (typeof value !== 'function') return false;
+  const prototype = Object.getOwnPropertyDescriptor(value, 'prototype')?.value;
+  if (!isObject(prototype) || !('render' in prototype)) return false;
+  return isFunction(prototype.render);
+};
+
+const rendererDecorator = (mod: BrowserPluginModule, method: string): PluginHook | undefined => {
+  switch (method) {
+    case 'decorateNotification': {
+      return mod.decorateNotification;
+    }
+    case 'decorateSearchBox': {
+      return mod.decorateSearchBox;
+    }
+    case 'decorateSplitPane': {
+      return mod.decorateSplitPane;
+    }
+    case 'decorateTabs': {
+      return mod.decorateTabs;
+    }
+    case 'decorateTerm': {
+      return mod.decorateTerm;
+    }
+    case 'decorateTermGroup': {
+      return mod.decorateTermGroup;
+    }
+    default: {
+      return undefined;
+    }
+  }
+};
 
 const resolveRuntimePluginSettings = (manifest: RuntimePluginManifest) => {
   const config = getRendererConfig();
@@ -293,16 +340,15 @@ function getDecorated<P extends Record<string, any>>(
     let class_ = exposeDecorated(parent);
     class_.displayName = `_exposeDecorated(${name})`;
 
-    modules.forEach((mod: any) => {
+    modules.forEach(({mod}) => {
       const method = `decorate${name}`;
-      const fn: (Function & {_pluginName: string}) | undefined = mod[method];
+      const fn = rendererDecorator(mod, method);
 
       if (fn) {
-        let class__;
+        let decoratedCandidate: unknown;
 
         try {
-          class__ = fn(class_, {React, PureComponent, Notification, notify});
-          class__.displayName = `${fn._pluginName}(${name})`;
+          decoratedCandidate = fn(class_, {React, PureComponent, Notification, notify});
         } catch (error) {
           notify(
             'Plugin error',
@@ -312,7 +358,7 @@ function getDecorated<P extends Record<string, any>>(
           return;
         }
 
-        if (!class__ || !isFunction(class__.prototype.render)) {
+        if (!isRenderableComponent<P>(decoratedCandidate)) {
           notify(
             'Plugin error',
             `${fn._pluginName}: Invalid return value of \`${method}\`. No \`render\` method found. Please return a \`React.Component\`.`
@@ -320,7 +366,8 @@ function getDecorated<P extends Record<string, any>>(
           return;
         }
 
-        class_ = class__;
+        decoratedCandidate.displayName = `${fn._pluginName}(${name})`;
+        class_ = decoratedCandidate;
       }
     });
 
@@ -495,36 +542,45 @@ initializePluginCaches();
 tabDecorationProviders.clear();
 registerRuntimeTabDecorationProviders();
 
-/** Example: an installed renderer.mjs exports a default object of browser-only decorators. */
-export async function loadDecorators() {
-  if (!hasBridge) return;
-  const {entries, deprecated} = readWindow();
-  for (const {url, name, version} of entries) {
+// No await between deactivating the old hooks and invalidating the component
+// cache. A render while imports are pending still sees the complete old batch.
+function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]) {
+  for (const entry of modules) {
     try {
-      const candidate: unknown = await import(url);
-      if (!isObject(candidate) || !('default' in candidate)) continue;
-      if (!isObject(candidate.default)) continue;
-      // SAFETY: Only installed browser module objects reach the existing per-hook guards.
-      const mod = candidate.default as hyperPlugin;
-      registerPluginHooks(mod, name, version);
-      modules.push(mod);
-    } catch {
-      notify('Plugin load error', name + ' needs a browser-compatible renderer.mjs');
+      entry.mod.onRendererUnload?.(globalThis);
+    } catch (error) {
+      reportDecoratorFailure(notify, entry, 'unload', error);
     }
   }
-  for (const [name, details] of Object.entries(deprecated)) {
-    if (details.css.length > 0) console.warn('Deprecated CSS in plugin', name, details.css);
-  }
-}
-
-export function reload() {
-  for (const mod of modules) mod.onRendererUnload?.(globalThis);
-  modules = [];
   initializePluginCaches();
   tabDecorationProviders.clear();
   registerRuntimeTabDecorationProviders();
+  modules = [];
+  for (const entry of batch) {
+    try {
+      registerPluginHooks(entry.mod, entry.name, entry.version);
+      modules.push(entry);
+    } catch (error) {
+      reportDecoratorFailure(notify, entry, 'registration', error);
+    }
+  }
   decorated = {};
-  void loadDecorators();
+}
+
+/** Example: await loadDecorators() before mounting the renderer. */
+export const loadDecorators = serialDecoratorLoader(async () => {
+  if (!hasBridge()) return;
+  const {entries, deprecated} = readWindow();
+  const batch = await stageDecorators<BrowserPluginModule>(entries, notify);
+  commitDecorators(batch);
+  for (const [name, details] of Object.entries(deprecated)) {
+    if (details.css.length > 0) console.warn('Deprecated CSS in plugin', name, details.css);
+  }
+});
+
+/** Example: await reload() to observe the newly committed component cache. */
+export function reload() {
+  return loadDecorators().catch(() => notify('Plugin load error', 'Cannot refresh browser decorators.'));
 }
 
 export const subscribeTabDecorationUpdates = (listener: () => void) => {

@@ -3,6 +3,8 @@ import type {IpcMain, IpcMainInvokeEvent, WebContents} from 'electron';
 import type {IpcCommands} from '@shared/types/common';
 import {requestSchemas} from './ipc/commands';
 
+import {warnRenderer, type RendererWarning} from './renderer-warning';
+
 const documents = new WeakMap<WebContents, string>();
 
 /** Example: register the expected file URL before loading the application. */
@@ -16,7 +18,7 @@ export function ownsDocument({sender, senderFrame}: Pick<IpcMainInvokeEvent, 'se
 }
 
 /** Example: rendererRequests(ipcMain).handle('clipboard.readText', readText). */
-export function rendererRequests(ipc: IpcMain) {
+export function rendererRequests(ipc: IpcMain, warn: RendererWarning = warnRenderer) {
   return {
     handle<K extends keyof IpcCommands>(
       channel: K,
@@ -26,9 +28,15 @@ export function rendererRequests(ipc: IpcMain) {
       ) => ReturnType<IpcCommands[K]> | Promise<ReturnType<IpcCommands[K]>>
     ) {
       ipc.handle(channel, (event, ...args: unknown[]) => {
-        if (!ownsDocument(event)) throw new Error('Unrecognized renderer');
+        if (!ownsDocument(event)) {
+          warn(channel, 'unregistered-document');
+          throw new Error('Unrecognized renderer');
+        }
         const result = requestSchemas[channel].safeParse(args);
-        if (!result.success) throw new TypeError('Invalid command arguments');
+        if (!result.success) {
+          warn(channel, 'invalid-arguments');
+          throw new TypeError('Invalid command arguments');
+        }
         // SAFETY: Each tuple is checked by its channel schema. The settings handlers
         // narrow their opaque target and JSON payload before accessing the service.
         return run(event, ...(result.data as Parameters<IpcCommands[K]>));

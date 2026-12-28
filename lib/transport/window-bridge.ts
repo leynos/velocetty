@@ -21,10 +21,16 @@ let current: z.infer<typeof snapshot> | undefined;
 const invalidate = () => {
   current = undefined;
 };
-globalThis.velocetty?.onConfig(invalidate);
-globalThis.velocetty?.onPlugins(invalidate);
+let unsubscribeChanges: (() => void)[] | undefined;
 
-/** Example: read the window profile after a configuration reload. */
+/** Example: initialize once before reading window state or loading decorators. */
+export function initializeWindowBridge() {
+  if (unsubscribeChanges) return;
+  const api = bridge();
+  unsubscribeChanges = [api.onConfig(invalidate), api.onPlugins(invalidate)];
+}
+
+/** Read a validated profile after reload. Throws on missing or invalid bootstrap data. */
 export function readWindow() {
   current ??= snapshot.parse(bridge().readBootstrap());
   return current;
@@ -36,8 +42,8 @@ export function bridge() {
   if (!api) throw new Error('Missing isolated preload');
   return api;
 }
-export const platform = globalThis.velocetty?.platform ?? 'linux';
-export const hasBridge = Boolean(globalThis.velocetty);
+export const platform = () => globalThis.velocetty?.platform ?? 'linux';
+export const hasBridge = () => Boolean(globalThis.velocetty);
 
 type Callback = (...args: never[]) => void;
 const removals = new Map<Callback, Map<string, () => void>>();

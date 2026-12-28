@@ -5,7 +5,7 @@
  * `activateTab` and `selectTabStrip` decide which surface is active, so tab
  * movement includes the settings tab while the terminal keeps its session.
  */
-import {bridge} from '../transport/window-bridge';
+import {describeOpenFile} from '../transport/file-transport';
 import {openPath} from './open-path';
 import {fileInput, queueFile} from './session-file-transport';
 
@@ -256,8 +256,7 @@ export function openFile(path: string) {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        void bridge()
-          .describeOpenFile(path)
+        void describeOpenFile(path)
           .catch(() => null)
           .then((stats) => {
             if (!stats) {

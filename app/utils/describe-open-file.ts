@@ -5,15 +5,21 @@
  */
 import {stat} from 'node:fs/promises';
 
-/** Example: a directory yields {directory: true, executable: false}. */
-export async function describeOpenFile(file: string) {
+import {fileErrorCategory} from '../renderer-warning';
+
+/** Example: a directory yields a described result without executable access. */
+export async function describeOpenFile(file: string, inspect = stat) {
   try {
-    const data = await stat(file);
+    const data = await inspect(file);
     return {
+      kind: 'described' as const,
       directory: data.isDirectory(),
       executable: data.isFile() && (process.platform === 'win32' || (data.mode & 0o111) !== 0)
     };
-  } catch {
-    return null;
+  } catch (error) {
+    const code = fileErrorCategory(error);
+    if (code === 'ENOENT') return {kind: 'missing' as const};
+    if (code === 'EACCES' || code === 'EPERM') return {kind: 'denied' as const};
+    return {kind: 'unavailable' as const};
   }
 }

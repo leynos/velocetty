@@ -1,4 +1,5 @@
 /** @file Manages plugin lifecycle and exposes plugin APIs to the app. */
+import {warnRenderer} from './renderer-warning';
 import {writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
@@ -15,8 +16,7 @@ import {rendererRequests} from './renderer-requests';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
-import {describeError} from './utils/error-code';
-import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
+import {createPluginSettingsPersistence} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
@@ -300,6 +300,9 @@ function clearCache() {
 }
 
 export {updatePlugins};
+
+/** Example: rendererEntries uses only directories from the last successful load batch. */
+export const getLoadedPluginDirectories = loadPlugins.directories;
 
 export const getLoadedPluginVersions = () => {
   return modules.map((mod) => ({name: mod._name, version: mod._version}));
@@ -608,7 +611,10 @@ ipcMain.handle('getPaths', () => getPaths());
 ipcMain.handle('getBasePaths', () => getBasePaths());
 ipcMain.handle('getDeprecatedConfig', () => getDeprecatedConfig());
 ipcMain.handle('getDecoratedConfig', (event, profile) => {
-  if (WindowOwner.fromWebContents(event.sender)?.profileName !== profile) throw new Error('Unexpected window profile');
+  if (WindowOwner.fromWebContents(event.sender)?.profileName !== profile) {
+    warnRenderer('getDecoratedConfig', 'unknown-profile');
+    throw new Error('Unexpected window profile');
+  }
   return getDecoratedConfig(profile);
 });
 ipcMain.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());

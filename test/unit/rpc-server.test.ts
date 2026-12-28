@@ -255,3 +255,36 @@ test('destroy removes listeners from emitter, webContents, and ipcMain', () => {
   expect(webContents.removeAllListeners).toHaveBeenCalledTimes(1);
   expect(ipcMainRemoveListenerMock).toHaveBeenCalledWith(server.id, expect.any(Function));
 });
+
+test('only the owning document can dispatch schema-valid RPC payloads', () => {
+  const {win} = createWindowStub();
+  const {sink, lines} = createRecordingSink();
+  const warnings: string[][] = [];
+  const server = new Server(win, sink, (channel, category) => warnings.push([channel, category]));
+  const received: unknown[] = [];
+  server.on('new', (options) => received.push(options));
+  server.on('command', (command) => lines.push(formatCommandExecutedMarker(command)));
+  const owned = ownedEvent(win.webContents);
+  const foreign = ownedEvent(createWindowStub().webContents);
+  const command = {ev: 'command', data: asCommandId('tab:new')} as const;
+  try {
+    expect(server.ipcListener(foreign, command)).toBe(false);
+    expect(server.ipcListener({...owned, senderFrame: foreign.senderFrame}, command)).toBe(false);
+    expect(server.ipcListener(owned, {ev: 'new', data: {shell: 'override'}})).toBe(false);
+    expect(server.ipcListener(owned, {ev: 'command', data: asCommandId('')})).toBe(false);
+    expect(received).toEqual([]);
+    expect(lines).toEqual([]);
+    server.ipcListener(owned, {ev: 'new', data: {rows: 24}});
+    server.ipcListener(owned, command);
+    expect(warnings).toEqual([
+      ['window:event', 'unregistered-document'],
+      ['window:event', 'unregistered-document'],
+      ['window:event', 'invalid-event'],
+      ['window:event', 'invalid-event']
+    ]);
+    expect(received).toEqual([{rows: 24}]);
+    expect(lines).toEqual(['[e2e] command-executed tab:new']);
+  } finally {
+    server.destroy();
+  }
+});

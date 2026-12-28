@@ -167,7 +167,7 @@ export function newWindow(
     outputRouter,
     profileName,
     configuration: () => cfg,
-    ports: windowSessionPorts()
+    ports: windowSessionPorts(window.webContents)
   });
 
   rpc.on('unmaximize', () => {

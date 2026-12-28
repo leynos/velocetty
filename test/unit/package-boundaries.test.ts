@@ -148,11 +148,60 @@ test(
       './addon.node'
     ];
     try {
+      const nativeDependencies = ['node-pty', 'native-reg', 'native-process-working-directory'];
+      const dependencies = Object.fromEntries(nativeDependencies.map((name) => [name, '1.0.0']));
+      await writeFixture(root, 'app/package.json', JSON.stringify({dependencies}));
+      for (const name of nativeDependencies) {
+        const nativeMarker = name === 'node-pty' ? 'binding.gyp' : 'build/addon.node';
+        await writeFixture(root, `app/node_modules/${name}/${nativeMarker}`, 'fixture');
+      }
       const imports = forbidden.map((name) => `import '${name}';`).join('\n');
       await writeFixture(root, 'lib/window.ts', imports);
       const result = runChecker(root);
       expect(result.status).toBe(1);
       for (const name of forbidden) expect(result.stderr).toContain(`${name} (privileged renderer import)`);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'privileged imports are checked in JavaScript renderer source extensions',
+  async () => {
+    const root = await createFixtureRoot();
+    const extensions = ['.js', '.jsx', '.mjs', '.cjs'] as const;
+    try {
+      for (const extension of extensions) {
+        const statement = extension === '.cjs' ? "require('electron');" : "import 'electron';";
+        await writeFixture(root, `lib/renderer${extension}`, `${statement}\n`);
+      }
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      for (const extension of extensions) {
+        expect(result.stderr).toContain(`lib/renderer${extension}: electron (privileged renderer import)`);
+      }
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'renderer imports exclude installed scoped packages that ship native binaries',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      await writeFixture(root, 'app/package.json', JSON.stringify({dependencies: {'@fixture/native-addon': '1.0.0'}}));
+      await writeFixture(root, 'app/node_modules/@fixture/native-addon/prebuilds/linux/addon.node', 'fixture');
+      await writeFixture(root, 'lib/renderer.mjs', "import '@fixture/native-addon/runtime';\n");
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('lib/renderer.mjs: @fixture/native-addon/runtime (privileged renderer import)');
     } finally {
       await rm(root, {recursive: true, force: true});
     }

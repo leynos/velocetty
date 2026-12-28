@@ -10,7 +10,6 @@
  * - `lib/reducers/index.ts` for root reducer composition.
  * - `lib/reducers/sessions.ts` and `lib/reducers/term-groups.ts` for adjacent state domains.
  */
-import {platform as hostPlatform, readWindow, hasBridge} from '../transport/window-bridge';
 
 import isEqual from 'lodash/isEqual';
 import Immutable from 'seamless-immutable';
@@ -19,7 +18,8 @@ import type {Immutable as ImmutableType} from 'seamless-immutable';
 import {CONFIG_LOAD, CONFIG_RELOAD} from '@shared/constants/config';
 import type {ConfigActions} from '@shared/constants/config';
 import {CURSOR_STYLE_CONFIG_KEY} from '@shared/types/config';
-import {isBoolean, isNumber} from '@shared/types/guards';
+import {windowsPtyConfig} from './windows-pty';
+import {isNumber} from '@shared/types/guards';
 import {NOTIFICATION_MESSAGE, NOTIFICATION_DISMISS} from '@shared/constants/notifications';
 import type {NotificationActions} from '@shared/constants/notifications';
 import {
@@ -44,8 +44,6 @@ import {UPDATE_AVAILABLE} from '@shared/constants/updater';
 import type {UpdateAvailableAction} from '@shared/constants/updater';
 import type {uiState, Mutable, IUiReducer, HyperActions} from '../../typings/hyper';
 import {decorateUIReducer} from '../utils/plugins';
-
-const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || hostPlatform === 'win32';
 
 // Config values arrive as arbitrary JSON, so every membership test is against
 // `unknown`. Typing the sets by their members would make `.has` reject the
@@ -330,9 +328,9 @@ const processUIControlsConfig = (config: UiConfig): UiStatePartial => {
   return ret;
 };
 
-const processQuickEditConfig = ({quickEdit}: UiConfig): UiStatePartial => {
+const processQuickEditConfig = ({quickEdit}: UiConfig, isWindows: boolean): UiStatePartial => {
   if (quickEdit !== undefined && quickEdit !== null) return {quickEdit};
-  return hostPlatform === 'win32' ? {quickEdit: true} : {};
+  return isWindows ? {quickEdit: true} : {};
 };
 
 const processMacOptionsConfig = (config: UiConfig): UiStatePartial => {
@@ -345,34 +343,11 @@ const processMacOptionsConfig = (config: UiConfig): UiStatePartial => {
   return ret;
 };
 
-const processWindowsPtyConfig = (config: UiConfig): UiStatePartial => {
-  const ret: UiStatePartial = {};
-
-  if (!isWindows) {
-    return ret;
-  }
-
-  const buildNumber = Math.trunc(Number((hasBridge ? readWindow().release : '0').split('.').at(-1) || '0'));
-  if (Number.isNaN(buildNumber) || buildNumber <= 0) {
-    return ret;
-  }
-
-  const useConpty = isBoolean(config.useConpty) ? config.useConpty : buildNumber >= 18_309;
-  ret.windowsPty = {
-    backend: useConpty ? 'conpty' : 'winpty',
-    buildNumber
-  };
-
-  return ret;
-};
-
-const processPlatformSpecificConfig = (config: UiConfig): UiStatePartial => {
-  return {
-    ...processQuickEditConfig(config),
-    ...processMacOptionsConfig(config),
-    ...processWindowsPtyConfig(config)
-  };
-};
+const processPlatformSpecificConfig = (config: UiConfig, windowsBuild?: number): UiStatePartial => ({
+  ...processQuickEditConfig(config, windowsBuild !== undefined),
+  ...processMacOptionsConfig(config),
+  ...windowsPtyConfig(config.useConpty, windowsBuild)
+});
 
 const processScrollAndPaddingConfig = (config: UiConfig): UiStatePartial => {
   const ret: UiStatePartial = {};
@@ -456,7 +431,7 @@ const processProfileConfig = (config: UiConfig): UiStatePartial => {
   return ret;
 };
 
-const mergeConfigIntoState = (config: UiConfig, state: uiState, now: number): UiStatePartial => {
+const mergeConfigIntoState = (config: UiConfig, state: uiState, now: number, windowsBuild?: number): UiStatePartial => {
   return {
     ...applyFontConfig(config, state),
     ...processCursorConfig(config),
@@ -464,7 +439,7 @@ const mergeConfigIntoState = (config: UiConfig, state: uiState, now: number): Ui
     ...processRendererConfig(config),
     ...processBellConfig(config, state),
     ...processUIControlsConfig(config),
-    ...processPlatformSpecificConfig(config),
+    ...processPlatformSpecificConfig(config, windowsBuild),
     ...processTerminalBehaviourConfig(config),
     ...processStyleConfig(config),
     ...processProfileConfig(config),
@@ -514,7 +489,7 @@ const handleConfigLoad = (state: uiState, action: ConfigActions): uiState => {
   const now = action.now ?? Date.now();
   // unset the user font size override if the
   // font size changed from the config
-  return state.merge(mergeConfigIntoState(config, state, now));
+  return state.merge(mergeConfigIntoState(config, state, now, action.windowsBuild));
 };
 
 const handleFontActions = (state: uiState, action: HyperActions): uiState => {

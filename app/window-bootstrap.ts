@@ -8,11 +8,10 @@ import {ownsDocument} from './renderer-requests';
 import {rendererEntries} from './renderer-entries';
 import {getDecoratedConfig, getDeprecatedConfig} from './plugins';
 
-const opened = new WeakMap<WebContents, string>();
-/** Example: only the window receiving an OS open event may inspect its path. */
-export function permitOpen(contents: WebContents, file: string) {
-  opened.set(contents, file);
-}
+import {openFileArguments} from './ipc/commands';
+import {warnRenderer, fileErrorCategory, type RendererWarning} from './renderer-warning';
+import {consumeOpenPermission} from './open-permissions';
+export {permitOpen} from './open-permissions';
 
 function profile(sender: WebContents) {
   const win = BrowserWindow.fromWebContents(sender);
@@ -21,9 +20,10 @@ function profile(sender: WebContents) {
 }
 
 /** Example: call once before creating windows, alongside clipboard registration. */
-export function registerWindowBootstrap() {
+export function registerWindowBootstrap(warn: RendererWarning = warnRenderer) {
   ipcMain.on('window:bootstrap', (event, ...args: unknown[]) => {
     if (!ownsDocument(event) || args.length > 0) {
+      warn('window:bootstrap', args.length > 0 ? 'invalid-arguments' : 'unregistered-document');
       event.returnValue = null;
       return;
     }
@@ -37,21 +37,40 @@ export function registerWindowBootstrap() {
     };
   });
   ipcMain.handle('window:bell', async (event, ...args: unknown[]) => {
-    if (!ownsDocument(event) || args.length > 0) return null;
+    if (!ownsDocument(event) || args.length > 0) {
+      warn('window:bell', args.length > 0 ? 'invalid-arguments' : 'unregistered-document');
+      return null;
+    }
     const file = getDecoratedConfig(profile(event.sender)).bellSoundURL;
     if (!file) return null;
     try {
       const contents = await readFile(file);
       return contents.toString('base64');
-    } catch {
+    } catch (error) {
+      warn('window:bell', fileErrorCategory(error));
       return null;
     }
   });
   ipcMain.handle('window:openFile', async (event, ...args: unknown[]) => {
-    const file = opened.get(event.sender);
-    if (!ownsDocument(event) || !file) return null;
-    if (args.length !== 1 || args[0] !== file) return null;
-    opened.delete(event.sender);
-    return describeOpenFile(file);
+    if (!ownsDocument(event)) {
+      warn('window:openFile', 'unregistered-document');
+      return null;
+    }
+    const request = openFileArguments.safeParse(args);
+    if (!request.success) {
+      warn('window:openFile', 'invalid-arguments');
+      return null;
+    }
+    return consumeOpenPermission(
+      event.sender,
+      request.data[0],
+      async (path) => {
+        const result = await describeOpenFile(path);
+        if (result.kind === 'described') return {directory: result.directory, executable: result.executable};
+        warn('window:openFile', result.kind);
+        return null;
+      },
+      warn
+    );
   });
 }
