@@ -1,4 +1,8 @@
-/** @file Detect Chromium CSP errors among the main process's forwarded renderer markers. */
+/**
+ * @file Filter forwarded [e2e][renderer-error] markers for Chromium CSP failures.
+ * renderer-csp.e2e.test.ts and test/unit/csp-violation-detection.test.ts use
+ * detectCspViolations to distinguish policy violations from other messages.
+ */
 
 /** Example: a CSP error returns its full diagnostic line while an unrelated warning returns an empty list. */
 export const detectCspViolations = (output: string): string[] =>

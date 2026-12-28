@@ -2006,6 +2006,20 @@ a timeout names the marker that never arrived. Existing markers include
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
 
+The renderer Content Security Policy in `app/index.html` sets
+`script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
+Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
+`on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
+CSS and plug-ins still rely on inline styles. The parsed HTML contract in
+`test/unit/renderer-csp-contract.test.ts` checks the policy and its position.
+
+`test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run
+`bun bin/ensure-e2e-dev-target.mjs` before using `E2E_CSP_DEV_TARGET=1` to
+launch `dist/app/e2e-entry.mjs` instead of the package. The test calls
+`detectCspViolations` from `test/e2e/csp-violation-detection.ts` to check
+forwarded markers and `cleanupSpawnedProcess` from `test/e2e/spawn-output.ts`
+to close the child.
+
 The RPC listener passes Electron's structured console event to
 `rendererConsoleErrorMarker` in `app/config/renderer-console-marker.ts`. Only
 level `error` produces a marker such as `[e2e][renderer-error] app.js:42 boom`.
