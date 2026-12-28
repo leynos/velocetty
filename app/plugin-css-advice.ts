@@ -90,26 +90,44 @@ function deliverChanges(
   for (const name of removed) forgetPlugin(name);
 }
 
+type Trigger = 'startup' | 'window' | 'config' | 'plugin';
+type Counts = {runs: number; decoratorFailures: number; retiredHooks: number};
+export type InspectionRecord = Counts & {trigger: Trigger; durationMs: number};
+type Instrumentation = Readonly<{now(): number; record(value: InspectionRecord): void}>;
+
+/** Example: two profiles naming the same retired hook in one theme count once. */
+function countHooks(findings: Findings) {
+  return Object.values(findings).reduce((sum, finding) => sum + finding.retiredHooks.length, 0);
+}
+
 /** Example: read() reports pending, then returns a fresh snapshot after start(ports). */
-export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
+export function createPluginCssAdvice(
+  reporter: ReturnType<typeof createCustomCssAdvisoryReporter>,
+  metrics?: Instrumentation
+) {
+  const counts: Counts = {runs: 0, decoratorFailures: 0, retiredHooks: 0};
   let snapshot: Findings | undefined;
   function read(): PluginCssSnapshot {
     return snapshot ? {kind: 'ready', findings: structuredClone(snapshot)} : {kind: 'pending'};
   }
   let started = false;
-  function inspect(ports: PluginCssPorts) {
+  function inspect(ports: PluginCssPorts, trigger: Trigger = 'window') {
+    const startedAt = metrics?.now() ?? 0;
     const {next, failures} = inspectPlugins(ports);
     for (const [name, error] of failures) ports.reportFailure(name, error);
     deliverChanges(reporter, ports.warnPlugin, snapshot, next);
     snapshot = next;
+    counts.runs++;
+    counts.decoratorFailures += failures.size;
+    counts.retiredHooks += countHooks(next);
+    metrics?.record({...counts, trigger, durationMs: metrics.now() - startedAt});
   }
   function start(ports: PluginCssPorts) {
     if (started) throw new Error('Plug-in CSS inspection already started');
     started = true;
-    const refresh = () => inspect(ports);
-    refresh();
-    ports.onConfigChange(refresh);
-    ports.onPluginChange(refresh);
+    inspect(ports, 'startup');
+    ports.onConfigChange(() => inspect(ports, 'config'));
+    ports.onPluginChange(() => inspect(ports, 'plugin'));
   }
   return {start, inspect, read};
 }

@@ -937,7 +937,7 @@ roadmap item.
 - Delivery note (28 December 2026). The scanner examples now share
   `test/unit/css-class-tokens.property.test.ts` with the generated cases. This
   keeps #431 at 45 counted files. The combined review at #431 revision
-  `74d5fd39` covers 83 files and 3,982 net lines after exclusions. The window
+  `d9b803d9` covers 84 files and 4,058 net lines after exclusions. The window
   command refreshes findings after window hooks. Reading decorated settings
   does not deliver CSS warnings or write to the cached snapshot. The proof
   workflow now covers every source in the LemmaScript manifest. Its regression

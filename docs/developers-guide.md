@@ -516,9 +516,10 @@ retired selector cannot repeat an unchanged legacy warning. The configuration
 and plug-in adapters call `renderCustomCssAdvisory` and deliver notifications.
 The `custom-css-advisory-reporter` tests check messages and suppression.
 
-`app/start.ts` creates the inspection service and binds its reader through
-`app/plugin-css-composition.ts`. A pending snapshot rejects a premature query.
-Opening a window during `onApp` triggers inspection before creation. After
+`app/plugin-css-composition.ts` creates one inspection service. The remote
+module exports its reader directly. Startup binds that same reader to IPC and
+the window commands. A pending snapshot rejects a premature query. Opening a
+window during `onApp` triggers inspection before creation. After
 initialization, the lifecycle in `app/plugin-css-lifecycle.ts` starts regular
 inspection and restores the normal window factory. With ports from
 `app/plugin-css-ports.ts`, the command in `app/plugin-css-advice.ts` applies
@@ -535,6 +536,11 @@ Descendant combinators and quoted whitespace remain significant. The scanner
 still ignores tokens inside strings and comments. The reporter combines names
 across profiles before notifying. The `getDeprecatedConfig` query reads the
 snapshot without running decorators or sending notifications.
+
+Each completed inspection emits a debug record with the trigger and duration in
+milliseconds. The process totals count inspections, failed decorators and
+retired hooks per plug-in. Repeated failures increment the counter again.
+Records omit names, CSS and exception text.
 
 Window hooks can enable CSS after initial inspection. The window command
 refreshes findings after `onWindowClass` and `onWindow`, including the
