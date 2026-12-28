@@ -147,6 +147,20 @@ async function observeBlur({app, page, window}: Probe, evidence: Evidence) {
   }
 }
 
+/**
+ * macOS delivers the fullscreen event after the native viewport changes.
+ * Wait for the tabs to release or reclaim the traffic-light inset too.
+ */
+async function waitForMacTabs(page: Page, fullscreen: boolean) {
+  if (process.platform !== 'darwin') return;
+  await waitForState('macOS tab strip inset', async () => {
+    const {tabs} = await measure(page);
+    const first = tabs.at(0);
+    if (!first) return false;
+    return fullscreen ? Math.abs(first.x) <= 1 : Math.abs(first.x - 77) <= 1;
+  });
+}
+
 /** Keep the narrowed page reference available throughout the viewport poll. */
 async function observeFullscreen({app, page, window}: Probe, normalViewport: Observation['viewport']) {
   await window.evaluate((browserWindow) => {
@@ -166,6 +180,7 @@ async function observeFullscreen({app, page, window}: Probe, normalViewport: Obs
       return viewport.width !== normalViewport.width || viewport.height !== normalViewport.height;
     });
   }
+  await waitForMacTabs(page, true);
   return capture(page, app, 'fullscreen');
 }
 
@@ -182,6 +197,7 @@ async function observeRestore({app, page, window}: Probe, normalViewport: Observ
   await waitForState('main window focus after restore', () =>
     window.evaluate((browserWindow) => browserWindow.isFocused())
   );
+  await waitForMacTabs(page, false);
   return capture(page, app, 'restored');
 }
 
