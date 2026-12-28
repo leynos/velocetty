@@ -8646,7 +8646,7 @@ ______________________________________________________________________
 
 - `app/updater.ts` - Auto-update system with polling and error handling
 
-- `app/index.html` - Performance timing instrumentation for renderer init
+- `lib/index.tsx` - Renderer initialization time since the navigation origin
 
 - `lib/utils/notify.ts` - Renderer-side notification utility
 
