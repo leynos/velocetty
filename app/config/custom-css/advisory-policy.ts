@@ -5,7 +5,8 @@
  * warnings across imports. Inspecting a value alone never changes that state.
  */
 
-type Profile = Readonly<{config: {readonly termCSS?: string}}>;
+export type CssSource = Readonly<{css?: string; termCSS?: string}>;
+type Profile = Readonly<{config: CssSource}>;
 
 /** The part of an applied configuration this policy reads. */
 export type TermCssConfig = Readonly<{termCSS: string; profiles?: readonly Profile[]}>;

@@ -1,9 +1,8 @@
 /** @file Compare token-exact findings without disclosing CSS in notifications. */
 import {findRetiredStyleHooks} from './retired-style-hooks';
-import {hasInertTermCss, type TermCssConfig} from './advisory-policy';
+import {hasInertTermCss, type CssSource, type TermCssConfig} from './advisory-policy';
 
-type Source = Readonly<{css?: string; termCSS?: string}>;
-export type AdvisoryConfig = TermCssConfig & Source & {readonly profiles?: readonly {readonly config: Source}[]};
+export type AdvisoryConfig = TermCssConfig & CssSource;
 
 const guide = 'https://github.com/leynos/velocetty/blob/main/docs/users-guide.md#custom-css';
 
@@ -14,9 +13,9 @@ export function hookNames(css: string) {
 
 /** Example: a profile can add a finding absent from global CSS. */
 export function configFindings(config: AdvisoryConfig) {
-  const sources: Source[] = [config, ...(config.profiles ?? []).map(({config: profile}) => profile)];
+  const sources: CssSource[] = [config, ...(config.profiles ?? []).map(({config: profile}) => profile)];
   const names = [...new Set(sources.flatMap(({css}) => hookNames(css ?? '')))].toSorted();
-  const inert = sources.some(({termCSS}) => hasInertTermCss({termCSS: termCSS ?? ''}));
+  const inert = hasInertTermCss(config);
   return {names, inert};
 }
 
