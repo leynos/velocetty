@@ -95,6 +95,13 @@ surfaces. Check their bases before each edit.
   `bun test --isolate`, Markdownlint, Nixie, diff check and CodeScene. Both
   full Electron lanes pass: fast 9/9 and deep 4/4.
 - [x] 2026-12-28. Publish the discrepancy register and Linux comparison.
+- [x] 2026-12-28. Observe the packaged Windows app locally through focused,
+  blurred, fullscreen and restored states; retain app-chrome crops in scratch.
+  The first probe did not establish blur; the second used an app-owned helper
+  window and confirmed the main window lost focus.
+- [x] 2026-12-28. Add native packaged focus and fullscreen observation to the
+  existing macOS and Windows build jobs. The focused Linux Xvfb probe passes;
+  native CI artefacts and review remain pending.
 - [ ] Verify native surfaces on macOS and Windows.
 
 ## Surprises & discoveries
@@ -174,6 +181,13 @@ assertion passed on the pinned unmodified baseline, then in isolation on the
 corrected branch; the full fast lane passed 9/9 on rerun without a keybinding
 edit. The deep lane passed 4/4.
 
+The new packaged window-state probe confirmed why Xvfb cannot qualify native
+fullscreen appearance: one run reported `BrowserWindow.isFullScreen()` true
+while the viewport remained 750 × 500 CSS px; the next reported 1067 × 853.
+Both runs exercised focus and blur with an app-owned helper window. The test
+requires a viewport transition on macOS and Windows, while recording Linux
+geometry without making that transition an Xvfb acceptance condition.
+
 The split audit found a separate defect: the migrated divider is an accessible
 `hr`, and Tailwind Preflight sets `hr { height: 0 }`. The pre-migration `div`
 divider measured 11 × 430 CSS px at 900 × 600. The corrected divider now
@@ -219,13 +233,14 @@ both packaged E2E lanes. Keep all intermediate evidence in the expiring
 Reference selection, build and controlled Linux launch are complete. The
 CSS-processing fault is corrected and its focused production bundle and
 packaged Electron tests pass. The corrected local fast and deep E2E lanes pass.
-Native macOS and Windows appearance still needs review through hosted checks;
-the Linux Xvfb capture cannot represent native window controls. The final
-source gates verified 1,685 unit tests, 9 skipped E2E cases in the isolated
-unit runner, four deep Electron tests, nine fast Electron tests and all five
-Dafny proof groups. Markdownlint, Nixie, diff check and CodeScene reported no
-errors. The draft PR remains intentionally unmerged while native chrome
-evidence is outstanding.
+Native macOS and Windows appearance still needs hosted review; the local
+Windows observation below covers app chrome but not outer window controls. The
+Linux Xvfb capture cannot represent native window controls. The final source
+gates verified 1,685 unit tests, 9 skipped E2E cases in the isolated unit
+runner, four deep Electron tests, nine fast Electron tests and all five Dafny
+proof groups. Markdownlint, Nixie, diff check and CodeScene reported no errors.
+The draft PR remains intentionally unmerged while native chrome evidence is
+outstanding.
 
 ## Discrepancy register and review evidence, 28 December 2026
 
@@ -256,6 +271,47 @@ zero-height rule on the otherwise corrected renderer to isolate CSS-06.
 | Velocetty a86a13ac | 40.2.1   | 144.0.7559.111 |
 | Velocetty ad983919 | 45.2.1   | 156.0.8078.75  |
 | Corrected 5ef677bd | 45.2.1   | 156.0.8078.75  |
+
+The xterm dependency is 5.3.0 for Hyper, the recorded pre-migration install and
+the corrected branch's Bun lockfile. The pre-migration and current package
+manifests declare `^5.3.0`; the screenshots did not record a runtime query of
+the loaded xterm module. The recorded host font match is
+`AdwaitaMono-Regular.ttf: "Adwaita Mono" "Regular"`. Its full path, file hash
+and the actual glyph fallback used by each Electron process were not recorded.
+The scenario JSON records computed CSS font families for the header and
+`.xterm`, not resolved font files. Those limits apply to every capture below.
+
+The scratch task `velocetty.scratch/evidence/issue-351-hyper-fidelity` contains
+the original screenshots and measurements. Each screenshot named in the JSON
+records is a separate capture. The table maps every scenario in the final
+comparison set to its revision, xterm evidence and capture script; the same
+scenario names in `scenarios-second.json` identify the pre-fix comparison set.
+
+| Source and xterm evidence                                                       | Per-capture PNG names in the final set                                                                            | Measurement record           |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Hyper `2a7bb182`; manifest 5.3.0                                                | `hyper-2a7bb182-{single-a,single-b,two-tabs,hover-close,split,search,narrow-overflow}-split-fixed.png`            | `scenarios-split-fixed.json` |
+| Pre-migration `a86a13ac`; install log 5.3.0                                     | `premigration-a86a13ac-{single-a,single-b,two-tabs,hover-close,split,search,narrow-overflow}-split-fixed.png`     | `scenarios-split-fixed.json` |
+| Corrected current renderer, baseline `ad983919` plus `5ef677bd`; lockfile 5.3.0 | `current-ad983919-{single-a,single-b,two-tabs,hover-close,split,search,narrow-overflow,settings}-split-fixed.png` | `scenarios-split-fixed.json` |
+
+The uncorrected current captures have the same source prefix and scenarios with
+`-second.png` instead of `-split-fixed.png`; Hyper and pre-migration were also
+recaptured in that set. The first six scenarios in each set recorded a 750 ×
+500 CSS px viewport and device pixel ratio 1.2 after a 900 × 600 native-pixel
+window request. `narrow-overflow` and `settings` recorded 375 × 264 CSS px
+after a 450 × 317 request. The capture script `capture-scenarios.cjs` launches
+each packaged Linux binary with a fresh home, `--disable-gpu` and X11, hides
+the animated cursor, then takes these scenarios in order.
+`capture-split-fixed.log` records the final run from 22:09:11 to 22:09:41 UTC
+on 26 December 2026 and lists every completed scenario.
+
+The exact shell invocation, including any `CAPTURE_SUFFIX`, `RECORD_NAME` or
+Xvfb arguments used for the historical screenshot runs, was not preserved in
+the logs. The script source and output records establish the capture sequence,
+not that invocation. The commands below are a repeat procedure for the
+checked-in regression fixtures; they are not claimed as the historical
+comparison-sheet capture command. The Linux Xvfb records do not establish
+native macOS or Windows chrome, an unfocused window, or a real fullscreen
+transition.
 
 The original renderer came from the Linux package staged for #405, whose
 packaging changes leave the ad983919 renderer and PostCSS code unchanged. Each
@@ -301,3 +357,26 @@ Velocetty, and obtain visual approval. Run the focused command with
 `--update-snapshots` instead of `--repeat-each=2`, inspect both images, then
 repeat twice without the update flag. Keep native platform acceptance open
 until a reviewer has exercised those surfaces.
+
+### Local Windows window-state observation
+
+The maintainer reviewed the second local Windows run in
+`velocetty.scratch/evidence/priority-dec28/449-win`. It used the unpacked
+packaged build artefact `18016087205` from PR head `0c578ca7`, with
+`ELECTRON_IS_DEV=1` and `RUN_E2E=1`; no installer was run. The development
+startup flag avoided production CLI and SSH initialization. An isolated profile
+and an app-owned second window supplied the blur test. The temporary Windows
+process directory was removed after the run.
+
+The retained `windows.log` reports two tabs and a 900 × 600 CSS px viewport in
+the focused, unfocused and restored states. `BrowserWindow.isFocused()` was
+true, false and true respectively; `isFullScreen()` was true only in the
+fullscreen state, whose viewport measured 2560 × 1440 CSS px. On restoration
+the viewport returned to 900 × 600. The app-chrome images `focused.png`,
+`unfocused.png` and `restored.png` all have SHA-256
+`3ff555867a89eecb4a31fcb496b6261b76a3e9e818dafeca2f7adc3352d9345d`. The
+screenshot crops cover the app header and tabs, not the desktop or native title
+bar. These local observations do not establish macOS behaviour or CI
+repeatability. The new packaged test records state, numeric geometry and masked
+app-header crops on both macOS and Windows CI, and uploads partial evidence
+even when an assertion fails.
