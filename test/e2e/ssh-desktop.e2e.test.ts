@@ -7,16 +7,13 @@ import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady}
 const launchTest = process.env.RUN_E2E === '1' ? test : test.skip;
 
 // The main plug-in records launch arguments at the PTY factory boundary.
-// Substitute the first local shell before Session can start the requested executable.
+// Use Session defaults on each call, even when a plug-in reload resets module state.
 const recorder = `
-let local;
 exports.decorateSessionClass=Session=>class RecordingSession extends Session {
  constructor(options){
    const {kind,shell,shellArgs}=options;
-   if(kind!=='ssh')local={kind,shell,shellArgs};
-   if(!local)throw new Error('Missing local session');
    if(kind==='ssh'&&shellArgs.at(-1)==='offline.invalid')throw new Error('Unavailable');
-   super({...options,...local});
+   super({...options,kind:'shell',shell:undefined,shellArgs:undefined});
    this.recordedLaunch={kind:kind??'local',shell,shellArgs};
  }
 };

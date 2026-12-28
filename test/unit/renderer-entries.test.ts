@@ -27,6 +27,17 @@ test('renderer entries require loaded plug-ins and regular files', async () => {
       getLoadedPluginDirectories: () => loaded.map((name) => ({root: path(name), version: '1.2.3'}))
     }));
     const {rendererEntries} = await import('../../app/renderer-entries');
+    const warnings: string[] = [];
+    expect(
+      rendererEntries(
+        (warning) => warnings.push(warning),
+        (file) => {
+          if (file === entry('directory')) throw Object.assign(new Error(file), {code: 'EACCES'});
+          return file === entry('installed');
+        }
+      )
+    ).toEqual([{name: 'installed', version: '1.2.3', url: pathToFileURL(entry('installed')).href}]);
+    expect(warnings).toEqual(['Unable to inspect browser decorator entry.']);
     expect(rendererEntries()).toEqual([
       {name: 'installed', version: '1.2.3', url: pathToFileURL(entry('installed')).href}
     ]);

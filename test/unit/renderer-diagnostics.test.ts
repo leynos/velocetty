@@ -33,3 +33,13 @@ test('decorator failures distinguish phases while discarding arbitrary names and
     ['reload:SyntaxError', 2]
   ]);
 });
+
+test('decorator counter instances do not share failure state', () => {
+  const first = createDecoratorCounters();
+  const second = createDecoratorCounters();
+
+  first.record('load', new TypeError('fixture'));
+
+  expect([...first.snapshot()]).toEqual([['load:TypeError', 1]]);
+  expect([...second.snapshot()]).toEqual([]);
+});

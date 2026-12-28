@@ -32,7 +32,7 @@ export function createWindowReader(source: () => RendererBridge) {
 export const {initializeWindowBridge, readWindowOrThrow} = createWindowReader(bridge);
 
 /** Example: a split without an active session uses the window profile. */
-export const windowProfileName = () => (hasBridge() ? readWindowOrThrow().name : undefined);
+export const readWindowProfileSync = () => (hasBridge() ? readWindowOrThrow().name : undefined);
 
 /** Example: obtain the named preload functions from a mounted renderer. */
 export function bridge() {
@@ -45,10 +45,13 @@ export const hasBridge = () => Boolean(globalThis.velocetty);
 
 type Callback = (...args: never[]) => void;
 type ListenerRegistry = Map<Callback, Map<string, () => void>>;
-function listen(channel: string, callback: Callback) {
+type WindowCapabilities = Pick<
+  RendererBridge,
+  'onConfig' | 'onPlugins' | 'onReady' | 'onMessage' | 'commands' | 'events'
+>;
+function listen(api: WindowCapabilities, channel: string, callback: Callback) {
   // SAFETY: Adapt legacy listeners to receive only the named data arguments.
   const call = callback as (...values: unknown[]) => void;
-  const api = bridge();
   if (channel === 'init') return api.onReady((uid, name) => call(undefined, uid, name));
   if (channel === 'config change') return api.onConfig(() => call());
   if (channel === 'plugins change') return api.onPlugins(() => call());
@@ -56,12 +59,12 @@ function listen(channel: string, callback: Callback) {
 }
 const message = z.object({ev: z.string(), data: z.unknown().optional()});
 
-/** Example: createWindowPort(new Map()) isolates a renderer's subscriptions. */
-export function createWindowPort(removals: ListenerRegistry) {
+/** Example: createWindowPort(bridge, new Map()) isolates a renderer's subscriptions. */
+export function createWindowPort(source: () => WindowCapabilities, removals: ListenerRegistry) {
   return {
     invoke<K extends keyof IpcCommands>(channel: K, ...args: Parameters<IpcCommands[K]>) {
       // SAFETY: The mapped capability has the same input tuple as its key.
-      const invoke = bridge().commands[channel] as (
+      const invoke = source().commands[channel] as (
         ...args: Parameters<IpcCommands[K]>
       ) => Promise<ReturnType<IpcCommands[K]>>;
       return invoke(...args);
@@ -69,7 +72,7 @@ export function createWindowPort(removals: ListenerRegistry) {
     on(channel: string, callback: Callback) {
       const listeners = removals.get(callback) ?? new Map<string, () => void>();
       listeners.get(channel)?.();
-      listeners.set(channel, listen(channel, callback));
+      listeners.set(channel, listen(source(), channel, callback));
       removals.set(callback, listeners);
     },
     removeListener(channel: string, callback: Callback) {
@@ -81,14 +84,14 @@ export function createWindowPort(removals: ListenerRegistry) {
     },
     send(_channel: string, payload: unknown) {
       const {ev, data} = message.parse(payload);
-      const events = bridge().events;
+      const events = source().events;
       if (!Object.hasOwn(events, ev)) throw new Error('Unknown window event');
       // SAFETY: Only own event methods in the fixed preload object are callable.
       events[ev as keyof MainEvents](data);
     }
   };
 }
-export const windowPort = createWindowPort(new Map());
+export const windowPort = createWindowPort(bridge, new Map());
 
 /** Example: apply the configured zoom to the application windows after a settings refresh. */
 export const zoomWindows = () => bridge().zoomWindows();

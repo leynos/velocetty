@@ -979,7 +979,11 @@ single microtask checks the live session registry after the synchronous queue
 drains. Only an empty window starts a local session, so a later successful
 launch suppresses recovery and multiple failures share one terminal. If that
 terminal also fails to start, a second notification reports the failure without
-exposing process details. Recovery can run again on a later request.
+exposing process details. Recovery can run again on a later request. Desktop
+diagnostics record a bounded link rejection reason, the start and outcome of
+local recovery, and an allowlisted error kind on failure. They omit link
+contents and exception messages. The desktop adapter emits individual events
+for troubleshooting. It does not aggregate connection rates.
 
 The main-process `notificationLink` schema in `app/utils/notification-link.ts`
 accepts only HTTP and HTTPS links. A rejected link leaves the notification text

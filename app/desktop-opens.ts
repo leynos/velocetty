@@ -1,14 +1,9 @@
 /** @file Deliver desktop file and SSH activations to the current or next window. */
 import type {OpenPermissionStore} from './open-permissions';
-import {sshLaunch, sshExecutable} from './utils/ssh-launch';
+import {failureKind} from './utils/launch-diagnostics';
+import {inspectSshLaunch, sshExecutable} from './utils/ssh-launch';
 import {sshArgument} from './utils/ssh-arguments';
 import {createOpenQueue} from './window-opens';
-
-// Arbitrary error names and messages can contain connection details.
-function failureKind(error: unknown) {
-  if (!(error instanceof Error)) return 'unknown';
-  return ['Error', 'TypeError', 'RangeError', 'SystemError'].includes(error.name) ? error.name : 'other';
-}
 
 function desktopDiagnostics() {
   return {
@@ -33,9 +28,9 @@ export function registerDesktopOpens(
   const queue = createOpenQueue(app, desktopDiagnostics());
   const executable = sshExecutable(platform, env);
   const open = (url: string) => {
-    const launch = sshLaunch(url, executable);
-    if (launch) queue.ssh(launch);
-    else console.warn('[desktop-open]', {category: 'invalid-ssh-url'});
+    const launch = inspectSshLaunch({raw: url, shell: executable});
+    if (launch.kind === 'ssh') queue.ssh(launch);
+    else console.warn('[desktop-open]', {category: 'invalid-ssh-url', reason: launch.reason});
   };
   const launch = sshArgument(platform, argv);
   if (launch) open(launch);

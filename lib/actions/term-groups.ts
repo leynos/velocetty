@@ -1,5 +1,5 @@
 /** @file Terminal group action creators and split-session orchestration. */
-import {windowProfileName} from '../transport/window-bridge';
+import {readWindowProfileSync} from '../transport/window-bridge';
 import {asProfileId, asSessionId, asTermGroupId} from '@shared/types/common';
 import {SESSION_REQUEST} from '@shared/constants/sessions';
 import {
@@ -28,7 +28,7 @@ function resolveSplitContext(
   const activeSession = activeUid ? sessions.sessions[activeUid] : undefined;
   // `session.profile` is nullable in state, so only a real name may reach the
   // emitted request; the window's profile is the last resort.
-  const profile = requestedProfile ?? activeSession?.profile ?? windowProfileName();
+  const profile = requestedProfile ?? activeSession?.profile ?? readWindowProfileSync();
   return {activeUid, profile};
 }
 

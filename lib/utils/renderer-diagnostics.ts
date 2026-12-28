@@ -1,4 +1,8 @@
-/** @file Count decorator failures by phase and bounded category without retaining third-party data. */
+/**
+ * @file Create private counters for renderer decorator failures.
+ * plugins.ts owns one counter instance and injects it into the renderer loader,
+ * while tests can create independent instances without shared process state.
+ */
 const knownErrorNames = new Set([
   'AggregateError',
   'EvalError',
@@ -16,13 +20,16 @@ export const errorCategory = (error: unknown): string => {
   return knownErrorNames.has(error.name) ? error.name : 'Error';
 };
 
-type Phase = 'load' | 'unload' | 'registration' | 'reload';
+export type DecoratorPhase = 'load' | 'unload' | 'registration' | 'reload';
+export type DecoratorCounterPort = Readonly<{
+  record: (phase: DecoratorPhase, error: unknown) => Readonly<{category: string; count: number}>;
+}>;
 
 /** Example: read a copy of the counters without exposing their backing map. */
-export function createDecoratorCounters() {
+export function createDecoratorCounters(): DecoratorCounterPort & Readonly<{snapshot: () => Map<string, number>}> {
   const counts = new Map<string, number>();
   return {
-    record(phase: Phase, error: unknown) {
+    record(phase: DecoratorPhase, error: unknown) {
       const category = error === 'invalid-module' && phase === 'load' ? 'invalid-module' : errorCategory(error);
       const key = `${phase}:${category}`;
       const count = (counts.get(key) ?? 0) + 1;
@@ -32,5 +39,3 @@ export function createDecoratorCounters() {
     snapshot: () => new Map(counts)
   };
 }
-
-export const decoratorCounters = createDecoratorCounters();

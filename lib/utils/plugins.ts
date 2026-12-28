@@ -43,11 +43,14 @@ import Notification from '../components/notification';
 
 import {getConfig as getRendererConfig, subscribe as subscribeRendererConfig} from './config';
 import notify from './notify';
-import {decoratorCounters} from './renderer-diagnostics';
+import {createDecoratorCounters} from './renderer-diagnostics';
 import {
+  loadDecoratorModule,
   reportDecoratorFailure,
   serialDecoratorLoader,
   stageDecorators,
+  type DecoratorFailurePorts,
+  type DecoratorLoadPorts,
   type StagedDecorator
 } from './renderer-decorators';
 import {ObjectTypedKeys} from './object';
@@ -109,6 +112,15 @@ type BrowserPluginModule = hyperPlugin & Partial<Record<ComponentHook, PluginHoo
 
 import {readWindowOrThrow, hasBridge} from '../transport/window-bridge';
 let modules: StagedDecorator<BrowserPluginModule>[] = [];
+const decoratorCounters = createDecoratorCounters();
+const decoratorFailurePorts: DecoratorFailurePorts = {
+  counters: decoratorCounters,
+  warn: (...details) => console.warn(...details)
+};
+const decoratorLoadPorts: DecoratorLoadPorts = {
+  ...decoratorFailurePorts,
+  loadModule: loadDecoratorModule
+};
 
 // cache of decorated components
 let decorated: Partial<Record<string, React.ComponentClass<any>>> = {};
@@ -539,7 +551,7 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
     try {
       entry.mod.onRendererUnload?.(globalThis);
     } catch (error) {
-      reportDecoratorFailure(notify, entry, 'unload', error);
+      reportDecoratorFailure(notify, entry, 'unload', error, decoratorFailurePorts);
     }
   }
   initializePluginCaches();
@@ -551,7 +563,7 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
       registerPluginHooks(entry.mod, entry.name, entry.version);
       modules.push(entry);
     } catch (error) {
-      reportDecoratorFailure(notify, entry, 'registration', error);
+      reportDecoratorFailure(notify, entry, 'registration', error, decoratorFailurePorts);
     }
   }
   decorated = {};
@@ -561,17 +573,17 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
 export const loadDecorators = serialDecoratorLoader(async () => {
   if (!hasBridge()) return;
   const {entries, deprecated} = readWindowOrThrow();
-  const batch = await stageDecorators<BrowserPluginModule>(entries, notify);
+  const batch = await stageDecorators<BrowserPluginModule>(entries, notify, decoratorLoadPorts);
   commitDecorators(batch);
   for (const [name, details] of Object.entries(deprecated)) {
-    if (details.css.length > 0) console.warn('Deprecated CSS in plugin', name, details.css);
+    if (details.css.length > 0) decoratorFailurePorts.warn('Deprecated CSS in plugin', name, details.css);
   }
 });
 
 /** Example: await reload() to observe the newly committed component cache. */
 export function reload() {
   return loadDecorators().catch((error: unknown) => {
-    console.warn('Renderer decorator reload failed', {...decoratorCounters.record('reload', error)});
+    decoratorFailurePorts.warn('Renderer decorator reload failed', {...decoratorCounters.record('reload', error)});
     notify('Plugin load error', 'Cannot refresh browser decorators.');
   });
 }

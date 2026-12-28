@@ -23,7 +23,7 @@ registerModuleMock('../../lib/transport/window-bridge', () => ({
     onPlugins: () => () => {}
   }),
   platform: () => process.platform,
-  windowProfileName: () => 'default',
+  readWindowProfileSync: () => 'default',
   readWindowOrThrow: () => {
     throw new Error('unexpected window bootstrap');
   },

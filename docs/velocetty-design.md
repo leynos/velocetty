@@ -2015,9 +2015,10 @@ to that same contract without changing the frontend-facing service layer.
 Current Electron transport work provides a functional command/event façade, but
 the architecture is not yet fully host-agnostic:
 
-- `window.rpc` remains available for legacy renderer consumers
-  outside the command layer, so the migration map should treat those consumers
-  as follow-up work.
+- The renderer no longer exposes `window.rpc`. The preload exposes named
+  capabilities on `window.velocetty` through Electron's `contextBridge`. See the
+  [renderer bridge](renderer-bridge.md) and
+  [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 - Renderer bootstrap still uses the Electron transport directly;
   a host selection seam should be introduced once transport composition is
   stabilized.

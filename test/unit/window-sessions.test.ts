@@ -7,9 +7,11 @@
 import {EventEmitter} from 'node:events';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
 import {registerWindowSessions, type SessionPorts, type SessionRpc} from '../../app/ui/window-sessions';
 import {sshLaunch} from '../../app/utils/ssh-launch';
 import {asSessionId} from '../../app/utils/shared-ids';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 function fakeSession() {
   const writes: string[] = [];
@@ -32,6 +34,34 @@ function fakeSession() {
 
 type FakeSession = ReturnType<typeof fakeSession>;
 type Options = Parameters<SessionPorts<FakeSession>['create']>[0];
+type SessionStep = {kind: 'new'} | {kind: 'ensure'} | {kind: 'exit'; index: number};
+
+const openExitStep: fc.Arbitrary<SessionStep> = fc.oneof(
+  fc.constant({kind: 'new'} as const),
+  fc.nat({max: 60}).map((index) => ({kind: 'exit', index}) as const)
+);
+const sessionStep: fc.Arbitrary<SessionStep> = fc.oneof(openExitStep, fc.constant({kind: 'ensure'} as const));
+const openExitSequences = fc
+  .array(openExitStep, {maxLength: 60})
+  .map((steps): SessionStep[] => [
+    ...steps,
+    {kind: 'new'},
+    {kind: 'new'},
+    {kind: 'exit', index: 0},
+    {kind: 'new'},
+    {kind: 'exit', index: 0}
+  ]);
+const ensureSequences = fc
+  .array(sessionStep, {maxLength: 60})
+  .map((steps): SessionStep[] => [
+    ...steps,
+    {kind: 'ensure'},
+    {kind: 'ensure'},
+    {kind: 'new'},
+    {kind: 'ensure'},
+    {kind: 'exit', index: 0},
+    {kind: 'ensure'}
+  ]);
 
 function fixture(decoratedId?: string, createSession: (options: Options) => FakeSession = () => fakeSession()) {
   // eslint-disable-next-line unicorn/prefer-event-target -- Mirror the EventEmitter RPC interface used by the window.
@@ -92,6 +122,62 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     outputRouter: {attach: (uid, session) => attached.push([uid, session])}
   });
   return {launchSsh, bus, events, sessions, created, attached, forgotten, samples, restoredDirectories, warnings};
+}
+
+function dispatchSessionStep(
+  bus: ReturnType<typeof fixture>['bus'],
+  step: SessionStep,
+  liveUids: string[],
+  exitedUids: string[]
+) {
+  if (step.kind === 'new') {
+    bus.emit('new', {});
+  } else if (step.kind === 'ensure') {
+    bus.emit('ensure session');
+  } else if (liveUids.length > 0) {
+    const exitIndex = step.index % liveUids.length;
+    const uid = liveUids[exitIndex];
+    if (!uid) throw new Error(`Missing session at index ${exitIndex}`);
+    bus.emit('exit', {uid});
+    liveUids.splice(exitIndex, 1);
+    exitedUids.push(uid);
+  }
+}
+
+function expectsCreation(step: SessionStep, liveUids: readonly string[], candidateUid: string) {
+  if (step.kind === 'new') return !liveUids.includes(candidateUid);
+  return step.kind === 'ensure' && liveUids.length === 0;
+}
+
+function verifySessionSequence(steps: readonly SessionStep[], decoratedId?: string) {
+  const {bus, sessions, created, forgotten} = fixture(decoratedId);
+  const liveUids: string[] = [];
+  const exitedUids: string[] = [];
+
+  for (const step of steps) {
+    const createdBefore = created.length;
+    const candidateUid = decoratedId ?? `generated-${createdBefore}`;
+    const shouldCreate = expectsCreation(step, liveUids, candidateUid);
+
+    dispatchSessionStep(bus, step, liveUids, exitedUids);
+
+    if (shouldCreate) {
+      const createdUid = created[createdBefore]?.uid;
+      if (!createdUid) throw new Error('Expected a newly created session');
+      expect(createdUid).toBe(asSessionId(candidateUid));
+      liveUids.push(createdUid);
+    }
+
+    expect(created).toHaveLength(createdBefore + Number(shouldCreate));
+    expect([...sessions.keys()]).toEqual(liveUids);
+    expect(new Set(sessions.keys()).size).toBe(liveUids.length);
+    expect(forgotten).toEqual(exitedUids);
+
+    if (decoratedId === undefined) {
+      const issuedUids = created.map(({uid}) => uid);
+      expect(new Set(issuedUids).size).toBe(issuedUids.length);
+    }
+  }
 }
 
 for (const decoratedId of [undefined, 'decorated']) {
@@ -263,4 +349,18 @@ test('two refused opens before the first reply share a single fallback', () => {
   bus.emit('ensure session');
   bus.emit('ensure session');
   expect(created).toHaveLength(1);
+});
+
+test('generated open and exit sequences keep session UIDs unique and release exited sessions', () => {
+  fc.assert(
+    fc.property(openExitSequences, (steps) => verifySessionSequence(steps)),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('generated ensure sequences keep decorated UIDs unique and add a fallback only when empty', () => {
+  fc.assert(
+    fc.property(ensureSequences, (steps) => verifySessionSequence(steps, 'decorated')),
+    {numRuns: fastCheckRunCount()}
+  );
 });

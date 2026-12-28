@@ -1,5 +1,9 @@
-/** @file Stage browser decorators before swapping the renderer hook registry. */
-import {decoratorCounters} from './renderer-diagnostics';
+/**
+ * @file Stage renderer decorators and report bounded lifecycle failures.
+ * plugins.ts supplies the module loader, counters and warning sink at the
+ * renderer boundary so staging does not depend on hidden module state.
+ */
+import type {DecoratorCounterPort} from './renderer-diagnostics';
 import {isObject} from '@shared/types/guards';
 
 export type RendererDecoratorEntry = Readonly<{
@@ -17,6 +21,16 @@ export type StagedDecorator<Module extends object = object> = Readonly<{
 }>;
 
 type DecoratorNotification = (title: string, body: string, details?: Readonly<{error?: unknown}>) => void;
+export type DecoratorWarningSink = (...data: Parameters<typeof console.warn>) => void;
+export type DecoratorFailurePorts = Readonly<{counters: DecoratorCounterPort; warn: DecoratorWarningSink}>;
+export type RendererDecoratorModuleNamespace = object;
+export type RendererDecoratorModuleLoader = (
+  entry: RendererDecoratorEntry
+) => Promise<RendererDecoratorModuleNamespace>;
+export type DecoratorLoadPorts = DecoratorFailurePorts & Readonly<{loadModule: RendererDecoratorModuleLoader}>;
+
+/** Example: loadDecoratorModule(entry) loads the validated snapshot URL. */
+export const loadDecoratorModule: RendererDecoratorModuleLoader = (entry) => import(entry.url);
 
 const entryUrlForDiagnostics = (url: string): string => {
   try {
@@ -33,27 +47,36 @@ const moduleFormatHint = (error: unknown): boolean => {
   );
 };
 
-const notifyImportFailure = (entry: RendererDecoratorEntry, error: unknown, notify: DecoratorNotification) => {
+const notifyImportFailure = (
+  entry: RendererDecoratorEntry,
+  error: unknown,
+  notify: DecoratorNotification,
+  ports: DecoratorFailurePorts
+) => {
   const message = moduleFormatHint(error)
     ? `Plugin ${entry.name} needs a browser-compatible renderer.mjs.`
     : `Plugin ${entry.name} failed to load its renderer.mjs. Check Developer Tools for details.`;
   notify('Plugin load error', message, {error});
-  console.warn('Renderer decorator load failed', {
+  ports.warn('Renderer decorator load failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
-    ...decoratorCounters.record('load', error)
+    ...ports.counters.record('load', error)
   });
 };
 
-const notifyInvalidModule = (entry: RendererDecoratorEntry, notify: DecoratorNotification) => {
+const notifyInvalidModule = (
+  entry: RendererDecoratorEntry,
+  notify: DecoratorNotification,
+  ports: DecoratorFailurePorts
+) => {
   notify(
     'Plugin load error',
     `Plugin ${entry.name} renderer.mjs must export a default decorator object. Check Developer Tools for details.`
   );
-  console.warn('Renderer decorator load failed', {
+  ports.warn('Renderer decorator load failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
-    ...decoratorCounters.record('load', 'invalid-module')
+    ...ports.counters.record('load', 'invalid-module')
   });
 };
 
@@ -62,36 +85,38 @@ const notifyInvalidModule = (entry: RendererDecoratorEntry, notify: DecoratorNot
  *
  * @param entries - Browser entries from the main process bootstrap snapshot.
  * @param notify - The renderer notification port for actionable failures.
+ * @param ports - The injected module loader and bounded diagnostics sinks.
  * @returns Valid default decorator objects in their configured order.
  *
  * @example
  * ```ts
- * const batch = await stageDecorators(entries, notify);
+ * const batch = await stageDecorators(entries, notify, ports);
  * commitDecorators(batch);
  * ```
  */
 export async function stageDecorators<Module extends object>(
   entries: readonly RendererDecoratorEntry[],
-  notify: DecoratorNotification
+  notify: DecoratorNotification,
+  ports: DecoratorLoadPorts
 ): Promise<StagedDecorator<Module>[]> {
   const staged: StagedDecorator<Module>[] = [];
 
   for (const [index, entry] of entries.entries()) {
-    let namespace: unknown;
+    let namespace: RendererDecoratorModuleNamespace;
     try {
-      namespace = await import(entry.url);
+      namespace = await ports.loadModule(entry);
     } catch (error) {
-      notifyImportFailure(entry, error, notify);
+      notifyImportFailure(entry, error, notify, ports);
       continue;
     }
 
-    if (!isObject(namespace) || !('default' in namespace)) {
-      notifyInvalidModule(entry, notify);
+    if (!('default' in namespace)) {
+      notifyInvalidModule(entry, notify, ports);
       continue;
     }
     const candidate = namespace.default;
     if (!isObject(candidate) || Array.isArray(candidate)) {
-      notifyInvalidModule(entry, notify);
+      notifyInvalidModule(entry, notify, ports);
       continue;
     }
 
@@ -140,17 +165,18 @@ export function reportDecoratorFailure(
   notify: DecoratorNotification,
   entry: Pick<StagedDecorator<object>, 'name' | 'url'>,
   phase: 'unload' | 'registration',
-  error: unknown
+  error: unknown,
+  ports: DecoratorFailurePorts
 ): void {
   notify(
     'Plugin load error',
     `Plugin ${entry.name} failed during renderer ${phase}. Check Developer Tools for details.`,
     {error}
   );
-  console.warn('Renderer decorator lifecycle failed', {
+  ports.warn('Renderer decorator lifecycle failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
     phase,
-    ...decoratorCounters.record(phase, error)
+    ...ports.counters.record(phase, error)
   });
 }

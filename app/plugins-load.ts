@@ -45,10 +45,23 @@ export type PluginLoaderDependencies = Readonly<{
 
 type LoadedDirectory = Readonly<{root: string; version: string | null}>;
 
-/** Example: rendererFile(root) omits missing entries, directories and symbolic links. */
-export function rendererFile(root: string) {
+/** Example: rendererFile(root, warn) omits missing entries, directories and symbolic links. */
+export function rendererFile(
+  root: string,
+  warn: (message: string) => void,
+  inspect = inspectEntry
+): string | undefined {
   const file = path.join(root, 'renderer.mjs');
-  return lstatSync(file, {throwIfNoEntry: false})?.isFile() ? file : undefined;
+  try {
+    return inspect(file) ? file : undefined;
+  } catch {
+    warn('Unable to inspect browser decorator entry.');
+    return undefined;
+  }
+}
+
+function inspectEntry(file: string) {
+  return lstatSync(file, {throwIfNoEntry: false})?.isFile() ?? false;
 }
 
 /**
@@ -84,7 +97,7 @@ export function createPluginLoader<Module extends PluginModule>(dependencies: Pl
       try {
         const mod = requireModule<Module>(pluginPath);
         const exposed = Object.keys(mod).some((key) => availableExtensions.has(key));
-        if (!exposed && !rendererFile(pluginPath)) {
+        if (!exposed && !rendererFile(pluginPath, warn)) {
           // The user has to find this entry in their configuration, so the
           // notification names it; the console reads nothing at all here.
           notify(

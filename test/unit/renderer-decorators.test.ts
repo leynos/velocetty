@@ -7,10 +7,17 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import paths from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {
+  stageDecorators,
+  type DecoratorLoadPorts,
+  type RendererDecoratorEntry
+} from '../../lib/utils/renderer-decorators';
+import type {DecoratorPhase} from '../../lib/utils/renderer-diagnostics';
 import {registerModuleMock} from '../testUtils/mock-module';
 
 type RendererEntry = Readonly<{name: string; version: string | null; url: string}>;
 type PluginNotice = Readonly<{title: string; body: string; details?: Readonly<{error?: unknown}>}>;
+type RendererFixtureModule = Readonly<{decorateTerm: () => void}>;
 
 const makeEntry = (root: string, name: string, source?: string): RendererEntry => {
   const file = paths.join(root, `${name}.mjs`);
@@ -55,6 +62,77 @@ function initialEntries(root: string, marker: string) {
     makeEntry(root, 'active', hook)
   ];
 }
+
+function stagingPorts(
+  entries: readonly RendererDecoratorEntry[],
+  validModule: RendererFixtureModule,
+  failedImport: Error
+) {
+  const loaderCalls: string[] = [];
+  const counterCalls: Array<Readonly<{phase: DecoratorPhase; category: string}>> = [];
+  const warnings: unknown[][] = [];
+  const counts = new Map<string, number>();
+  const notices: PluginNotice[] = [];
+  const ports: DecoratorLoadPorts = {
+    counters: {
+      record: (phase, error) => {
+        const category = error === 'invalid-module' ? 'invalid-module' : 'TypeError';
+        const key = `${phase}:${category}`;
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        counterCalls.push({phase, category});
+        return {category, count};
+      }
+    },
+    loadModule: async ({url}) => {
+      loaderCalls.push(url);
+      if (url === entries[1]?.url) throw failedImport;
+      if (url === entries[2]?.url) return {default: 7};
+      return {default: validModule};
+    },
+    warn: (...details) => warnings.push(details)
+  };
+  return {ports, loaderCalls, counterCalls, warnings, notices};
+}
+
+test('decorator staging uses the injected loader, counter and warning ports', async () => {
+  const entries: RendererDecoratorEntry[] = [
+    {name: 'valid', version: '1.0.0', url: 'https://valid.invalid/plugins/renderer.mjs'},
+    {name: 'broken', version: '1.0.0', url: 'https://broken.invalid/plugins/renderer.mjs'},
+    {name: 'invalid', version: '1.0.0', url: 'https://invalid.invalid/plugins/renderer.mjs'}
+  ];
+  const validModule = {decorateTerm: () => {}};
+  const failedImport = new TypeError('private path');
+  const {ports, loaderCalls, counterCalls, warnings, notices} = stagingPorts(entries, validModule, failedImport);
+
+  const staged = await stageDecorators<RendererFixtureModule>(
+    entries,
+    (title, body, details) => notices.push({title, body, details}),
+    ports
+  );
+
+  expect(loaderCalls).toEqual(entries.map(({url}) => url));
+  expect(staged).toEqual([{name: 'valid', url: entries[0]?.url, version: '1.0.0', ordinal: 1, mod: validModule}]);
+  expect(counterCalls).toEqual([
+    {phase: 'load', category: 'TypeError'},
+    {phase: 'load', category: 'invalid-module'}
+  ]);
+  expect(warnings).toEqual([
+    [
+      'Renderer decorator load failed',
+      {plugin: 'broken', entryUrl: 'https:…/renderer.mjs', category: 'TypeError', count: 1}
+    ],
+    [
+      'Renderer decorator load failed',
+      {plugin: 'invalid', entryUrl: 'https:…/renderer.mjs', category: 'invalid-module', count: 1}
+    ]
+  ]);
+  expect(notices.map(({body}) => body)).toEqual([
+    'Plugin broken failed to load its renderer.mjs. Check Developer Tools for details.',
+    'Plugin invalid renderer.mjs must export a default decorator object. Check Developer Tools for details.'
+  ]);
+  expect(notices[0]?.details?.error).toBe(failedImport);
+});
 
 test('decorator reload stages a complete batch and preserves active hooks while importing', async () => {
   const root = mkdtempSync(paths.join(tmpdir(), 'renderer-decorators-'));
