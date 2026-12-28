@@ -1,8 +1,9 @@
 # Restore measured Hyper visual fidelity
 
-Status: APPROVED, locally verified; native review pending. The user explicitly
-approved this plan on 2026-12-26; the execution assignment was handed to this
-worktree. This living plan covers issue #351.
+Status: APPROVED
+
+The user approved this plan for #351 on 26 December 2026. Local checks passed.
+Native review remains open.
 
 ## Purpose and context
 
@@ -380,3 +381,11 @@ bar. These local observations do not establish macOS behaviour or CI
 repeatability. The new packaged test records state, numeric geometry and masked
 app-header crops on both macOS and Windows CI, and uploads partial evidence
 even when an assertion fails.
+
+## CI scope after roadmap task 9.2.3
+
+The full deep suite keeps the schedule, dispatch and release-branch triggers
+recorded in roadmap task 9.2.3. Pull requests additionally run the packaged
+renderer CSS fidelity check on Linux. This focused check uses the same Xvfb
+geometry as the full suite. The Windows and macOS window-state probes run
+separately and upload their own evidence.

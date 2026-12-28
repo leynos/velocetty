@@ -1991,6 +1991,11 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- On macOS and Windows, CI also runs
+  `bun test test/e2e-native/window-state.e2e.test.ts` with `RUN_E2E=1`. Inspect
+  `test-results/native-chrome/` in the `native-chrome-<runner>` artefact for
+  focus, fullscreen, restoration and masked header captures. The upload runs
+  even after a failure, so the evidence may be partial.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
@@ -2074,8 +2079,12 @@ Deep lane (scheduled and release validation):
   output).
 - Retains full diagnostics on failures:
   stdout/stderr logs, renderer console logs, screenshots, and traces.
-- Runs in CI on Linux for scheduled checks, manual `workflow_dispatch`, and
-  pushes to `master` and `canary`.
+- On pull requests, the Linux job runs only the packaged CSS fidelity check.
+  Run `bun run test:e2e:prepare`, then run
+  `bun run test:e2e:deep:run renderer-css-fidelity` under `xvfb-run` with a
+  1280 × 1024, 24-bit display.
+- The full Linux suite runs on schedule, on manual `workflow_dispatch`, and
+  on pushes to `master` and `canary`.
 - Deep-lane failures on `master` and `canary` are release-blocking.
 
 For screen readers: The following sequence diagram shows fast-lane execution,
