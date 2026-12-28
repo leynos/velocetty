@@ -2,6 +2,16 @@
 
 import type {Request} from './protocol';
 
+/** Preserve the interval from the last write before a checkpoint pause. */
+export function previousDeadline(chunks: readonly Request[], start: number) {
+  return chunks.findLast(({offset}) => offset < start)?.atMs ?? 0;
+}
+
+/** Compute the next wait using the paused fixture clock. */
+export function remainingDelay(atMs: number, previousAtMs: number, elapsedMs: number) {
+  return Math.max(0, atMs - previousAtMs - elapsedMs);
+}
+
 /** Example: cuts([{offset: 0, length: 3, atMs: 4}], 1, 3) continues the original write at byte one. */
 export function cuts(chunks: readonly Request[], start: number, end: number) {
   const pieces = [];

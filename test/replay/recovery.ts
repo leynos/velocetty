@@ -6,7 +6,7 @@ import {assertFrame, fingerprint, mismatch} from './compare';
 import {liveContexts} from './contexts';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import {metadata, measurePlatformFonts} from './metrics';
-import {digest, paint, picture} from './presentation';
+import {digest, paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
 import {deliverSchedule, waitForParser} from './pty';
 import {hide} from './surfaces';
@@ -53,13 +53,17 @@ export async function recovery(input: Input) {
   const before = await snapshot(page);
   const start = performance.now();
   await restore();
+  const sampledFrames = sampleRestoreFrames(page, start);
   await waitForParser(page, trace.length);
+  const frames = await sampledFrames;
   const recovered = await readFrame(page);
-  const latency = performance.now() - start;
+  const settledLatency = performance.now() - start;
   const restoredContexts = await liveContexts(page);
   const reference = await runReferenceReplay(input, resetProbe, deliverSchedule);
   const environment = await metadata(app);
   const difference = mismatch(reference.signature, recovered.signature);
+  const firstCurrent = frames.find(({hash}) => hash === reference.signature.picture);
+  const latency = firstCurrent?.elapsed ?? settledLatency;
   const report = {
     mode,
     contexts,
@@ -69,6 +73,9 @@ export async function recovery(input: Input) {
     before,
     after: recovered.state,
     latency,
+    settledLatency,
+    presentationSamples: frames.map(({hash, elapsed}) => ({hash, elapsed})),
+    firstCurrentSample: firstCurrent ? frames.indexOf(firstCurrent) : null,
     evictions: environment.fallbacks['pool-evicted'] ?? 0,
     telemetryMismatch: environment.contexts.current !== restoredContexts,
     signature: recovered.signature,
@@ -79,6 +86,9 @@ export async function recovery(input: Input) {
   };
   await writeFile(path.join(destination, `${mode}.json`), JSON.stringify(report));
   await writeFile(path.join(destination, `${mode}.png`), recovered.image);
+  for (const [index, frame] of frames.entries()) {
+    await writeFile(path.join(destination, `${mode}-sample-${index}.png`), frame.image);
+  }
   await writeFile(path.join(destination, `${mode}-reference.png`), reference.image);
   checkDelivery(recovered.state);
   checkDelivery(reference.state);

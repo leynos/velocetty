@@ -9,6 +9,9 @@ import {snapshot, corruptCell, countWrites} from './probe';
 /** Example: digest(frame) computes a stable picture identifier. */
 export const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
+/** Treat every calibrated picture as current when counting delayed frames. */
+export const isDelayedFrame = (hash: string, accepted: readonly string[]) => !accepted.includes(hash);
+
 /** Example: paint(page) gives Chromium a presentation opportunity. */
 export async function paint(page: Page) {
   await page.evaluate(
@@ -45,12 +48,31 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>) {
 }
 
 /** Example: captureFrame(page, hash) reads the settled frame and any preceding delayed image. */
-export async function captureFrame(page: Page, expected: string) {
+export async function captureFrame(page: Page, accepted: readonly string[]) {
   await paint(page);
   const first = await picture(page);
-  const delayed = digest(first) !== expected;
-  const latest = delayed ? await picture(page) : first;
-  return {first, latest, delayed, picture: digest(latest)};
+  const delayed = isDelayedFrame(digest(first), accepted);
+  let latest = first;
+  let attempts = 1;
+  // A parser-complete buffer can still be waiting for a compositor frame.
+  // Keep the exact pixel oracle and bound the observation window.
+  while (isDelayedFrame(digest(latest), accepted) && attempts < 12) {
+    await paint(page);
+    latest = await picture(page);
+    attempts += 1;
+  }
+  return {first, latest, delayed, attempts, picture: digest(latest)};
+}
+
+/** Sample bounded paint opportunities immediately after a pane becomes visible. */
+export async function sampleRestoreFrames(page: Page, started: number) {
+  const frames = [];
+  for (let index = 0; index < 8; index += 1) {
+    await paint(page);
+    const image = await picture(page);
+    frames.push({image, hash: digest(image), elapsed: performance.now() - started});
+  }
+  return frames;
 }
 
 /** Example: retainFrame(directory, 'cleanup', frame) writes a bounded pair of images. */

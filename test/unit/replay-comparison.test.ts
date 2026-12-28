@@ -5,7 +5,8 @@ import {repeatSoak} from '../replay/soak';
 import {parseEmissions} from '../replay/protocol';
 import {test, expect} from 'bun:test';
 import {assertFrame, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
-import {cuts} from '../replay/schedule';
+import {cuts, previousDeadline, remainingDelay} from '../replay/schedule';
+import {isDelayedFrame} from '../replay/presentation';
 import {assertPressure} from '../replay/pressure';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 
@@ -32,6 +33,23 @@ test('checkpoint pauses preserve every scheduled byte and timestamp, including a
   expect(pieces).toHaveLength(manifest.chunks.length + 1);
   expect(expand(pieces)).toEqual(expand(manifest.chunks));
   expect(pieces).toContainEqual({offset: 100, length: 2, atMs: 200});
+});
+
+test('the writer preserves the interval across a checkpoint pause', () => {
+  const chunks = [
+    {offset: 0, length: 2, atMs: 40},
+    {offset: 2, length: 2, atMs: 44}
+  ];
+  expect(chunks[1]?.atMs - previousDeadline(chunks, 2)).toBe(4);
+  expect(remainingDelay(44, previousDeadline(chunks, 2), 0)).toBe(4);
+  expect(remainingDelay(44, previousDeadline(chunks, 2), 5)).toBe(0);
+  expect(previousDeadline(chunks, 0)).toBe(0);
+});
+
+test('both calibrated cursor images count as promptly presented', () => {
+  expect(isDelayedFrame('hidden', ['visible', 'hidden'])).toBe(false);
+  expect(isDelayedFrame('visible', ['visible', 'hidden'])).toBe(false);
+  expect(isDelayedFrame('stale', ['visible', 'hidden'])).toBe(true);
 });
 
 test('the writer refuses disjoint schedules or a missing tail', () => {

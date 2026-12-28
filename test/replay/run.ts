@@ -51,7 +51,7 @@ async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
   const app = await launchApp({
     executablePath,
     args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', entry],
-    env: {...profile.env, LANG: locale, RUN_E2E: '1'}
+    env: {...profile.env, LANG: locale, LC_ALL: locale, LC_CTYPE: locale, RUN_E2E: '1'}
   }).catch(async (error: unknown) => {
     await profile.cleanup();
     throw error;
@@ -60,20 +60,29 @@ async function setup({launchApp, executablePath, entry, locale}: RunOptions) {
 }
 
 /** Example: captureSamples(session) records images in memory until the caller archives them. */
-export async function captureSamples({page, home, trace}: Session) {
+export async function captureSamples({page, home, trace, destination}: Session) {
   await paint(page);
   let start = 0;
   const samples = [];
   for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
+    await writeFile(path.join(destination, 'checkpoint-in-progress.json'), JSON.stringify({id, stage: 'delivery'}));
     const delivery = await sampleDelivery(page, deliverSchedule(page, home, trace, {start, end: byteOffset}));
     const state = await snapshot(page);
+    await writeFile(
+      path.join(destination, 'checkpoint-in-progress.json'),
+      JSON.stringify({id, stage: 'capture', delivery, state})
+    );
     const delivered = Buffer.from(state.writes.map((sample) => sample.data).join(''));
     if (digest(delivered) !== prefixSha256) throw new Error(`Delivery mismatch at ${id}`);
     const expected = baseline.find((entry) => entry.id === id);
     if (!expected) throw new Error(`Missing baseline for ${id}`);
-    const frame = await captureFrame(page, expected.signature.picture);
+    const frame = await captureFrame(page, [
+      expected.signature.picture,
+      ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])
+    ]);
     const signature = fingerprint(state, frame.picture);
     samples.push({id, state, ...delivery, frame, signature, contexts: await liveContexts(page)});
+    await saveSamples(destination, samples);
     start = byteOffset;
   }
   return samples;
@@ -96,12 +105,15 @@ async function runPass(session: Session) {
 async function runSoak(session: Session, now: () => number) {
   const {page, app, destination} = session;
   await writeFile(path.join(destination, 'soak.json'), '[]');
+  let hasCompletedCycle = false;
   await repeatSoak(
     now,
     600_000,
     async (elapsedMs) => {
-      await resetProbe(page);
+      // installProbe already reset the terminal before the first cycle.
+      if (hasCompletedCycle) await resetProbe(page);
       const samples = await runPass(session);
+      hasCompletedCycle = true;
       const final = samples.at(-1)?.state;
       if (
         !final ||

@@ -7,7 +7,7 @@ import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {files, parseEmissions, type Request} from './protocol';
 import {installProbe, parsedThrough} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
-import {cuts} from './schedule';
+import {cuts, previousDeadline} from './schedule';
 
 /** Example: prepare(page, profile.tempHome) starts the reader in the default 12 by 4 fixture. */
 export async function prepare(page: Page, home: string, size?: {columns: number; rows: number} | null) {
@@ -15,6 +15,7 @@ export async function prepare(page: Page, home: string, size?: {columns: number;
   await page.locator('.xterm').first().click();
   await copyFile(new URL('writer.ts', import.meta.url), path.join(home, 'writer.ts'));
   await copyFile(new URL('protocol.ts', import.meta.url), path.join(home, 'protocol.ts'));
+  await copyFile(new URL('schedule.ts', import.meta.url), path.join(home, 'schedule.ts'));
   await symlink(process.execPath, path.join(home, 'bun'));
   await page.keyboard.insertText(
     `stty -echo -opost; while true; do if test -f "$HOME/${files.go}"; then if test -f "$HOME/${files.requests}"; then "$HOME/bun" "$HOME/writer.ts"; else cat "$HOME/${files.block}"; fi; rm "$HOME/${files.go}"; fi; sleep 0.02; done`
@@ -57,8 +58,20 @@ export async function deliverSchedule(
 ) {
   const {start, end} = range;
   const requested = cuts(manifest.chunks, start, end);
-  const reply = await sendRequests({page, home, trace, requested, offset: range.barrier === 'writer' ? null : end});
-  return {requested, emitted: parseEmissions(reply, requested)};
+  const previousAtMs = previousDeadline(manifest.chunks, start);
+  const reply = await sendRequests({
+    page,
+    home,
+    trace,
+    requested,
+    previousAtMs,
+    offset: range.barrier === 'writer' ? null : end
+  });
+  return {
+    requested,
+    emitted: parseEmissions(reply, requested),
+    shellLocale: JSON.parse(await readFile(path.join(home, 'locale'), 'utf8'))
+  };
 }
 
 async function sendRequests({
@@ -66,15 +79,17 @@ async function sendRequests({
   home,
   trace,
   requested,
+  previousAtMs,
   offset
 }: {
   page: Page;
   home: string;
   trace: Buffer;
   requested: Request[];
+  previousAtMs: number;
   offset: number | null;
 }) {
-  await writeFile(path.join(home, files.requests), JSON.stringify(requested));
+  await writeFile(path.join(home, files.requests), JSON.stringify({chunks: requested, previousAtMs}));
   await deliver(page, home, trace, offset);
   return readFile(path.join(home, files.emissions), 'utf8');
 }
