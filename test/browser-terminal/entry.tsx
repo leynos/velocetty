@@ -10,9 +10,12 @@ import {config} from '../../app/config/config-default.json';
 import * as styles from '../../lib/components/term.module.css';
 import type {BrowserTerminalHost} from '../../lib/transport';
 import {replayHost} from './replay';
+import {connectHost} from './service/client';
 
 const terminals = new Map<string, Terminal>();
-const host = replayHost();
+const grants = globalThis.fixtureGrants;
+globalThis.fixtureGrants = undefined;
+let host: BrowserTerminalHost;
 function selectRenderer(term: Terminal, element: HTMLElement) {
   if (config.webGLRenderer && document.createElement('canvas').getContext('webgl2')) {
     term.loadAddon(new WebglAddon());
@@ -113,4 +116,8 @@ function Fixture() {
 const root = document.querySelector('#root');
 if (!root) throw new Error('Missing fixture root');
 Object.defineProperty(globalThis, 'fixtureTerminals', {value: terminals});
-createRoot(root).render(<Fixture />);
+async function renderFixture(container: Element) {
+  host = grants ? await connectHost(grants) : replayHost();
+  createRoot(container).render(<Fixture />);
+}
+document.addEventListener('DOMContentLoaded', () => void renderFixture(root), {once: true});
