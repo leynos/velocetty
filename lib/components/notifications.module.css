@@ -5,3 +5,12 @@
   bottom: 20px;
   right: 20px;
 }
+
+/* The global reset takes precedence over layered spacing utilities. */
+.indicator {
+  padding: 8px 14px 9px;
+  margin-left: 10px;
+  font-family: var(--notification-font, inherit);
+  font-size: 12px;
+  line-height: normal;
+}

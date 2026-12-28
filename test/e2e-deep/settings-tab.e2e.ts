@@ -13,8 +13,17 @@ import JSON5 from 'json5';
 import path from 'node:path';
 
 import {_electron} from 'playwright';
-import type {ElectronApplication, Page} from 'playwright';
+import type {Page} from 'playwright';
 import {expect, test} from 'playwright/test';
+import {
+  expectSettingsClearOfTabs,
+  normalSettingsWindowSize,
+  openSettingsTab,
+  readSettingsZoomFactor,
+  resizeSettingsWindow,
+  verifySettingsViewportStates
+} from './settings-layout';
+import {readTerminalSelection, seedTerminalSelection, selectAllTerminalText} from './settings-terminal-state';
 import type {TestInfo} from 'playwright/test';
 
 import {
@@ -171,57 +180,33 @@ const readSettledTerminalSize = async (window: Page): Promise<string> => {
   throw new Error(`Terminal size did not settle within ${commandOutputTimeoutMs}ms`);
 };
 
-/**
- * Gives the window a normal desktop size and waits for the renderer to see it.
- *
- * Headless ozone gives the window a very small content box in which the
- * Settings tab sits at the edge, so the pointer round trip needs a larger
- * window. Resizing before the baseline is read keeps the later comparison to
- * settings activation alone.
- */
-const resizeWindowForSettings = async (window: Page, app: ElectronApplication): Promise<void> => {
-  const readViewport = (): Promise<string> =>
-    window.evaluate(() => `${globalThis.innerWidth}x${globalThis.innerHeight}`);
-  const viewportBefore = await readViewport();
-  await app.evaluate(({BrowserWindow}) => {
-    const [main] = BrowserWindow.getAllWindows();
-    main.setSize(1000, 800);
-  });
-  await expect.poll(readViewport, {timeout: windowTimeoutMs}).not.toBe(viewportBefore);
-};
-
 /** Opens settings, verifies the terminal size survived, and reopens them. */
-const openSettingsAndVerifyTerminalSize = async (window: Page, sizeBefore: string): Promise<void> => {
-  const preferencesShortcut = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
-  const settingsTab = window.locator('header li', {hasText: 'Settings'});
+const openSettingsAndVerifyTerminalSize = async (
+  window: Page,
+  sizeBefore: string,
+  selectionBefore: string,
+  scrollbackSentinel: string
+): Promise<string> => {
   const searchInput = window.locator('input[type="search"]');
-  // The key bindings register asynchronously at start-up, so press until the
-  // search box actually holds focus; a visible tab alone is not proof that the
-  // activation reached the renderer.
-  const openSettings = async (): Promise<void> => {
-    await expect
-      .poll(
-        async () => {
-          if ((await searchInput.count()) === 0) {
-            await window.keyboard.press(preferencesShortcut);
-            return false;
-          }
-          if (!(await searchInput.evaluate((node) => node === document.activeElement))) {
-            await window.keyboard.press(preferencesShortcut);
-            return false;
-          }
-          return true;
-        },
-        {timeout: 15_000, intervals: [500]}
-      )
-      .toBe(true);
-  };
-  await openSettings();
-  await expect(settingsTab).toBeVisible();
+  await openSettingsTab(window);
+  await expectSettingsClearOfTabs(window);
+  expect(await readTerminalSelection(window)).toBe(selectionBefore);
   await searchInput.click();
 
   // Opening settings never resized the running terminal.
-  await window.locator('header li').first().click();
+  await window.locator('header li span[title]').first().click();
+  expect(await readTerminalSelection(window)).toBe(selectionBefore);
+  await expect
+    .poll(
+      async () => {
+        const lines = await readActiveTerminalBuffer(window, {lineLimit: 80});
+        return lines.some((line) => line.trim() === scrollbackSentinel);
+      },
+      {
+        timeout: commandOutputTimeoutMs
+      }
+    )
+    .toBe(true);
   const sizeAfterVisit = await readTerminalSize(window);
   expect(sizeAfterVisit).toBe(sizeBefore);
   // The settings layer stays mounted but inactive, and `inert` must keep its
@@ -231,8 +216,12 @@ const openSettingsAndVerifyTerminalSize = async (window: Page, sizeBefore: strin
     return {hasInertAncestor: node.closest('[inert]') !== null, focused: document.activeElement === node};
   });
   expect(inactiveFocus).toEqual({hasInertAncestor: true, focused: false});
-  await openSettings();
-  await expect(settingsTab).toBeVisible();
+  const selectionAfterSizeCheck = await selectAllTerminalText(window);
+  expect(selectionAfterSizeCheck).toContain(scrollbackSentinel);
+  await openSettingsTab(window);
+  await expectSettingsClearOfTabs(window);
+  expect(await readTerminalSelection(window)).toBe(selectionAfterSizeCheck);
+  return selectionAfterSizeCheck;
 };
 
 /** Exercises the seeded field: edit, invalid value, and reset. */
@@ -328,15 +317,40 @@ test('settings tab edits, validates, and resets the config file', async ({page: 
     });
 
     await waitForRendererReady(window, rendererReadyTimeoutMs);
+    const initialZoomFactor = await readSettingsZoomFactor(app);
     // The resize is part of the baseline: the comparison below must isolate
     // settings activation, not a geometry change.
-    await resizeWindowForSettings(window, app);
+    const initialViewport = await resizeSettingsWindow(window, app, normalSettingsWindowSize);
     const sizeBefore = await readSettledTerminalSize(window);
+    const terminalState = await seedTerminalSelection(window);
+    expect(terminalState.selection).toContain(terminalState.sentinel);
 
     // The preferences shortcut opens the settings tab. The key bindings are
     // registered asynchronously at start-up, so the press is repeated until the
     // tab appears rather than assuming the first one was bound.
-    await openSettingsAndVerifyTerminalSize(window, sizeBefore);
+    const selectionForViewport = await openSettingsAndVerifyTerminalSize(
+      window,
+      sizeBefore,
+      terminalState.selection,
+      terminalState.sentinel
+    );
+    await verifySettingsViewportStates(window, app, initialViewport, initialZoomFactor);
+    expect(await readTerminalSelection(window)).toBe(selectionForViewport);
+
+    await window.locator('header li span[title]').first().click();
+    const restoredTerminalSize = await readSettledTerminalSize(window);
+    expect(restoredTerminalSize).toBe(sizeBefore);
+    await expect
+      .poll(
+        async () => {
+          const lines = await readActiveTerminalBuffer(window, {lineLimit: 80});
+          return lines.some((line) => line.trim() === terminalState.sentinel);
+        },
+        {timeout: commandOutputTimeoutMs}
+      )
+      .toBe(true);
+    await openSettingsTab(window);
+    await expectSettingsClearOfTabs(window);
 
     const seededAtStart = await readConfig(configPath);
     expect(seededAtStart).toContain('fontSize: 14');

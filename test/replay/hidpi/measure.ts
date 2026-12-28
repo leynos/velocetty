@@ -18,22 +18,7 @@ import {compareText} from './surface';
 import {decodeInApp, negativeControl} from './codec';
 import {changedPixels, digest, hasImageTile} from './raster';
 
-async function paint(page: Page) {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  });
-}
-
-async function captureFrame(app: ElectronApplication, page: Page) {
-  await paint(page);
-  // CDP page screenshots normalize the Linux renderer's historical 1.2 zoom.
-  const encoded = await app.evaluate(async ({BrowserWindow}) => {
-    const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
-    return image.toPNG({scaleFactor: Math.max(...image.getScaleFactors())}).toString('base64');
-  });
-  return Buffer.from(encoded, 'base64');
-}
+import {captureFrame, paint} from './frame';
 
 async function frames(app: ElectronApplication, page: Page) {
   // The SIXEL layer may reach the compositor after the text parser callback.

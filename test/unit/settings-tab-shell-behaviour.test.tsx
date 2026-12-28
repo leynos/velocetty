@@ -69,6 +69,7 @@ const baseProps: SettingsViewProps = {
   statusMessage: '2 settings',
   banner: null,
   isActive: true,
+  hasSeparateTabRow: false,
   onQueryChange: () => {},
   onCategorySelect: () => {},
   onClearFilters: () => {},
@@ -103,6 +104,14 @@ afterEach(() => {
 });
 
 describe('settings view', () => {
+  test('the settings panel clears the extra tab row without moving its content twice', async () => {
+    await render({hasSeparateTabRow: true});
+    const panel = document.querySelector('section');
+    expect(panel?.classList.contains('settingsShifted')).toBe(true);
+    await render({hasSeparateTabRow: false});
+    expect(panel?.classList.contains('settingsShifted')).toBe(false);
+  });
+
   test('focuses the search box when the surface becomes active', async () => {
     await render({isActive: true});
     const search = document.querySelector('input[type="search"]');

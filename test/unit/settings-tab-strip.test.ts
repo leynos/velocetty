@@ -89,6 +89,19 @@ const activeTabUids = (store: TestStore): string[] =>
     .map((tab) => tab.uid);
 
 describe('tab strip', () => {
+  test('settings clears the tab row only when the first terminal adds one outside macOS', async () => {
+    const {mapStateToProps, settingsNeedsSeparateTabRow} = await import('../../lib/containers/settings');
+    const store = createTestStore();
+    store.dispatch(actions.openSettingsTab());
+    expect(mapStateToProps(store.getState()).hasSeparateTabRow).toBe(false);
+    expect(settingsNeedsSeparateTabRow(store.getState(), true)).toBe(false);
+    expect(settingsNeedsSeparateTabRow(store.getState(), false)).toBe(false);
+    addTerminal(store, 'first');
+    expect(mapStateToProps(store.getState()).hasSeparateTabRow).toBe(!/Mac/.test(navigator.userAgent));
+    expect(settingsNeedsSeparateTabRow(store.getState(), true)).toBe(false);
+    expect(settingsNeedsSeparateTabRow(store.getState(), false)).toBe(true);
+  });
+
   test('lists terminals then the settings tab, with one active tab', () => {
     const store = withTwoTerminals();
     store.dispatch(actions.openSettingsTab());

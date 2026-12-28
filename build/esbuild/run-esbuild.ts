@@ -76,7 +76,7 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
       '.module.css': 'local-css'
     },
     plugins: [
-      createPostcssPluginWithoutModules(),
+      createPostcssPluginPreservingModules(),
       createRendererExternalsPlugin(),
       createNodeBuiltinsPlugin(),
       createIgnoreImportsPlugin()
@@ -232,18 +232,21 @@ export const runEsbuild = async (options: RunEsbuildOptions) => {
 };
 
 /**
- * Creates a PostCSS plugin that intercepts handler registrations and re-registers
- * all captured handlers with the original build.onLoad. This allows the PostCSS
- * plugin to run while preserving proper handler chaining.
+ * Creates a PostCSS plugin that preserves esbuild's scoped CSS Module loader.
+ * The PostCSS handler is registered before returning, and its transformed
+ * module output retains the JavaScript class map.
  *
  * @returns An esbuild plugin that wraps and re-emits captured PostCSS handlers.
+ * @example
+ * // Passing the plugin to esbuild processes @apply and retains local class maps.
+ * plugins: [createPostcssPluginPreservingModules()]
  */
-const createPostcssPluginWithoutModules = (): Plugin => {
+const createPostcssPluginPreservingModules = (): Plugin => {
   const basePlugin = postcssPlugin();
   return {
     ...basePlugin,
-    name: 'postcss-no-modules',
-    setup(build) {
+    name: 'postcss-preserve-modules',
+    async setup(build) {
       const originalOnLoad = build.onLoad.bind(build);
       const onLoadCallbacks: Array<{filter: RegExp; namespace: string | undefined; callback: OnLoadCallback}> = [];
 
@@ -255,15 +258,22 @@ const createPostcssPluginWithoutModules = (): Plugin => {
 
       try {
         // Call base plugin setup
-        void basePlugin.setup(build);
+        await basePlugin.setup(build);
       } finally {
         // Always restore original onLoad, even if an exception occurred
         build.onLoad = originalOnLoad;
       }
 
-      // Re-register captured handlers with the original onLoad
+      // PostCSS emits plain CSS even for CSS Modules. Restore esbuild's scoped
+      // loader after transformation so imported class maps stay intact.
       for (const {filter, namespace, callback} of onLoadCallbacks) {
-        build.onLoad({filter, namespace}, callback);
+        build.onLoad({filter, namespace}, async (args) => {
+          const result = await callback(args);
+          if (args.path.endsWith('.module.css') && result?.loader === 'css') {
+            return {...result, loader: 'local-css'};
+          }
+          return result;
+        });
       }
     }
   };

@@ -31,16 +31,18 @@ beforeEach(async () => {
 const dispatchSpy = () => mock((_action: unknown) => {});
 
 test('the state mapping reads the settings slice', () => {
-  // SAFETY: `mapStateToProps` reads only `settingsTab`, so the rest of the
+  // SAFETY: `mapStateToProps` reads settings and root groups. The rest of the
   // store shape is irrelevant to this call.
   const state = {
+    termGroups: {termGroups: {}},
     settingsTab: {query: 'font', selectedCategory: 'appearance', isActive: true}
   } as HyperState;
 
   expect(container.mapStateToProps(state)).toEqual({
     query: 'font',
     selectedCategory: 'appearance',
-    isActive: true
+    isActive: true,
+    hasSeparateTabRow: false
   });
 });
 
