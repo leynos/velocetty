@@ -2173,6 +2173,82 @@ a timeout names the marker that never arrived. Existing markers include
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
 
+The renderer Content Security Policy in `app/index.html` sets
+`script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`
+and `form-action 'none'`. The sandboxed sixel decoder needs WebAssembly
+compilation. The keyword applies to WebAssembly throughout the document and
+does not enable JavaScript string evaluation. Keep `'unsafe-eval'` disabled.
+Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
+`on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
+CSS and plug-ins still rely on inline styles. The parsed HTML contract in
+`test/unit/renderer-csp-contract.test.ts` checks the policy and its position.
+
+`test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run
+`bun bin/ensure-e2e-dev-target.mjs` before using `E2E_CSP_DEV_TARGET=1` to
+launch `dist/app/e2e-entry.mjs` instead of the package. The test calls
+`detectSpawnCspViolations` from `test/e2e/csp-violation-detection.ts`. It
+passes the tracker's per-stream lines to `detectCspViolations` so an unrelated
+stderr warning cannot split a stdout marker. The test calls
+`cleanupSpawnedProcess` from `test/e2e/spawn-lifecycle.ts` to close the child.
+The normal launch must produce no CSP diagnostics. The `total init time` log is
+a diagnostic for local profiling. Its value varies with host load, and no
+consumer relies on the message or timing. Tests check renderer readiness
+instead of asserting that log.
+
+The sixel check calls `observeSixelOutput` in `test/e2e/sixel-probe.ts`. It
+sends a UID-prefixed `session data` event and looks for adjacent red and green
+blocks in a screenshot of the terminal. On Linux and macOS, `seedSixelShell`
+also configures a temporary Bun shell. Pressing Enter must produce blue and
+yellow blocks through the PTY. Windows checks the renderer route alone because
+ConPTY can consume device control strings.
+
+`hasSixelTile` in `test/e2e/sixel-tile.ts` reads the screenshot bytes without
+modifying them or inspecting terminal internals. Each route requires a frame
+without its tile before accepting the expected colours. Run
+`bun test test/unit/sixel-tile.test.ts` to check the pixel comparison.
+
+The positive control runs in a separate development window, even when the
+normal launch uses the packaged app. `test/e2e/spawn-console-probe.ts` starts
+`test/e2e/console-probe.mjs` with a disposable profile and a 30-second process
+timeout. After the real page loads, the fixture appends and removes an inline
+script containing only a comment. Chromium must block it under the page's own
+policy. The tracker reads both streams through process closure and must find
+exactly one forwarded inline-script violation. A raw Chromium diagnostic
+without the renderer marker does not count. The fixture leaves the built HTML
+and the production launch options unchanged.
+
+The RPC listener passes Electron's structured console event to
+`rendererConsoleErrorMarker` in `app/config/renderer-console-marker.ts`. Only
+level `error` produces a marker such as `[e2e][renderer-error] app.js:42 boom`.
+Other levels return `null`. The spawn driver extracts the message and excludes
+known non-critical errors. `test/e2e/renderer-console.e2e.test.ts` launches a
+disposable development window and emits a warning and an error to exercise that
+path.
+
+The fast lane in `test/e2e/electron.e2e.test.ts` and the seeded probe in
+`test/e2e/renderer-console.e2e.test.ts` share `test/e2e/spawn-output.ts`. Its
+`setupSpawnOutputHandlers` enables independent UTF-8 decoding on stdout and
+stderr. The tracker returned by `createSpawnOutputTracker` stores the decoded
+text separately for each stream. A warning on one pipe cannot interrupt a
+marker on the other. Use `hasOutput` to check each stream for launch markers.
+`getDiagnosticOutput` groups stdout before stderr and separates the streams
+with a line break when needed. For debugging, `getOutput` returns the decoded
+chunks in arrival order.
+
+The following modules in `test/e2e/` support those checks.
+
+- `spawn-lifecycle.ts` controls the child process. It exports `sandboxArgs`,
+  `waitForSpawnLaunch`, `waitForOptionalLaunchMarker`, `waitForStability` and
+  `cleanupSpawnedProcess`. The tracker in `spawn-output.ts` owns the output.
+- `spawn-diagnostics.ts` builds packaged and development timeout reports from
+  the per-stream markers, child state and raw output tail.
+- The tracker calls `criticalRendererErrors` in `renderer-error-detection.ts`
+  to extract critical messages from `[e2e][renderer-error]` lines without
+  launching Electron. It imports `extractRendererErrorMessage` and
+  `isNonCriticalRendererError` from `electron-e2e-helpers.ts`.
+- `console-probe.mjs` drives the seeded warning and error in a disposable
+  Electron window for `renderer-console.e2e.test.ts`.
+
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
 `app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
@@ -2259,9 +2335,9 @@ sequenceDiagram
   ElectronMain->>Console: log [e2e] renderer-ready
   ElectronMain->>Renderer: send init(uid, profileName)
 
-  Renderer->>ElectronMain: console-message(level,message,line,sourceId)
-  ElectronMain->>ElectronMain: if level >= error
-  ElectronMain->>Console: log [e2e][renderer-error] sourceId:line message
+  Renderer->>ElectronMain: console-message(details)
+  ElectronMain->>ElectronMain: if details.level is error
+  ElectronMain->>Console: log [e2e][renderer-error] sourceId:lineNumber message
 
   BunTest->>ElectronMain: wait for renderer-ready marker
   ElectronMain-->>BunTest: renderer-ready observed
@@ -2302,7 +2378,7 @@ sequenceDiagram
 
   PWTest->>Renderer: type sentinel command into terminal
   Renderer-->>ElectronMain: console-message events
-  ElectronMain->>Console: log high severity errors as [e2e][renderer-error]
+  ElectronMain->>Console: log error events as [e2e][renderer-error] sourceId:lineNumber message
 
   PWTest->>Renderer: wait for rendered output containing sentinel
   Renderer-->>PWTest: terminal output with sentinel

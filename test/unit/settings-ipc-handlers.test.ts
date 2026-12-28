@@ -29,18 +29,9 @@ const APPLIED: SettingsWriteOutcome = {kind: 'applied', snapshot: SNAPSHOT};
 
 const editableTarget: SettingTarget = {scope: 'core', key: 'fontSize'};
 
-/**
- * The event argument the handlers ignore.
- *
- * A bare object keeps the stub honest: if a handler starts reading the event,
- * the member it reads is missing rather than plausibly faked.
- */
-const unusedIpcEvent = (() => {
-  // SAFETY: every settings handler ignores its event argument, so no member of
-  // `IpcMainEvent` is read. A handler that starts reading one still compiles
-  // against this empty object and fails at its own use site instead.
-  return {} as Electron.IpcMainEvent;
-})();
+import {rendererEvent} from '../testUtils/renderer-event';
+
+const trustedEvent = rendererEvent();
 
 let handlers: Map<string, IpcHandleListener>;
 let calls: string[];
@@ -96,8 +87,8 @@ test.serial('a service refusal crosses the IPC boundary with its reason intact',
     setValue: async () => refusal
   });
 
-  const setOutcome = await handlerFor('settings:setValue')(unusedIpcEvent, editableTarget, 16);
-  const resetOutcome = await handlerFor('settings:resetValue')(unusedIpcEvent, editableTarget);
+  const setOutcome = await handlerFor('settings:setValue')(trustedEvent, editableTarget, 16);
+  const resetOutcome = await handlerFor('settings:resetValue')(trustedEvent, editableTarget);
 
   expect(setOutcome).toMatchObject({kind: 'failed', reason: 'user-config-unreadable'});
   expect(resetOutcome).toMatchObject({kind: 'failed', reason: 'user-config-unreadable'});
@@ -108,7 +99,7 @@ test.serial('an unreadable file reaches the renderer as a refusal', async () => 
   harness.port.queueFault('readText', 'EACCES');
   registerSettingsIpcHandlers(harness.service);
 
-  const outcome = await handlerFor('settings:setValue')(unusedIpcEvent, editableTarget, 16);
+  const outcome = await handlerFor('settings:setValue')(trustedEvent, editableTarget, 16);
 
   expect(outcome).toMatchObject({kind: 'failed', reason: 'user-config-unreadable'});
   expect(harness.port.readFile('/home/user/.config/Hyper/config.json5')).toBe('{config: {fontSize: 14}}');
@@ -155,7 +146,7 @@ for (const refusal of REFUSAL_CASES) {
   test.serial(refusal.name, async () => {
     registerSettingsIpcHandlers(serviceDouble());
 
-    const outcome = await handlerFor(refusal.channel)(unusedIpcEvent, ...refusal.args);
+    const outcome = await handlerFor(refusal.channel)(trustedEvent, ...refusal.args);
 
     expect(outcome).toMatchObject({kind: 'failed', reason: 'not-editable'});
     expect(calls).toEqual([]);
@@ -165,9 +156,9 @@ for (const refusal of REFUSAL_CASES) {
 test.serial('an editable target reaches the service, and the snapshot is read through', async () => {
   registerSettingsIpcHandlers(serviceDouble());
 
-  const outcome = await handlerFor('settings:setValue')(unusedIpcEvent, editableTarget, 16);
+  const outcome = await handlerFor('settings:setValue')(trustedEvent, editableTarget, 16);
 
   expect(outcome).toEqual(APPLIED);
   expect(calls).toEqual(['setValue fontSize 16']);
-  expect(handlerFor('settings:getSnapshot')(unusedIpcEvent)).toEqual(SNAPSHOT);
+  expect(handlerFor('settings:getSnapshot')(trustedEvent)).toEqual(SNAPSHOT);
 });

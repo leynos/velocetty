@@ -47,6 +47,7 @@ function fixture(decoratedId?: string) {
   const samples: Array<[string, number]> = [];
   const ports: SessionPorts<FakeSession> = {
     nextId: () => `generated-${created.length}`,
+    hasProfile: (name) => name === 'work',
     profileConfig: () => ({workingDirectory: '/default', shell: 'bash', shellArgs: []}),
     decorate: (options) => (decoratedId ? {...options, uid: asSessionId(decoratedId)} : options),
     create: (options) => {
@@ -188,4 +189,22 @@ test('an invalid launch request identifier cannot create a PTY', () => {
   expect(created).toHaveLength(0);
   expect(sessions.size).toBe(0);
   expect(events).toMatchObject([['add notification', {dismissable: true}]]);
+});
+
+test('an unknown profile cannot start a session, but a configured profile can', () => {
+  const {bus, created, events} = fixture();
+  bus.emit('new', {profile: 'unknown'});
+  expect(created).toEqual([]);
+  expect(events).toEqual([
+    [
+      'add notification',
+      {
+        text: 'Unable to create session: Unknown terminal profile',
+        url: '',
+        dismissable: true
+      }
+    ]
+  ]);
+  bus.emit('new', {profile: 'work'});
+  expect(created).toMatchObject([{profile: 'work'}]);
 });

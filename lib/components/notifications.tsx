@@ -1,4 +1,5 @@
 /** @file Renders the transient notifications container. */
+import {transport} from '../transport';
 import type React from 'react';
 import {forwardRef} from 'react';
 
@@ -54,7 +55,7 @@ const Notifications = forwardRef(function Notifications(
               <a
                 style={{color: '#fff'}}
                 onClick={(ev) => {
-                  void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
+                  transport.emit('open external', {url: ev.currentTarget.href});
                   ev.preventDefault();
                 }}
                 href={props.messageURL}
@@ -81,7 +82,7 @@ const Notifications = forwardRef(function Notifications(
           <a
             style={{color: '#000'}}
             onClick={(ev) => {
-              void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
+              transport.emit('open external', {url: ev.currentTarget.href});
               ev.preventDefault();
             }}
             href={`https://github.com/vercel/hyper/releases/tag/${props.updateVersion}`}
@@ -109,7 +110,7 @@ const Notifications = forwardRef(function Notifications(
                 fontWeight: 'bold'
               }}
               onClick={(ev) => {
-                void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
+                transport.emit('open external', {url: ev.currentTarget.href});
                 ev.preventDefault();
               }}
               href={props.updateReleaseUrl!}

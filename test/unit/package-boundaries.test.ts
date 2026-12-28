@@ -133,3 +133,29 @@ test(
   },
   CHECKER_TIMEOUT_MS
 );
+
+test(
+  'renderer imports exclude Electron, Node built-ins and native add-ons',
+  async () => {
+    const root = await createFixtureRoot();
+    const forbidden = [
+      'electron',
+      '@electron/remote',
+      'node:fs',
+      'node:future-module',
+      'path',
+      'node-pty',
+      './addon.node'
+    ];
+    try {
+      const imports = forbidden.map((name) => `import '${name}';`).join('\n');
+      await writeFixture(root, 'lib/window.ts', imports);
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      for (const name of forbidden) expect(result.stderr).toContain(`${name} (privileged renderer import)`);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);

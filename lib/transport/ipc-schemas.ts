@@ -15,19 +15,6 @@ import {CURSOR_STYLE_CONFIG_KEY} from '@shared/types/config';
 // Composable sub-schemas
 // ---------------------------------------------------------------------------
 
-/** Uint8Array or string — child-process stdio union.
- *
- * Uses Uint8Array rather than Buffer because IPC serialization (structured
- * clone) converts Buffer instances to Uint8Array.  Since Buffer extends
- * Uint8Array, this also accepts Buffer values in the main process.
- */
-const stdioValueSchema = z.union([z.string(), z.instanceof(Uint8Array)]);
-
-const childProcessResultSchema = z.object({
-  stdout: stdioValueSchema,
-  stderr: stdioValueSchema
-});
-
 /** xterm FontWeight: named weights, CSS numeric strings, or raw numbers. */
 const fontWeightSchema: ZodType<FontWeight> = z.union([
   z.enum(['normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900']),
@@ -215,8 +202,6 @@ const settingsWriteOutcomeSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const ipcResponseSchemas = {
-  'child_process.exec': childProcessResultSchema,
-  'child_process.execFile': childProcessResultSchema,
   getLoadedPluginVersions: z.array(z.object({name: z.string(), version: z.string()})),
   getPaths: z.object({plugins: z.array(z.string()), localPlugins: z.array(z.string())}),
   getBasePaths: z.object({path: z.string(), localPath: z.string()}),

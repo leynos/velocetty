@@ -9,7 +9,6 @@ import {ensureDirectoryPath} from '../../bin/shared/ensure-directory-path.js';
 import {copyHyperAppArtifacts, copyRendererArtifacts} from './copy-artefacts';
 import {createIgnoreImportsPlugin} from './esbuild-plugins/ignore-imports-plugin';
 import {createNodeBuiltinsPlugin} from './esbuild-plugins/node-builtins-plugin';
-import {createRendererExternalsPlugin} from './esbuild-plugins/renderer-externals-plugin';
 import postcssPlugin from '@chialab/esbuild-plugin-postcss';
 
 export type BuildMode = 'development' | 'production';
@@ -65,6 +64,12 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
     entryPoints: [path.join(rootDir, 'lib', 'index.tsx')],
     outfile: path.join(rootDir, 'dist', 'app', 'renderer', 'bundle.js'),
     platform: 'browser',
+    nodePaths: [path.resolve('node_modules')],
+    alias: {
+      ...baseBuildOptions.alias,
+      'xterm-addon-ligatures': path.join(rootDir, 'node_modules/xterm-addon-ligatures/src/LigaturesAddon.ts'),
+      'font-ligatures': path.join(rootDir, 'lib/utils/browser-fonts.ts')
+    },
     format: 'iife',
     target: ['es2023'],
     // Enable 'style' and 'module' conditions for Tailwind CSS v4 package exports
@@ -75,12 +80,7 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
       '.css': 'css',
       '.module.css': 'local-css'
     },
-    plugins: [
-      createPostcssPluginWithoutModules(),
-      createRendererExternalsPlugin(),
-      createNodeBuiltinsPlugin(),
-      createIgnoreImportsPlugin()
-    ]
+    plugins: [createPostcssPluginWithoutModules(), createIgnoreImportsPlugin()]
   };
 };
 
@@ -148,6 +148,17 @@ const mirrorRendererBundleToDistLib = async (rootDir: string) => {
   );
 };
 
+async function bundlePreload(rootDir: string) {
+  await build({
+    entryPoints: [path.join(rootDir, 'preload', 'index.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+    outfile: path.join(rootDir, 'dist', 'app', 'preload.cjs')
+  });
+}
+
 const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
   return {
     'hyper-app': {
@@ -161,11 +172,13 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
     },
     renderer: {
       runOneShot: async ({mode, rootDir}) => {
+        await bundlePreload(rootDir);
         await copyRendererArtifacts({rootDir});
         await build(createRendererBuildOptions(mode, rootDir));
         await mirrorRendererBundleToDistLib(rootDir);
       },
       runWatch: async ({mode, rootDir}) => {
+        await bundlePreload(rootDir);
         await copyRendererArtifacts({rootDir});
         return watchBuild(createRendererBuildOptions(mode, rootDir));
       }

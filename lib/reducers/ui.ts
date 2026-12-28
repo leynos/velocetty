@@ -10,7 +10,7 @@
  * - `lib/reducers/index.ts` for root reducer composition.
  * - `lib/reducers/sessions.ts` and `lib/reducers/term-groups.ts` for adjacent state domains.
  */
-import {release} from 'node:os';
+import {platform as hostPlatform, readWindow, hasBridge} from '../transport/window-bridge';
 
 import isEqual from 'lodash/isEqual';
 import Immutable from 'seamless-immutable';
@@ -42,10 +42,10 @@ import {
 } from '@shared/constants/ui';
 import {UPDATE_AVAILABLE} from '@shared/constants/updater';
 import type {UpdateAvailableAction} from '@shared/constants/updater';
-import type {uiState, Mutable, IUiReducer} from '../../typings/hyper';
+import type {uiState, Mutable, IUiReducer, HyperActions} from '../../typings/hyper';
 import {decorateUIReducer} from '../utils/plugins';
 
-const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || process.platform === 'win32';
+const isWindows = ['Windows', 'Win16', 'Win32', 'WinCE'].includes(navigator.platform) || hostPlatform === 'win32';
 
 // Config values arrive as arbitrary JSON, so every membership test is against
 // `unknown`. Typing the sets by their members would make `.has` reject the
@@ -330,16 +330,9 @@ const processUIControlsConfig = (config: UiConfig): UiStatePartial => {
   return ret;
 };
 
-const processQuickEditConfig = (config: UiConfig): UiStatePartial => {
-  const ret: UiStatePartial = {};
-
-  if (process.platform === 'win32' && (config.quickEdit === undefined || config.quickEdit === null)) {
-    ret.quickEdit = true;
-  } else if (config.quickEdit !== undefined && config.quickEdit !== null) {
-    ret.quickEdit = config.quickEdit;
-  }
-
-  return ret;
+const processQuickEditConfig = ({quickEdit}: UiConfig): UiStatePartial => {
+  if (quickEdit !== undefined && quickEdit !== null) return {quickEdit};
+  return hostPlatform === 'win32' ? {quickEdit: true} : {};
 };
 
 const processMacOptionsConfig = (config: UiConfig): UiStatePartial => {
@@ -359,7 +352,7 @@ const processWindowsPtyConfig = (config: UiConfig): UiStatePartial => {
     return ret;
   }
 
-  const buildNumber = Math.trunc(Number(release().split('.').at(-1) || '0'));
+  const buildNumber = Math.trunc(Number((hasBridge ? readWindow().release : '0').split('.').at(-1) || '0'));
   if (Number.isNaN(buildNumber) || buildNumber <= 0) {
     return ret;
   }
@@ -514,51 +507,6 @@ type SessionSetCwdAction = Readonly<{
   cwd: string;
 }>;
 
-type UIFontSizeSetAction = Readonly<{
-  type: typeof UI_FONT_SIZE_SET;
-  value: uiState['fontSizeOverride'];
-}>;
-
-type UIFontSizeResetAction = Readonly<{
-  type: typeof UI_FONT_SIZE_RESET;
-}>;
-
-type UIFontSmoothingSetAction = Readonly<{
-  type: typeof UI_FONT_SMOOTHING_SET;
-  fontSmoothing: uiState['fontSmoothingOverride'];
-}>;
-
-type UIWindowMaximizeAction = Readonly<{
-  type: typeof UI_WINDOW_MAXIMIZE;
-}>;
-
-type UIWindowUnmaximizeAction = Readonly<{
-  type: typeof UI_WINDOW_UNMAXIMIZE;
-}>;
-
-type UIWindowGeometryChangedAction = Readonly<{
-  type: typeof UI_WINDOW_GEOMETRY_CHANGED;
-  isMaximized: boolean;
-}>;
-
-type UIEnterFullscreenAction = Readonly<{
-  type: typeof UI_ENTER_FULLSCREEN;
-}>;
-
-type UILeaveFullscreenAction = Readonly<{
-  type: typeof UI_LEAVE_FULLSCREEN;
-}>;
-
-type UIDisplayAction =
-  | UIFontSizeSetAction
-  | UIFontSizeResetAction
-  | UIFontSmoothingSetAction
-  | UIWindowMaximizeAction
-  | UIWindowUnmaximizeAction
-  | UIWindowGeometryChangedAction
-  | UIEnterFullscreenAction
-  | UILeaveFullscreenAction;
-
 type NotificationAction = NotificationActions | UpdateAvailableAction;
 
 const handleConfigLoad = (state: uiState, action: ConfigActions): uiState => {
@@ -569,7 +517,7 @@ const handleConfigLoad = (state: uiState, action: ConfigActions): uiState => {
   return state.merge(mergeConfigIntoState(config, state, now));
 };
 
-const handleFontActions = (state: uiState, action: UIDisplayAction): uiState => {
+const handleFontActions = (state: uiState, action: HyperActions): uiState => {
   switch (action.type) {
     case UI_FONT_SIZE_SET: {
       return state.set('fontSizeOverride', action.value);
@@ -589,7 +537,7 @@ const handleFontActions = (state: uiState, action: UIDisplayAction): uiState => 
   }
 };
 
-const handleWindowActions = (state: uiState, action: UIDisplayAction): uiState => {
+const handleWindowActions = (state: uiState, action: HyperActions): uiState => {
   switch (action.type) {
     case UI_WINDOW_MAXIMIZE: {
       return state.set('maximized', true);
@@ -609,7 +557,7 @@ const handleWindowActions = (state: uiState, action: UIDisplayAction): uiState =
   }
 };
 
-const handleFullscreenActions = (state: uiState, action: UIDisplayAction): uiState => {
+const handleFullscreenActions = (state: uiState, action: HyperActions): uiState => {
   switch (action.type) {
     case UI_ENTER_FULLSCREEN: {
       return state.set('fullScreen', true);
@@ -625,7 +573,7 @@ const handleFullscreenActions = (state: uiState, action: UIDisplayAction): uiSta
   }
 };
 
-const handleUIActions = (state: uiState, action: UIDisplayAction): uiState => {
+const handleUIActions = (state: uiState, action: HyperActions): uiState => {
   const fontResult = handleFontActions(state, action);
   if (fontResult !== state) {
     return fontResult;
@@ -777,14 +725,14 @@ const handleSessionPtyData = (state: uiState, action: SessionPtyDataAction): uiS
 const updateConfigNotifications = (prev: uiState, next: uiState, actionType: string): uiState => {
   let result = next;
 
-  if (
-    actionType !== CONFIG_LOAD &&
-    (result.fontSize !== prev.fontSize || result.fontSizeOverride !== prev.fontSizeOverride)
-  ) {
+  const fontChanged = next.fontSize !== prev.fontSize || next.fontSizeOverride !== prev.fontSizeOverride;
+  if (actionType !== CONFIG_LOAD && fontChanged) {
     result = result.merge({notifications: {font: true}}, {deep: true});
   }
 
-  if (prev.cols !== null && prev.rows !== null && (prev.rows !== result.rows || prev.cols !== result.cols)) {
+  const hadSize = prev.cols !== null && prev.rows !== null;
+  const sizeChanged = prev.rows !== next.rows || prev.cols !== next.cols;
+  if (hadSize && sizeChanged) {
     result = result.merge({notifications: {resize: true}}, {deep: true});
   }
 
@@ -822,68 +770,50 @@ const handleSessionSetCwd = (state: uiState, action: SessionSetCwdAction): uiSta
   return state.set('cwd', action.cwd);
 };
 
-const reducer: IUiReducer = (state = initial, action) => {
-  let state_ = state;
+function reduceSession(state: uiState, action: HyperActions): uiState {
+  switch (action.type) {
+    case SESSION_ADD: {
+      return handleSessionAdd(state, action);
+    }
+    case SESSION_RESIZE: {
+      return handleSessionResize(state, action);
+    }
+    case SESSION_PTY_EXIT: {
+      return handleSessionPtyExit(state, action);
+    }
+    case SESSION_SET_ACTIVE: {
+      return handleSessionSetActive(state, action);
+    }
+    case SESSION_PTY_DATA: {
+      return handleSessionPtyData(state, action);
+    }
+    case SESSION_SET_CWD: {
+      return handleSessionSetCwd(state, action);
+    }
+    default: {
+      return handleUIActions(state, action);
+    }
+  }
+}
+
+function reduceAction(state: uiState, action: HyperActions): uiState {
   switch (action.type) {
     case CONFIG_LOAD:
     case CONFIG_RELOAD: {
-      state_ = handleConfigLoad(state, action);
-      break;
+      return handleConfigLoad(state, action);
     }
-
-    case SESSION_ADD: {
-      state_ = handleSessionAdd(state, action);
-      break;
-    }
-
-    case SESSION_RESIZE: {
-      state_ = handleSessionResize(state, action);
-      break;
-    }
-
-    case SESSION_PTY_EXIT: {
-      state_ = handleSessionPtyExit(state, action);
-      break;
-    }
-
-    case SESSION_SET_ACTIVE: {
-      state_ = handleSessionSetActive(state, action);
-      break;
-    }
-
-    case SESSION_PTY_DATA: {
-      state_ = handleSessionPtyData(state, action);
-      break;
-    }
-
-    case SESSION_SET_CWD: {
-      state_ = handleSessionSetCwd(state, action);
-      break;
-    }
-
-    case UI_FONT_SIZE_SET:
-    case UI_FONT_SIZE_RESET:
-    case UI_FONT_SMOOTHING_SET:
-    case UI_WINDOW_MAXIMIZE:
-    case UI_WINDOW_UNMAXIMIZE:
-    case UI_WINDOW_GEOMETRY_CHANGED:
-    case UI_ENTER_FULLSCREEN:
-    case UI_LEAVE_FULLSCREEN: {
-      state_ = handleUIActions(state, action);
-      break;
-    }
-
     case NOTIFICATION_DISMISS:
     case NOTIFICATION_MESSAGE:
     case UPDATE_AVAILABLE: {
-      state_ = handleNotifications(state, action);
-      break;
+      return handleNotifications(state, action);
+    }
+    default: {
+      return reduceSession(state, action);
     }
   }
+}
 
-  state_ = updateNotifications(state, state_, action.type);
-
-  return state_;
-};
+const reducer: IUiReducer = (state = initial, action) =>
+  updateNotifications(state, reduceAction(state, action), action.type);
 
 export default decorateUIReducer(reducer);

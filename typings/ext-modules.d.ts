@@ -18,3 +18,8 @@ declare module 'sudo-prompt' {
     callback: (error?: Error, stdout?: string | Buffer, stderr?: string | Buffer) => void
   ): void;
 }
+
+// The trailing slash selects the browser npm implementation.
+declare module 'events/' {
+  export {EventEmitter} from 'node:events';
+}

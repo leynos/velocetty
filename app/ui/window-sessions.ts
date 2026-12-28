@@ -36,6 +36,7 @@ type WindowPty = DropSession & {
 type SessionOptions = sessionExtraOptions & {uid: SessionId; profile: ProfileId};
 export type SessionPorts<S extends WindowPty> = {
   nextId(): string;
+  hasProfile(name: string): boolean;
   profileConfig(profile: string): Pick<configOptions, 'workingDirectory' | 'shell' | 'shellArgs'>;
   decorate(options: SessionOptions): SessionOptions;
   create(options: SessionOptions): S;
@@ -63,6 +64,9 @@ function sessionOptions<S extends WindowPty>(
 ): SessionOptions {
   const uid = asSessionId(ports.nextId());
   const profile = asProfileId(options.profile || profileName);
+  if (profile !== profileName && !ports.hasProfile(profile)) {
+    throw new InvalidSessionExtraOptionsError('Unknown terminal profile');
+  }
   const active = options.activeUid ? sessions.get(options.activeUid) : undefined;
   const cwd = preservedWorkingDirectory({preserveCWD: configuration().preserveCWD, active, profile}, ports.directories);
   const {workingDirectory, shell, shellArgs} = ports.profileConfig(profile);

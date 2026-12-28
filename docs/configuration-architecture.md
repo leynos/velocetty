@@ -262,7 +262,7 @@ shortcut probe and reads `VELOCETTY_E2E_PRESS_FILE`.
 
 Every marker takes that route. The RPC server in `app/rpc.ts` receives the sink
 as a dependency — through `createRPC` from `app/ui/window.ts` — and reports
-`[e2e] renderer-ready` after each load and high-severity renderer messages as
+`[e2e] renderer-ready` after each load and error-level renderer messages as
 `[e2e][renderer-error]` through it. A launch outside the lane prints neither,
 because its sink discards every line, and no unit on the path reads the
 environment or writes to the console directly; only the two entry points do.

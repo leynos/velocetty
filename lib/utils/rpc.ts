@@ -3,9 +3,10 @@
  * Manages event subscription lifecycle and emits typed commands for the
  * renderer process.
  */
-import {EventEmitter} from 'node:events';
+import {EventEmitter} from 'events/';
 
-import type {IpcRendererEvent} from 'electron';
+import {windowPort} from '../transport/window-bridge';
+type IpcRendererEvent = Electron.IpcRendererEvent;
 import type {MainEvents, RendererEvents, TypedEmitter} from '@shared/types/common';
 
 /**
@@ -50,15 +51,7 @@ const globalRpcWindowState: RpcWindowState = runtimeGlobal.window ?? {};
 const defaultDeferReadyRegistration = (callback: () => void) => {
   setTimeout(callback, 0);
 };
-const isRuntimeRequire = (candidate: unknown): candidate is NodeJS.Require => typeof candidate === 'function';
-const resolveIpcRenderer = (): RpcClientIpc => {
-  const rendererRequire = runtimeGlobal.window?.require;
-  if (!isRuntimeRequire(rendererRequire)) {
-    throw new TypeError('Electron ipcRenderer is unavailable');
-  }
-
-  return rendererRequire('electron').ipcRenderer;
-};
+const resolveIpcRenderer = (): RpcClientIpc => windowPort;
 
 /** Renderer-side RPC client that forwards typed events over IPC. */
 export default class Client {

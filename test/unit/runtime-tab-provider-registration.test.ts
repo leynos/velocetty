@@ -45,13 +45,6 @@ const registerPluginsModuleMocks = (
       getDeprecatedConfig: () => ({})
     })
   }));
-
-  registerModuleMock('../../lib/utils/ipc-child-process', () => ({
-    default: {
-      exec: () => {},
-      execFile: () => {}
-    }
-  }));
 };
 
 const createRuntimeTabProviderHarness = async (): Promise<RuntimeTabProviderHarness> => {

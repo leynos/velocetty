@@ -5,7 +5,7 @@
  * `activateTab` and `selectTabStrip` decide which surface is active, so tab
  * movement includes the settings tab while the terminal keeps its session.
  */
-import {stat} from 'node:fs';
+import {bridge} from '../transport/window-bridge';
 import {openPath} from './open-path';
 import {fileInput, queueFile} from './session-file-transport';
 
@@ -31,7 +31,6 @@ import {
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
-import {openFileKind} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -257,14 +256,18 @@ export function openFile(path: string) {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        stat(path, (err, stats) => {
-          if (err) {
-            notify('Unable to open path', 'The path could not be inspected.');
-            dispatch(requestSession());
-            return;
-          }
-          launchPath(path, openFileKind(stats), dispatch);
-        });
+        void bridge()
+          .describeOpenFile(path)
+          .catch(() => null)
+          .then((stats) => {
+            if (!stats) {
+              notify('Unable to open path', 'The path could not be inspected.');
+              dispatch(requestSession());
+              return;
+            }
+            const kind = stats.executable ? 'executable-file' : 'regular-file';
+            launchPath(path, stats.directory ? 'directory' : kind, dispatch);
+          });
       }
     });
   };

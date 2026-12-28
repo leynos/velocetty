@@ -11,6 +11,7 @@ import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
 
 import type {SessionPorts} from './window-sessions';
+import {getProfiles} from '../config';
 import {homeDirectory} from '../config/paths';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import Session from '../session';
@@ -23,6 +24,7 @@ import {recordInputSendToWriteLatency, setRendererType, unsetRendererType} from 
 export function windowSessionPorts(): SessionPorts<Session> {
   return {
     nextId: () => uuidv4(),
+    hasProfile: (name) => getProfiles().some((profile) => profile.name === name),
     profileConfig: (profile) => app.plugins.getDecoratedConfig(profile),
     decorate: decorateSessionOptions,
     create: (options) => {

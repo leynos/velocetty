@@ -3,7 +3,6 @@
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
-import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
 import {v4 as uuidv4} from 'uuid';
 import type {configOptions} from '@shared/types/config';
@@ -22,6 +21,7 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
+import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
 import contextMenuTemplate from './contextmenu';
@@ -46,11 +46,6 @@ function createWindowOptions(
     icon,
     show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
     acceptFirstMouse: true,
-    webPreferences: {
-      nodeIntegration: true,
-      navigateOnDragDrop: true,
-      contextIsolation: false
-    },
     ...options
   };
 }
@@ -102,12 +97,10 @@ export function newWindow(
   const classOpts = Object.assign({uid: uuidv4()});
   app.plugins.decorateWindowClass(classOpts);
 
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
+  const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
+  const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
 
   window.profileName = profileName;
-
-  // Enable remote module on this window
-  remoteEnable(window.webContents);
 
   window.uid = classOpts.uid;
 

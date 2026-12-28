@@ -1,11 +1,9 @@
 /** @file Manages plugin lifecycle and exposes plugin APIs to the app. */
-import {exec, execFile} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {promisify} from 'node:util';
 
-import {app, dialog, ipcMain as _ipcMain} from 'electron';
+import {app, BrowserWindow as WindowOwner, dialog, ipcMain as _ipcMain} from 'electron';
 import type {BrowserWindow, App, MenuItemConstructorOptions} from 'electron';
 import React from 'react';
 
@@ -13,7 +11,7 @@ import Config from 'electron-store';
 import ms from 'ms';
 import ReactDom from 'react-dom';
 
-import type {IpcMainWithCommands} from '@shared/types/common';
+import {rendererRequests} from './renderer-requests';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
@@ -603,21 +601,15 @@ export const decorateSessionClass = <T>(Session: T): T => {
 
 export {toDependencies as _toDependencies};
 
-// SAFETY: Electron's ipcMain implements the native handle API; this type adds the repository's command map.
-const ipcMain = _ipcMain as IpcMainWithCommands;
-
-ipcMain.handle('child_process.exec', (_event, command, options) => {
-  return promisify(exec)(command, options);
-});
-
-ipcMain.handle('child_process.execFile', (_event, file, args, options) => {
-  return promisify(execFile)(file, args, options);
-});
+const ipcMain = rendererRequests(_ipcMain);
 
 ipcMain.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
 ipcMain.handle('getPaths', () => getPaths());
 ipcMain.handle('getBasePaths', () => getBasePaths());
 ipcMain.handle('getDeprecatedConfig', () => getDeprecatedConfig());
-ipcMain.handle('getDecoratedConfig', (_e, profile) => getDecoratedConfig(profile));
+ipcMain.handle('getDecoratedConfig', (event, profile) => {
+  if (WindowOwner.fromWebContents(event.sender)?.profileName !== profile) throw new Error('Unexpected window profile');
+  return getDecoratedConfig(profile);
+});
 ipcMain.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
 ipcMain.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());

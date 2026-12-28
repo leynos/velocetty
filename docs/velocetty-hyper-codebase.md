@@ -7109,15 +7109,24 @@ but is architecturally required for Velocetty's plugin system.
 Velocetty implements a Content Security Policy via HTML meta tag in
 `app/index.html`:
 
-| Directive         | Value                    | Purpose                                       |
-| ----------------- | ------------------------ | --------------------------------------------- |
-| `script-src`      | `'self' 'unsafe-inline'` | Restrict script sources to application origin |
-| `'unsafe-inline'` | Enabled                  | Required for styled-jsx CSS-in-JS             |
+| Directive     | Value                       | Purpose                                       |
+| ------------- | --------------------------- | --------------------------------------------- |
+| `script-src`  | `'self' 'wasm-unsafe-eval'` | Load the bundle and compile sixel WebAssembly |
+| `object-src`  | `'none'`                    | Block embedded objects                        |
+| `base-uri`    | `'none'`                    | Block injected base URLs                      |
+| `form-action` | `'none'`                    | Block form submissions                        |
 
-**Security Analysis**: The CSP provides limited protection against external
-script injection but allows inline scripts necessary for the React/styled-jsx
-architecture. This policy prevents loading scripts from external URLs while
-permitting the application's bundled code to execute.
+With Node integration enabled the original sixel probe passed. In a sandboxed
+window the decoder failed to store the image until WebAssembly compilation was
+allowed. The `'wasm-unsafe-eval'` keyword grants that capability to the
+document. JavaScript string evaluation and inline scripts remain blocked.
+
+**Security Analysis**: The renderer has no inline scripts. The former timing
+scripts now run inside the renderer bundle. The policy does not restrict inline
+styles: the base HTML, xterm, custom CSS, and plugins still need a separate
+style-policy decision. Chromium treats `'self'` on a `file://` page as matching
+other local files, so this does not block every local script URL. Plugins that
+inject inline scripts into the renderer are blocked by this policy.
 
 ##### 6.4.2.3 Security configuration flow
 
@@ -7618,14 +7627,14 @@ ______________________________________________________________________
 
 ##### 6.4.8.3 Security configuration compliance
 
-| Electron Best Practice     | Velocetty Status            | Compliance        | Justification                           |
-| -------------------------- | --------------------------- | ----------------- | --------------------------------------- |
-| Disable `nodeIntegration`  | Enabled                     | **Non-compliant** | Plugin architecture                     |
-| Enable `contextIsolation`  | Disabled                    | **Non-compliant** | Plugin architecture                     |
-| Disable `@electron/remote` | Enabled                     | **Non-compliant** | Cross-process access                    |
-| Enable `sandbox`           | Disabled                    | **Non-compliant** | Plugin Node.js access                   |
-| Define CSP                 | Partial (`'unsafe-inline'`) | **Partial**       | styled-jsx requirement                  |
-| Use current Electron       | 40.2.1 (current baseline)   | **Partial**       | Keep Electron 40 patch releases current |
+| Electron Best Practice     | Velocetty Status       | Compliance        | Justification                          |
+| -------------------------- | ---------------------- | ----------------- | -------------------------------------- |
+| Disable `nodeIntegration`  | Enabled                | **Non-compliant** | Plugin architecture                    |
+| Enable `contextIsolation`  | Disabled               | **Non-compliant** | Plugin architecture                    |
+| Disable `@electron/remote` | Enabled                | **Non-compliant** | Cross-process access                   |
+| Enable `sandbox`           | Disabled               | **Non-compliant** | Plugin Node.js access                  |
+| Define CSP                 | Inline scripts blocked | **Partial**       | Styles and local file URLs remain open |
+| Use current Electron       | ^45.2.1                | **Partial**       | Keep Electron patch releases current   |
 
 ______________________________________________________________________
 
@@ -7633,12 +7642,12 @@ ______________________________________________________________________
 
 ##### 6.4.9.1 Short-term mitigations
 
-| Risk                     | Mitigation                         | Implementation                 |
-| ------------------------ | ---------------------------------- | ------------------------------ |
-| Electron lifecycle drift | Continue staged upgrades           | Priority upgrade path          |
-| Plugin trust             | User education                     | Documentation, trusted sources |
-| `@electron/remote`       | Migrate to explicit IPC            | Refactor cross-process calls   |
-| CSP weakness             | Review `'unsafe-inline'` necessity | Evaluate alternative styling   |
+| Risk                     | Mitigation                        | Implementation                  |
+| ------------------------ | --------------------------------- | ------------------------------- |
+| Electron lifecycle drift | Continue staged upgrades          | Priority upgrade path           |
+| Plugin trust             | User education                    | Documentation, trusted sources  |
+| `@electron/remote`       | Migrate to explicit IPC           | Refactor cross-process calls    |
+| CSP weakness             | Assess local file URLs and styles | Track protocol and style policy |
 
 ##### 6.4.9.2 Long-term security roadmap
 
@@ -7892,16 +7901,17 @@ development and debugging.
 
 ##### Instrumentation points
 
-| Measurement Point      | Implementation             | Location                  |
-| ---------------------- | -------------------------- | ------------------------- |
-| Renderer Init Time     | `performance.now()` delta  | `app/index.html`          |
-| Session Duration       | `Date.getTime()` timestamp | `app/session.ts`          |
-| Renderer Type Tracking | IPC event reporting        | `lib/components/term.tsx` |
-| Update Polling         | Interval-based logging     | `app/updater.ts`          |
+| Measurement Point      | Implementation               | Location                  |
+| ---------------------- | ---------------------------- | ------------------------- |
+| Renderer Init Time     | Time since navigation origin | `lib/index.tsx`           |
+| Session Duration       | `Date.getTime()` timestamp   | `app/session.ts`          |
+| Renderer Type Tracking | IPC event reporting          | `lib/components/term.tsx` |
+| Update Polling         | Interval-based logging       | `app/updater.ts`          |
 
 ##### Application init timing
 
-The renderer initialization time is measured directly in the HTML entry point:
+The renderer logs initialization time from its bundle entry point, using the
+navigation time origin to include bundle loading and synchronous bootstrap:
 
 ```mermaid
 sequenceDiagram
@@ -7910,13 +7920,12 @@ sequenceDiagram
     participant Bundle as renderer/bundle.js
     participant Console as DevTools Console
     
-    HTML->>Perf: start = performance.now()
     HTML->>Bundle: Load and execute bundle
     Bundle->>Bundle: React bootstrap
     Bundle->>Bundle: Redux store init
     Bundle->>Bundle: RPC handler registration
-    HTML->>Perf: end = performance.now()
-    HTML->>Console: log('total init time', end - start)
+    Bundle->>Perf: elapsed = performance.now()
+    Bundle->>Console: log('total init time', elapsed)
 ```
 
 ##### 6.5.2.3 Update and error telemetry
@@ -8642,7 +8651,7 @@ ______________________________________________________________________
 
 - `app/updater.ts` - Auto-update system with polling and error handling
 
-- `app/index.html` - Performance timing instrumentation for renderer init
+- `lib/index.tsx` - Renderer initialization time since the navigation origin
 
 - `lib/utils/notify.ts` - Renderer-side notification utility
 
@@ -9268,12 +9277,12 @@ flowchart LR
 
 ##### 6.6.6.4 Security testing gaps
 
-| Gap               | Risk                      | Recommendation                          |
-| ----------------- | ------------------------- | --------------------------------------- |
-| Plugin security   | High—full trust model     | User education, trusted sources         |
-| Electron version  | High—Electron 40 baseline | Keep Electron 40 patch releases current |
-| Context isolation | Medium—disabled           | Evaluate migration feasibility          |
-| CSP validation    | Low—`unsafe-inline`       | Review styled-jsx alternatives          |
+| Gap               | Risk                        | Recommendation                          |
+| ----------------- | --------------------------- | --------------------------------------- |
+| Plugin security   | High—full trust model       | User education, trusted sources         |
+| Electron version  | High—Electron 45 baseline   | Keep Electron 45 patch releases current |
+| Context isolation | Medium—disabled             | Evaluate migration feasibility          |
+| CSP validation    | Local file and style limits | Add protocol and style-policy coverage  |
 
 ______________________________________________________________________
 
@@ -9739,7 +9748,7 @@ React application:
 
 | Element                                       | Purpose                                 |
 | --------------------------------------------- | --------------------------------------- |
-| `<meta http-equiv="Content-Security-Policy">` | Security policy allowing inline scripts |
+| `<meta http-equiv="Content-Security-Policy">` | Security policy blocking inline scripts |
 | `<div id="mount">`                            | React application mount point           |
 | `<script src="renderer/bundle.js">`           | Compiled React/Redux application bundle |
 

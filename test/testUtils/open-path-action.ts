@@ -3,6 +3,7 @@
  * Unit tests and the PTY probe replace only renderer IPC and desktop notifications.
  */
 import {mock} from 'bun:test';
+import {describeOpenFile} from '../../app/utils/describe-open-file';
 import {applyMiddleware, legacy_createStore as createStore, type Store} from 'redux';
 import {thunk} from 'redux-thunk';
 import type {HyperActions, HyperState} from '../../typings/hyper';
@@ -12,6 +13,15 @@ import {createTransportMock} from './transport-mock';
 
 export const {transportMock, state, resetTransportMock} = createTransportMock();
 export const notification = mock((_title: string, _body: string) => {});
+registerModuleMock('../../lib/transport/window-bridge', () => ({
+  bridge: () => ({describeOpenFile, onConfig: () => () => {}, onPlugins: () => () => {}}),
+  platform: process.platform,
+  readWindow: () => {
+    throw new Error('unexpected window bootstrap');
+  },
+  windowPort: {},
+  hasBridge: false
+}));
 registerModuleMock('../../lib/utils/ipc', () => ({ipcRenderer: {on: mock(() => {}), removeListener: mock(() => {})}}));
 registerModuleMock('../../lib/transport', () => ({transport: transportMock}));
 registerModuleMock('../../lib/utils/notify', () => ({default: notification}));

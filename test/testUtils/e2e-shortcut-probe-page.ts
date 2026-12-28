@@ -2,7 +2,7 @@
 /*
  * The probe imports Electron and reads the focused window's debugger, so its
  * press logic is only observable through the expression it sends. This helper
- * builds a `node:vm` page whose `window.require('electron')` returns an IPC
+ * builds a `node:vm` page whose shortcut probe records IPC
  * double, letting a test drive what the renderer sends while the key event is
  * dispatched and decide when the main-process double handles it.
  *
@@ -10,6 +10,8 @@
  * - Source: `app/config/e2e-shortcut-driver.ts`
  * - Tests: `test/unit/e2e-shortcut-probe.test.ts`
  */
+import {isObject} from '../../shared/src/types/guards';
+import {createPressRecorder} from '../../preload/press';
 import vm from 'node:vm';
 
 /** One message the page's RPC client sent. */
@@ -44,7 +46,7 @@ export type PageHooks = Readonly<{
 }>;
 
 /**
- * A page whose `window.require('electron')` returns the test's IPC double.
+ * A page whose shortcut probe uses the test's IPC double.
  *
  * `duringDispatch` runs inside `dispatchEvent`, so whatever it sends goes
  * through the wrapper the probe installed for the press. Sent messages queue
@@ -95,9 +97,15 @@ export const createPage = ({
   const eventInits: unknown[] = [];
   // A body element is the element the renderer's keyboard library listens on;
   // a page without one cannot be pressed, which `document.body === null` maps.
+  const shortcutProbe = createPressRecorder(() => ipc.sendSync('velocetty-e2e-press-complete'));
   const body = {
     dispatchEvent: (event: unknown) => {
-      duringDispatch(ipc.send);
+      duringDispatch((channel, payload) => {
+        if (!isObject(payload)) return ipc.send(channel, payload);
+        if ('ev' in payload && 'data' in payload) {
+          ipc.send(channel, {...payload, ...shortcutProbe.tag(String(payload.ev), payload.data)});
+        } else ipc.send(channel, payload);
+      });
       return event !== undefined;
     }
   };
@@ -113,7 +121,7 @@ export const createPage = ({
   const context = vm.createContext({
     document: {body},
     KeyboardEvent: FakeKeyboardEvent,
-    window: {require: () => ({ipcRenderer: ipc})}
+    window: {shortcutProbe}
   });
   return {barrierChannels, barrierSawRestoredSend, context, eventInits, ipc, originalSend, sent};
 };

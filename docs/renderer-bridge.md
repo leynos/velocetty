@@ -1,0 +1,33 @@
+# Migrating renderer decorators
+
+This is a breaking change for plugin authors. The application no longer loads a
+plugin's Node entry into the renderer. Keep main-process hooks in that entry.
+Ship a browser-compatible ES module named `renderer.mjs` beside it. Export the
+renderer hooks as a default object. Bundle any browser dependencies with the
+entry. Restart after changing the module.
+
+```js
+export default {
+  decorateTab(Tab) {
+    return Tab;
+  }
+};
+```
+
+The browser entry has no Node integration, remote objects, process launcher, or
+arbitrary IPC channel. For example, use `globalThis.velocetty.platform` to
+select platform labels. The preload owns the IPC channel. Its named operations
+are listed in `shared/src/ipc/bridge.ts` and `preload/index.ts`. The main
+process checks the sending document, frame and arguments before dispatch. A
+shell and its arguments come from the configured profile. A decorator cannot
+supply a replacement shell to a session request.
+
+Only install trusted plugins. Main-process hooks still run with the privileges
+of the application. Decorators share the terminal document and its
+capabilities, including terminal input and clipboard operations. Isolation
+separates this document from Electron internals. It does not isolate decorators
+from each other or protect terminal content from them.
+
+The sandbox uses the default ligature patterns without scanning local font
+files. Sixel images require the WebAssembly-specific content security policy
+permission. JavaScript string evaluation and inline scripts remain disabled.
