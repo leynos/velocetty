@@ -9,55 +9,183 @@ import {installTerminalObserver} from '../e2e/terminal-restore-probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};
-type Probe = {term: Terminal; inject: Terminal['write']; writes: WriteSample[]; frames: number[]};
+type Probe = {
+  term: Terminal;
+  inject: Terminal['write'];
+  writes: WriteSample[];
+  frames: number[];
+  uninstall(): void;
+};
+export type ProbeClock = {kind: 'performance'} | {kind: 'sequence'; values: readonly number[]};
+export type ProbeUninstall = () => Promise<void>;
+
+const DEFAULT_CLOCK: ProbeClock = {kind: 'performance'};
+
 // Each replay owns an isolated Electron profile and renderer. Playwright
 // serializes callbacks across that process boundary, so a Node closure cannot
-// hold the terminal through tab changes. Only publishProbe publishes this
-// renderer-local value. Reads use withProbe and release its handle afterwards.
+// hold the terminal through tab changes. The renderer-local __baudProbe exists
+// from installProbe until its returned uninstaller runs or the page closes.
+// Only publishProbeInPage publishes it; reads use withProbe and release handles.
 declare global {
   var __baudProbe: Probe;
 }
 
-/** Example: installProbe(page) observes the original terminal across tab changes. */
-export async function installProbe(page: Page, size: {columns: number; rows: number} | null = manifest.geometry) {
+/**
+ * Example: `const uninstall = await installProbe(page); await uninstall()`
+ * restores the xterm writer and stops frame sampling.
+ */
+export async function installProbe(
+  page: Page,
+  size: {columns: number; rows: number} | null = manifest.geometry,
+  clock: ProbeClock = DEFAULT_CLOCK
+): Promise<ProbeUninstall> {
   await installTerminalObserver(page);
-  await publishProbe(page);
-  if (size) await resizeProbeTerminal(page, size);
-  await resetProbe(page);
+  await prepareProbe(page, size, clock);
+  return createUninstaller(page);
 }
 
-/** Example: apply the pinned grid only for fixed-size replay scenarios. */
-async function resizeProbeTerminal(page: Page, size: {columns: number; rows: number}) {
-  await page.evaluate(({columns, rows}) => globalThis.__baudProbe.term.resize(columns, rows), size);
+async function prepareProbe(page: Page, size: {columns: number; rows: number} | null, clock: ProbeClock) {
+  try {
+    await page.evaluate(publishProbeInPage, clock);
+    if (size) await page.evaluate(resizeProbeInPage, size);
+    await resetProbe(page);
+  } catch (error) {
+    await cleanUpFailedSetup(page, error);
+  }
 }
 
-/** Publish the observer and bind the original writer once per disposable document. */
-async function publishProbe(page: Page) {
-  await page.evaluate(() => {
-    const terminal: unknown = globalThis.__velocettyRestoreCapture?.terminal;
-    if (!terminal) throw new Error('No active terminal');
-    // SAFETY: The existing restore fixture returns a mounted xterm instance.
-    const term = terminal as Terminal;
-    const state: Probe = {term, inject: term.write.bind(term), writes: [], frames: []};
-    globalThis.__baudProbe = state;
-    const write = term.write.bind(term);
-    term.write = (chunk, callback) => {
-      const started = performance.now();
-      const sample = {data: chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk, lag: -1};
-      state.writes.push(sample);
-      write(chunk, () => {
-        sample.lag = performance.now() - started;
-        callback?.();
-      });
+async function cleanUpFailedSetup(page: Page, error: unknown): Promise<never> {
+  if (page.isClosed()) throw error;
+  try {
+    await page.evaluate(uninstallProbeInPage);
+  } catch (cleanupError) {
+    throw new AggregateError([error, cleanupError], 'Replay probe setup and cleanup both failed');
+  }
+  throw error;
+}
+
+function createUninstaller(page: Page): ProbeUninstall {
+  let isInstalled = true;
+  const onPageClose = () => {
+    isInstalled = false;
+  };
+  page.once('close', onPageClose);
+
+  return async () => {
+    if (!isInstalled) return;
+    isInstalled = false;
+    page.off('close', onPageClose);
+    if (!page.isClosed()) await page.evaluate(uninstallProbeInPage);
+  };
+}
+
+/** Resize the installed page probe without relying on a module closure. */
+function resizeProbeInPage(size: {columns: number; rows: number}) {
+  if (!Object.hasOwn(globalThis, '__baudProbe')) throw new Error('Replay probe not installed');
+  globalThis.__baudProbe.term.resize(size.columns, size.rows);
+}
+
+/** Stop the page-owned recorder and restore its original terminal method. */
+function uninstallProbeInPage() {
+  if (Object.hasOwn(globalThis, '__baudProbe')) globalThis.__baudProbe.uninstall();
+}
+
+/**
+ * Example: `page.evaluate(publishProbeInPage, {kind: 'performance'})` installs
+ * a page-owned observer whose timestamps use the selected browser clock.
+ */
+export function publishProbeInPage(clock: ProbeClock) {
+  const capture = globalThis.__velocettyRestoreCapture;
+  if (!capture) throw new Error('No active terminal');
+  if (Object.hasOwn(globalThis, '__baudProbe')) throw new Error('Replay probe already installed');
+  // SAFETY: installTerminalObserver reads term from the mounted component; the
+  // capture type omits xterm's write method, but the runtime value is xterm.
+  const term = capture.terminal as Terminal;
+  const sequence = clock.kind === 'sequence' ? clock.values : undefined;
+  let sequenceIndex = 0;
+  const now = () => {
+    if (sequence === undefined) return globalThis.performance.now();
+    const value = sequence.at(sequenceIndex);
+    if (value === undefined) throw new Error('Replay probe clock sequence exhausted');
+    sequenceIndex += 1;
+    return value;
+  };
+
+  class ProbeRecorder {
+    private readonly originalWrite: Terminal['write'];
+    private readonly previousDescriptor: PropertyDescriptor | undefined;
+    private readonly wrappedWrite: Terminal['write'];
+    private isInstalled = true;
+    private last: number;
+    private pendingFrame: number | null = null;
+    private readonly frameLimit = 36_000;
+    readonly state: Probe;
+
+    constructor(
+      private readonly terminal: Terminal,
+      private readonly readNow: () => number
+    ) {
+      this.previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, '__baudProbe');
+      this.originalWrite = terminal.write;
+      this.last = readNow();
+      this.state = {
+        term: terminal,
+        inject: this.originalWrite.bind(terminal),
+        writes: [],
+        frames: [],
+        uninstall: () => this.uninstall()
+      };
+      this.wrappedWrite = this.wrapWrite();
+    }
+
+    install() {
+      try {
+        globalThis.__baudProbe = this.state;
+        this.terminal.write = this.wrappedWrite;
+        this.pendingFrame = requestAnimationFrame(this.recordFrame);
+      } catch (error) {
+        this.uninstall();
+        throw error;
+      }
+    }
+
+    private recordFrame = () => {
+      this.pendingFrame = null;
+      if (!this.isInstalled) return;
+      const current = this.readNow();
+      this.state.frames.push(current - this.last);
+      this.last = current;
+      if (this.state.frames.length < this.frameLimit) {
+        this.pendingFrame = requestAnimationFrame(this.recordFrame);
+      }
     };
-    let last = performance.now();
-    const record = (now: number) => {
-      if (state.frames.length < 36_000) state.frames.push(now - last);
-      last = now;
-      requestAnimationFrame(record);
-    };
-    requestAnimationFrame(record);
-  });
+
+    private wrapWrite(): Terminal['write'] {
+      return (chunk, callback) => {
+        const started = this.readNow();
+        const data = chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk;
+        const sample = {data, lag: -1};
+        this.state.writes.push(sample);
+        this.originalWrite.call(this.terminal, chunk, () => {
+          sample.lag = this.readNow() - started;
+          callback?.();
+        });
+      };
+    }
+
+    private uninstall() {
+      if (!this.isInstalled) return;
+      this.isInstalled = false;
+      if (this.pendingFrame !== null) cancelAnimationFrame(this.pendingFrame);
+      this.pendingFrame = null;
+      if (this.terminal.write === this.wrappedWrite) this.terminal.write = this.originalWrite;
+      if (!Object.hasOwn(globalThis, '__baudProbe') || globalThis.__baudProbe !== this.state) return;
+      if (this.previousDescriptor) Object.defineProperty(globalThis, '__baudProbe', this.previousDescriptor);
+      else Reflect.deleteProperty(globalThis, '__baudProbe');
+    }
+  }
+
+  new ProbeRecorder(term, now).install();
 }
 
 async function withProbe<T>(page: Page, read: (probe: Probe) => T | Promise<T>) {

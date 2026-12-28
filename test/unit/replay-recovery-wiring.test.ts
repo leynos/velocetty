@@ -104,6 +104,7 @@ function makeInput(trace: Buffer): Input {
     destination: '/unused',
     now: () => 12,
     rendererUtilsPath: '/unused',
+    lang: 'C.UTF-8',
     ptyFiles: makePtyFiles()
   };
 }

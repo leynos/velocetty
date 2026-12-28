@@ -31,6 +31,7 @@ type Input = {
   destination: string;
   now: () => number;
   rendererUtilsPath: string;
+  lang: string;
   ptyFiles: PtyFiles;
 };
 
@@ -86,7 +87,7 @@ async function driveScenario(input: Input, journal: Journal, data: ContextJourna
   const start = input.now();
   const restoring = observeRestore(
     restore,
-    () => sampleRestoreFrames(page, start, journal.sample, input.now),
+    () => captureAndRetainRestoreFrames(page, start, journal.sample, input.now),
     () => waitForParser(page, trace.length)
   );
   const recovery = sampleContexts(
@@ -99,9 +100,19 @@ async function driveScenario(input: Input, journal: Journal, data: ContextJourna
   return {...schedule, contexts, panes, pressure, before, restoreCounts, restoreObservations, sampledPeak: maximum};
 }
 
+// Persist each observation before sampling again so failure preserves the partial sequence.
+async function captureAndRetainRestoreFrames(page: Page, start: number, retain: Journal['sample'], now: () => number) {
+  const frames = [];
+  for await (const frame of sampleRestoreFrames(page, start, now)) {
+    await retain(frame);
+    frames.push(frame);
+  }
+  return frames;
+}
+
 async function captureAndPersistRestore(
-  {page, app, now, rendererUtilsPath}: Input,
-  restoring: ReturnType<typeof sampleRestoreFrames>,
+  {page, app, now, rendererUtilsPath, lang}: Input,
+  restoring: ReturnType<typeof captureAndRetainRestoreFrames>,
   start: number,
   {journal, data}: {journal: Journal; data: ContextJournal}
 ) {
@@ -112,7 +123,7 @@ async function captureAndPersistRestore(
   await journal.image('', recovered.image);
   await journal.stage('telemetry');
   const counts = await settledContexts(
-    () => Promise.all([liveContexts(page), metadata(app, rendererUtilsPath)]),
+    () => Promise.all([liveContexts(page), metadata(app, {rendererUtilsPath, lang})]),
     () => paint(page),
     data.pair
   );

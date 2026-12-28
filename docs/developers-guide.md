@@ -1987,6 +1987,20 @@ the virtual screen has no physical subpixel layout. RGB subpixel rendering
 changes the checkpoint pixels even when glyph names and terminal cells match.
 The rules leave the desktop and normal application launches unchanged.
 
+The replay entry point in `test/replay/run.ts` owns the application lifetime.
+`cli.ts` supplies the profile seed and adapters. `replay-profile.ts` launches
+Electron and removes the profile if launch fails. `replay-passes.ts` runs the
+selected pass. `run-evidence.ts` writes evidence independently of the observer
+callbacks. `recovery.ts` persists each restore frame before requesting another
+from the read-only iterator in `presentation.ts`.
+
+The mounted page owns `__baudProbe` only while the pass runs. It records write
+callbacks and frame intervals against a browser clock. Tests can supply a
+sequence of timestamps. Teardown restores the original xterm writer and stops
+frame sampling before closing Electron. The caller supplies the locale to
+`metrics.ts`. A missing window fails the query instead of reporting a zero
+viewport.
+
 Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the rule in
 `.gitattributes` so that Git preserves every byte.
 

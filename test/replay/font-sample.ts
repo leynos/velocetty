@@ -42,8 +42,6 @@ export async function queryPlatformFonts(
   const isMounted = await evaluate(({id}: {id: string}) => document.querySelector(`#${id}`) !== null, {id: SAMPLE_ID});
   if (!isMounted) throw new Error('Font sample is not mounted.');
 
-  await session.enableDom();
-  await session.enableCss();
   const {root} = await session.getDocument();
   const {nodeId} = await session.querySelector(root.nodeId, SAMPLE_SELECTOR);
   if (!nodeId) throw new Error('Font sample is missing from the CDP document.');
@@ -146,6 +144,8 @@ export async function withFontSample(command: FontSampleCommand): Promise<Platfo
     if (!sampleMounted) throw new Error('Font sample is already mounted.');
     await command.evaluate(waitForFonts);
     session = await command.createSession();
+    await session.enableDom();
+    await session.enableCss();
     return await queryPlatformFonts(command.evaluate, session);
   } catch (error) {
     operationFailed = true;

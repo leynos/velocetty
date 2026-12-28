@@ -13,12 +13,13 @@ import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 import {runReplay} from '../replay/run';
 import {localPtyFiles} from '../replay/pty-files';
 
-type Options = Parameters<typeof runReplay>[0];
+type Request = Parameters<typeof runReplay>[0];
+type Options = Request['ports'] & Request['config'] & Omit<Request['launch'], 'seed'> & Pick<Request, 'observe'>;
 
 const validFixture = () => readFile(new URL('../replay/fixtures/synthetic-v1/trace.bin', import.meta.url));
 
-function options(destination: string, overrides: Partial<Options>): Options {
-  return {
+function options(destination: string, overrides: Partial<Options>): Request {
+  const values: Options = {
     destination,
     executablePath: 'unused-electron',
     entry: 'unused-entry',
@@ -38,6 +39,24 @@ function options(destination: string, overrides: Partial<Options>): Options {
     },
     observe: {visible: () => {}, recovery: () => {}},
     ...overrides
+  };
+  const {
+    executablePath,
+    entry,
+    locale,
+    fontConfigPath,
+    mode,
+    rendererUtilsPath,
+    soakDurationMs,
+    observe,
+    destination: folder,
+    ...ports
+  } = values;
+  return {
+    launch: {executablePath, entry, locale, fontConfigPath, seed: '{}'},
+    config: {destination: folder, mode, rendererUtilsPath, soakDurationMs},
+    observe,
+    ports
   };
 }
 

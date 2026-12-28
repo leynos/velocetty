@@ -52,20 +52,21 @@ export async function paintAndCaptureUntilCurrent(page: Page, accepted: readonly
   );
 }
 
-/** Sample bounded paint opportunities immediately after a pane becomes visible. */
-export async function sampleRestoreFrames(
+const frameReader = {paint, picture};
+
+/**
+ * Read eight paint opportunities without writing any evidence.
+ * Example: consume each yielded frame in recovery order with a for-await loop.
+ */
+export async function* sampleRestoreFrames(
   page: Page,
   started: number,
-  retain: (sample: Sample) => Promise<void>,
-  now: () => number
-) {
-  const frames = [];
-  for (let index = 0; index < 8; index += 1) {
-    await paint(page);
-    const image = await picture(page);
-    const frame = {image, hash: digest(image), elapsed: now() - started};
-    await retain(frame);
-    frames.push(frame);
+  now: () => number,
+  reader: {paint: typeof paint; picture: typeof picture} = frameReader
+): AsyncGenerator<Sample> {
+  for (let index = 0; index < 8; index++) {
+    await reader.paint(page);
+    const image = await reader.picture(page);
+    yield {image, hash: digest(image), elapsed: now() - started};
   }
-  return frames;
 }

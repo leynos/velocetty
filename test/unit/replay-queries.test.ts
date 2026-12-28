@@ -71,8 +71,12 @@ function fakePage(rejectFonts: boolean) {
 
 function fontSampleSession(): FontSampleCdpSession {
   return {
-    enableDom: async () => {},
-    enableCss: async () => {},
+    enableDom: async () => {
+      throw new Error('Read-only query enabled DOM');
+    },
+    enableCss: async () => {
+      throw new Error('Read-only query enabled CSS');
+    },
     getDocument: async () => ({root: {nodeId: 1}}),
     querySelector: async () => ({nodeId: 2}),
     getPlatformFonts: async () => ({fonts: visual.fonts}),
@@ -168,14 +172,22 @@ test('metadata reads the renderer counters without changing them', async () => {
     };
     // SAFETY: Only the main-process evaluate callback is needed in this unit test.
     const app = {
-      evaluate: async <R>(read: (source: typeof runtime, modulePath: string) => R) =>
-        read(runtime, path.resolve('app/utils/renderer-utils.ts'))
+      evaluate: async <R>(
+        read: (source: typeof runtime, input: {rendererUtilsPath: string; lang: string}) => R,
+        input: {lang: string}
+      ) => read(runtime, {rendererUtilsPath: path.resolve('app/utils/renderer-utils.ts'), lang: input.lang})
     };
     const application = z
       .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
       .parse(app);
-    expect(await metadata(application, path.resolve('dist/app/utils/renderer-utils.js'))).toMatchObject({
+    expect(
+      await metadata(application, {
+        rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js'),
+        lang: 'C.UTF-8'
+      })
+    ).toMatchObject({
       ...before,
+      lang: 'C.UTF-8',
       unownedWebGL: 1
     });
     expect(state()).toEqual(before);

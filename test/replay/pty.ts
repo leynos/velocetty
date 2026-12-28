@@ -30,7 +30,7 @@ export async function prepare(page: Page, home: string, size: {columns: number; 
   await io.writeFile(path.join(home, files.go), '');
   await waitForCondition(async () => !(await io.exists(path.join(home, files.go))), 10_000, 'PTY handshake timed out');
   await waitForFit(page);
-  await installProbe(page, size);
+  return installProbe(page, size, {kind: 'performance'});
 }
 
 /** Example: deliver(page, home, block, {offset: block.length, io}) awaits parser acknowledgement. */

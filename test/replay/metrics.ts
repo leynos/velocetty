@@ -6,12 +6,20 @@
 import type {ElectronApplication} from 'playwright';
 import {z} from 'zod';
 
-/** Example: metadata(app, rendererUtilsPath) includes context and long-frame counters. */
-export function metadata(app: ElectronApplication, rendererUtilsPath: string) {
-  return app.evaluate(({app: electron, screen, BrowserWindow}, modulePath) => {
-    const load = process.getBuiltinModule('node:module').createRequire(modulePath);
-    const metrics: typeof import('../../app/utils/renderer-utils') = load(modulePath);
+export type MetadataInput = {rendererUtilsPath: string; lang: string | undefined};
+
+/** Example: metadata(app, {rendererUtilsPath, lang}) records explicit runtime inputs. */
+export function metadata(app: ElectronApplication, input: MetadataInput) {
+  return app.evaluate(({app: electron, screen, BrowserWindow}, {rendererUtilsPath, lang}) => {
     const windows = BrowserWindow.getAllWindows();
+    const window = windows.at(0);
+    if (!window) {
+      const error = new Error('No BrowserWindow available for replay metadata');
+      error.name = 'ReplayMetadataWindowMissingError';
+      throw error;
+    }
+    const load = process.getBuiltinModule('node:module').createRequire(rendererUtilsPath);
+    const metrics: typeof import('../../app/utils/renderer-utils') = load(rendererUtilsPath);
     const unownedWebGL = Object.entries(metrics.getRendererTypes()).filter(
       ([id, type]) => type === 'WebGL' && !windows.some((window) => window.sessions.has(id))
     ).length;
@@ -20,17 +28,17 @@ export function metadata(app: ElectronApplication, rendererUtilsPath: string) {
       versions: process.versions,
       memory: electron.getAppMetrics().map((item) => item.memory.workingSetSize),
       locale: electron.getLocale(),
-      lang: process.env.LANG,
+      lang,
       angle: electron.commandLine.getSwitchValue('use-angle'),
       display: screen.getPrimaryDisplay(),
-      viewport: BrowserWindow.getAllWindows()[0].getContentSize(),
+      viewport: window.getContentSize(),
       gpu: electron.getGPUFeatureStatus(),
       contexts: metrics.getRendererWebGLContextCounts(),
       fallbacks: metrics.getRendererFallbackReasonCounts(),
       timings: metrics.getAggregatedRendererRuntimeMetrics(),
       batching: metrics.getPtyBatchingThresholdMetrics()
     };
-  }, rendererUtilsPath);
+  }, input);
 }
 
 const sampleFont = z.object({postScriptName: z.literal('BitstreamVeraSans-Roman'), glyphCount: z.literal(15)});

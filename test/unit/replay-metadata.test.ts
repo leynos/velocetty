@@ -1,0 +1,72 @@
+/** @file Verify replay metadata uses explicit inputs and rejects a missing window. */
+import {expect, test} from 'bun:test';
+import path from 'node:path';
+import type {ElectronApplication} from 'playwright';
+import {z} from 'zod';
+import {metadata, type MetadataInput} from '../replay/metrics';
+
+type MetadataRuntime = {
+  app: {
+    getAppMetrics: () => Array<{memory: {workingSetSize: number}}>;
+    getLocale: () => string;
+    commandLine: {getSwitchValue: (name: string) => string};
+    getGPUFeatureStatus: () => Record<string, string>;
+  };
+  screen: {getPrimaryDisplay: () => {size: {width: number; height: number}; scaleFactor: number}};
+  BrowserWindow: {
+    getAllWindows: () => Array<{getContentSize: () => number[]; sessions: Map<string, unknown>}>;
+  };
+};
+
+function applicationDouble(runtime: MetadataRuntime) {
+  let receivedInput: MetadataInput | undefined;
+  const applicationValue = {
+    evaluate: async <Result>(
+      callback: (source: MetadataRuntime, input: MetadataInput) => Result,
+      input: MetadataInput
+    ) => {
+      receivedInput = input;
+      return callback(runtime, input);
+    }
+  };
+  const application = z
+    .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
+    .parse(applicationValue);
+  return {application, receivedInput: () => receivedInput};
+}
+
+const rendererUtilsPath = path.resolve('dist/app/utils/renderer-utils.js');
+
+const runtime = {
+  app: {
+    getAppMetrics: () => [],
+    getLocale: () => 'en-US',
+    commandLine: {getSwitchValue: () => 'swiftshader'},
+    getGPUFeatureStatus: () => ({})
+  },
+  screen: {getPrimaryDisplay: () => ({size: {width: 640, height: 480}, scaleFactor: 1})},
+  BrowserWindow: {getAllWindows: () => [{getContentSize: () => [540, 380], sessions: new Map()}]}
+};
+
+test('metadata forwards its explicit LANG input to the main-process callback', async () => {
+  const {application, receivedInput} = applicationDouble(runtime);
+  const input = {rendererUtilsPath, lang: 'C.UTF-8'};
+
+  const result = await metadata(application, input);
+
+  expect(receivedInput()).toEqual(input);
+  expect(result).toMatchObject({lang: 'C.UTF-8', viewport: [540, 380]});
+});
+
+test('metadata reports a named error when Electron has no BrowserWindow', async () => {
+  const withoutWindow = {
+    ...runtime,
+    BrowserWindow: {getAllWindows: () => []}
+  };
+  const {application} = applicationDouble(withoutWindow);
+
+  await expect(metadata(application, {rendererUtilsPath, lang: 'C.UTF-8'})).rejects.toMatchObject({
+    name: 'ReplayMetadataWindowMissingError',
+    message: 'No BrowserWindow available for replay metadata'
+  });
+});
