@@ -1,5 +1,6 @@
 /** @file Connect the terminal window to RPC, session launch and queued open requests. */
 
+import {buildLaunch, sshExecutable} from '../utils/ssh-launch';
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
@@ -192,10 +193,11 @@ export function newWindow(
     warn: windowWarning(window.webContents.id),
     ports: windowSessionPorts(window.webContents, permissions)
   });
+  const executable = sshExecutable(process.platform, {SystemRoot: process.env.SystemRoot});
   const deliver = opens.bind(
     window,
     {
-      launch,
+      launch: (destination) => launch(buildLaunch(destination, executable)),
       failed: createLaunchFailureReporter({
         rpc,
         hasLiveSession: () => sessions.size > 0,

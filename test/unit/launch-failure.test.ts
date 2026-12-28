@@ -2,7 +2,7 @@
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {createLaunchFailureReporter} from '../../app/launch-failure';
-import type {SshLaunch} from '../../app/utils/ssh-launch';
+import type {SshDestination} from '../../app/utils/ssh-address';
 import {createOpenQueue} from '../../app/window-opens';
 
 const notice = ['add notification', {text: 'Unable to start OpenSSH.', url: '', dismissable: true}];
@@ -50,7 +50,7 @@ function recoveryFixture() {
 function bindQueuedLaunches(
   queue: ReturnType<typeof createOpenQueue>,
   reportFailure: () => void,
-  launch: (request: SshLaunch) => void
+  launch: (request: SshDestination) => void
 ) {
   // SAFETY: The window binding listens only to navigation events.
   // oxlint-disable-next-line unicorn/prefer-event-target -- Electron uses positional arguments.
@@ -88,8 +88,8 @@ test('two failed queued SSH launches create one local recovery session', () => {
   const recovery = recoveryFixture();
   const queue = createOpenQueue({});
   // Queue before binding to exercise cold opens without starting OpenSSH.
-  queue.ssh({kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['offline-one.invalid']});
-  queue.ssh({kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['offline-two.invalid']});
+  queue.ssh({kind: 'destination', host: 'offline-one.invalid', login: '', port: ''});
+  queue.ssh({kind: 'destination', host: 'offline-two.invalid', login: '', port: ''});
   const ready = bindQueuedLaunches(queue, recovery.reportFailure, () => {
     throw new Error('unavailable');
   });
@@ -111,12 +111,11 @@ test('a later queued SSH success cancels an earlier local recovery', () => {
   const queue = createOpenQueue({});
   const successfulLaunches: string[] = [];
   // A successful fake launch covers the cold valid path without invoking OpenSSH.
-  queue.ssh({kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['offline.invalid']});
-  queue.ssh({kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['reachable.invalid']});
+  queue.ssh({kind: 'destination', host: 'offline.invalid', login: '', port: ''});
+  queue.ssh({kind: 'destination', host: 'reachable.invalid', login: '', port: ''});
   const ready = bindQueuedLaunches(queue, recovery.reportFailure, (request) => {
-    const host = request.shellArgs.at(-1);
+    const host = request.host;
     if (host === 'offline.invalid') throw new Error('unavailable');
-    if (host === undefined) throw new Error('missing host');
     successfulLaunches.push(host);
     recovery.addLiveSession();
   });
@@ -147,7 +146,7 @@ test('a failed local fallback reports a bounded notice and allows later recovery
     scheduleMicrotask: (task) => tasks.push(task)
   });
   const queue = createOpenQueue({});
-  queue.ssh({kind: 'ssh', shell: '/usr/bin/ssh', shellArgs: ['offline.invalid']});
+  queue.ssh({kind: 'destination', host: 'offline.invalid', login: '', port: ''});
   const ready = bindQueuedLaunches(queue, failed, () => {
     throw new Error('private SSH details');
   });

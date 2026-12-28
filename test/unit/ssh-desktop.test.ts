@@ -2,7 +2,8 @@
 import {EventEmitter} from 'node:events';
 import {expect, spyOn, test} from 'bun:test';
 import {registerDesktopOpens} from '../../app/desktop-opens';
-import type {SshLaunch} from '../../app/utils/ssh-launch';
+import {readLaunchCounts} from '../../app/utils/launch-diagnostics';
+import {buildLaunch} from '../../app/utils/ssh-launch';
 import {sshArgument} from '../../app/utils/ssh-arguments';
 
 function desktop(platform: string, args: string[], fail = false) {
@@ -10,7 +11,7 @@ function desktop(platform: string, args: string[], fail = false) {
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const app = new EventEmitter() as Electron.App;
   const received: string[] = [];
-  const queue = registerDesktopOpens(app, {platform, argv: args, env: {}}, {permitOpen() {}});
+  const queue = registerDesktopOpens(app, {platform, argv: args}, {permitOpen() {}});
   // oxlint-disable-next-line unicorn/prefer-event-target -- Model Electron positional arguments.
   const contents = new EventEmitter();
   // SAFETY: Desktop routing needs only webContents and the file delivery port.
@@ -23,7 +24,8 @@ function desktop(platform: string, args: string[], fail = false) {
     return queue.bind(
       window,
       {
-        launch: ({shellArgs}: SshLaunch) => {
+        launch: (destination) => {
+          const {shellArgs} = buildLaunch(destination, '/usr/bin/ssh');
           if (fail) throw new TypeError('PTY unavailable for alice@host:2222');
           received.push(shellArgs.join(' '));
         },
@@ -112,4 +114,16 @@ test('a desktop activation creates a window when the last one has closed', () =>
   expect(ready).toBeDefined();
   ready?.();
   expect(received).toEqual(['host.invalid']);
+});
+
+test('desktop counters distinguish receipt from an unsuccessful launch', () => {
+  const {bind, open} = desktop('darwin', [], true);
+  bind()();
+  const before = readLaunchCounts();
+  open('ssh://example.invalid/path');
+  open('ssh://example.invalid');
+  const after = readLaunchCounts();
+  for (const key of ['ssh-accepted', 'ssh-rejected', 'ssh-launch-failed'] as const) {
+    expect(after[key]).toBe(before[key] + 1);
+  }
 });

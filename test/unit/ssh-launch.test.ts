@@ -1,7 +1,7 @@
 /** @file Verify literal SSH launch arguments without opening a connection. */
 import {notificationLink} from '../../app/utils/notification-link';
 import {expect, test} from 'bun:test';
-import {sshExecutable, sshLaunch as launchFor} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch, sshExecutable, sshLaunch as launchFor} from '../../app/utils/ssh-launch';
 
 const sshLaunch = (raw: string) => launchFor(raw, sshExecutable('linux', {}));
 
@@ -51,4 +51,31 @@ test('documented network literals preserve the login and port as separate argume
   expect(sshLaunch('ssh://192.0.2.1')?.shellArgs).toEqual(['192.0.2.1']);
   expect(sshLaunch('ssh://[2001:db8::1]:2222')?.shellArgs).toEqual(['-p', '2222', '2001:db8::1']);
   expect(sshLaunch('ssh://alice@[2001:db8::1]:2222')?.shellArgs).toEqual(['-l', 'alice', '-p', '2222', '2001:db8::1']);
+});
+
+test('DNS labels accept 63 characters and reject 64', () => {
+  const acceptedLabel = 'a'.repeat(63);
+  const rejectedLabel = 'a'.repeat(64);
+
+  expect(inspectSshLaunch({raw: `ssh://${acceptedLabel}`, shell: '/usr/bin/ssh'})).toMatchObject({
+    kind: 'ssh',
+    shellArgs: [acceptedLabel]
+  });
+  expect(inspectSshLaunch({raw: `ssh://${rejectedLabel}`, shell: '/usr/bin/ssh'})).toEqual({
+    kind: 'rejected',
+    reason: 'host'
+  });
+});
+
+test('DNS names accept 253 characters and reject longer names', () => {
+  const atLimit = [63, 63, 63, 61].map((length) => 'a'.repeat(length)).join('.');
+  const aboveLimit = [63, 63, 63, 62].map((length) => 'a'.repeat(length)).join('.');
+
+  expect(atLimit).toHaveLength(253);
+  expect(aboveLimit).toHaveLength(254);
+  expect(inspectSshLaunch({raw: `ssh://${atLimit}`, shell: '/usr/bin/ssh'})).toMatchObject({kind: 'ssh'});
+  expect(inspectSshLaunch({raw: `ssh://${aboveLimit}`, shell: '/usr/bin/ssh'})).toEqual({
+    kind: 'rejected',
+    reason: 'host'
+  });
 });

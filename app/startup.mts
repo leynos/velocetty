@@ -51,11 +51,7 @@ export const startApplication = async ({
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
     const permissions = createOpenPermissionStore<WebContents>();
-    const opens = registerDesktopOpens(
-      app,
-      {platform: process.platform, argv: process.argv, env: {SystemRoot: process.env.SystemRoot}},
-      permissions
-    );
+    const opens = registerDesktopOpens(app, {platform: process.platform, argv: process.argv}, permissions);
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the

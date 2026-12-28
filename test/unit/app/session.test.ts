@@ -1,4 +1,5 @@
 /** @file Actual Session lifecycle ordering with injected PTY and clock ports. */
+import {readLaunchCounts} from '../../../app/utils/launch-diagnostics';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
@@ -186,7 +187,9 @@ test('a fast SSH failure keeps the connection diagnostic and does not respawn', 
   const output = observe(session, f.order);
   f.order.length = 0;
   f.advance(12);
+  const before = readLaunchCounts();
   f.ptys[0].emitExit(255);
+  expect(readLaunchCounts()['ssh-exit-during-startup']).toBe(before['ssh-exit-during-startup'] + 1);
 
   expect(f.order).toEqual(['warn', 'data']);
   expect(f.spawns).toHaveLength(1);

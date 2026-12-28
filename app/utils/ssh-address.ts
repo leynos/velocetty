@@ -30,6 +30,8 @@ function acceptsLogin(hasLogin: boolean, address: URL) {
   return !hasLogin || /^[a-z0-9_][a-z0-9_.-]{0,63}$/i.test(address.username);
 }
 
+export type SshDestination = Readonly<{kind: 'destination'; host: string; login: string; port: string}>;
+
 /** Example: inspectSshAddress('ssh://host') returns the validated address. */
 export function inspectSshAddress(raw: string) {
   const address = parseAddress(raw);
@@ -37,5 +39,7 @@ export function inspectSshAddress(raw: string) {
   if (!acceptsLogin(raw.includes('@'), address)) return rejected('credentials');
   if (address.port === '0') return rejected('port');
   if (!validHost(address.hostname)) return rejected('host');
-  return address;
+  const {hostname, username: login, port} = address;
+  const host = hostname.startsWith('[') ? hostname.slice(1, -1) : hostname;
+  return {kind: 'destination', host, login, port} satisfies SshDestination;
 }
