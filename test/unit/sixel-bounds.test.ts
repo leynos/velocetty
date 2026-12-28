@@ -1,8 +1,11 @@
-/** @file Exercise the image finalization boundary without allocating large images. */
+/** @file Check Sixel guard boundaries, failure handling, and bounded diagnostics. */
 import {expect, test} from 'bun:test';
-import {loadImages, protectImages} from '../../lib/utils/sixel-bounds';
 
-function fixture(width: number, height: number) {
+import {loadImages, protectImages} from '../../lib/utils/sixel-bounds';
+import {DEFAULT_SIXEL_LIMITS} from '../../lib/utils/sixel-raster-policy';
+import type {SixelDiagnostic} from '../../lib/utils/sixel-handler-adapter';
+
+function fixture(width: number, height: number, report: (diagnostic: SixelDiagnostic) => void = () => {}) {
   const actions: string[] = [];
   const handler = {
     _dec: {width, height, release: () => actions.push('release')},
@@ -12,11 +15,11 @@ function fixture(width: number, height: number) {
     }
   };
   const addon = {_handlers: new Map([['sixel', handler]]), dispose: () => actions.push('dispose')};
-  protectImages(addon);
-  return {actions, handler};
+  const result = protectImages(addon, {report});
+  return {actions, addon, handler, result};
 }
 
-test('invalid axes bypass both canvas and cursor work in one step', () => {
+test('invalid axes release the decoder without publishing or running cursor work', () => {
   for (const [width, height] of [
     [0, Number.MAX_SAFE_INTEGER],
     [1, 4097],
@@ -26,14 +29,15 @@ test('invalid axes bypass both canvas and cursor work in one step', () => {
     [Number.NaN, 1],
     [1.5, 1]
   ] as const) {
-    const {actions, handler} = fixture(width, height);
+    const {actions, handler, result} = fixture(width, height);
+    expect(result).toEqual({status: 'guarded'});
     expect(handler.unhook(true)).toBe(true);
     expect(actions).toEqual(['release']);
   }
 });
 
-test('valid images and cancellations retain normal addon behaviour', () => {
-  for (const size of [1, 12, 4096]) {
+test('the accepted boundary preserves publish and cancel behaviour', () => {
+  for (const size of [1, 12, DEFAULT_SIXEL_LIMITS.axis]) {
     const {actions, handler} = fixture(size, size);
     handler.unhook(true);
     handler.unhook(false);
@@ -41,27 +45,79 @@ test('valid images and cancellations retain normal addon behaviour', () => {
   }
 });
 
-test('an incompatible registry disables image handling', () => {
+test('incompatible registry results are explicit and dispose at the load boundary', () => {
+  const diagnostics: SixelDiagnostic[] = [];
   let disposed = false;
-  protectImages({
-    dispose: () => {
+  const addon = {
+    dispose() {
       disposed = true;
     }
+  };
+
+  expect(protectImages(addon, {report: (diagnostic) => diagnostics.push(diagnostic)})).toEqual({
+    status: 'unsupported',
+    reason: 'registry-contract-mismatch'
   });
+  expect(disposed).toBe(false);
+
+  class IncompatibleImages {
+    dispose() {
+      disposed = true;
+    }
+  }
+  const result = loadImages({loadAddon: () => {}}, true, IncompatibleImages, {
+    report: (diagnostic) => diagnostics.push(diagnostic)
+  });
+
+  expect(result).toEqual({status: 'unsupported', reason: 'registry-contract-mismatch'});
   expect(disposed).toBe(true);
+  expect(diagnostics).toEqual([{category: 'registry-contract-mismatch'}, {category: 'registry-contract-mismatch'}]);
 });
 
-test('an aborted decoder has already been released by the addon', () => {
+test('a registered Sixel handler without a callable finalizer is rejected', () => {
+  const diagnostics: SixelDiagnostic[] = [];
+  const addon = {_handlers: new Map([['sixel', {unhook: undefined}]]), dispose: () => {}};
+  const result = protectImages(addon, {report: (diagnostic) => diagnostics.push(diagnostic)});
+
+  expect(result).toEqual({status: 'unsupported', reason: 'registry-contract-mismatch'});
+  expect(diagnostics).toEqual([{category: 'registry-contract-mismatch'}]);
+});
+
+test('aborted decodes retain the add-on release path without duplicate release', () => {
   const {actions, handler} = fixture(0, 0);
   Object.assign(handler, {_aborted: true});
   handler.unhook(true);
   expect(actions).toEqual([]);
 });
 
-test('image registration sets the decoder budget and protects the live handler', () => {
+test('invalid dimensions produce one bounded diagnostic per handler', () => {
+  const diagnostics: SixelDiagnostic[] = [];
+  const {handler} = fixture(0, 33, (diagnostic) => diagnostics.push(diagnostic));
+  handler.unhook(true);
+  handler.unhook(true);
+
+  expect(diagnostics).toEqual([
+    {
+      category: 'empty-or-oversized-raster',
+      axisLimit: DEFAULT_SIXEL_LIMITS.axis,
+      widthRejected: true,
+      heightRejected: false,
+      pixelBudgetRejected: false
+    }
+  ]);
+});
+
+test('normal dimensions do not emit diagnostics', () => {
+  const diagnostics: SixelDiagnostic[] = [];
+  const {handler} = fixture(32, 30, (diagnostic) => diagnostics.push(diagnostic));
+  handler.unhook(true);
+  expect(diagnostics).toEqual([]);
+});
+
+test('image loading respects imageSupport and uses the configured pixel budget', () => {
   const actions: string[] = [];
   const handler = {
-    _dec: {width: 0, height: 5000, release: () => actions.push('release')},
+    _dec: {width: 0, height: 33, release: () => actions.push('release')},
     unhook: (_success: boolean) => {
       actions.push('publish');
       return true;
@@ -70,7 +126,7 @@ test('image registration sets the decoder budget and protects the live handler',
   class Images {
     readonly _handlers = new Map<string, typeof handler>();
     constructor({pixelLimit}: {pixelLimit: number}) {
-      expect(pixelLimit).toBe(16_777_216);
+      expect(pixelLimit).toBe(DEFAULT_SIXEL_LIMITS.pixels);
       actions.push('create');
     }
     dispose() {
@@ -78,9 +134,10 @@ test('image registration sets the decoder budget and protects the live handler',
     }
   }
   const terminal = {loadAddon: (addon: Images) => addon._handlers.set('sixel', handler)};
-  loadImages(terminal, false, Images);
+
+  expect(loadImages(terminal, false, Images)).toEqual({status: 'disabled'});
   expect(actions).toEqual([]);
-  loadImages(terminal, true, Images);
+  expect(loadImages(terminal, true, Images, {report: () => {}})).toEqual({status: 'loaded'});
   handler.unhook(true);
   expect(actions).toEqual(['create', 'release']);
 });

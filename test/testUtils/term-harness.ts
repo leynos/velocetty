@@ -29,7 +29,7 @@ import {createTransportMock} from './transport-mock';
 
 type TransportMock = ReturnType<typeof createTransportMock>['transportMock'];
 
-const registerTermModuleMocks = (transportMock: TransportMock) => {
+const registerTermModuleMocks = (transportMock: TransportMock, imageAddon: unknown) => {
   registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
 
   // Stub heavy renderer dependencies that Term pulls in transitively.
@@ -56,7 +56,7 @@ const registerTermModuleMocks = (transportMock: TransportMock) => {
   registerModuleMock('xterm', () => ({Terminal: class {}}));
   registerModuleMock('xterm-addon-canvas', () => ({CanvasAddon: class {}}));
   registerModuleMock('xterm-addon-fit', () => ({FitAddon: class {}}));
-  registerModuleMock('xterm-addon-image', () => ({ImageAddon: class {}}));
+  registerModuleMock('xterm-addon-image', () => ({ImageAddon: imageAddon}));
   registerModuleMock('xterm-addon-ligatures', () => ({LigaturesAddon: class {}}));
   registerModuleMock('xterm-addon-search', () => ({SearchAddon: class {}}));
   registerModuleMock('xterm-addon-unicode11', () => ({Unicode11Addon: class {}}));
@@ -95,7 +95,10 @@ export type TermTestHarness = {
  * - `const {Term} = await createTermTestHarness()` then
  *   `new Term({uid, ref_: mock(() => {})})`.
  */
-export const createTermTestHarness = async (cacheKey = 'term_harness'): Promise<TermTestHarness> => {
+export const createTermTestHarness = async (
+  cacheKey = 'term_harness',
+  imageAddon: unknown = class {}
+): Promise<TermTestHarness> => {
   const cleanupHappyDom = await setupHappyDom();
   const {transportMock} = createTransportMock();
   let cleanupCalled = false;
@@ -114,7 +117,7 @@ export const createTermTestHarness = async (cacheKey = 'term_harness'): Promise<
   };
 
   try {
-    registerTermModuleMocks(transportMock);
+    registerTermModuleMocks(transportMock, imageAddon);
     const {default: Term} = await import(`../../lib/components/term.tsx?${cacheKey}=${randomUUID()}`);
     // Each harness loads its own cache-busted module, so the shared renderer
     // registry must start empty or deduplication would leak across suites.

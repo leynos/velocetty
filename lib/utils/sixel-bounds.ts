@@ -1,56 +1,89 @@
-/** @file Guard the xterm-addon-image 0.5 finalizer before cursor or canvas work. */
+/**
+ * @file Compose bounded Sixel setup for the terminal renderer.
+ *
+ * `lib/components/term.tsx` must load image support through `loadImages` so
+ * the xterm-addon-image 0.5 parser handler is guarded before output arrives.
+ */
 
-import {z} from 'zod';
-const registry = z.object({_handlers: z.instanceof(Map)});
-const finalizer = z.object({unhook: z.function()});
+import {
+  installSixelFinalizerGuard,
+  findSixelHandler,
+  reportRegistryMismatch,
+  type SixelDiagnosticReporter
+} from './sixel-handler-adapter';
+import {DEFAULT_SIXEL_LIMITS, type SixelLimits} from './sixel-raster-policy';
 
-const axisLimit = 4096;
-const sixelPixelLimit = axisLimit * axisLimit;
-type Decoder = {width: number; height: number; release: () => void};
-type Handler = {_aborted?: boolean; _dec?: Decoder; unhook: (success: boolean) => boolean};
+type DisposableAddon = {dispose: () => void};
+type SixelAddonConstructor<T extends DisposableAddon> = new (options: {pixelLimit: number}) => T;
 
-function validAxis(length: number): boolean {
-  return Number.isInteger(length) && length > 0 && length <= axisLimit;
-}
+export type SixelProtectionResult =
+  | Readonly<{status: 'guarded'}>
+  | Readonly<{status: 'unsupported'; reason: 'registry-contract-mismatch'}>;
 
-/** Example: guardSixel(handler) consumes an empty raster without moving the cursor. */
-export function guardSixel(handler: Handler): void {
-  const finish = handler.unhook.bind(handler);
-  handler.unhook = (success) => {
-    // The addon already released the decoder on a size or decoding error.
-    if (handler._aborted) return true;
-    const decoder = handler._dec;
-    if (!success || !decoder) return finish(success);
-    if (validAxis(decoder.width) && validAxis(decoder.height)) return finish(true);
-    decoder.release();
-    return true;
-  };
-}
+export type SixelLoadResult =
+  | Readonly<{status: 'disabled'}>
+  | Readonly<{status: 'loaded'}>
+  | Readonly<{status: 'unsupported'; reason: 'registry-contract-mismatch'}>;
 
-/** Example: protectImages(addon) immediately after synchronous terminal registration. */
-export function protectImages(addon: {dispose: () => void}): void {
-  // Version 0.5 registers the same handler object with the parser. The decoder
-  // arrives asynchronously. Read it at finalization, never during activation.
-  const parsed = registry.safeParse(addon);
-  const sixel: unknown = parsed.data?._handlers.get('sixel');
-  if (!finalizer.safeParse(sixel).success) {
-    addon.dispose();
-    return;
+export type SixelLoadOptions = Readonly<{
+  limits?: SixelLimits;
+  report?: SixelDiagnosticReporter;
+}>;
+
+const reportSixelWarning: SixelDiagnosticReporter = (diagnostic) => {
+  console.warn(`[sixel] ${diagnostic.category}`, diagnostic);
+};
+
+/** Inspect and guard an activated image add-on's registered Sixel finalizer.
+ *
+ * @param addon - Activated image add-on instance.
+ * @param options - Optional bounds and a bounded diagnostic sink.
+ * @returns Whether the Sixel parser handler is guarded or incompatible.
+ *
+ * @example
+ * const result = protectImages(addon);
+ * if (result.status === 'unsupported') addon.dispose();
+ */
+export function protectImages(addon: DisposableAddon, options: SixelLoadOptions = {}): SixelProtectionResult {
+  const limits = options.limits ?? DEFAULT_SIXEL_LIMITS;
+  const report = options.report ?? reportSixelWarning;
+  const registration = findSixelHandler(addon);
+  if (registration.status === 'unsupported') {
+    reportRegistryMismatch(addon, report);
+    return registration;
   }
-  // SAFETY: The registered handler has a callable unhook. Keep the original
-  // object identity so the parser sees the guard. Decoder fields are supplied
-  // by xterm-addon-image 0.5 and covered by the live rendering probe.
-  guardSixel(sixel as Handler);
+
+  installSixelFinalizerGuard(registration.handler, limits, report);
+  return {status: 'guarded'};
 }
 
-/** Example: loadImages(term, true, ImageAddon) protects the registered parser before output arrives. */
-export function loadImages<T extends {dispose(): void}>(
+/** Load image support and protect the registered Sixel handler before output.
+ *
+ * @param terminal - Terminal receiving the add-on.
+ * @param enabled - Whether the user's imageSupport setting is enabled.
+ * @param Images - Add-on constructor, injected to keep this composition testable.
+ * @param options - Optional bounds and a bounded diagnostic sink.
+ * @returns The explicit image-support setup outcome.
+ *
+ * @example
+ * loadImages(terminal, true, ImageAddon); // {status: 'loaded'}
+ */
+export function loadImages<T extends DisposableAddon>(
   terminal: {loadAddon(addon: T): void},
   enabled: boolean,
-  Images: new (options: {pixelLimit: number}) => T
-): void {
-  if (!enabled) return;
-  const images = new Images({pixelLimit: sixelPixelLimit});
+  Images: SixelAddonConstructor<T>,
+  options: SixelLoadOptions = {}
+): SixelLoadResult {
+  if (!enabled) return {status: 'disabled'};
+
+  const limits = options.limits ?? DEFAULT_SIXEL_LIMITS;
+  const images = new Images({pixelLimit: limits.pixels});
   terminal.loadAddon(images);
-  protectImages(images);
+
+  const protection = protectImages(images, options);
+  if (protection.status === 'unsupported') {
+    images.dispose();
+    return protection;
+  }
+  return {status: 'loaded'};
 }

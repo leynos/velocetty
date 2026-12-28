@@ -1,0 +1,44 @@
+/** @file Exercise the real xterm and image add-on parser behind a child timeout. */
+import {expect, test} from 'bun:test';
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import type {SixelDiagnostic} from '../../lib/utils/sixel-handler-adapter';
+
+type ParserObservation = Readonly<{
+  loadStatus: string;
+  beforeInvalid: {x: number; y: number};
+  afterInvalid: {x: number; y: number};
+  paintsAfterInvalid: number;
+  paintsAfterNormal: number;
+  diagnostics: ReadonlyArray<SixelDiagnostic>;
+}>;
+
+test('a bounded real-parser Sixel leaves cursor work bounded and keeps images available', () => {
+  const probePath = path.resolve(import.meta.dir, '../testUtils/sixel-real-parser-probe.ts');
+  const child = spawnSync(process.execPath, [probePath], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    maxBuffer: 4096,
+    timeout: 5000
+  });
+
+  expect(child.error).toBeUndefined();
+  expect(child.status).toBe(0);
+  // SAFETY: The child probe serializes this exact object before it exits.
+  const observation = JSON.parse(child.stdout.trim()) as ParserObservation;
+
+  expect(observation.loadStatus).toBe('loaded');
+  expect(observation.afterInvalid.y).toBe(observation.beforeInvalid.y);
+  expect(observation.afterInvalid.x).toBe(observation.beforeInvalid.x + 1);
+  expect(observation.paintsAfterInvalid).toBe(1);
+  expect(observation.paintsAfterNormal).toBe(2);
+  expect(observation.diagnostics).toEqual([
+    {
+      category: 'empty-or-oversized-raster',
+      axisLimit: 8,
+      widthRejected: true,
+      heightRejected: true,
+      pixelBudgetRejected: false
+    }
+  ]);
+});

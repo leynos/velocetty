@@ -2498,13 +2498,24 @@ executes the emitted JavaScript.
 
 ## Sixel image limits
 
-With image support enabled, the decoder has a 16,777,216 pixel budget. The
-renderer accepts only positive integer widths and heights up to 4096 pixels
-each. It discards an empty or oversized raster before allocating a canvas or
-advancing the cursor. This intentionally removes blank sixel cursor movement.
+The terminal renderer must load image support through `loadImages()` in
+`lib/utils/sixel-bounds.ts`. Constructing `ImageAddon` directly bypasses its
+Sixel guard. The numeric policy lives in `lib/utils/sixel-raster-policy.ts`;
+the private xterm-addon-image 0.5 registry and finalizer adapter lives in
+`lib/utils/sixel-handler-adapter.ts`.
 
-The adapter in `lib/utils/sixel-bounds.ts` relies on xterm-addon-image 0.5
-registering its sixel handler by identity. If the registry is missing, it
-disposes the addon. Recheck this private boundary during the #319 and #321
-upgrades. Run the sixel bounds unit tests and the Electron renderer CSP test to
-confirm ordinary images still render.
+With image support enabled, the decoder has a 16,777,216-pixel budget. The
+renderer accepts only positive integer widths and heights up to 4096 pixels
+each. It releases an empty or oversized raster before canvas creation or cursor
+advancement. This intentionally removes blank Sixel cursor movement.
+
+The adapter relies on xterm-addon-image 0.5 registering its Sixel handler by
+identity. If the registry contract is unavailable, `loadImages()` reports
+`registry-contract-mismatch`, disposes the add-on, and leaves image support
+disabled for that terminal. Repeated invalid rasters report
+`empty-or-oversized-raster` at most once per handler; registry mismatches are
+reported at most once per add-on. These diagnostics contain only bounded
+categories, limit values, and rejection flags. Recheck this private boundary
+during the #319 and #321 upgrades. Run the Sixel bounds unit and property
+tests, the real-parser probe, and the Electron renderer CSP test to confirm
+ordinary images still render.
