@@ -107,13 +107,19 @@ The audit rejects duplicate targets and malformed manifests with exit 2. Exit 1
 reports holds, including missing trials, failed checks and missing performance
 evidence. Exit 0 clears automated checks only. Review manual observations and
 package identity before a release decision. An `observed` row covers only its
-static display and scripted zoom checks.
+static display and scripted zoom checks. An `unsupported` row records a
+platform limit and still holds the automated decision. An operator must review
+the reason before changing the set of required cases.
 
 - Compare physical dimensions to negotiated scale, allowing one pixel of
   rounding at fractional scales. Check each renderer's grid bytes, cell digest
   and backing separately. Compare three static frames per trial. The maximum
   repeated difference sets the tolerance. Reject a doubled 1× control at 2× and
-  a stale zoom frame beyond that tolerance.
+  a stale zoom frame beyond that tolerance. Preserve `enlarged.png` and
+  `scale-stale.png` alongside the native frames. The audit decodes each image
+  and checks the reported differences against their pixels. The stale crop
+  simulates a scaling error by resampling an earlier capture. It cannot
+  establish whether an actual retained atlas would pass or fail.
 - Require exact RGB equality over a preselected host crop covering at least
   half the app frame with at least one horizontal colour change per column on
   average. No alignment search, resampling or colour correction occurs.

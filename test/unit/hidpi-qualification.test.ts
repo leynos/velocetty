@@ -3,7 +3,8 @@ import {expect, test} from 'bun:test';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {checklist, expand, key, manifest, regressions, trial} from '../replay/hidpi/qualification/matrix';
+import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
+import {checkZoomSequence} from '../replay/hidpi/qualification/inspect';
 import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
 import {fourPane} from '../replay/hidpi/qualification/workload';
 import {grid} from '../replay/hidpi/grid';
@@ -93,6 +94,31 @@ function temporaryFolder() {
     }
   };
 }
+
+test('the zoom audit accepts each explicit matrix platform default sequence', () => {
+  const defaults = {
+    'linux-wayland': 1.2,
+    'linux-x11': 1.2,
+    wslg: 1.2,
+    windows: 1,
+    macos: 1
+  } satisfies Record<(typeof platforms)[number], number>;
+
+  for (const platform of platforms) {
+    const initial = defaults[platform];
+    const observed = [initial, initial / 1.2, initial, initial / 1.2, initial];
+    expect(() => checkZoomSequence(platform, initial, observed)).not.toThrow();
+  }
+});
+
+test('the zoom audit rejects wrong platform defaults and mismatched transitions', () => {
+  const linuxSequence = [1.2, 1, 1.2, 1, 1.2];
+  const windowsSequence = [1, 1 / 1.2, 1, 1 / 1.2, 1];
+
+  expect(() => checkZoomSequence('windows', 1.2, linuxSequence)).toThrow('Unexpected platform default zoom');
+  expect(() => checkZoomSequence('linux-wayland', 1, windowsSequence)).toThrow('Unexpected platform default zoom');
+  expect(() => checkZoomSequence('windows', 1, [1, 1, 1, 1, 1])).toThrow('Missing zoom transition');
+});
 
 test('the CLI holds incomplete audits and rejects contradictory manifests', () => {
   using root = temporaryFolder();
