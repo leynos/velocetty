@@ -1072,7 +1072,7 @@ that exits quickly never triggers a shell retry. `bindWindowActivation` in
 process-queue binding and ordered RPC-init delivery. `newWindow` supplies the
 window-specific session and UI callbacks. Startup passes debug flags and the
 identifier generator through named window options. The registry uses
-`trackWindow` in `app/window-tracking.ts` to clean up closed windows.
+`trackBrowserWindow` in `app/window-tracking.ts` to clean up closed windows.
 
 In `app/desktop-opens.ts`, `registerOsEvents` routes the launch argument and
 subsequent OS events through the same queue. The window gate distinguishes

@@ -26,6 +26,7 @@ export type OpenRouteResult =
     }>;
 
 export type OpenQueueDiagnostics = Readonly<{
+  deliveryFailed: (failure: Extract<OpenRouteResult, {kind: 'failed'}>) => void;
   measureLaunch: (command: () => void) => void;
   failed: (error: unknown) => void;
   queued: (count: number) => void;
@@ -37,6 +38,15 @@ export type OpenQueueDependencies<Handle> = Readonly<{
   createWindow: (open: Open<Handle>) => WindowCreationResult;
   diagnostics: OpenQueueDiagnostics;
 }>;
+
+function invoke<Handle>(open: Open<Handle>, window: Handle): OpenRouteResult {
+  try {
+    open(window);
+    return {kind: 'delivered'};
+  } catch (error) {
+    return {kind: 'failed', reason: 'activation-delivery-failed', error};
+  }
+}
 
 /** Example: an early request returns `queued/startup` until a window is available. */
 export function createOpenQueue<Handle extends object>({
@@ -88,12 +98,7 @@ export function createOpenQueue<Handle extends object>({
       diagnostics.queued(target.waiting.length);
       return {kind: 'queued', phase: 'awaiting-document', count: target.waiting.length};
     }
-    try {
-      open(window);
-      return {kind: 'delivered'};
-    } catch (error) {
-      return {kind: 'failed', reason: 'activation-delivery-failed', error};
-    }
+    return invoke(open, window);
   }
 
   function route(open: Open<Handle>): OpenRouteResult {
@@ -139,7 +144,10 @@ export function createOpenQueue<Handle extends object>({
       next = undefined;
       const waiting = target.waiting ?? [];
       target.waiting = undefined;
-      for (const open of [...first, ...waiting]) open(window);
+      for (const open of [...first, ...waiting]) {
+        const result = invoke(open, window);
+        if (result.kind === 'failed') diagnostics.deliveryFailed(result);
+      }
     };
   }
 

@@ -159,19 +159,26 @@ test('desktop counters distinguish receipt from an unsuccessful launch', () => {
   }
 });
 
-test('a failed file delivery does not interrupt the next activation', () => {
-  const {app, window, received, warnings, bind, open} = desktop('darwin', []);
-  bind()();
-  window.rpc.emit = () => {
-    throw new TypeError('private path');
-  };
-  app.emit('open-file', {preventDefault() {}}, 'first');
-  open('ssh://second.invalid');
-  expect(received).toEqual(['default', 'second.invalid']);
-  expect(warnings).toEqual([
-    ['[desktop-open]', {category: 'window-open-failed', reason: 'activation-delivery-failed', kind: 'TypeError'}]
-  ]);
-});
+for (const phase of ['cold', 'waiting', 'ready'] as const) {
+  test(`a failed ${phase} file delivery does not interrupt the next activation`, () => {
+    const {app, window, received, warnings, bind, open} = desktop('darwin', []);
+    const ready = phase === 'cold' ? undefined : bind();
+    if (phase === 'ready') ready?.();
+    window.rpc.emit = () => {
+      throw new TypeError('private path');
+    };
+    app.emit('open-file', {preventDefault() {}}, 'first');
+    open('ssh://second.invalid');
+    if (phase !== 'ready') {
+      expect(received).toEqual([]);
+      (ready ?? bind())();
+    }
+    expect(received).toEqual(phase === 'cold' ? ['second.invalid'] : ['default', 'second.invalid']);
+    expect(warnings).toEqual([
+      ['[desktop-open]', {category: 'window-open-failed', reason: 'activation-delivery-failed', kind: 'TypeError'}]
+    ]);
+  });
+}
 
 for (const [reason, kind] of [
   ['window-creation-unavailable', 'unavailable'],

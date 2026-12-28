@@ -81,7 +81,10 @@ export function registerDesktopOpens(
   const queue = createOpenQueue({
     getLastFocusedWindow: gate.getLastFocusedWindow,
     createWindow: gate.createWindow,
-    diagnostics: createDesktopQueueDiagnostics(services)
+    diagnostics: {
+      ...createDesktopQueueDiagnostics(services),
+      deliveryFailed: (result) => reportRouteFailure(result, services.log)
+    }
   });
   const routes = createDesktopActivationRoutes({
     queue,

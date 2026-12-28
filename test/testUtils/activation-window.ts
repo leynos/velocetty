@@ -15,6 +15,9 @@ export const quietQueueDiagnostics = {
   measureLaunch: (command: () => void) => command(),
   queued() {},
   delivered() {},
+  deliveryFailed(failure: unknown) {
+    throw new Error('Unexpected queued delivery failure', {cause: failure});
+  },
   failed(error: unknown) {
     throw error;
   }

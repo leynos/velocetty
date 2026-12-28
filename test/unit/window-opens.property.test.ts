@@ -28,6 +28,9 @@ function harness() {
       measureLaunch: (command) => command(),
       failed: () => received.push('error'),
       queued: () => {},
+      deliveryFailed: (failure: unknown) => {
+        throw new Error('Unexpected delivery failure', {cause: failure});
+      },
       delivered: () => {}
     }
   });
