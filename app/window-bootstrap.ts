@@ -94,8 +94,7 @@ function registerOpenPathHandler(
   });
 }
 
-/** Example: call once before creating windows, alongside clipboard registration. */
-export function registerWindowBootstrap(ports: WindowBootstrapPorts, warn: RendererWarning = warnRenderer) {
+function registerBootstrapQuery(ports: WindowBootstrapPorts, warn: RendererWarning) {
   ports.ipcMain.on(windowChannels.bootstrap, (event, ...args: unknown[]) => {
     if (!ports.ownsDocument(event) || args.length > 0) {
       warn(windowChannels.bootstrap, args.length > 0 ? 'invalid-arguments' : 'unregistered-document', event.sender.id);
@@ -111,6 +110,9 @@ export function registerWindowBootstrap(ports: WindowBootstrapPorts, warn: Rende
       deprecated: ports.getDeprecatedConfig()
     };
   });
+}
+
+function registerBellQuery(ports: WindowBootstrapPorts, warn: RendererWarning) {
   ports.ipcMain.handle(windowChannels.bell, async (event, ...args: unknown[]) => {
     if (!ports.ownsDocument(event) || args.length > 0) {
       warn(windowChannels.bell, args.length > 0 ? 'invalid-arguments' : 'unregistered-document', event.sender.id);
@@ -119,6 +121,12 @@ export function registerWindowBootstrap(ports: WindowBootstrapPorts, warn: Rende
     const file = ports.getDecoratedConfig(ports.profile(event.sender)).bellSoundURL;
     return readWindowBell(file, ports.readFile, windowWarning(event.sender.id, warn));
   });
+}
+
+/** Example: call once before creating windows, alongside clipboard registration. */
+export function registerWindowBootstrap(ports: WindowBootstrapPorts, warn: RendererWarning = warnRenderer) {
+  registerBootstrapQuery(ports, warn);
+  registerBellQuery(ports, warn);
   registerOpenPathHandler(
     ports,
     windowChannels.inspectOpenPath,

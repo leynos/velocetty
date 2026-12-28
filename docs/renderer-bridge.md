@@ -22,6 +22,13 @@ process checks the sending document, frame and arguments before dispatch. A
 shell and its arguments come from the configured profile. A decorator cannot
 supply a replacement shell to a session request.
 
+Dispatching `SESSION_SET_CWD` still updates renderer state. It no longer
+chooses the working directory for new sessions, tabs or splits. Remove any
+dependency on that side effect. Configure the profile’s working directory or
+enable `preserveCWD` for the main process to resolve the active session’s
+directory. An explicit directory launch requires a one-use grant from an
+operating-system open request for that window.
+
 Only install trusted plugins. Main-process hooks still run with the privileges
 of the application. Decorators share the terminal document and its
 capabilities, including terminal input and clipboard operations. Isolation

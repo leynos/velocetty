@@ -6,9 +6,11 @@
  * launch adapter; both paths announce and clean up the same decorated session.
  * Session input follows the same registry.
  */
+import {createSessionWithDirectoryGrant} from './session-directory-grant';
+import {resolveSessionOptions, type SessionOptions} from './window-session-options';
 import {registerLocalSessions} from './window-events';
 import type {SshLaunch} from '../openssh-adapter';
-import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
+import type {MainEvents, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
 import {warnRenderer, type RendererWarning} from '../renderer-warning';
 import type {configOptions} from '@shared/types/config';
 import {createSessionInputHandler, type SessionInputPorts} from './session-input';
@@ -37,13 +39,6 @@ type WindowPty = DropSession & {
   resize(size: {cols: number; rows: number}): void;
 };
 
-type SessionOptions = sessionExtraOptions & {
-  kind?: 'ssh';
-  shell?: string;
-  shellArgs?: string[];
-  uid: SessionId;
-  profile: ProfileId;
-};
 export type SessionPorts<S extends WindowPty> = {
   nextId(): string;
   takeDirectory(path: string): boolean;
@@ -99,45 +94,14 @@ function sessionOptions<S extends WindowPty>(window: WindowSessions<S>, options:
     },
     ports.paths
   );
-  return ports.decorate({
-    cwd: cwd || fallback,
-    splitDirection: undefined,
-    shell,
-    shellArgs: [...shellArgs],
-    ...options,
-    profile,
-    uid
-  });
-}
-
-function createSessionWithDirectoryGrant<S extends WindowPty>(
-  ports: Pick<SessionPorts<S>, 'takeDirectory' | 'restoreDirectory' | 'create'>,
-  options: SessionOptions,
-  directory: string | undefined,
-  warn: RendererWarning
-) {
-  if (directory !== undefined && !ports.takeDirectory(directory)) {
-    warn('window:event', 'directory-not-granted');
-    throw new InvalidSessionExtraOptionsError('Directory was not opened by this window');
-  }
-  try {
-    return ports.create(options);
-  } catch (error) {
-    // A failed PTY factory must not burn a one-shot directory launch grant.
-    if (directory !== undefined) {
-      ports.restoreDirectory(directory);
-      warn('window:event', 'pty-creation-failed');
-    }
-    throw error;
-  }
+  return ports.decorate(resolveSessionOptions(options, {cwd: cwd || fallback, shell, shellArgs, profile, uid}));
 }
 
 function requestedSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
   const {sessions} = window;
   // Correlation belongs to the renderer request, outside decorated PTY options.
   const {requestId, ...launch} = parseSessionExtraOptions(request);
-  const decorated = sessionOptions(window, launch);
-  const options = decorated;
+  const options = sessionOptions(window, launch);
   const {uid} = options;
   if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
   return {options, directory: launch.cwd, requestId};
@@ -201,7 +165,7 @@ export function registerWindowSessions<S extends WindowPty>(window: WindowSessio
   rpc.on('info renderer', ports.rendererInfo);
   return {
     startLocalSession: () => start({}),
-    createOptions: () => requestedSession(window, {}).options,
+    mintSessionOptions: () => requestedSession(window, {}).options,
     createSession: (options: SessionOptions & SshLaunch) => ports.create(options),
     attachSession: (session: S, options: SessionOptions & SshLaunch) =>
       announceSession(window, session, {options, directory: undefined, requestId: undefined})

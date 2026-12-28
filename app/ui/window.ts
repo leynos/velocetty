@@ -170,7 +170,7 @@ export function newWindow({
         sessionRuntime,
         readLiveSessionCount: () => sessions.size,
         startLocalSession: sessionFactory.startLocalSession,
-        createSessionOptions: sessionFactory.createOptions,
+        createSessionOptions: sessionFactory.mintSessionOptions,
         createSession: sessionFactory.createSession,
         attachSession: sessionFactory.attachSession
       },

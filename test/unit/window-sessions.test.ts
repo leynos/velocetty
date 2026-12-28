@@ -329,7 +329,7 @@ test('overlapping SSH opens own distinct PTYs without waiting for file-session o
     build: (destination) => buildLaunch(destination, '/usr/bin/ssh'),
     startupExit: () => {}
   })({
-    createOptions: sessionFactory.createOptions,
+    createOptions: sessionFactory.mintSessionOptions,
     createSession: sessionFactory.createSession,
     attachSession: sessionFactory.attachSession,
     failed: () => {}
