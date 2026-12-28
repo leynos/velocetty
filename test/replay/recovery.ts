@@ -3,8 +3,6 @@
  * run.ts selects a scenario from surfaces.ts. Retain every observation before
  * enforcing the pressure.ts limits and image comparison.
  */
-import {writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
 import {assertFrame, fingerprint, mismatch} from './compare';
 import {recoveryEvidence, retainContextEvidence, type Observations} from './recovery-evidence';
@@ -17,6 +15,7 @@ import {snapshot, resetProbe} from './probe';
 import {deliverSchedule, waitForParser} from './pty';
 import {hide, type RecoveryMode} from './surfaces';
 import {assertPressure, sampleContexts, sampledPeak} from './pressure';
+import type {PtyFiles} from './pty-files';
 
 type Input = {
   app: ElectronApplication;
@@ -26,6 +25,8 @@ type Input = {
   trace: Buffer;
   destination: string;
   now: () => number;
+  rendererUtilsPath: string;
+  ptyFiles: PtyFiles;
 };
 
 async function readFrame(page: Page) {
@@ -35,14 +36,19 @@ async function readFrame(page: Page) {
   return {image, state, signature: fingerprint(state, digest(image))};
 }
 
-async function runReferenceReplay({page, home, trace}: Input, reset: typeof resetProbe, send: typeof deliverSchedule) {
+async function runReferenceReplay(
+  {page, home, trace, ptyFiles}: Input,
+  reset: typeof resetProbe,
+  send: typeof deliverSchedule
+) {
   await reset(page);
   await paint(page);
-  await send(page, home, trace, {start: 0, end: trace.length});
+  await send(page, home, trace, {start: 0, end: trace.length, io: ptyFiles});
   return readFrame(page);
 }
 
-function checkDelivery(state: Awaited<ReturnType<typeof snapshot>>) {
+type DeliveryEvidence = {writes: readonly {data: string}[]; lines: readonly {text: string}[]};
+function checkDelivery(state: DeliveryEvidence) {
   const data = Buffer.from(state.writes.map((sample) => sample.data).join(''));
   if (digest(data) !== manifest.rawBytes.sha256) throw new Error('Recovery delivery mismatch');
   if (
@@ -69,7 +75,12 @@ async function driveScenario(input: Input, journal: Journal, data: Observations)
   // Restore on PTY writer completion. Parser backlog and the production
   // presentation deadline must remain observable during recovery.
   await journal.stage('delivery', {contexts, panes});
-  const delivery = deliverSchedule(page, home, trace, {start: 0, end: trace.length, barrier: 'writer'});
+  const delivery = deliverSchedule(page, home, trace, {
+    start: 0,
+    end: trace.length,
+    barrier: 'writer',
+    io: input.ptyFiles
+  });
   const pressure =
     mode === 'over-pool'
       ? await sampleContexts(delivery, data.delivery, read)
@@ -89,7 +100,7 @@ async function driveScenario(input: Input, journal: Journal, data: Observations)
 }
 
 async function settle(
-  {page, app, now}: Input,
+  {page, app, now, rendererUtilsPath}: Input,
   restoring: ReturnType<typeof sampleRestoreFrames>,
   start: number,
   {journal, data}: {journal: Journal; data: Observations}
@@ -101,7 +112,7 @@ async function settle(
   await journal.image('', recovered.image);
   await journal.stage('telemetry');
   const counts = await settledContexts(
-    () => Promise.all([liveContexts(page), metadata(app)]),
+    () => Promise.all([liveContexts(page), metadata(app, rendererUtilsPath)]),
     () => paint(page),
     data.pairs
   );
@@ -133,7 +144,6 @@ export function recoveryDecision(
   };
 }
 
-type Scenario = Awaited<ReturnType<typeof driveScenario>>;
 /** Example: a registration reported without a matching mounted pane flags a telemetry mismatch. */
 export function recoveryTelemetry(
   environment: {fallbacks: Record<string, number>; contexts: {current: number}},
@@ -180,8 +190,14 @@ export function buildRecoveryReport<S extends RecordedScenario, R extends Record
   return {report, recovered, reference};
 }
 
-type Measurement = ReturnType<typeof buildRecoveryReport<Scenario, Awaited<ReturnType<typeof runReferenceReplay>>>>;
-function checkRecovery({report, recovered, reference}: Measurement) {
+type RecoveryVerdict = {
+  report: Parameters<typeof assertPressure>[0];
+  recovered: {state: DeliveryEvidence; signature: Signature};
+  reference: {state: DeliveryEvidence; signature: Signature};
+};
+
+/** Example: a two-context sample rejects a recovery even when its final frame matches. */
+export function verifyRecoveryVerdict({report, recovered, reference}: RecoveryVerdict) {
   const {mode} = report;
   checkDelivery(recovered.state);
   checkDelivery(reference.state);
@@ -214,8 +230,9 @@ export async function recovery(input: Input) {
     await journal.stage('comparison', {restoreCounts, pairs});
     const fonts = await mountAndRemoveFontSample(input.page);
     const measurement = buildRecoveryReport(input.mode, fonts, scenario, reference);
-    await writeFile(path.join(input.destination, `${input.mode}.json`), JSON.stringify(measurement.report));
-    checkRecovery(measurement);
+    // Retain the measured report even when a later verdict rejects it.
+    await journal.report(measurement.report);
+    verifyRecoveryVerdict(measurement);
     await journal.stage('complete');
     return measurement.report;
   });

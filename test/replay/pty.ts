@@ -3,7 +3,6 @@
  * run.ts and recovery.ts use the same handshake with writer.ts to isolate timed
  * input from shell startup and echo.
  */
-import {copyFile, readFile, symlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Page} from 'playwright';
 import {waitForRendererReady} from '../e2e/electron-e2e-helpers';
@@ -12,37 +11,39 @@ import {files, parseEmissions, assertPacing, type Request} from './protocol';
 import {installProbe, parsedThrough} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import {cuts, previousDeadline} from './schedule';
+import type {PtyFiles} from './pty-files';
 
-/** Example: prepare(page, profile.tempHome) starts the reader in the default 12 by 4 fixture. */
-export async function prepare(page: Page, home: string, size?: {columns: number; rows: number} | null) {
+/** Example: prepare(page, profile.tempHome, null, localPtyFiles) starts the default fixture. */
+export async function prepare(page: Page, home: string, size: {columns: number; rows: number} | null, io: PtyFiles) {
   await waitForRendererReady(page, 45_000);
   await page.locator('.xterm').first().click();
-  await copyFile(new URL('writer.ts', import.meta.url), path.join(home, 'writer.ts'));
-  await copyFile(new URL('protocol.ts', import.meta.url), path.join(home, 'protocol.ts'));
-  await copyFile(new URL('schedule.ts', import.meta.url), path.join(home, 'schedule.ts'));
-  await symlink(process.execPath, path.join(home, 'bun'));
+  await io.copyFile(new URL('writer.ts', import.meta.url), path.join(home, 'writer.ts'));
+  await io.copyFile(new URL('protocol.ts', import.meta.url), path.join(home, 'protocol.ts'));
+  await io.copyFile(new URL('schedule.ts', import.meta.url), path.join(home, 'schedule.ts'));
+  await io.symlink(io.executablePath, path.join(home, 'bun'));
   await page.keyboard.insertText(
     `stty -echo -opost; while true; do if test -f "$HOME/${files.go}"; then if test -f "$HOME/${files.requests}"; then "$HOME/bun" "$HOME/writer.ts"; else cat "$HOME/${files.block}"; fi; rm "$HOME/${files.go}"; fi; sleep 0.02; done`
   );
   await page.keyboard.press('Enter');
-  await writeFile(path.join(home, files.block), 'BAUD-PROBE');
-  await writeFile(path.join(home, files.go), '');
-  await waitForCondition(
-    async () => !(await Bun.file(path.join(home, files.go)).exists()),
-    10_000,
-    'PTY handshake timed out'
-  );
+  await io.writeFile(path.join(home, files.block), 'BAUD-PROBE');
+  await io.writeFile(path.join(home, files.go), '');
+  await waitForCondition(async () => !(await io.exists(path.join(home, files.go))), 10_000, 'PTY handshake timed out');
   await waitForFit(page);
   await installProbe(page, size);
 }
 
-/** Example: deliver(page, home, block, block.length) awaits the first parser acknowledgement. */
-export async function deliver(page: Page, home: string, bytes: Buffer, offset: number | null) {
-  await writeFile(path.join(home, files.block), bytes);
-  await writeFile(path.join(home, files.go), '');
+/** Example: deliver(page, home, block, {offset: block.length, io}) awaits parser acknowledgement. */
+export async function deliver(
+  page: Page,
+  home: string,
+  bytes: Buffer,
+  {offset, io}: {offset: number | null; io: PtyFiles}
+) {
+  await io.writeFile(path.join(home, files.block), bytes);
+  await io.writeFile(path.join(home, files.go), '');
   if (offset !== null) await waitForParser(page, offset);
   await waitForCondition(
-    async () => !(await Bun.file(path.join(home, files.go)).exists()),
+    async () => !(await io.exists(path.join(home, files.go))),
     10_000,
     'PTY acknowledgement missing'
   );
@@ -53,14 +54,14 @@ export async function waitForParser(page: Page, offset: number) {
   await waitForCondition(() => parsedThrough(page, offset), 10_000, 'Parser checkpoint timed out');
 }
 
-/** Example: deliverSchedule(page, home, trace, {start: 0, end: 21}) stops at the first manifest barrier. */
+/** Example: deliverSchedule(page, home, trace, {start: 0, end: 21, io}) stops at a barrier. */
 export async function deliverSchedule(
   page: Page,
   home: string,
   trace: Buffer,
-  range: {start: number; end: number; barrier?: 'writer' | 'parser'}
+  range: {start: number; end: number; barrier?: 'writer' | 'parser'; io: PtyFiles}
 ) {
-  const {start, end} = range;
+  const {start, end, io} = range;
   const requested = cuts(manifest.chunks, start, end);
   const previousAtMs = previousDeadline(manifest.chunks, start);
   const reply = await sendRequests({
@@ -69,14 +70,15 @@ export async function deliverSchedule(
     trace,
     requested,
     previousAtMs,
-    offset: range.barrier === 'writer' ? null : end
+    offset: range.barrier === 'writer' ? null : end,
+    io
   });
   const emitted = parseEmissions(reply, requested);
   assertPacing(emitted, previousAtMs);
   return {
     requested,
     emitted,
-    shellLocale: JSON.parse(await readFile(path.join(home, 'locale'), 'utf8'))
+    shellLocale: JSON.parse(await io.readText(path.join(home, 'locale')))
   };
 }
 
@@ -86,7 +88,8 @@ async function sendRequests({
   trace,
   requested,
   previousAtMs,
-  offset
+  offset,
+  io
 }: {
   page: Page;
   home: string;
@@ -94,10 +97,11 @@ async function sendRequests({
   requested: Request[];
   previousAtMs: number;
   offset: number | null;
+  io: PtyFiles;
 }) {
-  await writeFile(path.join(home, files.requests), JSON.stringify({chunks: requested, previousAtMs}));
-  await deliver(page, home, trace, offset);
-  return readFile(path.join(home, files.emissions), 'utf8');
+  await io.writeFile(path.join(home, files.requests), JSON.stringify({chunks: requested, previousAtMs}));
+  await deliver(page, home, trace, {offset, io});
+  return io.readText(path.join(home, files.emissions));
 }
 
 /** Example: waitForFit(page) lets the mounted pane finish its 500 ms ResizeObserver debounce. */

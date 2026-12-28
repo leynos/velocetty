@@ -28,13 +28,14 @@ export function recoveryEvidence(destination: string, mode: RecoveryMode) {
     await rename(`${progress}.new`, progress);
   };
   const image = async (suffix: string, data: Buffer) => writeFile(path.join(destination, `${mode}${suffix}.png`), data);
+  const report = (value: unknown) => writeFile(path.join(destination, `${mode}.json`), JSON.stringify(value));
   const sample = async ({hash, elapsed, image: data}: Sample) => {
     if (samples.length >= 8) throw new Error('Recovery sample limit exceeded');
     await image(`-sample-${samples.length}`, data);
     samples.push({hash, elapsed});
     await stage('restore');
   };
-  return {stage, sample, image};
+  return {stage, sample, image, report};
 }
 
 /** Example: retainContextEvidence saves the latest bounded counts even when a parser timeout aborts recovery. */

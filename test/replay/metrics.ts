@@ -5,11 +5,10 @@
  */
 import type {ElectronApplication, Page} from 'playwright';
 import {readFontOptions} from './probe';
-import path from 'node:path';
 import {z} from 'zod';
 
-/** Example: metadata(app) includes the app's context and long-frame counters. */
-export function metadata(app: ElectronApplication) {
+/** Example: metadata(app, rendererUtilsPath) includes context and long-frame counters. */
+export function metadata(app: ElectronApplication, rendererUtilsPath: string) {
   return app.evaluate(({app: electron, screen, BrowserWindow}, modulePath) => {
     const load = process.getBuiltinModule('node:module').createRequire(modulePath);
     const metrics: typeof import('../../app/utils/renderer-utils') = load(modulePath);
@@ -32,7 +31,7 @@ export function metadata(app: ElectronApplication) {
       timings: metrics.getAggregatedRendererRuntimeMetrics(),
       batching: metrics.getPtyBatchingThresholdMetrics()
     };
-  }, path.resolve('dist/app/utils/renderer-utils.js'));
+  }, rendererUtilsPath);
 }
 
 /** Example: mountAndRemoveFontSample(page) resolves the terminal font stack against representative trace glyphs. */

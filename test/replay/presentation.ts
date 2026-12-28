@@ -54,16 +54,22 @@ export async function sampleDelivery<T>(page: Page, write: Promise<T>, now: () =
 
 /** Example: captureFrame(page, hash) reads the settled frame and any preceding delayed image. */
 export async function captureFrame(page: Page, accepted: readonly string[]) {
-  await paint(page);
-  const first = await picture(page);
+  return captureUntilCurrent(async () => {
+    await paint(page);
+    return picture(page);
+  }, accepted);
+}
+
+/** Example: two stale reads followed by a current frame require three attempts. */
+export async function captureUntilCurrent(read: () => Promise<Buffer>, accepted: readonly string[]) {
+  const first = await read();
   const delayed = isDelayedFrame(digest(first), accepted);
   let latest = first;
   let attempts = 1;
   // A parser-complete buffer can still be waiting for a compositor frame.
   // Keep the exact pixel oracle and bound the observation window.
   while (isDelayedFrame(digest(latest), accepted) && attempts < 12) {
-    await paint(page);
-    latest = await picture(page);
+    latest = await read();
     attempts += 1;
   }
   return {first, latest, delayed, attempts, picture: digest(latest)};

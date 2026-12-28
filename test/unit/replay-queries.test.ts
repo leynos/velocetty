@@ -161,7 +161,10 @@ test('metadata reads the renderer counters without changing them', async () => {
     const application = z
       .custom<ElectronApplication>((candidate) => z.object({evaluate: z.function()}).safeParse(candidate).success)
       .parse(app);
-    expect(await metadata(application)).toMatchObject({...before, unownedWebGL: 1});
+    expect(await metadata(application, path.resolve('dist/app/utils/renderer-utils.js'))).toMatchObject({
+      ...before,
+      unownedWebGL: 1
+    });
     expect(state()).toEqual(before);
   } finally {
     resetRendererTracking();

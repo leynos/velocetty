@@ -20,13 +20,26 @@ test('the retained prefix, count and maximum describe the same history', () => {
   );
 });
 
+type Observation = {mounted: number; reported: number; unownedWebGL: number};
+const sameObservation = (left: Observation, right: Observation) =>
+  left.mounted === right.mounted && left.reported === right.reported && left.unownedWebGL === right.unownedWebGL;
+
 test('the first stable triple determines the final environment', async () => {
-  const sequence = fc.array(fc.integer({min: 0, max: 1}), {minLength: 12, maxLength: 12});
+  const pair = fc.record({
+    mounted: fc.nat({max: 2}),
+    reported: fc.nat({max: 2}),
+    unownedWebGL: fc.nat({max: 2})
+  });
+  const arbitrarySequence = fc.array(pair, {minLength: 12, maxLength: 12});
+  const stableSequence = fc
+    .tuple(fc.array(pair, {maxLength: 9}), pair)
+    .map(([prefix, stable]) => [...prefix, stable, stable, stable]);
+  const sequence = fc.oneof(arbitrarySequence, stableSequence);
   await fc.assert(
-    fc.asyncProperty(sequence, fc.constantFrom('mounted', 'reported', 'unownedWebGL'), async (values, key) => {
-      const pairs = values.map((value) => ({mounted: 1, reported: 1, unownedWebGL: 0, [key]: value}));
-      const end = values.findIndex(
-        (value, index) => index >= 2 && values[index - 2] === value && values[index - 1] === value
+    fc.asyncProperty(sequence, async (pairs) => {
+      const end = pairs.findIndex(
+        (value, index) =>
+          index >= 2 && sameObservation(pairs[index - 2], value) && sameObservation(pairs[index - 1], value)
       );
       let reads = 0;
       const result = settledContexts(

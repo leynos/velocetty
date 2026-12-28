@@ -3,7 +3,7 @@
  * The fast lane drives pty.ts and probe.ts through visible checkpoints. Manual runs
  * use recovery.ts or soak.ts for longer investigations.
  */
-import {captureFrame, digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
+import {digest, writeFinalNegativeControls, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
 import {metadata, mountAndRemoveFontSample, verifyVisualEnvironment} from './metrics';
 import {readFile} from 'node:fs/promises';
@@ -11,15 +11,17 @@ import path from 'node:path';
 import {_electron} from 'playwright';
 import type {ElectronApplication, Page} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
-import {verify, fingerprint} from './compare';
+import {verify, assertDeliveredPrefix, assertFinalSentinel} from './compare';
 import baseline from './baseline.json';
 import xterm from '../../node_modules/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
-import {liveContexts} from './contexts';
+import {writeCheckpoint} from './checkpoint-delivery';
+import {electronCheckpointReader, readCheckpointFrame, readCheckpointState} from './checkpoint-read';
 import {recovery} from './recovery';
-import {snapshot, resetProbe} from './probe';
+import {resetProbe} from './probe';
 import {deliverSchedule, prepare} from './pty';
+import {localPtyFiles, type PtyFiles} from './pty-files';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 import {repeatSoak} from './soak';
@@ -31,6 +33,9 @@ type RunOptions = {
   executablePath: string;
   entry: string;
   locale: string;
+  fontConfigPath: string;
+  rendererUtilsPath: string;
+  ptyFiles: PtyFiles;
   now: () => number;
   launchApp: typeof _electron.launch;
   readFixture: () => Promise<Buffer>;
@@ -47,80 +52,85 @@ type Session = {
   trace: Buffer;
   now: () => number;
   destination: string;
+  rendererUtilsPath: string;
+  ptyFiles: PtyFiles;
 };
 
-async function setup({launchApp, executablePath, entry, locale, createProfile}: RunOptions) {
+async function setup({launchApp, executablePath, entry, locale, fontConfigPath, createProfile}: RunOptions) {
   const profile = await createProfile();
-  await profile.seedFile({
-    configDir: profile.velocettyConfigDir,
-    fileName: 'config.json5',
-    contents: JSON.stringify({
-      config: {
-        shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc'],
-        fontFamily: 'DejaVu Sans Mono',
-        fontSize: 14,
-        webGLRenderer: true,
-        webGLRendererMaxContexts: 1
-      },
-      plugins: [],
-      localPlugins: []
-    })
-  });
-  const app = await launchApp({
-    executablePath,
-    args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', entry],
-    env: {
-      ...profile.env,
-      FONTCONFIG_FILE: path.resolve('test/replay/fonts.conf'),
-      LANG: locale,
-      LC_ALL: locale,
-      LC_CTYPE: locale,
-      RUN_E2E: '1'
-    }
-  }).catch(async (error: unknown) => {
+  try {
+    await profile.seedFile({
+      configDir: profile.velocettyConfigDir,
+      fileName: 'config.json5',
+      contents: JSON.stringify({
+        config: {
+          shell: '/bin/bash',
+          shellArgs: ['--noprofile', '--norc'],
+          fontFamily: 'DejaVu Sans Mono',
+          fontSize: 14,
+          webGLRenderer: true,
+          webGLRendererMaxContexts: 1
+        },
+        plugins: [],
+        localPlugins: []
+      })
+    });
+    const app = await launchApp({
+      executablePath,
+      args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', entry],
+      env: {
+        ...profile.env,
+        FONTCONFIG_FILE: fontConfigPath,
+        LANG: locale,
+        LC_ALL: locale,
+        LC_CTYPE: locale,
+        RUN_E2E: '1'
+      }
+    });
+    return {app, profile};
+  } catch (error) {
     await profile.cleanup();
     throw error;
-  });
-  return {app, profile};
-}
-
-/** Example: captureSamples(session) records images in memory until the caller archives them. */
-async function* captureSamples({page, home, trace, now}: Session, record: (value: unknown) => Promise<void>) {
-  await paint(page);
-  let start = 0;
-  for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
-    await record({id, stage: 'delivery'});
-    const delivery = await sampleDelivery(page, deliverSchedule(page, home, trace, {start, end: byteOffset}), now);
-    const state = await snapshot(page);
-    await record({id, stage: 'capture', delivery, state});
-    const delivered = Buffer.from(state.writes.map((sample) => sample.data).join(''));
-    if (digest(delivered) !== prefixSha256) throw new Error(`Delivery mismatch at ${id}`);
-    const expected = baseline.find((entry) => entry.id === id);
-    if (!expected) throw new Error(`Missing baseline for ${id}`);
-    const frame = await captureFrame(page, [
-      expected.signature.picture,
-      ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])
-    ]);
-    const signature = fingerprint(state, frame.picture);
-    yield {id, state, ...delivery, frame, signature, contexts: await liveContexts(page)};
-    start = byteOffset;
   }
 }
 
-// Persist each completed checkpoint before asking the generator for the next
-// one. A later writer failure must not discard the frames already observed.
-async function captureAndRetainPass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
+// Persist each completed checkpoint before driving the next PTY write. A
+// later writer failure must not discard the frames already observed.
+async function captureAndRetainPass(
+  {page, home, trace, now, ptyFiles}: Session,
+  evidence: ReturnType<typeof replayEvidence>
+) {
+  await paint(page);
+  let start = 0;
   const samples = [];
-  for await (const {frame, ...sample} of captureSamples(session, evidence.checkpoint)) {
-    samples.push({...sample, delayed: frame.delayed, picture: frame.picture});
-    await evidence.sample(sample.id, frame, samples);
+  for (const {id, byteOffset, prefixSha256} of manifest.expectedCheckpoints) {
+    await evidence.checkpoint({id, stage: 'delivery'});
+    const delivery = await writeCheckpoint(
+      page,
+      () => deliverSchedule(page, home, trace, {start, end: byteOffset, io: ptyFiles}),
+      sampleDelivery,
+      now
+    );
+    const state = await readCheckpointState(page, electronCheckpointReader);
+    await evidence.checkpoint({id, stage: 'capture', delivery, state});
+    assertDeliveredPrefix(state, prefixSha256, id);
+    const expected = baseline.find((entry) => entry.id === id);
+    if (!expected) throw new Error(`Missing baseline for ${id}`);
+    const {frame, signature, contexts} = await readCheckpointFrame(
+      page,
+      state,
+      [expected.signature.picture, ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])],
+      electronCheckpointReader
+    );
+    samples.push({id, state, ...delivery, signature, contexts, delayed: frame.delayed, picture: frame.picture});
+    await evidence.sample(id, frame, samples);
+    start = byteOffset;
   }
   return samples;
 }
 
 async function runSoak(session: Session, now: () => number, evidence: ReturnType<typeof replayEvidence>) {
-  const {page, app} = session;
+  const {page, app, rendererUtilsPath} = session;
   await evidence.startSoak();
   let hasCompletedCycle = false;
   await repeatSoak(
@@ -133,16 +143,9 @@ async function runSoak(session: Session, now: () => number, evidence: ReturnType
       verify(samples, baseline);
       hasCompletedCycle = true;
       const final = samples.at(-1)?.state;
-      if (
-        !final ||
-        !final.lines
-          .map((line) => line.text)
-          .join('')
-          .includes(manifest.finalSentinel)
-      )
-        throw new Error('Missing final sentinel');
+      assertFinalSentinel(final, manifest.finalSentinel);
       const elapsed = elapsedMs();
-      const metrics = await metadata(app);
+      const metrics = await metadata(app, rendererUtilsPath);
       return {
         elapsed,
         lag: final.writes.map((sample) => sample.lag),
@@ -156,8 +159,11 @@ async function runSoak(session: Session, now: () => number, evidence: ReturnType
   );
 }
 
-async function retainAndVerifyEnvironment({page, app}: Session, evidence: ReturnType<typeof replayEvidence>) {
-  const {display, viewport, angle} = await metadata(app);
+async function retainAndVerifyEnvironment(
+  {page, app, rendererUtilsPath}: Session,
+  evidence: ReturnType<typeof replayEvidence>
+) {
+  const {display, viewport, angle} = await metadata(app, rendererUtilsPath);
   const fonts = await mountAndRemoveFontSample(page);
   const scale = await page.evaluate(() => devicePixelRatio);
   const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
@@ -169,7 +175,7 @@ async function retainAndVerifyEnvironment({page, app}: Session, evidence: Return
 async function captureAndVerifyVisiblePass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
   const samples = await captureAndRetainPass(session, evidence);
   verify(samples, baseline);
-  const environment = await metadata(session.app);
+  const environment = await metadata(session.app, session.rendererUtilsPath);
   return {
     samples,
     environment,
@@ -178,24 +184,42 @@ async function captureAndVerifyVisiblePass(session: Session, evidence: ReturnTyp
   };
 }
 
+async function startReplay(options: RunOptions, evidence: ReturnType<typeof replayEvidence>) {
+  try {
+    const trace = await options.readFixture();
+    if (digest(trace) !== manifest.rawBytes.sha256) throw new Error('Fixture hash changed');
+    return {...(await setup(options)), trace};
+  } catch (error) {
+    await evidence.failure(options.mode, manifest.rawBytes, error);
+    throw error;
+  }
+}
+
 /** Example: runReplay(options) launches an isolated probe and retains the final or failed evidence. */
 export async function runReplay(options: RunOptions) {
   const {destination, mode, now} = options;
-  const trace = await options.readFixture();
-  if (digest(trace) !== manifest.rawBytes.sha256) throw new Error('Fixture hash changed');
   const evidence = replayEvidence(destination);
   await evidence.prepare();
-  const {app, profile} = await setup(options);
+  const {app, profile, trace} = await startReplay(options, evidence);
   try {
     const page = await app.firstWindow();
-    const session = {app, page, home: profile.tempHome, trace, destination, now};
+    const session = {
+      app,
+      page,
+      home: profile.tempHome,
+      trace,
+      destination,
+      now,
+      rendererUtilsPath: options.rendererUtilsPath,
+      ptyFiles: options.ptyFiles
+    };
     if (mode && mode !== '--soak') {
-      await prepare(page, session.home, null);
+      await prepare(page, session.home, null, session.ptyFiles);
       const report = await recovery({...session, mode});
       options.observe.recovery(report);
       return;
     }
-    await prepare(page, session.home, manifest.geometry);
+    await prepare(page, session.home, manifest.geometry, session.ptyFiles);
     const platformFonts = await retainAndVerifyEnvironment(session, evidence);
     if (mode === '--soak') {
       await runSoak(session, now, evidence);
@@ -226,6 +250,9 @@ if (import.meta.main) {
     executablePath: path.resolve('node_modules/electron/dist/electron'),
     entry: 'dist/app/e2e-entry.mjs',
     locale: 'C.UTF-8',
+    fontConfigPath: path.resolve('test/replay/fonts.conf'),
+    rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js'),
+    ptyFiles: localPtyFiles,
     now: () => performance.now(),
     launchApp: (options) => _electron.launch(options),
     readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url)),

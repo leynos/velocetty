@@ -10,9 +10,9 @@ import {writeSchedule} from '../replay/writer';
 import {observeRestore, recoveryDecision} from '../replay/recovery';
 import {assertPacing, type Emission, parseEmissions} from '../replay/protocol';
 import {test, expect} from 'bun:test';
-import {assertFrame, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
+import {assertFrame, assertFinalSentinel, fingerprint, mismatch, verify, ReplayMismatch} from '../replay/compare';
 import {cuts, previousDeadline, remainingDelay} from '../replay/schedule';
-import {isDelayedFrame} from '../replay/presentation';
+import {captureUntilCurrent, digest, isDelayedFrame} from '../replay/presentation';
 import {assertPressure} from '../replay/pressure';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 
@@ -50,6 +50,38 @@ test('the writer preserves the interval across a checkpoint pause', () => {
   expect(remainingDelay(44, previousDeadline(chunks, 2), 0)).toBe(4);
   expect(remainingDelay(44, previousDeadline(chunks, 2), 5)).toBe(0);
   expect(previousDeadline(chunks, 0)).toBe(0);
+});
+
+test('pacing rejects an interval jump even when both absolute drifts are allowed', () => {
+  const emissions = [
+    {offset: 0, length: 1, atMs: 40, sentMs: 38},
+    {offset: 1, length: 1, atMs: 44, sentMs: 61}
+  ];
+  expect(emissions.map(({atMs, sentMs}) => sentMs - atMs)).toEqual([-2, 17]);
+  expect(() => assertPacing(emissions, 0)).toThrow('timing mismatch');
+});
+
+test('frame capture stops at the first accepted picture or the twelfth read', async () => {
+  const stale = Buffer.from('stale');
+  const current = Buffer.from('current');
+  let reads = 0;
+  const settled = await captureUntilCurrent(async () => (++reads < 3 ? stale : current), [digest(current)]);
+  expect(settled).toMatchObject({first: stale, latest: current, delayed: true, attempts: 3, picture: digest(current)});
+  expect(reads).toBe(3);
+
+  reads = 0;
+  const delayed = await captureUntilCurrent(async () => {
+    reads += 1;
+    return stale;
+  }, [digest(current)]);
+  expect(delayed).toMatchObject({first: stale, latest: stale, delayed: true, attempts: 12, picture: digest(stale)});
+  expect(reads).toBe(12);
+});
+
+test('the soak sentinel must appear in the completed terminal lines', () => {
+  expect(() => assertFinalSentinel({lines: [{text: 'READY '}, {text: 'DONE'}]}, 'READY DONE')).not.toThrow();
+  expect(() => assertFinalSentinel({lines: [{text: 'READY'}]}, 'DONE')).toThrow('Missing final sentinel');
+  expect(() => assertFinalSentinel(undefined, 'DONE')).toThrow('Missing final sentinel');
 });
 
 test('both calibrated cursor images count as promptly presented', () => {
@@ -172,6 +204,50 @@ test('ordered checkpoint partitions preserve all bytes, times and non-empty inte
       for (const delta of [-1, 1]) {
         const damaged = chunks.map((chunk, i) => (i === broken ? {...chunk, offset: chunk.offset + delta} : chunk));
         expect(() => cuts(damaged, 0, total + 1)).toThrow('Non-contiguous chunk schedule');
+      }
+    }),
+    options
+  );
+});
+
+test('every checkpoint resumes the fixture clock after arbitrary host pauses', async () => {
+  const scheduled = fc.array(fc.record({length: fc.integer({min: 1, max: 8}), gap: fc.nat({max: 30})}), {
+    minLength: 1,
+    maxLength: 8
+  });
+  const pauseDurations = fc.array(fc.nat({max: 200}), {maxLength: 12});
+  await fc.assert(
+    fc.asyncProperty(scheduled, checkpoints, pauseDurations, async (entries, points, pauses) => {
+      let total = 0;
+      let atMs = 0;
+      const chunks = entries.map(({length, gap}) => {
+        atMs += gap;
+        const chunk = {offset: total, length, atMs};
+        total += length;
+        return chunk;
+      });
+      const barriers = points.filter((point) => point < total).toSorted((a, b) => a - b);
+      let start = 0;
+      let clock = 100;
+      for (const [index, end] of [...barriers, total].entries()) {
+        const previousAtMs = previousDeadline(chunks, start);
+        const pieces = cuts(chunks, start, end);
+        const emitted: Emission[] = [];
+        await writeSchedule(
+          {chunks: pieces, previousAtMs},
+          {
+            now: () => clock,
+            sleep: async (ms) => {
+              clock += ms;
+            },
+            write: (_, length) => length,
+            emit: (sample) => emitted.push(sample)
+          }
+        );
+        expect(emitted.map(({sentMs}) => sentMs)).toEqual(emitted.map(({atMs}) => atMs - previousAtMs));
+        expect(() => assertPacing(emitted, previousAtMs)).not.toThrow();
+        clock += pauses[index] ?? 0;
+        start = end;
       }
     }),
     options

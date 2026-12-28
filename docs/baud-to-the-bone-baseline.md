@@ -94,6 +94,19 @@ a foreground replay at the fitted geometry. A horizontal split places two
 visible panes under a one-context cap. Recovery closes the extra pane and
 includes the fit debounce in the measured time.
 
+The recovery evidence adapter writes the measured mode report before the
+verdict checks delivery, pixels and context pressure. An invalid recovery thus
+retains its observed report alongside the failed stage. Checkpoint state and
+frame reads are separate from the command that delivers PTY bytes; the CLI
+supplies the file operations and rendering paths used by those commands.
+
+The driver creates the evidence directory before reading the fixture or
+starting Electron. A missing or corrupt fixture, failed profile seed, or failed
+Electron launch writes `failure.json` with the bounded error, mode and pinned
+fixture metadata. No checkpoint file exists when the terminal pass never began.
+If the evidence directory itself cannot be created or written, the filesystem
+error still prevents a report.
+
 ## Revised-harness observations on 28 December 2026
 
 Two ten-minute soak attempts stopped at the first cleanup checkpoint before

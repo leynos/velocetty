@@ -3,10 +3,17 @@ import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {observeRestore, beforeReference, buildRecoveryReport, recoveryTelemetry} from '../replay/recovery';
+import {
+  observeRestore,
+  beforeReference,
+  buildRecoveryReport,
+  recoveryTelemetry,
+  verifyRecoveryVerdict
+} from '../replay/recovery';
 import {recoveryEvidence} from '../replay/recovery-evidence';
 import {settledContexts} from '../replay/settled-contexts';
 import {assertPressure, sampledPeak, retainCount, type ContextSeries} from '../replay/pressure';
+import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
 
 test('an interrupted restore retains completed crops and the current recovery stage', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'restore-'));
@@ -159,4 +166,55 @@ test('report construction uses supplied font observations without a live browser
   expect(report.after.cursor).toEqual([1, 2]);
   expect(report.latency).toBe(4);
   expect(report.evictions).toBe(2);
+});
+
+test('recovery journal retains a measured report before a failing verdict', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'recovery-report-'));
+  try {
+    const journal = recoveryEvidence(dir, 'over-pool');
+    await journal.report({mode: 'over-pool', sampledPeak: 2});
+    expect(() =>
+      assertPressure({
+        mode: 'over-pool',
+        panes: 2,
+        contexts: 1,
+        restoredContexts: 1,
+        counts: [1, 2],
+        evictions: 1
+      })
+    ).toThrow('Live WebGL cap exceeded');
+    const saved = await readFile(path.join(dir, 'over-pool.json'), 'utf8');
+    expect(JSON.parse(saved)).toEqual({
+      mode: 'over-pool',
+      sampledPeak: 2
+    });
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
+test('recovery verdict rejects pressure, missing eviction, stale pixels and wrong delivery', async () => {
+  const trace = await readFile(new URL('../replay/fixtures/synthetic-v1/trace.bin', import.meta.url));
+  const state = {writes: [{data: trace.toString('utf8')}], lines: [{text: manifest.finalSentinel}]};
+  const signature = {cells: 'cells', picture: 'current'};
+  const frame = {state, signature};
+  const report = {
+    mode: 'over-pool' as const,
+    panes: 2,
+    contexts: 1,
+    restoredContexts: 1,
+    counts: [1],
+    restoreCounts: [1],
+    sampledPeak: 1,
+    evictions: 1
+  };
+  const check = (changes: Partial<typeof report> = {}, recovered = frame) =>
+    verifyRecoveryVerdict({report: {...report, ...changes}, recovered, reference: frame});
+  expect(check).not.toThrow();
+  expect(() => check({counts: [1, 2, 1]})).toThrow('Live WebGL cap exceeded');
+  expect(() => check({evictions: 0})).toThrow('No WebGL eviction reported');
+  expect(() => check({}, {...frame, signature: {...signature, picture: 'stale'}})).toThrow('mismatch');
+  expect(() => check({}, {...frame, state: {...state, writes: [{data: 'corrupt'}]}})).toThrow(
+    'Recovery delivery mismatch'
+  );
 });

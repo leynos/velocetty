@@ -121,11 +121,11 @@ jobs:
         # after the install steps; a bare `bunx lsc` would fetch the unrelated
         # npm package of that name.
         run: make prove
-      - name: Install libarchive-tools
+      - name: Install libarchive-tools and replay fonts
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-tools
+          sudo apt-get install -y libarchive-tools fontconfig ttf-bitstream-vera
       - name: Install mdtablefix
         if: runner.os == 'Linux'
         uses: leynos/shared-actions/.github/actions/install-mdtablefix@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
@@ -200,9 +200,9 @@ jobs:
       - name: Install Linux E2E runtime deps
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-e2e-runtime-deps
-      - name: Install the pinned replay display and font dependencies
+      - name: Install the replay display and remaining fonts
         if: runner.os == 'Linux'
-        run: sudo apt-get install --yes --no-install-recommends xvfb fonts-dejavu-core ttf-bitstream-vera
+        run: sudo apt-get install --yes --no-install-recommends xvfb fonts-dejavu-core
       - name: Run fast-lane E2E tests on Linux
         if: runner.os == 'Linux'
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
@@ -367,6 +367,7 @@ jobs:
             -o Dir::Etc::sourcelist="$mixed_arch_sources" \
             -o Dir::Etc::sourceparts=- \
             install -y --no-install-recommends \
+            fontconfig ttf-bitstream-vera \
             qemu-user-static \
             libc6:amd64 \
             libstdc++6:amd64 \

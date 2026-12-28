@@ -64,3 +64,24 @@ export function verify(
     assertFrame(id, reference, signature);
   }
 }
+
+/** Example: a completed soak cycle without its final sentinel is rejected. */
+export function assertFinalSentinel<T extends {lines: readonly {text: string}[]}>(
+  state: T | undefined,
+  sentinel: string
+): asserts state is T {
+  if (
+    !state?.lines
+      .map((line) => line.text)
+      .join('')
+      .includes(sentinel)
+  )
+    throw new Error('Missing final sentinel');
+}
+
+/** Example: a partial writer acknowledgement cannot pass a named checkpoint. */
+export function assertDeliveredPrefix(state: {writes: readonly {data: string}[]}, expectedSha256: string, id: string) {
+  const delivered = Buffer.from(state.writes.map(({data}) => data).join(''));
+  const sha256 = createHash('sha256').update(delivered).digest('hex');
+  if (sha256 !== expectedSha256) throw new Error(`Delivery mismatch at ${id}`);
+}

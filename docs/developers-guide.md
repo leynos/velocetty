@@ -2024,6 +2024,12 @@ replacing the progress file. A parser timeout or failed reference run leaves
 the earlier crops in place. Inspect up to eight `<mode>-sample-<index>.png`
 files, starting at zero.
 
+Startup failures also leave `failure.json` after the evidence directory is
+prepared. This includes fixture read or digest failures, profile seed failures,
+and Electron launch failures. A startup failure has no checkpoint progress or
+captured frame. The temporary profile is cleaned if its creation completed. An
+unwritable evidence directory cannot hold a failure report.
+
 When recovery rejects, `retainContextEvidence` in `recovery-evidence.ts` writes
 `<mode>-contexts.json` separately from the crop journal. It retains the initial
 reading if available, the bounded delivery and restore series, their running
@@ -2071,10 +2077,14 @@ qualification.
 The harness in `test/replay/` uses these contracts.
 
 - `run.ts` supplies the fixture reader, disposable profile factory, clock,
-  launcher and console observers at the command-line boundary.
-  `run-evidence.ts` handles persistence. `buildVisibleReport` and
-  `buildRecoveryReport` combine completed measurements, including the font
-  sample, without touching the page or opening a debugging session.
+  launcher and console observers at the command-line boundary. It also supplies
+  the Fontconfig and renderer utility paths and the PTY file adapter. The
+  checkpoint command in `checkpoint-delivery.ts` drives the writer; the queries
+  in `checkpoint-read.ts` read terminal state and frames. `compare.ts` verifies
+  the delivered prefix and final sentinel after those reads. `run-evidence.ts`
+  handles persistence. `buildVisibleReport` and `buildRecoveryReport` combine
+  completed measurements, including the font sample, without touching the page
+  or opening a debugging session.
 - `schedule.ts` splits the trace at parser checkpoints and retains the prior
   deadline when input resumes. In the temporary home, `pty.ts` writes bytes to
   `block` and the schedule to `requests`. Creating `go` releases Bash to run
