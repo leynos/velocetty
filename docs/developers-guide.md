@@ -1653,6 +1653,30 @@ supported architecture before adopting this path for weekly releases. The
 default multi-format workflow still uses the RPM baseline below.
 [ADR 013](adrs/adr-0013-linux-nfpm.md) records the trade-offs.
 
+#### Linux package and CLI adapters
+
+`bin/package-linux.ts` supplies `PackagePorts` for file reads, permissions,
+binary header reads, writes and process launches. The modules under
+`bin/package-linux/` divide the remaining work.
+
+- `plan.ts` checks the architecture and prepares the package plan. The planner
+  tests use in-memory inputs and need no filesystem access.
+- `launcher.ts` locates the Electron executable. For a wrapped stage it checks
+  the launcher's contents, helper scripts and permissions before returning
+  `hyper-electron` for the architecture check.
+- `nfpm.ts` checks the tool's version output against the required release.
+
+In `app/utils/cli-install.ts`, `installCLI` accepts a second argument of type
+`CliInstallPorts`. The default `systemPorts()` supplies `platform`,
+`isAppImage`, `readLink`, `addSymlink` and `report`. Tests can substitute these
+operations without changing the host's links.
+
+In `app/utils/packaged-cli.ts`, `defaultPackagedLinkPath` names
+`/usr/bin/hyper`. On Linux, `hasPackagedLink` compares the link target with the
+bundled CLI script path. An exact match prevents a competing local link. A
+missing path (`ENOENT`) or a non-link (`EINVAL`) returns false. The helper
+rethrows other errors so the installer reports the failure.
+
 ### RPM packaging baseline on RPM 6 hosts
 
 Ubuntu 26.04, and therefore the current `ubuntu-latest` runner, ships RPM 6.
