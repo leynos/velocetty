@@ -136,6 +136,17 @@ passed all four barriers and both negative controls. Continue to fail an exact
 pixel mismatch after the bounded paint samples. Record any further long-run
 failure as a presentation regression until its cause is established.
 
+On 28 December 2026 the revised harness at `295624d3` completed 541 cycles in
+600.864 seconds on Ibara. All 2,164 checkpoints matched on the first sample.
+The 95th percentile was 16.7 ms. This later run preserves the earlier failures
+as observations without assigning a cause.
+
+The frozen trace includes DEC private mode 2026 bytes. xterm.js 5.3 lacks
+synchronized presentation semantics. Replaying the trace checks delivery,
+parser state and the sampled image. It cannot establish that intermediate
+redraws remained hidden. See the [runtime smoke](xterm-runtime-smoke.md) for
+the separate xterm.js 6 workload.
+
 ## Measurements on Ibara
 
 The reference used Linux x64 under WSL2, Electron and electron-mksnapshot

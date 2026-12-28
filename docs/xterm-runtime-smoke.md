@@ -44,3 +44,18 @@ initially 16 rows by 57 columns and then 17 rows by 76 columns in the 650 × 400
 window. Initial geometry varies with the display. The probe waits for the
 renderer grid to change, then compares the live PTY dimensions with the mounted
 grid. An arbitrary change in the shell dimensions cannot pass.
+
+## Check visible output during redraws
+
+The isolated xterm.js 6 fixture reads visible DOM text and captures the
+terminal rectangle before and after writing a glyph. Repeated blank images must
+match. On Ibara the glyph changed 104 pixels with the DOM renderer and 95 with
+WebGL. Both blank controls changed zero pixels.
+
+With WebGL active the fixture enters DEC private mode 2026 and sends four
+bursts. Each writes 32 successive digits at the origin followed by one letter
+in the same write. The parser reported B, C, D and E in order. All four
+intermediate images matched A. Releasing the update changed 100 pixels and
+matched an independent rendering of E. These are sampled observations under
+SwiftShader. They leave hardware rendering and the intervals between samples
+unverified. The frozen 5.3 trace remains unchanged.
