@@ -3,6 +3,18 @@
  * pty.ts checks the ranges and timing returned by writer.ts to reject missing chunks
  * and unpaced bursts.
  */
+import {z} from 'zod';
+
+const name = z.string().min(1);
+const locale = z.strictObject({LANG: name, LC_ALL: name, LC_CTYPE: name});
+
+/** Example: reject incomplete locale metadata before publishing shell measurements. */
+export function parseLocale(text: string) {
+  const result = locale.safeParse(JSON.parse(text));
+  if (!result.success) throw new Error('Writer locale mismatch');
+  return result.data;
+}
+
 export const files = {block: 'block', go: 'go', requests: 'requests', emissions: 'emissions'} as const;
 export type Request = {offset: number; length: number; atMs: number};
 export type ScheduleRequest = {chunks: Request[]; previousAtMs: number};

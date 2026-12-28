@@ -1,4 +1,5 @@
 /** @file Retain replay failure evidence when fixture or Electron startup fails. */
+import {replayEvidence} from '../replay/run-evidence';
 import {expect, test} from 'bun:test';
 import type {Page, ElectronApplication} from 'playwright';
 import {mkdtemp, readFile, rm, stat} from 'node:fs/promises';
@@ -19,6 +20,8 @@ function options(destination: string, overrides: Partial<Options>): Options {
     executablePath: 'unused-electron',
     entry: 'unused-entry',
     locale: 'C.UTF-8',
+    createEvidence: replayEvidence,
+    soakDurationMs: 600_000,
     fontConfigPath: 'unused-fonts.conf',
     rendererUtilsPath: 'unused-renderer-utils.js',
     ptyFiles: localPtyFiles,

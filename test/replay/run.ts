@@ -8,7 +8,7 @@ import {writeFinalNegativeControls} from './fault-controls';
 import {corruptCell, snapshot} from './probe';
 import {picture, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
-import {mountAndRemoveFontSample} from './font-sample';
+import {measureTerminalFonts} from './browser-fonts';
 import {metadata, verifyVisualEnvironment} from './metrics';
 import type {ElectronApplication, Page} from 'playwright';
 import {verify, assertDeliveredPrefix, assertFinalSentinel} from './compare';
@@ -23,14 +23,16 @@ import {resetProbe} from './probe';
 import {deliverSchedule, prepare} from './pty';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
-import {repeatSoak} from './soak';
-import {buildVisibleReport, replayEvidence} from './run-evidence';
+import {repeatSoak, soakCycle} from './soak';
+import {buildVisibleReport, type replayEvidence} from './run-evidence';
 
 import type {_electron} from 'playwright';
 import type {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import type {PtyFiles} from './pty-files';
 
 export type RunOptions = {
+  soakDurationMs: number;
+  createEvidence: typeof replayEvidence;
   destination: string;
   mode?: RecoveryMode | '--soak' | undefined;
   executablePath: string;
@@ -165,34 +167,27 @@ async function captureAndRetainPass(session: Session, evidence: Evidence) {
   return samples;
 }
 
-async function runSoak(session: Session, now: () => number, evidence: ReturnType<typeof replayEvidence>) {
+async function runSoak({session, options, evidence}: Pass) {
   const {page, app, rendererUtilsPath} = session;
   await evidence.startSoak();
-  let hasCompletedCycle = false;
-  await repeatSoak(
-    now,
-    600_000,
-    async (elapsedMs) => {
-      // installProbe already reset the terminal before the first cycle.
-      if (hasCompletedCycle) await resetProbe(page);
-      const samples = await captureAndRetainPass(session, evidence);
-      verify(samples, baseline);
-      hasCompletedCycle = true;
-      const final = samples.at(-1)?.state;
-      assertFinalSentinel(final, manifest.finalSentinel);
-      const elapsed = elapsedMs();
+  const cycle = soakCycle({
+    reset: () => resetProbe(page),
+    capture: () => captureAndRetainPass(session, evidence),
+    verify: (samples) => verify(samples, baseline),
+    sentinel: (last) => assertFinalSentinel(last.state, manifest.finalSentinel),
+    measure: async (samples, last, elapsed) => {
       const metrics = await metadata(app, rendererUtilsPath);
       return {
         elapsed,
-        lag: final.writes.map((sample) => sample.lag),
-        frames: final.frames,
+        lag: last.state.writes.map((sample) => sample.lag),
+        frames: last.state.frames,
         memory: metrics.memory,
         delayed: samples.filter((sample) => sample.delayed).map((sample) => sample.id),
         pictures: samples.map((sample) => sample.picture)
       };
-    },
-    evidence.soak
-  );
+    }
+  });
+  await repeatSoak(session.now, options.soakDurationMs, cycle, evidence.soak);
 }
 
 async function retainAndVerifyEnvironment(
@@ -200,7 +195,7 @@ async function retainAndVerifyEnvironment(
   evidence: ReturnType<typeof replayEvidence>
 ) {
   const {display, viewport, angle} = await metadata(app, rendererUtilsPath);
-  const fonts = await mountAndRemoveFontSample(page);
+  const fonts = await measureTerminalFonts(page);
   const scale = await page.evaluate(() => devicePixelRatio);
   const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
   await evidence.visualEnvironment(visual);
@@ -257,7 +252,7 @@ const replayPasses = {
   },
   async soak(pass: Pass) {
     const fonts = await prepareVisible(pass);
-    await runSoak(pass.session, pass.session.now, pass.evidence);
+    await runSoak(pass);
     await resetProbe(pass.session.page);
     await finishVisible(pass, fonts);
   },
@@ -277,7 +272,7 @@ async function dispatchPass(pass: Pass, passes: typeof replayPasses) {
 /** Example: runReplay(options) closes the app and temporary profile after the selected pass. */
 export async function runReplay(options: RunOptions, passes = replayPasses) {
   const {destination, mode, now} = options;
-  const evidence = replayEvidence(destination);
+  const evidence = options.createEvidence(destination);
   await evidence.prepare();
   const {app, profile, trace} = await startReplay(options, evidence);
   try {

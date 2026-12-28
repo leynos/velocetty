@@ -7,7 +7,7 @@ import path from 'node:path';
 import type {Page} from 'playwright';
 import {waitForRendererReady} from '../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
-import {files, parseEmissions, assertPacing, type Request} from './protocol';
+import {files, parseLocale, parseEmissions, assertPacing, type Request} from './protocol';
 import {installProbe, parsedThrough} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import {cuts, previousDeadline} from './schedule';
@@ -78,7 +78,7 @@ export async function deliverSchedule(
   return {
     requested,
     emitted,
-    shellLocale: JSON.parse(await io.readText(path.join(home, 'locale')))
+    shellLocale: parseLocale(await io.readText(path.join(home, 'locale')))
   };
 }
 

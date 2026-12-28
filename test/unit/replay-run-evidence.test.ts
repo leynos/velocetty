@@ -44,3 +44,35 @@ test('evidence adapter preserves report, progress, soak and failure formats', as
     await rm(destination, {recursive: true, force: true});
   }
 });
+
+test('failure reports bound large messages and hide non-error values', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'replay-message-'));
+  try {
+    const evidence = replayEvidence(dir);
+    const file = Bun.file(path.join(dir, 'failure.json'));
+    await evidence.failure(undefined, {}, new Error('x'.repeat(1200)));
+    expect(await file.json()).toMatchObject({message: 'x'.repeat(1000)});
+    await evidence.failure(undefined, {}, 'private detail');
+    expect(await file.json()).toMatchObject({message: 'Unknown replay failure'});
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
+for (const delayed of [true, false]) {
+  test(`sample persists a delayed first frame only when delayed=${delayed}`, async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'replay-frame-'));
+    try {
+      const frame = {first: Buffer.from('first'), latest: Buffer.from('latest'), picture: 'hash', attempts: 2, delayed};
+      const samples = [{id: 'stage', delayed}];
+      await replayEvidence(dir).sample('stage', frame, samples);
+      const first = Bun.file(path.join(dir, 'stage-first.png'));
+      expect(await first.exists()).toBe(delayed);
+      if (delayed) expect(await first.text()).toBe('first');
+      expect(await readFile(path.join(dir, 'stage.png'))).toEqual(frame.latest);
+      expect(await Bun.file(path.join(dir, 'samples.json')).json()).toEqual(samples);
+    } finally {
+      await rm(dir, {recursive: true, force: true});
+    }
+  });
+}

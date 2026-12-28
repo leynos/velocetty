@@ -1990,19 +1990,18 @@ The rules leave the desktop and normal application launches unchanged.
 Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the rule in
 `.gitattributes` so that Git preserves every byte.
 
-Run the harness directly without a package script. Set `REPORT` to a fresh
+Run the harness through the Linux Python 3 supervisor. Set `REPORT` to a fresh
 absolute scratch evidence directory. The offline command uses `unshare` and
 `ip` to enable loopback alone for local Playwright communication.
 
 ```bash
 export REPORT
 unset WAYLAND_DISPLAY
-screen='-screen 0 640x480x24'
-timeout 130 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/short"
-timeout 800 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/long" --soak
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
 unshare -Urn sh -c '
   ip link set lo up && ip -br a &&
-    timeout 130 xvfb-run -a -s "-screen 0 640x480x24" bun test/replay/run.ts "$REPORT/offline"
+    python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
 '
 ```
 
@@ -2011,7 +2010,10 @@ by IceWM so that minimization changes the actual window state.
 
 ```bash
 for mode in hidden minimized over-pool; do
-  timeout 130 bun test/replay/run.ts "$REPORT/$mode" "$mode" || exit 1
+  python3 test/replay/bounded_xvfb.py 130 sh -ec '
+    icewm >/dev/null 2>&1 &
+    exec bun test/replay/run.ts "$1" "$2"
+  ' replay "$REPORT/$mode" "$mode" || exit 1
 done
 ```
 
@@ -2093,9 +2095,9 @@ The harness in `test/replay/` uses these contracts.
   count, byte ranges, deadlines and monotonic send times against the
   [timing tolerances](baud-to-the-bone-baseline.md#read-the-evidence).
 - `probe.ts` observes writes, parser callbacks, frames and cells through the
-  mounted terminal. In `test/e2e/terminal-restore-probe.ts`, `observeTerminal`
-  preserves production timing. The restore tests use `capture.install` to add
-  the deliberate parser stall.
+  mounted terminal. In `test/e2e/terminal-restore-probe.ts`,
+  `installTerminalObserver` preserves production timing. The restore tests use
+  `capture.install` to add the deliberate parser stall.
 - `compare.ts` compares state and frame fingerprints independently.
   `presentation.ts` samples crops during delivery and checks the settled image
   against calibrated hashes. The final negative controls mutate the terminal

@@ -1,4 +1,5 @@
 /** @file Resolve the manual or CI replay arguments and local adapters. */
+import {replayEvidence} from './run-evidence';
 import {z} from 'zod';
 import type {RunOptions} from './run';
 import {readFile} from 'node:fs/promises';
@@ -20,6 +21,8 @@ export function replayOptions(): RunOptions {
     executablePath: path.resolve('node_modules/electron/dist/electron'),
     entry: 'dist/app/e2e-entry.mjs',
     locale: 'C.UTF-8',
+    createEvidence: replayEvidence,
+    soakDurationMs: 600_000,
     fontConfigPath: path.resolve('test/replay/fonts.conf'),
     rendererUtilsPath: path.resolve('dist/app/utils/renderer-utils.js'),
     ptyFiles: localPtyFiles,

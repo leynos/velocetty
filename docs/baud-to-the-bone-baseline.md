@@ -9,23 +9,23 @@ together. No user transcript is involved.
 ## Run locally
 
 Install the locked dependencies and build the Electron end-to-end entry with
-native modules for Electron. Use Bash, Bun, Xvfb and the same fonts as the
-reference host. The driver starts a disposable profile. Run only trusted local
-fixtures in this unsandboxed test instance. Set `REPORT` to an absolute scratch
-evidence directory and use a fresh subdirectory per run.
+native modules for Electron. Use Python 3, Bash, Bun, Xvfb and the same fonts
+as the reference host. The driver starts a disposable profile. Run only trusted
+local fixtures in this unsandboxed test instance. Set `REPORT` to an absolute
+scratch evidence directory and use a fresh subdirectory per run.
 
 ```bash
 unset WAYLAND_DISPLAY
-screen='-screen 0 640x480x24'
-timeout 130 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/short"
-timeout 800 xvfb-run -a -s "$screen" bun test/replay/run.ts "$REPORT/long" --soak
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
 ```
 
 The Linux fast Electron lane also runs the bounded pinned replay through
 `test/e2e/baud-replay.e2e.test.ts`. Its evidence goes under the worktree's
 `dist/tmp/root/test/baud-replay` directory. The fast lane also checks hidden
-and over-pool recovery. Minimize requires a window manager and runs separately,
-as does the ten-minute soak. The fast lane starts a private Xvfb display. The
+and over-pool recovery. The `minimized` mode is manual-only because the fast
+lane has no window manager. Run the IceWM loop below to include it. Run the
+ten-minute soak separately. The fast lane starts a private Xvfb display. The
 Electron child uses `test/replay/fonts.conf` to request the recorded Vera
 substitution even on systems with DejaVu installed. The private font list
 excludes optional emoji fonts to preserve the recorded missing glyph. Install
@@ -41,16 +41,20 @@ network namespace. Playwright needs loopback to reach the local test process.
 export REPORT
 unshare -Urn sh -c '
   ip link set lo up && ip -br a &&
-    timeout 130 xvfb-run -a -s "-screen 0 640x480x24" bun test/replay/run.ts "$REPORT/offline"
+    python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
 '
 ```
 
-Use a 640 × 480, 24-bit display managed by IceWM for manual recovery runs. Xvfb
-alone cannot confirm minimization.
+Use a 640 × 480, 24-bit display managed by IceWM for manual recovery runs. The
+supervisor starts Xvfb and reaps the window manager and detached processes. It
+returns status 124 on timeout.
 
 ```bash
 for mode in hidden minimized over-pool; do
-  timeout 130 bun test/replay/run.ts "$REPORT/$mode" "$mode" || exit 1
+  python3 test/replay/bounded_xvfb.py 130 sh -ec '
+    icewm >/dev/null 2>&1 &
+    exec bun test/replay/run.ts "$1" "$2"
+  ' replay "$REPORT/$mode" "$mode" || exit 1
 done
 ```
 

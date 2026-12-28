@@ -10,7 +10,7 @@ import type {ElectronApplication, Page} from 'playwright';
 import {setupHappyDom} from '../testUtils/happy-dom';
 import {corruptCell, snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
-import {mountAndRemoveFontSample} from '../replay/font-sample';
+import {queryPlatformFonts, createFontSampleEvaluator, type FontSampleCdpSession} from '../replay/font-sample';
 import {metadata, verifyVisualEnvironment} from '../replay/metrics';
 import {asRendererUid} from '@shared/types/common';
 import {
@@ -69,7 +69,18 @@ function fakePage(rejectFonts: boolean) {
     .parse(page);
 }
 
-test('snapshot and context queries preserve the mounted terminal and font probes remove their node', async () => {
+function fontSampleSession(): FontSampleCdpSession {
+  return {
+    enableDom: async () => {},
+    enableCss: async () => {},
+    getDocument: async () => ({root: {nodeId: 1}}),
+    querySelector: async () => ({nodeId: 2}),
+    getPlatformFonts: async () => ({fonts: visual.fonts}),
+    detach: async () => {}
+  };
+}
+
+test('snapshot, context and platform-font queries preserve browser state', async () => {
   const cleanup = await setupHappyDom();
   const previous = Object.getOwnPropertyDescriptor(globalThis, '__baudProbe');
   const scale = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
@@ -88,12 +99,13 @@ test('snapshot and context queries preserve the mounted terminal and font probes
     await expect(snapshot(page)).rejects.toThrow('probe not installed');
     Object.defineProperty(globalThis, '__baudProbe', {value: probe, configurable: true});
     Object.defineProperty(globalThis, 'devicePixelRatio', {value: 1, configurable: true});
-    const original = document.body.innerHTML;
     expect(await snapshot(page)).toMatchObject({columns: 12, rows: 4});
     expect(await liveContexts(page)).toBe(0);
-    expect(await mountAndRemoveFontSample(page)).toEqual(visual.fonts);
-    expect(document.body.innerHTML).toBe(original);
-    await expect(mountAndRemoveFontSample(fakePage(true))).rejects.toThrow('font read failed');
+    const sample = document.createElement('span');
+    sample.id = 'baud-font-sample';
+    document.body.append(sample);
+    const original = document.body.innerHTML;
+    expect(await queryPlatformFonts(createFontSampleEvaluator(page), fontSampleSession())).toEqual(visual.fonts);
     expect(document.body.innerHTML).toBe(original);
     expect(probe).toEqual(before);
   } finally {

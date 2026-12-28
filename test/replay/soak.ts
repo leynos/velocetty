@@ -19,3 +19,27 @@ export async function repeatSoak<T>(
     await save(runs);
   } while (elapsedMs() < durationMs);
 }
+
+type CyclePorts<Sample, Result> = {
+  reset: () => Promise<void>;
+  capture: () => Promise<Sample[]>;
+  verify: (samples: Sample[]) => void;
+  sentinel: (last: Sample) => void;
+  measure: (samples: Sample[], last: Sample, elapsed: number) => Promise<Result>;
+};
+
+/** Example: the first cycle uses the fresh probe, later ones reset before delivery. */
+export function soakCycle<Sample, Result>(ports: CyclePorts<Sample, Result>) {
+  let completed = false;
+  return async (elapsed: () => number) => {
+    if (completed) await ports.reset();
+    const samples = await ports.capture();
+    ports.verify(samples);
+    const last = samples.at(-1);
+    if (last === undefined) throw new Error('Empty replay cycle');
+    ports.sentinel(last);
+    const result = await ports.measure(samples, last, elapsed());
+    completed = true;
+    return result;
+  };
+}

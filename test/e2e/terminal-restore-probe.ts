@@ -1,7 +1,7 @@
 /**
  * @file Captures parser, input, and visible-frame state for terminal restore E2E cases.
- * The restore tests inject a parser stall. Replay uses observeTerminal to share the
- * mounted pane without changing restore timing.
+ * The restore tests install a parser stall. Replay installs the observer to
+ * share the mounted pane without changing restore timing.
  */
 import type {Page} from 'playwright';
 
@@ -227,8 +227,16 @@ function hasSentinel(sentinel: string): boolean {
   return false;
 }
 
-/** Example: observeTerminal(page) keeps the production restore deadline intact. */
-export function observeTerminal(page: Page) {
+/**
+ * Install restore capture state in the renderer and observe the mounted pane.
+ * This command writes `dataset.e2eRestoreTerminal` and
+ * `globalThis.__velocettyRestoreCapture`, then attaches xterm listeners and a
+ * MutationObserver. The returned promise resolves after those side effects.
+ *
+ * @example
+ * await installTerminalObserver(page); // installs the renderer-side capture
+ */
+export function installTerminalObserver(page: Page) {
   return install(page);
 }
 

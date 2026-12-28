@@ -13,7 +13,7 @@ import {recoveryEvidence, retainContextEvidence, type ContextJournal} from './re
 import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
 import {metadata} from './metrics';
-import {mountAndRemoveFontSample} from './font-sample';
+import {measureTerminalFonts} from './browser-fonts';
 import {digest} from './digest';
 import {paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
@@ -132,27 +132,41 @@ export async function beforeReference<S, R>(observe: () => Promise<S>, resetAndR
   return {scenario, reference};
 }
 
+const browserRecovery = {
+  createJournal: recoveryEvidence,
+  retain: retainContextEvidence,
+  drive: driveScenario,
+  reference: (input: Input) => runReferenceReplay(input, resetProbe, deliverSchedule),
+  fonts: measureTerminalFonts,
+  measure: buildRecoveryReport,
+  verify: verifyRecoveryVerdict
+};
+type RecoveryPorts = typeof browserRecovery;
+
+async function measureRecovery(input: Input, journal: Journal, data: ContextJournal, ports: RecoveryPorts) {
+  const {scenario, reference} = await beforeReference(
+    async () => {
+      const observed = await ports.drive(input, journal, data);
+      const {restoreCounts, pairs, sampledPeak} = observed;
+      await journal.stage('reference', {restoreCounts, pairs, sampledPeak});
+      return observed;
+    },
+    () => ports.reference(input)
+  );
+  const {restoreCounts, pairs} = scenario;
+  await journal.image('-reference', reference.image);
+  await journal.stage('comparison', {restoreCounts, pairs});
+  return ports.measure(input.mode, await ports.fonts(input.page), scenario, reference);
+}
+
 /** Example: recovery(input) retains the comparison before enforcing recovery invariants. */
-export async function recovery(input: Input) {
-  const journal = recoveryEvidence(input.destination, input.mode);
-  return retainContextEvidence(input.destination, input.mode, async (data) => {
-    const {scenario, reference} = await beforeReference(
-      async () => {
-        const scenario = await driveScenario(input, journal, data);
-        const {restoreCounts, pairs, sampledPeak} = scenario;
-        await journal.stage('reference', {restoreCounts, pairs, sampledPeak});
-        return scenario;
-      },
-      () => runReferenceReplay(input, resetProbe, deliverSchedule)
-    );
-    const {restoreCounts, pairs} = scenario;
-    await journal.image('-reference', reference.image);
-    await journal.stage('comparison', {restoreCounts, pairs});
-    const fonts = await mountAndRemoveFontSample(input.page);
-    const measurement = buildRecoveryReport(input.mode, fonts, scenario, reference);
+export async function recovery(input: Input, ports: RecoveryPorts = browserRecovery) {
+  const journal = ports.createJournal(input.destination, input.mode);
+  return ports.retain(input.destination, input.mode, async (data) => {
+    const measurement = await measureRecovery(input, journal, data, ports);
     // Retain the measured report even when a later verdict rejects it.
     await journal.report(measurement.report);
-    verifyRecoveryVerdict(measurement);
+    ports.verify(measurement);
     await journal.stage('complete');
     return measurement.report;
   });

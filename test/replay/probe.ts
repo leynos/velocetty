@@ -5,7 +5,7 @@
  */
 import type {Terminal} from 'xterm';
 import type {Page} from 'playwright';
-import {observeTerminal} from '../e2e/terminal-restore-probe';
+import {installTerminalObserver} from '../e2e/terminal-restore-probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
 type WriteSample = {data: string; lag: number};
@@ -20,7 +20,7 @@ declare global {
 
 /** Example: installProbe(page) observes the original terminal across tab changes. */
 export async function installProbe(page: Page, size: {columns: number; rows: number} | null = manifest.geometry) {
-  await observeTerminal(page);
+  await installTerminalObserver(page);
   await page.evaluate((geometry) => {
     const terminal: unknown = globalThis.__velocettyRestoreCapture?.terminal;
     if (!terminal) throw new Error('No active terminal');
