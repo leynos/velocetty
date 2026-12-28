@@ -214,9 +214,17 @@ using the ratio of screenshot width to viewport width. A transient resize
 notification covered the old search panel. Hide notification indicators only
 during the search captures in all four builds. Remove that rule before sending
 the synthetic badge. Require a non-blank region and equal repeated pixels. Both
-settings passed for every build. Against `a86a13ac`, all 69 × 37 badge pixels
-and all 381 × 43 search pixels now match on Linux Xvfb. These observations do
-not assess native window chrome.
+settings passed for every build. At `dc805373`, all 69 × 37 badge pixels and
+all 381 × 43 search pixels matched `a86a13ac` on Linux Xvfb.
+
+The packaged input nevertheless used Arial when the profile requested serif.
+After retaining native size and line height and inheriting the UI family, the
+same test observed serif at launch and monospace after a live edit. Under
+factory and fixed settings the badge still matched exactly. The search field
+kept its dimensions. The 484 differing pixels were confined to the text between
+x offsets 11 and 68 and y offsets 15 and 30. Preserve this difference so the
+input honours the configured font. The comparison sheet includes both input
+variants. These observations do not assess native window chrome.
 
 ## Decision log
 
@@ -274,9 +282,10 @@ outstanding.
 The [comparison sheet](../evidence/issue-351-chrome-comparison.png) records
 four fresh launches with a synthetic Bash prompt and title. Each row shows the
 hovered tab, split search and seven-tab overflow. The middle of each search
-window is omitted so both the top and bottom edges are visible. The last row
-shows full-height central strips. Its third strip deliberately restores the
-zero-height rule on the otherwise corrected renderer to isolate CSS-06.
+window is omitted so both the top and bottom edges are visible. The last row of
+the original comparison shows full-height central strips. Its third strip
+deliberately restores the zero-height rule on the otherwise corrected renderer
+to isolate CSS-06.
 
 | ID     | Observation                                                                                                                                                                                                 | Classification and disposition                                                   |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |

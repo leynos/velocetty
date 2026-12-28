@@ -105,13 +105,14 @@ async function checkSplitAndResize(page: Page) {
   await checkNarrowTabs(page);
 }
 
-async function checkSearchTypography(window: Page) {
+async function checkSearchTypography(window: Page, uiFontFamily: string, timeoutMs = 5000) {
   const searchBox = window.locator('input[aria-label="Search"]').locator('..');
   await expect(searchBox).toHaveCSS('border-radius', '2px');
   await expect(searchBox.locator('..')).toHaveCSS('border-radius', '2px');
 
   const input = window.getByRole('textbox', {name: 'Search'});
   await expect(input).toBeFocused();
+  await expect(input).toHaveCSS('font-family', uiFontFamily, {timeout: timeoutMs});
   const typography = await input.evaluate((node) => {
     const style = getComputedStyle(node);
     return {size: Number(style.fontSize.replace('px', '')), line: style.lineHeight};
@@ -139,6 +140,11 @@ async function checkNotificationBadge(app: ElectronApplication, window: Page) {
 
 test('packaged chrome retains scoped Tailwind styles', async () => {
   const isolatedEnvironment = await createIsolatedE2EEnvironment();
+  const configPath = await isolatedEnvironment.seedFile({
+    configDir: isolatedEnvironment.velocettyConfigDir,
+    fileName: 'config.json5',
+    contents: JSON.stringify({config: {uiFontFamily: 'serif'}})
+  });
   const {pathToBinary, launchArgs} = resolveLaunchConfig();
   const softwareRendererArgs = linux ? ['--disable-gpu', '--ozone-platform=x11', '--force-device-scale-factor=1'] : [];
   await fs.access(pathToBinary);
@@ -171,7 +177,9 @@ test('packaged chrome retains scoped Tailwind styles', async () => {
     expect(styled.closePosition).toBe('absolute');
     expect(styled.searchPosition).toBe('absolute');
     expect(styled.searchTop).toBe('4px');
-    await checkSearchTypography(window);
+    await checkSearchTypography(window, 'serif');
+    await fs.writeFile(configPath, JSON.stringify({config: {uiFontFamily: 'monospace'}}), 'utf8');
+    await checkSearchTypography(window, 'monospace', 10_000);
     await checkNotificationBadge(app, window);
     await checkSplitAndResize(window);
 

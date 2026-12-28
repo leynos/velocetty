@@ -40,6 +40,7 @@
 .searchInput {
   /* Preserve the native text field typography across the global reset. */
   font: revert;
+  font-family: inherit;
   outline: none;
   background-color: transparent;
   border: none;
