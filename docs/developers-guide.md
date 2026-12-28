@@ -2130,6 +2130,12 @@ also configures a temporary Bun shell. Pressing Enter must produce blue and
 yellow blocks through the PTY. Windows checks the renderer route alone because
 ConPTY can consume device control strings.
 
+`verifySixelOutput` in `test/e2e/sixel-probe.ts` runs the paint step, then
+checks `page.pageErrors()`. Any renderer error fails the probe, even when a
+retry paints the expected tiles. The regression in
+`test/unit/sixel-tile.test.ts` injects a decoder error during a successful
+paint to exercise that case.
+
 `hasSixelTile` in `test/e2e/sixel-tile.ts` reads the screenshot bytes without
 modifying them or inspecting terminal internals. Each route requires a frame
 without its tile before accepting the expected colours. Run

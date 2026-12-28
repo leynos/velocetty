@@ -185,6 +185,8 @@ Scope notes:
     inline style transform behaviour and document any remaining blocker.
   - [x] Confirm plugin/custom CSS compatibility expectations and open tracking
     issues for any intentional breakage with ownership and mitigation.
+    See [ADR 012](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md)
+    and [CSSCOMPAT-001](tracking-issues.md#csscompat-001-retired-hyper-selectors).
   - [x] Success criteria: follow-up constraints are either resolved or tracked
     with explicit owners and review dates.
 

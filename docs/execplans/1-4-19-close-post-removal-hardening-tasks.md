@@ -937,7 +937,8 @@ roadmap item.
 - Delivery note (28 December 2026). The scanner examples now share
   `test/unit/css-class-tokens.property.test.ts` with the generated cases. This
   keeps #431 at 45 counted files. The combined review at #431 revision
-  `717d6b0d` covers 84 files and 4,238 net lines after exclusions. The window
+  `717d6b0d` and #435 revision `c0e3fd5b` covers 84 files and 4,290 net lines
+  after exclusions. The roadmap links ADR 012 and CSSCOMPAT-001. The window
   command refreshes findings after window hooks. Reading decorated settings
   does not deliver CSS warnings or write to the cached snapshot. The proof
   workflow now covers every source in the LemmaScript manifest. Its regression
@@ -1238,8 +1239,11 @@ Electron 45.2.1 on Linux Xvfb, the sandboxed control failed all twelve visible
 image checks and logged a WebAssembly CSP `CompileError`. Adding only
 `'wasm-unsafe-eval'` allowed visible tiles from both renderer writes and the
 real PTY. The updated #435 probe also rejected a seeded page error despite
-visible tiles. Deliver the permission with the sandbox transition. See the
-[scoped assessment](https://github.com/leynos/velocetty/pull/435#issuecomment-8145739517).
+visible tiles. The awaited property passed 1,000 combinations of page errors
+and paint outcomes. A failed paint takes precedence. After a successful paint,
+the first page error wins. Deliver the permission with the sandbox transition.
+See the
+[scoped assessment](https://github.com/leynos/velocetty/pull/435#issuecomment-8160081972).
 
 ### EP-M0 and EP-M3 console evidence, 28 December 2026
 
