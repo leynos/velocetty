@@ -237,7 +237,6 @@ jobs:
           path: ./pr_num.txt
 
   e2e-deep-linux:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/canary'
     # Pinned, not `-latest`: this Playwright release has no Chromium build for
     # ubuntu26.04, and `ubuntu-latest` moved there. A pinned image also stops
     # the lane drifting under us for reasons unrelated to the application.
@@ -297,7 +296,14 @@ jobs:
         # actually received, and two `NODE_OPTIONS` experiments were
         # inconclusive because of it. As a normal step, `env:` reaches the
         # process by construction.
-        run: xvfb-run --auto-servernum bun run test:e2e:deep
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Reuse the packaged app, pinned runtime and Linux display for PRs.
+            bun run test:e2e:prepare
+            xvfb-run --auto-servernum -s '-screen 0 1280x1024x24' bun run test:e2e:deep:run renderer-css-fidelity
+          else
+            xvfb-run --auto-servernum -s '-screen 0 1280x1024x24' bun run test:e2e:deep
+          fi
         env:
           DEBUG: pw:browser*
           ELECTRON_ENABLE_LOGGING: '1'

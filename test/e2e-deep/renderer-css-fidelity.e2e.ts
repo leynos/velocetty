@@ -38,23 +38,96 @@ const readChromeStyles = async (window: Page): Promise<ChromeStyles> => {
   return {tabBorder, tabTextPosition, closePosition, searchPosition, searchTop};
 };
 
+const linux = process.platform === 'linux';
+
+async function assertDivider(page: Page) {
+  const divider = page.getByRole('separator', {name: 'Resize panes'}).first();
+  await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+  const error = await divider.evaluate((node) => {
+    const pane = node.parentElement?.getBoundingClientRect();
+    if (!pane || pane.height === 0) throw new Error('Missing split container');
+    const handle = node.getBoundingClientRect();
+    return Math.max(
+      Math.abs(handle.top - pane.top),
+      Math.abs(handle.bottom - pane.bottom),
+      Math.abs(handle.width - 11),
+      Math.abs(handle.x + handle.width / 2 - (pane.x + pane.width / 2))
+    );
+  });
+  expect(error).toBeLessThanOrEqual(1);
+}
+
+// Limit snapshots to the separator, close icon and divider. Real shell text
+// and operating-system font rasterization are outside these two invariants.
+async function assertCrop(page: Page, name: string, clip: {x: number; y: number; width: number; height: number}) {
+  await expect(page).toHaveScreenshot(name, {clip, animations: 'disabled', threshold: 0, maxDiffPixels: 0});
+}
+
+async function checkNarrowTabs(page: Page) {
+  await page.setViewportSize({width: 450, height: 317});
+  const tabs = page.locator('header li');
+  for (let count = 3; count <= 7; count++) {
+    await page.keyboard.press('Control+Shift+T');
+    await expect(tabs).toHaveCount(count);
+    await tabs.last().click();
+  }
+  const measurements = await tabs.evaluateAll((elements) =>
+    elements.map((element) => {
+      const {left, right, width} = element.getBoundingClientRect();
+      return {left, right, width, viewport: innerWidth};
+    })
+  );
+  for (const {left, right, width, viewport} of measurements) {
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(viewport);
+    expect(Math.abs(width - 47)).toBeLessThanOrEqual(1);
+  }
+}
+
+async function checkSplitAndResize(page: Page) {
+  await page.keyboard.press('Escape');
+  await page.locator('.xterm-helper-textarea').last().focus();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+D' : 'Control+Shift+D');
+  await assertDivider(page);
+  if (!linux) return;
+  const clip = {x: 439, y: 165, width: 22, height: 128};
+  await assertCrop(page, 'split-rule.png', clip);
+  const reset = await page.addStyleTag({content: 'hr[aria-label="Resize panes"] { height: 0 !important; }'});
+  try {
+    await expect(page).not.toHaveScreenshot('split-rule.png', {clip, threshold: 0, maxDiffPixels: 0});
+  } finally {
+    await reset.evaluate((element) => {
+      if (element instanceof Element) element.remove();
+    });
+  }
+  await page.setViewportSize({width: 780, height: 480});
+  await assertDivider(page);
+  await checkNarrowTabs(page);
+}
+
 test('packaged chrome retains scoped Tailwind styles', async () => {
   const isolatedEnvironment = await createIsolatedE2EEnvironment();
   const {pathToBinary, launchArgs} = resolveLaunchConfig();
-  const softwareRendererArgs = process.platform === 'linux' ? ['--disable-gpu', '--ozone-platform=x11'] : [];
+  const softwareRendererArgs = linux ? ['--disable-gpu', '--ozone-platform=x11', '--force-device-scale-factor=1'] : [];
   await fs.access(pathToBinary);
   const app = await _electron.launch({
     executablePath: pathToBinary,
     args: [...launchArgs, ...softwareRendererArgs],
     env: isolatedEnvironment.env,
+    cwd: isolatedEnvironment.tempHome,
     timeout: 30_000
   });
 
   try {
     const window = await app.firstWindow({timeout: 20_000});
     await waitForRendererReady(window, 25_000);
+    if (linux) await window.setViewportSize({width: 900, height: 600});
     await window.keyboard.press(process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T');
     await expect(window.locator('header li')).toHaveCount(2);
+    if (linux) {
+      await window.locator('header li').first().hover();
+      await assertCrop(window, 'tab-close.png', {x: 386, y: 41, width: 48, height: 43});
+    }
     await window.keyboard.press(process.platform === 'darwin' ? 'Meta+F' : 'Control+Shift+F');
     await expect(window.locator('input[aria-label="Search"]')).toBeVisible();
 
@@ -67,13 +140,7 @@ test('packaged chrome retains scoped Tailwind styles', async () => {
     expect(styled.searchPosition).toBe('absolute');
     expect(styled.searchTop).toBe('4px');
 
-    await window.keyboard.press('Escape');
-    await window.locator('.xterm-helper-textarea').last().focus();
-    await window.keyboard.press(process.platform === 'darwin' ? 'Meta+D' : 'Control+Shift+D');
-    const divider = window.locator('[aria-label="Resize panes"]').first();
-    await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
-    const dividerBox = await divider.boundingBox();
-    expect(dividerBox?.height).toBeGreaterThan(100);
+    await checkSplitAndResize(window);
 
     await window.evaluate(() => {
       document.querySelector<HTMLLinkElement>('link[href$="bundle.css"]')?.remove();

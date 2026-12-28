@@ -94,7 +94,8 @@ surfaces. Check their bases before each edit.
 - [x] 2026-12-26 22:17 UTC. Complete ordered local gates: `make all`,
   `bun test --isolate`, Markdownlint, Nixie, diff check and CodeScene. Both
   full Electron lanes pass: fast 9/9 and deep 4/4.
-- [ ] Verify native surfaces and publish the evidence with the draft.
+- [x] 2026-12-28. Publish the discrepancy register and Linux comparison.
+- [ ] Verify native surfaces on macOS and Windows.
 
 ## Surprises & discoveries
 
@@ -225,3 +226,78 @@ unit runner, four deep Electron tests, nine fast Electron tests and all five
 Dafny proof groups. Markdownlint, Nixie, diff check and CodeScene reported no
 errors. The draft PR remains intentionally unmerged while native chrome
 evidence is outstanding.
+
+## Discrepancy register and review evidence, 28 December 2026
+
+The [comparison sheet](../evidence/issue-351-chrome-comparison.png) records
+four fresh launches with a synthetic Bash prompt and title. Each row shows the
+hovered tab, split search and seven-tab overflow. The middle of each search
+window is omitted so both the top and bottom edges are visible. The last row
+shows full-height central strips. Its third strip deliberately restores the
+zero-height rule on the otherwise corrected renderer to isolate CSS-06.
+
+| ID     | Observation                                                                                                                                                                                                 | Classification and disposition                                                   |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| CSS-01 | Two tabs at 900 × 600 measured 369 and 368 CSS px in the original audit. With the shorter fixture title the first measured 362 px. After correction both round to 352 px, as in Hyper and before migration. | Regression. Process Tailwind utilities and preserve local class maps.            |
+| CSS-02 | The misplaced close icon overflows its tab. The corrected hover crop shows a small centred cross and the tab boundary.                                                                                      | Regression. The CSS-01 repair restores absolute positioning.                     |
+| CSS-03 | Search fell to the bottom of the right pane. Its corrected absolute offset is 4 CSS px from the top.                                                                                                        | Regression. Apply the same build repair to search.                               |
+| CSS-04 | At 450 × 317 the original first tab started at −1727 CSS px and spanned 301 px. All seven corrected tabs fit at 47 px each.                                                                                 | Regression. Restore the flex utilities through CSS-01.                           |
+| CSS-05 | Split chrome drifted with the missing utilities. The earlier header error fell from 5.366 to 0.528 mean absolute RGB units.                                                                                 | Regression. Retain the shared CSS-01 repair.                                     |
+| CSS-06 | With Preflight the accessible divider shrank from 11 × 430 to 11 × 0 CSS px. Explicit height restores 11 × 430.                                                                                             | Regression. Keep the accessible separator and verify both ends after resize.     |
+| DIV-01 | Golden Path prefixes, search controls and the Settings tab differ from Hyper.                                                                                                                               | Intentional. Preserve keyboard operation and Velocetty features.                 |
+| RT-01  | Text antialiasing varies across Chromium releases.                                                                                                                                                          | Runtime difference. Pin geometric assertions and use text-free raster crops.     |
+| ENV-01 | Xvfb did not yield an unfocused window or real fullscreen transition.                                                                                                                                       | Unverified. Require native desktop review, including macOS and Windows controls. |
+
+### Capture provenance
+
+| Renderer source    | Electron | Chromium       |
+| ------------------ | -------- | -------------- |
+| Hyper 2a7bb182     | 22.3.25  | 108.0.5359.215 |
+| Velocetty a86a13ac | 40.2.1   | 144.0.7559.111 |
+| Velocetty ad983919 | 45.2.1   | 156.0.8078.75  |
+| Corrected 5ef677bd | 45.2.1   | 156.0.8078.75  |
+
+The original renderer came from the Linux package staged for #405, whose
+packaging changes leave the ad983919 renderer and PostCSS code unchanged. Each
+run used a disposable home, Xvfb at 1280 × 1024, X11, software rendering,
+factory styles and Linux zoom 1.2. The 900 × 600 viewport gives 750 × 500 CSS
+pixels. The synthetic title was `fixture`. Open a second tab with Ctrl+Shift+T,
+hover it, split with Ctrl+Shift+D, then open search with Ctrl+Shift+F. Close
+search, resize to 450 × 317 and open five more tabs. The sheet uses native
+screenshot pixels. Original measurements above used the longer factory title.
+
+The corrected package also reloaded `borderColor` from `#114477` to `#773311`
+in a running two-tab window. Both widths stayed at 351.68 and 351.54 CSS px.
+Restarting the same profile and launching the development Electron entry
+retained the new colour and widths. The same two-tab probe also passed with a
+separate renderer built using `createRendererBuildOptions('development', …)`
+and launched through the development entry.
+
+### Reproduce and review the Linux baselines
+
+Build and stage the application with its matching native modules, then run
+
+```sh
+bun run build
+bun bin/run-electron-builder.mjs --dir
+xvfb-run -a -s '-screen 0 1280x1024x24' bun run test:e2e:deep:run renderer-css-fidelity --repeat-each=2
+```
+
+The Linux PR job runs this packaged scenario once. It uses the checked-in
+Playwright fixtures without building historical applications. The 48 × 43 hover
+crop and 22 × 128 divider crop come from 5ef677bd with the GPU disabled, device
+scale one and the default Linux zoom. Two independent runs matched at zero
+pixel tolerance. With the default 640 × 480 Xvfb screen the hover crop differed
+by 13 pixels. That display cannot contain the requested 900 × 600 viewport. Use
+a 1280 × 1024 display to repeat the comparison. The negative control collapses
+the divider and requires the split crop to differ. The test also measures the
+divider against its pane at 900 × 600 and 780 × 480, then checks seven tabs at
+450 × 317.
+
+Review a failing expected, actual and difference image in the Linux artefact
+before changing a fixture. For an intentional change, document the affected
+register entry, repeat the comparison against Hyper and pre-migration
+Velocetty, and obtain visual approval. Run the focused command with
+`--update-snapshots` instead of `--repeat-each=2`, inspect both images, then
+repeat twice without the update flag. Keep native platform acceptance open
+until a reviewer has exercised those surfaces.
