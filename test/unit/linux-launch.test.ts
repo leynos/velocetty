@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 
 import {stageLinuxLauncher} from '../../bin/cp-snapshot.mjs';
-import {candidateSocket, displayArguments} from '../../build/linux/hyper-ozone.mjs';
+import {candidateSocket, resolveDisplayLaunch} from '../../build/linux/hyper-ozone.mjs';
 import {guiExecutable, partitionDisplayFlags} from '../../cli/linux-launch';
 
 const wsl = {WSL_DISTRO_NAME: 'Test', XDG_RUNTIME_DIR: '/run/user/123', WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0'};
@@ -51,16 +51,109 @@ linux('a listening socket adds one switch after positional arguments, a missing 
   const server = createServer((socket) => socket.destroy());
   try {
     const args = [literal];
-    expect(await displayArguments(env, args)).toEqual(args);
+    const options = {fallbackRuntimeDir: path.join(directory, 'wslg')};
+    expect(await resolveDisplayLaunch(env, args, options)).toEqual({args, env});
     server.listen(path.join(directory, wsl.WAYLAND_DISPLAY));
     await once(server, 'listening');
-    expect(await displayArguments(env, args)).toEqual([literal, '--ozone-platform=wayland']);
-    expect(await displayArguments(env, ['--help'])).toEqual(['--help', '--ozone-platform=wayland']);
+    expect(await resolveDisplayLaunch(env, args, options)).toEqual({
+      args: [literal, '--ozone-platform=wayland'],
+      env
+    });
+    expect(await resolveDisplayLaunch(env, ['--help'], options)).toEqual({
+      args: ['--help', '--ozone-platform=wayland'],
+      env
+    });
     expect(args).toEqual([literal]);
   } finally {
     server.close();
     rmSync(directory, {force: true, recursive: true});
   }
+});
+
+linux('default WSLg socket fallback changes only the launched process environment', async () => {
+  const fallbackRuntimeDir = '/mnt/wslg/runtime-dir';
+  const env = {...wsl, XDG_RUNTIME_DIR: '/run/user/1000'};
+  const args = [literal];
+  const attempts: string[] = [];
+  const launch = await resolveDisplayLaunch(env, args, {
+    canConnect: async (socket: string) => {
+      attempts.push(socket);
+      return socket === path.join(fallbackRuntimeDir, 'wayland-0');
+    }
+  });
+
+  expect(attempts).toEqual(['/run/user/1000/wayland-0', '/mnt/wslg/runtime-dir/wayland-0']);
+  expect(launch.args).toEqual([literal, '--ozone-platform=wayland']);
+  expect(launch.env).toEqual({...env, XDG_RUNTIME_DIR: fallbackRuntimeDir});
+  expect(env.XDG_RUNTIME_DIR).toBe('/run/user/1000');
+  expect(args).toEqual([literal]);
+});
+
+linux('missing or unusable WSLg sockets leave the launch environment and arguments unchanged', async () => {
+  const env = {...wsl, XDG_RUNTIME_DIR: '/run/user/1000'};
+  const args = [literal];
+  const attempts: string[] = [];
+  const launch = await resolveDisplayLaunch(env, args, {
+    canConnect: async (socket: string) => {
+      attempts.push(socket);
+      return false;
+    }
+  });
+
+  expect(attempts).toEqual(['/run/user/1000/wayland-0', '/mnt/wslg/runtime-dir/wayland-0']);
+  expect(launch).toEqual({args, env});
+  expect(launch.env).toBe(env);
+});
+
+linux('an explicit runtime override wins and explicit backend, X11 and headless choices are untouched', async () => {
+  const runtimeDir = '/custom/wsl-runtime';
+  const env = {...wsl, XDG_RUNTIME_DIR: runtimeDir};
+  const attempts: string[] = [];
+  const selected = await resolveDisplayLaunch(env, [literal], {
+    canConnect: async (socket: string) => {
+      attempts.push(socket);
+      return socket === path.join(runtimeDir, 'wayland-0');
+    }
+  });
+
+  expect(attempts).toEqual([path.join(runtimeDir, 'wayland-0')]);
+  expect(selected).toEqual({args: [literal, '--ozone-platform=wayland'], env});
+  expect(selected.env).toBe(env);
+
+  for (const args of [
+    ['--ozone-platform=x11'],
+    ['--ozone-platform=wayland'],
+    ['--ozone-platform=headless'],
+    ['--headless'],
+    ['--', literal]
+  ]) {
+    const untouched = await resolveDisplayLaunch(env, args, {
+      canConnect: async () => {
+        throw new Error('explicit launch should not probe sockets');
+      }
+    });
+    expect(untouched).toEqual({args, env});
+  }
+});
+
+linux('remote X11 and non-default Wayland sockets never use the WSLg fallback', async () => {
+  const cases = [
+    {...wsl, DISPLAY: ':99'},
+    {...wsl, WAYLAND_DISPLAY: ''},
+    {...wsl, WAYLAND_DISPLAY: 'wayland-1'},
+    {...wsl, WAYLAND_DISPLAY: '/custom/wayland.sock'}
+  ];
+  const attempts: string[] = [];
+  for (const env of cases) {
+    const launch = await resolveDisplayLaunch(env, [literal], {
+      canConnect: async (socket: string) => {
+        attempts.push(socket);
+        return false;
+      }
+    });
+    expect(launch).toEqual({args: [literal], env});
+  }
+  expect(attempts).not.toContain('/mnt/wslg/runtime-dir/wayland-0');
 });
 
 linux('staging keeps the public desktop path and makes the CLI return through the same launcher', () => {

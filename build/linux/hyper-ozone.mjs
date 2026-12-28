@@ -2,18 +2,30 @@
 import {createConnection} from 'node:net';
 import path from 'node:path';
 
+const WSLG_RUNTIME_DIR = '/mnt/wslg/runtime-dir';
+
 function isLocalWsl(env) {
   if (!env.WSL_DISTRO_NAME || env.ELECTRON_RUN_AS_NODE) return false;
   return !env.DISPLAY || /^:0(?:\.0)?$/.test(env.DISPLAY);
 }
 
+function hasExplicitDisplaySelection(args) {
+  return args.some((arg) => /^(?:--ozone-platform(?:=|$)|--headless(?:=|$)|--$)/.test(arg));
+}
+
 /** Example: a remote X display or an explicit headless launch has no WSLg candidate. */
 export function candidateSocket(env, args) {
   if (!isLocalWsl(env) || !env.WAYLAND_DISPLAY) return;
-  if (args.some((arg) => /^(?:--ozone-platform(?:=|$)|--headless(?:=|$)|--$)/.test(arg))) return;
+  if (hasExplicitDisplaySelection(args)) return;
   if (path.isAbsolute(env.WAYLAND_DISPLAY)) return env.WAYLAND_DISPLAY;
   if (env.XDG_RUNTIME_DIR && path.isAbsolute(env.XDG_RUNTIME_DIR))
     return path.join(env.XDG_RUNTIME_DIR, env.WAYLAND_DISPLAY);
+}
+
+function fallbackSocket(env, args, runtimeDir) {
+  if (!isLocalWsl(env) || env.WAYLAND_DISPLAY !== 'wayland-0') return;
+  if (hasExplicitDisplaySelection(args) || !path.isAbsolute(runtimeDir)) return;
+  return path.join(runtimeDir, env.WAYLAND_DISPLAY);
 }
 
 function canConnect(socketPath) {
@@ -31,9 +43,29 @@ function canConnect(socketPath) {
   });
 }
 
-/** Example: retain the leading directory in ['workspace', '--ozone-platform=wayland']. */
-export async function displayArguments(env, args) {
+function selectWayland(env, args) {
+  return {args: [...args, '--ozone-platform=wayland'], env};
+}
+
+async function canReachSocket(socket, connect) {
+  if (!socket) return false;
+  return connect(socket);
+}
+
+/**
+ * Example: resolveDisplayLaunch(env, args) returns a launch-only environment
+ * when WSLg exposes its default socket outside the inherited runtime directory.
+ */
+export async function resolveDisplayLaunch(env, args, options) {
+  const runtimeDir = options?.fallbackRuntimeDir ?? WSLG_RUNTIME_DIR;
+  const connect = options?.canConnect ?? canConnect;
   const socket = candidateSocket(env, args);
-  if (!socket || !(await canConnect(socket))) return args;
-  return [...args, '--ozone-platform=wayland'];
+  if (await canReachSocket(socket, connect)) return selectWayland(env, args);
+
+  const alternateSocket = fallbackSocket(env, args, runtimeDir);
+  if (!alternateSocket) return {args, env};
+  if (alternateSocket === socket) return {args, env};
+  if (!(await canReachSocket(alternateSocket, connect))) return {args, env};
+
+  return selectWayland({...env, XDG_RUNTIME_DIR: runtimeDir}, args);
 }

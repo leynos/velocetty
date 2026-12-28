@@ -1448,7 +1448,13 @@ Electron starts only when all of the following hold.
 - The environment contains `WSL_DISTRO_NAME` and `WAYLAND_DISPLAY`. The X11
   display is absent or local (`:0` or `:0.0`).
 - The Wayland socket path is absolute or relative to an absolute
-  `XDG_RUNTIME_DIR`, and accepts a connection within 500 ms.
+  `XDG_RUNTIME_DIR`. Each candidate must accept a connection within 500 ms.
+- If the default relative socket, `wayland-0`, is not reachable there, WSLg's
+  `/mnt/wslg/runtime-dir/wayland-0` is tried. After a successful connection,
+  the launcher sets `XDG_RUNTIME_DIR` to `/mnt/wslg/runtime-dir` only in the
+  launched process environment. It does not change the caller's environment.
+- This fallback does not apply to custom or absolute socket names, explicit
+  Ozone or headless switches, remote X displays, or invocations after `--`.
 - The invocation has no explicit Ozone backend, headless switch or literal
   argument separator. Node-mode commands bypass the launcher.
 

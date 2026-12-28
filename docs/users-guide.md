@@ -23,7 +23,11 @@ On Windows Subsystem for Linux with graphical support (WSLg), the desktop
 shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
 native Wayland when the local Wayland socket accepts connections. This lets the
 compositor negotiate the display scale. No global `.wslgconfig` changes or
-forced scale factor are required.
+forced scale factor are required. If WSLg's default `wayland-0` socket is not
+reachable through the inherited `XDG_RUNTIME_DIR`, the launcher checks
+`/mnt/wslg/runtime-dir/wayland-0` and uses that runtime directory for the
+application process only when the socket accepts a connection. Explicit Ozone
+and headless switches keep their existing precedence.
 
 To select a backend for one launch, use one of the following commands.
 
