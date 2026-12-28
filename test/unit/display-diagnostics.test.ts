@@ -214,3 +214,56 @@ test('bounds non-finite DPR values to null before logging', async () => {
     JSON.stringify({backend: 'x11', scale: 1.5, zoom: 1.25, dpr: null})
   );
 });
+
+type SynchronousFailure = 'backend' | 'scale' | 'zoom' | 'destroyed-window' | 'destroyed-before-load';
+
+const createFailurePorts = (
+  failure: SynchronousFailure,
+  failureValue: Error,
+  output: string[][]
+): DisplayDiagnosticPorts<object> => {
+  const window = {};
+  const fail = (): never => {
+    throw failureValue;
+  };
+  const ports: DisplayDiagnosticPorts<object> = {
+    onceFirstWindow: (listener) => listener(window),
+    onceLoaded: (_window, listener) => listener(),
+    backend: () => 'wayland',
+    scale: () => 1.5,
+    zoom: () => 1.25,
+    devicePixelRatio: async () => 2,
+    log: (...fields) => output.push(fields)
+  };
+  const failureOverrides: Record<SynchronousFailure, Partial<DisplayDiagnosticPorts<object>>> = {
+    backend: {backend: fail},
+    scale: {scale: fail},
+    zoom: {zoom: fail},
+    'destroyed-window': {scale: fail},
+    'destroyed-before-load': {onceLoaded: fail}
+  };
+
+  return {...ports, ...failureOverrides[failure]};
+};
+
+test('bounds synchronous first-loaded measurement failures to the unavailable marker', async () => {
+  const diagnostics = await loadObserver('wayland', () => Promise.resolve(2));
+  const failureCases = [
+    {failure: 'backend', message: 'backend failed'},
+    {failure: 'scale', message: 'scale failed'},
+    {failure: 'zoom', message: 'zoom failed'},
+    {failure: 'destroyed-window', message: 'Object has been destroyed'},
+    {failure: 'destroyed-before-load', message: 'Window became unavailable before load'}
+  ] as const;
+
+  for (const {failure, message} of failureCases) {
+    const output: string[][] = [];
+    const failureValue = new Error(`${message}: ${privateValue}`);
+    const ports = createFailurePorts(failure, failureValue, output);
+    const observe = diagnostics.createDisplayDiagnosticObserver(ports);
+
+    expect(() => observe()).not.toThrow();
+    expect(output).toEqual([['[velocetty-display] unavailable']]);
+    expect(JSON.stringify(output)).not.toContain(privateValue);
+  }
+});
