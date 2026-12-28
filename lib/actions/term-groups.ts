@@ -34,12 +34,10 @@ function resolveSplitContext(
 
 function emitNewSession(
   extra: {splitDirection?: 'VERTICAL' | 'HORIZONTAL'; isNewGroup?: true},
-  cwd: string | undefined,
   {activeUid, profile}: ResolvedSplitContext
 ): void {
   transport.emit('new', {
     ...extra,
-    cwd,
     activeUid: activeUid ? asSessionId(activeUid) : undefined,
     profile: profile ? asProfileId(profile) : undefined
   });
@@ -51,10 +49,8 @@ function requestSplit(direction: 'VERTICAL' | 'HORIZONTAL') {
       dispatch({
         type: SESSION_REQUEST,
         effect: () => {
-          const {ui} = getState();
           emitNewSession(
             {splitDirection: direction},
-            ui.cwd,
             resolveSplitContext({activeUid: requestedActiveUid, profile: requestedProfile}, getState)
           );
         }
@@ -78,10 +74,8 @@ export function requestTermGroup({activeUid: requestedActiveUid, profile: reques
     dispatch({
       type: TERM_GROUP_REQUEST,
       effect: () => {
-        const {ui} = getState();
         emitNewSession(
           {isNewGroup: true},
-          ui.cwd,
           resolveSplitContext({activeUid: requestedActiveUid, profile: requestedProfile}, getState)
         );
       }

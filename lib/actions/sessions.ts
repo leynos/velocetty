@@ -50,9 +50,12 @@ export function requestSession(profile?: string, launch: SessionLaunch = {}) {
     dispatch({
       type: SESSION_REQUEST,
       effect: () => {
-        const {ui} = getState();
-        const cwd = launch.cwd ?? ui.cwd;
-        const options = {cwd, profile: profile ? asProfileId(profile) : undefined};
+        // Only an explicit OS-open directory carries a one-use grant. The main
+        // process resolves inherited directories from the active session.
+        const {activeUid} = getState().sessions;
+        const inherited = activeUid ? {activeUid: asSessionId(activeUid)} : {};
+        const source = launch.cwd === undefined ? inherited : {cwd: launch.cwd};
+        const options = {...source, profile: profile ? asProfileId(profile) : undefined};
         transport.emit('new', launch.requestId ? {...options, requestId: launch.requestId} : options);
       }
     });

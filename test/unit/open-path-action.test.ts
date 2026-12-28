@@ -123,15 +123,28 @@ test.serial('the open action uses its injected request identifier for file corre
   ]);
 });
 
-test.serial('requestSession uses a launch override without changing the UI cwd fallback', async () => {
+test.serial('only explicit directory opens request a cwd grant after a plug-in sets cwd', async () => {
   const store = await createOpenStore();
-  const {requestSession} = await import('../../lib/actions/sessions');
+  const {addSession, requestSession} = await import('../../lib/actions/sessions');
+  const {requestTermGroup, requestVerticalSplit, requestHorizontalSplit} = await import(
+    '../../lib/actions/term-groups'
+  );
+  const profile = asProfileId('default');
+  store.dispatch(addSession({uid, shell: '/bin/bash', pid: 42, profile}));
   store.dispatch({type: 'SESSION_SET_CWD', cwd: 'default-cwd'});
+  expect(store.getState().ui.cwd).toBe('default-cwd');
+  transportMock.emit.mockClear();
   store.dispatch(requestSession(undefined, {cwd: 'override'}));
   store.dispatch(requestSession());
-  expect(transportMock.emit.mock.calls).toEqual([
+  store.dispatch(requestTermGroup());
+  store.dispatch(requestVerticalSplit());
+  store.dispatch(requestHorizontalSplit());
+  expect(transportMock.emit.mock.calls).toStrictEqual([
     ['new', {cwd: 'override', profile: undefined}],
-    ['new', {cwd: 'default-cwd', profile: undefined}]
+    ['new', {activeUid: uid, profile: undefined}],
+    ['new', {activeUid: uid, profile, isNewGroup: true}],
+    ['new', {activeUid: uid, profile, splitDirection: 'VERTICAL'}],
+    ['new', {activeUid: uid, profile, splitDirection: 'HORIZONTAL'}]
   ]);
 });
 
