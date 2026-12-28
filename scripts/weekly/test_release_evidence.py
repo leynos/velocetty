@@ -2,8 +2,11 @@
 
 import unittest
 from dataclasses import replace
+from unittest.mock import Mock
 
 from policy import complete, retention, verify_assets, verify_complete
+from publish import find
+from release_api import ReleaseReader
 from retention import run_cleanup, verified_releases
 from test_policy import TAG, release
 from test_publication import FakeReleases, checksum_content
@@ -17,7 +20,9 @@ class ReleaseEvidence(unittest.TestCase):
         legacy = release(6, legacy=True)
         self.api.items[6] = legacy
         self.api.manifests[legacy.identity] = checksum_content(legacy)
-        snapshot = verified_releases(self.api, TAG)
+        reader = Mock(spec_set=ReleaseReader, wraps=self.api)
+        self.assertEqual(find(reader, TAG), release(0))
+        snapshot = verified_releases(reader, TAG)
         self.assertEqual(snapshot.tag, TAG)
         self.assertEqual(retention(snapshot.pages, TAG), [legacy, release(7)])
         self.assertEqual(self.api.changes, [])

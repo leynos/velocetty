@@ -1,6 +1,5 @@
 """Check weekly installer trials with injected process and filesystem ports."""
 
-import json
 import os
 import plistlib
 import shutil
@@ -9,7 +8,6 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -18,7 +16,6 @@ from unittest.mock import patch
 import installer_trial as trial
 import linux_installer as linux
 import macos_installer as mac
-from artifacts import digest
 
 HOSTED = {
     "GITHUB_ACTIONS": "true",
@@ -57,54 +54,6 @@ class TrialTests(unittest.TestCase):
                 trial.hosted_runner("linux", {**HOSTED, key: ""})
         with self.assertRaises(ValueError):
             trial.hosted_runner("macos", HOSTED)
-
-    def test_windows_arm64_uses_portable_zip_smoke_without_installer_claims(self):
-        import native
-
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            previous = (
-                root / "target/previous/Velocetty-weekly-2026-12-21-windows-aarch64.zip"
-            )
-            current = (
-                root / "target/weekly/Velocetty-weekly-2026-12-28-windows-aarch64.zip"
-            )
-            previous.parent.mkdir(parents=True)
-            current.parent.mkdir(parents=True)
-            previous.write_bytes(b"previous portable package")
-            current.write_bytes(b"current portable package")
-            windows_host = {**HOSTED, "RUNNER_OS": "Windows"}
-            with (
-                chdir(root),
-                patch.dict(os.environ, windows_host, clear=True),
-                patch("installer_trial.platform.machine", return_value="ARM64"),
-                patch.object(native, "smoke", return_value=root / "Hyper.exe") as smoke,
-            ):
-                trial.qualify(TAG, "windows", "aarch64")
-
-            self.assertEqual(smoke.call_count, 2)
-            self.assertEqual(
-                [invocation.args[0].name for invocation in smoke.call_args_list],
-                [previous.name, current.name],
-            )
-            evidence = json.loads(
-                (root / "target/qualification/windows-aarch64.json").read_text(
-                    encoding="utf-8"
-                )
-            )
-            self.assertEqual(evidence["delivery"], "portable")
-            self.assertTrue(
-                evidence["extracted"]
-                and evidence["cleaned_up"]
-                and evidence["launch_succeeded"]
-                and evidence["pty_smoke"]
-            )
-            self.assertEqual(evidence["package"]["name"], current.name)
-            self.assertEqual(evidence["package"]["sha256"], digest(current))
-            self.assertFalse(
-                {"installed", "removed", "upgraded_from", "upgrade_succeeded"}
-                & evidence.keys()
-            )
 
 
 class FakeLinuxTrial:
@@ -170,6 +119,8 @@ class FakeLinuxTrial:
 
     def _install_command(self, command):
         if command[:4] == ["sudo", "apt-get", "install", "--yes"]:
+            if not Path(command[-1]).is_absolute():
+                raise AssertionError("APT needs an absolute local package path")
             shutil.copytree(self.source_tree, self.install_root, symlinks=True)
             self.installed = True
         elif command[:4] == ["sudo", "apt-get", "purge", "--yes"]:
@@ -281,23 +232,29 @@ class LinuxTransactionTests(unittest.TestCase):
             lambda command, **options: calls.append(command),
             linux.LinuxPaths(Path("dist"), Path("/opt/Hyper")),
             os.lstat,
+            linux.HostContext("Linux", 1000, {}),
         )
-        with patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
-            linux.qualify(Path("old.rpm"), Path("new.rpm"), CPU, ports=ports)
+        with self.assertRaises(ValueError):
+            linux.qualify(
+                Path("old.rpm"),
+                Path("new.rpm"),
+                CPU,
+                ports._replace(host=linux.HostContext("Linux", 1000, {})),
+            )
         self.assertEqual(calls, [])
-        with (
-            patch.dict(os.environ, HOSTED, clear=True),
-            patch("linux_installer.platform.system", return_value="Linux"),
-            patch("linux_installer.os.geteuid", return_value=0),
-            self.assertRaisesRegex(ValueError, "ordinary user"),
-        ):
-            linux.qualify(Path("old.rpm"), Path("new.rpm"), CPU, ports=ports)
+        with self.assertRaisesRegex(ValueError, "ordinary user"):
+            linux.qualify(
+                Path("old.rpm"),
+                Path("new.rpm"),
+                CPU,
+                ports._replace(host=linux.HostContext("Linux", 0, HOSTED)),
+            )
         self.assertEqual(calls, [])
 
     def test_qualification_compares_all_trees_and_launches_only_installed_deb(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            dist = root / "dist"
+            dist = Path(os.path.relpath(root / "dist"))
             dist.mkdir()
             install_root = root / "opt/Hyper"
             deb = dist / "Hyper-26.12.28-x64.deb"
@@ -316,13 +273,14 @@ class LinuxTransactionTests(unittest.TestCase):
                 trial.process,
                 linux.LinuxPaths(dist, install_root),
                 trial.sandbox_stat,
+                linux.HostContext("Linux", 1000, HOSTED),
             )
-            with (
-                patch.dict(os.environ, HOSTED, clear=True),
-                patch("linux_installer.platform.system", return_value="Linux"),
-                patch("linux_installer.os.geteuid", return_value=1000),
-            ):
-                result = linux.qualify(old_rpm, current_rpm, CPU, ports=ports)
+            result = linux.qualify(
+                old_rpm,
+                current_rpm,
+                CPU,
+                ports=ports,
+            )
 
             self.assertEqual(result["upgraded_from"], "1.0")
             self.assertTrue(result["pty_smoke"])
@@ -356,6 +314,37 @@ def write_install_tree(root: Path) -> None:
 
 
 class MacInstallerTests(unittest.TestCase):
+    def test_qualification_uses_explicit_environment_and_host_identity(self):
+        calls = []
+
+        def process(command, **options):
+            calls.append((command, options))
+            return subprocess.CompletedProcess(
+                command, 0, stdout="Status: no signature\n"
+            )
+
+        environment = {**HOSTED, "RUNNER_OS": "macOS"}
+        result = mac.signature(Path("test.pkg"), process, environment)
+        self.assertEqual(result["state"], "unsigned")
+        self.assertEqual(calls[0][1]["env"]["GITHUB_ACTIONS"], "true")
+        self.assertEqual(calls[0][1]["env"]["LC_ALL"], "C")
+        ports = mac.MacPorts(
+            process,
+            mac.MacPaths(Path("/no-install"), mac.RECEIPT),
+            501,
+            mac.HostContext("Linux", environment),
+        )
+
+        with self.assertRaisesRegex(ValueError, "macOS qualification runner"):
+            mac.qualify(
+                Path("old.pkg"),
+                Path("new.pkg"),
+                CPU,
+                ports,
+            )
+
+        self.assertEqual(len(calls), 1)
+
     def test_installed_version_and_architecture_are_read_after_install(self):
         with tempfile.TemporaryDirectory() as folder:
             app = Path(folder) / "Hyper.app"
@@ -366,7 +355,12 @@ class MacInstallerTests(unittest.TestCase):
             def process(command, **options):
                 return subprocess.CompletedProcess(command, 0, stdout="receipt info\n")
 
-            ports = mac.MacPorts(process, mac.MacPaths(app, mac.RECEIPT), 501)
+            ports = mac.MacPorts(
+                process,
+                mac.MacPaths(app, mac.RECEIPT),
+                501,
+                mac.HostContext("Darwin", {**HOSTED, "RUNNER_OS": "macOS"}),
+            )
             for version, accepted in (("26.12.21", False), ("26.12.28", True)):
                 info.write_bytes(
                     plistlib.dumps(
@@ -388,10 +382,12 @@ class MacInstallerTests(unittest.TestCase):
     def test_unsigned_is_distinct_from_unverifiable(self):
         result = subprocess.CompletedProcess([], 1, "Status: no signature")
         process = lambda *_args, **_kwargs: result
-        self.assertEqual(mac.signature(Path("test.pkg"), process)["state"], "unsigned")
+        self.assertEqual(
+            mac.signature(Path("test.pkg"), process, {})["state"], "unsigned"
+        )
         result.stdout = "bad package"
         with self.assertRaises(subprocess.CalledProcessError):
-            mac.signature(Path("test.pkg"), process)
+            mac.signature(Path("test.pkg"), process, {})
 
 
 if __name__ == "__main__":

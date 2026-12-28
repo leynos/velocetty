@@ -1,11 +1,10 @@
 """Qualify Fedora RPM upgrades and sandboxed Debian launches on hosted VMs."""
 
 import os
-import platform
 import stat
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -53,11 +52,20 @@ class LinuxTrialPorts(NamedTuple):
     process: ProcessRunner
     paths: LinuxPaths
     sandbox_stat: Callable[[Path], os.stat_result]
+    host: "HostContext"
 
 
-def _require_disposable_runner(environment: dict[str, str]) -> None:
+class HostContext(NamedTuple):
+    system: str
+    uid: int
+    environment: Mapping[str, str]
+
+
+def _require_disposable_runner(
+    host_system: str, uid: int, environment: Mapping[str, str]
+) -> None:
     """Require an ordinary user in this repository's explicit hosted trial."""
-    require(platform.system() == "Linux", "Requires a Linux qualification runner")
+    require(host_system == "Linux", "Requires a Linux qualification runner")
     require(environment.get("GITHUB_ACTIONS") == "true", "Requires GitHub Actions")
     require(environment.get("CI") == "true", "Requires a CI runner")
     require(
@@ -75,7 +83,7 @@ def _require_disposable_runner(environment: dict[str, str]) -> None:
         ),
         "Missing hosted-runner identity",
     )
-    require(os.geteuid() != 0, "The sandbox qualification must run as an ordinary user")
+    require(uid != 0, "The sandbox qualification must run as an ordinary user")
 
 
 def rpm_version(package: Path, arch: str, process: ProcessRunner) -> str:
@@ -99,7 +107,8 @@ def _current_debian_package(dist: Path, arch: str) -> Path:
         and not candidates[0].is_symlink(),
         f"Expected one current {label} Debian package in {dist}",
     )
-    return candidates[0]
+    # APT interprets dist/name.deb as a package and release selector.
+    return candidates[0].resolve(strict=True)
 
 
 def transaction(request: RpmTransaction, folder: Path, process: ProcessRunner) -> None:
@@ -287,13 +296,11 @@ def qualify(
     previous: Path,
     current: Path,
     arch: str,
-    *,
-    ports: LinuxTrialPorts | None = None,
+    ports: LinuxTrialPorts,
 ) -> dict[str, object]:
     """Upgrade RPM in Fedora, compare Debian/portable trees, and smoke as a user."""
-    _require_disposable_runner(dict(os.environ))
-    ports = ports or LinuxTrialPorts(
-        subprocess.run, LinuxPaths(Path("dist"), INSTALL_ROOT), os.lstat
+    _require_disposable_runner(
+        ports.host.system, ports.host.uid, ports.host.environment
     )
     require(not _installed(ports.process), "Existing Hyper Debian package")
     require(not ports.paths.install_root.exists(), "Existing /opt/Hyper tree")

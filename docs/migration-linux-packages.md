@@ -31,3 +31,18 @@ override you still use.
 On Debian and Ubuntu, run `sudo apt remove hyper`. On Fedora and Rocky Linux,
 run `sudo dnf remove hyper`. The package manager removes the application and
 its system link. Local overrides remain under your control.
+
+## Switch between weekly and stable RPMs
+
+Use the stable **Latest** release for normal updates. Weekly builds form a
+separate pre-release channel. Look for `Velocetty-*` assets on the weekly
+release. The `Hyper-<version>-*` filenames in the Linux installation guide
+describe ordinary package builds. Both RPMs install the same `hyper` package.
+
+The weekly RPM version `4.0.0~weekly.YYYYMMDD` sorts below stable `4.0.0`. DNF
+therefore treats a move from stable 4.0.0 to that weekly build as a downgrade.
+To opt in, verify the weekly RPM and use `dnf downgrade` with its local path.
+Review the proposed transaction before accepting it. To return to stable, use
+`dnf upgrade` with the verified stable RPM path. See
+[installing weekly builds](users-guide.md#installing-weekly-builds) for
+checksum instructions.

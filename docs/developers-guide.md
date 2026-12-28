@@ -1623,6 +1623,12 @@ package a specific staged build, run `bun bin/package-linux.ts x64` or
 architecture. The driver checks both Electron and Bun ELF headers against the
 selection and rejects mixed architectures.
 
+For a [weekly build](weekly-packages.md), pass a Monday tag as the optional
+second argument. For example, run
+`bun bin/package-linux.ts x64 weekly-2026-12-21`. Use a valid Monday in
+`weekly-YYYY-MM-DD` format. The driver rejects malformed dates, other weekdays
+and extra arguments. The Debian version stays unchanged.
+
 For a staged Wayland build, the presence of `hyper-electron` selects the
 launcher checks. Both `hyper` and `hyper-electron` must be executable. In
 `resources/bin`, the driver requires readable `hyper-start.mjs` and
@@ -1700,6 +1706,10 @@ binary header reads, sandbox helper validation, stage creation and removal,
 writes and process launches. The modules under `bin/package-linux/` divide the
 remaining work.
 
+- In `bin/package-linux/weekly-version.ts`,
+  `weeklyRpmVersion(baseVersion, weeklyTag)` validates the Monday tag and
+  derives the RPM version. For example, `4.0.0-canary.5` and
+  `weekly-2026-12-21` produce `4.0.0~weekly.20261221`.
 - In `plan.ts`, `packageArchitecture` reads the architecture from an ELF
   header. `linuxTarget` chooses the staging directory and package architecture.
   `planPackages` checks the staged binaries and prepares both package jobs. The

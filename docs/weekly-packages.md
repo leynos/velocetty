@@ -122,6 +122,13 @@ uploaded digests before making the pre-release visible. It leaves the stable
 Latest pointer alone. Re-run the same workflow after a partial upload. A
 different commit cannot overwrite the week's release.
 
+The publish job writes each status transition to standard error and the Actions
+step summary. Lines identify the weekly tag, release ID and commit for the
+created draft, verified upload and published release. If the tag moves during
+publication, the log records the refusal and any confirmed restoration to
+draft. Check the release ID named in those lines before retrying; a moved-tag
+failure can leave that release as a draft.
+
 Leave `WEEKLY_PRUNE` unset during qualification. Test the policy locally with
 `python3 -m unittest discover -s scripts/weekly`. The tests use fixtures for
 every release operation. When enabled, retention keeps the newest six complete

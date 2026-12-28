@@ -1,13 +1,11 @@
 """Exercise MSI qualification with a deterministic, offline process runner."""
 
 import json
-import os
 import subprocess
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 import windows_installer
 
@@ -203,13 +201,12 @@ class WindowsInstallerQualification(unittest.TestCase):
     def qualify(
         self, runner: OfflineInstallerRunner, arch: str = "x86_64"
     ) -> dict[str, object]:
-        with (
-            patch.dict(os.environ, self.environment, clear=False),
-            patch.object(windows_installer.platform, "system", return_value="Windows"),
-        ):
-            return windows_installer.qualify(
-                self.previous, self.current, arch, runner=runner
-            )
+        return windows_installer.qualify(
+            self.previous,
+            self.current,
+            arch,
+            windows_installer.HostContext("Windows", self.environment, runner),
+        )
 
     def runner(self, **options: object) -> OfflineInstallerRunner:
         return OfflineInstallerRunner(
@@ -309,13 +306,12 @@ class WindowsInstallerQualification(unittest.TestCase):
             raise AssertionError("The guard must stop before launching a command")
 
         environment = {**self.environment, "WEEKLY_RUNNER_ENVIRONMENT": "self-hosted"}
-        with (
-            patch.dict(os.environ, environment, clear=False),
-            patch.object(windows_installer.platform, "system", return_value="Windows"),
-            self.assertRaisesRegex(RuntimeError, "disposable GitHub-hosted"),
-        ):
+        with self.assertRaisesRegex(RuntimeError, "disposable GitHub-hosted"):
             windows_installer.qualify(
-                self.previous, self.current, "x86_64", runner=forbidden
+                self.previous,
+                self.current,
+                "x86_64",
+                windows_installer.HostContext("Windows", environment, forbidden),
             )
 
         self.assertEqual(calls, [])

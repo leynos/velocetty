@@ -5,6 +5,9 @@ The workflow runs cleanup separately. Only the CLI reads GitHub environment valu
 
 import os
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -17,10 +20,60 @@ from policy import (
     verify_assets,
     week,
 )
-from release_api import Build, Github, ReleaseApi, release_notes
+from release_api import Build, Github, ReleaseApi, ReleaseReader, release_notes
 
 
-def find(api: ReleaseApi, tag: str) -> WeeklyRelease | None:
+class PublicationState(Enum):
+    DRAFT_CREATED = "draft created"
+    UPLOAD_VERIFIED = "upload verified"
+    RELEASE_PUBLISHED = "release published"
+    MOVED_TAG_REFUSED = "publication refused (moved tag)"
+    DRAFT_RESTORED = "draft restored"
+
+
+Reporter = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class PublicationContext:
+    build: Build
+    notify: Reporter | None = None
+
+
+def report(message: str, summary: Path | None) -> None:
+    """Write publication state to stderr and an optional Actions summary."""
+    print(message, file=sys.stderr)
+    if summary:
+        with summary.open("a", encoding="utf-8") as stream:
+            print("    " + message, file=stream)
+
+
+def report_transition(
+    notify: Reporter | None, state: PublicationState, release: WeeklyRelease
+) -> None:
+    if notify is None:
+        return
+    notify(
+        f"{release.tag}: {state.value}; release {release.identity}; "
+        f"commit {release.commit}"
+    )
+
+
+def require_current_tag(
+    api: ReleaseApi,
+    release: WeeklyRelease,
+    context: PublicationContext,
+    *,
+    require_tag: bool,
+) -> None:
+    if require_tag and not api.tag_exists(release.tag):
+        return
+    if api.target(release.tag) != context.build.sha:
+        report_transition(context.notify, PublicationState.MOVED_TAG_REFUSED, release)
+        raise ValueError(f"Moved weekly tag: {release.tag}")
+
+
+def find(api: ReleaseReader, tag: str) -> WeeklyRelease | None:
     """Reject ambiguous ownership across pages, including duplicate drafts."""
     matches = [r for page in api.pages() for r in page if r.tag == tag]
     require(len(matches) <= 1, f"Multiple releases share the tag: {tag}")
@@ -37,17 +90,24 @@ def create_draft(api: ReleaseApi, tag: str, build: Build):
     api.create_draft(tag, build.sha, release_notes(tag, build))
 
 
-def ensure_draft(api: ReleaseApi, tag: str, build: Build) -> WeeklyRelease:
+def ensure_draft(
+    api: ReleaseApi,
+    tag: str,
+    context: PublicationContext,
+) -> WeeklyRelease:
     """Create only a missing draft. An existing published release is a read-only retry."""
     existing = find(api, tag)
+    created = existing is None
     if existing is None:
-        create_draft(api, tag, build)
+        create_draft(api, tag, context.build)
         existing = find(api, tag)
     if existing is None:
         raise ValueError(f"Missing draft: {tag}")
-    validate_owner(existing, build.sha)
-    if not existing.published and api.tag_exists(tag):
-        require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
+    validate_owner(existing, context.build.sha)
+    if created:
+        report_transition(context.notify, PublicationState.DRAFT_CREATED, existing)
+    if not existing.published:
+        require_current_tag(api, existing, context, require_tag=True)
     return existing
 
 
@@ -71,7 +131,11 @@ def checked_release(
     return current
 
 
-def restore_published_release(api: ReleaseApi, original: WeeklyRelease) -> None:
+def restore_published_release(
+    api: ReleaseApi,
+    original: WeeklyRelease,
+    context: PublicationContext,
+) -> None:
     """Return only the release published in this attempt to draft state."""
     current = read_original(api, original, "Cannot safely restore changed release")
     if not current.published:
@@ -80,10 +144,14 @@ def restore_published_release(api: ReleaseApi, original: WeeklyRelease) -> None:
     api.restore_draft(original.identity)
     restored = read_original(api, original, "Draft restoration changed release")
     require(not restored.published, f"Draft restoration not confirmed: {original.tag}")
+    report_transition(context.notify, PublicationState.DRAFT_RESTORED, restored)
 
 
 def publish_draft(
-    api: ReleaseApi, existing: WeeklyRelease, upload: Upload, build: Build
+    api: ReleaseApi,
+    existing: WeeklyRelease,
+    upload: Upload,
+    context: PublicationContext,
 ):
     """Recheck the uploaded draft and its tag before making it visible."""
     tag = existing.tag
@@ -93,21 +161,29 @@ def publish_draft(
         api.upload(tag, (*upload.files, sums))
     staged = checked_release(api, existing, upload.expected)
     require(not staged.published, f"Draft changed: {tag}")
-    if api.tag_exists(tag):
-        require(api.target(tag) == build.sha, f"Moved weekly tag: {tag}")
+    report_transition(context.notify, PublicationState.UPLOAD_VERIFIED, staged)
+    require_current_tag(api, staged, context, require_tag=True)
     api.publish(tag)
 
 
-def publish(api: ReleaseApi, root: Path, tag: str, build: Build):
+def publish(
+    api: ReleaseApi,
+    root: Path,
+    tag: str,
+    context: PublicationContext,
+):
     """Validate the complete weekly matrix before allowing any remote mutation."""
-    upload = upload_set(root, tag, build.sha)
-    existing = ensure_draft(api, tag, build)
+    upload = upload_set(root, tag, context.build.sha)
+    existing = ensure_draft(api, tag, context)
     if not existing.published:
-        publish_draft(api, existing, upload, build)
+        publish_draft(api, existing, upload, context)
     final = checked_release(api, existing, upload.expected)
-    if api.target(tag) != build.sha:
+    if not existing.published and final.published:
+        report_transition(context.notify, PublicationState.RELEASE_PUBLISHED, final)
+    if api.target(tag) != context.build.sha:
+        report_transition(context.notify, PublicationState.MOVED_TAG_REFUSED, final)
         if not existing.published:
-            restore_published_release(api, existing)
+            restore_published_release(api, existing, context)
         raise ValueError(f"Moved weekly tag: {tag}")
     require(managed(final), f"Publication not confirmed: {tag}")
 
@@ -122,4 +198,11 @@ if __name__ == "__main__":
             for key in ("REPOSITORY", "SERVER_URL", "RUN_ID", "SHA")
         )
     )
-    publish(client, Path("artifacts"), selected, build)
+    output = os.environ.get("GITHUB_STEP_SUMMARY")
+    summary = Path(output) if output else None
+    publish(
+        client,
+        Path("artifacts"),
+        selected,
+        PublicationContext(build, lambda message: report(message, summary)),
+    )

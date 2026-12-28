@@ -16,7 +16,7 @@ from policy import (
     verify_complete,
     week,
 )
-from release_api import Github, ReleaseApi
+from release_api import Github, ReleaseApi, ReleaseReader
 
 
 def report(message: str, summary: Path | None):
@@ -33,7 +33,7 @@ class VerifiedReleases:
     pages: tuple[tuple[WeeklyRelease, ...], ...]
 
 
-def verified_releases(api: ReleaseApi, tag: str) -> VerifiedReleases:
+def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
     """Cleanup-only dispatch must independently confirm the selected published week."""
     pages = tuple(tuple(page) for page in api.pages())
     matches = [r for r in chain.from_iterable(pages) if r.tag == tag]

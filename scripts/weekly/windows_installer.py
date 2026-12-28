@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import platform
 import re
 import subprocess
 import tempfile
@@ -19,6 +17,12 @@ EXECUTABLE_NAME = "Hyper.exe"
 INSTALL_TIMEOUT = 600
 POWERSHELL_TIMEOUT = 60
 Runner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+class HostContext(NamedTuple):
+    system: str
+    environment: Mapping[str, str]
+    runner: Runner
 
 
 @dataclass(frozen=True)
@@ -59,9 +63,7 @@ def _require_disposable_host(system: str, environment: Mapping[str, str]) -> Non
         ),
     )
     if not all(required_checks):
-        raise RuntimeError(
-            "MSI qualification requires a disposable GitHub-hosted Windows runner"
-        )
+        raise RuntimeError("MSI needs a disposable GitHub-hosted Windows runner")
 
 
 def _powershell(script: str) -> list[str]:
@@ -353,14 +355,12 @@ def qualify(
     previous: Path,
     current: Path,
     arch: str,
-    *,
-    runner: Runner = subprocess.run,
+    host: HostContext,
 ) -> dict[str, object]:
-    """Qualify a Windows MSI upgrade; `qualify(old, new, "x86_64")` returns after smoke."""
-    _require_disposable_host(platform.system(), os.environ)
-    previous, current = (
-        package.resolve(strict=True) for package in (previous, current)
-    )
+    """Qualify with an injected host, e.g. `qualify(old, new, arch, host)`."""
+    _require_disposable_host(host.system, host.environment)
+    runner = host.runner
+    previous, current = (path.resolve(strict=True) for path in (previous, current))
     _require(
         all(package.suffix.lower() == ".msi" for package in (previous, current)),
         "Both weekly packages must be MSI files",

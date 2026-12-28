@@ -1,9 +1,8 @@
 """Qualify a weekly PKG on a disposable GitHub-hosted macOS runner."""
 
-import os
 import plistlib
-import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
@@ -31,6 +30,12 @@ class MacPorts(NamedTuple):
     process: ProcessRunner
     paths: MacPaths
     uid: int
+    host: "HostContext"
+
+
+class HostContext(NamedTuple):
+    system: str
+    environment: Mapping[str, str]
 
 
 def distribution_architectures(distribution: Path) -> frozenset[str] | None:
@@ -91,7 +96,9 @@ def read_back_version(package: Path, arch: str, ports: MacPorts) -> str:
     return version
 
 
-def signature(package: Path, process: ProcessRunner) -> dict[str, str]:
+def signature(
+    package: Path, process: ProcessRunner, environment: Mapping[str, str]
+) -> dict[str, str]:
     """Record only a verified signature or an explicit unsigned status."""
     result = process(
         ["pkgutil", "--check-signature", package],
@@ -99,7 +106,7 @@ def signature(package: Path, process: ProcessRunner) -> dict[str, str]:
         text=True,
         timeout=60,
         check=False,
-        env={**os.environ, "LC_ALL": "C"},
+        env={**environment, "LC_ALL": "C"},
     )
     if "Status: no signature" in result.stdout:
         return {"state": "unsigned", "disclosure": "Unsigned macOS installer."}
@@ -133,18 +140,17 @@ def qualify(
     previous: Path,
     current: Path,
     arch: str,
-    *,
-    ports: MacPorts | None = None,
+    ports: MacPorts,
 ) -> dict[str, object]:
     """Upgrade, smoke and remove one fresh application using injected ports."""
-    hosted_runner("macos", dict(os.environ))
-    ports = ports or MacPorts(subprocess.run, MacPaths(APP, RECEIPT), os.getuid())
+    hosted_runner("macos", ports.host.environment)
+    require(ports.host.system == "Darwin", "Requires a macOS qualification runner")
     require(
         not ports.paths.app.exists() and not ports.paths.app.is_symlink(),
         "Existing application",
     )
     require(not _has_receipt(ports), "Existing receipt")
-    status = signature(current, ports.process)
+    status = signature(current, ports.process, ports.host.environment)
     try:
         install(previous, ports)
         old = read_back_version(previous, arch, ports)
