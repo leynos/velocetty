@@ -1,7 +1,7 @@
 /** @file Checks the warning for the inert termCSS configuration key. */
 import {expect, test} from 'bun:test';
 
-import {createCustomCssAdvisoryReporter, reportCustomCssConfig} from '../../app/config/custom-css/advisory-reporter';
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import {hasInertTermCss} from '../../app/config/custom-css/advisory-policy';
 
 test('only non-empty termCSS has no effect', () => {
@@ -36,17 +36,17 @@ test('reports the inert key once until the finding clears', () => {
   expect(notifications).toHaveLength(2);
 });
 
-test('the configuration adapter retains a reporter for each notifier', () => {
-  const first: string[] = [];
-  const second: string[] = [];
-  const notifyFirst = (_title: string, body: string) => first.push(body);
-  const notifySecond = (_title: string, body: string) => second.push(body);
-
-  reportCustomCssConfig({termCSS: '.term_term {}'}, notifyFirst);
-  reportCustomCssConfig({termCSS: '.term_active {}'}, notifyFirst);
-  reportCustomCssConfig({termCSS: '.term_term {}'}, notifySecond);
-  expect(first).toHaveLength(1);
-  expect(second).toHaveLength(1);
+test('separate configuration roots keep independent warning state even with one notifier', () => {
+  const warnings: string[] = [];
+  const notify = (_title: string, body: string) => warnings.push(body);
+  const first = createCustomCssAdvisoryReporter({notify});
+  const second = createCustomCssAdvisoryReporter({notify});
+  expect(first.reportConfig({termCSS: '.term_term {}'})).toEqual({finding: 'inert-term-css', transition: 'warn'});
+  expect(first.reportConfig({termCSS: '.term_active {}'}).transition).toBe('unchanged');
+  expect(second.reportConfig({termCSS: '.term_term {}'}).transition).toBe('warn');
+  expect(first.reportConfig({termCSS: ''})).toEqual({finding: 'clear', transition: 'rearm'});
+  expect(second.reportConfig({termCSS: '.term_term {}'}).transition).toBe('unchanged');
+  expect(warnings).toHaveLength(2);
 });
 
 test('profile-only values warn once and clearing all profiles rearms the warning', () => {

@@ -33,7 +33,7 @@ export const getCurrentConfig = (): parsedConfig => {
 /**
  * Reports whether an import has stored a configuration yet.
  *
- * Callers that must stay quiet before start-up, such as the deprecated-CSS
+ * Callers that must stay quiet before start-up, such as the configuration
  * warning, use this instead of catching the deliberate throw above.
  *
  * @example
