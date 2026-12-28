@@ -1,10 +1,10 @@
 /** @file Verify the delivered fixture and assemble the report from completed observations. */
-import xterm from '../../../node_modules/xterm/package.json';
+import {controlDecision} from './decision';
 import type {Configuration} from './launch';
 import type {inspectPane, inspectWindow} from './display';
 import type {compareText} from './surface';
 import {geometry, grid} from './grid';
-import {controlDecision, digest} from './raster';
+import {digest} from './raster';
 
 /** Example: verifyDelivery(grid) accepts only the exact synthetic byte sequence. */
 export function verifyDelivery(raw: Buffer) {
@@ -13,6 +13,7 @@ export function verifyDelivery(raw: Buffer) {
 }
 
 type Observations = {
+  xtermVersion: string;
   config: Configuration;
   window: Awaited<ReturnType<typeof inspectWindow>>;
   pane: Awaited<ReturnType<typeof inspectPane>>;
@@ -26,6 +27,7 @@ type Observations = {
 
 /** Example: buildReport(observations) keeps the unforced run free of a synthetic control. */
 export function buildReport({
+  xtermVersion,
   config: {backend, renderer, args},
   window,
   pane,
@@ -38,7 +40,7 @@ export function buildReport({
 }: Observations) {
   return {
     requested: {backend, renderer, args},
-    workspaceXterm: xterm.version,
+    workspaceXterm: xtermVersion,
     window,
     pane,
     fixture: {geometry, sha256: digest(grid)},
@@ -47,7 +49,7 @@ export function buildReport({
     frames: hashes,
     deviations,
     textSurface,
-    ...controlDecision(deviations, textSurface?.changed ?? null, textSurface?.mixed),
+    ...controlDecision(deviations, textSurface),
     host
   };
 }

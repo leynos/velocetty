@@ -34,6 +34,7 @@ test('one window query and two pane queries supply the report without a live com
   expect(pane.renderer).toBe('canvas');
   expect(replies).toHaveLength(0);
   const observations = {
+    xtermVersion: '5.3.0',
     window,
     pane,
     config: configuration(['out', 'x11', 'canvas'], {}),
@@ -45,6 +46,6 @@ test('one window query and two pane queries supply the report without a live com
   };
   expect(buildReport({...observations, textSurface: null}).control).toBeNull();
   const area = {left: 0, right: 20, top: 0, bottom: 10};
-  const report = buildReport({...observations, textSurface: {area, changed: 7, mixed: 2}});
+  const report = buildReport({...observations, textSurface: {area, changed: 7, mixed: 2, bands: [0, 0, 1, 1]}});
   expect(report.control).toEqual({changed: 7, rejected: false});
 });

@@ -1,7 +1,5 @@
 /** @file Compare native-size frames and construct a deliberately enlarged reference, independently of cells. */
 import {createHash} from 'node:crypto';
-import type {ElectronApplication} from 'playwright';
-import {z} from 'zod';
 
 export type Pixels = {width: number; height: number; data: Buffer};
 /** Example: hasImageTile(frame) requires both opaque colours of the synthetic SIXEL grid. */
@@ -41,57 +39,4 @@ export function doubled({width, height, data}: Pixels): Pixels {
     }
   }
   return {width: width * 2, height: height * 2, data: result};
-}
-
-/** Example: decodeInApp(app, png) uses Electron's existing PNG decoder and can fail on invalid PNG data or IPC errors. */
-export async function decodeInApp(app: ElectronApplication, png: Buffer) {
-  const frame = await app.evaluate(({nativeImage}, bytes) => {
-    const image = nativeImage.createFromBuffer(Buffer.from(bytes, 'base64'));
-    if (image.isEmpty()) throw new Error('Invalid PNG');
-    return {...image.getSize(), data: image.toBitmap().toString('base64')};
-  }, png.toString('base64'));
-  return {...frame, data: Buffer.from(frame.data, 'base64')};
-}
-
-const referenceSchema = z.object({
-  window: z.object({scaleFactor: z.literal(1), zoom: z.number()}),
-  pane: z.object({renderer: z.enum(['webgl', 'canvas'])}),
-  cells: z.string(),
-  deviations: z.tuple([z.literal(0), z.literal(0)]),
-  frames: z.array(z.string()).length(3)
-});
-
-type Comparison = {cells: string; renderer: string; zoom: number};
-
-/** Example: verifyReference(report, png, trial) rejects unrelated displays or stale captures. */
-export function verifyReference(report: unknown, png: Buffer, trial: Comparison) {
-  const info = referenceSchema.parse(report);
-  if (info.cells !== trial.cells || info.frames.some((hash) => hash !== digest(png)))
-    throw new Error('Mismatched cells or capture');
-  if (info.pane.renderer !== trial.renderer || info.window.zoom !== trial.zoom)
-    throw new Error('Mismatched renderer or browser zoom');
-}
-
-/** Example: negativeControl(app, info, png, trial) supplies a checked 1× reference for a 2× run. */
-export async function negativeControl(app: ElectronApplication, info: unknown, png: Buffer, trial: Comparison) {
-  verifyReference(info, png, trial);
-  const image = doubled(await decodeInApp(app, png));
-  const encoded = await app.evaluate(
-    ({nativeImage}, {width, height, data}) => {
-      return nativeImage.createFromBitmap(Buffer.from(data, 'base64'), {width, height}).toPNG().toString('base64');
-    },
-    {...image, data: image.data.toString('base64')}
-  );
-  return {image, png: Buffer.from(encoded, 'base64')};
-}
-
-/** Example: a change equal to the largest observed deviation is inconclusive. */
-export function controlDecision(
-  deviations: readonly number[],
-  changed: number | null,
-  mixed = Number.POSITIVE_INFINITY
-) {
-  if (deviations.length === 0) throw new Error('Missing repeated frame comparisons');
-  const tolerance = Math.max(...deviations);
-  return {tolerance, control: changed === null ? null : {changed, rejected: changed > tolerance && mixed > tolerance}};
 }

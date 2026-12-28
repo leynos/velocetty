@@ -6,7 +6,7 @@ import {expect, test} from 'bun:test';
 import {PassThrough} from 'node:stream';
 import {backendFor, observeWayland, rendererFor, xOwnership} from '../replay/hidpi/display';
 import {configuration} from '../replay/hidpi/launch';
-import {controlDecision} from '../replay/hidpi/raster';
+import {controlDecision} from '../replay/hidpi/decision';
 
 test('only one positive backend signal identifies the compositor', () => {
   for (const [state, absent, present] of [
@@ -45,7 +45,7 @@ test('the protocol reader retains bounded facts across partial lines and detache
   const input = new PassThrough();
   const listener = observeWayland(input);
   input.write('wl_registry@2.global(3, "wl_output", 4)\nxdg_toplevel@3.set_title("private")\nwl_surface@3.set_buffer_');
-  input.write('scale(2)\nwl_output#6.scale(2)\nwl_surface#3.attach(wl_buffer#2, 0, 0)\n');
+  input.write('scale(2)\nwl_surface#3.attach(wl_buffer#2, 0, 0)\n');
   listener.dispose();
   input.end('wl_output#6.scale(1)\n');
   expect(listener.read()).toEqual({attached: true, scales: [2], protocols: ['wl_output v4']});
@@ -64,15 +64,18 @@ test('synthetic launch overrides require supported scales and an explicit backen
 });
 
 test('an enlargement must exceed the largest repeated-frame deviation', () => {
-  expect(controlDecision([2, 4, 1], 4)).toEqual({tolerance: 4, control: {changed: 4, rejected: false}});
-  expect(controlDecision([4, 1], 5).control?.rejected).toBe(true);
+  expect(controlDecision([2, 4, 1], {changed: 4, mixed: 6, bands: [5, 5, 5, 0]})).toEqual({
+    tolerance: 4,
+    control: {changed: 4, rejected: false}
+  });
+  expect(controlDecision([4, 1], {changed: 5, mixed: 6, bands: [5, 5, 5, 0]}).control?.rejected).toBe(true);
   expect(controlDecision([4, 1], null).control).toBeNull();
-  expect(() => controlDecision([], 3)).toThrow('Missing');
+  expect(() => controlDecision([], null)).toThrow('Missing');
 });
 
 test('the enlargement control requires both kinds of change to exceed noise', () => {
   for (const mixed of [3, 4, 5]) {
-    expect(controlDecision([4, 1], 9, mixed).control?.rejected).toBe(mixed > 4);
+    expect(controlDecision([4, 1], {changed: 9, mixed, bands: [5, 5, 5, 0]}).control?.rejected).toBe(mixed > 4);
   }
 });
 

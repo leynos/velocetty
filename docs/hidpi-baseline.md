@@ -210,10 +210,17 @@ Adwaita Mono. This sample cannot identify every Canvas fallback glyph.
 
 Compare the 1600 × 800 captures against the 800 × 400 controls enlarged by
 repeating each pixel twice on both axes. The terminal text region changed at
-26,936 pixels and contained 6,393 mixed blocks. In Manday, count pixels with
-any changed RGB channel using half-open logical bounds multiplied by two.
-Across x = [0, 450), the title at y = [15, 36) changed at 5,621 pixels, box
-drawing at [36, 120) at 9,616 and thin rules at [220, 310) at 2,000. Both
-clients rasterized additional detail. Manday showed missing glyphs for some CJK
-and emoji text. These software controls leave Windows composition, window
-chrome, icon fallback and native GPU comparisons open.
+26,936 pixels and contained 6,393 mixed blocks. The four consecutive pairs of
+text rows contained at least 2,303, 1,483, 1,178 and 1,376 mixed blocks each.
+The reference must match the configured font family and size. To exclude an
+isolated overlay, at least three pairs must each exceed both the repeated-frame
+noise and four mixed blocks. This allows one blank pair and discounts isolated
+pixel changes. The threshold is a fixture check, not a font quality metric.
+
+In Manday, count pixels with any changed RGB channel using half-open logical
+bounds multiplied by two. Across x = [0, 450), the title at y = [15, 36)
+changed at 5,621 pixels, box drawing at [36, 120) at 9,616 and thin rules at
+[220, 310) at 2,000. Both clients rasterized additional detail. Manday showed
+missing glyphs for some CJK and emoji text. These software controls leave
+Windows composition, window chrome, icon fallback and native GPU comparisons
+open.

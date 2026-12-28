@@ -1980,7 +1980,14 @@ tests set their own run counts and per-test timeouts.
 
 Use a Linux desktop with Bash, Bun, `xprop` and a Wayland compositor. Run
 `bun run test:e2e:prepare` first. Set `OUT` to a private evidence directory.
-Run a separate launch for each combination of backend and renderer.
+Run a separate launch for each combination of backend and renderer. Each output
+subdirectory must be new. The driver creates it exclusively. After resizing the
+window, `measure.ts` awaits `waitForFit` before capture. A PTY mismatch reports
+a byte count and digest. In `test/replay/contexts.ts`, `drawingBuffers(page)`
+returns the physical dimensions of each live drawing buffer. Await
+`liveContexts(page)` to count those buffers. The driver supplies the workspace
+xterm version to `report.ts`. Electron handles PNG conversion in `codec.ts`.
+Reference validation and noise thresholds live in `decision.ts`.
 
 ```bash
 bun test/replay/hidpi/run.ts "$OUT/default-canvas" default canvas

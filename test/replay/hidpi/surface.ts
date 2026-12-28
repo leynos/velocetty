@@ -59,5 +59,15 @@ export function compareText(frame: Pixels, enlarged: Pixels, pane: Pane) {
   const control = crop(enlarged, area);
   const mixed = minimumMixedBlocks(text);
   if (minimumMixedBlocks(control) !== 0) throw new Error('Invalid enlargement control');
-  return {area, changed: changedPixels(text, control), mixed};
+  const bands = Array.from({length: 4}, (_, index) =>
+    minimumMixedBlocks(
+      crop(text, {
+        left: 0,
+        right: text.width,
+        top: Math.floor((index * text.height) / 4),
+        bottom: Math.floor(((index + 1) * text.height) / 4)
+      })
+    )
+  );
+  return {area, changed: changedPixels(text, control), mixed, bands};
 }

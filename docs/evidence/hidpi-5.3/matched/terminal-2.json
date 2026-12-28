@@ -159,7 +159,8 @@
       "bottom": 462
     },
     "changed": 26936,
-    "mixed": 6393
+    "mixed": 6393,
+    "bands": [2303, 1483, 1178, 1376]
   },
   "tolerance": 0,
   "control": {

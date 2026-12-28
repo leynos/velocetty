@@ -1,7 +1,8 @@
 /** @file Exercise independent HiDPI raster and mixed-width cell checks using synthetic data only. */
 import {expect, test} from 'bun:test';
 import {assertGrid, grid} from '../replay/hidpi/grid';
-import {changedPixels, digest, doubled, hasImageTile, verifyReference} from '../replay/hidpi/raster';
+import {controlDecision, verifyReference} from '../replay/hidpi/decision';
+import {changedPixels, digest, doubled, hasImageTile} from '../replay/hidpi/raster';
 import {compareText} from '../replay/hidpi/surface';
 
 test('a deliberately enlarged bitmap repeats each source pixel across a two-by-two tile', () => {
@@ -43,10 +44,11 @@ test('the grid oracle rejects a missing sentinel or damaged continuation cell ev
 
 test('a changed bitmap, renderer, zoom or parser snapshot cannot stand in for the 1× reference', () => {
   const png = Buffer.from('synthetic');
-  const trial = {cells: 'same', renderer: 'canvas', zoom: 1.2};
+  const font = {family: 'Adwaita Mono', size: 12};
+  const trial = {font, cells: 'same', renderer: 'canvas', zoom: 1.2};
   const reference = {
     window: {scaleFactor: 1, zoom: 1.2},
-    pane: {renderer: 'canvas'},
+    pane: {font, renderer: 'canvas'},
     cells: trial.cells,
     deviations: [0, 0],
     frames: [digest(png), digest(png), digest(png)]
@@ -56,7 +58,14 @@ test('a changed bitmap, renderer, zoom or parser snapshot cannot stand in for th
   const stale = {...reference, frames: [digest(png), digest(png), digest(Buffer.from('other'))]};
   expect(() => verifyReference(stale, png, trial)).toThrow('capture');
   expect(() => verifyReference(reference, Buffer.from('stale'), trial)).toThrow('capture');
-  for (const change of [{cells: 'different'}, {renderer: 'webgl'}, {zoom: 1}]) {
+  expect(() => verifyReference({...reference, pane: {renderer: 'canvas'}}, png, trial)).toThrow();
+  for (const change of [
+    {font: {...font, size: 13}},
+    {font: {...font, family: 'Other'}},
+    {cells: 'different'},
+    {renderer: 'webgl'},
+    {zoom: 1}
+  ]) {
     expect(() => verifyReference(reference, png, {...trial, ...change})).toThrow('Mismatched');
   }
   expect(() => verifyReference({...reference, window: {scaleFactor: 2, zoom: 1.2}}, png, trial)).toThrow();
@@ -83,7 +92,11 @@ test('chrome and a shifted doubled grid cannot masquerade as higher-resolution t
   expect(shifted.changed).toBeGreaterThan(0);
   expect(shifted.mixed).toBe(0);
   trial.data.writeUInt32LE(12_345, 4 * (24 * 10 + 8));
-  expect(compareText(trial, enlarged, pane).mixed).toBeGreaterThan(0);
+  const overlay = compareText(trial, enlarged, pane);
+  expect(overlay.mixed).toBeGreaterThan(0);
+  expect(controlDecision([0, 0], overlay).control?.rejected).toBe(false);
+  for (let offset = 0; offset < trial.data.length; offset += 4) trial.data.writeUInt32LE(offset, offset);
+  expect(controlDecision([0, 0], compareText(trial, enlarged, pane)).control?.rejected).toBe(true);
 });
 
 test('the first eight text rows exclude a lower image pixel', () => {

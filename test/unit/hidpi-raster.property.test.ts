@@ -2,6 +2,8 @@
  * @file Check the raster oracle across generated four-channel images with independent dimensions.
  * Compare packed pixels against individual channel bytes and inspect every replicated quadrant.
  */
+import {controlDecision} from '../replay/hidpi/decision';
+import {compareText} from '../replay/hidpi/surface';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -44,6 +46,43 @@ test('doubling copies every channel of each source pixel to four output pixels',
         })
       );
       expect(result.data.equals(expected)).toBe(true);
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('a decision requires changes above noise across at least three bands', () => {
+  const count = fc.nat({max: 500});
+  fc.assert(
+    fc.property(
+      fc.array(count, {minLength: 1, maxLength: 10}),
+      count,
+      count,
+      fc.tuple(count, count, count, count),
+      (noise, changed, mixed, bands) => {
+        const tolerance = Math.max(...noise);
+        expect(controlDecision(noise, null)).toEqual({tolerance, control: null});
+        const third = bands.toSorted((a, b) => b - a)[2];
+        const rejected = changed > tolerance && mixed > tolerance && third > tolerance && third > 4;
+        expect(controlDecision(noise, {changed, mixed, bands})).toEqual({tolerance, control: {changed, rejected}});
+      }
+    ),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('an enlarged crop with an isolated defect never establishes native detail', () => {
+  fc.assert(
+    fc.property(fc.integer({min: 8, max: 32}), fc.integer({min: 14, max: 30}), fc.nat(), (width, height, seed) => {
+      const data = Buffer.alloc(width * height * 4);
+      for (let i = 0; i < data.length; i += 4) data.writeUInt32LE((i + seed) >>> 0, i);
+      const enlarged = doubled({width, height, data});
+      const overlay = {...enlarged, data: Buffer.from(enlarged.data)};
+      overlay.data[(seed % (width * 2)) * 4] ^= 255;
+      const pane = {dpr: 2, terminal: {x: 0, y: 0, width, height}};
+      const surface = compareText(overlay, enlarged, pane);
+      expect(surface.changed).toBe(1);
+      expect(controlDecision([0], surface).control?.rejected).toBe(false);
     }),
     {numRuns: fastCheckRunCount()}
   );
