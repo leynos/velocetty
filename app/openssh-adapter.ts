@@ -1,7 +1,7 @@
 /** @file Turn an SSH URL into arguments for a direct PTY launch. */
 import path from 'node:path';
 
-import {inspectSshAddress, type SshDestination} from './ssh-address';
+import {inspectSshAddress, type SshDestination} from './utils/ssh-address';
 
 /** Example: inspectSshLaunch returns a fixed diagnostic category for an invalid link. */
 export function inspectSshLaunch({raw, shell}: {raw: string; shell: string}) {

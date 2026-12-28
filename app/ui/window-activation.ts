@@ -2,7 +2,7 @@
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {BrowserWindow} from 'electron';
 import type {DesktopWindowOpenBinding} from '../desktop-opens';
-import type {WindowLaunchFailureFactory} from '../launch-failure';
+import {createLaunchFailureNotificationCommand, type WindowLaunchFailureFactory} from '../launch-failure';
 import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
 import type createRPC from '../rpc';
 import type Session from '../session';
@@ -29,6 +29,13 @@ type WindowActivationInput = Readonly<{
   afterDelivery: () => void;
 }>;
 
+/** Example: notify('ssh-launch-failed') emits a fixed notice without launch data. */
+export function windowLaunchNotifications(rpc: Pick<BrowserWindow['rpc'], 'emit'>) {
+  return createLaunchFailureNotificationCommand((text) =>
+    rpc.emit('add notification', {text, url: '', dismissable: true})
+  );
+}
+
 /** Example: bindWindowActivation installs one ordered RPC-init activation delivery. */
 export function bindWindowActivation({
   window,
@@ -45,7 +52,7 @@ export function bindWindowActivation({
   afterDelivery
 }: WindowActivationInput) {
   const reportFailure = activation.createLaunchFailureReporter({
-    rpc,
+    notify: windowLaunchNotifications(rpc),
     readLiveSessionCount,
     startLocalSession
   });

@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {inspectSshAddress} from '../../app/utils/ssh-address';
-import {inspectSshLaunch} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch} from '../../app/openssh-adapter';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 type RejectionReason = Extract<ReturnType<typeof inspectSshAddress>, {kind: 'rejected'}>['reason'];

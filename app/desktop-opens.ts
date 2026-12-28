@@ -13,7 +13,7 @@ type WindowCreator = (open: (window: BrowserWindow) => void) => BrowserWindow;
 type WindowCreatorState = Readonly<{kind: 'starting'}> | Readonly<{kind: 'ready'; create: WindowCreator | null}>;
 
 export type DesktopWindowOpenBinding = Readonly<
-  Pick<OpenQueue, 'bind'> & {markWindowCreationReady: (createWindow: WindowCreator | null) => void}
+  Pick<OpenQueue<BrowserWindow>, 'bind'> & {markWindowCreationReady: (createWindow: WindowCreator | null) => void}
 >;
 
 function reportRouteFailure(result: OpenRouteResult, log: DesktopOpenLogger) {
@@ -49,7 +49,11 @@ export function registerDesktopOpens(
     createWindow,
     diagnostics: createDesktopQueueDiagnostics(services)
   });
-  const routes = createDesktopActivationRoutes({queue, ...services});
+  const routes = createDesktopActivationRoutes({
+    queue,
+    ...services,
+    deliverFile: (window, path) => window.rpc.emit('open file', {path})
+  });
   const openSsh = (url: string) => {
     const result = routes.openSsh(url);
     if (result) reportRouteFailure(result, services.log);
@@ -63,7 +67,13 @@ export function registerDesktopOpens(
   });
   app.on('open-file', (_event, path) => openFile(path));
   return {
-    bind: queue.bind,
+    bind(window, sessions, initial, defaultSession) {
+      const deliver = queue.bind(window, sessions, initial, defaultSession);
+      window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+        if (mainFrame && !inPlace) queue.awaitDocument(window);
+      });
+      return deliver;
+    },
     markWindowCreationReady: (create) => {
       creatorState = {kind: 'ready', create};
     }

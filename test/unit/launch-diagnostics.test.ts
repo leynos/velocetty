@@ -1,7 +1,7 @@
 /** @file Keep connection details out of desktop launch diagnostics. */
 import {expect, test} from 'bun:test';
 import {createLaunchDiagnostics} from '../../app/utils/launch-diagnostics';
-import {inspectSshLaunch} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch} from '../../app/openssh-adapter';
 
 const quietRecoveryLog = {warn: () => {}, debug: () => {}};
 

@@ -1,10 +1,9 @@
 /** @file Buffer desktop activations through explicit window-creation states. */
-import type {BrowserWindow} from 'electron';
 import type {SshDestination} from './utils/ssh-address';
 
-type Open = (window: BrowserWindow) => void;
+type Open<Handle> = (window: Handle) => void;
 type SessionPort = {launch: (request: SshDestination) => void; failed: () => void};
-type Target = {waiting?: Open[]; sessions: SessionPort};
+type Target<Handle> = {waiting?: Open<Handle>[]; sessions: SessionPort};
 
 export type WindowCreationResult =
   | Readonly<{kind: 'created'}>
@@ -14,7 +13,7 @@ export type WindowCreationResult =
 
 export type OpenRouteResult =
   | Readonly<{kind: 'delivered'}>
-  | Readonly<{kind: 'queued'; phase: 'startup' | 'navigation'; count: number}>
+  | Readonly<{kind: 'queued'; phase: 'startup' | 'awaiting-document'; count: number}>
   | Readonly<{kind: 'window-created'}>
   | Readonly<{
       kind: 'failed';
@@ -33,28 +32,32 @@ export type OpenQueueDiagnostics = Readonly<{
   delivered: (count: number) => void;
 }>;
 
-export type OpenQueueDependencies = Readonly<{
-  getLastFocusedWindow: () => BrowserWindow | null;
-  createWindow: (open: Open) => WindowCreationResult;
+export type OpenQueueDependencies<Handle> = Readonly<{
+  getLastFocusedWindow: () => Handle | null;
+  createWindow: (open: Open<Handle>) => WindowCreationResult;
   diagnostics: OpenQueueDiagnostics;
 }>;
 
 /** Example: an early request returns `queued/startup` until a window is available. */
-export function createOpenQueue({getLastFocusedWindow, createWindow, diagnostics}: OpenQueueDependencies) {
-  const cold: Open[] = [];
-  const targets = new WeakMap<BrowserWindow, Target>();
+export function createOpenQueue<Handle extends object>({
+  getLastFocusedWindow,
+  createWindow,
+  diagnostics
+}: OpenQueueDependencies<Handle>) {
+  const cold: Open<Handle>[] = [];
+  const targets = new WeakMap<Handle, Target<Handle>>();
 
-  function targetFor(window: BrowserWindow) {
+  function targetFor(window: Handle) {
     return targets.get(window);
   }
 
-  function enqueueCold(open: Open): OpenRouteResult {
+  function enqueueCold(open: Open<Handle>): OpenRouteResult {
     cold.push(open);
     diagnostics.queued(cold.length);
     return {kind: 'queued', phase: 'startup', count: cold.length};
   }
 
-  function createForOpen(open: Open): OpenRouteResult {
+  function createForOpen(open: Open<Handle>): OpenRouteResult {
     let result: WindowCreationResult;
     try {
       result = createWindow(open);
@@ -77,13 +80,13 @@ export function createOpenQueue({getLastFocusedWindow, createWindow, diagnostics
     }
   }
 
-  function deliver(open: Open, window: BrowserWindow): OpenRouteResult {
+  function deliver(open: Open<Handle>, window: Handle): OpenRouteResult {
     const target = targetFor(window);
     if (!target) return {kind: 'failed', reason: 'window-target-unregistered'};
     if (target.waiting) {
       target.waiting.push(open);
       diagnostics.queued(target.waiting.length);
-      return {kind: 'queued', phase: 'navigation', count: target.waiting.length};
+      return {kind: 'queued', phase: 'awaiting-document', count: target.waiting.length};
     }
     try {
       open(window);
@@ -93,7 +96,7 @@ export function createOpenQueue({getLastFocusedWindow, createWindow, diagnostics
     }
   }
 
-  function route(open: Open): OpenRouteResult {
+  function route(open: Open<Handle>): OpenRouteResult {
     const window = getLastFocusedWindow();
     return window ? deliver(open, window) : createForOpen(open);
   }
@@ -114,30 +117,38 @@ export function createOpenQueue({getLastFocusedWindow, createWindow, diagnostics
     });
   }
 
-  function drainCold(fallback: Open) {
-    if (cold.length === 0) return [fallback];
+  function drainCold(initial: Open<Handle> | undefined, defaultSession: Open<Handle>) {
+    if (cold.length === 0) return [initial ?? defaultSession];
     const queued = cold.splice(0);
     diagnostics.delivered(queued.length);
+    if (initial) queued.push(initial);
     return queued;
   }
 
-  function bind(window: BrowserWindow, sessions: SessionPort, initial: Open | undefined, defaultSession: Open) {
-    const target: Target = {waiting: [], sessions};
+  function bind(
+    window: Handle,
+    sessions: SessionPort,
+    initial: Open<Handle> | undefined,
+    defaultSession: Open<Handle>
+  ) {
+    const target: Target<Handle> = {waiting: [], sessions};
     targets.set(window, target);
-    let next = initial ?? defaultSession;
-    window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
-      if (mainFrame && !inPlace) target.waiting ??= [];
-    });
+    let next = initial;
     return () => {
-      const first = drainCold(next);
-      next = defaultSession;
+      const first = drainCold(next, defaultSession);
+      next = undefined;
       const waiting = target.waiting ?? [];
       target.waiting = undefined;
       for (const open of [...first, ...waiting]) open(window);
     };
   }
 
-  return {bind, route, ssh};
+  function awaitDocument(window: Handle) {
+    const target = targetFor(window);
+    if (target) target.waiting ??= [];
+  }
+
+  return {bind, route, ssh, awaitDocument};
 }
 
-export type OpenQueue = ReturnType<typeof createOpenQueue>;
+export type OpenQueue<Handle extends object> = ReturnType<typeof createOpenQueue<Handle>>;

@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import {createLaunchFailureReporter} from '../../app/launch-failure';
 import type {RecoveryOutcome} from '../../app/utils/launch-diagnostics';
 import type {SshDestination} from '../../app/utils/ssh-address';
+import {windowLaunchNotifications} from '../../app/ui/window-activation';
 import {createOpenQueue} from '../../app/window-opens';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -40,26 +41,21 @@ function sshRequest(outcome: LaunchOutcome): SshDestination {
   return {kind: 'destination', host: outcome, login: '', port: ''};
 }
 
-function createWindow(): Electron.BrowserWindow {
-  // SAFETY: The queue only registers navigation listeners; this fake does not emit navigation.
-  return Object.assign({} as Electron.BrowserWindow, {webContents: {on: () => {}}});
-}
-
 function setup(): Setup {
   const notifications: unknown[][] = [];
   const microtasks: Array<() => void> = [];
   const recoveryOutcomes: RecoveryOutcome[] = [];
-  const window = createWindow();
+  const window = {};
   let liveSessions = 0;
   let localOutcome: LocalOutcome = 'success';
   let localAttempts = 0;
   const reportFailure = createLaunchFailureReporter({
-    rpc: {
+    notify: windowLaunchNotifications({
       emit: (...event: unknown[]) => {
         notifications.push(event);
         return true;
       }
-    },
+    }),
     readLiveSessionCount: () => liveSessions,
     startLocalSession: () => {
       localAttempts += 1;

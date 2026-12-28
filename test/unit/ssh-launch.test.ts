@@ -1,7 +1,7 @@
 /** @file Verify literal SSH launch arguments without opening a connection. */
 import {notificationLink} from '../../app/utils/notification-link';
 import {expect, test} from 'bun:test';
-import {inspectSshLaunch, sshExecutable} from '../../app/utils/ssh-launch';
+import {inspectSshLaunch, sshExecutable} from '../../app/openssh-adapter';
 
 const inspect = (raw: string) => inspectSshLaunch({raw, shell: sshExecutable('linux', {})});
 function requireLaunch(raw: string) {

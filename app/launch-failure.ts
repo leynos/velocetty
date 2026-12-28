@@ -1,5 +1,4 @@
 /** @file Compose failure notices, live-session queries and local recovery policy. */
-import type {BrowserWindow} from 'electron';
 import type {RecoveryReporter} from './utils/launch-diagnostics';
 
 type NotificationKind = 'ssh-launch-failed' | 'local-recovery-failed';
@@ -12,7 +11,7 @@ type RecoveryPolicyPorts = Readonly<{
   scheduleMicrotask?: (task: () => void) => void;
 }>;
 type LaunchFailurePorts = Readonly<{
-  rpc: Pick<BrowserWindow['rpc'], 'emit'>;
+  notify: (kind: NotificationKind) => void;
   readLiveSessionCount: () => number;
   startLocalSession: () => void;
   reportRecovery: RecoveryReporter;
@@ -73,15 +72,12 @@ export function createLocalRecoveryPolicy({
 
 /** Example: an SSH failure emits its notice, then requests coalesced local recovery. */
 export function createLaunchFailureReporter({
-  rpc,
+  notify,
   readLiveSessionCount,
   startLocalSession,
   reportRecovery,
   scheduleMicrotask
 }: LaunchFailurePorts) {
-  const notify = createLaunchFailureNotificationCommand((text) =>
-    rpc.emit('add notification', {text, url: '', dismissable: true})
-  );
   const recover = createLocalRecoveryPolicy({
     hasLiveSession: createLiveSessionQuery(readLiveSessionCount),
     startLocalSession,

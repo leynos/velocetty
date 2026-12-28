@@ -283,7 +283,7 @@ bare host or include a user and port. A final dot on an absolute DNS name is
 valid. Passwords, remote commands, URL queries and fragments are unsupported.
 Use a DNS name (`ssh://alice@server.example:2222`), a dotted IPv4 address
 (`ssh://192.0.2.1`) or a bracketed IPv6 address (`ssh://[2001:db8::1]:2222`).
-Keep both brackets around an IPv6 address even when you omit the port.
+Keep both brackets around an IPv6 address, with or without a port.
 
 Notification links open only HTTP and HTTPS pages.
 
