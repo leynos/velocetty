@@ -61,7 +61,7 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 registerClipboardIpcHandlers();
 const pluginCssAdvice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
 const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);
-plugins.bindPluginCssReader(readPluginCss);
+plugins.bindPluginCssReader(readPluginCss, pluginCssAdvice.observeDecoration);
 registerPluginCssReader(ipcMain, readPluginCss);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
