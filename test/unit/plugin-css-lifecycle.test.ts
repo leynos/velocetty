@@ -1,9 +1,27 @@
 /** @file Keep the first decorated window aligned with plug-in CSS inspection. */
 import {expect, test} from 'bun:test';
+import type {IpcCommands} from '@shared/types/common';
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
+import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
 import {createRemoteCssBinding, registerPluginCssReader, PluginCssPendingError} from '../../app/plugin-css-composition';
+import {
+  createPluginCssLifecycle,
+  initializePluginCssBeforeFirstWindow,
+  inspectingWindowFactory,
+  type InspectionRecord
+} from '../../app/plugin-css-lifecycle';
 import {reportPluginCss} from '../../lib/utils/plugin-css-warnings';
+import {makeParsedConfig} from '../testUtils/config-watch-harness';
 
-import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from '../../app/plugin-css-lifecycle';
+const validCssReader: IpcCommands['getDeprecatedConfig'] = () => ({
+  legacy: {css: ['old']},
+  theme: {css: [], retiredHooks: ['tab_tab']}
+});
+
+// @ts-expect-error A single string would be iterated as individual characters.
+const invalidCssReader: IpcCommands['getDeprecatedConfig'] = () => ({theme: {css: [], retiredHooks: 'tab_tab'}});
+// @ts-expect-error A module query alone cannot inspect configuration or deliver advisories.
+const incompletePluginCssPorts: PluginCssPorts = {getModules: () => []};
 
 test('the app factory stays bound while onApp and CSS inspection precede the first window', () => {
   const calls: string[] = [];
@@ -117,4 +135,56 @@ test('a pending remote read warns once without interrupting loading and can retr
   remote.bind(() => ({theme: {css: ['legacy']}}));
   reportPluginCss(remote.read, warn);
   expect(warnings[1]).toEqual(['Warning: "theme" plugin uses some deprecated CSS classes (legacy).']);
+});
+
+test('lifecycle records each inspection trigger and cumulative outcomes', () => {
+  const config = {...makeParsedConfig({}).config, css: ''};
+  const plugin: CssPlugin = {
+    _name: 'theme',
+    decorateConfig: (current) => ({...current, css: `${current.css}.tab_tab{}`})
+  };
+  const broken: CssPlugin = {
+    _name: 'broken',
+    decorateConfig: () => {
+      throw new Error('private');
+    }
+  };
+  const configChanges: Array<() => void> = [];
+  const pluginChanges: Array<() => void> = [];
+  const ports: PluginCssPorts = {
+    getConfigs: () => [config],
+    getModules: () => [plugin, broken],
+    deprecatedClasses: () => [],
+    warnPlugin: () => {},
+    reportFailure: () => {},
+    onConfigChange: (refresh) => configChanges.push(refresh),
+    onPluginChange: (refresh) => pluginChanges.push(refresh)
+  };
+  let tick = 0;
+  const observations: InspectionRecord[] = [];
+  const lifecycle = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()), {
+    now: () => tick++,
+    record: (value) => observations.push(value)
+  });
+
+  lifecycle.start(ports);
+  configChanges[0]?.();
+  pluginChanges[0]?.();
+  lifecycle.inspect(ports);
+
+  expect(observations).toEqual(
+    (['startup', 'config', 'plugin', 'window'] as const).map((trigger, index) => ({
+      trigger,
+      durationMs: 1,
+      runs: index + 1,
+      decoratorFailures: index + 1,
+      retiredHooks: index + 1
+    }))
+  );
+});
+
+test('the query accepts legacy findings and requires typed hooks and complete inspection ports', () => {
+  expect(validCssReader().theme?.retiredHooks).toEqual(['tab_tab']);
+  void invalidCssReader;
+  void incompletePluginCssPorts;
 });

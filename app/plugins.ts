@@ -524,7 +524,10 @@ export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']):
   });
 }
 
-/** Example: the remote module delegates to the same cached reader as IPC. */
+/**
+ * Electron remote requires this module by path, so its query must be a stable named export.
+ * Example: startup binds the IPC reader once before any renderer loads the module.
+ */
 export const {bind: bindPluginCssReader, read: getDeprecatedConfig} = createRemoteCssBinding();
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {

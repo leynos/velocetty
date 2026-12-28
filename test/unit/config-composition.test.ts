@@ -14,6 +14,7 @@ import type {ColorMap, configOptions, parsedConfig} from '@shared/types/config';
 
 import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type CssPlugin} from '../../app/plugin-css-advice';
+import {createPluginCssLifecycle} from '../../app/plugin-css-lifecycle';
 import {createPluginCssPorts} from '../../app/plugin-css-ports';
 import {fallbackColors} from '../../app/utils/colours';
 import {createWatchHarness, makeParsedConfig} from '../testUtils/config-watch-harness';
@@ -162,7 +163,7 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
     }
 
     const notices: Array<[string, string]> = [];
-    const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
+    const advice = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()));
     const ports = createPluginCssPorts({
       config: harness.configModule,
       getModules: () => modules,
