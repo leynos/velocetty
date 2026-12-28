@@ -29,12 +29,12 @@ test('refuses controls, ambiguous cmd expansion and unknown foreground programs 
   const writes: string[] = [];
   const session = {shell: 'bash', pty: {process: 'pwsh'}, write: (data: string) => writes.push(data)};
   for (const value of ['a\rb', 'a\nb', 'a\x03b', 'a\x1Bb', 'a\u009Bb']) {
-    expect(submitDroppedPath(session, value, 'linux')).toBe(false);
+    expect(submitDroppedPath(session, value, 'darwin')).toBe(false);
   }
   session.pty.process = 'cmd.exe';
-  for (const value of ['%USERNAME%', '!name!', 'a"b']) expect(submitDroppedPath(session, value, 'linux')).toBe(false);
+  for (const value of ['%USERNAME%', '!name!', 'a"b']) expect(submitDroppedPath(session, value, 'darwin')).toBe(false);
   session.pty.process = 'editor';
-  expect(submitDroppedPath(session, filename, 'linux')).toBe(false);
+  expect(submitDroppedPath(session, filename, 'darwin')).toBe(false);
   expect(writes).toEqual([]);
 });
 
@@ -43,7 +43,7 @@ test.skipIf(!Bun.which('pwsh'))(
   () => {
     const command = ['function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop '];
     const session = {shell: '/bin/bash', pty: {process: 'pwsh'}, write: (data: string) => command.push(data)};
-    expect(submitDroppedPath(session, filename, 'linux')).toBe(true);
+    expect(submitDroppedPath(session, filename, 'darwin')).toBe(true);
     const output = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command.join('')], {
       encoding: 'utf8',
       timeout: 15_000

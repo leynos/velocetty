@@ -1157,9 +1157,13 @@ rules when changing context-loss handling and renderer instrumentation:
 `app/utils/shell-literal.ts` for the renderer's `data` event. Ordinary input
 passes through unchanged. For `escaped: true`, `submitDroppedPath` accepts a
 `DropSession` with a configured `shell`, a nullable `pty` and a `write` method.
-It calls `foregroundShell(session, platform)` before `quoteShellLiteral`. Unix
-uses `pty.process`, including nested shells. Windows uses the configured shell
-because ConPTY reports a terminal name. Both require a live PTY.
+It calls `foregroundShell(session, platform)` before `quoteShellLiteral`. On
+Linux, the PTY leader's `/proc` record identifies the foreground group. A
+missing group or unreadable executable prevents insertion. Other Unix hosts use
+`pty.process`. ConPTY cannot establish which shell is active. Windows therefore
+inserts only ordinary paths in double quotes, including names with apostrophes.
+Expansion syntax, double quotes and trailing backslashes prevent insertion. All
+paths require a live PTY.
 
 - sh, bash, zsh, dash, ksh and ash receive `O'Brien` as `'O'\''Brien'`.
 - powershell and pwsh receive `O'Brien` as `'O''Brien'`. U+2018 through

@@ -1,12 +1,7 @@
 /** @file Drive the window's RPC data handler with a controlled clock and foreground process. */
 import {expect, test} from 'bun:test';
 import {asSessionId} from '../../app/utils/shared-ids';
-import {
-  createSessionInputHandler,
-  foregroundShell,
-  submitDroppedPath,
-  type DropSession
-} from '../../app/utils/shell-literal';
+import {createSessionInputHandler, submitDroppedPath, type DropSession} from '../../app/utils/shell-literal';
 
 const uid = asSessionId('target');
 const brokenPty = {
@@ -15,7 +10,7 @@ const brokenPty = {
   }
 };
 
-function fixture(pty: DropSession['pty'], platform: NodeJS.Platform = 'linux') {
+function fixture(pty: DropSession['pty'], platform: NodeJS.Platform = 'darwin') {
   const writes: string[] = [];
   const samples: Array<[string, number]> = [];
   const reports: string[][] = [];
@@ -31,13 +26,21 @@ function fixture(pty: DropSession['pty'], platform: NodeJS.Platform = 'linux') {
   return {writes, samples, reports, send, session};
 }
 
-test('Windows uses the configured shell without asking ConPTY for the active process', () => {
-  const {session, send, writes, reports, samples} = fixture(brokenPty, 'win32');
-  expect(foregroundShell(session, 'win32')).toBe(session.shell);
+test('ConPTY refuses shell-specific syntax even when the launched shell could quote it', () => {
+  const {send, writes, reports, samples} = fixture(brokenPty, 'win32');
+  for (const path of ['$HOME', '%TEMP%', 'a!b', 'a"b', 'a“b', 'a`b']) send(path);
+  expect(writes).toEqual([]);
+  expect(samples).toEqual([]);
+  expect(reports).toHaveLength(6);
+  send("O'Brien ‘a’");
+  expect(writes).toEqual([`"O'Brien ‘a’"`]);
+});
+
+test('Linux refuses the launch name returned by node-pty when foreground lookup fails', () => {
+  const {send, writes, reports} = fixture({process: 'bash', pid: -1}, 'linux');
   send("O'Brien");
-  expect(writes).toEqual(["'O''Brien'"]);
-  expect(samples).toEqual([[uid, 3]]);
-  expect(reports).toEqual([]);
+  expect(writes).toEqual([]);
+  expect(reports).toEqual([['lookup-failed', 'unknown']]);
 });
 
 test('foreground Bash receives a quoted path and ordinary input remains raw', () => {
@@ -59,7 +62,7 @@ for (const [pty, value, reason, shell] of [
     const {send, reports, samples, writes, session} = fixture(pty);
     send(value);
     expect(reports).toEqual([[reason, shell]]);
-    expect(submitDroppedPath(session, value, 'linux', () => {})).toBe(false);
+    expect(submitDroppedPath(session, value, 'darwin', () => {})).toBe(false);
     expect(writes).toEqual([]);
     expect(samples).toEqual([]);
   });
