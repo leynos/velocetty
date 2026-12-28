@@ -1999,12 +1999,14 @@ Set `OUT` to a new scratch evidence directory. Put `icewm` on `PATH` for the
 window manager used during recovery.
 
 ```bash
-mkdir -p "$OUT"
-for mode in visible hidden minimized over-pool; do
-  python3 test/replay/bounded_xvfb.py 130 sh -ec \
-    'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
-    rapid "$OUT/$mode" "$mode"
-done
+(
+  mkdir -p "$OUT" || exit 1
+  for mode in visible hidden minimized over-pool; do
+    python3 test/replay/bounded_xvfb.py 130 sh -ec \
+      'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
+      rapid "$OUT/$mode" "$mode" || exit 1
+  done
+)
 ```
 
 Under `test/runtime-smoke/`, `rapid-cli.ts` starts the isolated app and calls

@@ -76,17 +76,19 @@ new evidence directory in the Velocetty scratch sidecar, and make sure `icewm`
 is available on `PATH`:
 
 ```bash
-OUT=/path/to/velocetty.scratch/evidence/rapid-run
-mkdir -p "$OUT"
-for trial in 1 2; do
-  for mode in visible hidden minimized over-pool; do
-    destination="$OUT/$mode/$trial"
-    mkdir -p "$destination"
-    nice -n 15 python3 test/replay/bounded_xvfb.py 130 sh -ec \
-      'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
-      rapid "$destination" "$mode" > "$destination/run.log" 2>&1
+(
+  OUT=/path/to/velocetty.scratch/evidence/rapid-run
+  mkdir -p "$OUT" || exit 1
+  for trial in 1 2; do
+    for mode in visible hidden minimized over-pool; do
+      destination="$OUT/$mode/$trial"
+      mkdir -p "$destination" || exit 1
+      nice -n 15 python3 test/replay/bounded_xvfb.py 130 sh -ec \
+        'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
+        rapid "$destination" "$mode" > "$destination/run.log" 2>&1 || exit 1
+    done
   done
-done
+)
 ```
 
 Each trial checks that the visible reference changed from a blank screen. It
