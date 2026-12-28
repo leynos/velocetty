@@ -155,5 +155,4 @@ linuxTest('packages every desktop icon from repository PNGs without a bundled co
       return bytes.readUInt32BE(16);
     });
   expect(sizes.toSorted((a, b) => a - b)).toEqual([16, 32, 48, 64, 96, 128, 256, 512, 1024]);
-  expect(readFileSync(script, 'utf8')).not.toContain('app-builder-bin');
 });

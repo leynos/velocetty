@@ -17,6 +17,27 @@
   - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
   - [Settings tab architecture](settings-tab-architecture.md)
 
+## Installing a Linux package
+
+If you have a trusted
+[local build](developers-guide.md#build-linux-packages-with-nfpm), choose the
+package for your distribution and processor. In the directory containing the
+package, replace the example filename with the actual filename.
+
+On Debian or Ubuntu, run `sudo apt install ./Hyper-version-x64.deb`. On Fedora
+or Rocky Linux, run `sudo dnf install ./Hyper-version-x64.rpm`. The package
+installs the application in `/opt/Hyper` and registers a desktop entry for SSH
+links. Start Hyper from the application menu or run `/usr/bin/hyper`.
+
+The package owns the `/usr/bin/hyper` link. When it points to the bundled
+script, the application leaves `/usr/local/bin` alone. The CLI installation
+notification then reports that the system package provides the command. If
+`hyper` starts an older copy, run `command -v hyper` to check which path your
+shell selects.
+
+To remove the package, run `sudo apt remove hyper` or `sudo dnf remove hyper`
+with the same package manager you used to install it.
+
 ## Where configuration lives
 
 Velocetty reads configuration from a Velocetty-named directory. A Hyper-named

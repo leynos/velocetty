@@ -284,11 +284,15 @@ jobs:
         uses: ./.github/actions/build-packaged-app
         with:
           gh_token: ${{ secrets.GITHUB_TOKEN }}
-          # The deep lane launches `dist/linux-unpacked/hyper`, so the RPM and
-          # DEB packages are not needed. Skipping them also sidesteps a failure
-          # in electron-builder's bundled fpm, whose Ruby is linked against
-          # `libcrypt.so.1`, which current runners no longer provide.
+          # Stage the app once. The archive check uses nFPM independently
+          # of electron-builder's bundled Ruby-based package builder.
           electron_builder_args: '--dir'
+      - name: Compare Debian and RPM payloads with the staged application
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends rpm rpm2cpio cpio desktop-file-utils
+          sh bin/install-nfpm.sh
+          bash test/e2e/linux-packages.sh
       - name: Install Xvfb
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends xvfb
       - name: Run deep-lane E2E tests

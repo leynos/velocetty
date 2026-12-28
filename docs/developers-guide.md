@@ -1596,9 +1596,10 @@ checksum-verified archive. It ignores other copies on `PATH`. If
 
 The native directory is `dist/linux-unpacked` on x64 and
 `dist/linux-arm64-unpacked` on Arm64. Leave the directory names unchanged. To
-inspect a specific staged build, append `x64` or `arm64` to the command. The
-driver checks both Electron and Bun ELF headers against that selection and
-rejects mixed architectures.
+package a specific staged build, run `bun bin/package-linux.ts x64` or
+`bun bin/package-linux.ts arm64` directly. The Make target selects the host
+architecture. The driver checks both Electron and Bun ELF headers against the
+selection and rejects mixed architectures.
 
 For a staged Wayland build, the presence of `hyper-electron` selects the
 launcher checks. Both `hyper` and `hyper-electron` must be executable. In
@@ -1623,11 +1624,11 @@ together and compare both archives. A package-owned `/usr/bin/hyper` link
 replaces install and removal scripts. This leaves user-managed links in
 `/usr/local/bin` alone.
 
-The archive test supplies manual evidence outside CI. Install `dpkg-deb`, `rpm`,
-`rpm2cpio`, `cpio`, GNU diffutils and desktop-file-utils. Run the following
-from the repository root. It rebuilds both packages, extracts them into
-temporary directories under `dist` and checks the payload, executable bits,
-link and desktop files.
+The deep Linux workflow checks both archives after staging the app. To repeat
+that check locally, install `dpkg-deb`, `rpm`, `rpm2cpio`, `cpio`, GNU
+diffutils and desktop-file-utils. Run the following from the repository root.
+It rebuilds both packages, extracts them into temporary directories under
+`dist` and checks the payload, executable bits, link and desktop files.
 
 ```sh
 bash test/e2e/linux-packages.sh
