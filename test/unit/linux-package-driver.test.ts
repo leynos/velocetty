@@ -63,7 +63,7 @@ function withFixture(check: (root: string) => void) {
     symlinkSync(path.resolve('build'), path.join(root, 'build'));
     mkdirSync(path.join(root, 'target/bin'), {recursive: true});
     writeFileSync(path.join(root, 'nfpm'), '#!/bin/sh\nexit 77\n', {mode: 0o755});
-    writeFileSync(path.join(root, 'target/bin/nfpm'), stub, {mode: 0o755});
+    writeFileSync(path.join(root, 'target/bin/nfpm-fixture'), stub, {mode: 0o755});
     check(root);
   } finally {
     rmSync(root, {recursive: true, force: true});
@@ -71,10 +71,19 @@ function withFixture(check: (root: string) => void) {
 }
 
 function run(cwd: string, arch: string, failFormat = '') {
-  return Bun.spawnSync([process.execPath, script, arch], {
-    cwd,
-    env: {...process.env, PATH: cwd, FAIL_FORMAT: failFormat}
-  });
+  return Bun.spawnSync(
+    [
+      process.execPath,
+      script,
+      arch,
+      path.join(cwd, 'target/bin/nfpm-fixture'),
+      path.join(cwd, 'build/linux/nfpm.yaml')
+    ],
+    {
+      cwd,
+      env: {...process.env, PATH: cwd, FAIL_FORMAT: failFormat}
+    }
+  );
 }
 
 for (const [label, arch, directory] of [
@@ -94,7 +103,7 @@ for (const [label, arch, directory] of [
       const sandboxEntries = manifest.contents.filter(({file_info}) => file_info !== undefined);
       expect(sandboxEntries).toEqual([
         {
-          src: '${PACKAGE_SANDBOX_HELPER}',
+          src: `\${PACKAGE_SANDBOX_HELPER}`,
           dst: '/opt/Hyper/chrome-sandbox',
           expand: true,
           file_info: {owner: 'root', group: 'root', mode: 4755}
@@ -105,7 +114,7 @@ for (const [label, arch, directory] of [
       expect(tree?.src).not.toBe(`dist/${directory}/`);
       // The stub records calls but does not open icons or the desktop entry.
       for (const {src, type} of manifest.contents) {
-        if (src === '${PACKAGE_SANDBOX_HELPER}') {
+        if (src === `\${PACKAGE_SANDBOX_HELPER}`) {
           expect(existsSync(path.join(root, 'dist', directory, 'chrome-sandbox'))).toBe(true);
         } else if (type !== 'symlink' && type !== 'tree') {
           expect(existsSync(path.join(root, src)), src).toBe(true);
@@ -144,7 +153,7 @@ linuxTest('rejects mixed or foreign binaries and reports missing nFPM', () => {
     stage(root, 'linux-unpacked', 183);
     expect(run(root, 'x64').stderr.toString()).toContain('does not match');
     stage(root, 'linux-unpacked', 62);
-    const installed = path.join(root, 'target/bin/nfpm');
+    const installed = path.join(root, 'target/bin/nfpm-fixture');
     writeFileSync(installed, stub.replace('2.49.0', '2.48.0'));
     expect(run(root, 'x64').stderr.toString()).toContain('Expected nFPM 2.49.0');
     rmSync(installed);

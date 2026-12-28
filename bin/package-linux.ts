@@ -7,7 +7,7 @@ import {access, chmod, cp, lstat, mkdtemp, rm, unlink} from 'node:fs/promises';
 import path from 'node:path';
 
 import {version} from '../app/package.json';
-import {electronEntry, type LauncherFiles} from './package-linux/launcher';
+import {selectElectronEntry, verifyLinuxLauncher, type LauncherFiles} from './package-linux/launcher';
 import {verifyNfpmVersion, type ProcessResult} from './package-linux/nfpm';
 import {linuxTarget, planPackages} from './package-linux/plan';
 
@@ -15,27 +15,36 @@ export {packageArchitecture} from './package-linux/plan';
 
 export type PackagePorts = LauncherFiles &
   Readonly<{
-    validateSandboxHelper: typeof validateSandboxHelper;
-    createPackageStage: typeof createPackageStage;
     header: (file: string) => Promise<Uint8Array>;
     write: (file: string, contents: string) => Promise<void>;
     spawn: (command: string[], env?: Record<string, string>) => ProcessResult;
   }>;
 
-async function createPackageStage(target: ReturnType<typeof linuxTarget>) {
+type PackageStage = Readonly<{packageStage: string; cleanup: () => Promise<void>}>;
+
+/** Example: copyPackageStage(target) returns a copied stage and its cleanup action. */
+async function copyPackageStage(target: ReturnType<typeof linuxTarget>): Promise<PackageStage> {
   const packageStage = await mkdtemp(path.join('dist', `nfpm-${target.label}-`));
   const cleanup = () => rm(packageStage, {recursive: true, force: true});
   try {
     await cp(target.stage, packageStage, {recursive: true});
-    // nFPM copies this directory mode to /opt/Hyper. The private temporary
-    // directory starts at 0700, which would exclude every desktop user.
-    await chmod(packageStage, 0o755);
-    await unlink(path.join(packageStage, 'chrome-sandbox'));
     return {packageStage, cleanup};
   } catch (error) {
     await cleanup();
     throw error;
   }
+}
+
+/** Example: makePackageStageAccessible(stage) sets the copied tree mode to 0755. */
+async function makePackageStageAccessible(packageStage: string) {
+  // nFPM copies this directory mode to /opt/Hyper. The private temporary
+  // directory starts at 0700, which would exclude every desktop user.
+  await chmod(packageStage, 0o755);
+}
+
+/** Example: removePackageStageSandboxHelper(stage) removes the separate sandbox helper. */
+async function removePackageStageSandboxHelper(packageStage: string) {
+  await unlink(path.join(packageStage, 'chrome-sandbox'));
 }
 
 function isMissingSandboxHelper(error: unknown): boolean {
@@ -57,9 +66,36 @@ async function validateSandboxHelper(target: ReturnType<typeof linuxTarget>) {
   return file;
 }
 
-const bunPorts: PackagePorts = {
+export type PackageStaging = Readonly<{
+  validateSandboxHelper: typeof validateSandboxHelper;
+  copyPackageStage: typeof copyPackageStage;
+  makePackageStageAccessible: typeof makePackageStageAccessible;
+  removePackageStageSandboxHelper: typeof removePackageStageSandboxHelper;
+}>;
+
+export type PackagePaths = Readonly<{nfpmBinaryPath: string; templatePath: string}>;
+
+/** Paths, I/O ports and staging operations injected into packageLinux. */
+export type PackageOptions = Readonly<{
+  ports?: PackagePorts;
+  staging?: PackageStaging;
+  paths?: PackagePaths;
+}>;
+
+/** Example: defaultPaths() locates the repository nFPM binary and template. */
+const defaultPaths = (): PackagePaths => ({
+  nfpmBinaryPath: path.resolve('target/bin/nfpm'),
+  templatePath: path.resolve('build/linux/nfpm.yaml')
+});
+
+const bunStaging: PackageStaging = {
   validateSandboxHelper,
-  createPackageStage,
+  copyPackageStage,
+  makePackageStageAccessible,
+  removePackageStageSandboxHelper
+};
+
+const bunPorts: PackagePorts = {
   exists: (file) => Bun.file(file).exists(),
   text: (file) => Bun.file(file).text(),
   access: (file, permission) => access(file, permission === 'execute' ? constants.X_OK : constants.R_OK),
@@ -77,26 +113,39 @@ const bunPorts: PackagePorts = {
   }
 };
 
+/** Example: probeNfpm(ports, paths) rejects missing or unexpected nFPM versions. */
+async function probeNfpm(ports: Pick<PackagePorts, 'exists' | 'spawn'>, {nfpmBinaryPath}: PackagePaths) {
+  if (!(await ports.exists(nfpmBinaryPath))) throw new Error('Missing nFPM. Run sh bin/install-nfpm.sh.');
+  verifyNfpmVersion(ports.spawn([nfpmBinaryPath, '--version']));
+}
+
 /** Example: packageLinux('arm64') builds both formats from linux-arm64-unpacked. */
-export async function packageLinux(label: string = process.arch, ports: PackagePorts = bunPorts) {
+export async function packageLinux(label: string = process.arch, options: PackageOptions = {}) {
+  const ports = options.ports ?? bunPorts;
+  const staging = options.staging ?? bunStaging;
+  const paths = options.paths ?? defaultPaths();
   const target = linuxTarget(label);
-  const entry = await electronEntry(target.stage, ports);
-  const sandboxHelper = await ports.validateSandboxHelper(target);
+  const entry = await selectElectronEntry(target.stage, ports);
+  if (entry === path.join(target.stage, 'hyper-electron')) await verifyLinuxLauncher(target.stage, ports);
+  const sandboxHelper = await staging.validateSandboxHelper(target);
   const [electron, chromeSandbox, bun, template] = await Promise.all([
     ports.header(entry),
     ports.header(sandboxHelper),
     ports.header(path.join(target.stage, 'resources/bin/bun')),
-    ports.text('build/linux/nfpm.yaml')
+    ports.text(paths.templatePath)
   ]);
-  const nfpm = path.resolve('target/bin/nfpm');
-  if (!(await ports.exists(nfpm))) throw new Error('Missing nFPM. Run sh bin/install-nfpm.sh.');
-  verifyNfpmVersion(ports.spawn([nfpm, '--version']));
-  const {packageStage, cleanup} = await ports.createPackageStage(target);
+  await probeNfpm(ports, paths);
+  const {packageStage, cleanup} = await staging.copyPackageStage(target);
   try {
+    await staging.makePackageStageAccessible(packageStage);
+    await staging.removePackageStageSandboxHelper(packageStage);
     const plan = planPackages({target, packageStage, sandboxHelper, electron, chromeSandbox, bun, template, version});
     await ports.write(plan.config, plan.manifest);
     for (const {format, output} of plan.jobs) {
-      const result = ports.spawn([nfpm, 'package', '-f', plan.config, '-p', format, '-t', output], plan.env);
+      const result = ports.spawn(
+        [paths.nfpmBinaryPath, 'package', '-f', plan.config, '-p', format, '-t', output],
+        plan.env
+      );
       if (!result.success) throw new Error(`nFPM failed to create ${output}`);
     }
   } finally {
@@ -104,4 +153,10 @@ export async function packageLinux(label: string = process.arch, ports: PackageP
   }
 }
 
-if (import.meta.main) await packageLinux(process.argv[2]);
+if (import.meta.main) {
+  const defaults = defaultPaths();
+  const [label, nfpmBinaryPath = defaults.nfpmBinaryPath, templatePath = defaults.templatePath, ...unexpected] =
+    process.argv.slice(2);
+  if (unexpected.length > 0) throw new Error('Unexpected package option');
+  await packageLinux(label, {paths: {nfpmBinaryPath, templatePath}});
+}

@@ -5,7 +5,7 @@
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 
-import {packageLinux, type PackagePorts} from '../../bin/package-linux';
+import {packageLinux, type PackageOptions, type PackagePorts, type PackageStaging} from '../../bin/package-linux';
 import {linuxTarget, planPackages} from '../../bin/package-linux/plan';
 import {verifyNfpmVersion} from '../../bin/package-linux/nfpm';
 
@@ -82,22 +82,18 @@ test('requires a successful nFPM probe and an exact release version line', () =>
 });
 
 function fixture(success: boolean) {
+  const nfpmBinaryPath = '/fixture/tools/nfpm';
+  const templatePath = '/fixture/templates/nfpm.yaml';
   const commands: string[][] = [];
   const manifests: string[] = [];
   const stages: string[] = [];
+  const templateReads: string[] = [];
   const ports: PackagePorts = {
-    validateSandboxHelper: async ({stage}) => path.join(stage, 'chrome-sandbox'),
-    createPackageStage: async () => {
-      stages.push('create');
-      return {
-        packageStage: 'fixture-stage',
-        cleanup: async () => {
-          stages.push('cleanup');
-        }
-      };
+    exists: async (file) => file === nfpmBinaryPath,
+    text: async (file) => {
+      templateReads.push(file);
+      return template;
     },
-    exists: async (file) => file === path.resolve('target/bin/nfpm'),
-    text: async () => template,
     header: async () => header(62),
     access: async () => {
       throw new Error('Unexpected wrapper check');
@@ -110,38 +106,61 @@ function fixture(success: boolean) {
       return {success, stdout: 'GitVersion: 2.49.0'};
     }
   };
-  return {ports, commands, manifests, stages};
+  const staging: PackageStaging = {
+    validateSandboxHelper: async ({stage}) => path.join(stage, 'chrome-sandbox'),
+    copyPackageStage: async () => {
+      stages.push('copy');
+      return {
+        packageStage: 'fixture-stage',
+        cleanup: async () => {
+          stages.push('cleanup');
+        }
+      };
+    },
+    makePackageStageAccessible: async (stage) => {
+      stages.push(`chmod:${stage}`);
+    },
+    removePackageStageSandboxHelper: async (stage) => {
+      stages.push(`remove-helper:${stage}`);
+    }
+  };
+  const options: PackageOptions = {
+    ports,
+    staging,
+    paths: {nfpmBinaryPath, templatePath}
+  };
+  return {commands, manifests, options, ports, stages, templateReads, nfpmBinaryPath, templatePath};
 }
 
 test('the only subprocesses are the local nFPM probe and the two package builds', async () => {
-  const {ports, commands, manifests, stages} = fixture(true);
-  await packageLinux('x64', ports);
-  const binary = path.resolve('target/bin/nfpm');
+  const {commands, manifests, options, stages, templateReads, nfpmBinaryPath, templatePath} = fixture(true);
+  await packageLinux('x64', options);
   expect(commands.map(([file, operation]) => [file, operation])).toEqual([
-    [binary, '--version'],
-    [binary, 'package'],
-    [binary, 'package']
+    [nfpmBinaryPath, '--version'],
+    [nfpmBinaryPath, 'package'],
+    [nfpmBinaryPath, 'package']
   ]);
   expect(manifests).toEqual(['dist/nfpm-x64.yaml']);
-  expect(stages).toEqual(['create', 'cleanup']);
+  expect(templateReads).toEqual([templatePath]);
+  expect(stages).toEqual(['copy', 'chmod:fixture-stage', 'remove-helper:fixture-stage', 'cleanup']);
 });
 
 test('a failed version probe prevents manifest writes and packaging', async () => {
-  const {ports, commands, manifests, stages} = fixture(false);
-  await expect(packageLinux('x64', ports)).rejects.toThrow('Expected nFPM');
-  expect(commands).toEqual([[path.resolve('target/bin/nfpm'), '--version']]);
+  const {options, commands, manifests, stages, nfpmBinaryPath} = fixture(false);
+  await expect(packageLinux('x64', options)).rejects.toThrow('Expected nFPM');
+  expect(commands).toEqual([[nfpmBinaryPath, '--version']]);
   expect(manifests).toEqual([]);
   expect(stages).toEqual([]);
 });
 
 test('a failed manifest write removes the private stage before returning', async () => {
-  const {ports, commands, stages, manifests} = fixture(true);
+  const {options, ports, commands, stages, manifests, nfpmBinaryPath} = fixture(true);
   const write = async (file: string) => {
     manifests.push(file);
     throw new Error('No space for manifest');
   };
-  await expect(packageLinux('x64', {...ports, write})).rejects.toThrow('No space for manifest');
+  await expect(packageLinux('x64', {...options, ports: {...ports, write}})).rejects.toThrow('No space for manifest');
   expect(manifests).toEqual(['dist/nfpm-x64.yaml']);
-  expect(commands).toEqual([[path.resolve('target/bin/nfpm'), '--version']]);
-  expect(stages).toEqual(['create', 'cleanup']);
+  expect(commands).toEqual([[nfpmBinaryPath, '--version']]);
+  expect(stages).toEqual(['copy', 'chmod:fixture-stage', 'remove-helper:fixture-stage', 'cleanup']);
 });

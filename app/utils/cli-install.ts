@@ -1,4 +1,7 @@
-/** @file Installs the Hyper CLI helper by adding links or PATH entries. */
+/**
+ * @file Installs the Hyper CLI helper by adding links or PATH entries.
+ * Windows registry and environment access remains outside CliInstallPorts.
+ */
 import {existsSync, readlink, symlink} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
