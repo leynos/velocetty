@@ -57,6 +57,28 @@ selection. At display scale 2 and Linux zoom 1.2, expect a DPR near 2.4. These
 numbers alone cannot establish whether Windows enlarged the final image. The
 diagnostic line omits arguments, paths and terminal contents.
 
+### Confirm which display system drew the window
+
+For a direct check of the packaged build, use the
+[display probe](hidpi-baseline.md#collect-a-trial) from a matching checkout.
+Close existing instances and set `OUT` to a private evidence directory. With
+Bun, Bash, `jq` and `xprop` installed, run the following from the repository
+root.
+
+```sh
+export HIDPI_EXECUTABLE=/opt/Hyper/hyper
+bun test/replay/hidpi/run.ts "${OUT:?}/backend" default canvas
+jq '.window | {backend, x11, attached: .wayland.attached}' "$OUT/backend/report.json"
+```
+
+Use a fresh directory for each trial. The probe launches a synthetic terminal
+under a disposable profile. Read `window.backend` for the observed result. An
+X11 window owned by the application with no Wayland buffer attachment
+identifies X11. A Wayland buffer attachment with X11 ownership ruled out
+identifies Wayland. If the report says `unconfirmed`, check that `xprop` can
+query the display. A missing report or conflicting evidence leaves the backend
+unknown. The requested switch alone cannot settle that question.
+
 ## Where configuration lives
 
 Velocetty reads configuration from a Velocetty-named directory. A Hyper-named

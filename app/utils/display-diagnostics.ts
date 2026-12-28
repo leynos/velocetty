@@ -73,17 +73,27 @@ export function parseDevicePixelRatio(value: unknown): number | null {
 export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnosticPorts<Window>): () => void {
   return () => {
     ports.onceFirstWindow((window) => {
-      ports.onceLoaded(window, () => {
-        const backend = displayBackend(ports.backend());
-        const scale = ports.scale(window);
-        const zoom = ports.zoom(window);
-        void ports.devicePixelRatio(window).then(
-          (dpr) => {
+      const reportUnavailable = () => ports.log('[velocetty-display] unavailable');
+      const observeLoadedWindow = () => {
+        try {
+          const backend = displayBackend(ports.backend());
+          const scale = ports.scale(window);
+          const zoom = ports.zoom(window);
+          void ports.devicePixelRatio(window).then((dpr) => {
             ports.log('[velocetty-display]', JSON.stringify({backend, scale, zoom, dpr}));
-          },
-          () => ports.log('[velocetty-display] unavailable')
-        );
-      });
+          }, reportUnavailable);
+        } catch {
+          // Electron getters can throw if window teardown races with page load.
+          reportUnavailable();
+        }
+      };
+
+      try {
+        ports.onceLoaded(window, observeLoadedWindow);
+      } catch {
+        // A destroyed window can also reject the listener registration itself.
+        reportUnavailable();
+      }
     });
   };
 }
