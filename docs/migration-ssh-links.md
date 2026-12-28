@@ -1,0 +1,17 @@
+# SSH and notification links in 4.0.0
+
+Velocetty starts the system OpenSSH client directly. It no longer types a
+command into your shell. Shell aliases and startup commands cannot customize
+the client. Use your OpenSSH configuration for host aliases.
+
+Use a bare host, an optional login and an optional numeric port. For example,
+`ssh://alice@server.example:2222` opens a session as Alice. Passwords, paths
+other than a single trailing slash, encoded fields, queries, fragments and
+option-shaped logins or hosts are rejected. A refused link leaves the initial
+local terminal available. If OpenSSH cannot start and the window has no
+session, Velocetty requests a local terminal and shows a notification. Once
+OpenSSH starts, a failed connection never triggers a local shell retry.
+
+Notification links accept HTTP and HTTPS only. Other destinations are removed
+while the message remains visible. See the
+[user guide](users-guide.md#opening-ssh-links).

@@ -21,8 +21,8 @@ function parseAddress(raw: string) {
   return url;
 }
 
-/** Example: sshLaunch('ssh://me@host:22') supplies separate login, port and host arguments. */
-export function sshLaunch(raw: string) {
+/** Example: sshLaunch('ssh://me@host:22','/usr/bin/ssh') supplies separate login, port and host arguments. */
+export function sshLaunch(raw: string, shell: string) {
   if (raw.length > 2048) return;
   const address = parseAddress(raw);
   if (!address || !validHost(address.hostname)) return;
@@ -32,11 +32,14 @@ export function sshLaunch(raw: string) {
   if (username) shellArgs.push('-l', username);
   if (port) shellArgs.push('-p', port);
   shellArgs.push(ipv6 ? hostname.slice(1, -1) : hostname);
-  const shell =
-    process.platform === 'win32'
-      ? path.win32.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'OpenSSH', 'ssh.exe')
-      : '/usr/bin/ssh';
   return {kind: 'ssh' as const, shell, shellArgs};
 }
 
 export type SshLaunch = NonNullable<ReturnType<typeof sshLaunch>>;
+
+/** Example: the Windows client lives under the supplied system root. */
+export function sshExecutable(platform: string, env: Readonly<{SystemRoot?: string}>) {
+  return platform === 'win32'
+    ? path.win32.join(env.SystemRoot ?? 'C:/Windows', 'System32', 'OpenSSH', 'ssh.exe')
+    : '/usr/bin/ssh';
+}

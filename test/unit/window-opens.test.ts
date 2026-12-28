@@ -2,47 +2,54 @@
 import {EventEmitter} from 'node:events';
 import {expect, test} from 'bun:test';
 import {createOpenPermissionStore} from '../../app/open-permissions';
-import {deliverOpens, routeOpen, registerWindowOpens} from '../../app/window-opens';
+import {createOpenQueue} from '../../app/window-opens';
+import {activationWindow, reloadActivationWindow, idleSessions} from '../testUtils/activation-window';
 
-type Window = {pendingOpens?: Array<(win: Window) => void>};
+import {registerDesktopOpens} from '../../app/desktop-opens';
+type Window = Electron.BrowserWindow;
 
 test('two cold opens and two delayed by decorator import reach the initialized window in order', () => {
   const delivered: string[] = [];
   let active: Window | null = null;
-  const app = {getLastFocusedWindow: (): Window | null => active, pendingOpens: undefined};
-  const open = (path: string) => routeOpen<Window>(app, () => delivered.push(path));
+  const app = {getLastFocusedWindow: (): Window | null => active};
+  const queue = createOpenQueue(app);
+  const open = (path: string) => queue.route(() => delivered.push(path));
   const initial = () => delivered.push('default');
   open('cold-a');
   open('cold-b');
-  active = {pendingOpens: []};
+  active = activationWindow();
+  const deliver = queue.bind(active, idleSessions, initial, initial);
   open('loading-a');
   open('loading-b');
   expect(delivered).toEqual([]);
-  deliverOpens<Window>(app, active, initial);
+  deliver();
   expect(delivered).toEqual(['cold-a', 'cold-b', 'loading-a', 'loading-b']);
   open('ready');
-  active.pendingOpens = [];
+  reloadActivationWindow(active);
   open('reload');
   expect(delivered.at(-1)).toBe('ready');
-  deliverOpens<Window>(app, active, initial);
+  deliver();
   expect(delivered.slice(4)).toEqual(['ready', 'default', 'reload']);
 });
 
 test('the open that creates a window precedes events while its renderer starts', () => {
-  const window: Window = {pendingOpens: []};
+  const window = activationWindow();
+  let deliver: (() => void) | undefined;
   const delivered: number[] = [];
   let initial: ((win: Window) => void) | undefined;
   const app = {
     getLastFocusedWindow: () => (initial ? window : null),
-    createWindow: (open: (win: Window) => void) => {
+    createWindow: (open?: (win: Window) => void) => {
       initial = open;
+      deliver = queue.bind(window, idleSessions, initial, () => {});
       return window;
     }
   };
-  routeOpen<Window>(app, () => delivered.push(1));
-  routeOpen<Window>(app, () => delivered.push(2));
+  const queue = createOpenQueue(app);
+  queue.route(() => delivered.push(1));
+  queue.route(() => delivered.push(2));
   if (!initial) throw new Error('Window was not created');
-  deliverOpens<Window>({}, window, initial);
+  deliver?.();
   expect(delivered).toEqual([1, 2]);
 });
 
@@ -51,7 +58,7 @@ test('file and URL events before configuration wait for window routing', () => {
   // oxlint-disable-next-line unicorn/prefer-event-target -- Electron.App exposes Node event names and positional arguments.
   const app = new EventEmitter() as Electron.App;
   const permissions = createOpenPermissionStore<Electron.WebContents>();
-  registerWindowOpens(app, permissions);
+  const queue = registerDesktopOpens(app, {platform: 'linux', argv: [], env: {}}, permissions);
   let acknowledgements = 0;
   const event = {
     preventDefault() {
@@ -66,8 +73,7 @@ test('file and URL events before configuration wait for window routing', () => {
   expect(acknowledgements).toBe(4);
   expect(delivered).toEqual([]);
   // SAFETY: Only the owner, SSH launch and file event ports are used.
-  const window = Object.assign({} as Electron.BrowserWindow, {
-    webContents: {},
+  const window = Object.assign(activationWindow(), {
     launchSsh: ({shellArgs}: {shellArgs: string[]}) => {
       delivered.push(shellArgs.join(' '));
     },
@@ -77,7 +83,9 @@ test('file and URL events before configuration wait for window routing', () => {
       }
     }
   });
-  deliverOpens<Electron.BrowserWindow>(app, window, () => delivered.push('default'));
+  queue.bind(window, {launch: window.launchSsh, failed: idleSessions.failed}, undefined, () =>
+    delivered.push('default')
+  )();
   expect(delivered).toEqual(['-l alice -p 2222 first.example', 'open file', 'example.org']);
   expect(permissions.hasOpenPermission(window.webContents, '/example')).toBe(true);
 });

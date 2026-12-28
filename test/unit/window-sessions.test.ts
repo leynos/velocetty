@@ -237,8 +237,8 @@ test('an unapproved directory cannot override main-process session selection', (
 
 test('overlapping SSH opens own distinct PTYs without waiting for file-session output', () => {
   const {launchSsh, bus, created, sessions} = fixture();
-  const first = sshLaunch('ssh://alice@first.example:2222');
-  const second = sshLaunch('ssh://second.example');
+  const first = sshLaunch('ssh://alice@first.example:2222', '/usr/bin/ssh');
+  const second = sshLaunch('ssh://second.example', '/usr/bin/ssh');
   if (!first || !second) throw new Error('Missing SSH fixture');
   launchSsh(first);
   bus.emit('new', {cwd: '/chosen'});

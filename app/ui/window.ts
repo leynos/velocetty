@@ -24,7 +24,7 @@ import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import {registerWindowDrops} from './window-drops';
-import {createOpenDelivery} from '../window-opens';
+import {type OpenQueue, reportLaunchFailure} from '../window-opens';
 import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
@@ -137,6 +137,7 @@ export function newWindow(
   outputDependencies: WindowOutputDependencies,
   ownsDocument: RendererDocumentOwner,
   permissions: OpenPermissionStore<BrowserWindow['webContents']>,
+  opens: OpenQueue,
   fn?: (win: BrowserWindow) => void,
   profileName: string = getDefaultProfile()
 ): BrowserWindow {
@@ -146,10 +147,6 @@ export function newWindow(
   const decorated = app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_));
   const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
 
-  window.pendingOpens = [];
-  window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) window.pendingOpens ??= [];
-  });
   window.profileName = profileName;
 
   window.uid = classOpts.uid;
@@ -184,9 +181,26 @@ export function newWindow(
     cfg = cfg_;
   });
 
-  const deliver = createOpenDelivery<BrowserWindow>(app, window, fn, (win) => {
-    win.rpc.emit('termgroup add req', {});
+  const launch = registerWindowSessions({
+    rpc,
+    sessions,
+    outputRouter,
+    profileName,
+    configuration: () => cfg,
+    warn: windowWarning(window.webContents.id),
+    ports: windowSessionPorts(window.webContents, permissions)
   });
+  const deliver = opens.bind(
+    window,
+    {
+      launch,
+      failed: () => reportLaunchFailure(rpc, sessions.size === 0)
+    },
+    fn,
+    (win) => {
+      win.rpc.emit('termgroup add req', {});
+    }
+  );
   rpc.on('init', () => {
     window.show();
     updateBackgroundColor();
@@ -200,15 +214,6 @@ export function newWindow(
     }
   });
 
-  window.launchSsh = registerWindowSessions({
-    rpc,
-    sessions,
-    outputRouter,
-    profileName,
-    configuration: () => cfg,
-    warn: windowWarning(window.webContents.id),
-    ports: windowSessionPorts(window.webContents, permissions)
-  });
   registerWindowEvents(window, rpc, execCommand, outputRouter);
   const deleteSessions = () => {
     outputRouter.closeAll();

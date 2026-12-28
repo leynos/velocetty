@@ -57,3 +57,8 @@ edited in the file as before. See
 There is nothing to roll back: the tab only edits the existing file. A build
 without the tab opens the same file from **Preferences…** and ignores no
 settings the tab wrote.
+
+## Related changes in 4.0.0
+
+See [SSH and notification links](migration-ssh-links.md) for changes to desktop
+activations and supported notification destinations.

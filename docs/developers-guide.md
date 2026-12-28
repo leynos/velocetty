@@ -973,6 +973,35 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The main-process `notificationLink` schema in `app/utils/notification-link.ts`
+accepts only HTTP and HTTPS links. A rejected link leaves the notification text
+visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
+`activateWebLink` to check the destination again on click.
+
+The SSH activation path starts in `app/desktop-opens.ts` before asynchronous
+configuration. Windows and Linux start separate processes. Each checks its own
+final launch argument with `sshArgument` in `app/utils/ssh-arguments.ts`. There
+is no single-instance lock. macOS delivers `open-url`. In
+`app/utils/ssh-launch.ts`, `sshExecutable` selects the system client from the
+platform and system root. `sshLaunch` validates the URL and supplies separate
+arguments for the selected executable. A refusal leaves the default session
+available.
+
+`app/window-opens.ts` owns the process queue. Its `bind` method associates a
+window with the main-process session factory. Window creation, full navigation
+and RPC initialization delimit the queue lifetime. In-page navigation keeps the
+receiver. Each SSH request reaches the bound factory directly, with its
+executable and arguments applied after decoration. A synchronous failure reports
+`ssh-launch-failed` with an allowlisted error `kind` and continues to the next
+activation. An empty window requests a default session. An existing SSH process
+that exits quickly never triggers a shell retry.
+
+`app/ui/session-options.ts` validates session options. An AppImage discovers
+the environment using the default shell, and the session exit policy reports a
+quick SSH failure without retrying it as a shell. `app/ui/window-setup.ts`
+selects the window options and initial directory. `app/dev-extensions.ts`
+isolates development tools from desktop routing.
+
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles

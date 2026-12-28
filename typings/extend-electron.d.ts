@@ -1,4 +1,4 @@
-/** @file Augment Electron App and BrowserWindow with pendingOpens, sessions and rpc (Server from app/rpc.ts). */
+/** @file Augment Electron App and BrowserWindow with sessions and rpc (Server from app/rpc.ts). */
 import type {Server} from '../app/rpc';
 
 declare global {
@@ -8,7 +8,6 @@ declare global {
       plugins: typeof import('../app/plugins');
       getWindows: () => Set<BrowserWindow>;
       getLastFocusedWindow: () => BrowserWindow | null;
-      pendingOpens?: Array<(win: BrowserWindow) => void>;
       createWindow: (
         fn?: (win: BrowserWindow) => void,
         options?: {size?: [number, number]; position?: [number, number]},
@@ -19,8 +18,6 @@ declare global {
 
     // type Server = import('./rpc').Server;
     interface BrowserWindow {
-      launchSsh: (launch: import('../app/utils/ssh-launch').SshLaunch) => void;
-      pendingOpens?: Array<(win: BrowserWindow) => void>;
       uid: string;
       sessions: Map<any, any>;
       focusTime: number;

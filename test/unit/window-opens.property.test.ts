@@ -1,11 +1,12 @@
 /** @file Check exactly-once open delivery across cold start and repeated renderer loads. */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
-import {createOpenDelivery, routeOpen} from '../../app/window-opens';
+import {createOpenQueue} from '../../app/window-opens';
+import {activationWindow, reloadActivationWindow, idleSessions} from '../testUtils/activation-window';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 type Open = (target: Target) => void;
-type Target = {pendingOpens?: Open[]};
+type Target = Electron.BrowserWindow;
 const operations = ['open', 'create', 'init', 'reload'] as const;
 const action = fc.constantFrom(...operations);
 function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
@@ -15,12 +16,13 @@ function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
   let visible = 0;
   let active: Target | null = null;
   let deliver: (() => void) | undefined;
-  const app: Target & {getLastFocusedWindow(): Target | null; createWindow?: (open: Open) => Target} = {
+  const app: Partial<Pick<Electron.App, 'getLastFocusedWindow' | 'createWindow'>> = {
     getLastFocusedWindow: () => active
   };
+  const queue = createOpenQueue(app);
   function create(initial?: Open) {
-    active = {pendingOpens: []};
-    deliver = createOpenDelivery<Target>(app, active, initial, () => {});
+    active = activationWindow();
+    deliver = queue.bind(active, idleSessions, initial, () => {});
     return active;
   }
   function init() {
@@ -32,17 +34,17 @@ function verifySequence(actions: ReadonlyArray<(typeof operations)[number]>) {
   function prepareWindow() {
     if (active) return;
     app.createWindow = create;
-    if (app.pendingOpens) create();
+    if (sent.length > 0) create();
   }
   function reload() {
     if (!active) return;
     state.ready = false;
-    active.pendingOpens ??= [];
+    reloadActivationWindow(active);
   }
   function open(id: number) {
     sent.push(id);
     if (state.ready) visible++;
-    routeOpen<Target>(app, () => received.push(id));
+    queue.route(() => received.push(id));
   }
   const steps = {open, create: prepareWindow, init, reload};
   for (const [id, step] of actions.entries()) {

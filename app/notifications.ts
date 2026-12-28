@@ -9,6 +9,7 @@ import {z} from 'zod';
 import {version} from './package.json';
 
 const NEWS_URL = 'https://hyper-news.now.sh';
+const absentLinks = new Set<unknown>([undefined, null, '']);
 // Both optional fields mirror the renderer's contract for this event: a
 // message without a link or a dismissal flag is still worth showing, and the
 // renderer already renders it that way. Requiring them here would discard the
@@ -43,6 +44,10 @@ export default function fetchNotifications(win: BrowserWindow) {
       if (message === '') {
         console.log('No matching notification messages');
       } else {
+        const original: unknown = data.message.url;
+        if (!message.url && !absentLinks.has(original)) {
+          console.warn('[notification]', {category: 'invalid-web-link'});
+        }
         rpc.emit('add notification', message);
       }
 

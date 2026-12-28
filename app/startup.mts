@@ -1,5 +1,5 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
-import {registerWindowOpens} from './window-opens.js';
+import {registerDesktopOpens} from './desktop-opens.js';
 import {app, type WebContents} from 'electron';
 
 import {createOpenPermissionStore} from './open-permissions.js';
@@ -51,7 +51,11 @@ export const startApplication = async ({
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
     const permissions = createOpenPermissionStore<WebContents>();
-    registerWindowOpens(app, permissions);
+    const opens = registerDesktopOpens(
+      app,
+      {platform: process.platform, argv: process.argv, env: {SystemRoot: process.env.SystemRoot}},
+      permissions
+    );
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the
@@ -64,7 +68,7 @@ export const startApplication = async ({
     // table and every window report through the sink this entry point chose
     // rather than through a channel the configuration root would have to hold.
     const {startMainProcess} = await import('./start.js');
-    startMainProcess({markerSink, fileSystem, permissions});
+    startMainProcess({markerSink, fileSystem, permissions, opens});
   } catch (error) {
     // The bounded description keeps a failed start-up diagnosable without
     // repeating a path or a secret the error message may quote. The stage and

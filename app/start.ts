@@ -39,6 +39,7 @@ import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
+import type {OpenQueue} from './window-opens';
 import type {OpenPermissionStore} from './open-permissions';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
@@ -238,7 +239,8 @@ function createWindowFactory(
   markerSink: E2EMarkerSink,
   diagnostics: BackpressureDiagnostics,
   execCommand: CommandDispatcher,
-  permissions: OpenPermissionStore<BrowserWindow['webContents']>
+  permissions: OpenPermissionStore<BrowserWindow['webContents']>,
+  opens: OpenQueue
 ): CreateWindow {
   return function createWindow(
     fn?: (win: BrowserWindow) => void,
@@ -254,6 +256,7 @@ function createWindowFactory(
       {diagnostics},
       ownsDocument,
       permissions,
+      opens,
       fn,
       profileName
     );
@@ -314,12 +317,13 @@ function registerMainProcessMenus(
 function startReadyApplication(
   markerSink: E2EMarkerSink,
   diagnostics: BackpressureDiagnostics,
-  permissions: OpenPermissionStore<BrowserWindow['webContents']>
+  permissions: OpenPermissionStore<BrowserWindow['webContents']>,
+  opens: OpenQueue
 ): void {
   // Create the stable dispatcher first, then install its first table before a window loads.
   const commands = createReloadableDispatcher({});
   const execCommand = commands.dispatch;
-  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, permissions);
+  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, permissions, opens);
   commands.refresh(buildMainCommandTable(createWindow, markerSink));
 
   createWindow();
@@ -342,6 +346,7 @@ export type StartMainProcessOptions = Readonly<{
   /** The one file-system port the process shares; start-up created it. */
   readonly fileSystem: ConfigFileSystemPort;
   /** The process-owned permits shared by OS opens, bootstrap and sessions. */
+  readonly opens: OpenQueue;
   readonly permissions: OpenPermissionStore<BrowserWindow['webContents']>;
 }>;
 
@@ -358,10 +363,10 @@ export type StartMainProcessOptions = Readonly<{
  *
  * @example
  * ```ts
- * startMainProcess({markerSink: silentMarkerSink, fileSystem, permissions});
+ * startMainProcess({markerSink: silentMarkerSink, fileSystem, permissions, opens});
  * ```
  */
-export const startMainProcess = ({markerSink, fileSystem, permissions}: StartMainProcessOptions): void => {
+export const startMainProcess = ({markerSink, fileSystem, permissions, opens}: StartMainProcessOptions): void => {
   registerWindowBootstrap(windowBootstrapPorts(ownsDocument, permissions));
   const backpressureDiagnostics = createBackpressureDiagnostics();
   configureSettingsRuntime(fileSystem);
@@ -369,7 +374,7 @@ export const startMainProcess = ({markerSink, fileSystem, permissions}: StartMai
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
     installDevExtensions(isDev)
-      .then(() => startReadyApplication(markerSink, backpressureDiagnostics, permissions))
+      .then(() => startReadyApplication(markerSink, backpressureDiagnostics, permissions, opens))
       .catch((error) => {
         console.error('Error while loading devtools extensions', error);
       })
