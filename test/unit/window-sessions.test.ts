@@ -8,6 +8,7 @@ import {EventEmitter} from 'node:events';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {registerWindowSessions, type SessionPorts, type SessionRpc} from '../../app/ui/window-sessions';
+import {sshLaunch} from '../../app/utils/ssh-launch';
 import {asSessionId} from '../../app/utils/shared-ids';
 
 function fakeSession() {
@@ -81,7 +82,7 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     forgetRenderer: (uid) => forgotten.push(uid)
   };
   const warnings: string[][] = [];
-  registerWindowSessions({
+  const launchSsh = registerWindowSessions({
     warn: (channel, category) => warnings.push([channel, category]),
     rpc,
     sessions,
@@ -90,7 +91,7 @@ function fixture(decoratedId?: string, createSession: (options: Options) => Fake
     profileName: 'default',
     outputRouter: {attach: (uid, session) => attached.push([uid, session])}
   });
-  return {bus, events, sessions, created, attached, forgotten, samples, restoredDirectories, warnings};
+  return {launchSsh, bus, events, sessions, created, attached, forgotten, samples, restoredDirectories, warnings};
 }
 
 for (const decoratedId of [undefined, 'decorated']) {
@@ -232,4 +233,19 @@ test('an unapproved directory cannot override main-process session selection', (
   expect(created).toHaveLength(0);
   expect(sessions.size).toBe(0);
   expect(events).toMatchObject([['add notification', {dismissable: true}]]);
+});
+
+test('overlapping SSH opens own distinct PTYs without waiting for file-session output', () => {
+  const {launchSsh, bus, created, sessions} = fixture();
+  const first = sshLaunch('ssh://alice@first.example:2222');
+  const second = sshLaunch('ssh://second.example');
+  if (!first || !second) throw new Error('Missing SSH fixture');
+  launchSsh(first);
+  bus.emit('new', {cwd: '/chosen'});
+  launchSsh(second);
+  expect(created).toHaveLength(3);
+  expect(created[0]).toMatchObject({...first, uid: 'generated-0'});
+  expect(created[1]).toMatchObject({cwd: '/chosen', shell: 'bash', uid: 'generated-1'});
+  expect(created[2]).toMatchObject({...second, uid: 'generated-2'});
+  expect([...sessions.values()].map((session) => session.writes)).toEqual([[], [], []]);
 });

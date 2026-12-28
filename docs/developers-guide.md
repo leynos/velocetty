@@ -156,8 +156,10 @@ Only `lib/transport/window-bridge.ts` reads `globalThis.velocetty`. The
 renderer initializes its configuration and plug-in subscriptions at boot. The
 `RendererBridge` contract in `shared/src/ipc/bridge.ts` lists the named
 operations that `preload/index.ts` exposes. The preload keeps `ipcRenderer`
-private. Use `lib/transport/file-transport.ts` for validated bell and file
-inspection responses.
+private. `preload/bridge.ts` maps those operations to the corresponding
+`ipcRenderer` calls, validates renderer events before sending them, and keeps
+the Electron object inside the preload. Use `lib/transport/file-transport.ts`
+for validated bell and file inspection responses.
 
 - All internal Velocetty renderer code (command-layer modules **and**
   component-level UI modules) must use `lib/transport/` adapters instead of
@@ -796,6 +798,49 @@ passes a scripted `requireModule` backed by a `Map` from specifier to exports
 `warn`, and `notify` in arrays. Each assertion is therefore a value the loader
 produced, not a process-global it mutated.
 
+### Renderer and window modules
+
+`preload/bridge.ts` implements the `RendererBridge` contract: command methods
+invoke named IPC handlers, event methods validate payloads before sending, and
+the preload keeps `ipcRenderer` private. `preload/index.ts` exposes the bridge
+as `window.velocetty` only from the sandboxed, isolated main frame. Keep new
+renderer capabilities as named bridge methods rather than exposing Electron
+objects.
+
+`lib/transport/session-output.ts` owns the framing rule shared by bootstrap and
+pending file opens. `splitSessionOutput` takes the first 36 characters as the
+session UID and returns the remainder as content. Preserve that boundary when
+changing either producer or consumer so output cannot be routed to a different
+session.
+
+`app/window-bell.ts` reads the configured bell path through an injected reader.
+It returns the bytes as base64, or `null` when no path is configured or reading
+fails. Read failures go through the warning port with the `window:bell` channel
+and a bounded file-error category; do not add paths or raw exceptions to that
+warning.
+
+For OS-opened paths, `app/utils/describe-open-file.ts` is the main-process
+adapter. It inspects a path and returns a `described` result with directory and
+executable flags, or the bounded `missing`, `denied`, or `unavailable` result.
+The pure `openFileKind` in `app/utils/open-file-kind.ts` applies platform rules
+to directory, regular-file, and execute-bit facts. On Windows, regular files
+are treated as executable; on other platforms a regular file needs its execute
+bit. Keep filesystem inspection and error mapping in the main adapter.
+
+`preload/press.ts` is used by the E2E preload, not the production preload.
+`createPressRecorder` attributes string `command` events to the active press
+token, returns the recorded commands when the probe ends, and signals probe
+completion. Keep this recorder limited to the test preload so production
+renderers do not gain the synchronous probe channel.
+
+`app/dev-extensions.ts` owns optional React and Redux developer-tools
+installation. `app/start.ts` calls it during startup; production startup skips
+the downloads, and development installation failures do not block the window.
+`lib/reducers/windows-pty.ts` owns the Windows PTY backend choice from the
+profile preference and Windows build number: an explicit preference wins, and
+the default changes to ConPTY at build 18309. Keep that policy out of window
+construction and render-only code.
+
 ### Readiness reconciliation
 
 `app/config/watched-file-stamp.ts` owns the comparison that catches a save
@@ -1250,7 +1295,9 @@ rules when changing context-loss handling and renderer instrumentation:
 
 The UI action in `lib/actions/ui.ts` performs the read-only window inspection,
 then requests an explicit permitted open before classifying the confirmed
-result. It uses `openFileKind` in `lib/utils/file.ts` to classify it. The pure
+result. The main-process `describeOpenFile` in
+`app/utils/describe-open-file.ts` inspects and classifies the path with
+`openFileKind` from `app/utils/open-file-kind.ts`. The pure
 `openPath(path, kind)` in `lib/actions/open-path.ts` returns a directory
 launch, a file to queue or a control-character refusal. Directories go straight
 to `requestSession(profile?, launch)` in `lib/actions/sessions.ts`. The
@@ -1267,6 +1314,20 @@ Other additions cannot claim the file. The adapter's `afterSessionOutput` waits
 for non-empty output from the matching UID and cancels on an early exit. Both
 outcomes remove the listeners. Output is a readiness signal and does not
 establish the shell's editing context.
+
+OS-provided `ssh://` URLs follow a main-process path. `app/window-opens.ts`
+validates and routes each URL through `sshLaunch` in `app/utils/ssh-launch.ts`,
+which selects the SSH executable and constructs the login, port, and host
+arguments. The owning `BrowserWindow` passes this main-owned launch to
+`window.launchSsh`, registered by `registerWindowSessions`; the renderer cannot
+choose an executable or supply command arguments. Keep URL parsing and launch
+arguments in main when extending this flow.
+
+Windows and Linux supply a final launch argument to each process. `sshArgument`
+also handles subsequent single-instance events. macOS sends `open-url`.
+Register both paths before loading configuration. Main sets `kind: 'ssh'` after
+decoration. AppImage environment discovery uses the default shell and a quick
+SSH failure cannot trigger a local shell retry.
 
 The `fileInput(data, kind)` adapter sets `MainEvents['data'].escaped` to `true`
 for ordinary insertion or `'executable'` for submission. The receiving session

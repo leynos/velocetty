@@ -31,18 +31,21 @@ export function fileErrorCategory(error: unknown) {
 }
 
 /** Example: two rejected requests from different senders share a channel and category counter. */
-export function createRendererWarnings(log: RendererWarning) {
+export function createRendererWarnings(
+  log: (channel: Channel, category: Category, senderId: number | undefined, count: number) => void
+) {
   const counts = new Map<string, number>();
   const warn: RendererWarning = (channel, category, senderId) => {
     const key = `${channel}:${category}`;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-    log(channel, category, senderId);
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    log(channel, category, senderId, count);
   };
   return {warn, snapshot: () => new Map(counts)};
 }
 
 export const {warn: warnRenderer, snapshot: rendererWarningCounts} = createRendererWarnings(
-  (channel, category, senderId) => console.warn('[renderer-request]', {channel, category, senderId})
+  (channel, category, senderId, count) => console.warn('[renderer-request]', {channel, category, senderId, count})
 );
 
 /** Example: retain a numeric identifier even if the sender closes during a file read. */

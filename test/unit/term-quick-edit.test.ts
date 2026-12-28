@@ -88,7 +88,7 @@ describe('Term quick-edit clipboard routing', () => {
         termInstance.onMouseUp(rightClick());
         await flushClipboardReads();
 
-        expect(warnSpy).toHaveBeenCalledWith('Failed to copy the selection to the clipboard.', expect.any(Error));
+        expect(warnSpy).toHaveBeenCalledWith('Failed to copy the selection to the clipboard.', {category: 'Error'});
         expect(termInstance.term.clearSelection).toHaveBeenCalledTimes(1);
       } finally {
         warnSpy.mockRestore();

@@ -19,6 +19,7 @@ declare global {
 
     // type Server = import('./rpc').Server;
     interface BrowserWindow {
+      launchSsh: (launch: import('../app/utils/ssh-launch').SshLaunch) => void;
       pendingOpens?: Array<(win: BrowserWindow) => void>;
       uid: string;
       sessions: Map<any, any>;

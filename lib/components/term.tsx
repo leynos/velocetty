@@ -32,6 +32,7 @@ import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
 import {useTranslation} from '../hooks/use-translation';
+import {errorCategory} from '../utils/renderer-diagnostics';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
@@ -575,8 +576,8 @@ export default class Term extends React.PureComponent<
     try {
       const text = await readPastePayload(this.clipboardPorts());
       if (text) this.term.paste(text);
-    } catch {
-      console.warn('Failed to paste clipboard contents.');
+    } catch (error) {
+      console.warn('Failed to paste clipboard contents.', {category: errorCategory(error)});
     }
   }
 

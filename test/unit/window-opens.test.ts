@@ -59,20 +59,25 @@ test('file and URL events before configuration wait for window routing', () => {
     }
   };
   const delivered: string[] = [];
+  app.emit('open-url', event, 'ssh://alice@first.example:2222');
+  app.emit('open-url', event, 'https://invalid.example');
   app.emit('open-file', event, '/example');
   app.emit('open-url', event, 'ssh://example.org');
-  expect(acknowledgements).toBe(2);
+  expect(acknowledgements).toBe(4);
   expect(delivered).toEqual([]);
-  // SAFETY: Only the window owner identity and RPC event names are used.
-  const window = {
+  // SAFETY: Only the owner, SSH launch and file event ports are used.
+  const window = Object.assign({} as Electron.BrowserWindow, {
     webContents: {},
+    launchSsh: ({shellArgs}: {shellArgs: string[]}) => {
+      delivered.push(shellArgs.join(' '));
+    },
     rpc: {
       emit: (name: string) => {
         delivered.push(name);
       }
     }
-  } as Electron.BrowserWindow;
+  });
   deliverOpens<Electron.BrowserWindow>(app, window, () => delivered.push('default'));
-  expect(delivered).toEqual(['open file', 'open ssh']);
+  expect(delivered).toEqual(['-l alice -p 2222 first.example', 'open file', 'example.org']);
   expect(permissions.hasOpenPermission(window.webContents, '/example')).toBe(true);
 });

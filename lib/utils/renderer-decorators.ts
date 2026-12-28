@@ -41,7 +41,7 @@ const notifyImportFailure = (entry: RendererDecoratorEntry, error: unknown, noti
   console.warn('Renderer decorator load failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
-    category: decoratorCounters.record('load', error)
+    ...decoratorCounters.record('load', error)
   });
 };
 
@@ -53,7 +53,7 @@ const notifyInvalidModule = (entry: RendererDecoratorEntry, notify: DecoratorNot
   console.warn('Renderer decorator load failed', {
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
-    category: decoratorCounters.record('load', 'invalid-module')
+    ...decoratorCounters.record('load', 'invalid-module')
   });
 };
 
@@ -151,6 +151,6 @@ export function reportDecoratorFailure(
     plugin: entry.name,
     entryUrl: entryUrlForDiagnostics(entry.url),
     phase,
-    category: decoratorCounters.record(phase, error)
+    ...decoratorCounters.record(phase, error)
   });
 }

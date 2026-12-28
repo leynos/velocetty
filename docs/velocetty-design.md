@@ -184,13 +184,16 @@ The current system can be summarized as:
 `app/ui/window-sessions.ts` binds each window's session RPC events to its
 session registry and passes input to `app/ui/session-input.ts`.
 
-- Renderer (`lib/`): React UI components, Redux store/reducers/actions, xterm.js
+- Renderer (`lib/`): a sandboxed, context-isolated React renderer with Redux
+  store/reducers/actions, xterm.js terminal instances, and a command registry
+  used by keymaps and menus. It has no Node integration or `@electron/remote`.
+  The preload exposes only the named `window.velocetty` API through
+  `contextBridge`; see [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 
-&nbsp; terminal instances, and a command registry used by
-keymaps/menus.[^techspec]
-
-- Transport: typed RPC over Electron IPC (`app/rpc.ts`,
-  `lib/utils/rpc.ts`).[^techspec]
+- Transport: typed requests cross the preload boundary. The named bridge
+  contract is defined in `shared/src/ipc/bridge.ts`, implemented by
+  `preload/bridge.ts`, exposed by `preload/index.ts`, and handled by the main
+  process over Electron IPC.[^techspec]
 
 - Config: file-based JSON with schema validation and hot reload
   (`app/config/`).[^techspec]

@@ -272,6 +272,7 @@ test('only the owning document can dispatch schema-valid RPC payloads', () => {
   try {
     expect(server.ipcListener(foreign, command)).toBe(false);
     expect(server.ipcListener({...owned, senderFrame: foreign.senderFrame}, command)).toBe(false);
+    // @ts-expect-error The transport must also reject executable overrides arriving without type checks.
     expect(server.ipcListener(owned, {ev: 'new', data: {shell: 'override'}})).toBe(false);
     expect(server.ipcListener(owned, {ev: 'command', data: asCommandId('')})).toBe(false);
     expect(received).toEqual([]);

@@ -116,7 +116,7 @@ test('decorator reload stages a complete batch and preserves active hooks while 
 
     unavailable = true;
     await plugins.reload();
-    expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError'}]);
+    expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError', count: 1}]);
     expect(notices.at(-1)).toEqual({
       title: 'Plugin load error',
       body: 'Cannot refresh browser decorators.',

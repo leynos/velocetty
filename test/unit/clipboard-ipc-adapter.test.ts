@@ -212,11 +212,11 @@ test('rejects malformed session IDs before the clipboard handler runs', () => {
     for (const uid of [42, '']) {
       expect(() => read(trustedEvent, uid)).toThrow('Invalid command arguments');
     }
-    const rejected = [
+    const rejected = [1, 2].map((count) => [
       '[renderer-request]',
-      {channel: 'clipboard.readFileArguments', category: 'invalid-arguments', senderId: 17}
-    ];
-    expect(warning.mock.calls).toEqual([rejected, rejected]);
+      {channel: 'clipboard.readFileArguments', category: 'invalid-arguments', senderId: 17, count}
+    ]);
+    expect(warning.mock.calls).toEqual(rejected);
   } finally {
     warning.mockRestore();
     windowFromWebContents = previous;

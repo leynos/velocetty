@@ -385,6 +385,17 @@ or loses the destination during the read, it inserts nothing. A refused list
 never falls back to plain text. See the
 [migration note](migration-dropped-paths.md).
 
+## Opening SSH links
+
+When Velocetty handles an SSH link such as `ssh://alice@server.example:2222`,
+it starts the system OpenSSH client with a separate login, port and host. Use a
+bare host or include a user and port. A final dot on an absolute DNS name is
+valid. Passwords, remote commands, URL queries and fragments are unsupported.
+Notification links open only HTTP and HTTPS pages.
+
+A failed SSH connection does not start a replacement local shell. Check the
+host and port, then open a new tab for a local prompt.
+
 ## Returning to a busy terminal
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows

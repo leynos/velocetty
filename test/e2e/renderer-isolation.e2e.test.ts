@@ -1,6 +1,7 @@
 /** @file Check the real terminal document and its sandboxed preload. */
 import {expect, test} from 'bun:test';
 import path from 'node:path';
+import {mkdir} from 'node:fs/promises';
 import {_electron, type ElectronApplication, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
 const launchTest = process.env.RUN_E2E === '1' ? test : test.skip;
@@ -19,7 +20,17 @@ async function installDecorator(profile: Awaited<ReturnType<typeof createIsolate
       fileName: 'package.json',
       contents: JSON.stringify({name, version: '1.0.0', main: 'index.js'})
     }),
-    profile.seedFile({configDir, fileName: 'index.js', contents: 'exports.decorateConfig = config => config;'}),
+    profile.seedFile({
+      configDir,
+      fileName: 'index.js',
+      contents: `exports.decorateConfig = config => config;
+      exports.decorateSessionClass = Session => class RecordingSession extends Session {
+        constructor(options) {
+          super(options);
+          this.fixtureDirectory = options.cwd;
+        }
+      };`
+    }),
     profile.seedFile({
       configDir,
       fileName: 'renderer.mjs',
@@ -27,7 +38,12 @@ async function installDecorator(profile: Awaited<ReturnType<typeof createIsolate
       contents: `await new Promise(resolve => globalThis.velocetty.onReady(() => resolve()));
         const root = document.documentElement;
         const opens = [];
+        const sessions = new Set();
         globalThis.velocetty.onMessage(({ch, data}) => {
+          if (ch === 'session add') {
+            sessions.add(data.uid);
+            root.dataset.directorySessions = String(sessions.size);
+          }
           if (ch === 'open file') {
             opens.push(data.path);
             root.dataset.deliveredOpens = JSON.stringify(opens);
@@ -63,6 +79,22 @@ async function sendDuringImport(app: ElectronApplication, page: Page, paths: str
   await page.evaluate(() => {
     globalThis.dispatchEvent(new Event('resume-decorator'));
   });
+}
+
+async function expectDirectorySessions(app: ElectronApplication, page: Page, paths: string[]) {
+  // Opens queued after window creation follow its default session.
+  await page.waitForFunction(() => document.documentElement.dataset.directorySessions === '3', undefined, {
+    timeout: 15_000
+  });
+  const window = await app.browserWindow(page);
+  const directories = await window.evaluate((win) => {
+    const live: {fixtureDirectory?: string; pty?: {pid: number}}[] = [...win.sessions.values()];
+    return live.flatMap((session) => (session.pty && session.pty.pid > 0 ? [session.fixtureDirectory] : []));
+  });
+  expect(directories).toHaveLength(3);
+  expect(directories.filter((directory) => directory && paths.includes(directory)).toSorted()).toEqual(
+    paths.toSorted()
+  );
 }
 
 async function expectIsolatedPreferences(app: ElectronApplication, page: Page) {
@@ -133,7 +165,8 @@ launchTest(
         const page = await app.firstWindow({timeout: 60_000});
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.name));
-        const paths = [profile.tempHome, profile.velocettyConfigDir];
+        const paths = ['first open', 'second open'].map((name) => path.join(profile.tempHome, name));
+        await Promise.all(paths.map((directory) => mkdir(directory)));
         await sendDuringImport(app, page, paths);
         await waitForRendererReady(page, 45_000);
         await page.waitForFunction(
@@ -144,6 +177,7 @@ launchTest(
         expect(
           await page.evaluate(() => ['require', 'process', 'ipcRenderer'].filter((key) => key in globalThis))
         ).toEqual([]);
+        await expectDirectorySessions(app, page, paths);
         await expectIsolatedPreferences(app, page);
         await expectRestrictedBridge(page);
         await page.locator('html[data-bridge-decorator="ready"]').waitFor({state: 'attached', timeout: 10_000});

@@ -13,9 +13,13 @@ export const formatSessionExitMessage = (
   options: SessionExitOptions
 ): string => {
   if (outcome.kind === 'diagnostic') {
+    const message =
+      outcome.reason === 'ssh-failed'
+        ? 'SSH session failed during startup; it was not replaced with a local shell.'
+        : 'No fallback available, please check the shell config.';
     return `
 shell exited in ${outcome.runDuration} ms with exit code ${outcome.exitCode}
-No fallback available, please check the shell config.
+${message}
 `;
   }
   return `

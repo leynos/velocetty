@@ -11,8 +11,6 @@ import {type OpenRoute, resolveOpenPath} from './open-path';
 import {errorCategory} from '../utils/renderer-diagnostics';
 import {fileInput, queueFile} from './session-file-transport';
 
-import type parseUrl from 'parse-url';
-
 import {
   UI_FONT_SIZE_SET,
   UI_FONT_SIZE_INCR,
@@ -29,7 +27,6 @@ import {
   UI_OPEN_FILE,
   UI_ENTER_FULLSCREEN,
   UI_LEAVE_FULLSCREEN,
-  UI_OPEN_SSH_URL,
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
@@ -299,28 +296,3 @@ export function leaveFullScreen(): HyperActions {
     type: UI_LEAVE_FULLSCREEN
   };
 }
-
-export function openSSH(parsedUrl: ReturnType<typeof parseUrl>) {
-  return (dispatch: HyperDispatch) => {
-    dispatch({
-      type: UI_OPEN_SSH_URL,
-      effect() {
-        let command = `${parsedUrl.protocol} ${parsedUrl.user ? `${parsedUrl.user}@` : ''}${parsedUrl.resource}`;
-
-        if (parsedUrl.port) command += ` -p ${parsedUrl.port}`;
-
-        command += '\n';
-
-        transport.once('session add', ({uid}) => {
-          transport.once('session data', () => {
-            dispatch(sendSessionData({uid, data: command}));
-          });
-        });
-
-        dispatch(requestSession());
-      }
-    });
-  };
-}
-
-// weave: run 'weave explain lib/actions/ui.ts' for per-hunk detail, 'weave check' to verify your resolution

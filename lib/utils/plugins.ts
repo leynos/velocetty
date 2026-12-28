@@ -571,7 +571,7 @@ export const loadDecorators = serialDecoratorLoader(async () => {
 /** Example: await reload() to observe the newly committed component cache. */
 export function reload() {
   return loadDecorators().catch((error: unknown) => {
-    console.warn('Renderer decorator reload failed', {category: decoratorCounters.record('reload', error)});
+    console.warn('Renderer decorator reload failed', {...decoratorCounters.record('reload', error)});
     notify('Plugin load error', 'Cannot refresh browser decorators.');
   });
 }

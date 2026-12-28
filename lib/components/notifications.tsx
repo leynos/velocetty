@@ -9,6 +9,14 @@ import {decorate} from '../utils/plugins';
 import Notification_ from './notification';
 import * as styles from './notifications.module.css';
 
+function openWebLink(event: React.MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  const url = URL.parse(event.currentTarget.href);
+  if (url && ['https:', 'http:'].includes(url.protocol)) {
+    transport.emit('open external', {url: url.href});
+  }
+}
+
 const Notification = decorate(Notification_, 'Notification');
 
 const Notifications = forwardRef(function Notifications(
@@ -52,14 +60,7 @@ const Notifications = forwardRef(function Notifications(
           {props.messageURL ? (
             <>
               {props.messageText} (
-              <a
-                style={{color: '#fff'}}
-                onClick={(ev) => {
-                  transport.emit('open external', {url: ev.currentTarget.href});
-                  ev.preventDefault();
-                }}
-                href={props.messageURL}
-              >
+              <a style={{color: '#fff'}} onClick={openWebLink} href={props.messageURL}>
                 more
               </a>
               )
@@ -81,10 +82,7 @@ const Notifications = forwardRef(function Notifications(
           {props.updateNote && ` ${props.updateNote.trim().replace(/\.$/, '')}`} (
           <a
             style={{color: '#000'}}
-            onClick={(ev) => {
-              transport.emit('open external', {url: ev.currentTarget.href});
-              ev.preventDefault();
-            }}
+            onClick={openWebLink}
             href={`https://github.com/vercel/hyper/releases/tag/${props.updateVersion}`}
           >
             notes
@@ -109,10 +107,7 @@ const Notifications = forwardRef(function Notifications(
                 textDecoration: 'underline',
                 fontWeight: 'bold'
               }}
-              onClick={(ev) => {
-                transport.emit('open external', {url: ev.currentTarget.href});
-                ev.preventDefault();
-              }}
+              onClick={openWebLink}
               href={props.updateReleaseUrl!}
             >
               Download

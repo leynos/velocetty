@@ -25,8 +25,9 @@ export function createDecoratorCounters() {
     record(phase: Phase, error: unknown) {
       const category = error === 'invalid-module' && phase === 'load' ? 'invalid-module' : errorCategory(error);
       const key = `${phase}:${category}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-      return category;
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return {category, count};
     },
     snapshot: () => new Map(counts)
   };

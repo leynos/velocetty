@@ -200,7 +200,7 @@ export function newWindow(
     }
   });
 
-  registerWindowSessions({
+  window.launchSsh = registerWindowSessions({
     rpc,
     sessions,
     outputRouter,

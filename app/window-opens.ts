@@ -1,6 +1,7 @@
 /** @file Preserve operating-system opens until the destination renderer has installed its listeners. */
 import type {BrowserWindow} from 'electron';
-import parseUrl from 'parse-url';
+import {sshArgument} from './utils/ssh-arguments';
+import {sshLaunch} from './utils/ssh-launch';
 import type {OpenPermissionStore} from './open-permissions';
 
 type Opens<W> = Array<(win: W) => void>;
@@ -52,7 +53,9 @@ export function createOpenDelivery<W extends Target<W>>(
 /** Example: register before Electron is ready so Finder events survive application start-up. */
 export function registerWindowOpens(
   app: Electron.App,
-  permissions: Pick<OpenPermissionStore<BrowserWindow['webContents']>, 'permitOpen'>
+  permissions: Pick<OpenPermissionStore<BrowserWindow['webContents']>, 'permitOpen'>,
+  platform: string = process.platform,
+  argv: readonly string[] = process.argv
 ) {
   app.on('open-file', (event, path) => {
     event.preventDefault();
@@ -61,8 +64,14 @@ export function registerWindowOpens(
       win.rpc.emit('open file', {path});
     });
   });
-  app.on('open-url', (event, sshUrl) => {
+  const openSsh = (url: string | undefined) => {
+    const launch = url && sshLaunch(url);
+    if (launch) routeOpen<BrowserWindow>(app, (win) => win.launchSsh(launch));
+  };
+  openSsh(sshArgument(platform, argv));
+  app.on('second-instance', (_event, args) => openSsh(sshArgument(platform, args)));
+  app.on('open-url', (event, url) => {
     event.preventDefault();
-    routeOpen<BrowserWindow>(app, (win) => win.rpc.emit('open ssh', parseUrl(sshUrl)));
+    openSsh(url);
   });
 }

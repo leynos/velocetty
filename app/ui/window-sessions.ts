@@ -5,6 +5,7 @@
  * Session creation uses the decorated identifier consistently for output,
  * renderer events and cleanup. Session input follows the same registry.
  */
+import type {SshLaunch} from '../utils/ssh-launch';
 import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
 import {warnRenderer, type RendererWarning} from '../renderer-warning';
 import type {configOptions} from '@shared/types/config';
@@ -34,7 +35,13 @@ type WindowPty = DropSession & {
   resize(size: {cols: number; rows: number}): void;
 };
 
-type SessionOptions = sessionExtraOptions & {uid: SessionId; profile: ProfileId};
+type SessionOptions = sessionExtraOptions & {
+  kind?: 'ssh';
+  shell?: string;
+  shellArgs?: string[];
+  uid: SessionId;
+  profile: ProfileId;
+};
 export type SessionPorts<S extends WindowPty> = {
   nextId(): string;
   takeDirectory(path: string): boolean;
@@ -117,11 +124,13 @@ function createSessionWithDirectoryGrant<S extends WindowPty>(
   }
 }
 
-function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
+function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions, ssh?: SshLaunch) {
   const {sessions, ports, rpc, outputRouter} = window;
   // Correlation belongs to the renderer request, outside decorated PTY options.
   const {requestId, ...launch} = parseSessionExtraOptions(request);
-  const options = sessionOptions(window, launch);
+  const decorated = sessionOptions(window, launch);
+  // The main process owns the SSH executable and its arguments even after option decoration.
+  const options = ssh ? {...decorated, ...ssh} : decorated;
   const {uid} = options;
   if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
   const session = createSessionWithDirectoryGrant(ports, options, launch.cwd, window.warn ?? warnRenderer);
@@ -164,4 +173,5 @@ export function registerWindowSessions<S extends WindowPty>(window: WindowSessio
   rpc.on('resize', ({uid, cols, rows}) => sessions.get(uid)?.resize({cols, rows}));
   rpc.on('data', createSessionInputHandler({sessions, ...ports.input}));
   rpc.on('info renderer', ports.rendererInfo);
+  return (launch: SshLaunch) => addSession(window, {}, launch);
 }
