@@ -344,9 +344,10 @@ quotes inside single quotes. A verified cmd.exe uses double quotes and refuses
 double quotes, exclamation marks and percent signs. Windows uses the restricted
 ConPTY rules above even when the configured shell is PowerShell.
 
-If any path is refused, the list is unreadable or the destination disappears or
-changes during the read, Velocetty inserts nothing. A refused list never falls
-back to plain text. See the [migration note](migration-dropped-paths.md).
+If Velocetty detects a clipboard change, refuses any path, cannot read the list
+or loses the destination during the read, it inserts nothing. A refused list
+never falls back to plain text. See the
+[migration note](migration-dropped-paths.md).
 
 ## Returning to a busy terminal
 

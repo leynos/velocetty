@@ -1,4 +1,5 @@
 /** @file Parses file paths from the OS "copied files" clipboard format. */
+import {isDeepStrictEqual} from 'node:util';
 import {fileURLToPath} from 'node:url';
 
 /**
@@ -111,7 +112,8 @@ export const readClipboardFilePaths = async (clipboard: ClipboardPort): Promise<
 export type ClipboardSnapshot =
   | {kind: 'paths'; paths: string[]}
   | {kind: 'no-file-list'; text: string | null}
-  | {kind: 'invalid-list'};
+  | {kind: 'invalid-list'}
+  | {kind: 'clipboard-changed'};
 
 function strictFilePath(line: string) {
   if (/[\p{Cc}\p{Zl}\p{Zp}]|%(?![\da-f]{2})/iu.test(line) || line !== line.trim()) return null;
@@ -133,8 +135,7 @@ async function readCompleteList(item: ClipboardItemPort): Promise<string[] | nul
 }
 
 /** Example: a mixed clipboard uses all file items and ignores their text representations. */
-export async function readClipboardSnapshot(clipboard: ClipboardPort): Promise<ClipboardSnapshot> {
-  const items = await clipboard.read();
+async function readItems(items: readonly ClipboardItemPort[]): Promise<ClipboardSnapshot> {
   const files = items.filter((item) => item.types.includes(CLIPBOARD_URI_LIST_MIME));
   if (files.length === 0) {
     const plain = items.find((item) => item.types.includes('text/plain'));
@@ -148,4 +149,27 @@ export async function readClipboardSnapshot(clipboard: ClipboardPort): Promise<C
     paths.push(...list);
   }
   return {kind: 'paths', paths};
+}
+
+function inventory(items: readonly ClipboardItemPort[]) {
+  return items.map(({types}) => types.toSorted());
+}
+
+/**
+ * Example: refuse text if a file representation appeared during getType().
+ * Electron reads payloads lazily and exposes no native generation token.
+ * Recheck both inventories and relevant values. An intervening change and
+ * reversal between observations remains undetectable.
+ */
+export async function readClipboardSnapshot(clipboard: ClipboardPort): Promise<ClipboardSnapshot> {
+  const initial = await clipboard.read();
+  const types = inventory(initial);
+  const first = await readItems(initial);
+  if (first.kind === 'invalid-list') return first;
+  const repeated = await clipboard.read();
+  if (!isDeepStrictEqual(types, inventory(repeated))) return {kind: 'clipboard-changed'};
+  const second = await readItems(repeated);
+  if (!isDeepStrictEqual(first, second)) return {kind: 'clipboard-changed'};
+  const final = await clipboard.read();
+  return isDeepStrictEqual(types, inventory(final)) ? first : {kind: 'clipboard-changed'};
 }

@@ -83,14 +83,18 @@ export const registerClipboardIpcHandlers = (
       {
         platform,
         foregroundExecutable,
-        report,
         sessionFor: (id) => window.sessions.get(id),
         isLive: () => !window.isDestroyed(),
         read: () => readClipboardSnapshot(clipboardPort)
       },
       uid
     );
-    return result.kind === 'refused' ? '' : result.text;
+    if (result.kind === 'refused') {
+      report(result.reason, result.shell);
+      return '';
+    }
+    if (result.kind === 'none') return null;
+    return result.text.length === 0 ? null : result.text;
   });
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());

@@ -1255,10 +1255,22 @@ after the asynchronous read and resolves the foreground shell then.
 order or refuses the entire list. Logs contain a reason and a normalized shell
 name only.
 
-A non-empty reply contains the quoted arguments or, when the clipboard has no
-file list, plain text from the same snapshot. A null reply means there was no
-payload. An empty string suppresses insertion. A failed read never triggers a
-second text read.
+Electron 45.2.1 enumerates clipboard types before retrieving payloads.
+`readClipboardSnapshot` compares the advertised types before, between and after
+two reads of the selected content. Both readings must agree on the ordered
+paths or plain text. The reader refuses a detected change or a failed read. It
+never retries a failed file read as plain text.
+
+These checks cannot prove that the clipboard stayed unchanged. For example, a
+change and reversal between observations can go undetected. The public
+[Electron clipboard API](https://github.com/electron/electron/blob/v45.2.1/docs/api/clipboard.md)
+offers no generation counter or atomic read. A stronger guarantee would
+require platform support.
+
+The resolver distinguishes files, plain text, no data and refusal. Only the IPC
+adapter logs a refusal. It maps empty text and missing data to null, refusal to
+the empty string and all other results to the checked text. Neither a null nor
+an empty reply triggers another read.
 
 Run `bun test --isolate test/unit/clipboard-*.test.ts` for the adapter,
 resolver and contract tests. After building the app on Linux with PowerShell

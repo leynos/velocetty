@@ -1,8 +1,9 @@
 /**
  * @file Declare the clipboard commands shared by privileged handlers and terminal clients.
  *
- * File arguments belong to a particular session. Plain text comes from the same
- * snapshot. A null reply signals no data and an empty string suppresses a refused paste.
+ * File arguments belong to a particular session. A non-empty reply carries
+ * arguments or checked plain text. Null signals no content (including empty
+ * text). The empty string signals refusal. Neither permits another read.
  */
 import type {SessionId} from './common';
 
