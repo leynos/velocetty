@@ -13,7 +13,7 @@ import {
   type BorderEvidenceWriter,
   type BorderTrialRecord
 } from './border-evidence';
-import {finishBorderTrace, observeBorderStep} from './border-probe';
+import {openBorderProbe, type BorderProbeOpener} from './border-probe';
 import type {BorderObservation} from './border-reader';
 import {borderTrace, variations, type BorderTraceStep, type BorderTrial} from './border-trace';
 
@@ -23,19 +23,11 @@ export {compareTrial} from './border-comparison';
 
 export type BorderBackend = 'WebGL' | 'DOM' | 'Canvas';
 export type BorderLogger = Pick<Console, 'log' | 'warn'>;
-export type BorderTraceObserver = (
-  page: Page,
-  trial: BorderTrial,
-  step: BorderTraceStep,
-  isFirst: boolean
-) => Promise<BorderObservation>;
-export type BorderTraceFinisher = (page: Page) => Promise<void>;
 export type BorderBackendDetector = (page: Page) => Promise<BorderBackend>;
 export type BorderRunPorts = Readonly<{
   evidence: BorderEvidenceWriter;
   logger: BorderLogger;
-  observe?: BorderTraceObserver;
-  finish?: BorderTraceFinisher;
+  openProbe?: BorderProbeOpener;
   detectBackend?: BorderBackendDetector;
 }>;
 export type BorderRunRequest = Readonly<{
@@ -47,7 +39,6 @@ export type BorderRunRequest = Readonly<{
 }>;
 
 const defaultPorts: BorderRunPorts = {evidence: fileBorderEvidenceWriter, logger: console};
-const noTraceFinish: BorderTraceFinisher = async () => {};
 
 /** Example: classifyBackend({contexts: 0, domRows: 1, canvases: 1}) returns DOM. */
 export function classifyBackend({
@@ -108,8 +99,7 @@ async function checkTrial({
   ports: BorderRunPorts;
 }>): Promise<BorderTrialRecord> {
   const trace = borderTrace(trial);
-  const observe = ports.observe ?? observeBorderStep;
-  const finish = ports.finish ?? (ports.observe ? noTraceFinish : finishBorderTrace);
+  const probe = await (ports.openProbe ?? openBorderProbe)(page, trial);
   let record: BorderTrialRecord | undefined;
   let traceFailed = false;
   let traceError: unknown;
@@ -125,7 +115,7 @@ async function checkTrial({
         observations,
         destination,
         backend,
-        observe,
+        probe,
         ports
       });
       observations.push(checkpoint.observation);
@@ -136,27 +126,31 @@ async function checkTrial({
     traceError = error;
   }
 
-  await finishTrace({page, finish, traceFailed, traceError});
+  await finishTrace({probe, logger: ports.logger, traceFailed, traceError});
   if (!record) throw new Error('Delayed-wrap trace contained no checkpoints');
   return record;
 }
 
 async function finishTrace({
-  page,
-  finish,
+  probe,
+  logger,
   traceFailed,
   traceError
 }: Readonly<{
-  page: Page;
-  finish: BorderTraceFinisher;
+  probe: Awaited<ReturnType<BorderProbeOpener>>;
+  logger: BorderLogger;
   traceFailed: boolean;
   traceError: unknown;
 }>): Promise<void> {
   try {
-    await finish(page);
+    await probe.close();
   } catch (finishError) {
-    // Evidence captures the failing state before cleanup; keep its assertion as the failure.
     if (!traceFailed) throw finishError;
+    try {
+      logger.warn('Could not close delayed-wrap probe after trace failure', finishError);
+    } catch {
+      // Keep the checkpoint failure as the public error if logging also fails.
+    }
   }
   if (traceFailed) throw traceError;
 }
@@ -170,7 +164,7 @@ async function checkCheckpoint({
   observations,
   destination,
   backend,
-  observe,
+  probe,
   ports
 }: Readonly<{
   page: Page;
@@ -181,10 +175,10 @@ async function checkCheckpoint({
   observations: readonly BorderObservation[];
   destination: string;
   backend: BorderBackend;
-  observe: BorderTraceObserver;
+  probe: Awaited<ReturnType<BorderProbeOpener>>;
   ports: BorderRunPorts;
 }>): Promise<Readonly<{observation: BorderObservation; record: BorderTrialRecord}>> {
-  const observation = await observe(page, trial, step, index === 0);
+  const observation = await probe.step(step.input);
   const prefix = trace.slice(0, index + 1);
   const observed = [...observations, observation];
   const record = {trial, trace: prefix, observed};

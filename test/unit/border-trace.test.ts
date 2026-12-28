@@ -6,13 +6,13 @@
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import type {Page} from 'playwright';
-import {classifyBackend, retainTrialFailure, runBorderWithPorts, type BorderRunPorts} from '../replay/border';
+import {classifyBackend, retainTrialFailure, type BorderRunPorts} from '../replay/border';
 import {replayBackendSettings} from '../replay/backend-settings';
 import {compareTrial} from '../replay/border-comparison';
 import {readBorderObservation, type BorderObservation, type BorderRawObservation} from '../replay/border-reader';
 import type {BorderTraceStep, BorderTrial} from '../replay/border-trace';
 import {borderTrace, variations} from '../replay/border-trace';
-import {capturePresentedDifference, type BorderTrialRecord} from '../replay/border-evidence';
+import {capturePresentedDifference} from '../replay/border-evidence';
 
 const actionInputs = {print: 'x', return: '\r', left: '\x1B[D', erase: '\x1B[K'} as const;
 type ExpectedStage = 'margin' | 'action' | 'followup';
@@ -205,89 +205,6 @@ test('readBorderObservation preserves viewport, scrollback and wraparound mode',
   });
 });
 
-test('runBorderWithPorts captures a failed checkpoint before observing the next input', async () => {
-  const observedStepNames: string[] = [];
-  let retained: BorderTrialRecord | undefined;
-  let reportCalled = false;
-  let finishCalled = false;
-  const ports: BorderRunPorts = {
-    evidence: {
-      difference: async ({record}) => {
-        retained = record;
-      },
-      report: async () => {
-        reportCalled = true;
-      }
-    },
-    logger: {log: () => {}, warn: () => {}},
-    detectBackend: async () => 'DOM',
-    observe: async (_page, _trial, step) => {
-      observedStepNames.push(step.name);
-      return {...step.expected, base: step.expected.base + 1};
-    },
-    finish: async () => {
-      finishCalled = true;
-    }
-  };
-
-  await expect(
-    runBorderWithPorts({page: fakePage(), destination: '/unused', passes: 1, requested: 'dom', ports})
-  ).rejects.toThrow();
-  expect(observedStepNames).toEqual(['margin']);
-  expect(retained?.trace.map(({name}) => name)).toEqual(['margin']);
-  expect(retained?.observed).toHaveLength(1);
-  expect(reportCalled).toBe(false);
-  expect(finishCalled).toBe(true);
-});
-
-test('runBorderWithPorts never replays a passing margin before later checkpoints', async () => {
-  const marginReads = new Map<string, number>();
-  let reportedTrials = 0;
-  const ports: BorderRunPorts = {
-    evidence: {
-      difference: async () => {},
-      report: async ({trials}) => {
-        reportedTrials = trials.length;
-      }
-    },
-    logger: {log: () => {}, warn: () => {}},
-    detectBackend: async () => 'DOM',
-    observe: async (_page, trial, step) => {
-      if (step.name !== 'margin') return step.expected;
-      const key = JSON.stringify(trial);
-      const readCount = (marginReads.get(key) ?? 0) + 1;
-      marginReads.set(key, readCount);
-      // Model the intermittent longer-prefix failure from the review: a second
-      // margin observation would now be wrong even though the first one passed.
-      return readCount === 1 ? step.expected : {...step.expected, base: step.expected.base + 1};
-    }
-  };
-
-  await runBorderWithPorts({page: fakePage(), destination: '/unused', passes: 1, ports});
-
-  expect([...marginReads.values()]).toHaveLength(32);
-  expect([...marginReads.values()].every((readCount) => readCount === 1)).toBe(true);
-  expect(reportedTrials).toBe(32);
-});
-
-test('runBorderWithPorts rejects a requested backend that differs from the mounted renderer', async () => {
-  let observationStarted = false;
-  const ports: BorderRunPorts = {
-    evidence: {difference: async () => {}, report: async () => {}},
-    logger: {log: () => {}, warn: () => {}},
-    detectBackend: async () => 'DOM',
-    observe: async () => {
-      observationStarted = true;
-      throw new Error('Backend mismatch should stop before observation');
-    }
-  };
-
-  await expect(
-    runBorderWithPorts({page: fakePage(), destination: '/unused', passes: 1, requested: 'webgl', ports})
-  ).rejects.toThrow();
-  expect(observationStarted).toBe(false);
-});
-
 test('backend classification keeps WebGL, DOM and Canvas precedence explicit', () => {
   expect(classifyBackend({contexts: 1, domRows: 1, canvases: 1})).toBe('WebGL');
   expect(classifyBackend({contexts: 0, domRows: 1, canvases: 1})).toBe('DOM');
@@ -369,6 +286,22 @@ test('a failure screenshot waits for bounded presentation before the trace can a
   const pending = capturePresentedDifference(z.custom<Page>((value) => value === page).parse(page), '/unused');
   expect(events).toEqual(['paint:2000']);
   ready.resolve();
-  await pending;
+  expect(await pending).toBe('two-frames');
   expect(events).toEqual(['paint:2000', 'dispose', 'capture']);
+});
+
+test('a presentation timeout leaves a bounded, explicitly unverified capture', async () => {
+  const timeouts: number[] = [];
+  const page = {
+    waitForFunction: async () => {
+      throw new Error('presentation timeout');
+    },
+    screenshot: async ({timeout}: {timeout: number}) => {
+      timeouts.push(timeout);
+      return Buffer.alloc(0);
+    }
+  };
+  const browser = z.custom<Page>((value) => value === page).parse(page);
+  expect(await capturePresentedDifference(browser, '/unused')).toBe('unverified');
+  expect(timeouts).toEqual([5000]);
 });

@@ -251,7 +251,9 @@ Both Canvas and software WebGL passed 640 trials each on xterm 5.3. The margin
 cursor can be one column beyond the final cell. The pinned erase-to-end trace
 records the behaviour of this release. Investigate differences on later
 versions before changing the reference. On failure, retain difference.json and
-difference.png with the build revision.
+difference.png with the build revision. Check difference-presentation.json
+before interpreting the image. A failed two-frame wait leaves a bounded
+screenshot attempt marked `unverified`. A missing status is also unverified.
 
 ### DOM fallback after the scoped migration
 
