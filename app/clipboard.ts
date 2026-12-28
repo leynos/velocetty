@@ -5,6 +5,7 @@ import type {ClipboardItem} from 'electron';
 import type {IpcMainWithCommands} from '@shared/types/common';
 import {quoteShellPaths} from './utils/clipboard-arguments';
 import {isString} from './utils/runtime-guards';
+import {foregroundShell} from './utils/shell-literal';
 
 import {readClipboardFilePaths} from './utils/clipboard-paths';
 import type {ClipboardItemPort, ClipboardPort, ClipboardPayload} from './utils/clipboard-paths';
@@ -66,12 +67,15 @@ export const registerClipboardIpcHandlers = () => {
   ipcMain.handle('clipboard.readFileArguments', async (event, uid) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window || !isString(uid)) return '';
-    const shell: unknown = window.sessions.get(uid)?.shell;
+    const session = window.sessions.get(uid);
     const paths = await readClipboardFilePaths(clipboardPort);
     if (paths.length === 0) return null;
     // An empty result suppresses insertion. Only a missing file list should
     // fall back to plain text when the session has gone away.
-    return isString(shell) && shell ? quoteShellPaths(paths, shell) : '';
+    if (!session || window.isDestroyed()) return '';
+    if (window.sessions.get(uid) !== session) return '';
+    const shell = foregroundShell(session);
+    return shell ? quoteShellPaths(paths, shell) : '';
   });
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());

@@ -340,6 +340,30 @@ export default class Term extends React.PureComponent<
     transport.emit('info renderer', {uid: asSessionId(uid), type, reason, runtimeMetrics});
   }
 
+  /** Load add-ons only on first mount. Restored panes retain their instances. */
+  private openNewTerminal(container: HTMLElement) {
+    const {props} = this;
+    const shallActivateWebLink = (event: MouseEvent): boolean =>
+      props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
+
+    this.term.attachCustomKeyEventHandler(this.keyboardHandler);
+    this.term.loadAddon(this.fitAddon);
+    this.term.loadAddon(this.searchAddon);
+    this.term.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        if (shallActivateWebLink(event)) void shell.openExternal(uri);
+      })
+    );
+    this.term.open(container);
+
+    this.term.loadAddon(new Unicode11Addon());
+    this.term.unicode.activeVersion = '11';
+
+    if (props.imageSupport) {
+      this.term.loadAddon(new ImageAddon());
+    }
+  }
+
   private initializeTerminal() {
     const {props} = this;
 
@@ -355,25 +379,7 @@ export default class Term extends React.PureComponent<
       this.fitAddon = props.fitAddon!;
       this.searchAddon = props.searchAddon!;
     } else {
-      const shallActivateWebLink = (event: MouseEvent): boolean =>
-        props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
-
-      this.term.attachCustomKeyEventHandler(this.keyboardHandler);
-      this.term.loadAddon(this.fitAddon);
-      this.term.loadAddon(this.searchAddon);
-      this.term.loadAddon(
-        new WebLinksAddon((event, uri) => {
-          if (shallActivateWebLink(event)) void shell.openExternal(uri);
-        })
-      );
-      this.term.open(this.termRef);
-
-      this.term.loadAddon(new Unicode11Addon());
-      this.term.unicode.activeVersion = '11';
-
-      if (props.imageSupport) {
-        this.term.loadAddon(new ImageAddon());
-      }
+      this.openNewTerminal(this.termRef);
     }
 
     if (this.term.element) {
@@ -586,7 +592,7 @@ export default class Term extends React.PureComponent<
    */
   private clipboardPorts() {
     return {
-      readFileArguments: () => transport.invoke('clipboard.readFileArguments', this.props.uid),
+      readFileArguments: () => transport.invoke('clipboard.readFileArguments', asSessionId(this.props.uid)),
       readText: () => transport.invoke('clipboard.readText')
     };
   }

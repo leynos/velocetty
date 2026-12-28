@@ -95,7 +95,10 @@ type ElectronMock = {
   BrowserWindow: {
     getAllWindows: () => MockBrowserWindow[];
     getFocusedWindow: () => MockBrowserWindow | null;
-    fromWebContents: () => {sessions: Map<string, {shell: string}>} | null;
+    fromWebContents: () => {
+      isDestroyed: () => boolean;
+      sessions: ReadonlyMap<string, Pick<import('../../app/utils/shell-literal').DropSession, 'shell' | 'pty'>>;
+    } | null;
   };
   default: {
     autoUpdater?: unknown;
@@ -105,7 +108,7 @@ type ElectronMock = {
   };
   app: {
     getAppPath: () => string;
-    getPath: (name: string) => string;
+    getPath: Electron.App['getPath'];
     quit: () => void;
     runningUnderARM64Translation?: boolean;
     config: {
@@ -164,7 +167,7 @@ const electronMock: ElectronMock = {
   },
   app: {
     getAppPath: () => '/tmp/velocetty-app',
-    getPath: (_name: string) => '/tmp/velocetty-electron-user-data',
+    getPath: () => '/tmp/velocetty-electron-user-data',
     quit: () => {},
     runningUnderARM64Translation: false,
     config: {subscribe: () => {}}
@@ -208,7 +211,7 @@ export const resetElectronMock = () => {
   delete electronMock.default.autoUpdater;
   electronMock.default.screen.getAllDisplays = () => [];
   electronMock.app.getAppPath = () => '/tmp/velocetty-app';
-  electronMock.app.getPath = (_name: string) => '/tmp/velocetty-electron-user-data';
+  electronMock.app.getPath = () => '/tmp/velocetty-electron-user-data';
   electronMock.app.quit = () => {};
   electronMock.app.runningUnderARM64Translation = false;
   electronMock.app.config = {subscribe: () => {}};
