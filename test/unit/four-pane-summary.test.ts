@@ -11,7 +11,7 @@ import {
   sampleDue
 } from '../replay/four-pane/qualification';
 import {rssKiB} from '../replay/four-pane/resources';
-import {summarize} from '../replay/four-pane/summary';
+import {counters, summarize} from '../replay/four-pane/summary';
 
 test('a missing observation cannot produce zero latency', () => {
   expect(distribution([])).toEqual({count: 0});
@@ -30,7 +30,7 @@ test('browser zoom maps both edges of a crop to content coordinates', () => {
   expect(() => nativeArea({x: -10, y: 0, width: 10, height: 10}, 1)).toThrow('Negative');
 });
 
-test('a presentation requires a new parser response, changed pixels and stable geometry', () => {
+test('a presentation requires changed pixels and stable geometry', () => {
   const before = {sliding: false, area: {x: 20, y: 80, width: 100, height: 12}};
   const after = {...before, sliding: true};
   expect(observedChange(before, after, true)).toBe(true);
@@ -38,6 +38,38 @@ test('a presentation requires a new parser response, changed pixels and stable g
   expect(observedChange(after, after, true)).toBe(false);
   expect(observedChange(before, before, true)).toBe(false);
   expect(observedChange(before, {...after, area: {...after.area, y: 81}}, true)).toBe(false);
+});
+
+test('counter mapping retains missing totals and each pane lag before summarization', () => {
+  const memory = {
+    processes: [],
+    residentKiB: [10, null, 30],
+    workingSetKiB: [20, null, 40],
+    batchBytes: [1, null, 3],
+    mainHeap: 11,
+    rendererHeap: 12
+  };
+  const metrics = {
+    frames: {count: 3, p50: 5, p95: 9, p99: 10},
+    panes: [0, 1, 2, 3].map((index) => ({
+      pending: index,
+      peak: index + 5,
+      lag: {count: 2, p50: index, p95: index + 10, p99: index + 11}
+    }))
+  };
+  const missing = counters({memory, contexts: 2, metrics});
+  expect(missing).toMatchObject({residentKiB: null, workingSetKiB: null, batchBytes: null, frames: 9});
+  expect(missing.panes).toEqual([0, 1, 2, 3].map((index) => ({peak: index + 5, p95: index + 10})));
+  const complete = counters({
+    memory: {...memory, residentKiB: [10, 20, 30], workingSetKiB: [20, 30, 40], batchBytes: [1, 2, 3]},
+    contexts: 2,
+    metrics
+  });
+  expect(complete).toMatchObject({residentKiB: 60, workingSetKiB: 90, batchBytes: 6});
+  const result = summarize([missing, complete]);
+  expect(result.residentKiB).toEqual({count: 1, p50: 60, p95: 60, p99: 60});
+  expect(result.frameIntervalP95).toEqual({count: 2, p50: 9, p95: 9, p99: 9});
+  expect(result.panes[3].parserIntervalP95).toEqual({count: 2, p50: 13, p95: 13, p99: 13});
 });
 
 test('reject missing work, unknown renderers, over-cap contexts and partial recovery', () => {

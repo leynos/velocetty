@@ -8,7 +8,7 @@ import {_electron, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
-import {samplePanes, pictures} from './observe';
+import {samplePanes, captureEvidence} from './observe';
 
 const [binary, folder, backend] = process.argv.slice(2);
 if (!binary || !folder || !['gpu-off', 'swiftshader'].includes(backend))
@@ -54,7 +54,7 @@ async function checkpoint({page, app}: Surface, label: string) {
   const state = await samplePanes(page);
   if (state.length !== 4) throw new Error('Expected exactly four on-screen PTYs');
   const contexts = await liveContexts(page);
-  const hashes = await pictures({page, app}, folder, label);
+  const hashes = await captureEvidence({page, app}, folder, label);
   events.push({label, at: performance.now() - started, contexts, hashes, state});
   requirePanes(state, contexts);
   for (const [index, pane] of state.entries()) {
@@ -103,7 +103,7 @@ async function recover({page, app}: Surface) {
   await Bun.sleep(1000);
   const state = await samplePanes(page);
   const recovered = state.map((pane, index) => pane.lines.includes(`RETURN-${index}-OK`));
-  events.push({recovered, state, hashes: await pictures({page, app}, folder, 'recovery')});
+  events.push({recovered, state, hashes: await captureEvidence({page, app}, folder, 'recovery')});
   requireRecovery(recovered);
 }
 

@@ -2538,6 +2538,27 @@ interaction and reporting.
 Before either lane, build packaged artefacts with `bun run dist` if they do not
 already exist.
 
+### Four-pane replay comparison
+
+Run `test/replay/four-pane/run.ts` to compare four live terminal workloads in a
+disposable profile. Run `test/unit/four-pane-summary.test.ts` and the adjacent
+four-pane unit suites to check its measurement helpers without Electron.
+
+1. Use Linux x64, Xvfb, Bun, and a packaged Electron build.
+2. Prepare the pinned recap input from #422 and graphics fixtures from #354.
+3. Set the required paths and run each backend as described in the
+   [four-pane comparison](four-pane-comparison.md). Follow that report's
+   reproduction steps and release-hold rules.
+
+`captures.ts` converts crop coordinates and captures pane images.
+`interaction.ts` records dashboard input and presentation observations.
+`observe.ts` reads pane state, registers terminal references for metering, and
+writes screenshot evidence. `qualification.ts` rejects incomplete work or
+transitions. `resources.ts` reads process and heap counters. `schedule.ts`
+orchestrates the workload and sample deadlines. `summary.ts` combines bounded
+counter points. `telemetry.ts` instruments writes and takes explicit interval
+snapshots that reset the pending-byte peak and callback series.
+
 ### Proofs
 
 The dispatcher's contractual logic is one pure state machine,

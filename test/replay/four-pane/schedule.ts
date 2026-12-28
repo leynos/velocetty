@@ -9,8 +9,8 @@ import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
-import {samplePanes, pictures} from './observe';
-import {distribution, drain, instrument} from './telemetry';
+import {samplePanes, captureEvidence} from './observe';
+import {distribution, takeIntervalSnapshot, instrument} from './telemetry';
 
 type Run = {
   page: Page;
@@ -94,11 +94,45 @@ async function restore(page: Page) {
   return performance.now() - start;
 }
 
-async function measure({app, page}: Run) {
+async function readSample({app, page}: Run) {
   const memory = await resources(app, page);
   const state = await samplePanes(page);
   const contexts = await liveContexts(page);
-  return {memory, load: loadavg(), contexts, state, metrics: await drain(page)};
+  return {memory, load: loadavg(), contexts, state};
+}
+
+type Sample = Awaited<ReturnType<typeof readSample>> & {metrics: Awaited<ReturnType<typeof takeIntervalSnapshot>>};
+type SampleRecord = Sample & {
+  step: number;
+  elapsed: number;
+  input: number;
+  response: Awaited<ReturnType<typeof interact>>;
+  transition: Awaited<ReturnType<typeof exercise>> | null;
+  hashes: string[];
+};
+
+async function persistSample(folder: string, record: SampleRecord) {
+  await appendFile(path.join(folder, 'samples.jsonl'), `${JSON.stringify(record)}\n`);
+}
+
+function validateSample(sample: Sample, transition: Awaited<ReturnType<typeof exercise>> | null) {
+  requirePanes(sample.state, sample.contexts);
+  if (transition) requireTransition(transition);
+}
+
+function summarizeSamples(
+  points: ReturnType<typeof counters>[],
+  presentations: number[],
+  timings: number[],
+  restores: number[]
+) {
+  return {
+    summary: summarize(points),
+    presentation: distribution(presentations),
+    unobserved: timings.length - presentations.length,
+    inputToTwoFrames: distribution(timings),
+    restores: distribution(restores)
+  };
 }
 
 async function exercise(run: Run, step: number) {
@@ -161,28 +195,31 @@ export async function soak(run: Run) {
     const {input, presentationMs} = response;
     if (presentationMs !== null) presentations.push(presentationMs);
     timings.push(input);
-    const sample = await measure(run);
+    const readings = await readSample(run);
+    // Keep the reset after the resource and pane reads, as in the trial runs.
+    const sample = {...readings, metrics: await takeIntervalSnapshot(page)};
     points.push(counters(sample));
-    const hashes = step % 6 === 0 ? await pictures(run, folder, `sample-${step}`) : [];
+    const hashes = step % 6 === 0 ? await captureEvidence(run, folder, `sample-${step}`) : [];
     const record = {step, elapsed, input, response, transition, hashes, ...sample};
-    await appendFile(path.join(folder, 'samples.jsonl'), `${JSON.stringify(record)}\n`);
-    requirePanes(sample.state, sample.contexts);
-    if (transition) requireTransition(transition);
+    await persistSample(folder, record);
+    validateSample(sample, transition);
     const next = Math.min((step + 1) * 10_000, seconds * 1000);
     await waitUntil(start + next);
   }
   const duration = performance.now() - start;
-  const final = await measure(run);
+  const finalReadings = await readSample(run);
+  const final = {...finalReadings, metrics: await takeIntervalSnapshot(page)};
   requirePanes(final.state, final.contexts);
-  const hashes = await pictures(run, folder, 'final');
+  const hashes = await captureEvidence(run, folder, 'final');
+  const aggregate = summarizeSamples(points, presentations, timings, restores);
   return {
     duration,
-    summary: summarize(points),
+    summary: aggregate.summary,
     hashes,
-    presentation: distribution(presentations),
-    unobserved: timings.length - presentations.length,
-    inputToTwoFrames: distribution(timings),
-    restores: distribution(restores),
+    presentation: aggregate.presentation,
+    unobserved: aggregate.unobserved,
+    inputToTwoFrames: aggregate.inputToTwoFrames,
+    restores: aggregate.restores,
     final
   };
 }

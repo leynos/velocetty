@@ -1,5 +1,6 @@
 /** @file Measure renderer frames and bytes submitted to each parser without retaining PTY content. */
 import type {Page} from 'playwright';
+import {registerPaneTerminals} from './observe';
 
 type Meter = {pending: number; peak: number; callbacks: number[]};
 declare global {
@@ -8,6 +9,7 @@ declare global {
 
 /** Example: install after the four independent Bash sentinels have appeared. */
 export async function instrument(page: Page) {
+  await registerPaneTerminals(page);
   await page.evaluate(() => {
     const stats: typeof globalThis.fourPaneStats = {frames: [], meters: []};
     globalThis.fourPaneStats = stats;
@@ -23,7 +25,7 @@ export async function instrument(page: Page) {
   for (const pane of panes.slice(0, 4)) await pane.evaluate(attach);
 }
 
-function attach(element: Element) {
+export function attach(element: Element) {
   const term = globalThis.measuredPanes?.get(element);
   if (!term) throw new Error('Missing parser');
   const meter: Meter = {pending: 0, peak: 0, callbacks: []};
@@ -51,8 +53,8 @@ export function distribution(samples: readonly number[]) {
   return {count: samples.length, p50: rank(0.5), p95: rank(0.95), p99: rank(0.99)};
 }
 
-/** Drain raw arrays once per sample so memory usage is independent of run duration. */
-export async function drain(page: Page) {
+/** Take and reset one interval so memory usage is independent of run duration. */
+export async function takeIntervalSnapshot(page: Page) {
   const snapshot = await page.evaluate(() => {
     const stats = globalThis.fourPaneStats;
     const frames = stats.frames.splice(0);

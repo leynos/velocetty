@@ -1,11 +1,13 @@
 /** @file Aggregate bounded interval counters without keeping PTY contents or whole-run parser traces. */
 import type {resources} from './resources';
-import {distribution, type drain} from './telemetry';
+import {distribution, type takeIntervalSnapshot} from './telemetry';
 
 type Sample = {
-  memory: Awaited<ReturnType<typeof resources>>;
+  memory: Omit<Awaited<ReturnType<typeof resources>>, 'workingSetKiB'> & {
+    workingSetKiB: readonly (number | null)[];
+  };
   contexts: number;
-  metrics: Awaited<ReturnType<typeof drain>>;
+  metrics: Awaited<ReturnType<typeof takeIntervalSnapshot>>;
 };
 
 function sum(values: readonly (number | null)[]) {
