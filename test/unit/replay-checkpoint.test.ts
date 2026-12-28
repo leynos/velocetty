@@ -1,8 +1,11 @@
-/** @file Keep checkpoint reads separate from the PTY command that precedes them. */
+/**
+ * @file Keep checkpoint reads separate from the PTY command that precedes them.
+ * The injected reader checks checkpoint order and signatures without running Electron or a live shell.
+ */
 import {expect, test} from 'bun:test';
 import {assertDeliveredPrefix, fingerprint} from '../replay/compare';
 import {writeCheckpoint} from '../replay/checkpoint-delivery';
-import {readCheckpointFrame, readCheckpointState} from '../replay/checkpoint-read';
+import {paintAndReadCheckpointFrame, readCheckpointState} from '../replay/checkpoint-read';
 import {digest} from '../replay/digest';
 
 test('checkpoint queries read cells and picture without writing input', async () => {
@@ -33,7 +36,7 @@ test('checkpoint queries read cells and picture without writing input', async ()
     }
   };
   const observed = await readCheckpointState(page, reader);
-  const result = await readCheckpointFrame(page, observed, [picture], reader);
+  const result = await paintAndReadCheckpointFrame(page, observed, [picture], reader);
   expect(events).toEqual(['state', 'frame', 'contexts']);
   expect(result.signature).toEqual(fingerprint(state, picture));
   expect(result.contexts).toBe(1);

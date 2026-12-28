@@ -1,4 +1,7 @@
-/** @file Check the recovery evidence against complete generated observation histories. */
+/**
+ * @file Check the recovery evidence against complete generated observation histories.
+ * Generated histories challenge the recovery policy across transitions that a single live run cannot reliably schedule.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';

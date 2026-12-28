@@ -1,4 +1,7 @@
-/** @file Exercise the cell and frame oracles independently after scheduled delivery. */
+/**
+ * @file Exercise the cell and frame oracles independently after scheduled delivery.
+ * run.ts uses these negative controls to show that either stale pixels or incorrect cells can independently fail a run.
+ */
 import {assertFrame, fingerprint, ReplayMismatch} from './compare';
 import {digest} from './digest';
 

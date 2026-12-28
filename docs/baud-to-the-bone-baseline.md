@@ -39,11 +39,16 @@ network namespace. Playwright needs loopback to reach the local test process.
 
 ```bash
 export REPORT
+export BUN_INSTALL_CACHE_DIR="$REPORT/empty-cache"
 unshare -Urn sh -c '
   ip link set lo up && ip -br a &&
-    python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
+    python3 test/replay/bounded_xvfb.py 130 bun --no-install test/replay/run.ts "$REPORT/offline"
 '
 ```
+
+The disposable writer uses only Bun, built-in modules and the copied protocol
+and schedule. It runs with auto-install disabled. The driver validates locale
+metadata with its locked dependency in the worktree.
 
 Use a 640 × 480, 24-bit display managed by IceWM for manual recovery runs. The
 supervisor starts Xvfb and reaps the window manager and detached processes. It

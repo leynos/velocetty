@@ -1,4 +1,7 @@
-/** @file Persist the first delayed image and the final measured frame. */
+/**
+ * @file Persist the first delayed image and the final measured frame.
+ * run-evidence.ts delegates image retention here to keep the delayed first capture separate from the settled picture.
+ */
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {captureFrame} from './presentation';

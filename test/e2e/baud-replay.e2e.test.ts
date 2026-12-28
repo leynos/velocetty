@@ -3,6 +3,7 @@
  * Give run.ts its own Xvfb so unrelated desktop tests can use their native
  * display size. nodejs.yml retains the report even when the oracle fails.
  */
+import baseline from '../replay/baseline.json';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -42,6 +43,16 @@ replayTest(
     const destination = path.resolve('dist/tmp/root/test/baud-replay');
     const command = [process.execPath, 'test/replay/run.ts', destination];
     await runBounded(command);
+    const raw = await readFile(path.join(destination, 'samples.json'), 'utf8');
+    const signature = z.object({cells: z.string(), picture: z.string()});
+    const samples = z.array(z.object({id: z.string(), signature, delayed: z.boolean()})).parse(JSON.parse(raw));
+    expect(samples.map(({id}) => id)).toEqual(baseline.map(({id}) => id));
+    for (const [index, sample] of samples.entries()) {
+      const reference = baseline[index];
+      expect(sample.signature.cells).toBe(reference.signature.cells);
+      expect([reference.signature.picture, reference.hiddenCursorPicture]).toContain(sample.signature.picture);
+      expect(sample.delayed).toBe(false);
+    }
   },
   120_000
 );
@@ -68,7 +79,7 @@ for (const mode of ['hidden', 'over-pool'] as const) {
       expect(report.mode).toBe(mode);
       // #349 owns stale registrations after a split closes. Accept only that
       // measured discrepancy and insist the retained report declares it.
-      if (report.telemetryMismatch) expect(mode).toBe('over-pool');
+      expect(report.telemetryMismatch && mode !== 'over-pool').toBe(false);
       const stale = report.telemetryMismatch ? 1 : 0;
       const pair = {mounted: 1, reported: 1 + stale, unownedWebGL: stale};
       expect(report.pairs.slice(-3)).toEqual([pair, pair, pair]);

@@ -1,4 +1,7 @@
-/** @file Prove that both negative controls observe their own independent signal. */
+/**
+ * @file Prove that both negative controls observe their own independent signal.
+ * The replay driver relies on these controls to reject corrupt observations independently of the timed PTY schedule.
+ */
 import {expect, test} from 'bun:test';
 import {writeFinalNegativeControls} from '../replay/fault-controls';
 

@@ -1,4 +1,7 @@
-/** @file Resolve the manual or CI replay arguments and local adapters. */
+/**
+ * @file Resolve the manual or CI replay arguments and local adapters.
+ * The entry point in run.ts consumes these options. Tests can substitute a clock and profile without launching Electron.
+ */
 import {replayEvidence} from './run-evidence';
 import {z} from 'zod';
 import type {RunOptions} from './run';

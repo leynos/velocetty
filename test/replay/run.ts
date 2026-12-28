@@ -8,16 +8,17 @@ import {writeFinalNegativeControls} from './fault-controls';
 import {corruptCell, snapshot} from './probe';
 import {picture, paint, sampleDelivery} from './presentation';
 import type {RecoveryMode} from './surfaces';
-import {measureTerminalFonts} from './browser-fonts';
+import {mountAndMeasureTerminalFonts} from './browser-fonts';
 import {metadata, verifyVisualEnvironment} from './metrics';
 import type {ElectronApplication, Page} from 'playwright';
-import {verify, assertDeliveredPrefix, assertFinalSentinel} from './compare';
+import {checkpointPictures, verifiedVisiblePass} from './visible-verdict';
+import {verify, assertFinalSentinel} from './compare';
 import baseline from './baseline.json';
 import xterm from '../../node_modules/xterm/package.json';
 import pty from '../../app/node_modules/node-pty/package.json';
 import snapshotTool from '../../node_modules/electron-mksnapshot/package.json';
 import {writeCheckpoint} from './checkpoint-delivery';
-import {electronCheckpointReader, readCheckpointFrame, readCheckpointState} from './checkpoint-read';
+import {electronCheckpointReader, paintAndReadCheckpointFrame, readCheckpointState} from './checkpoint-read';
 import {recovery} from './recovery';
 import {resetProbe} from './probe';
 import {deliverSchedule, prepare} from './pty';
@@ -61,7 +62,12 @@ type Session = {
   ptyFiles: PtyFiles;
 };
 
-async function setup({launchApp, executablePath, entry, locale, fontConfigPath, createProfile}: RunOptions) {
+type SetupOptions = Pick<
+  RunOptions,
+  'launchApp' | 'executablePath' | 'entry' | 'locale' | 'fontConfigPath' | 'createProfile'
+>;
+
+async function setup({launchApp, executablePath, entry, locale, fontConfigPath, createProfile}: SetupOptions) {
   const profile = await createProfile();
   try {
     await profile.seedFile({
@@ -115,15 +121,8 @@ function compareCheckpoint(
   state: Awaited<ReturnType<typeof electronCheckpointReader.snapshot>>,
   {id, prefixSha256}: {id: string; prefixSha256: string}
 ) {
-  assertDeliveredPrefix(state, prefixSha256, id);
-  const expected = baseline.find((entry) => entry.id === id);
-  if (!expected) throw new Error(`Missing baseline for ${id}`);
-  return readCheckpointFrame(
-    page,
-    state,
-    [expected.signature.picture, ...(expected.hiddenCursorPicture ? [expected.hiddenCursorPicture] : [])],
-    electronCheckpointReader
-  );
+  const pictures = checkpointPictures(state, {id, prefixSha256}, baseline);
+  return paintAndReadCheckpointFrame(page, state, pictures, electronCheckpointReader);
 }
 
 type Checkpoint = (typeof manifest.expectedCheckpoints)[number];
@@ -195,7 +194,7 @@ async function retainAndVerifyEnvironment(
   evidence: ReturnType<typeof replayEvidence>
 ) {
   const {display, viewport, angle} = await metadata(app, rendererUtilsPath);
-  const fonts = await measureTerminalFonts(page);
+  const fonts = await mountAndMeasureTerminalFonts(page);
   const scale = await page.evaluate(() => devicePixelRatio);
   const visual = {display: {...display.size, scaleFactor: display.scaleFactor}, viewport, angle, scale, fonts};
   await evidence.visualEnvironment(visual);
@@ -204,8 +203,7 @@ async function retainAndVerifyEnvironment(
 }
 
 async function captureAndVerifyVisiblePass(session: Session, evidence: ReturnType<typeof replayEvidence>) {
-  const samples = await captureAndRetainPass(session, evidence);
-  verify(samples, baseline);
+  const samples = await verifiedVisiblePass(() => captureAndRetainPass(session, evidence), baseline);
   const environment = await metadata(session.app, session.rendererUtilsPath);
   return {
     samples,

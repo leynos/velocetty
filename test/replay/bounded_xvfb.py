@@ -1,4 +1,7 @@
-"""Run the Linux replay under Xvfb and reap detached Electron children."""
+"""Run the Linux replay under Xvfb and reap detached Electron children.
+
+The Linux fast lane launches run.ts through this supervisor. It owns Xvfb and reaps detached children on timeout.
+"""
 
 import ctypes
 import os

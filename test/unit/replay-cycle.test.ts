@@ -1,7 +1,10 @@
-/** @file Check the order of soak verification independently of wall time. */
+/**
+ * @file Check the order of soak verification independently of wall time.
+ * The runner uses soakCycle to separate the first delivery from resets. These tests also check the writer locale boundary.
+ */
 import {expect, test} from 'bun:test';
 import {soakCycle} from '../replay/soak';
-import {parseLocale} from '../replay/protocol';
+import {parseLocale} from '../replay/writer-locale';
 
 test('each cycle verifies the full schedule and final sentinel before measurement', async () => {
   const calls: string[] = [];

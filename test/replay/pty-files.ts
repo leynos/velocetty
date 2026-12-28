@@ -1,4 +1,7 @@
-/** @file Supply the disposable replay PTY with CLI-owned filesystem operations. */
+/**
+ * @file Supply the disposable replay PTY with CLI-owned filesystem operations.
+ * cli.ts supplies this adapter to pty.ts so unit tests can model the file handshake without a live shell.
+ */
 import {copyFile, readFile, symlink, writeFile} from 'node:fs/promises';
 
 export type PtyFiles = {

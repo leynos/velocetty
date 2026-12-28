@@ -1,4 +1,7 @@
-/** @file Bound compositor retries against the calibrated frame set. */
+/**
+ * @file Bound compositor retries against the calibrated frame set.
+ * presentation.ts keeps the first frame for diagnosis and retries only until one of the calibrated signatures appears.
+ */
 import {digest} from './digest';
 /** Treat every calibrated picture as current when counting delayed frames. */
 export const isDelayedFrame = (hash: string, accepted: readonly string[]) => !accepted.includes(hash);

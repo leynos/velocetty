@@ -1,4 +1,7 @@
-/** @file Persist a bounded recovery journal independently of the final comparison in recovery.ts. */
+/**
+ * @file Persist a bounded recovery journal independently of the final comparison in recovery.ts.
+ * recovery.ts records each stage before moving on so a timeout still leaves a useful checkpoint.
+ */
 import {rename, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {RecoveryMode} from './surfaces';

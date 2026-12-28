@@ -2093,7 +2093,13 @@ The harness in `test/replay/` uses these contracts.
   `writer.ts`. Bash removes `go` after completion. Read `locale` and
   `emissions` only after that acknowledgement. `protocol.ts` validates the
   count, byte ranges, deadlines and monotonic send times against the
-  [timing tolerances](baud-to-the-bone-baseline.md#read-the-evidence).
+  [timing tolerances](baud-to-the-bone-baseline.md#read-the-evidence). The
+  writer starts with auto-install disabled. Keep its imports limited to
+  built-ins and the copied files. The driver uses `writer-locale.ts` to check
+  locale metadata against its locally installed schema library.
+- `visible-verdict.ts` checks the delivered prefix and selects the calibrated
+  frame set before capture. It rejects missing, reordered or stale samples
+  before the driver publishes the visible report.
 - `probe.ts` observes writes, parser callbacks, frames and cells through the
   mounted terminal. In `test/e2e/terminal-restore-probe.ts`,
   `installTerminalObserver` preserves production timing. The restore tests use

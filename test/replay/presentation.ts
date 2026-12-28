@@ -1,4 +1,7 @@
-/** @file Capture terminal frames at delivery, presentation and restore boundaries. */
+/**
+ * @file Capture terminal frames at delivery, presentation and restore boundaries.
+ * The checkpoint reader and recovery driver share these boundaries to keep the two kinds of latency comparable.
+ */
 import type {Page} from 'playwright';
 import {digest} from './digest';
 import {captureUntilCurrent} from './frames';

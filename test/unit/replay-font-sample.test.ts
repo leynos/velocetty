@@ -1,4 +1,7 @@
-/** @file Verify the temporary font-sample command owns DOM and CDP cleanup. */
+/**
+ * @file Verify the temporary font-sample command owns DOM and CDP cleanup.
+ * browser-fonts.ts uses the same command to measure a temporary node. The doubles make competing cleanup failures repeatable.
+ */
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import type {Page} from 'playwright';

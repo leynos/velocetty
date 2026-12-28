@@ -1,4 +1,7 @@
-/** @file Verify that context evidence survives failure before comparison and stays bounded. */
+/**
+ * @file Verify that context evidence survives failure before comparison and stays bounded.
+ * The journal exercises failure retention so an interrupted recovery still identifies the last completed stage.
+ */
 import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';

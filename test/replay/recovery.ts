@@ -13,7 +13,7 @@ import {recoveryEvidence, retainContextEvidence, type ContextJournal} from './re
 import {settledContexts} from './settled-contexts';
 import {liveContexts} from './contexts';
 import {metadata} from './metrics';
-import {measureTerminalFonts} from './browser-fonts';
+import {mountAndMeasureTerminalFonts} from './browser-fonts';
 import {digest} from './digest';
 import {paint, picture, sampleRestoreFrames} from './presentation';
 import {snapshot, resetProbe} from './probe';
@@ -34,7 +34,7 @@ type Input = {
   ptyFiles: PtyFiles;
 };
 
-async function readFrame(page: Page) {
+async function paintAndReadFrame(page: Page) {
   await paint(page);
   const image = await picture(page);
   const state = await snapshot(page);
@@ -49,7 +49,7 @@ async function runReferenceReplay(
   await reset(page);
   await paint(page);
   await send(page, home, trace, {start: 0, end: trace.length, io: ptyFiles});
-  return readFrame(page);
+  return paintAndReadFrame(page);
 }
 
 type Journal = ReturnType<typeof recoveryEvidence>;
@@ -103,7 +103,7 @@ async function captureAndPersistRestore(
 ) {
   const frames = await restoring;
   await journal.stage('settled-capture');
-  const recovered = await readFrame(page);
+  const recovered = await paintAndReadFrame(page);
   const settledLatency = now() - start;
   await journal.image('', recovered.image);
   await journal.stage('telemetry');
@@ -137,7 +137,7 @@ const browserRecovery = {
   retain: retainContextEvidence,
   drive: driveScenario,
   reference: (input: Input) => runReferenceReplay(input, resetProbe, deliverSchedule),
-  fonts: measureTerminalFonts,
+  fonts: mountAndMeasureTerminalFonts,
   measure: buildRecoveryReport,
   verify: verifyRecoveryVerdict
 };

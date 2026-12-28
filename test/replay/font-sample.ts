@@ -1,4 +1,7 @@
-/** @file Separate the read-only font query from its temporary DOM command. */
+/**
+ * @file Separate the read-only font query from its temporary DOM command.
+ * browser-fonts.ts supplies the terminal style. The command owns the temporary node and CDP session through failures.
+ */
 import type {Page} from 'playwright';
 
 export type FontOptions = Readonly<{fontFamily: string; fontSize: number}>;

@@ -1,4 +1,7 @@
-/** @file Keep replay report construction and evidence storage independent of Electron. */
+/**
+ * @file Keep replay report construction and evidence storage independent of Electron.
+ * The injected writer is the runner's persistent record. Temporary directories exercise its JSON and image retention contract.
+ */
 import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';

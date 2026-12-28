@@ -1,4 +1,7 @@
-/** @file Read checkpoint cells, frame and contexts without writing terminal input. */
+/**
+ * @file Read checkpoint cells, frame and contexts without writing terminal input.
+ * run.ts observes parser state before the compositor wait so both sides of the checkpoint remain available for diagnosis.
+ */
 import type {Page} from 'playwright';
 import {fingerprint} from './compare';
 import {liveContexts} from './contexts';
@@ -22,8 +25,8 @@ export const electronCheckpointReader: Reader<Page, Awaited<ReturnType<typeof sn
 /** Example: readCheckpointState(page, reader) observes cells before the frame is sampled. */
 export const readCheckpointState = <P, S extends State>(page: P, reader: Reader<P, S>) => reader.snapshot(page);
 
-/** Example: readCheckpointFrame(page, state, ['current'], reader) returns a matching signature. */
-export async function readCheckpointFrame<P, S extends State>(
+/** Example: paintAndReadCheckpointFrame(page, state, ['current'], reader) returns a matching signature. */
+export async function paintAndReadCheckpointFrame<P, S extends State>(
   page: P,
   state: S,
   accepted: readonly string[],

@@ -1,4 +1,7 @@
-/** @file Pair mounted and main-process observations before any reference replay changes the pane. */
+/**
+ * @file Pair mounted and main-process observations before any reference replay changes the pane.
+ * Recovery uses the settled readings to distinguish a stale registry entry from a second live renderer.
+ */
 type Contexts = {contexts: {current: number; peak: number}; unownedWebGL: number};
 export type Pair = {mounted: number; reported: number; unownedWebGL: number};
 

@@ -1,4 +1,7 @@
-/** @file Exercise partial recovery evidence and distinguish mounted pressure from telemetry lag. */
+/**
+ * @file Exercise partial recovery evidence and distinguish mounted pressure from telemetry lag.
+ * The recovery driver records context pairs before its verdict. These fixtures keep stale telemetry separate from live pressure.
+ */
 import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';

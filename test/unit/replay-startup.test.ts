@@ -1,4 +1,7 @@
-/** @file Retain replay failure evidence when fixture or Electron startup fails. */
+/**
+ * @file Retain replay failure evidence when fixture or Electron startup fails.
+ * The runner must publish bounded errors and close partially created resources even before its first visible checkpoint.
+ */
 import {replayEvidence} from '../replay/run-evidence';
 import {expect, test} from 'bun:test';
 import type {Page, ElectronApplication} from 'playwright';

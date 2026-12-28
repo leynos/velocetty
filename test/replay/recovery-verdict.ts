@@ -1,4 +1,7 @@
-/** @file Enforce the delivery digest, terminal state and one-context budget after retaining evidence. */
+/**
+ * @file Enforce the delivery digest, terminal state and one-context budget after retaining evidence.
+ * The recovery driver invokes this policy after writing the report so a failed verdict leaves the original observations.
+ */
 import {assertFrame, type fingerprint} from './compare';
 import type {RecoveryMode} from './surfaces';
 import {digest} from './digest';

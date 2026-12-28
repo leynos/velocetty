@@ -7,7 +7,8 @@ import path from 'node:path';
 import type {Page} from 'playwright';
 import {waitForRendererReady} from '../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
-import {files, parseLocale, parseEmissions, assertPacing, type Request} from './protocol';
+import {parseLocale} from './writer-locale';
+import {files, parseEmissions, assertPacing, type Request} from './protocol';
 import {installProbe, parsedThrough} from './probe';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 import {cuts, previousDeadline} from './schedule';
@@ -22,7 +23,7 @@ export async function prepare(page: Page, home: string, size: {columns: number; 
   await io.copyFile(new URL('schedule.ts', import.meta.url), path.join(home, 'schedule.ts'));
   await io.symlink(io.executablePath, path.join(home, 'bun'));
   await page.keyboard.insertText(
-    `stty -echo -opost; while true; do if test -f "$HOME/${files.go}"; then if test -f "$HOME/${files.requests}"; then "$HOME/bun" "$HOME/writer.ts"; else cat "$HOME/${files.block}"; fi; rm "$HOME/${files.go}"; fi; sleep 0.02; done`
+    `stty -echo -opost; while true; do if test -f "$HOME/${files.go}"; then if test -f "$HOME/${files.requests}"; then "$HOME/bun" --no-install "$HOME/writer.ts"; else cat "$HOME/${files.block}"; fi; rm "$HOME/${files.go}"; fi; sleep 0.02; done`
   );
   await page.keyboard.press('Enter');
   await io.writeFile(path.join(home, files.block), 'BAUD-PROBE');

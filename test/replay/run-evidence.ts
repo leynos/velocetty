@@ -1,4 +1,7 @@
-/** @file Persist replay evidence without coupling capture and soak policy to files. */
+/**
+ * @file Persist replay evidence without coupling capture and soak policy to files.
+ * run.ts injects the writer at startup so even early errors leave a bounded report for the CI artefact.
+ */
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ReplayMismatch} from './compare';
