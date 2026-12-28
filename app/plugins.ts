@@ -486,6 +486,16 @@ function cssDecorationSnapshot(config_: configOptions): CssDecorationSnapshot {
   return {css: config_.css, termCSS: config_.termCSS};
 }
 
+function captureBeforeDecoration(
+  observer: ConfigDecorationObserver | undefined,
+  name: string | undefined,
+  config_: configOptions
+) {
+  if (!observer || !name) return;
+  const before = cssDecorationSnapshot(config_);
+  return (after: configOptions) => observer(name, before, cssDecorationSnapshot(after));
+}
+
 function decorateEntity(
   base: any,
   key: string,
@@ -496,7 +506,7 @@ function decorateEntity(
   modules.forEach((plugin) => {
     if (plugin[key]) {
       let res: unknown;
-      const before = observeConfigDecoration && key === 'decorateConfig' ? cssDecorationSnapshot(decorated) : undefined;
+      const capture = captureBeforeDecoration(observeConfigDecoration, plugin._name, decorated);
       try {
         res = plugin[key](decorated);
       } catch (error) {
@@ -509,9 +519,7 @@ function decorateEntity(
       }
       if (acceptsDecoration(res, type)) {
         decorated = res;
-        if (before && plugin._name && observeConfigDecoration) {
-          observeConfigDecoration(plugin._name, before, cssDecorationSnapshot(decorated));
-        }
+        capture?.(decorated);
       } else {
         // The user-facing text names the plugin and hook; the log records only
         // the bounded category, because a plugin's name may be user data.
@@ -536,12 +544,16 @@ function decorateClass(base: any, key: string) {
 
 /** Example: pluginCssPorts(notify) supplies raw merged profiles and the latest module list. */
 export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']): PluginCssPorts {
-  return createPluginCssPorts({
+  const ports = createPluginCssPorts({
     config,
     getModules: () => modules,
     notify: notifyUser,
     onPluginChange: subscribe
   });
+  return {
+    ...ports,
+    getProfileNames: () => [...new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)])]
+  };
 }
 
 /**

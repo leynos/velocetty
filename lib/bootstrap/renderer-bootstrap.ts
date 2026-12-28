@@ -493,8 +493,9 @@ export const initializeRendererConfig = ({
   config,
   getBase64FileData,
   store
-}: Pick<RendererBootstrapDependencies, 'actions' | 'config' | 'getBase64FileData'> & {
-  store: StoreLike;
+}: Pick<RendererBootstrapDependencies, 'config' | 'getBase64FileData'> & {
+  actions: Pick<BootstrapActionModules, 'loadConfig' | 'reloadConfig'>;
+  store: Pick<StoreLike, 'getState'> & {dispatch(action: ReturnType<BootstrapActionModules['loadConfig']>): void};
 }): (() => void) => {
   let activeBellSoundRequest = 0;
   let disposed = false;

@@ -365,7 +365,8 @@ After this change, a user or maintainer can observe the following:
   resulting warnings without invoking the decorator a second time. Cached
   queries stay pure. The file, line and proof limits still apply. The renderer
   now uses `prepareRendererConfig` on initial delivery and reload. Runtime
-  findings are replaced per profile until the next full inspection. The
+  findings take precedence over inspection for the same profile and decorator.
+  They survive re-inspection until replaced, unloaded or removed. The
   regression in `test/unit/renderer-config-advice.test.ts` covers state
   changes, silent reads, clearing and rearming warnings. The pure modules sit in
   `app/` rather than `shared/` because only the main process uses them and

@@ -1,4 +1,6 @@
 /** @file Verify warnings from the decoration delivered to each renderer profile. */
+import {loadConfig, reloadConfig} from '../../lib/actions/config';
+import {initializeRendererConfig} from '../../lib/bootstrap/renderer-bootstrap';
 import {expect, test} from 'bun:test';
 import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import {createPluginCssAdvice, type CssPlugin, type RendererConfigPreparation} from '../../app/plugin-css-advice';
@@ -71,4 +73,87 @@ test('runtime decoration reports a stateful result without losing other-profile 
   expect(afterClear).toEqual(original);
   reportRuntimeDecorations({profile: 'default', base: before, decorations: [active]});
   expect(notices).toHaveLength(3);
+});
+
+test('delivery replaces inspection for its profile and survives inspection of a second window', () => {
+  const base = makeParsedConfig({}).config;
+  let active = true;
+  const plugin = {
+    _name: 'theme',
+    decorateConfig: (config: typeof base) => ({...config, css: active ? '.tab_tab{}' : ''})
+  };
+  const modules: CssPlugin[] = [plugin, {_name: 'other', decorateConfig: (config) => config}];
+  const notices: string[] = [];
+  const ports = {
+    getProfileNames: () => ['default'],
+    getConfigs: () => [base],
+    getModules: () => modules,
+    deprecatedClasses: () => [],
+    ...pluginCssNotifications((title) => notices.push(title))
+  };
+  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
+  const read = requirePluginCssSnapshot(advice.read);
+  const deliver = () => {
+    advice.reportRuntimeDecorations(ports, {
+      profile: 'default',
+      base,
+      decorations: [{name: 'theme', before: base, after: plugin.decorateConfig(base)}]
+    });
+  };
+
+  advice.inspect(ports);
+  const original = read();
+  expect(original).toEqual({theme: {css: [], retiredHooks: ['tab_tab']}});
+  active = false;
+  deliver();
+  const cleared = read();
+  expect(cleared).toEqual({});
+  active = true;
+  deliver();
+  expect(notices).toEqual(['Plugin warning: theme', 'Plugin warning: theme']);
+  active = false;
+  advice.inspect(ports);
+  const retained = read();
+  expect(retained).toEqual(original);
+  modules.shift();
+  advice.inspect(ports);
+  const unloaded = read();
+  expect(unloaded).toEqual({});
+});
+
+test('renderer loads and reloads the prepared CSS without reading the cached query', () => {
+  const base = makeParsedConfig({}).config;
+  const delivered: string[] = [];
+  const changes = new Set<() => void>();
+  let preparations = 0;
+  const dispose = initializeRendererConfig({
+    actions: {
+      loadConfig(config) {
+        delivered.push('load ' + config.css);
+        return loadConfig(config);
+      },
+      reloadConfig(config) {
+        delivered.push('reload ' + config.css);
+        return reloadConfig(config);
+      }
+    },
+    config: {
+      getConfig: () => ({...base, css: 'cached'}),
+      prepareRendererConfig: () => ({...base, css: 'delivery-' + ++preparations, bellSoundURL: null}),
+      subscribe(listener) {
+        changes.add(listener);
+        return () => changes.delete(listener);
+      }
+    },
+    getBase64FileData: async () => null,
+    store: {
+      dispatch: () => {},
+      getState: () => ({ui: {bellSound: null}, settingsTab: {isActive: false}})
+    }
+  });
+  for (const change of changes) change();
+  for (const change of changes) change();
+  dispose();
+  expect(changes.size).toBe(0);
+  expect(delivered).toEqual(['load delivery-1', 'reload delivery-1', 'reload delivery-2', 'reload delivery-3']);
 });
