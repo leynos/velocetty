@@ -1993,6 +1993,27 @@ timeout 150 xvfb-run -a node_modules/electron/dist/electron \
 timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
 ```
 
+#### Rapid PTY redraws
+
+Set `OUT` to a new scratch evidence directory. Put `icewm` on `PATH` for the
+window manager used during recovery.
+
+```bash
+mkdir -p "$OUT"
+for mode in visible hidden minimized over-pool; do
+  python3 test/replay/bounded_xvfb.py 130 sh -ec \
+    'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
+    rapid "$OUT/$mode" "$mode"
+done
+```
+
+Under `test/runtime-smoke/`, `rapid-cli.ts` starts the isolated app and calls
+`runRapidReplay` in `rapid-run.ts`. The driver sends the bytes defined by
+`rapid-trace.ts` and passes the reference and observed frames to
+`compareRapidCaptures` in `rapid-observation.ts`. The comparison tests live in
+`test/unit/runtime-rapid.test.ts`. See the
+[measurements and timing limits](xterm-runtime-smoke.md#short-xterm-53-rapid-pty-comparison).
+
 ### Real Electron terminal replay
 
 The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0

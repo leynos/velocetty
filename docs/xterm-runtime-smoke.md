@@ -89,14 +89,17 @@ for trial in 1 2; do
 done
 ```
 
-Each recovery trial captures its visible reference after preparing that surface
-mode. It delivers the PTY bytes with only the writer acknowledgement, restores
-the pane, and then waits for the parser callback. This keeps UI geometry and
-parser completion separate from the presentation measurement. The JSON report
-records parser text and cursor, cell state, exact PNG digest comparison, writer
-acknowledgement and callback lag, frame intervals, restore timing, process
-working sets, and mounted WebGL contexts. It also retains the reference and
-observed PNG files for inspection.
+Each trial checks that the visible reference changed from a blank screen. It
+then resets the terminal and records a blank parser state and a PNG that
+differs from the reference before hiding the surface. After delivery and
+restoration, the final parser state, cursor, cells and image must match the
+reference. A stale reference image at the start fails the trial.
+
+Schema version 2 reports upper bounds. The driver observes the parser after
+restoring the pane, waits for geometry and opacity to settle, then timestamps
+the completed capture before saving the PNG. These observations may lag the
+parser callback and the first current frame. The report also records writer
+acknowledgement, callback lag, frame intervals, working sets and WebGL contexts.
 
 On Ibara, eight short runs passed on xterm 5.3.0, node-pty 1.1.0, Electron
 45.2.1 and Chromium 156.0.8078.75. Xvfb reported a 640 × 480 display at scale
@@ -104,18 +107,17 @@ On Ibara, eight short runs passed on xterm 5.3.0, node-pty 1.1.0, Electron
 mode passed its parser text, cursor, grid, cell-state and exact image checks
 twice. The observed timing ranges, in milliseconds, were:
 
-| Mode       | Delivery to parser | Restore to parser | Restore to presented frame |
-| ---------- | -----------------: | ----------------: | -------------------------: |
-| Visible    | 61.9–63.2          | —                 | —                          |
-| Hidden tab | 90.5–149.2         | 64.4–123.0        | 754.2–822.1                |
-| Minimized  | 33.6–34.0          | 7.9–8.3           | 165.4–168.0                |
-| Over pool  | 610.4–702.4        | 584.8–651.4       | 753.7–810.5                |
+| Mode       | Delivery to parser observation | Restore to parser observation | Restore to capture completion |
+| ---------- | -----------------------------: | ----------------------------: | ----------------------------: |
+| Visible    | 35.4–62.0                      | —                             | —                             |
+| Hidden tab | 95.0–97.4                      | 62.9–67.3                     | 736.1–737.2                   |
+| Minimized  | 35.7–64.8                      | 9.7–38.8                      | 152.1–185.1                   |
+| Over pool  | 628.9–631.0                    | 602.9–605.2                   | 743.1–747.4                   |
 
-These ranges describe two runs per mode on this host; they are not a variance
-estimate or a regression threshold. The reports retain each PTY write callback
-lag and animation-frame interval. The working-set sum across Electron processes
-ranged from 910,488 to 966,600 KiB at the before/after samples; it is not a
-sampled peak. The mounted WebGL context count was one at each recorded point,
+These two trials per mode describe this host. They cannot establish a
+regression threshold. The working-set sum across Electron processes ranged from
+919,732 to 973,232 KiB at the before and after samples. Peaks between samples
+remain unknown. The mounted WebGL context count was one at each recorded point,
 including while the pool was saturated.
 
 The trace includes DEC private mode 2026 markers to exercise the PTY/parser

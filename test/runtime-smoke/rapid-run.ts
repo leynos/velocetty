@@ -14,7 +14,7 @@ import {snapshot, resetProbe} from '../replay/probe';
 import {deliver, prepare, waitForFit, waitForParser} from '../replay/pty';
 import {hide, type RecoveryMode} from '../replay/surfaces';
 import {localPtyFiles} from '../replay/pty-files';
-import {compareRapidCaptures, type RapidCapture} from './rapid-observation';
+import {compareRapidCaptures, requireDistinctStart, type RapidCapture} from './rapid-observation';
 import {rapidParserState, rapidTrace} from './rapid-trace';
 import xterm from '../../node_modules/xterm/package.json';
 import nodePty from '../../app/node_modules/node-pty/package.json';
@@ -36,7 +36,7 @@ async function capture(page: Page): Promise<RapidCapture<Awaited<ReturnType<type
 
 async function screenBounds(page: Page) {
   const bounds = await page.locator('[data-e2e-restore-terminal="original"] .xterm-screen').boundingBox();
-  if (!bounds) throw new Error('Original terminal is not presented');
+  if (!bounds) throw new Error('Original terminal is not captureCompleted');
   return {x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height};
 }
 
@@ -117,6 +117,9 @@ async function recordReference({app, page, home, mode, destination, workload, st
     const restoreReferenceSurface = await hide(page, app, mode);
     await restoreSurface(page, restoreReferenceSurface, mode);
   }
+  stage('reference-start');
+  await resetProbe(page);
+  const blank = await capture(page);
   stage('reference-delivery');
   await deliver(page, home, workload.bytes, {offset: null, io: localPtyFiles});
   await waitForParser(page, workload.bytes.length);
@@ -124,14 +127,19 @@ async function recordReference({app, page, home, mode, destination, workload, st
   const referenceBounds = await screenBounds(page);
   const referenceOpacity = await terminalCapture.opacity(page);
   await writeFile(path.join(destination, 'rapid-reference.png'), reference.image);
+  requireDistinctStart(blank, reference.image);
   const referenceParser = rapidParserState(reference.state);
   const referenceRuntime = await runtimeSample(app, page);
 
   return {reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime};
 }
 
-async function prepareScenario({app, page, mode, stage}: Trial) {
+async function prepareScenario({app, page, mode, stage, destination}: Trial, final: Buffer) {
+  stage('confirm-blank-start');
   await resetProbe(page);
+  const start = await capture(page);
+  await writeFile(path.join(destination, 'rapid-start.png'), start.image);
+  const startImageSha256 = requireDistinctStart(start, final);
   const initialRuntime = await runtimeSample(app, page);
   let restore: (() => Promise<void>) | undefined;
   if (mode !== 'visible') {
@@ -140,7 +148,7 @@ async function prepareScenario({app, page, mode, stage}: Trial) {
   }
   const hiddenRuntime = await runtimeSample(app, page);
 
-  return {initialRuntime, hiddenRuntime, restore};
+  return {initialRuntime, hiddenRuntime, restore, startImageSha256};
 }
 
 async function driveBurst(
@@ -175,15 +183,15 @@ async function compareTrial(
   {reference}: Awaited<ReturnType<typeof recordReference>>
 ) {
   const observed = await capture(page);
+  const captureCompleted = now();
   const observedBounds = await screenBounds(page);
   const observedOpacity = await terminalCapture.opacity(page);
   await writeFile(path.join(destination, 'rapid-observed.png'), observed.image);
-  const presented = now();
   const observedParser = rapidParserState(observed.state);
   const afterRuntime = await runtimeSample(app, page);
   const comparison = compareRapidCaptures(reference, observed);
 
-  return {observed, observedBounds, observedOpacity, presented, observedParser, afterRuntime, comparison};
+  return {observed, observedBounds, observedOpacity, captureCompleted, observedParser, afterRuntime, comparison};
 }
 
 function requireMatch(comparison: ReturnType<typeof compareRapidCaptures>) {
@@ -202,16 +210,17 @@ async function recordTrial(trial: Trial) {
   const {page, destination, mode, workload} = trial;
   const referenceSample = await recordReference(trial);
   const {reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime} = referenceSample;
-  const {initialRuntime, hiddenRuntime, restore} = await prepareScenario(trial);
+  const {initialRuntime, hiddenRuntime, restore, startImageSha256} = await prepareScenario(trial, reference.image);
   const {parserReady, restoreStarted, writerAcknowledged, deliveryStarted} = await driveBurst(
     trial,
     referenceSample,
     restore
   );
-  const {observed, observedBounds, observedOpacity, presented, observedParser, afterRuntime, comparison} =
+  const {observed, observedBounds, observedOpacity, captureCompleted, observedParser, afterRuntime, comparison} =
     await compareTrial(trial, referenceSample);
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    startImageSha256,
     mode,
     workload: {
       id: 'rapid-synchronized-redraw-v1',
@@ -235,10 +244,10 @@ async function recordTrial(trial: Trial) {
     presentation: {referenceBounds, observedBounds, referenceOpacity, observedOpacity},
     timingMs: {
       writerAcknowledgement: writerAcknowledged - deliveryStarted,
-      deliveryToParser: parserReady - deliveryStarted,
-      restoreToParser: restoreStarted === null ? null : parserReady - restoreStarted,
-      restoreToPresentedFrame: restoreStarted === null ? null : presented - restoreStarted,
-      presentationCapture: presented - parserReady,
+      deliveryToParserObservation: parserReady - deliveryStarted,
+      restoreToParserObservation: restoreStarted === null ? null : parserReady - restoreStarted,
+      restoreToCaptureCompletion: restoreStarted === null ? null : captureCompleted - restoreStarted,
+      parserObservationToCaptureCompletion: captureCompleted - parserReady,
       parserWriteCallbacks: observed.state.writes.map(({lag}) => lag),
       frameIntervals: observed.state.frames
     },

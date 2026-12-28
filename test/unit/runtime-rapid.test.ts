@@ -2,12 +2,21 @@
  * @file Verify the rapid PTY workload and its independent parser and image comparisons.
  * These focused cases keep the generated trace separate from the frozen baseline fixture.
  */
+import fc from 'fast-check';
 import {describe, expect, test} from 'bun:test';
-import {compareRapidCaptures} from '../runtime-smoke/rapid-observation';
-import {rapidFinalSentinel, rapidParserState, rapidRedrawCount, rapidTrace} from '../runtime-smoke/rapid-trace';
+import {compareRapidCaptures, requireDistinctStart, type RapidCapture} from '../runtime-smoke/rapid-observation';
+import {
+  rapidFinalSentinel,
+  rapidParserState,
+  rapidRedrawCount,
+  rapidTrace,
+  type RapidParserState
+} from '../runtime-smoke/rapid-trace';
+import {digest} from '../replay/digest';
 import manifest from '../replay/fixtures/synthetic-v1/manifest.json';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
-const parserState = (overrides: Partial<Parameters<typeof rapidParserState>[0]> = {}) => ({
+const parserState = (overrides: Partial<RapidParserState> = {}) => ({
   buffer: 'alternate',
   columns: 57,
   rows: 16,
@@ -16,6 +25,144 @@ const parserState = (overrides: Partial<Parameters<typeof rapidParserState>[0]> 
   lines: [{text: 'REDRAW-31'}, {text: rapidFinalSentinel}],
   ...overrides
 });
+
+const finalRedraw = rapidTrace().finalLine;
+const rapidLineArbitrary = fc.record({text: fc.string({maxLength: 40})});
+const rapidCursorValueArbitrary = fc.integer({min: -10, max: 10});
+const rapidStateArbitrary: fc.Arbitrary<RapidParserState> = fc.oneof(
+  fc.constant(parserState()),
+  fc.record({
+    lines: fc.array(rapidLineArbitrary, {maxLength: 4}),
+    cursor: fc.array(rapidCursorValueArbitrary, {maxLength: 4}),
+    columns: fc.integer({min: -10, max: 100}),
+    rows: fc.integer({min: -10, max: 100}),
+    buffer: fc.string({maxLength: 24}),
+    scrollback: fc.integer({min: -10, max: 100})
+  })
+);
+
+const rapidCaptureArbitrary: fc.Arbitrary<RapidCapture> = fc.record({
+  state: rapidStateArbitrary,
+  image: fc.uint8Array({maxLength: 64}).map((bytes) => Buffer.from(bytes))
+});
+
+type ParserOutcome = {accepted: true; value: ReturnType<typeof rapidParserState>} | {accepted: false; error: string};
+
+function expectedParserOutcome(state: RapidParserState): ParserOutcome {
+  const lines = state.lines.map(({text}) => text.trimEnd());
+  if (state.buffer !== 'alternate') return {accepted: false, error: `Expected alternate screen, got ${state.buffer}`};
+  if (lines[0] !== finalRedraw) return {accepted: false, error: `Missing final redraw: ${lines[0] ?? '<empty>'}`};
+  if (lines[1] !== rapidFinalSentinel) return {accepted: false, error: 'Missing rapid PTY final sentinel'};
+  if (state.cursor[0] !== 6 || state.cursor[1] !== 3) {
+    return {accepted: false, error: `Unexpected rapid PTY cursor: ${JSON.stringify(state.cursor)}`};
+  }
+  return {
+    accepted: true,
+    value: {
+      lines,
+      cursor: [...state.cursor],
+      columns: state.columns,
+      rows: state.rows,
+      buffer: state.buffer,
+      scrollback: state.scrollback
+    }
+  };
+}
+
+function observeParserState(state: RapidParserState): ParserOutcome {
+  try {
+    return {accepted: true, value: rapidParserState(state)};
+  } catch (error) {
+    return {accepted: false, error: error instanceof Error ? error.message : String(error)};
+  }
+}
+
+type ComparisonFlags = Readonly<{
+  parserTextMatch: boolean;
+  cursorMatch: boolean;
+  gridMatch: boolean;
+  bufferMatch: boolean;
+  cellStateMatch: boolean;
+  imageMatch: boolean;
+}>;
+
+const allComparisonFlags: ComparisonFlags = {
+  parserTextMatch: true,
+  cursorMatch: true,
+  gridMatch: true,
+  bufferMatch: true,
+  cellStateMatch: true,
+  imageMatch: true
+};
+
+const comparisonFlags = (capture: ReturnType<typeof compareRapidCaptures>): ComparisonFlags => ({
+  parserTextMatch: capture.parserTextMatch,
+  cursorMatch: capture.cursorMatch,
+  gridMatch: capture.gridMatch,
+  bufferMatch: capture.bufferMatch,
+  cellStateMatch: capture.cellStateMatch,
+  imageMatch: capture.imageMatch
+});
+
+type RapidPerturbation = 'parser-text' | 'cursor' | 'columns' | 'rows' | 'buffer' | 'cell-state' | 'image';
+
+function perturbCapture(reference: RapidCapture, perturbation: RapidPerturbation): RapidCapture {
+  const state = {
+    ...reference.state,
+    lines: reference.state.lines.map(({text}) => ({text})),
+    cursor: [...reference.state.cursor]
+  };
+  let image = Buffer.from(reference.image);
+
+  switch (perturbation) {
+    case 'parser-text': {
+      const combinedText = state.lines.map(({text}) => text).join('');
+      state.lines = [{text: `${combinedText}!`}];
+      break;
+    }
+    case 'cursor': {
+      state.cursor[0] = (state.cursor[0] ?? 0) + 1;
+      break;
+    }
+    case 'columns': {
+      state.columns += 1;
+      break;
+    }
+    case 'rows': {
+      state.rows += 1;
+      break;
+    }
+    case 'buffer': {
+      state.buffer = `${state.buffer}!`;
+      break;
+    }
+    case 'cell-state': {
+      state.scrollback += 1;
+      break;
+    }
+    case 'image': {
+      image = Buffer.concat([image, Buffer.from([0])]);
+      break;
+    }
+  }
+
+  return {state, image};
+}
+
+// The cells fingerprint hashes lines, cursor, grid, buffer and scrollback.
+// Therefore its match flag overlaps the four separately reported state fields;
+// scrollback is the sole perturbation that changes only cellStateMatch.
+const expectedFlagsByPerturbation: Record<RapidPerturbation, ComparisonFlags> = {
+  'parser-text': {...allComparisonFlags, parserTextMatch: false, cellStateMatch: false},
+  cursor: {...allComparisonFlags, cursorMatch: false, cellStateMatch: false},
+  columns: {...allComparisonFlags, gridMatch: false, cellStateMatch: false},
+  rows: {...allComparisonFlags, gridMatch: false, cellStateMatch: false},
+  buffer: {...allComparisonFlags, bufferMatch: false, cellStateMatch: false},
+  'cell-state': {...allComparisonFlags, cellStateMatch: false},
+  image: {...allComparisonFlags, imageMatch: false}
+};
+
+const propertyOptions = {numRuns: fastCheckRunCount(), seed: 406_318};
 
 describe('rapid PTY trace', () => {
   test('keeps a deterministic 32 redraw sequence inside one synchronized update', () => {
@@ -49,19 +196,115 @@ describe('rapid PTY trace', () => {
     );
   });
 
-  test('reports parser and presented-image mismatches independently', () => {
-    const state = parserState();
-    const reference = {state, image: Buffer.from('same-frame')};
-    const same = compareRapidCaptures(reference, {state: parserState(), image: Buffer.from('same-frame')});
-    expect(same).toMatchObject({parserTextMatch: true, cursorMatch: true, cellStateMatch: true, imageMatch: true});
+  test('rapidParserState accepts only valid states and returns the matching failure for every other state', () => {
+    fc.assert(
+      fc.property(rapidStateArbitrary, (state) => {
+        expect(observeParserState(state)).toEqual(expectedParserOutcome(state));
+      }),
+      propertyOptions
+    );
+  });
 
-    const stale = compareRapidCaptures(reference, {state: parserState(), image: Buffer.from('stale-frame')});
-    expect(stale).toMatchObject({parserTextMatch: true, cursorMatch: true, cellStateMatch: true, imageMatch: false});
+  test('compares each generated capture dimension independently', () => {
+    const perturbations = fc.constantFrom<RapidPerturbation>(
+      'parser-text',
+      'cursor',
+      'columns',
+      'rows',
+      'buffer',
+      'cell-state',
+      'image'
+    );
+    fc.assert(
+      fc.property(rapidCaptureArbitrary, perturbations, (reference, perturbation) => {
+        const observed = perturbCapture(reference, perturbation);
+        expect(comparisonFlags(compareRapidCaptures(reference, observed))).toEqual(
+          expectedFlagsByPerturbation[perturbation]
+        );
+      }),
+      propertyOptions
+    );
+  });
 
-    const wrongCursor = compareRapidCaptures(reference, {
-      state: parserState({cursor: [7, 3]}),
-      image: Buffer.from('same-frame')
-    });
-    expect(wrongCursor).toMatchObject({parserTextMatch: true, cursorMatch: false, imageMatch: true});
+  test('identical generated captures match every comparison dimension', () => {
+    fc.assert(
+      fc.property(rapidCaptureArbitrary, (reference) => {
+        const observed: RapidCapture = {
+          state: {
+            ...reference.state,
+            lines: reference.state.lines.map(({text}) => ({text})),
+            cursor: [...reference.state.cursor]
+          },
+          image: Buffer.from(reference.image)
+        };
+        expect(comparisonFlags(compareRapidCaptures(reference, observed))).toEqual(allComparisonFlags);
+      }),
+      propertyOptions
+    );
+  });
+
+  test('requires a blank starting parser and a distinct starting image', () => {
+    const blankStart = {state: parserState({lines: [{text: '  \t'}, {text: ''}]}), image: Buffer.from('blank-frame')};
+    const finalImage = Buffer.from('final-frame');
+    expect(requireDistinctStart(blankStart, finalImage)).toBe(digest(blankStart.image));
+    expect(() => requireDistinctStart({state: parserState(), image: blankStart.image}, finalImage)).toThrow(
+      'Expected a blank starting terminal'
+    );
+    expect(() => requireDistinctStart(blankStart, blankStart.image)).toThrow(
+      'Starting image still shows the reference'
+    );
+  });
+
+  test('reports parser and presented-image mismatches independently in examples', () => {
+    const reference = {state: parserState(), image: Buffer.from('same-frame')};
+    const examples: ReadonlyArray<{name: string; observed: RapidCapture; expected: ComparisonFlags}> = [
+      {
+        name: 'identical capture',
+        observed: {state: parserState(), image: Buffer.from('same-frame')},
+        expected: allComparisonFlags
+      },
+      {
+        name: 'stale image',
+        observed: {state: parserState(), image: Buffer.from('stale-frame')},
+        expected: {...allComparisonFlags, imageMatch: false}
+      },
+      {
+        name: 'wrong cursor',
+        observed: {state: parserState({cursor: [7, 3]}), image: Buffer.from('same-frame')},
+        expected: {...allComparisonFlags, cursorMatch: false, cellStateMatch: false}
+      },
+      {
+        name: 'changed parser text',
+        observed: {
+          state: parserState({lines: [{text: 'REDRAW-30'}, {text: rapidFinalSentinel}]}),
+          image: Buffer.from('same-frame')
+        },
+        expected: {...allComparisonFlags, parserTextMatch: false, cellStateMatch: false}
+      },
+      {
+        name: 'changed columns',
+        observed: {state: parserState({columns: 58}), image: Buffer.from('same-frame')},
+        expected: {...allComparisonFlags, gridMatch: false, cellStateMatch: false}
+      },
+      {
+        name: 'changed rows',
+        observed: {state: parserState({rows: 17}), image: Buffer.from('same-frame')},
+        expected: {...allComparisonFlags, gridMatch: false, cellStateMatch: false}
+      },
+      {
+        name: 'changed buffer',
+        observed: {state: parserState({buffer: 'normal'}), image: Buffer.from('same-frame')},
+        expected: {...allComparisonFlags, bufferMatch: false, cellStateMatch: false}
+      },
+      {
+        name: 'changed scrollback cell state',
+        observed: {state: parserState({scrollback: 1}), image: Buffer.from('same-frame')},
+        expected: {...allComparisonFlags, cellStateMatch: false}
+      }
+    ];
+
+    for (const example of examples) {
+      expect(comparisonFlags(compareRapidCaptures(reference, example.observed))).toEqual(example.expected);
+    }
   });
 });

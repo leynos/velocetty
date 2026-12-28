@@ -28,3 +28,10 @@ export function compareRapidCaptures<Reference extends RapidParserState, Observe
     observedImageSha256: actual.picture
   };
 }
+
+/** Example: reject an unchanged final screenshot after the parser returned to a blank terminal. */
+export function requireDistinctStart(start: RapidCapture, final: Buffer) {
+  if (start.state.lines.some(({text}) => text.trim())) throw new Error('Expected a blank starting terminal');
+  if (start.image.equals(final)) throw new Error('Starting image still shows the reference');
+  return digest(start.image);
+}
