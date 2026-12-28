@@ -15,6 +15,8 @@ export {packageArchitecture} from './package-linux/plan';
 
 export type PackagePorts = LauncherFiles &
   Readonly<{
+    validateSandboxHelper: typeof validateSandboxHelper;
+    createPackageStage: typeof createPackageStage;
     header: (file: string) => Promise<Uint8Array>;
     write: (file: string, contents: string) => Promise<void>;
     spawn: (command: string[], env?: Record<string, string>) => ProcessResult;
@@ -22,15 +24,16 @@ export type PackagePorts = LauncherFiles &
 
 async function createPackageStage(target: ReturnType<typeof linuxTarget>) {
   const packageStage = await mkdtemp(path.join('dist', `nfpm-${target.label}-`));
+  const cleanup = () => rm(packageStage, {recursive: true, force: true});
   try {
     await cp(target.stage, packageStage, {recursive: true});
     // nFPM copies this directory mode to /opt/Hyper. The private temporary
     // directory starts at 0700, which would exclude every desktop user.
     await chmod(packageStage, 0o755);
     await unlink(path.join(packageStage, 'chrome-sandbox'));
-    return packageStage;
+    return {packageStage, cleanup};
   } catch (error) {
-    await rm(packageStage, {recursive: true, force: true});
+    await cleanup();
     throw error;
   }
 }
@@ -55,6 +58,8 @@ async function validateSandboxHelper(target: ReturnType<typeof linuxTarget>) {
 }
 
 const bunPorts: PackagePorts = {
+  validateSandboxHelper,
+  createPackageStage,
   exists: (file) => Bun.file(file).exists(),
   text: (file) => Bun.file(file).text(),
   access: (file, permission) => access(file, permission === 'execute' ? constants.X_OK : constants.R_OK),
@@ -76,7 +81,7 @@ const bunPorts: PackagePorts = {
 export async function packageLinux(label: string = process.arch, ports: PackagePorts = bunPorts) {
   const target = linuxTarget(label);
   const entry = await electronEntry(target.stage, ports);
-  const sandboxHelper = await validateSandboxHelper(target);
+  const sandboxHelper = await ports.validateSandboxHelper(target);
   const [electron, chromeSandbox, bun, template] = await Promise.all([
     ports.header(entry),
     ports.header(sandboxHelper),
@@ -86,7 +91,7 @@ export async function packageLinux(label: string = process.arch, ports: PackageP
   const nfpm = path.resolve('target/bin/nfpm');
   if (!(await ports.exists(nfpm))) throw new Error('Missing nFPM. Run sh bin/install-nfpm.sh.');
   verifyNfpmVersion(ports.spawn([nfpm, '--version']));
-  const packageStage = await createPackageStage(target);
+  const {packageStage, cleanup} = await ports.createPackageStage(target);
   try {
     const plan = planPackages({target, packageStage, sandboxHelper, electron, chromeSandbox, bun, template, version});
     await ports.write(plan.config, plan.manifest);
@@ -95,7 +100,7 @@ export async function packageLinux(label: string = process.arch, ports: PackageP
       if (!result.success) throw new Error(`nFPM failed to create ${output}`);
     }
   } finally {
-    await rm(packageStage, {recursive: true, force: true});
+    await cleanup();
   }
 }
 

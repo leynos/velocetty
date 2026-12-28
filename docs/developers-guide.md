@@ -1664,8 +1664,9 @@ default multi-format workflow still uses the RPM baseline below.
 #### Linux package and CLI adapters
 
 `bin/package-linux.ts` supplies `PackagePorts` for file reads, permissions,
-binary header reads, writes and process launches. The modules under
-`bin/package-linux/` divide the remaining work.
+binary header reads, sandbox helper validation, stage creation and removal,
+writes and process launches. The modules under `bin/package-linux/` divide the
+remaining work.
 
 - `plan.ts` checks the architecture and prepares the package plan. The planner
   tests use in-memory inputs and need no filesystem access.
