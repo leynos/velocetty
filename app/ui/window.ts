@@ -6,9 +6,14 @@ import type {BrowserWindowConstructorOptions} from 'electron';
 
 import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
-import {v4 as uuidv4} from 'uuid';
 import {parseSessionExtraOptions, InvalidSessionExtraOptionsError} from './session-options';
-import {bindWindowActivation, type WindowActivationPorts, type WindowSessionOptions} from './window-activation';
+import {bindWindowActivation, prepareWindowRuntime} from './window-activation';
+import type {
+  PreparedWindowRuntime,
+  WindowActivationPorts,
+  WindowCreationPorts,
+  WindowSessionOptions
+} from './window-activation';
 import {icon} from '../config/paths';
 import {createWindowOptions} from './window-options';
 import {launchWorkingDirectory, preservedWorkingDirectory} from './window-setup';
@@ -62,38 +67,23 @@ function createOutputRouter(
 }
 
 function registerWindowGeometry(window: BrowserWindow, rpc: ReturnType<typeof createRPC>) {
-  rpc.on('unmaximize', () => {
-    window.unmaximize();
-  });
-  rpc.on('maximize', () => {
-    window.maximize();
-  });
-  rpc.on('minimize', () => {
-    window.minimize();
-  });
-  // pass on the full screen events from the window to react
-  rpc.win.on('enter-full-screen', () => {
-    rpc.emit('enter full screen');
-  });
-  rpc.win.on('leave-full-screen', () => {
-    rpc.emit('leave full screen');
-  });
-  // Keep track of focus time of every window, to figure out
-  // which one of the existing window is the last focused.
-  // Works nicely even if a window is closed and removed.
+  rpc.on('unmaximize', () => window.unmaximize());
+  rpc.on('maximize', () => window.maximize());
+  rpc.on('minimize', () => window.minimize());
+  rpc.win.on('enter-full-screen', () => rpc.emit('enter full screen'));
+  rpc.win.on('leave-full-screen', () => rpc.emit('leave full screen'));
+
+  // Keep focus order across window closures.
   const updateFocusTime = () => {
     window.focusTime = process.uptime();
   };
 
   window.on('focus', updateFocusTime);
 
-  // Ensure focusTime is set on window open. The focus event doesn't
-  // fire from the dock (see bug #583)
+  // Opening from the dock can omit the initial focus event (#583).
   updateFocusTime();
 
-  // Same deal as above, grabbing the window titlebar when the window
-  // is maximized on Windows results in unmaximize, without hitting any
-  // app buttons
+  // Windows title bar gestures can restore a window without a button click.
   const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
   window.on('maximize', onGeometryChange);
   window.on('unmaximize', onGeometryChange);
@@ -130,11 +120,15 @@ function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: con
   return {configuration: () => cfg, updateBackgroundColor, cfgUnsubscribe};
 }
 
-function createProfileWindow(options_: BrowserWindowConstructorOptions, cfg: configOptions, profileName: string) {
-  const classOpts = Object.assign({uid: uuidv4()});
+function createProfileWindow(
+  options_: BrowserWindowConstructorOptions,
+  cfg: configOptions,
+  profileName: string,
+  runtime: PreparedWindowRuntime
+) {
+  const classOpts = Object.assign({uid: runtime.windowId});
   app.plugins.decorateWindowClass(classOpts);
-  const debug = Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG);
-  const options = createWindowOptions(cfg, options_, {platform: process.platform, debug, isDev, icon});
+  const options = createWindowOptions(cfg, options_, {platform: process.platform, debug: runtime.debug, isDev, icon});
   const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(options));
   window.profileName = profileName;
   remoteEnable(window.webContents);
@@ -149,33 +143,39 @@ function createSession(options: WindowSessionOptions): Session {
   return new DecoratedSession(options);
 }
 
-/**
- * Creates a window and the RPC server that serves it.
- *
- * @param options_ - The window constructor options the caller chose.
- * @param cfg - The decorated configuration for the window's profile.
- * @param execCommand - The dispatcher the window and its menus send commands to.
- * @param markerSink - Receives the renderer markers; it discards them outside
- *   the lane and writes them when the lane started this process.
- * @param outputDependencies - Keep services out of options exposed to plug-ins.
- * @param opens - The process queue for desktop activations.
- * @param fn - Runs once the window exists, before it is returned.
- * @param profileName - The profile whose configuration the window uses.
- * @returns The window, ready to load its page.
- *
- * Example: newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics}, activation).
- */
-export function newWindow(
-  options_: BrowserWindowConstructorOptions,
-  cfg: configOptions,
-  execCommand: CommandDispatcher,
-  markerSink: E2EMarkerSink,
-  outputDependencies: WindowOutputDependencies,
-  activation: WindowActivationPorts,
-  fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile()
-): BrowserWindow {
-  const window = createProfileWindow(options_, cfg, profileName);
+function finishWindowActivation(window: BrowserWindow) {
+  fetchNotifications(window);
+  if (isDev) return void console.log('ignoring auto updates during dev');
+  updater(window);
+}
+
+type NewWindowOptions = Readonly<{
+  windowOptions: BrowserWindowConstructorOptions;
+  cfg: configOptions;
+  execCommand: CommandDispatcher;
+  markerSink: E2EMarkerSink;
+  outputDependencies: WindowOutputDependencies;
+  activation: WindowActivationPorts;
+  runtime: WindowCreationPorts;
+  onCreated?: (win: BrowserWindow) => void;
+  profileName?: string;
+}>;
+
+/** Creates a window and its RPC server. Example: newWindow({windowOptions, cfg, ...ports}). */
+export function newWindow(options: NewWindowOptions): BrowserWindow {
+  const {
+    windowOptions,
+    cfg,
+    execCommand,
+    markerSink,
+    outputDependencies,
+    activation,
+    runtime: runtimePorts,
+    onCreated,
+    profileName = getDefaultProfile()
+  } = options;
+  const runtime = prepareWindowRuntime(runtimePorts);
+  const window = createProfileWindow(windowOptions, cfg, profileName, runtime);
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
   const outputRouter = createOutputRouter(rpc, outputDependencies);
@@ -184,30 +184,32 @@ export function newWindow(
   bindWindowActivation({
     window,
     rpc,
-    activation,
-    readLiveSessionCount: () => sessions.size,
-    startLocalSession: () => addLocalSession({}),
-    createSessionOptions: () => createSessionOptions(),
-    createSession,
-    attachSession: attachPreparedSession,
-    initial: fn,
-    defaultSession: (win) => win.rpc.emit('termgroup add req', {}),
-    beforeDelivery: () => {
-      window.show();
-      updateBackgroundColor();
-    },
-    afterDelivery: () => {
-      fetchNotifications(window);
-      if (isDev) {
-        console.log('ignoring auto updates during dev');
-      } else {
-        updater(window);
+    activation: {
+      launch: activation,
+      sessions: {
+        sessionRuntime: activation.sessionRuntime,
+        readLiveSessionCount: () => sessions.size,
+        startLocalSession: () => addLocalSession({}),
+        createSessionOptions,
+        createSession,
+        attachSession: attachPreparedSession
+      },
+      lifecycle: {
+        beforeDelivery: () => {
+          window.show();
+          updateBackgroundColor();
+        },
+        afterDelivery: () => finishWindowActivation(window)
+      },
+      callbacks: {
+        initial: onCreated,
+        defaultSession: (win) => win.rpc.emit('termgroup add req', {})
       }
     }
   });
 
   function createSessionOptions(extraOptions: sessionExtraOptions = {}): WindowSessionOptions {
-    const uid = uuidv4();
+    const uid = runtime.createIdentifier();
     const extraOptionsFiltered = parseSessionExtraOptions(extraOptions);
 
     const profile = extraOptionsFiltered.profile || profileName;

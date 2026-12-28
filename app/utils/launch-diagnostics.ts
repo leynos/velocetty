@@ -26,12 +26,7 @@ export function createRecoveryLogCommand(log: RecoveryLogSink): RecoveryReporter
 type Span = 'launch' | 'recovery' | 'startup-exit';
 type Sample = Readonly<{span: Span; elapsedMs: number}>;
 
-/** Example: createLaunchDiagnostics(clock, publish, log) owns bounded timings, counts and recovery output. */
-export function createLaunchDiagnostics(
-  now: () => number,
-  publish: (sample: Sample, totals: Readonly<Record<string, number>>) => void,
-  log: RecoveryLogSink
-) {
+function createLaunchCounters() {
   const counts = {
     'ssh-accepted': 0,
     'ssh-rejected': 0,
@@ -41,12 +36,22 @@ export function createLaunchDiagnostics(
     'local-recovery-succeeded': 0,
     'local-recovery-failed': 0
   };
-  const reportRecovery = createRecoveryLogCommand(log);
-
   const readLaunchCounts = () => ({...counts});
   function recordLaunchOutcome(outcome: keyof typeof counts) {
     counts[outcome] += 1;
   }
+  return {readLaunchCounts, recordLaunchOutcome};
+}
+
+/** Example: createLaunchDiagnostics(clock, publish, log) owns bounded timings, counts and recovery output. */
+export function createLaunchDiagnostics(
+  now: () => number,
+  publish: (sample: Sample, totals: Readonly<Record<string, number>>) => void,
+  log: RecoveryLogSink
+) {
+  const {readLaunchCounts, recordLaunchOutcome} = createLaunchCounters();
+  const reportRecovery = createRecoveryLogCommand(log);
+
   function measure(span: 'launch' | 'recovery', command: () => void) {
     const start = now();
     try {

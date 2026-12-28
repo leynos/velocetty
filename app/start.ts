@@ -41,6 +41,7 @@ import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
+import {trackWindow} from './window-tracking';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
@@ -152,17 +153,6 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
   );
 }
 
-function trackWindow(hwin: BrowserWindow) {
-  windowSet.add(hwin);
-  void hwin.loadURL(url);
-
-  // the window can be closed by the browser process itself
-  hwin.on('close', () => {
-    hwin.clean();
-    windowSet.delete(hwin);
-  });
-}
-
 /** Preserves dock activation and platform-specific application closure. Example: registerWindowLifecycle(createWindow). */
 function registerWindowLifecycle(createWindow: () => BrowserWindow): void {
   // mac only. when the dock icon is clicked
@@ -264,6 +254,10 @@ export const startMainProcess = ({
   sessionRuntime
 }: StartMainProcessOptions): void => {
   const backpressureDiagnostics = createBackpressureDiagnostics();
+  const windowRuntime = {
+    debugFlags: {hyper: Boolean(process.env.HYPER_DEBUG), hyperterm: Boolean(process.env.HYPERTERM_DEBUG)},
+    createIdentifier: randomUUID
+  };
   configureSettingsRuntime(fileSystem);
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
@@ -309,19 +303,25 @@ export const startMainProcess = ({
             [startX, startY] = config.windowDefaults.windowPosition;
           }
 
-          const hwin = newWindow(
-            {width, height, x: startX, y: startY},
+          const hwin = newWindow({
+            windowOptions: {width, height, x: startX, y: startY},
             cfg,
             execCommand,
             markerSink,
-            {
-              diagnostics: backpressureDiagnostics
-            },
-            {opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime},
-            fn,
+            outputDependencies: {diagnostics: backpressureDiagnostics},
+            activation: {opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime},
+            runtime: windowRuntime,
+            onCreated: fn,
             profileName
-          );
-          trackWindow(hwin);
+          });
+          trackWindow({
+            window: hwin,
+            windows: windowSet,
+            url,
+            loadURL: (target) => hwin.loadURL(target),
+            onClose: (listener) => hwin.on('close', listener),
+            clean: () => hwin.clean()
+          });
           return hwin;
         }
 
