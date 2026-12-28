@@ -2,7 +2,6 @@
 import {constants} from 'node:fs';
 import {access} from 'node:fs/promises';
 import path from 'node:path';
-import {appBuilderPath} from 'app-builder-bin';
 import {version} from '../app/package.json';
 
 type Architecture = 'amd64' | 'arm64';
@@ -30,13 +29,6 @@ function linuxTarget(label: string) {
   throw new Error('Expected Linux x64 or arm64');
 }
 
-// Use the same icon-set conversion as electron-builder's LinuxTargetHelper.
-function prepareIcons() {
-  const args = ['icon', '--format', 'set', '--root', path.resolve('build'), '--root', process.cwd()];
-  const result = Bun.spawnSync([appBuilderPath, ...args, '--out', path.resolve('dist/.icon-set')], {stderr: 'inherit'});
-  if (!result.success) throw new Error('Failed to prepare Linux desktop icons');
-}
-
 // nFPM expands metadata variables but treats tree source paths literally.
 async function stageManifest(stage: string, label: string) {
   const template = await Bun.file('build/linux/nfpm.yaml').text();
@@ -49,6 +41,12 @@ async function stageManifest(stage: string, label: string) {
 async function electronEntry(stage: string) {
   const runtime = path.join(stage, 'hyper-electron');
   if (!(await Bun.file(runtime).exists())) return 'hyper';
+  await checkLauncher(stage, runtime);
+  return 'hyper-electron';
+}
+
+// A valid ELF alone cannot guarantee that the desktop entry starts that runtime.
+async function checkLauncher(stage: string, runtime: string) {
   const entry = path.join(stage, 'hyper');
   const bin = path.join(stage, 'resources/bin');
   await Promise.all([
@@ -59,7 +57,6 @@ async function electronEntry(stage: string) {
   ]);
   const launcher = await Bun.file(path.join(bin, 'hyper-launch')).text();
   if (!launcher || (await Bun.file(entry).text()) !== launcher) throw new Error('Unexpected Linux launcher');
-  return 'hyper-electron';
 }
 
 async function checkBinaries(stage: string, arch: string) {
@@ -85,7 +82,6 @@ export async function packageLinux(label: string = process.arch) {
   const {stage, arch} = linuxTarget(label);
   await checkBinaries(stage, arch);
   const nfpm = await verifiedPackager();
-  prepareIcons();
   const config = await stageManifest(stage, label);
   const env = {...process.env, PACKAGE_STAGE: stage, PACKAGE_ARCH: arch, PACKAGE_VERSION: version};
   for (const format of ['deb', 'rpm']) {

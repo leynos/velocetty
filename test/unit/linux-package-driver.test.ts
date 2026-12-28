@@ -142,3 +142,18 @@ linuxTest('checks the native runtime behind the executable WSLg launcher', () =>
     expect(run(root, 'x64').stderr.toString()).toContain('hyper-start.mjs');
   });
 });
+
+linuxTest('packages every desktop icon from repository PNGs without a bundled converter', () => {
+  const manifest = manifestSchema.parse(Bun.YAML.parse(readFileSync('build/linux/nfpm.yaml', 'utf8')));
+  const sizes = manifest.contents
+    .filter(({src}) => src.endsWith('.png'))
+    .map(({src}) => {
+      expect(src).toMatch(/^(?:build\/linux\/icons|app\/static)\//);
+      const bytes = readFileSync(src);
+      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect(bytes.readUInt32BE(16)).toBe(bytes.readUInt32BE(20));
+      return bytes.readUInt32BE(16);
+    });
+  expect(sizes.toSorted((a, b) => a - b)).toEqual([16, 32, 48, 64, 96, 128, 256, 512, 1024]);
+  expect(readFileSync(script, 'utf8')).not.toContain('app-builder-bin');
+});

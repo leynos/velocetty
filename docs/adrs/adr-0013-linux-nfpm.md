@@ -17,9 +17,10 @@ adds work to every build image.
 
 Offer `make package-linux` alongside the default electron-builder workflow. Use
 the existing directory build and native Bun binary. Select the native staging
-tree and verify both executable headers before packaging. Use
-electron-builder's icon generator, preserve the SSH desktop association and
-include a package-owned CLI link.
+tree and verify both executable headers before packaging. Use the checked-in
+Linux PNG export, preserve the SSH desktop association and include a
+package-owned CLI link. Keep staging separate so creating the archives requires
+neither electron-builder nor its bundled icon converter.
 
 When a Wayland launcher is present, verify the architecture of `hyper-electron`
 and the bundled Bun runtime. Require the public `hyper` entry to match the

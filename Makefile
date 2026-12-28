@@ -79,5 +79,5 @@ proofs: prove # Alias for `prove`, kept for the ExecPlan's documented commands
 proofs-fresh: # Reject a hand-edited or stale generated Dafny artefact
 	bun scripts/check-proof-freshness.mjs
 
-package-linux: build-fast
+package-linux:
 	bun bin/package-linux.ts

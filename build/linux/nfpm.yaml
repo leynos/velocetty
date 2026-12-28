@@ -15,21 +15,21 @@ contents:
     type: tree
   - src: build/linux/velocetty.desktop
     dst: /usr/share/applications/hyper.desktop
-  - src: dist/.icon-set/icon_16x16.png
+  - src: build/linux/icons/icon_16x16.png
     dst: /usr/share/icons/hicolor/16x16/apps/hyper.png
-  - src: dist/.icon-set/icon_32.png
+  - src: build/linux/icons/icon_32.png
     dst: /usr/share/icons/hicolor/32x32/apps/hyper.png
-  - src: dist/.icon-set/icon_48x48.png
+  - src: build/linux/icons/icon_48x48.png
     dst: /usr/share/icons/hicolor/48x48/apps/hyper.png
-  - src: dist/.icon-set/icon_64.png
+  - src: build/linux/icons/icon_64.png
     dst: /usr/share/icons/hicolor/64x64/apps/hyper.png
-  - src: dist/.icon-set/icon_128.png
+  - src: build/linux/icons/icon_128.png
     dst: /usr/share/icons/hicolor/128x128/apps/hyper.png
-  - src: dist/.icon-set/icon_256.png
+  - src: build/linux/icons/icon_256.png
     dst: /usr/share/icons/hicolor/256x256/apps/hyper.png
-  - src: dist/.icon-set/icon_512.png
+  - src: build/linux/icons/icon_512.png
     dst: /usr/share/icons/hicolor/512x512/apps/hyper.png
-  - src: dist/.icon-set/icon_1024.png
+  - src: build/linux/icons/icon_1024.png
     dst: /usr/share/icons/hicolor/1024x1024/apps/hyper.png
   - src: app/static/icon96x96.png
     dst: /usr/share/icons/hicolor/96x96/apps/hyper.png

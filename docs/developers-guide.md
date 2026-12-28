@@ -1578,16 +1578,18 @@ Linux runtime reliability baseline after roadmap item `1.4.15` Linux scope:
 For the Debian and RPM packages alone, use the following commands on Linux. The
 first downloads nFPM 2.49.0 for Linux x86-64 or Arm64 and checks the archive
 against the pinned SHA-256 digest before extracting it. It requires curl, tar
-and GNU coreutils. The second stages Electron with the same directory build
-used in CI and packages its contents.
+and GNU coreutils. Stage Electron with the same directory build used in CI. The
+final command packages that existing directory. It can run on a separate
+packaging host without electron-builder or its bundled helpers.
 
 ```sh
 sh bin/install-nfpm.sh
+make build-fast
 make package-linux
 ```
 
-To reuse a staged build from this revision, run `bun bin/package-linux.ts`. The
-driver only accepts nFPM 2.49.0 at `target/bin/nfpm`, installed from a
+To reuse a staged build from this revision, skip `make build-fast`. The driver
+only accepts nFPM 2.49.0 at `target/bin/nfpm`, installed from a
 checksum-verified archive. It ignores other copies on `PATH`. If
 `/usr/bin/hyper` already points at the bundled script, start-up leaves
 `/usr/local/bin` alone so uninstall removes the CLI.
@@ -1612,11 +1614,14 @@ formats on clean systems whenever either dependency list changes.
 The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
 takes the version from `app/package.json`. nFPM encodes the prerelease
 separator as a tilde for package ordering. Both formats install the staged tree
-in `/opt/Hyper` and a desktop entry declaring the SSH URL scheme. The build
-uses the same `app-builder-bin` icon conversion as electron-builder for 16, 32,
-48, 64, 128, 256, 512 and 1,024 pixels. It also includes the 96-pixel PNG. A
-package-owned `/usr/bin/hyper` link replaces install and removal scripts. This
-leaves user-managed links in `/usr/local/bin` alone.
+in `/opt/Hyper` and a desktop entry declaring the SSH URL scheme. The manifest
+uses the checked-in desktop icons in `build/linux/icons` and the 96-pixel PNG in
+`app/static`. The Linux set preserves the bytes from the previous export of
+`build/icon.icns`. Packaging needs no icon converter. When changing the
+artwork, refresh the 16, 32, 48, 64, 128, 256, 512 and 1,024 pixel PNG files
+together and compare both archives. A package-owned `/usr/bin/hyper` link
+replaces install and removal scripts. This leaves user-managed links in
+`/usr/local/bin` alone.
 
 The archive test supplies manual evidence outside CI. Install `dpkg-deb`, `rpm`,
 `rpm2cpio`, `cpio`, GNU diffutils and desktop-file-utils. Run the following
