@@ -37,6 +37,25 @@ const deferred = () => {
   return {promise, release: () => resolve?.()};
 };
 
+function expectInvalidEntries(notices: PluginNotice[]) {
+  expect(notices.map(({body}) => body)).toEqual([
+    'Plugin missing failed to load its renderer.mjs. Check Developer Tools for details.',
+    'Plugin named renderer.mjs must export a default decorator object. Check Developer Tools for details.',
+    'Plugin invalid renderer.mjs must export a default decorator object. Check Developer Tools for details.'
+  ]);
+  expect(notices[0]?.details?.error).toBeInstanceOf(Error);
+}
+
+function initialEntries(root: string, marker: string) {
+  const hook = `export default {decorateTerm(Component){globalThis.${marker}.push('old'); return Component;}};`;
+  return [
+    makeEntry(root, 'missing'),
+    makeEntry(root, 'named', "export function onRendererWindow(win){win.__rendererDecoratorHooks.push('named');}"),
+    makeEntry(root, 'invalid', 'export default 7;'),
+    makeEntry(root, 'active', hook)
+  ];
+}
+
 test('decorator reload stages a complete batch and preserves active hooks while importing', async () => {
   const root = mkdtempSync(paths.join(tmpdir(), 'renderer-decorators-'));
   const marker = '__rendererDecoratorHooks';
@@ -49,14 +68,12 @@ test('decorator reload stages a complete batch and preserves active hooks while 
 
   try {
     Reflect.set(globalThis, marker, hooks);
-    const hook = `export default {decorateTerm(Component){globalThis.${marker}.push('old'); return Component;}};`;
-    currentEntries = [
-      makeEntry(root, 'missing'),
-      makeEntry(root, 'named', "export function onRendererWindow(win){win.__rendererDecoratorHooks.push('named');}"),
-      makeEntry(root, 'invalid', 'export default 7;'),
-      makeEntry(root, 'active', hook)
-    ];
-    installPluginMocks(() => currentEntries, notices);
+    currentEntries = initialEntries(root, marker);
+    let unavailable = false;
+    installPluginMocks(() => {
+      if (unavailable) throw new TypeError(root);
+      return currentEntries;
+    }, notices);
 
     const plugins = await import('../../lib/utils/plugins');
     const renderTerm = () => {
@@ -68,12 +85,7 @@ test('decorator reload stages a complete batch and preserves active hooks while 
     await plugins.loadDecorators();
     renderTerm();
     expect(hooks).toEqual(['old']);
-    expect(notices.map(({body}) => body)).toEqual([
-      'Plugin missing failed to load its renderer.mjs. Check Developer Tools for details.',
-      'Plugin named renderer.mjs must export a default decorator object. Check Developer Tools for details.',
-      'Plugin invalid renderer.mjs must export a default decorator object. Check Developer Tools for details.'
-    ]);
-    expect(notices[0]?.details?.error).toBeInstanceOf(Error);
+    expectInvalidEntries(notices);
     expect(warnings.mock.calls).toContainEqual([
       'Renderer decorator load failed',
       expect.objectContaining({plugin: 'missing', entryUrl: 'file:…/renderer.mjs', category: 'Error'})
@@ -100,6 +112,18 @@ test('decorator reload stages a complete batch and preserves active hooks while 
     reloadGate.release();
     await reload;
     renderTerm();
+    expect(hooks).toEqual(['old', 'new']);
+
+    unavailable = true;
+    await plugins.reload();
+    expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError'}]);
+    expect(notices.at(-1)).toEqual({
+      title: 'Plugin load error',
+      body: 'Cannot refresh browser decorators.',
+      details: undefined
+    });
+    renderTerm();
+    // Reusing the cached component should not run the decorator again.
     expect(hooks).toEqual(['old', 'new']);
   } finally {
     Reflect.deleteProperty(globalThis, marker);

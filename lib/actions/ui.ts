@@ -5,7 +5,8 @@
  * `activateTab` and `selectTabStrip` decide which surface is active, so tab
  * movement includes the settings tab while the terminal keeps its session.
  */
-import {describeOpenFile} from '../transport/file-transport';
+import type {OpenPathResult} from '@shared/ipc/bridge';
+import {inspectOpenPath, openPermittedPath} from '../transport/file-transport';
 import {openPath} from './open-path';
 import {fileInput, queueFile} from './session-file-transport';
 
@@ -229,7 +230,12 @@ export function windowGeometryChange() {
   return refreshFontSmoothing({});
 }
 
-function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch: HyperDispatch) {
+function launchPath(
+  path: string,
+  kind: Parameters<typeof openPath>[1],
+  dispatch: HyperDispatch,
+  createRequestId: () => string
+) {
   const route = openPath(path, kind);
   if (!route.ok) {
     notify('Unable to open file', 'The file name contains a control character or line separator.');
@@ -239,7 +245,7 @@ function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch
     dispatch(requestSession(undefined, {cwd: route.cwd}));
     return;
   }
-  const requestId = crypto.randomUUID();
+  const requestId = createRequestId();
   const input = fileInput(route.path, route.kind);
   queueFile(
     transport,
@@ -250,23 +256,53 @@ function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch
   dispatch(requestSession(undefined, {requestId}));
 }
 
+function fallbackToDefaultSession(result: OpenPathResult, dispatch: HyperDispatch) {
+  if (result.kind === 'described') return;
+  const messages = {
+    'not-permitted': 'The path was not opened by this window.',
+    missing: 'The path no longer exists.',
+    denied: 'The path cannot be accessed.',
+    unavailable: 'The path could not be inspected.'
+  } satisfies Record<Exclude<OpenPathResult['kind'], 'described'>, string>;
+  notify('Unable to open path', messages[result.kind]);
+  dispatch(requestSession());
+}
+
+async function inspectThenOpenPath(path: string, dispatch: HyperDispatch, createRequestId: () => string) {
+  let inspection: OpenPathResult;
+  try {
+    inspection = await inspectOpenPath(path);
+  } catch {
+    fallbackToDefaultSession({kind: 'unavailable'}, dispatch);
+    return;
+  }
+  if (inspection.kind === 'not-permitted') {
+    fallbackToDefaultSession(inspection, dispatch);
+    return;
+  }
+
+  let opened: OpenPathResult;
+  try {
+    opened = await openPermittedPath(path);
+  } catch {
+    fallbackToDefaultSession({kind: 'unavailable'}, dispatch);
+    return;
+  }
+  if (opened.kind !== 'described') {
+    fallbackToDefaultSession(opened, dispatch);
+    return;
+  }
+  const kind = opened.executable ? 'executable-file' : 'regular-file';
+  launchPath(path, opened.directory ? 'directory' : kind, dispatch, createRequestId);
+}
+
 /** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */
-export function openFile(path: string) {
+export function openFile(path: string, createRequestId: () => string = () => crypto.randomUUID()) {
   return (dispatch: HyperDispatch) => {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        void describeOpenFile(path)
-          .catch(() => null)
-          .then((stats) => {
-            if (!stats) {
-              notify('Unable to open path', 'The path could not be inspected.');
-              dispatch(requestSession());
-              return;
-            }
-            const kind = stats.executable ? 'executable-file' : 'regular-file';
-            launchPath(path, stats.directory ? 'directory' : kind, dispatch);
-          });
+        void inspectThenOpenPath(path, dispatch, createRequestId);
       }
     });
   };

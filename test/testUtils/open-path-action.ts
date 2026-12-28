@@ -14,11 +14,10 @@ import {createTransportMock} from './transport-mock';
 export const {transportMock, state, resetTransportMock} = createTransportMock();
 export const notification = mock((_title: string, _body: string) => {});
 registerModuleMock('../../lib/transport/window-bridge', () => ({
+  subscribeWindowChanges: () => () => {},
   bridge: () => ({
-    describeOpenFile: async (path: string) => {
-      const result = await describeOpenFile(path);
-      return result.kind === 'described' ? {directory: result.directory, executable: result.executable} : null;
-    },
+    inspectOpenPath: (path: string) => describeOpenFile(path),
+    openPermittedPath: (path: string) => describeOpenFile(path),
     onConfig: () => () => {},
     onPlugins: () => () => {}
   }),
@@ -40,7 +39,7 @@ export async function createOpenStore(): Promise<Store<HyperState, HyperActions>
 }
 
 /** Example: await openThroughStore(directory) waits for the launch or refusal after stat. */
-export async function openThroughStore(path: string) {
+export async function openThroughStore(path: string, createRequestId?: () => string) {
   const store = await createOpenStore();
   const {openFile} = await import('../../lib/actions/ui');
   const {promise, resolve} = Promise.withResolvers<void>();
@@ -48,7 +47,7 @@ export async function openThroughStore(path: string) {
   transportMock.on('new', launched);
   notification.mockImplementation(launched);
   try {
-    store.dispatch(openFile(path));
+    store.dispatch(openFile(path, createRequestId));
     await promise;
   } finally {
     transportMock.off('new', launched);

@@ -44,6 +44,7 @@ import Notification from '../components/notification';
 import {getConfig as getRendererConfig, subscribe as subscribeRendererConfig} from './config';
 import notify from './notify';
 import {
+  errorCategory,
   reportDecoratorFailure,
   serialDecoratorLoader,
   stageDecorators,
@@ -89,14 +90,22 @@ type PluginHook = ((...args: unknown[]) => PluginHookResult) & {
   _pluginName?: string;
   _pluginVersion?: string | null;
 };
-type BrowserPluginModule = hyperPlugin & {
-  decorateNotification?: PluginHook;
-  decorateSearchBox?: PluginHook;
-  decorateSplitPane?: PluginHook;
-  decorateTabs?: PluginHook;
-  decorateTerm?: PluginHook;
-  decorateTermGroup?: PluginHook;
-};
+const componentHooks = [
+  'decorateHeader',
+  'decorateHyper',
+  'decorateNotification',
+  'decorateNotifications',
+  'decorateSearchBox',
+  'decorateSettings',
+  'decorateSplitPane',
+  'decorateTab',
+  'decorateTabs',
+  'decorateTerm',
+  'decorateTermGroup',
+  'decorateTerms'
+] as const;
+type ComponentHook = (typeof componentHooks)[number];
+type BrowserPluginModule = hyperPlugin & Partial<Record<ComponentHook, PluginHook>>;
 
 import {readWindow, hasBridge} from '../transport/window-bridge';
 let modules: StagedDecorator<BrowserPluginModule>[] = [];
@@ -130,29 +139,8 @@ const isRenderableComponent = <P>(value: unknown): value is React.ComponentClass
 };
 
 const rendererDecorator = (mod: BrowserPluginModule, method: string): PluginHook | undefined => {
-  switch (method) {
-    case 'decorateNotification': {
-      return mod.decorateNotification;
-    }
-    case 'decorateSearchBox': {
-      return mod.decorateSearchBox;
-    }
-    case 'decorateSplitPane': {
-      return mod.decorateSplitPane;
-    }
-    case 'decorateTabs': {
-      return mod.decorateTabs;
-    }
-    case 'decorateTerm': {
-      return mod.decorateTerm;
-    }
-    case 'decorateTermGroup': {
-      return mod.decorateTermGroup;
-    }
-    default: {
-      return undefined;
-    }
-  }
+  const key = componentHooks.find((hook) => hook === method);
+  return key ? mod[key] : undefined;
 };
 
 const resolveRuntimePluginSettings = (manifest: RuntimePluginManifest) => {
@@ -512,13 +500,15 @@ const registerPluginHooks = (mod: hyperPlugin, pluginName: string, pluginVersion
   });
 
   registerDeprecatedHooks(mod);
-  registerSimpleHooks(mod);
-  registerConnectorHooks(mod);
 
   if (mod.onRendererWindow) {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-call
     mod.onRendererWindow(globalThis);
   }
+
+  // Publish the hooks only after the plug-in has initialized successfully.
+  registerSimpleHooks(mod);
+  registerConnectorHooks(mod);
 
   if (isFunction(mod.getTabDecorationProviders)) {
     try {
@@ -580,7 +570,10 @@ export const loadDecorators = serialDecoratorLoader(async () => {
 
 /** Example: await reload() to observe the newly committed component cache. */
 export function reload() {
-  return loadDecorators().catch(() => notify('Plugin load error', 'Cannot refresh browser decorators.'));
+  return loadDecorators().catch((error: unknown) => {
+    console.warn('Renderer decorator reload failed', {category: errorCategory(error)});
+    notify('Plugin load error', 'Cannot refresh browser decorators.');
+  });
 }
 
 export const subscribeTabDecorationUpdates = (listener: () => void) => {
@@ -743,8 +736,8 @@ export function connect<StateProps extends Record<string, unknown>, DispatchProp
 }
 
 const decorateReducer: DecorateReducer = <T extends keyof typeof reducersDecorators>(name: T, fn: any) => {
-  const reducers = reducersDecorators[name];
   return (state: any, action: any) => {
+    const reducers = reducersDecorators[name];
     // eslint-disable-next-line @typescript-eslint/no-unsafe-call
     let state_ = fn(state, action);
 

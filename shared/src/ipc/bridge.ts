@@ -2,6 +2,13 @@
 import type {IpcCommands, MainEvents} from '../types/common';
 
 export type Unsubscribe = () => void;
+export type OpenPathResult =
+  | Readonly<{kind: 'described'; directory: boolean; executable: boolean}>
+  | Readonly<{kind: 'not-permitted'}>
+  | Readonly<{kind: 'missing'}>
+  | Readonly<{kind: 'denied'}>
+  | Readonly<{kind: 'unavailable'}>;
+
 export type RendererBridge = {
   readonly commands: {
     [K in keyof IpcCommands]: (...args: Parameters<IpcCommands[K]>) => Promise<ReturnType<IpcCommands[K]>>;
@@ -22,5 +29,6 @@ export type RendererBridge = {
   readonly onPlugins: (fn: () => void) => Unsubscribe;
   readonly zoomWindows: () => void;
   readonly readBell: () => Promise<string | null>;
-  readonly describeOpenFile: (path: string) => Promise<{directory: boolean; executable: boolean} | null>;
+  readonly inspectOpenPath: (path: string) => Promise<OpenPathResult>;
+  readonly openPermittedPath: (path: string) => Promise<OpenPathResult>;
 };

@@ -17,6 +17,8 @@ const snapshot = z.object({
   deprecated: ipcResponseSchemas.getDeprecatedConfig
 });
 
+// Electron loads this module in each renderer document, so validated bootstrap
+// state remains local to that document's module graph.
 let current: z.infer<typeof snapshot> | undefined;
 const invalidate = () => {
   current = undefined;
@@ -86,3 +88,20 @@ export const windowPort = {
     events[ev as keyof MainEvents](data);
   }
 };
+
+/** Example: apply the configured zoom to the application windows after a settings refresh. */
+export const zoomWindows = () => bridge().zoomWindows();
+
+/** Example: enable renderer output diagnostics only when the preload opts in. */
+export const debugOutputEnabled = () => bridge().debugOutput;
+
+/** Example: invoke the returned function to detach both subscriptions. */
+export function subscribeWindowChanges(fn: () => void) {
+  const api = bridge();
+  const config = api.onConfig(fn);
+  const plugins = api.onPlugins(fn);
+  return () => {
+    config();
+    plugins();
+  };
+}

@@ -2,7 +2,13 @@
 import type {IpcCommands} from '@shared/types/common';
 import {z} from 'zod';
 
-type Channel = keyof IpcCommands | 'window:bootstrap' | 'window:bell' | 'window:openFile' | 'window:event';
+type Channel =
+  | keyof IpcCommands
+  | 'window:bootstrap'
+  | 'window:bell'
+  | 'window:inspectOpenPath'
+  | 'window:openPermittedPath'
+  | 'window:event';
 type Category =
   | 'unregistered-document'
   | 'invalid-arguments'

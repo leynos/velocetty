@@ -2,6 +2,8 @@
  * @file Check the isolated preload and IPC schema contracts during type checking.
  * The type-only reference includes the preload implementation without running Electron.
  */
+import type {IpcMain} from 'electron';
+import {rendererRequests} from '../../app/renderer-requests';
 import {expect, test} from 'bun:test';
 import type {RendererBridge} from '@shared/ipc/bridge';
 import {asSessionId, type IpcCommands, type MainEvents} from '@shared/types/common';
@@ -29,8 +31,22 @@ function contract(bridge: RendererBridge, preload: Preload) {
   return {getPaths, incomplete, invalid, preload};
 }
 
+function handlerContract(ipc: IpcMain) {
+  const requests = rendererRequests(ipc);
+  requests.handle('clipboard.writeText', (_event, text: string) => {
+    void text;
+  });
+  // @ts-expect-error Unknown channels are outside the command registry.
+  requests.handle('clipboard.unknown', () => {});
+  // @ts-expect-error Clipboard text must be a string.
+  requests.handle('clipboard.writeText', (_event, _text: number) => {});
+  // @ts-expect-error A text read cannot return a number.
+  requests.handle('clipboard.readText', () => 123);
+}
+
 test('the command and schema keys match the isolated preload contract', () => {
   expect([commandsMatch, schemasMatch]).toEqual([true, true]);
   expect(requestSchemas).toHaveProperty('getPaths');
   void contract;
+  void handlerContract;
 });

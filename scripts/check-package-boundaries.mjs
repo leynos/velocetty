@@ -3,6 +3,7 @@
 import {readdirSync, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import {extractDynamicImportSpecifier} from './dynamic-imports.mjs';
 import {findNativePackages, isPrivilegedRendererImport} from './native-packages.mjs';
 
 const rootDir = process.cwd();
@@ -180,38 +181,6 @@ const isTypeOnlyStaticImportOrExport = (node) => {
 };
 
 /**
- * Whether a call is a dynamic `import()`, with or without an import attribute.
- *
- * `import('x')` and `import('x', {with: {type: 'json'}})` both name their
- * module in the first argument; the two-argument form must not be skipped.
- */
-const isDynamicImportCall = (node) =>
-  ts.isCallExpression(node) &&
-  node.arguments.length > 0 &&
-  node.arguments.length <= 2 &&
-  node.expression.kind === ts.SyntaxKind.ImportKeyword;
-
-/** Whether a call is a single-argument `require('x')` from CommonJS. */
-const isCommonJsRequireCall = (node) =>
-  ts.isCallExpression(node) &&
-  node.arguments.length === 1 &&
-  ts.isIdentifier(node.expression) &&
-  node.expression.text === 'require';
-
-const extractDynamicImportSpecifier = (node) => {
-  if (!isDynamicImportCall(node) && !isCommonJsRequireCall(node)) {
-    return null;
-  }
-
-  const [firstArgument] = node.arguments;
-  if (!ts.isStringLiteralLike(firstArgument)) {
-    return null;
-  }
-
-  return firstArgument.text;
-};
-
-/**
  * Records a specifier when the node named one, keeping its type-only flag.
  *
  * Extraction returns `null` for calls and declarations that name no module, so
@@ -230,19 +199,19 @@ const handleImportExportNode = (node, imports) => {
 };
 
 /** Records the specifier of a dynamic `import()` call, if it names one. */
-const handleCallExpressionNode = (node, imports) => {
-  const dynamicImportSpecifier = extractDynamicImportSpecifier(node);
+const handleCallExpressionNode = (node, imports, file) => {
+  const dynamicImportSpecifier = extractDynamicImportSpecifier(node, file);
   pushSpecifierIfPresent(imports, dynamicImportSpecifier);
 };
 
-const readImports = (filePath) => {
+const readImports = (filePath, relativePath) => {
   const source = readFileSync(filePath, 'utf8');
   const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
   const imports = [];
 
   const visit = (node) => {
     handleImportExportNode(node, imports);
-    handleCallExpressionNode(node, imports);
+    handleCallExpressionNode(node, imports, relativePath);
 
     ts.forEachChild(node, visit);
   };
@@ -347,8 +316,12 @@ for (const roots of Object.values(layerDefinitions)) {
 
       const rules = layerRules[layer];
       const relativePath = toNormalizedRelativePath(filePath);
-      for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath)) {
-        if (relativePath.startsWith('lib/') && isPrivilegedRendererImport(importSpecifier, nativePackages)) {
+      for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath, relativePath)) {
+        if (
+          relativePath.startsWith('lib/') &&
+          (importSpecifier === '<computed renderer import>' ||
+            isPrivilegedRendererImport(importSpecifier, nativePackages))
+        ) {
           violations.push({file: relativePath, importSpecifier, layer, reason: 'privileged renderer import'});
           continue;
         }

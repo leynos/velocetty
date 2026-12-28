@@ -2,7 +2,7 @@
 import {z} from 'zod';
 import type {IpcCommands} from '@shared/types/common';
 
-export const openFileArguments = z.tuple([
+export const openPathArguments = z.tuple([
   z
     .string()
     .min(1)

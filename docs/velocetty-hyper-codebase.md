@@ -77,13 +77,13 @@ Velocetty addresses critical gaps in the terminal emulator market:
 
 ##### Value Proposition Matrix
 
-| Dimension           | Current State (Hyper)                  | Velocetty Enhancement                          |
-| ------------------- | -------------------------------------- | ---------------------------------------------- |
-| **Performance**     | WebGL rendering with 16-terminal limit | Intelligent WebGL allocation for visible panes |
-| **Configuration**   | JSON format (v4)                       | JSON5 with comments and improved tooling       |
-| **Architecture**    | IPC-dependent Electron model           | Cleaner frontend/backend separation            |
-| **Tab UI**          | Basic decoration hooks                 | Normalized, stable tab handle API              |
-| **Plugin Security** | Full trust, in-process                 | Exploration of sandboxing options              |
+| Dimension           | Current State (Hyper)                                        | Velocetty Enhancement                                           |
+| ------------------- | ------------------------------------------------------------ | --------------------------------------------------------------- |
+| **Performance**     | WebGL rendering with 16-terminal limit                       | Intelligent WebGL allocation for visible panes                  |
+| **Configuration**   | JSON format (v4)                                             | JSON5 with comments and improved tooling                        |
+| **Architecture**    | IPC-dependent Electron model                                 | Cleaner frontend/backend separation                             |
+| **Tab UI**          | Basic decoration hooks                                       | Normalized, stable tab handle API                               |
+| **Plugin Security** | Full-trust main hooks and shared-document browser decorators | Renderer isolation exists; per-plugin isolation is still absent |
 
 ______________________________________________________________________
 
@@ -456,16 +456,16 @@ flowchart TB
 
 ##### Explicitly excluded features
 
-| Feature                               | Rationale                                               | Future Consideration          |
-| ------------------------------------- | ------------------------------------------------------- | ----------------------------- |
-| **Remote Frontend Architecture**      | Requires significant architectural changes to IPC model | Planned for Velocetty roadmap |
-| **Protobuf/WebSocket Communications** | Dependent on remote frontend work                       | Post-MVP consideration        |
-| **Tauri Migration**                   | Major platform shift requiring ecosystem adaptation     | Under evaluation              |
-| **Plugin Sandboxing**                 | Conflicts with current full-trust execution model       | Design challenge to address   |
-| **Mobile Applications**               | Electron-based architecture not suitable for mobile     | Not planned                   |
-| **Cloud Configuration Sync**          | Requires backend infrastructure                         | Out of initial scope          |
-| **Integrated SSH Key Management**     | Security complexity, existing tools sufficient          | Not planned                   |
-| **Built-in Multiplexer (tmux-like)**  | Scope creep, users have existing solutions              | Not planned                   |
+| Feature                               | Rationale                                                | Future Consideration                      |
+| ------------------------------------- | -------------------------------------------------------- | ----------------------------------------- |
+| **Remote Frontend Architecture**      | Requires significant architectural changes to IPC model  | Planned for Velocetty roadmap             |
+| **Protobuf/WebSocket Communications** | Dependent on remote frontend work                        | Post-MVP consideration                    |
+| **Tauri Migration**                   | Major platform shift requiring ecosystem adaptation      | Under evaluation                          |
+| **Plugin Sandboxing**                 | Browser decorators share one sandboxed terminal document | Per-plugin isolation remains out of scope |
+| **Mobile Applications**               | Electron-based architecture not suitable for mobile      | Not planned                               |
+| **Cloud Configuration Sync**          | Requires backend infrastructure                          | Out of initial scope                      |
+| **Integrated SSH Key Management**     | Security complexity, existing tools sufficient           | Not planned                               |
+| **Built-in Multiplexer (tmux-like)**  | Scope creep, users have existing solutions               | Not planned                               |
 
 ##### Future phase considerations
 
@@ -1215,11 +1215,11 @@ ______________________________________________________________________
 | **Performance Criteria** | Total plugin load time < 500ms                                                                                 |
 | **Data Requirements**    | Plugin modules in `~/.config/Hyper/plugins/`                                                                   |
 
-| Validation Category       | Rules                                                            |
-| ------------------------- | ---------------------------------------------------------------- |
-| **Business Rules**        | Local plugins take precedence; plugins loaded in order specified |
-| **Data Validation**       | Plugin must export valid hook functions                          |
-| **Security Requirements** | Full-trust execution model (no sandboxing)                       |
+| Validation Category       | Rules                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| **Business Rules**        | Local plugins take precedence; plugins loaded in order specified                 |
+| **Data Validation**       | Plugin must export valid hook functions                                          |
+| **Security Requirements** | Main-process hooks are full-trust; renderer decorators use the restricted bridge |
 
 ##### F-005-RQ-004: UI decoration hooks
 
@@ -1452,13 +1452,13 @@ ______________________________________________________________________
 
 #### 2.4.4 Plugin/extension system (F-005)
 
-| Consideration                  | Details                                                                                                                                              |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Technical Constraints**      | Full-trust execution model means plugins can access all process capabilities; no sandboxing available; plugins are Node.js modules loaded in-process |
-| **Performance Requirements**   | Total plugin load time < 500ms; decoration functions should not block render                                                                         |
-| **Scalability Considerations** | Plugin count impacts startup time; plugin compatibility across Electron versions                                                                     |
-| **Security Implications**      | Plugins have full access to file system, network, and process; users must trust plugin authors; no capability-based permissions                      |
-| **Maintenance Requirements**   | 40+ hooks must remain stable for ecosystem compatibility; breaking changes require major version                                                     |
+| Consideration                  | Details                                                                                                                            |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Technical Constraints**      | Main-process hooks retain application privileges; browser decorators run in a sandboxed renderer and use named preload operations  |
+| **Performance Requirements**   | Total plugin load time < 500ms; decoration functions should not block render                                                       |
+| **Scalability Considerations** | Plugin count impacts startup time; plugin compatibility across Electron versions                                                   |
+| **Security Implications**      | Main-process hooks have application privileges; renderer decorators share document capabilities and must come from trusted authors |
+| **Maintenance Requirements**   | 40+ hooks must remain stable for ecosystem compatibility; breaking changes require major version                                   |
 
 #### 2.4.5 Performance optimization (F-012)
 
@@ -1744,13 +1744,12 @@ current.
 
 ##### IPC communication layer
 
-| Package            | Version | Purpose                                                 |
-| ------------------ | ------- | ------------------------------------------------------- |
-| `@electron/remote` | 2.1.2   | Enables renderer process access to main process modules |
+| Layer        | Version | Purpose                                                       |
+| ------------ | ------- | ------------------------------------------------------------- |
+| Electron IPC | 40.2.1  | Named preload operations with main-process request validation |
 
-**Architectural Note**: The `@electron/remote` package facilitates the
-communication pattern between processes, though its use is being deprecated in
-favour of explicit IPC messaging for security reasons.
+The renderer uses the typed `RendererBridge` contract and named preload
+operations. It does not receive `ipcRenderer` or main-process module access.
 
 #### 3.2.2 UI framework stack
 
@@ -1957,7 +1956,6 @@ The root `package.json` defines development-time dependencies and build tools:
 
 ```text
 Root Dependencies (package.json):
-├── @electron/remote: 2.1.2
 ├── @react-icons/all-files: 4.1.0
 ├── @redux-devtools/extension: ^3.3.0
 ├── react: 19.2.4
@@ -1984,7 +1982,6 @@ application:
 ```text
 Runtime Dependencies (app/package.json):
 ├── @babel/parser: 7.24.4
-├── @electron/remote: 2.1.2
 ├── ast-types: ^0.16.1
 ├── async-retry: 1.3.3
 ├── chokidar: ^3.6.0
@@ -2011,11 +2008,11 @@ Optional Dependencies:
 
 #### 3.3.5 Security considerations
 
-| Consideration              | Mitigation                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------- |
-| **Supply Chain Risk**      | Dependency audit via `bun run audit` (wrapper for `bun audit`) in CI pipeline |
-| **Native Module Security** | `node-pty` executes with user privileges; no elevation by default             |
-| **Plugin Trust Model**     | Plugins are full-trust Node.js modules with unrestricted access               |
+| Consideration              | Mitigation                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| **Supply Chain Risk**      | Dependency audit via `bun run audit` (wrapper for `bun audit`) in CI pipeline  |
+| **Native Module Security** | `node-pty` executes with user privileges; no elevation by default              |
+| **Plugin Trust Model**     | Main-process hooks are full-trust; renderer decorators use a restricted bridge |
 
 ### 3.4 Third-party services
 
@@ -2415,12 +2412,12 @@ flowchart TB
 
 #### 3.7.4 Security considerations
 
-| Consideration                   | Current State                                   | Mitigation                                   |
-| ------------------------------- | ----------------------------------------------- | -------------------------------------------- |
-| **Electron upgrade trajectory** | Electron 40 baseline adopted                    | Keep Electron 40 patch releases current      |
-| **Plugin Trust Model**          | Full-trust execution (no sandboxing)            | User education; future sandbox consideration |
-| **IPC Security**                | `@electron/remote` enables cross-process access | Migrate to explicit IPC messaging            |
-| **Native Module Access**        | `node-pty` has full system access               | Runs with user privileges only               |
+| Consideration                   | Current State                                                                                   | Mitigation                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| **Electron upgrade trajectory** | Electron 40 baseline adopted                                                                    | Keep Electron 40 patch releases current                              |
+| **Plugin Trust Model**          | Main-process hooks remain full-trust; renderer plug-ins use a sandboxed window and named bridge | Install trusted plug-ins; decorators still share window capabilities |
+| **IPC Security**                | Main validates the registered document, frame, command and payload                              | Keep the typed preload contract and IPC schemas aligned              |
+| **Native Module Access**        | `node-pty` has full system access                                                               | Runs with user privileges only                                       |
 
 ### 3.8 Technology stack summary
 
@@ -2447,12 +2444,12 @@ flowchart TB
 
 #### 3.8.3 Technical debt and future considerations
 
-| Item                           | Priority | Description                                               |
-| ------------------------------ | -------- | --------------------------------------------------------- |
-| **Electron Upgrade**           | Critical | Electron 40 baseline adopted; keep patch releases current |
-| **xterm.js Package Migration** | Medium   | Migrate from `xterm` to scoped `@xterm/*` packages        |
-| **IPC Modernization**          | Medium   | Replace `@electron/remote` with explicit IPC              |
-| **Plugin Sandboxing**          | Low      | Investigate capability-based plugin permissions           |
+| Item                           | Priority | Description                                                     |
+| ------------------------------ | -------- | --------------------------------------------------------------- |
+| **Electron Upgrade**           | Critical | Electron 40 baseline adopted; keep patch releases current       |
+| **xterm.js Package Migration** | Medium   | Migrate from `xterm` to scoped `@xterm/*` packages              |
+| **IPC Contract Alignment**     | Medium   | Keep bridge types, preload operations and main handlers aligned |
+| **Plugin Sandboxing**          | Low      | Investigate capability-based plugin permissions                 |
 
 ______________________________________________________________________
 
@@ -2527,7 +2524,6 @@ flowchart TB
     subgraph MainProcessInit["Main Process Initialization"]
         CLICheck{{"CLI Arguments<br/>Check"}}
         HelpVersion["Display Help/Version"]
-        RemoteInit["Initialize @electron/remote"]
         ConfigSetup["Configuration Setup<br/>app/config.ts"]
         AppReady{{"Electron<br/>app.ready?"}}
     end
@@ -2566,8 +2562,7 @@ flowchart TB
     Launch --> CLICheck
     CLICheck -->|"--help/-v/--version"| HelpVersion
     HelpVersion --> EndEarly([Exit])
-    CLICheck -->|"Normal Start"| RemoteInit
-    RemoteInit --> ConfigSetup
+    CLICheck -->|"Normal Start"| ConfigSetup
     ConfigSetup --> AppReady
     AppReady -->|"Not Ready"| AppReady
     AppReady -->|"Ready"| DevTools
@@ -2795,8 +2790,9 @@ flowchart TB
 
 #### 4.2.1 IPC/RPC communication flow
 
-The IPC bridge facilitates all communication between the Electron main process
-and renderer processes using a typed RPC abstraction.
+The IPC bridge carries typed RPC events between the Electron main and renderer
+processes. Renderer code calls the named `RendererBridge` exposed by the
+sandboxed preload; only the preload uses Electron's `ipcRenderer` API.
 
 ```mermaid
 flowchart TB
@@ -2811,8 +2807,8 @@ flowchart TB
     end
     
     subgraph IPCBridge["Electron IPC Bridge"]
-        IPCRenderer["ipcRenderer"]
-        IPCMain["ipcMain"]
+        ElectronTransport["Electron IPC transport<br/>(main and preload)"]
+        PreloadBridge["Named RendererBridge"]
     end
     
     subgraph RendererProcess["Renderer Process (lib/utils/rpc.ts)"]
@@ -2837,14 +2833,16 @@ flowchart TB
     GenerateUUID --> RegisterIPCMain
     RegisterIPCMain --> OnDidFinish
     OnDidFinish --> SendInit
-    SendInit -->|"ipcRenderer.send"| IPCRenderer
-    IPCRenderer --> ReceiveInit
+    SendInit -->|"webContents.send"| ElectronTransport
+    ElectronTransport --> PreloadBridge
+    PreloadBridge --> ReceiveInit
     ReceiveInit --> StoreRPCId
     StoreRPCId --> SubscribeChannel
     SubscribeChannel --> ReEmitEvents
     
-    MainEmit -->|"webContents.send"| IPCRenderer
-    IPCRenderer --> ReEmitEvents
+    MainEmit --> ElectronTransport
+    ElectronTransport --> PreloadBridge
+    PreloadBridge --> ReEmitEvents
     ReEmitEvents --> ReadyHandler
     ReEmitEvents --> SessionAddHandler
     ReEmitEvents --> SessionDataHandler
@@ -2853,8 +2851,9 @@ flowchart TB
     ReEmitEvents --> WindowHandlers
     ReEmitEvents --> UpdateHandlers
     
-    RendererEmit --> IPCMain
-    IPCMain --> MainReceive
+    RendererEmit --> PreloadBridge
+    PreloadBridge --> ElectronTransport
+    ElectronTransport --> MainReceive
 ```
 
 ##### Key RPC events
@@ -3759,7 +3758,7 @@ sequenceDiagram
     
     Batcher->>Main: Flush with UID Prefix
     Main->>IPC: session data Event
-    IPC->>Renderer: Receive via ipcRenderer
+    IPC->>Renderer: Preload forwards through RendererBridge
     Renderer->>Middleware: SESSION_PTY_DATA Action
     
     Note over Middleware: Route output and acknowledge parser progress
@@ -3791,7 +3790,7 @@ sequenceDiagram
     Main->>BW: Create BrowserWindow
     BW-->>Main: Window Instance
     Main->>RPC: Create RPC Channel (UUID)
-    Main->>BW: Enable @electron/remote
+    BW->>Renderer: Run sandboxed preload with named bridge
     Main->>BW: Load index.html
     
     BW->>Renderer: did-finish-load
@@ -4083,11 +4082,11 @@ flowchart TB
 
 | Component Name                                            | Primary Responsibility                                     | Key Dependencies                                  | Integration Points                        |
 | --------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
-| Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing   | `@electron/remote`, config module, plugins module | IPC bridge, OS event handlers             |
+| Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing   | typed IPC handlers, config module, plugins module | IPC bridge, OS event handlers             |
 | Configuration System (`app/config/`)                      | JSON config loading, schema validation, hot-reload         | chokidar, electron-store, fs-extra                | Plugin decoration, renderer bridge        |
 | Session Manager (`app/session.ts`)                        | PTY lifecycle and shell spawning                           | node-pty 1.1.0                                    | RPC to renderer, plugin env hooks         |
 | PTY Data Batcher (`app/session-data-batcher.ts`)          | UTF-8 decoding and IPC batching                            | StringDecoder                                     | Session output channel                    |
-| RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                      | Electron ipcMain/ipcRenderer, uuid                | All cross-process communication           |
+| RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                      | Main IPC handlers, renderer window bridge, uuid   | All cross-process communication           |
 | Plugin Manager (`app/plugins.ts`, `lib/utils/plugins.ts`) | Extension loading, decoration, lifecycle hooks             | electron-store, Module._load patching             | Both processes, all extensible components |
 | Redux Store (`lib/store/`)                                | Centralized renderer state management                      | Redux 5.0.1, redux-thunk, seamless-immutable      | React containers, plugin middleware       |
 | Terminal Component (`lib/components/term.tsx`)            | xterm.js hosting, addon management, WebGL/Canvas rendering | xterm.js 5.3.0, WebGL/Canvas addons               | Redux state, session data stream          |
@@ -4226,7 +4225,7 @@ ______________________________________________________________________
 
 - Process CLI arguments (`--help`, `-v`, `--version`)
 
-- Initialize `@electron/remote` module before window creation
+- Register main-process IPC handlers before the renderer requests them
 
 - Create and manage BrowserWindow instances
 
@@ -4240,7 +4239,7 @@ ______________________________________________________________________
 
 - Electron 40.2.1 (Chromium 144.0.7559.111, Node.js 24.11.1)
 
-- `@electron/remote` 2.1.2 for cross-process module access
+- Typed IPC contracts and a restricted preload for renderer access
 
 - TypeScript (tsgo 7.0.0-dev.20260128.1) with strict mode
 
@@ -4678,15 +4677,15 @@ ______________________________________________________________________
 
 #### 5.3.1 Architecture style decisions
 
-| Decision          | Choice               | Rationale                                                               | Tradeoffs                                                                          |
-| ----------------- | -------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Application Shell | Electron 40.2.1      | Cross-platform desktop with web tech UI; deep codebase integration      | Larger binary (~100MB), Chromium memory overhead, current baseline on ADR-004 path |
-| Process Model     | Main/Renderer split  | Security isolation, native access in main, web UI in renderer           | IPC overhead, state synchronization complexity                                     |
-| UI Framework      | React 19.2.4         | Component composition model enables plugin decoration pattern           | Bundle size, rendering overhead vs. native UI                                      |
-| State Management  | Redux 5.0.1          | Predictable state, plugin middleware integration, time-travel debugging | Boilerplate, performance overhead for high-frequency updates                       |
-| Terminal Engine   | xterm.js 5.3.0       | Mature ecosystem, WebGL support, addon architecture                     | Browser-based limitations, no native text rendering                                |
-| IPC Optimization  | Custom data batching | Reduce serialization overhead, align with frame timing                  | Added complexity, latency tradeoff                                                 |
-| Plugin Model      | Full trust execution | Maximum extensibility, React/Redux composition                          | Security risk, no sandboxing                                                       |
+| Decision          | Choice                                                                | Rationale                                                               | Tradeoffs                                                                          |
+| ----------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Application Shell | Electron 40.2.1                                                       | Cross-platform desktop with web tech UI; deep codebase integration      | Larger binary (~100MB), Chromium memory overhead, current baseline on ADR-004 path |
+| Process Model     | Main/Renderer split                                                   | Security isolation, native access in main, web UI in renderer           | IPC overhead, state synchronization complexity                                     |
+| UI Framework      | React 19.2.4                                                          | Component composition model enables plugin decoration pattern           | Bundle size, rendering overhead vs. native UI                                      |
+| State Management  | Redux 5.0.1                                                           | Predictable state, plugin middleware integration, time-travel debugging | Boilerplate, performance overhead for high-frequency updates                       |
+| Terminal Engine   | xterm.js 5.3.0                                                        | Mature ecosystem, WebGL support, addon architecture                     | Browser-based limitations, no native text rendering                                |
+| IPC Optimization  | Custom data batching                                                  | Reduce serialization overhead, align with frame timing                  | Added complexity, latency tradeoff                                                 |
+| Plugin Model      | Main hooks are full-trust; renderer decorators use a sandboxed window | Maximum extensibility with an explicit renderer boundary                | Decorators share document capabilities                                             |
 
 #### 5.3.2 Communication pattern decisions
 
@@ -4740,13 +4739,13 @@ flowchart TB
 
 #### 5.3.5 Security mechanism analysis
 
-| Concern            | Current State                    | Risk Level | Mitigation Path                              |
-| ------------------ | -------------------------------- | ---------- | -------------------------------------------- |
-| Electron Version   | 40.2.1 (current baseline)        | **High**   | Keep Electron 40 patch releases current      |
-| Plugin Trust Model | Full trust execution             | **High**   | User education; future sandbox consideration |
-| `@electron/remote` | Enabled for cross-process access | **Medium** | Migrate to explicit IPC messaging            |
-| Node Integration   | Enabled in renderer              | **Medium** | Required for plugin system architecture      |
-| PTY Access         | Full system access               | **Low**    | Runs with user privileges only               |
+| Concern            | Current State                                                                               | Risk Level | Mitigation Path                                        |
+| ------------------ | ------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------ |
+| Electron Version   | 40.2.1 (current baseline)                                                                   | **High**   | Keep Electron 40 patch releases current                |
+| Plugin Trust Model | Main-process plug-ins retain app privileges; renderer decorators share a sandboxed document | **High**   | Install trusted plug-ins; document bridge capabilities |
+| Renderer IPC       | Named preload operations; main validates document, frame and payload                        | **Low**    | Keep schemas and bridge contract aligned               |
+| Node Integration   | Disabled in renderer                                                                        | **Low**    | `terminal-window.ts` enforces `false`                  |
+| PTY Access         | Full system access                                                                          | **Low**    | Runs with user privileges only                         |
 
 ______________________________________________________________________
 
@@ -5207,9 +5206,9 @@ user interactions, and terminal rendering.
 
 ##### IPC bridge architecture
 
-Velocetty implements a custom bidirectional IPC bridge using Electron's
-`ipcMain` and `ipcRenderer` modules, with UUID-keyed channels for window
-isolation.
+Velocetty implements a custom bidirectional IPC bridge using UUID-keyed
+channels. The main process and sandboxed preload use Electron IPC; renderer
+code calls the named `RendererBridge` exposed by preload.
 
 ```mermaid
 sequenceDiagram
@@ -6000,12 +5999,12 @@ with persisting command history.
 
 ##### 6.2.8.3 Access controls
 
-| Resource                | Access Control            | Implementation                          |
-| ----------------------- | ------------------------- | --------------------------------------- |
-| **Configuration Files** | OS filesystem permissions | Standard Unix/Windows file permissions  |
-| **Plugin Execution**    | Full trust model          | Plugins run with application privileges |
-| **PTY Sessions**        | User privileges           | Shells spawn with current user context  |
-| **electron-store**      | Encrypted storage         | Built-in electron-store encryption      |
+| Resource                | Access Control                                                         | Implementation                                                                 |
+| ----------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Configuration Files** | OS filesystem permissions                                              | Standard Unix/Windows file permissions                                         |
+| **Plugin Execution**    | Main hooks are full-trust; renderer decorators use a restricted bridge | Main hooks have application privileges; decorators share document capabilities |
+| **PTY Sessions**        | User privileges                                                        | Shells spawn with current user context                                         |
+| **electron-store**      | Encrypted storage                                                      | Built-in electron-store encryption                                             |
 
 ______________________________________________________________________
 
@@ -6300,14 +6299,14 @@ Unlike web services that expose REST/GraphQL endpoints, Velocetty operates as a
 single-user desktop application. Traditional API design concepts require
 reinterpretation:
 
-| Traditional Concept | Velocetty Implementation                            |
-| ------------------- | --------------------------------------------------- |
-| REST Endpoints      | Typed IPC events between processes                  |
-| Authentication      | N/A (single-user local context)                     |
-| Authorization       | Full-trust model within application boundary        |
-| Rate Limiting       | Time-based polling intervals for external services  |
-| API Versioning      | Typed event contracts with backward compatibility   |
-| API Documentation   | TypeScript type definitions (`typings/common.d.ts`) |
+| Traditional Concept | Velocetty Implementation                                                    |
+| ------------------- | --------------------------------------------------------------------------- |
+| REST Endpoints      | Typed IPC events between processes                                          |
+| Authentication      | N/A (single-user local context)                                             |
+| Authorization       | Main hooks are trusted; renderer requests are validated by the main process |
+| Rate Limiting       | Time-based polling intervals for external services                          |
+| API Versioning      | Typed event contracts with backward compatibility                           |
+| API Documentation   | TypeScript type definitions (`typings/common.d.ts`)                         |
 
 ```mermaid
 flowchart TB
@@ -6362,13 +6361,13 @@ communication between the Electron main process and renderer processes.
 
 ##### 6.3.2.1 Protocol specification
 
-| Attribute                 | Specification                          |
-| ------------------------- | -------------------------------------- |
-| **Transport Layer**       | Electron IPC (`ipcMain`/`ipcRenderer`) |
-| **Channel Isolation**     | 36-character UUID per BrowserWindow    |
-| **Message Format**        | JSON with TypeScript-typed events      |
-| **Communication Pattern** | Bidirectional event-driven             |
-| **Error Handling**        | Destruction guards, null-safe emission |
+| Attribute                 | Specification                                                           |
+| ------------------------- | ----------------------------------------------------------------------- |
+| **Transport Layer**       | Electron IPC (`ipcMain`/preload `ipcRenderer`), behind `RendererBridge` |
+| **Channel Isolation**     | 36-character UUID per BrowserWindow                                     |
+| **Message Format**        | JSON with TypeScript-typed events                                       |
+| **Communication Pattern** | Bidirectional event-driven                                              |
+| **Error Handling**        | Destruction guards, null-safe emission                                  |
 
 ##### Channel initialization sequence
 
@@ -6592,7 +6591,7 @@ sequenceDiagram
     
     Batcher->>Main: Flush with UUID Prefix
     Main->>IPC: emit('session data', batch)
-    IPC->>Renderer: Forward via ipcRenderer
+    IPC->>Renderer: Preload forwards through RendererBridge
     Renderer->>Middleware: Dispatch SESSION_PTY_DATA
     
     Note over Middleware: Ordered output routing and parser acknowledgements
@@ -6920,12 +6919,12 @@ ______________________________________________________________________
 
 ##### 6.3.8.1 Security model
 
-| Aspect                   | Current Implementation               | Risk Level |
-| ------------------------ | ------------------------------------ | ---------- |
-| **Plugin Trust**         | Full-trust execution (no sandboxing) | High       |
-| **IPC Security**         | `@electron/remote` enabled           | Medium     |
-| **External APIs**        | Public endpoints, no authentication  | Low        |
-| **Native Module Access** | node-pty has full system access      | Medium     |
+| Aspect                   | Current Implementation                                                                | Risk Level |
+| ------------------------ | ------------------------------------------------------------------------------------- | ---------- |
+| **Plugin Trust**         | Main-process plug-ins retain app privileges; renderer plug-ins use a sandboxed window | High       |
+| **IPC Security**         | Named preload operations; main validates document, frame and payload                  | Low        |
+| **External APIs**        | Public endpoints, no authentication                                                   | Low        |
+| **Native Module Access** | node-pty has full system access                                                       | Medium     |
 
 ##### 6.3.8.2 Security mitigations
 
@@ -7023,15 +7022,16 @@ terminal emulator operating in a single-user local context, the system does not
 implement server-side authentication or authorization mechanisms. Instead,
 security focuses on:
 
-1. **Process Isolation**: Separation between Electron main and renderer
-
-   processes
+1. **Process Isolation**: A sandboxed renderer with a named preload bridge
 
 2. **Code Signing**: Platform-specific signing and notarization for distribution
 
    integrity
 
-3. **Plugin Trust Model**: Explicit full-trust extension architecture
+3. **Plugin Trust Boundaries**: Main-process hooks retain application
+   privileges;
+
+   browser decorators use a restricted bridge and share the terminal document
 
 4. **Data Privacy**: Privacy-by-design principles for terminal content
 
@@ -7054,8 +7054,8 @@ flowchart TB
         subgraph RendererProcess["Renderer Process (Chromium)"]
             ReactApp["React/Redux App"]
             XtermJS["xterm.js Terminal"]
-            PluginRenderer["Plugin Extensions<br/>(Full Trust)"]
-            IPCClient["IPC Client"]
+            PluginRenderer["Browser Decorators<br/>(Sandboxed, Shared Document)"]
+            IPCClient["Named Preload Bridge"]
         end
         
         IPCServer <-->|"Typed Events<br/>JSON Serialization"| IPCClient
@@ -7076,33 +7076,34 @@ flowchart TB
 
 ##### 6.4.1.2 Traditional security concepts reinterpretation
 
-| Traditional Concept | Velocetty Implementation        | Rationale                             |
-| ------------------- | ------------------------------- | ------------------------------------- |
-| Authentication      | N/A (single-user local context) | Desktop app inherits OS user identity |
-| Authorization       | Full-trust model                | Application runs with user privileges |
-| Session Management  | Process-level via OS            | Electron manages window lifecycle     |
-| API Security        | Typed IPC contracts             | TypeScript-enforced event schemas     |
-| Rate Limiting       | Polling intervals               | External service access only          |
+| Traditional Concept | Velocetty Implementation                                        | Rationale                             |
+| ------------------- | --------------------------------------------------------------- | ------------------------------------- |
+| Authentication      | N/A (single-user local context)                                 | Desktop app inherits OS user identity |
+| Authorization       | Main hooks are trusted; renderer requests are validated in main | Application runs with user privileges |
+| Session Management  | Process-level via OS                                            | Electron manages window lifecycle     |
+| API Security        | Typed IPC contracts                                             | TypeScript-enforced event schemas     |
+| Rate Limiting       | Polling intervals                                               | External service access only          |
 
 ______________________________________________________________________
 
 #### 6.4.2 Electron security configuration
 
-##### 6.4.2.1 Browserwindow security settings
+##### 6.4.2.1 BrowserWindow security settings
 
-Velocetty's `BrowserWindow` configuration in `app/ui/window.ts` implements the
-following security-relevant settings:
+`app/ui/terminal-window.ts` applies these settings after plug-in window
+decorators, so a plug-in cannot weaken the renderer boundary:
 
-| Setting              | Value   | Security Implication                             | Justification                               |
-| -------------------- | ------- | ------------------------------------------------ | ------------------------------------------- |
-| `nodeIntegration`    | `true`  | **HIGH RISK** - Full Node.js API in renderer     | Required for plugin decoration architecture |
-| `contextIsolation`   | `false` | **MEDIUM RISK** - No web/Node context separation | Enables plugin React/Redux composition      |
-| `navigateOnDragDrop` | `true`  | LOW RISK - Local file handling                   | Terminal emulator usability                 |
+| Setting              | Value         | Security Implication                                 | Justification                                      |
+| -------------------- | ------------- | ---------------------------------------------------- | -------------------------------------------------- |
+| `nodeIntegration`    | `false`       | Node.js APIs are unavailable to renderer code        | Privileged work goes through named preload methods |
+| `contextIsolation`   | `true`        | Preload and page run in separate JavaScript contexts | The renderer cannot replace preload globals        |
+| `sandbox`            | `true`        | Renderer runs in Electron's sandbox                  | Limits direct access to operating-system APIs      |
+| `navigateOnDragDrop` | `false`       | Dropped paths do not trigger navigation              | Prevents navigation through file drops             |
+| `preload`            | `preload.cjs` | Exposes the restricted `velocetty` API               | Keeps IPC channel details in the preload           |
 
-**Configuration Evidence** (`app/ui/window.ts`, lines 50-54): The
-`webPreferences` object explicitly enables `nodeIntegration` and disables
-`contextIsolation`, which contradicts Electron's recommended security defaults
-but is architecturally required for Velocetty's plugin system.
+For `RUN_E2E=1`, the main process selects the separate test preload. The
+production preload remains free of test probe capabilities. See
+[ADR 015](../adrs/adr-0015-restricted-renderer-bridge.md).
 
 ##### 6.4.2.2 Content security policy
 
@@ -7116,10 +7117,10 @@ Velocetty implements a Content Security Policy via HTML meta tag in
 | `base-uri`    | `'none'`                    | Block injected base URLs                      |
 | `form-action` | `'none'`                    | Block form submissions                        |
 
-With Node integration enabled the original sixel probe passed. In a sandboxed
-window the decoder failed to store the image until WebAssembly compilation was
-allowed. The `'wasm-unsafe-eval'` keyword grants that capability to the
-document. JavaScript string evaluation and inline scripts remain blocked.
+Before renderer hardening, the sixel probe ran with Node integration. In the
+current sandboxed window the decoder needs WebAssembly compilation, so the
+`'wasm-unsafe-eval'` keyword grants that capability to the document. JavaScript
+string evaluation and inline scripts remain blocked.
 
 **Security Analysis**: The renderer has no inline scripts. The former timing
 scripts now run inside the renderer bundle. The policy does not restrict inline
@@ -7134,106 +7135,99 @@ inject inline scripts into the renderer are blocked by this policy.
 flowchart TB
     subgraph WindowCreation["BrowserWindow Creation"]
         Create["new BrowserWindow()"]
-        WebPrefs["webPreferences Configuration"]
-        RemoteInit["@electron/remote Initialize"]
+        WebPrefs["terminal-window.ts applies webPreferences"]
+        Preload["Sandboxed preload"]
     end
     
     subgraph SecuritySettings["Security Settings Applied"]
-        NodeInteg["nodeIntegration: true"]
-        CtxIso["contextIsolation: false"]
-        Remote["enableRemoteModule: true"]
+        NodeInteg["nodeIntegration: false"]
+        CtxIso["contextIsolation: true"]
+        Sandbox["sandbox: true"]
+        Bridge["Named preload operations"]
     end
     
     subgraph SecurityImpact["Security Impact"]
-        FullAccess["Full Node.js Access<br/>in Renderer"]
-        SharedContext["Shared JavaScript<br/>Context"]
-        CrossProcess["Cross-Process<br/>Module Access"]
+        NoNode["No Node globals<br/>in renderer"]
+        Isolated["Separate preload and<br/>page contexts"]
+        Validated["Main validates IPC<br/>document and payload"]
     end
     
-    subgraph Mitigation["Mitigating Controls"]
-        LocalOnly["Local Content Only<br/>(file:// protocol)"]
+    subgraph Mitigation["Additional Controls"]
         CSP["Content Security Policy"]
-        NoRemote["No Remote URLs<br/>in Main Window"]
+        LocalOnly["Application content loaded<br/>from the local app"]
     end
     
     Create --> WebPrefs
-    WebPrefs --> RemoteInit
-    NodeInteg --> FullAccess
-    CtxIso --> SharedContext
-    Remote --> CrossProcess
-    FullAccess --> LocalOnly
-    SharedContext --> CSP
-    CrossProcess --> NoRemote
+    WebPrefs --> Preload
+    NodeInteg --> NoNode
+    CtxIso --> Isolated
+    Sandbox --> Preload
+    Preload --> Bridge
+    Bridge --> Validated
+    Preload --> CSP
+    CSP --> LocalOnly
 ```
 
-##### 6.4.2.4 @Electron/remote module
+##### 6.4.2.4 Restricted preload bridge
 
-The `@electron/remote` module (version 2.1.2) is enabled to facilitate cross-
-process communication for the plugin architecture:
+Earlier releases exposed main-process modules to the renderer through
+`@electron/remote`. That path is retired for the 4.0.0 architecture. The
+accepted [ADR 015](../adrs/adr-0015-restricted-renderer-bridge.md) removes
+remote access and requires a sandboxed window with a named preload API.
 
-**Initialization Points**:
-
-- Main process: `app/index.mts` (lines 16-17) - `initialize()`
-
-- Per-window: `app/ui/window.ts` (line 62) -
-
-  `require('@electron/remote/main').enable(win.webContents)`
-
-| Aspect              | Detail                                                 |
-| ------------------- | ------------------------------------------------------ |
-| **Purpose**         | Enables renderer access to main process modules        |
-| **Security Status** | Deprecated by Electron for security reasons            |
-| **Migration Path**  | Explicit IPC messaging (future consideration)          |
-| **Current Risk**    | Medium - Widens attack surface if renderer compromised |
+`preload/index.ts` exposes the `RendererBridge` contract from
+`shared/src/ipc/bridge.ts`; it does not expose `ipcRenderer`. Main-process
+handlers validate the sender's top frame and document, then validate each
+request payload before dispatch. Browser decorators use `renderer.mjs` and
+cannot import Node or remote APIs. Main-process plug-in hooks remain trusted
+code with the application's privileges.
 
 ______________________________________________________________________
 
 #### 6.4.3 Plugin security model
 
-##### 6.4.3.1 Full trust architecture
+##### 6.4.3.1 Plugin trust boundaries
 
-Velocetty inherits Hyper's **full-trust plugin model**, where extensions
-execute with complete application privileges. This design decision prioritizes
-extensibility over isolation:
+Main-process plug-in hooks retain full application privileges and must come
+from trusted authors. Browser decorators run in the terminal window with
+`nodeIntegration: false`, `contextIsolation: true` and `sandbox: true`. They
+use the named API exposed by the preload; main validates the sending document,
+top frame and arguments for privileged requests.
+
+The renderer boundary does not isolate decorators from each other. They share
+the terminal document, UI and capabilities exposed by the bridge. Renderer
+plug-ins therefore still require trust, and the sandbox is not a per-plug-in
+security boundary.
 
 ```mermaid
 flowchart TB
     subgraph PluginLoading["Plugin Loading Process"]
-        Discovery["Plugin Discovery<br/>(~/.config/Hyper/plugins/)"]
-        ModulePatch["Module._load Patching<br/>(Shared React/ReactDOM)"]
-        LoadMain["Load in Main Process"]
-        LoadRenderer["Load in Renderer Process"]
+        Discovery["Plugin Discovery<br/>(configured packages)"]
+        LoadMain["Load main-process hooks"]
+        LoadRenderer["Load browser entry<br/>(renderer.mjs)"]
     end
-    
-    subgraph PluginCapabilities["Plugin Capabilities (Full Trust)"]
-        NodeAPI["Full Node.js API Access"]
-        ReduxMiddleware["Redux Middleware<br/>Injection"]
-        ComponentDecoration["React Component<br/>Decoration (40+ hooks)"]
-        LifecycleHooks["Lifecycle Hooks<br/>(onApp, onWindow, etc.)"]
-        ConfigDecoration["Configuration<br/>Decoration"]
-        StateAccess["Redux State<br/>Read/Write"]
+
+    subgraph MainCapabilities["Main Process (Full Trust)"]
+        LifecycleHooks["Lifecycle and OS-facing hooks"]
+        ConfigDecoration["Configuration and menu hooks"]
     end
-    
-    subgraph SecurityBoundary["Security Boundary"]
-        TryCatch["Try-Catch<br/>Error Isolation"]
-        ToastNotify["Error Notification<br/>(Toast)"]
-        Fallback["Return Original<br/>on Failure"]
+
+    subgraph RendererCapabilities["Sandboxed Terminal Renderer"]
+        ComponentDecoration["React component decorators"]
+        StateAccess["Shared Redux and document access"]
+        Bridge["Named preload operations"]
     end
-    
-    Discovery --> ModulePatch
-    ModulePatch --> LoadMain
-    ModulePatch --> LoadRenderer
-    LoadMain --> NodeAPI
-    LoadRenderer --> ReduxMiddleware
-    LoadRenderer --> ComponentDecoration
+
+    MainIPC["Main validates document, frame and payload"]
+
+    Discovery --> LoadMain
+    Discovery --> LoadRenderer
     LoadMain --> LifecycleHooks
     LoadMain --> ConfigDecoration
-    ReduxMiddleware --> StateAccess
-    
-    NodeAPI --> TryCatch
-    ComponentDecoration --> TryCatch
-    TryCatch -->|"Error"| ToastNotify
-    TryCatch -->|"Graceful"| Fallback
+    LoadRenderer --> ComponentDecoration
+    LoadRenderer --> StateAccess
+    ComponentDecoration --> Bridge
+    Bridge --> MainIPC
 ```
 
 ##### 6.4.3.2 Available extension hooks
@@ -7250,8 +7244,9 @@ Plugins can access 40+ extension hooks defined in `app/plugins/extensions.ts`:
 
 ##### 6.4.3.3 Plugin error isolation
 
-While plugins have full trust access, Velocetty implements error isolation to
-prevent plugin failures from crashing the application:
+Main-process hooks are full-trust; renderer decorators share the document but
+cannot access Node or Electron internals directly. Error isolation limits
+failures but does not provide a security boundary:
 
 | Error Scenario         | Isolation Mechanism        | Recovery Behaviour              |
 | ---------------------- | -------------------------- | ------------------------------- |
@@ -7266,14 +7261,14 @@ component/value on failure.
 
 ##### 6.4.3.4 Plugin security policy matrix
 
-| Security Aspect    | Current State     | Risk Level | Mitigation                        |
-| ------------------ | ----------------- | ---------- | --------------------------------- |
-| Code Execution     | Full trust        | **High**   | User education, trusted sources   |
-| File System Access | Unrestricted      | **High**   | Runs with user privileges         |
-| Network Access     | Unrestricted      | **High**   | No outbound filtering             |
-| State Manipulation | Full Redux access | **Medium** | Error isolation                   |
-| UI Injection       | All components    | **Medium** | Decoration pattern preserves base |
-| Sandboxing         | None              | **High**   | Future consideration              |
+| Security Aspect    | Current State                                                                                              | Risk Level | Mitigation                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------- |
+| Code execution     | Main hooks have application privileges; renderer decorators run in the sandboxed terminal document         | **High**   | Install trusted plug-ins; keep privileged operations in main   |
+| File access        | Main hooks can use user-level file access; renderer has no direct Node file-system access                  | **High**   | Expose only named, validated file operations                   |
+| Network access     | Main hooks and renderer web APIs can make requests; the CSP has no `connect-src` directive                 | **High**   | Install trusted plug-ins; review the network policy separately |
+| State manipulation | Renderer decorators can read and change shared Redux state                                                 | **High**   | Treat browser decorators as trusted code                       |
+| UI injection       | Decorators can modify the shared terminal document and components                                          | **High**   | Treat browser decorators as trusted code                       |
+| Renderer boundary  | Node integration is off; context isolation and sandbox are on; decorators are not isolated from each other | **Medium** | Keep the named bridge and main-process validation              |
 
 ______________________________________________________________________
 
@@ -7282,7 +7277,8 @@ ______________________________________________________________________
 ##### 6.4.4.1 Channel isolation
 
 Velocetty's IPC bridge (`app/rpc.ts`, `lib/utils/rpc.ts`) implements channel
-isolation using unique identifiers:
+isolation using unique identifiers. Renderer code calls the named preload
+bridge; Electron's `ipcRenderer` stays inside preload:
 
 | Attribute            | Specification                       | Security Benefit                       |
 | -------------------- | ----------------------------------- | -------------------------------------- |
@@ -7607,34 +7603,34 @@ ______________________________________________________________________
 
 ##### 6.4.8.1 Critical security issues
 
-| Concern            | Current State             | Risk Level   | Evidence                            |
-| ------------------ | ------------------------- | ------------ | ----------------------------------- |
-| Electron Version   | 40.2.1 (current baseline) | **Critical** | `app/package.json`                  |
-| Chromium Version   | 144.0.7559.111            | **Critical** | Bundled with Electron 40            |
-| Node.js Version    | 24.11.1 (bundled)         | **High**     | Bundled with Electron 40            |
-| Plugin Trust Model | Full trust, no sandboxing | **High**     | Architectural decision              |
-| `@electron/remote` | Enabled (deprecated)      | **Medium**   | `app/index.mts`, `app/ui/window.ts` |
-| Node Integration   | Enabled in renderer       | **Medium**   | `app/ui/window.ts`                  |
-| Context Isolation  | Disabled                  | **Medium**   | `app/ui/window.ts`                  |
+| Concern            | Current State                                                            | Risk Level   | Evidence                                                 |
+| ------------------ | ------------------------------------------------------------------------ | ------------ | -------------------------------------------------------- |
+| Electron Version   | 40.2.1 (current baseline)                                                | **Critical** | `app/package.json`                                       |
+| Chromium Version   | 144.0.7559.111                                                           | **Critical** | Bundled with Electron 40                                 |
+| Node.js Version    | 24.11.1 (bundled)                                                        | **High**     | Bundled with Electron 40                                 |
+| Plugin Trust Model | Main hooks are full-trust; browser decorators share a sandboxed document | **High**     | Trusted plug-ins; decorators share document capabilities |
+| Renderer IPC       | Named preload operations; main validates the document, frame and payload | **Low**      | `app/renderer-requests.ts`, `preload/index.ts`           |
+| Node Integration   | Disabled in renderer                                                     | **Low**      | `app/ui/terminal-window.ts`                              |
+| Context Isolation  | Enabled                                                                  | **Low**      | `app/ui/terminal-window.ts`                              |
 
 ##### 6.4.8.2 Electron 40 baseline risk profile
 
-| Area                    | Observation                                                           | Status in 40.2.1                  |
-| ----------------------- | --------------------------------------------------------------------- | --------------------------------- |
-| Chromium baseline       | Bundled Chromium 144.0.7559.111 aligns with the current staged target | Roadmap item 1.4.13 complete      |
-| Main/renderer hardening | `nodeIntegration` enabled and `contextIsolation` disabled             | Outstanding hardening debt        |
-| Cross-process access    | `@electron/remote` remains enabled                                    | Planned migration to explicit IPC |
+| Area                    | Observation                                                           | Status in 40.2.1                |
+| ----------------------- | --------------------------------------------------------------------- | ------------------------------- |
+| Chromium baseline       | Bundled Chromium 144.0.7559.111 aligns with the current staged target | Roadmap item 1.4.13 complete    |
+| Main/renderer hardening | `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`   | Implemented for 4.0.0 (ADR 015) |
+| Cross-process access    | `@electron/remote` removed; renderer uses named preload operations    | Implemented for 4.0.0 (ADR 015) |
 
 ##### 6.4.8.3 Security configuration compliance
 
-| Electron Best Practice     | Velocetty Status       | Compliance        | Justification                          |
-| -------------------------- | ---------------------- | ----------------- | -------------------------------------- |
-| Disable `nodeIntegration`  | Enabled                | **Non-compliant** | Plugin architecture                    |
-| Enable `contextIsolation`  | Disabled               | **Non-compliant** | Plugin architecture                    |
-| Disable `@electron/remote` | Enabled                | **Non-compliant** | Cross-process access                   |
-| Enable `sandbox`           | Disabled               | **Non-compliant** | Plugin Node.js access                  |
-| Define CSP                 | Inline scripts blocked | **Partial**       | Styles and local file URLs remain open |
-| Use current Electron       | ^45.2.1                | **Partial**       | Keep Electron patch releases current   |
+| Electron Best Practice     | Velocetty Status                                 | Compliance    | Justification                                                      |
+| -------------------------- | ------------------------------------------------ | ------------- | ------------------------------------------------------------------ |
+| Disable `nodeIntegration`  | Disabled                                         | **Compliant** | Enforced by `terminal-window.ts`                                   |
+| Enable `contextIsolation`  | Enabled                                          | **Compliant** | Enforced by `terminal-window.ts`                                   |
+| Disable `@electron/remote` | Disabled                                         | **Compliant** | Removed from the application                                       |
+| Enable `sandbox`           | Enabled                                          | **Compliant** | Enforced by `terminal-window.ts`                                   |
+| Define CSP                 | Script, object, base and form directives are set | **Partial**   | No `style-src` or `connect-src`; local-file policy remains limited |
+| Use current Electron       | 40.2.1                                           | **Partial**   | Keep Electron patch releases current                               |
 
 ______________________________________________________________________
 
@@ -7642,12 +7638,12 @@ ______________________________________________________________________
 
 ##### 6.4.9.1 Short-term mitigations
 
-| Risk                     | Mitigation                        | Implementation                  |
-| ------------------------ | --------------------------------- | ------------------------------- |
-| Electron lifecycle drift | Continue staged upgrades          | Priority upgrade path           |
-| Plugin trust             | User education                    | Documentation, trusted sources  |
-| `@electron/remote`       | Migrate to explicit IPC           | Refactor cross-process calls    |
-| CSP weakness             | Assess local file URLs and styles | Track protocol and style policy |
+| Risk                     | Mitigation                                | Implementation                                    |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------- |
+| Electron lifecycle drift | Continue staged upgrades                  | Priority upgrade path                             |
+| Plugin trust             | User education                            | Documentation, trusted sources                    |
+| Renderer IPC             | Keep the named bridge and main validation | `app/renderer-requests.ts` and `preload/index.ts` |
+| CSP weakness             | Assess local file URLs and styles         | Track protocol and style policy                   |
 
 ##### 6.4.9.2 Long-term security roadmap
 
@@ -7660,14 +7656,14 @@ flowchart TB
     end
     
     subgraph Phase2["Phase 2: Short-Term"]
-        RemoveRemote["Remove @electron/remote<br/>Use Explicit IPC"]
+        BridgeBoundary["Maintain restricted preload<br/>and validated IPC"]
         CSPHarden["Harden Content<br/>Security Policy"]
         PluginAPI["Define Stable<br/>Plugin API Surface"]
     end
     
     subgraph Phase3["Phase 3: Long-Term"]
-        ContextIso["Evaluate Context<br/>Isolation Migration"]
-        PluginSandbox["Investigate Plugin<br/>Sandboxing Options"]
+        DecoratorIsolation["Assess isolation between<br/>browser decorators"]
+        PluginSandbox["Review capabilities beyond<br/>the shared renderer document"]
         TauriEval["Evaluate Tauri<br/>Migration"]
     end
     
@@ -7693,11 +7689,11 @@ ______________________________________________________________________
 
 ##### Files examined (6.4.10 References)
 
-- `app/ui/window.ts` - BrowserWindow security settings (webPreferences)
+- `app/ui/terminal-window.ts` - Enforced BrowserWindow security settings
 
 - `app/index.html` - Content Security Policy meta tag
 
-- `app/index.mts` - @electron/remote initialization
+- `preload/index.ts` - Restricted renderer bridge exposure
 
 - `app/session.ts` - PTY spawning, environment sanitization
 
@@ -9277,12 +9273,12 @@ flowchart LR
 
 ##### 6.6.6.4 Security testing gaps
 
-| Gap               | Risk                        | Recommendation                          |
-| ----------------- | --------------------------- | --------------------------------------- |
-| Plugin security   | High—full trust model       | User education, trusted sources         |
-| Electron version  | High—Electron 45 baseline   | Keep Electron 45 patch releases current |
-| Context isolation | Medium—disabled             | Evaluate migration feasibility          |
-| CSP validation    | Local file and style limits | Add protocol and style-policy coverage  |
+| Gap               | Risk                                                                          | Recommendation                                          |
+| ----------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Plugin security   | High—main hooks are full-trust; browser decorators share a sandboxed document | Keep plug-ins trusted; document shared capabilities     |
+| Electron version  | High—Electron 40.2.1 baseline                                                 | Keep Electron 40 patch releases current                 |
+| Renderer boundary | Medium—decorators share one document                                          | Maintain sandbox, context isolation and main validation |
+| CSP validation    | Local file and style limits                                                   | Add protocol and style-policy coverage                  |
 
 ______________________________________________________________________
 

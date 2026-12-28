@@ -208,3 +208,23 @@ test(
   },
   CHECKER_TIMEOUT_MS
 );
+
+test(
+  'only the decorator loader can import the validated entry URL dynamically',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      const loader = 'lib/utils/renderer-decorators.ts';
+      await writeFixture(root, loader, 'await import(entry.url);');
+      expect(runChecker(root).status).toBe(0);
+      await writeFixture(root, loader, 'await import(other.url); require(entry.url);');
+      await writeFixture(root, 'lib/renderer.ts', 'await import(entry.url);');
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr.match(/computed renderer import/g)).toHaveLength(3);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);

@@ -5,15 +5,16 @@ import {registerModuleMock} from '../testUtils/mock-module';
 
 const inspect = mock(async () => ({directory: 'yes', executable: false}));
 registerModuleMock('../../lib/transport/window-bridge', () => ({
-  bridge: () => ({describeOpenFile: inspect, readBell: async () => 42})
+  bridge: () => ({inspectOpenPath: inspect, openPermittedPath: inspect, readBell: async () => 42})
 }));
 
 test('file commands reject invalid requests before dispatch and invalid responses on return', async () => {
-  const {describeOpenFile, readBell} = await import('../../lib/transport/file-transport');
-  await expect(describeOpenFile('')).rejects.toThrow();
+  const {inspectOpenPath, openPermittedPath, readBell} = await import('../../lib/transport/file-transport');
+  await expect(inspectOpenPath('')).rejects.toThrow();
   expect(inspect).not.toHaveBeenCalled();
-  await expect(describeOpenFile('/chosen')).rejects.toThrow();
-  expect(inspect).toHaveBeenCalledTimes(1);
+  await expect(inspectOpenPath('/chosen')).rejects.toThrow();
+  await expect(openPermittedPath('/chosen')).rejects.toThrow();
+  expect(inspect).toHaveBeenCalledTimes(2);
   await expect(readBell()).rejects.toThrow();
 });
 

@@ -1,22 +1,42 @@
 /**
- * @file Count one-use file inspections and directory launches per window.
- * A second OS event can arrive while the first file is still being inspected.
- * Consume before awaiting I/O so concurrent requests cannot reuse an event.
+ * @file Keep operating-system open permits and directory launch grants per window.
+ * Inspection queries do not change either multiset; the explicit open command
+ * consumes one permit before awaiting filesystem inspection.
  */
-import {warnRenderer, type RendererWarning} from './renderer-warning';
 import type {WebContents} from 'electron';
+import type {OpenPathResult} from '@shared/ipc/bridge';
 
-type Grants = WeakMap<WebContents, Map<string, number>>;
-const inspections: Grants = new WeakMap();
-const directories: Grants = new WeakMap();
+type InspectionResult = Exclude<OpenPathResult, {kind: 'not-permitted'}>;
+type Grants<Owner extends object> = WeakMap<Owner, Map<string, number>>;
 
-function grant(store: Grants, owner: WebContents, path: string) {
+export type OpenPermissionStore<Owner extends object> = Readonly<{
+  permitOpen(owner: Owner, path: string): void;
+  hasOpenPermission(owner: Owner, path: string): boolean;
+  inspectOpenPath(
+    owner: Owner,
+    path: string,
+    inspect: (path: string) => Promise<InspectionResult>
+  ): Promise<OpenPathResult>;
+  consumeOpenPermission(
+    owner: Owner,
+    path: string,
+    inspect: (path: string) => Promise<InspectionResult>
+  ): Promise<OpenPathResult>;
+  takeDirectory(owner: Owner, path: string): boolean;
+  restoreDirectory(owner: Owner, path: string): void;
+}>;
+
+function grant<Owner extends object>(store: Grants<Owner>, owner: Owner, path: string) {
   const paths = store.get(owner) ?? new Map<string, number>();
   paths.set(path, (paths.get(path) ?? 0) + 1);
   store.set(owner, paths);
 }
 
-function consume(store: Grants, owner: WebContents, path: string) {
+function hasGrant<Owner extends object>(store: Grants<Owner>, owner: Owner, path: string) {
+  return (store.get(owner)?.get(path) ?? 0) > 0;
+}
+
+function consume<Owner extends object>(store: Grants<Owner>, owner: Owner, path: string) {
   const paths = store.get(owner);
   const count = paths?.get(path);
   if (!paths || !count) return false;
@@ -26,30 +46,39 @@ function consume(store: Grants, owner: WebContents, path: string) {
   return true;
 }
 
-/** Example: two OS events for the same path allow two independent inspections. */
-export function permitOpen(owner: WebContents, path: string) {
-  grant(inspections, owner, path);
+/** Example: two OS events for one path allow two independent open commands. */
+export function createOpenPermissionStore<Owner extends object>(): OpenPermissionStore<Owner> {
+  const inspections: Grants<Owner> = new WeakMap();
+  const directories: Grants<Owner> = new WeakMap();
+
+  return {
+    permitOpen(owner, path) {
+      grant(inspections, owner, path);
+    },
+    hasOpenPermission(owner, path) {
+      return hasGrant(inspections, owner, path);
+    },
+    async inspectOpenPath(owner, path, inspect) {
+      if (!hasGrant(inspections, owner, path)) return {kind: 'not-permitted'};
+      return inspect(path);
+    },
+    async consumeOpenPermission(owner, path, inspect) {
+      if (!consume(inspections, owner, path)) return {kind: 'not-permitted'};
+      const result = await inspect(path);
+      if (result.kind === 'described' && result.directory) grant(directories, owner, path);
+      return result;
+    },
+    takeDirectory(owner, path) {
+      return consume(directories, owner, path);
+    },
+    restoreDirectory(owner, path) {
+      grant(directories, owner, path);
+    }
+  };
 }
 
-type Inspect = (path: string) => Promise<{directory: boolean; executable: boolean} | null>;
-
-/** Example: inspecting an approved directory permits one session in that directory. */
-export async function consumeOpenPermission(
-  owner: WebContents,
-  path: string,
-  inspect: Inspect,
-  warn: RendererWarning = warnRenderer
-) {
-  if (!consume(inspections, owner, path)) {
-    warn('window:openFile', 'denied');
-    return null;
-  }
-  const description = await inspect(path);
-  if (description?.directory) grant(directories, owner, path);
-  return description;
-}
-
-/** Example: a second request for the same directory needs another OS event. */
-export function takeDirectory(owner: WebContents, path: string) {
-  return consume(directories, owner, path);
-}
+/** Production store is keyed by WebContents; tests create isolated stores. */
+export const openPermissions = createOpenPermissionStore<WebContents>();
+export const permitOpen = openPermissions.permitOpen;
+export const takeDirectory = openPermissions.takeDirectory;
+export const restoreDirectory = openPermissions.restoreDirectory;

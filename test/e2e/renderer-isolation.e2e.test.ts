@@ -23,7 +23,9 @@ async function installDecorator(profile: Awaited<ReturnType<typeof createIsolate
     profile.seedFile({
       configDir,
       fileName: 'renderer.mjs',
-      contents: "export default {onRendererWindow(win){win.document.documentElement.dataset.bridgeDecorator='ready';}};"
+      // Resolve the import only after preload has already received the main init.
+      contents: `await new Promise(resolve => globalThis.velocetty.onReady(() => resolve()));
+        export default {onRendererWindow(win){win.document.documentElement.dataset.bridgeDecorator='ready';}}`
     })
   ]);
 }
@@ -39,6 +41,23 @@ async function expectIsolatedPreferences(app: ElectronApplication, page: Page) {
   expect(preferences).toMatchObject({nodeIntegration: false, contextIsolation: true, sandbox: true});
 }
 
+async function expectIsolatedChild(app: ElectronApplication, page: Page) {
+  const pending = app.waitForEvent('window', {timeout: 10_000});
+  await page.evaluate(() => {
+    window.open('about:blank', '_blank');
+  });
+  const child = await pending;
+  try {
+    await expectIsolatedPreferences(app, child);
+    const leaked = await child.evaluate(() =>
+      ['require', 'process', 'ipcRenderer', 'velocetty'].filter((key) => key in globalThis)
+    );
+    expect(leaked).toEqual([]);
+  } finally {
+    await child.close();
+  }
+}
+
 async function expectRestrictedBridge(page: Page) {
   const methods = await page.evaluate(() => {
     const api = globalThis.velocetty ?? {};
@@ -48,11 +67,12 @@ async function expectRestrictedBridge(page: Page) {
       .toSorted();
   });
   expect(methods).toEqual([
-    'describeOpenFile',
+    'inspectOpenPath',
     'onConfig',
     'onMessage',
     'onPlugins',
     'onReady',
+    'openPermittedPath',
     'readBell',
     'readBootstrap',
     'zoomWindows'
@@ -91,6 +111,7 @@ launchTest(
             ['send', 'sendSync', 'invoke', 'ipcRenderer'].filter((key) => key in (globalThis.velocetty ?? {}))
           )
         ).toEqual([]);
+        await expectIsolatedChild(app, page);
         expect(errors).toEqual([]);
       } finally {
         await app.close();

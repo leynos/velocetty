@@ -28,7 +28,8 @@ const knownErrorNames = new Set([
   'URIError'
 ]);
 
-const errorCategory = (error: unknown): string => {
+/** Example: an unrecognized error name is reduced to Error before logging. */
+export const errorCategory = (error: unknown): string => {
   if (!(error instanceof Error)) return 'UnknownError';
   return knownErrorNames.has(error.name) ? error.name : 'Error';
 };

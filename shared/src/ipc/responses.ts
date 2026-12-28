@@ -9,6 +9,7 @@ import {z} from 'zod';
 import type {ZodType} from 'zod';
 import type {FontWeight} from 'xterm';
 import type {IpcCommands} from '../types/common';
+import type {OpenPathResult} from './bridge';
 import {CURSOR_STYLE_CONFIG_KEY} from '../types/config';
 
 // ---------------------------------------------------------------------------
@@ -218,8 +219,17 @@ export const ipcResponseSchemas = {
   'settings:resetValue': settingsWriteOutcomeSchema
 } satisfies Record<keyof IpcCommands, ZodType>;
 
+const openPathResultSchema: ZodType<OpenPathResult> = z.discriminatedUnion('kind', [
+  z.strictObject({kind: z.literal('described'), directory: z.boolean(), executable: z.boolean()}),
+  z.strictObject({kind: z.literal('not-permitted')}),
+  z.strictObject({kind: z.literal('missing')}),
+  z.strictObject({kind: z.literal('denied')}),
+  z.strictObject({kind: z.literal('unavailable')})
+]);
+
 /** File operations expose only the configured sound and approved file attributes. */
 export const fileResponses = {
   readBell: z.string().nullable(),
-  describeOpenFile: z.strictObject({directory: z.boolean(), executable: z.boolean()}).nullable()
+  inspectOpenPath: openPathResultSchema,
+  openPermittedPath: openPathResultSchema
 };

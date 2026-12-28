@@ -54,14 +54,14 @@ test.serial('a refused filename produces a bounded notification and no session o
   ]);
 });
 
-test.serial('stat errors do not expose the path or underlying exception', async () => {
+test.serial('missing paths expose only a bounded notification', async () => {
   await openThroughStore(path.join(directory, 'private-missing-file'));
-  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path could not be inspected.']]);
+  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path no longer exists.']]);
   expect(transportMock.emit.mock.calls).toEqual([['new', expect.any(Object)]]);
 });
 
-async function launchFile(target = file) {
-  await openThroughStore(target);
+async function launchFile(target = file, createRequestId?: () => string) {
+  await openThroughStore(target, createRequestId);
   const calls = transportMock.emit.mock.calls;
   expect(calls).toEqual([['new', expect.objectContaining({requestId: expect.any(String)})]]);
   const launch = z.object({requestId: z.uuid()}).parse(calls[0]?.[1]);
@@ -109,6 +109,14 @@ test.serial('executable files explicitly request submission after the matching p
   await launchFile(executable);
   transportMock.emit('session data', `${uid}prompt`);
   expect(input()).toEqual([['data', {uid, data: executable, escaped: 'executable', inputSentAtMs: undefined}]]);
+});
+
+test.serial('the open action uses its injected request identifier for file correlation', async () => {
+  const requestId = '00000000-0000-4000-8000-000000000099';
+  await launchFile(file, () => requestId);
+  expect(transportMock.emit.mock.calls[0]).toEqual(['new', expect.objectContaining({requestId})]);
+  transportMock.emit('session data', `${uid}prompt`);
+  expect(input()).toEqual([['data', {uid, data: file, escaped: true, inputSentAtMs: undefined}]]);
 });
 
 test.serial('requestSession uses a launch override without changing the UI cwd fallback', async () => {

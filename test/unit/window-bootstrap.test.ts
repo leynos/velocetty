@@ -1,28 +1,36 @@
 /**
- * @file Drive the main-process window handlers through a recording Electron adapter.
- * Registered document identity and one-use open permissions remain production code.
+ * @file Drive document-scoped window handlers through an injected Electron adapter.
+ * Queries remain read-only; explicit open commands consume one operating-system
+ * event permit and may create one directory launch grant.
  */
 import {afterAll, beforeAll, expect, mock, test} from 'bun:test';
 import {realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {release} from 'node:os';
+import type {OpenPathResult} from '@shared/ipc/bridge';
+import {createOpenPermissionStore} from '../../app/open-permissions';
+import {ownsDocument, rendererRequests} from '../../app/renderer-requests';
+import type {WindowBootstrapPorts} from '../../app/window-bootstrap';
 import {registerModuleMock} from '../testUtils/mock-module';
 import {rendererEvent} from '../testUtils/renderer-event';
-import {rendererRequests} from '../../app/renderer-requests';
 
-type Event = Electron.IpcMainEvent;
-type Handler = (
-  event: Event,
-  ...args: unknown[]
-) => undefined | Promise<string | {directory: boolean; executable: boolean} | null>;
+type HandlerResult = OpenPathResult | string | null | undefined;
+type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => HandlerResult | Promise<HandlerResult>;
+type SyncHandler = (event: Electron.IpcMainEvent, ...args: unknown[]) => void;
 const handlers = new Map<string, Handler>();
-const register = (name: string, handler: Handler) => handlers.set(name, handler);
-const ipcMain = {handle: register, on: register};
+const syncHandlers = new Map<string, SyncHandler>();
+const ipcMain: WindowBootstrapPorts['ipcMain'] = {
+  handle: (name, handler) => handlers.set(name, handler),
+  on: (name, handler) => syncHandlers.set(name, handler)
+};
 const electron = () => ({ipcMain, BrowserWindow: {fromWebContents: () => ({profileName: 'work'})}});
 const file = import.meta.path;
-let permitOpen: typeof import('../../app/window-bootstrap').permitOpen;
+const directory = `${file}/folder`;
+const permissions = createOpenPermissionStore<Electron.WebContents>();
 let bell = file;
 const warnings: string[][] = [];
+const inspections: string[] = [];
+let bootstrap: typeof import('../../app/window-bootstrap');
 
 beforeAll(async () => {
   const resolve = createRequire(new URL('../../app/window-bootstrap.ts', import.meta.url));
@@ -33,19 +41,49 @@ beforeAll(async () => {
     getDeprecatedConfig: () => ({})
   }));
   registerModuleMock('../../app/renderer-entries', () => ({rendererEntries: () => []}));
-  const bootstrap = await import('../../app/window-bootstrap');
-  permitOpen = bootstrap.permitOpen;
-  bootstrap.registerWindowBootstrap((channel, category) => warnings.push([channel, category]));
+  bootstrap = await import('../../app/window-bootstrap');
+  const plugins = await import('../../app/plugins');
+  const entries = await import('../../app/renderer-entries');
+  bootstrap.registerWindowBootstrap(
+    {
+      ipcMain,
+      ownsDocument,
+      profile: () => 'work',
+      getDecoratedConfig: plugins.getDecoratedConfig,
+      getDeprecatedConfig: plugins.getDeprecatedConfig,
+      rendererEntries: entries.rendererEntries,
+      release,
+      readFile: async (path) => Bun.file(path).bytes(),
+      inspectFile: async (path) => {
+        inspections.push(path);
+        if (path === directory) return {kind: 'described', directory: true, executable: false};
+        if (path.endsWith('.missing')) return {kind: 'missing'};
+        return {kind: 'described', directory: false, executable: process.platform === 'win32'};
+      },
+      permissions
+    },
+    (channel, category) => warnings.push([channel, category])
+  );
 });
 afterAll(() => mock.restore());
 
-function call(channel: string, event: Event, ...args: unknown[]) {
+function call(
+  channel: string,
+  event: Electron.IpcMainInvokeEvent,
+  ...args: unknown[]
+): HandlerResult | Promise<HandlerResult> {
   const handler = handlers.get(channel);
   if (!handler) throw new Error('Missing IPC handler');
   return handler(event, ...args);
 }
-function bootstrap(event: Event, ...args: unknown[]) {
-  void call('window:bootstrap', event, ...args);
+function invoke(channel: string, event: Electron.IpcMainEvent, ...args: unknown[]) {
+  // SAFETY: rendererEvent supplies the sender and senderFrame used by invoke handlers.
+  return call(channel, event as Electron.IpcMainInvokeEvent, ...args);
+}
+function bootstrapWindow(event: Electron.IpcMainEvent, ...args: unknown[]) {
+  const handler = syncHandlers.get('window:bootstrap');
+  if (!handler) throw new Error('Missing bootstrap handler');
+  handler(event, ...args);
   return event.returnValue;
 }
 function foreign() {
@@ -56,10 +94,10 @@ function foreign() {
 
 test.serial('bootstrap requires the registered top frame and no arguments', () => {
   const event = rendererEvent();
-  expect(bootstrap(foreign())).toBeNull();
-  expect(bootstrap({...event, senderFrame: rendererEvent().senderFrame})).toBeNull();
-  expect(bootstrap(event, null)).toBeNull();
-  expect(bootstrap(event)).toEqual({
+  expect(bootstrapWindow(foreign())).toBeNull();
+  expect(bootstrapWindow({...event, senderFrame: rendererEvent().senderFrame})).toBeNull();
+  expect(bootstrapWindow(event, null)).toBeNull();
+  expect(bootstrapWindow(event)).toEqual({
     name: 'work',
     release: release(),
     config: {bellSoundURL: bell},
@@ -70,12 +108,14 @@ test.serial('bootstrap requires the registered top frame and no arguments', () =
 
 test.serial('only the owning document can read its configured bell', async () => {
   warnings.length = 0;
-  expect(await call('window:bell', foreign())).toBeNull();
-  expect(await call('window:bell', rendererEvent(), file)).toBeNull();
-  expect(await call('window:bell', rendererEvent())).toBe(Buffer.from(await Bun.file(file).bytes()).toString('base64'));
-  bell = file + '.missing';
+  expect(await invoke('window:bell', foreign())).toBeNull();
+  expect(await invoke('window:bell', rendererEvent(), file)).toBeNull();
+  expect(await invoke('window:bell', rendererEvent())).toBe(
+    Buffer.from(await Bun.file(file).bytes()).toString('base64')
+  );
+  bell = `${file}.missing`;
   try {
-    expect(await call('window:bell', rendererEvent())).toBeNull();
+    expect(await invoke('window:bell', rendererEvent())).toBeNull();
   } finally {
     bell = file;
     expect(warnings).toEqual([
@@ -86,22 +126,77 @@ test.serial('only the owning document can read its configured bell', async () =>
   }
 });
 
-test.serial('the same document can inspect the permitted file exactly once', async () => {
+test.serial('read-only inspection and explicit open each enforce document-scoped grants', async () => {
+  warnings.length = 0;
+  inspections.length = 0;
   const event = rendererEvent();
-  const inspect = (...args: unknown[]) => call('window:openFile', event, ...args);
-  const beforePermission = await inspect(file);
-  expect(beforePermission).toBeNull();
-  permitOpen(event.sender, file);
-  expect(await call('window:openFile', rendererEvent(), file)).toBeNull();
-  expect(await call('window:openFile', {...event, senderFrame: null}, file)).toBeNull();
-  expect(await inspect(file, 'extra')).toBeNull();
-  expect(await inspect(file + '.other')).toBeNull();
-  expect(await inspect(file)).toEqual({directory: false, executable: process.platform === 'win32'});
-  const repeated = await inspect(file);
-  expect(repeated).toBeNull();
+  const inspect = (path: string, ...args: unknown[]) => invoke('window:inspectOpenPath', event, path, ...args);
+  const open = (path: string, ...args: unknown[]) => invoke('window:openPermittedPath', event, path, ...args);
+  const regular: OpenPathResult = {
+    kind: 'described',
+    directory: false,
+    executable: process.platform === 'win32'
+  };
+
+  expect(await inspect(file)).toEqual({kind: 'not-permitted'});
+  expect(await inspect('')).toEqual({kind: 'not-permitted'});
+  expect(await inspect(`${file}\0tail`)).toEqual({kind: 'not-permitted'});
+  expect(await open(file)).toEqual({kind: 'not-permitted'});
+  const malformed = await inspect(file, 'extra');
+  expect(malformed).toEqual({kind: 'not-permitted'});
+  expect(await inspect(file)).toEqual({kind: 'not-permitted'});
+  expect(inspections).toEqual([]);
+
+  permissions.permitOpen(event.sender, file);
+  expect(await invoke('window:inspectOpenPath', rendererEvent(), file)).toEqual({kind: 'not-permitted'});
+  const repeatedQueries = await Promise.all([inspect(file), inspect(file)]);
+  expect(repeatedQueries).toEqual([regular, regular]);
+  expect(permissions.hasOpenPermission(event.sender, file)).toBe(true);
+  expect(await open(file)).toEqual(regular);
+  expect(await inspect(file)).toEqual({kind: 'not-permitted'});
+  expect(await open(file)).toEqual({kind: 'not-permitted'});
+  expect(permissions.hasOpenPermission(event.sender, file)).toBe(false);
+  expect(inspections).toEqual([file, file, file]);
+  expect(warnings).toContainEqual(['window:inspectOpenPath', 'denied']);
+  expect(warnings).toContainEqual(['window:openPermittedPath', 'denied']);
 });
 
-test.serial('the request wrapper refuses foreign documents before invoking the handler', async () => {
+test.serial('directory launch grants are created only by successful commands and stay per owner', async () => {
+  const event = rendererEvent();
+  const other = rendererEvent();
+  permissions.permitOpen(event.sender, directory);
+  permissions.permitOpen(event.sender, directory);
+  permissions.permitOpen(event.sender, `${file}.missing`);
+
+  expect(await invoke('window:inspectOpenPath', event, directory)).toEqual({
+    kind: 'described',
+    directory: true,
+    executable: false
+  });
+  expect(permissions.takeDirectory(event.sender, directory)).toBe(false);
+  expect(await invoke('window:openPermittedPath', other, directory)).toEqual({kind: 'not-permitted'});
+  expect(await invoke('window:openPermittedPath', event, `${file}.missing`)).toEqual({kind: 'missing'});
+  expect(permissions.takeDirectory(event.sender, `${file}.missing`)).toBe(false);
+  expect(await invoke('window:openPermittedPath', event, directory)).toEqual({
+    kind: 'described',
+    directory: true,
+    executable: false
+  });
+  expect(permissions.takeDirectory(other.sender, directory)).toBe(false);
+  const directoryGrants = [
+    permissions.takeDirectory(event.sender, directory),
+    permissions.takeDirectory(event.sender, directory)
+  ];
+  expect(directoryGrants).toEqual([true, false]);
+  expect(await invoke('window:openPermittedPath', event, directory)).toEqual({
+    kind: 'described',
+    directory: true,
+    executable: false
+  });
+  expect(permissions.takeDirectory(event.sender, directory)).toBe(true);
+});
+
+test.serial('the typed request wrapper refuses foreign documents before invoking handlers', async () => {
   const inputs: string[] = [];
   const {ipcMain: ipc} = await import('electron');
   warnings.length = 0;
@@ -111,24 +206,13 @@ test.serial('the request wrapper refuses foreign documents before invoking the h
       inputs.push(text);
     }
   );
-  expect(() => call('clipboard.writeText', foreign(), 'rejected')).toThrow('Unrecognized renderer');
-  expect(() => call('clipboard.writeText', rendererEvent(), false)).toThrow('Invalid command arguments');
+  expect(() => invoke('clipboard.writeText', foreign(), 'rejected')).toThrow('Unrecognized renderer');
+  expect(() => invoke('clipboard.writeText', rendererEvent(), false)).toThrow('Invalid command arguments');
   expect(warnings).toEqual([
     ['clipboard.writeText', 'unregistered-document'],
     ['clipboard.writeText', 'invalid-arguments']
   ]);
   expect(inputs).toEqual([]);
-  await call('clipboard.writeText', rendererEvent(), 'accepted');
+  await invoke('clipboard.writeText', rendererEvent(), 'accepted');
   expect(inputs).toEqual(['accepted']);
-});
-
-test.serial('overlapping opens retain separate permissions for repeated and distinct paths', async () => {
-  const event = rendererEvent();
-  const directory = import.meta.dir;
-  const inspect = (path: string) => call('window:openFile', event, path);
-  for (const path of [file, directory, file]) permitOpen(event.sender, path);
-  const results = [await inspect(file), await inspect(directory), await inspect(file)];
-  const regular = {directory: false, executable: process.platform === 'win32'};
-  expect(results).toEqual([regular, {directory: true, executable: false}, regular]);
-  expect(await Promise.all([inspect(directory), inspect(file)])).toEqual([null, null]);
 });

@@ -32,7 +32,7 @@ function fakeSession() {
 type FakeSession = ReturnType<typeof fakeSession>;
 type Options = Parameters<SessionPorts<FakeSession>['create']>[0];
 
-function fixture(decoratedId?: string) {
+function fixture(decoratedId?: string, createSession: (options: Options) => FakeSession = () => fakeSession()) {
   // eslint-disable-next-line unicorn/prefer-event-target -- Mirror the EventEmitter RPC interface used by the window.
   const bus = new EventEmitter();
   const events: unknown[] = [];
@@ -44,16 +44,18 @@ function fixture(decoratedId?: string) {
   const created: Options[] = [];
   const attached: Array<[string, FakeSession]> = [];
   const forgotten: string[] = [];
+  const restoredDirectories: string[] = [];
   const samples: Array<[string, number]> = [];
   const ports: SessionPorts<FakeSession> = {
     nextId: () => `generated-${created.length}`,
     takeDirectory: (path) => path === '/chosen',
+    restoreDirectory: (path) => restoredDirectories.push(path),
     hasProfile: (name) => name === 'work',
     profileConfig: () => ({workingDirectory: '/default', shell: 'bash', shellArgs: []}),
     decorate: (options) => (decoratedId ? {...options, uid: asSessionId(decoratedId)} : options),
     create: (options) => {
       created.push(options);
-      return fakeSession();
+      return createSession(options);
     },
     launchArgument: () => '/launch',
     homeDirectory: '/home',
@@ -86,7 +88,7 @@ function fixture(decoratedId?: string) {
     profileName: 'default',
     outputRouter: {attach: (uid, session) => attached.push([uid, session])}
   });
-  return {bus, events, sessions, created, attached, forgotten, samples};
+  return {bus, events, sessions, created, attached, forgotten, samples, restoredDirectories};
 }
 
 for (const decoratedId of [undefined, 'decorated']) {
@@ -182,6 +184,15 @@ test('the launch request follows the decorated session without entering PTY opti
   expect(created).toMatchObject([{uid: 'decorated', cwd: '/chosen'}]);
   expect(created[0]).not.toHaveProperty('requestId');
   expect(events).toMatchObject([['session add', {uid: 'decorated', requestId}]]);
+});
+
+test('a failed PTY factory restores its one-shot directory grant', () => {
+  const {bus, created, restoredDirectories} = fixture(undefined, () => {
+    throw new Error('PTY creation failed');
+  });
+  expect(() => bus.emit('new', {cwd: '/chosen'})).toThrow('PTY creation failed');
+  expect(created).toHaveLength(1);
+  expect(restoredDirectories).toEqual(['/chosen']);
 });
 
 test('an invalid launch request identifier cannot create a PTY', () => {

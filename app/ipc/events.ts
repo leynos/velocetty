@@ -1,4 +1,4 @@
-/** @file Validate renderer events before the main process dispatches them. */
+/** @file Renderer events. Edit shared/src/ipc/events.ts and run bun bin/sync-shared-schema.mjs. */
 import {z} from 'zod';
 import type {MainEvents} from '@shared/types/common';
 

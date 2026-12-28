@@ -2,6 +2,7 @@
 import {ipcRenderer, webFrame} from 'electron';
 import type {RendererBridge} from '../shared/src/ipc/bridge';
 import type {MainEvents, IpcCommands} from '../shared/src/types/common';
+import {validEvent} from '../shared/src/ipc/events';
 
 type EventMetadata = Readonly<{pressToken?: string | null}>;
 export type EventTagger = (event: keyof MainEvents, data: unknown) => EventMetadata;
@@ -42,6 +43,7 @@ const createEvents = (tagEvent: EventTagger) => {
   let channel: string | undefined;
   const emit = (event: keyof MainEvents) => (data?: unknown) => {
     if (!channel) throw new Error('Window is not ready');
+    if (!validEvent(event, data)) throw new Error('Invalid renderer event');
     ipcRenderer.send(channel, {ev: event, data, ...tagEvent(event, data)});
   };
 
@@ -110,6 +112,7 @@ export function createRendererBridge(tagEvent: EventTagger = noEventTags): Rende
     onPlugins: (fn) => observe('plugins change', fn),
     zoomWindows: () => webFrame.setZoomFactor(1.2),
     readBell: () => ipcRenderer.invoke('window:bell'),
-    describeOpenFile: (filePath) => ipcRenderer.invoke('window:openFile', filePath)
+    inspectOpenPath: (filePath) => ipcRenderer.invoke('window:inspectOpenPath', filePath),
+    openPermittedPath: (filePath) => ipcRenderer.invoke('window:openPermittedPath', filePath)
   };
 }

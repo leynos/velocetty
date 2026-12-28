@@ -67,3 +67,8 @@ test('session requests allow only an optional UUID for launch correlation', () =
     expect(validEvent('new', {requestId: invalid})).toBe(false);
   }
 });
+
+test('the packaged main process uses the same event validator as the preload', async () => {
+  const source = await Bun.file('shared/src/ipc/events.ts').text();
+  expect(await Bun.file('app/ipc/events.ts').text()).toBe(source);
+});

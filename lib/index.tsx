@@ -6,7 +6,7 @@
  * load-config, then transport and plugin wiring, then first render.
  */
 import './tailwind.css';
-import {bridge, initializeWindowBridge, platform} from './transport/window-bridge';
+import {debugOutputEnabled, initializeWindowBridge, platform, zoomWindows} from './transport/window-bridge';
 import {asSessionId} from '@shared/types/common';
 
 import {OutputRegistry} from './utils/output-registry';
@@ -151,7 +151,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
     plugins,
     rpc,
     transport,
-    webFrame: {setZoomFactor: () => bridge().zoomWindows()},
+    webFrame: {setZoomFactor: zoomWindows},
     windowObject: globalThis
   });
 };
@@ -159,7 +159,7 @@ async function boot() {
   // Install cache invalidation before decorators read the first snapshot.
   initializeWindowBridge();
   await plugins.loadDecorators();
-  startRenderer({VELOCETTY_OUTPUT_DEBUG: bridge().debugOutput ? '1' : '0'});
+  startRenderer({VELOCETTY_OUTPUT_DEBUG: debugOutputEnabled() ? '1' : '0'});
   // Decision D-2 in #250 keeps this at the bundle boundary. Navigation time
   // includes loading the bundle, decorators and the renderer bootstrap.
   console.log('total init time', performance.now());

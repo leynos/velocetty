@@ -184,13 +184,30 @@ Package-local build checks are available via:
 its expected document URL. Add argument tuples to `shared/src/ipc/requests.ts`
 and run `bun bin/sync-shared-schema.mjs` to update `app/ipc/commands.ts`. The
 copy keeps the packaged CommonJS application independent of the renderer alias.
-The file transport test checks that both copies match. Validate events in
-`app/ipc/events.ts`.
+The file transport test checks that both copies match. Define renderer events in
+`shared/src/ipc/events.ts`. The preload checks each payload before sending it.
+The same sync command copies the event validator to `app/ipc/events.ts` so the
+main process can independently reject malformed events.
 
-Only the main process grants file inspection after an operating system open
-event. Each grant belongs to one window. Inspecting a directory permits one
-launch there. The selected profile supplies the shell and its arguments. See
-[ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
+Only the transport adapters access the preload directly. The boundary check
+rejects computed imports and CommonJS module names in the renderer. Its one
+exception is `import(entry.url)` in `lib/utils/renderer-decorators.ts`, where
+the window snapshot provides the validated decorator URL. The Electron test
+also checks that an allowed blank child window inherits sandboxing and context
+isolation without receiving the terminal bridge.
+
+`app/window-bootstrap.ts` registers the synchronous bootstrap and privileged
+window commands. It receives the document-ownership check, file reader,
+inspector and permission store as ports. The permission store is keyed by
+`WebContents`, and each grant names one exact path.
+
+`window:inspectOpenPath` is a read-only query. It reports a typed result and
+does not consume the operating-system open grant. The explicit
+`window:openPermittedPath` command consumes one matching grant before its
+filesystem check; only a successful directory result creates a one-shot
+directory launch grant. Session creation consumes that grant and restores it if
+PTY creation fails. The selected profile supplies the shell and its arguments.
+See [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 
 ## Command registry practice
 
@@ -1187,11 +1204,12 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ## Opening directories and files
 
-The UI action in `lib/actions/ui.ts` inspects the path and uses `openFileKind`
-in `lib/utils/file.ts` to classify it. The pure `openPath(path, kind)` in
-`lib/actions/open-path.ts` returns a directory launch, a file to queue or a
-control-character refusal. Directories go straight to
-`requestSession(profile?, launch)` in `lib/actions/sessions.ts`. The
+The UI action in `lib/actions/ui.ts` performs the read-only window inspection,
+then requests an explicit permitted open before classifying the confirmed
+result. It uses `openFileKind` in `lib/utils/file.ts` to classify it. The pure
+`openPath(path, kind)` in `lib/actions/open-path.ts` returns a directory
+launch, a file to queue or a control-character refusal. Directories go straight
+to `requestSession(profile?, launch)` in `lib/actions/sessions.ts`. The
 `launch.cwd` override takes precedence over the UI directory. No terminal write
 is queued. For files, reject controls and Unicode line and paragraph separators
 before requesting a session. Display only a fixed notification on refusal,

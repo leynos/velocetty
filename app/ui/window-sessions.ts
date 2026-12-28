@@ -37,6 +37,7 @@ type SessionOptions = sessionExtraOptions & {uid: SessionId; profile: ProfileId}
 export type SessionPorts<S extends WindowPty> = {
   nextId(): string;
   takeDirectory(path: string): boolean;
+  restoreDirectory(path: string): void;
   hasProfile(name: string): boolean;
   profileConfig(profile: string): Pick<configOptions, 'workingDirectory' | 'shell' | 'shellArgs'>;
   decorate(options: SessionOptions): SessionOptions;
@@ -59,12 +60,6 @@ type WindowSessions<S extends WindowPty> = {
   ports: SessionPorts<S>;
 };
 
-function authorizeDirectory(ports: {takeDirectory(path: string): boolean}, path?: string) {
-  if (path !== undefined && !ports.takeDirectory(path)) {
-    throw new InvalidSessionExtraOptionsError('Directory was not opened by this window');
-  }
-}
-
 function sessionOptions<S extends WindowPty>(
   {sessions, profileName, configuration, ports}: WindowSessions<S>,
   options: sessionExtraOptions
@@ -74,7 +69,6 @@ function sessionOptions<S extends WindowPty>(
   if (profile !== profileName && !ports.hasProfile(profile)) {
     throw new InvalidSessionExtraOptionsError('Unknown terminal profile');
   }
-  authorizeDirectory(ports, options.cwd);
   const active = options.activeUid ? sessions.get(options.activeUid) : undefined;
   const cwd = preservedWorkingDirectory({preserveCWD: configuration().preserveCWD, active, profile}, ports.directories);
   const {workingDirectory, shell, shellArgs} = ports.profileConfig(profile);
@@ -98,6 +92,23 @@ function sessionOptions<S extends WindowPty>(
   });
 }
 
+function createSessionWithDirectoryGrant<S extends WindowPty>(
+  ports: Pick<SessionPorts<S>, 'takeDirectory' | 'restoreDirectory' | 'create'>,
+  options: SessionOptions,
+  directory: string | undefined
+) {
+  if (directory !== undefined && !ports.takeDirectory(directory)) {
+    throw new InvalidSessionExtraOptionsError('Directory was not opened by this window');
+  }
+  try {
+    return ports.create(options);
+  } catch (error) {
+    // A failed PTY factory must not burn a one-shot directory launch grant.
+    if (directory !== undefined) ports.restoreDirectory(directory);
+    throw error;
+  }
+}
+
 function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
   const {sessions, ports, rpc, outputRouter} = window;
   // Correlation belongs to the renderer request, outside decorated PTY options.
@@ -105,7 +116,7 @@ function addSession<S extends WindowPty>(window: WindowSessions<S>, request: ses
   const options = sessionOptions(window, launch);
   const {uid} = options;
   if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
-  const session = ports.create(options);
+  const session = createSessionWithDirectoryGrant(ports, options, launch.cwd);
   sessions.set(uid, session);
   outputRouter.attach(uid, session);
   const added = {
