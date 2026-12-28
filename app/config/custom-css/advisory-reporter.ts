@@ -1,50 +1,43 @@
 /**
- * @file Return changed custom CSS findings to the calling command.
- *
- * Configuration and plug-in commands own separate reporter instances.
- * Neither querying the cached findings nor rendering them sends a notification.
+ * @file Suppress repeated custom CSS findings and return structured advisories.
+ * Configuration and plug-in commands own separate reporter instances; the
+ * caller renders each returned advisory through its presentation adapter.
  */
-import {termCssDecision, type TermCssDecision, type TermCssFinding} from './advisory-policy';
-import {advice, configFindings, type AdvisoryConfig} from './hook-advice';
-
-type Advisory = Readonly<{names: readonly string[]}> &
-  ({kind: 'config'; inert: boolean} | {kind: 'plugin'; name: string});
-export type AdvisoryDecision = TermCssDecision & {readonly warning?: string};
+import {configFindings, type AdvisoryConfig, type CustomCssAdvisory} from './hook-advice';
 
 /**
  * Creates a reporter that suppresses unchanged findings across reloads.
- * Example: reporting two non-empty `termCSS` values produces one warning.
+ * Example: reporting two non-empty `termCSS` values produces one advisory.
  */
 export const createCustomCssAdvisoryReporter = () => {
-  let previousTermCss: TermCssFinding = 'clear';
   const previous = new Map<string, string>();
-  function report(finding: Advisory) {
-    const {names} = finding;
-    const inert = finding.kind === 'config' && finding.inert;
-    const source = finding.kind === 'config' ? 'config' : `plugin:${finding.name}`;
-    if (!inert && names.length === 0) {
+  function report(source: string, advisory: CustomCssAdvisory | undefined) {
+    if (!advisory) {
       previous.delete(source);
       return;
     }
-    const key = JSON.stringify([names, inert]);
+    const hasFinding = advisory.names.length > 0 || (advisory.kind === 'config' && advisory.inert);
+    if (!hasFinding) {
+      previous.delete(source);
+      return;
+    }
+    const key = JSON.stringify(advisory);
     if (previous.get(source) === key) return;
     previous.set(source, key);
-    return advice(names, inert);
+    return advisory;
   }
 
-  /** Example: fold repeated findings from two profiles into one warning. */
+  /** Example: fold repeated findings from two profiles into one advisory. */
   function reportPluginHooks(name: string, names: readonly string[]) {
-    return report({kind: 'plugin', name, names: [...new Set(names)].toSorted()});
+    const uniqueNames = [...new Set(names)].toSorted();
+    const advisory = uniqueNames.length > 0 ? {kind: 'plugin' as const, name, names: uniqueNames} : undefined;
+    return report(`plugin:${name}`, advisory);
   }
 
   return {
     reportPluginHooks,
-    reportConfig(config: AdvisoryConfig): AdvisoryDecision {
-      const decision = termCssDecision(previousTermCss, config);
-      const {names, inert} = configFindings(config);
-      const warning = report({kind: 'config', names, inert});
-      previousTermCss = decision.finding;
-      return warning ? {...decision, warning} : decision;
+    reportConfig(config: AdvisoryConfig): CustomCssAdvisory | undefined {
+      return report('config', configFindings(config));
     },
     forgetPlugin(name: string) {
       previous.delete(`plugin:${name}`);

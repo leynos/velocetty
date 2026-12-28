@@ -7,20 +7,24 @@
 import type {configOptions} from '@shared/types/config';
 import {getDeprecatedCSS} from './config-queries';
 import {getCurrentConfig, hasCurrentConfig} from './current-config';
-import type {AdvisoryDecision} from './custom-css/advisory-reporter';
+import type {CustomCssAdvisory} from './custom-css/hook-advice';
+import {CUSTOM_CSS_GUIDE_URL, renderCustomCssAdvisory} from './custom-css-presentation';
 
 type CustomCssNotifier = (title: string, body: string) => void;
 export type ConfigWarnings = Readonly<{
   notify: CustomCssNotifier;
-  customCss: {reportConfig(config: configOptions): AdvisoryDecision};
+  customCss: {reportConfig(config: configOptions): CustomCssAdvisory | undefined};
 }>;
 
 /** Example: reportConfigWarnings(ports) checks the last applied import, staying silent before setup. */
 export function reportConfigWarnings({notify, customCss}: ConfigWarnings): void {
   if (!hasCurrentConfig()) return;
   const {config} = getCurrentConfig();
-  const {warning} = customCss.reportConfig(config);
-  if (warning) notify('Configuration warning', warning);
+  const advisory = customCss.reportConfig(config);
+  if (advisory) {
+    const {title, body} = renderCustomCssAdvisory(advisory, CUSTOM_CSS_GUIDE_URL);
+    notify(title, body);
+  }
   const deprecated = getDeprecatedCSS(config);
   if (deprecated.length === 0) return;
   notify('Configuration warning', `Your configuration uses some deprecated CSS classes (${deprecated.join(', ')})`);

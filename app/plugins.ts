@@ -22,8 +22,8 @@ import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
 import type {PluginCssPorts} from './plugin-css-advice';
-import {createPluginCssPorts} from './plugin-css-ports';
-import {pluginCssAdvice} from './plugin-css-composition';
+import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
+import type {PluginCssReader} from './plugin-css-composition';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
 import {install} from './plugins/install';
@@ -514,7 +514,7 @@ function decorateClass(base: any, key: string) {
 }
 
 /** Example: pluginCssPorts(notify) supplies raw merged profiles and the latest module list. */
-export function pluginCssPorts(notifyUser: PluginCssPorts['notify']): PluginCssPorts {
+export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']): PluginCssPorts {
   return createPluginCssPorts({
     config,
     getModules: () => modules,
@@ -524,7 +524,14 @@ export function pluginCssPorts(notifyUser: PluginCssPorts['notify']): PluginCssP
 }
 
 /** The remote module exposes the same reader as IPC. Before startup it throws a pending error. */
-export const getDeprecatedConfig = pluginCssAdvice.read;
+export let getDeprecatedConfig: PluginCssReader = () => {
+  throw new Error('Plug-in CSS inspection is pending');
+};
+
+/** Example: bindPluginCssReader(reader) shares the IPC query without exposing lifecycle commands. */
+export function bindPluginCssReader(reader: PluginCssReader) {
+  getDeprecatedConfig = reader;
+}
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');
