@@ -1,7 +1,13 @@
 /** @file Adapt the application snapshot to the shared IPC and remote query. */
+import type {configOptions} from '@shared/types/config';
 import type {IpcCommands} from '@shared/types/common';
 import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
-import {createPluginCssAdvice, type PluginCssSnapshot} from './plugin-css-advice';
+import {
+  createPluginCssAdvice,
+  type PluginCssInspectionPorts,
+  type PluginCssSnapshot,
+  type RendererConfigPreparation
+} from './plugin-css-advice';
 import {createPluginCssLifecycle, type InspectionRecord} from './plugin-css-lifecycle';
 
 export type PluginCssReader = IpcCommands['getDeprecatedConfig'];
@@ -49,6 +55,36 @@ export function windowCssCommands<Window>(
   };
 }
 
+type DeliveryRecord = Readonly<{
+  trigger: 'renderer';
+  runs: number;
+  failures: number;
+  retiredHooks: number;
+  durationMs: number;
+}>;
+
+function rendererReporter(advice: ReturnType<typeof createPluginCssAdvice>, now: () => number) {
+  let runs = 0;
+  let failures = 0;
+  let retiredHooks = 0;
+  return (
+    ports: PluginCssInspectionPorts,
+    input: RendererConfigPreparation,
+    record: (event: DeliveryRecord) => void
+  ) => {
+    const started = now();
+    runs++;
+    try {
+      retiredHooks += advice.reportRuntimeDecorations(ports, input);
+    } catch (error) {
+      failures++;
+      throw error;
+    } finally {
+      record({trigger: 'renderer', runs, failures, retiredHooks, durationMs: now() - started});
+    }
+  };
+}
+
 /** Example: wire the IPC and remote readers to one process-owned inspection. */
 export function createPluginCssReaders({
   reporter,
@@ -62,7 +98,7 @@ export function createPluginCssReaders({
   const cssAdvice = createPluginCssAdvice(reporter);
   const advice = createPluginCssLifecycle(cssAdvice, {now, record});
   const read = requirePluginCssSnapshot(advice.read);
-  return {advice, read, reportRuntimeDecorations: cssAdvice.reportRuntimeDecorations};
+  return {advice, read, reportRuntimeDecorations: rendererReporter(cssAdvice, now)};
 }
 
 /** Example: an early remote query reports pending until startup supplies the process reader. */
@@ -76,6 +112,30 @@ export function createRemoteCssBinding() {
     read(): ReturnType<PluginCssReader> {
       if (!reader) throw new PluginCssPendingError();
       return reader();
+    }
+  };
+}
+
+type ConfigObserver = (observation: RendererConfigPreparation) => void;
+type PreparedConfig = Readonly<{config: configOptions; observation: RendererConfigPreparation}>;
+
+/**
+ * Bind the main-process observer once. The renderer receives only its own
+ * configuration. Intermediate CSS from individual decorators stays local.
+ * Example: bindRendererConfigObserver(report) before prepareRendererConfig('default').
+ */
+export function createRendererConfigCommand(prepare: (profile: string) => PreparedConfig) {
+  let report: ConfigObserver | undefined;
+  return {
+    bindRendererConfigObserver(observer: ConfigObserver) {
+      if (report) throw new Error('Renderer config observer already bound');
+      report = observer;
+    },
+    prepareRendererConfig(profile: string) {
+      if (!report) throw new Error('Renderer config observer is not bound');
+      const {config, observation} = prepare(profile);
+      report(observation);
+      return config;
     }
   };
 }

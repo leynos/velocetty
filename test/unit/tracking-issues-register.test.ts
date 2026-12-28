@@ -14,6 +14,7 @@ for (const [id, issue] of Object.entries({
   test(id + ' identifies an accountable review', () => {
     const entry = entries.find((section) => section.startsWith(id + ' ')) ?? '';
     expect(entry).toContain('/issues/' + issue);
+    expect(entry).toMatch(/^(?:- )?Status: Open$/m);
     expect(entry).toContain('Owner: @leynos');
     expect(entry).toMatch(/Mitigation: \S/);
     expect(entry).toMatch(/Review by: (?:2027-03-26|26 March 2027) or .+/);

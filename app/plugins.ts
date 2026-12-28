@@ -21,13 +21,8 @@ import {createPluginSettingsPersistence} from './runtime/plugin-settings-persist
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
-import {createRemoteCssBinding} from './plugin-css-composition';
-import type {
-  CssDecorationSnapshot,
-  PluginCssPorts,
-  RendererConfigPreparation,
-  RuntimeCssDecoration
-} from './plugin-css-advice';
+import {createRemoteCssBinding, createRendererConfigCommand} from './plugin-css-composition';
+import type {CssDecorationSnapshot, PluginCssPorts, RuntimeCssDecoration} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
@@ -562,14 +557,6 @@ export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']):
  */
 export const {bind: bindPluginCssReader, read: getDeprecatedConfig} = createRemoteCssBinding();
 
-let rendererConfigObserver: ((preparation: RendererConfigPreparation) => void) | undefined;
-
-/** Example: the composition root binds the CSS observer before renderer delivery starts. */
-export function bindRendererConfigObserver(observer: (preparation: RendererConfigPreparation) => void) {
-  if (rendererConfigObserver) throw new Error('Renderer config observer already bound');
-  rendererConfigObserver = observer;
-}
-
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');
 };
@@ -604,8 +591,7 @@ export const getDecoratedConfig = (profile: string) => {
 };
 
 /** Example: prepareRendererConfig('default') reports only the CSS actually delivered to a renderer. */
-export const prepareRendererConfig = (profile: string) => {
-  if (!rendererConfigObserver) throw new Error('Renderer config observer is not bound');
+export const {prepareRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => {
   const decorations: RuntimeCssDecoration[] = [];
   let base: CssDecorationSnapshot | undefined;
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) => {
@@ -616,9 +602,8 @@ export const prepareRendererConfig = (profile: string) => {
   });
   const prepared = config.htermConfigTranslate(fixedConfig);
   if (!base) throw new Error('Renderer config preparation did not capture its profile');
-  rendererConfigObserver({profile, base, decorations});
-  return prepared;
-};
+  return {config: prepared, observation: {profile, base, decorations}};
+});
 
 export const getDecoratedKeymaps = () => {
   const baseKeymaps = config.getKeymaps();

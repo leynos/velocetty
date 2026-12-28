@@ -10,8 +10,9 @@ Status: Approved on 26 December 2026
 The
 [maintainer decision](https://github.com/leynos/velocetty/pull/250#issuecomment-8096610547)
 waives the dependency on `9.2.4` and approves the recommendations for D-3,
-D-4, and D-8. The sandboxed EP-M0 probe confirmed that sixel needs WebAssembly
-compilation. The waiver leaves #68 open independently.
+D-4, and D-8. EP-M0 used a Node-enabled renderer. The later sandboxed
+comparison confirmed that sixel needs WebAssembly compilation. The waiver
+leaves #68 open independently.
 
 ## Purpose / big picture
 
@@ -132,9 +133,10 @@ After this change, a user or maintainer can observe the following:
 - Security posture: if removing `'unsafe-inline'` breaks start-up in a way
   that moving code into the bundle cannot fix, stop and escalate rather than
   adding hashes or nonces.
-- Proof feasibility: if the EP-M5 prototype gate fails, or the full proof does
-  not verify after three focused attempts, stop and escalate with the failing
-  obligations. Never use `//@ assume` or add an axiom to the `.dfy` file.
+- Proof feasibility: the maintainer extended the original three-attempt limit
+  after escalation. The full EP-M5 proof remains mandatory. Escalate any
+  unresolved obligations. Never use `//@ assume` or add an axiom to the `.dfy`
+  file.
 - CI cost: if the new `proofs` job takes more than 6 minutes wall-clock, stop
   and escalate.
 - Iterations: if a gate still fails after three fix-and-rerun cycles, stop and
@@ -178,9 +180,8 @@ After this change, a user or maintainer can observe the following:
   units. Severity: medium. Likelihood: medium. Mitigation: the EP-M5 prototype
   gate tests the scanner's exact idioms and `--unicode-char:false`; one
   justified lint suppression per `charCodeAt` call site is pre-authorized;
-  fast-check properties from EP-M4 remain a regression net if the proof stalls;
-  EP-M8 closure does not depend on EP-M5 succeeding (see `Tolerances`, proof
-  feasibility).
+  fast-check properties from EP-M4 supplement the proof. EP-M8 closure requires
+  the full EP-M5 proof (see `Tolerances`, proof feasibility).
 - Risk: the advisory produces false positives (dot-identifier tokens in
   declaration values) or false negatives (attribute selectors on `class`,
   selectors built at runtime). Severity: low; it only warns. Likelihood:
@@ -1238,6 +1239,19 @@ duplicate with a link. Each milestone is one or more commits, so `git revert`
 restores the previous plateau.
 
 ## Artefacts and notes
+
+### React DevTools observation, 28 December 2026
+
+At `1457bc4a` the development renderer mounted a terminal under Linux Xvfb.
+React Developer Tools 7.0.1 registered `react-dom` 19.3.1 in its renderer map.
+The observation used an isolated Electron profile and the cached extension. The
+one-shot development build and watch build produced the same result.
+
+The `bun run dev` script named a missing Concurrently entry point. The watch
+trial substituted the installed package's declared `dist/bin/index.js` and kept
+both original watch commands. The TypeScript watcher reported 11 errors,
+including TS6307. This observation establishes detection only. The separate
+repository type check passed.
 
 ### EP-M0 sixel comparison, 28 December 2026
 

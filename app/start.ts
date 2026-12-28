@@ -70,7 +70,9 @@ const {
 plugins.bindPluginCssReader(readPluginCss);
 const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
 plugins.bindRendererConfigObserver((preparation) => {
-  reportRuntimeDecorations(plugins.pluginCssPorts(notify), preparation);
+  reportRuntimeDecorations(plugins.pluginCssPorts(notify), preparation, (record) => {
+    console.debug('[plugin-css] delivery', record);
+  });
 });
 registerPluginCssReader(ipcMain, readPluginCss);
 

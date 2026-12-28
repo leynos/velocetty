@@ -200,6 +200,7 @@ export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCs
     const next = reconcileProfiles(inspection, profiles);
     deliverChanges(reporter, ports.warnPlugin, snapshot, next);
     snapshot = next;
+    return countHooks(next);
   }
   return {inspect, read, reportRuntimeDecorations};
 }

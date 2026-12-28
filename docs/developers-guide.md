@@ -549,7 +549,9 @@ subscriptions and metrics so the inspection can run without instrumentation.
 Each completed inspection emits a debug record with the trigger and duration in
 milliseconds. The process totals count inspections, failed decorators and
 retired hooks per plug-in. Repeated failures increment the counter again.
-Records omit names, CSS and exception text.
+Renderer delivery records use the same clock and keep separate cumulative
+totals for calls, failed reports and retired hooks in successful snapshots.
+Both records omit names, CSS and exception text.
 
 Window hooks can enable CSS after initial inspection. The window command
 refreshes findings after `onWindowClass` and `onWindow`, including the

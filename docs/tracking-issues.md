@@ -404,6 +404,7 @@ using reported breakages. New entries must specify a date and an event trigger.
 
 ## CSP-001 Restrict renderer styles
 
+- Status: Open
 - Owner: @leynos
 - Review by: 2027-03-26 or a window preference or plugin runtime change
 - Issue: [#436](https://github.com/leynos/velocetty/issues/436)
@@ -417,6 +418,7 @@ with an Electron regression test.
 
 ## CSP-002 Scope the application origin
 
+- Status: Open
 - Owner: @leynos
 - Review by: 2027-03-26 or the remote frontend work
 - Issue: [#437](https://github.com/leynos/velocetty/issues/437)
@@ -428,6 +430,7 @@ application origin.
 
 ## XTERM-001 Qualify DOM renderer styles
 
+- Status: Open
 - Owner: @leynos
 - Review by: 2027-03-26 or Phase 2 rendering work
 - Issue: [#438](https://github.com/leynos/velocetty/issues/438)
@@ -438,6 +441,7 @@ before tightening the policy. A package rename alone cannot close this item.
 
 ## PLUGINCOMPAT-001 Migrate inline plugin code
 
+- Status: Open
 - Owner: @leynos
 - Review by: 2027-03-26 or the plugin runtime redesign
 - Issue: [#439](https://github.com/leynos/velocetty/issues/439)
