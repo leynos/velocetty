@@ -27,6 +27,14 @@ class ReleaseEvidence(unittest.TestCase):
         self.assertEqual(retention(snapshot.pages, TAG), [legacy, release(7)])
         self.assertEqual(self.api.changes, [])
 
+    def test_moved_protected_week_blocks_all_removals(self):
+        # A moved tag in the retained six must not displace a valid older week.
+        protected = release(3)
+        self.api.moved.add(protected.tag)
+        with self.assertRaisesRegex(ValueError, protected.tag):
+            run_cleanup(self.api, TAG)
+        self.assertEqual(self.api.changes, [])
+
     def test_exact_ten_asset_release_remains_verifiable(self):
         legacy = release(6, legacy=True)
         self.assertEqual(len(legacy.assets), 11)

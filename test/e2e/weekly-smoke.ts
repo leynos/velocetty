@@ -78,8 +78,10 @@ try {
   phase = 'interactive-pty';
   await page.locator('.xterm').first().click();
   const proof = Bun.file(path.join(profile.tempHome, 'weekly-ok'));
-  const destination = windows ? String.raw`"%USERPROFILE%\weekly-ok"` : '"$HOME/weekly-ok"';
-  await page.keyboard.insertText(`echo ready > ${destination}`);
+  // The Windows startup script selects the disposable directory independently
+  // of the account profile that cmd.exe inherits from the runner.
+  const destination = windows ? 'weekly-ok' : '"$HOME/weekly-ok"';
+  await page.keyboard.type(`echo ready > ${destination}`);
   await page.keyboard.press('Enter');
   await waitForCondition(
     async () => {
@@ -94,7 +96,7 @@ try {
 
   phase = 'window-close';
   const closed = page.waitForEvent('close', {timeout: 30_000});
-  await page.keyboard.insertText('exit');
+  await page.keyboard.type('exit');
   await page.keyboard.press('Enter');
   await closed;
   progress.windowClosed = true;

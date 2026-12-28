@@ -5,6 +5,8 @@ on:
       - '.github/workflows/weekly.yml'
       - 'scripts/weekly/**'
       - 'test/e2e/weekly-smoke.ts'
+      - 'test/e2e/weekly-smoke-windows.ts'
+      - 'bin/package-linux/weekly-version.ts'
   schedule:
     - cron: '30 4 * * 1'
   workflow_dispatch:
@@ -131,6 +133,11 @@ jobs:
           case "$SYSTEM" in
             linux)
               "${builder[@]}" --linux dir
+              # Extracting the portable tarball under umask 022 must preserve
+              # the same modes that nFPM records for the installed application.
+              stage=dist/linux-unpacked
+              if [[ $ARCH == arm64 ]]; then stage=dist/linux-arm64-unpacked; fi
+              chmod -R u=rwX,go=rX "$stage"
               bun bin/package-linux.ts "$ARCH" "$PREVIOUS_WEEK"
               extension=rpm ;;
             windows)

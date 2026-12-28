@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
-from installer_trial import desktop_version, hosted_runner
 from native import (
     ProcessRunner,
     architecture,
@@ -15,7 +14,7 @@ from native import (
     command_output,
     run_command,
 )
-from policy import require
+from policy import desktop_version, hosted_runner_policy, previous_tag, require
 
 APP = Path("/Applications/Hyper.app")
 RECEIPT = "co.zeit.hyper"
@@ -31,6 +30,7 @@ class MacPorts(NamedTuple):
     paths: MacPaths
     uid: int
     host: "HostContext"
+    tag: str
 
 
 class HostContext(NamedTuple):
@@ -79,7 +79,7 @@ def install(package: Path, ports: MacPorts) -> None:
     run_command(ports.process, "sudo", "installer", "-pkg", package, "-target", "/")
 
 
-def read_back_version(package: Path, arch: str, ports: MacPorts) -> str:
+def read_back_version(tag: str, arch: str, ports: MacPorts) -> str:
     """Read the installed receipt and bundle version after one install."""
     command_output(ports.process, "pkgutil", "--pkg-info", ports.paths.receipt)
     app = ports.paths.app
@@ -87,7 +87,6 @@ def read_back_version(package: Path, arch: str, ports: MacPorts) -> str:
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     require(info["CFBundleIdentifier"] == ports.paths.receipt, "Wrong installed bundle")
     version = info["CFBundleShortVersionString"]
-    tag = package.name.removeprefix("Velocetty-").split("-macos-")[0]
     require(version == desktop_version(tag), "Unexpected installed version")
     require(
         architecture(app / "Contents/MacOS/Hyper", "macos") == arch,
@@ -143,8 +142,7 @@ def qualify(
     ports: MacPorts,
 ) -> dict[str, object]:
     """Upgrade, smoke and remove one fresh application using injected ports."""
-    hosted_runner("macos", ports.host.environment)
-    require(ports.host.system == "Darwin", "Requires a macOS qualification runner")
+    hosted_runner_policy("macos", ports.host.environment, ports.host.system, ports.uid)
     require(
         not ports.paths.app.exists() and not ports.paths.app.is_symlink(),
         "Existing application",
@@ -153,9 +151,9 @@ def qualify(
     status = signature(current, ports.process, ports.host.environment)
     try:
         install(previous, ports)
-        old = read_back_version(previous, arch, ports)
+        old = read_back_version(previous_tag(ports.tag), arch, ports)
         install(current, ports)
-        new = read_back_version(current, arch, ports)
+        new = read_back_version(ports.tag, arch, ports)
         require(old != new, "Unchanged macOS bundle")
         run_command(
             ports.process,

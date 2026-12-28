@@ -23,7 +23,7 @@ export function windowsPtyStartup(profileHome: string): WindowsPtyStartup {
   return {
     scriptPath,
     markerPath: path.win32.join(profileHome, markerFileName),
-    scriptContents: '@echo started > "%~dp0weekly-started"\r\n',
+    scriptContents: '@cd /d "%~dp0" || exit /b 1\r\n@echo started > weekly-started\r\n',
     shell: 'cmd.exe',
     // node-pty escapes literal quotes and encloses paths containing spaces.
     shellArgs: ['/d', '/k', scriptPath]

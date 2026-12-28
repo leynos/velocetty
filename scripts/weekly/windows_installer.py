@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from native import architecture
+from policy import architecture_for_label, hosted_runner_policy
 
 EXECUTABLE_NAME = "Hyper.exe"
 INSTALL_TIMEOUT = 600
@@ -49,23 +50,6 @@ class PackagePair(NamedTuple):
     arch: str
 
 
-def _require_disposable_host(system: str, environment: Mapping[str, str]) -> None:
-    """Refuse installer commands unless GitHub identifies a hosted Windows job."""
-    required_checks = (
-        system == "Windows",
-        environment.get("GITHUB_ACTIONS", "").lower() == "true",
-        environment.get("WEEKLY_RUNNER_ENVIRONMENT") == "github-hosted",
-        environment.get("WEEKLY_INSTALL_TRIAL", "").lower() == "true",
-        environment.get("CI", "").lower() == "true",
-        all(
-            environment.get(name)
-            for name in ("GITHUB_RUN_ID", "GITHUB_WORKSPACE", "RUNNER_TEMP")
-        ),
-    )
-    if not all(required_checks):
-        raise RuntimeError("MSI needs a disposable GitHub-hosted Windows runner")
-
-
 def _powershell(script: str) -> list[str]:
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
 
@@ -97,12 +81,12 @@ $ErrorActionPreference = 'Stop'
 # Read properties from the MSI database, not its artifact filename.
 $installer = New-Object -ComObject WindowsInstaller.Installer; $database = $installer.OpenDatabase({path}, 0)
 function ReadProperty($name) {{
-  $view = $database.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$name'"); $view.Execute(); $record = $view.Fetch()
+  $view = $database.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$name'"); [void]$view.Execute(); $record = $view.Fetch()
   if ($null -eq $record) {{ throw "Missing MSI property: $name" }}
   return $record.StringData(1)
 }}
 $summary = $database.SummaryInformation(0)
-$fileView = $database.OpenView("SELECT ``Component_``, ``FileName`` FROM ``File``"); $fileView.Execute()
+$fileView = $database.OpenView("SELECT ``Component_``, ``FileName`` FROM ``File``"); [void]$fileView.Execute()
 $mainComponent = ''
 while ($fileRecord = $fileView.Fetch()) {{
   $fileName = $fileRecord.StringData(2).Split('|')[-1]
@@ -112,7 +96,7 @@ while ($fileRecord = $fileView.Fetch()) {{
   }}
 }}
 if ([string]::IsNullOrWhiteSpace($mainComponent)) {{ throw 'Missing Hyper.exe component' }}
-$componentView = $database.OpenView("SELECT ``ComponentId`` FROM ``Component`` WHERE ``Component``='$mainComponent'"); $componentView.Execute(); $componentRecord = $componentView.Fetch()
+$componentView = $database.OpenView("SELECT ``ComponentId`` FROM ``Component`` WHERE ``Component``='$mainComponent'"); [void]$componentView.Execute(); $componentRecord = $componentView.Fetch()
 if ($null -eq $componentRecord) {{ throw 'Missing main executable component code' }}
 [pscustomobject]@{{
   ProductName = (ReadProperty 'ProductName')
@@ -147,13 +131,7 @@ def _version(value: str) -> tuple[int, int, int, int]:
 
 
 def _metadata_architecture(template: str) -> str:
-    label = template.split(";", 1)[0].strip().lower()
-    try:
-        return {"x64": "x86_64", "arm64": "aarch64"}[label]
-    except KeyError as error:
-        raise ValueError(
-            f"Unsupported MSI architecture metadata: {template}"
-        ) from error
+    return architecture_for_label(template, "msi_summary")
 
 
 def _require(condition: bool, message: str) -> None:
@@ -358,7 +336,7 @@ def qualify(
     host: HostContext,
 ) -> dict[str, object]:
     """Qualify with an injected host, e.g. `qualify(old, new, arch, host)`."""
-    _require_disposable_host(host.system, host.environment)
+    hosted_runner_policy("windows", host.environment, host.system, None)
     runner = host.runner
     previous, current = (path.resolve(strict=True) for path in (previous, current))
     _require(

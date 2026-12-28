@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import native
 from artifacts import digest
+from macos_installer import pkg_architectures
 from policy import names
 from test_policy import SHA, TAG
 
@@ -263,7 +264,8 @@ class DesktopStaging(unittest.TestCase):
                 write_snapshot_sources(system, arch)
                 create_sources(system, arch)
                 recorder = ProcessRecorder(system, arch)
-                native.stage(TAG, native_context(system, arch, recorder.run))
+                reader = pkg_architectures if system == "macos" else None
+                native.stage(TAG, native_context(system, arch, recorder.run), reader)
                 assert_receipt_contract(self, system, arch, len(extensions))
                 extraction_count = int("pkg" in extensions or "msi" in extensions)
                 assert_extraction_contract(self, recorder.calls, extraction_count)

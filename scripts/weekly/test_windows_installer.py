@@ -15,6 +15,7 @@ HOSTED_WINDOWS = {
     "GITHUB_RUN_ID": "12345",
     "GITHUB_WORKSPACE": "workspace",
     "RUNNER_TEMP": "runner-temp",
+    "RUNNER_OS": "Windows",
     "WEEKLY_INSTALL_TRIAL": "true",
     "WEEKLY_RUNNER_ENVIRONMENT": "github-hosted",
 }
@@ -106,6 +107,10 @@ class OfflineInstallerRunner:
         self, command: list[str], script: str
     ) -> subprocess.CompletedProcess[str]:
         value = self.metadata[self._package_in(script)]
+        # Windows PowerShell emits a null COM result before the scalar
+        # property unless the query explicitly discards Execute's output.
+        if "[void]$view.Execute()" not in script:
+            value = {**value, "ProductName": [None, value["ProductName"]]}
         return self._completed(command, json.dumps(value))
 
     def _signature_response(
@@ -306,7 +311,7 @@ class WindowsInstallerQualification(unittest.TestCase):
             raise AssertionError("The guard must stop before launching a command")
 
         environment = {**self.environment, "WEEKLY_RUNNER_ENVIRONMENT": "self-hosted"}
-        with self.assertRaisesRegex(RuntimeError, "disposable GitHub-hosted"):
+        with self.assertRaisesRegex(ValueError, "disposable GitHub-hosted"):
             windows_installer.qualify(
                 self.previous,
                 self.current,

@@ -21,6 +21,7 @@ from policy import (
     week,
 )
 from release_api import Build, Github, ReleaseApi, ReleaseReader, release_notes
+from reporting import report
 
 
 class PublicationState(Enum):
@@ -38,14 +39,6 @@ Reporter = Callable[[str], None]
 class PublicationContext:
     build: Build
     notify: Reporter | None = None
-
-
-def report(message: str, summary: Path | None) -> None:
-    """Write publication state to stderr and an optional Actions summary."""
-    print(message, file=sys.stderr)
-    if summary:
-        with summary.open("a", encoding="utf-8") as stream:
-            print("    " + message, file=stream)
 
 
 def report_transition(

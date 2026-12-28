@@ -1,8 +1,10 @@
 /** @file Order Monday RPM builds below the forthcoming stable version used by plan.ts. */
 /** Example: weeklyRpmVersion('4.0.0-canary.5', 'weekly-2026-12-21') returns '4.0.0~weekly.20261221'. */
 export function weeklyRpmVersion(baseVersion: string, weeklyTag: string): string {
-  const base = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-(.+)$/.exec(baseVersion);
-  if (!base || !isValidPrerelease(base[4])) throw new Error('Expected a prerelease base version');
+  const base = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(.+))?$/.exec(baseVersion);
+  if (!base) throw new Error('Invalid RPM base version');
+  const suffix = base.at(4);
+  if (suffix !== undefined && !isValidPrerelease(suffix)) throw new Error('Invalid RPM base version suffix');
 
   const date = weeklyMonday(weeklyTag);
   return `${base[1]}.${base[2]}.${base[3]}~weekly.${date.replaceAll('-', '')}`;

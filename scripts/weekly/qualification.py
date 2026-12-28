@@ -13,11 +13,19 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 
 from artifacts import Upload, upload_set
-from policy import ARCHES, FORMATS, names, require, week
+from policy import (
+    ARCHES,
+    FORMATS,
+    delivery,
+    names,
+    package_suffix,
+    previous_tag,
+    require,
+    week,
+)
 
 COMMON_RECEIPT_KEYS = {
     "tag",
@@ -144,27 +152,10 @@ def _json_object(path: Path, label: str) -> dict[str, object]:
     return value
 
 
-def _expected_previous_tag(tag: str) -> str:
-    """Return the Monday immediately before the selected weekly tag."""
-    return f"weekly-{week(tag) - timedelta(days=7)}"
-
-
-def _delivery(platform: str, arch: str) -> str:
-    """Windows ARM64 is qualified as a portable archive, not an installer."""
-    return "portable" if platform == "windows" and arch == "aarch64" else "installer"
-
-
 def _expected_package(tag: str, platform: str, arch: str) -> str:
     """Select the one package whose native runner produced this receipt."""
+    suffix = package_suffix(platform, arch)
     names_for_target = names(tag, platform, arch)
-    if platform == "windows" and arch == "x86_64":
-        suffix = ".msi"
-    elif platform == "linux":
-        suffix = ".rpm"
-    elif platform == "macos":
-        suffix = ".pkg"
-    else:
-        suffix = ".zip"
     matches = sorted(name for name in names_for_target if name.endswith(suffix))
     require(len(matches) == 1, f"No unique target package: {platform}-{arch}")
     return matches[0]
@@ -181,19 +172,26 @@ def _signature(data: dict[str, object], label: str) -> tuple[str, str]:
     return state, disclosure
 
 
-def _uploaded_package(
+def _package_fields(
     data: dict[str, object],
     key: str,
-    context: PackageValidationContext,
+    label: str,
 ) -> tuple[str, str]:
-    """Tie the named installer or portable archive to its uploaded digest."""
-    package = _object(data[key], {"name", "sha256"}, f"{context.label} package")
-    package_name = _string(package["name"], f"{context.label} package name")
-    package_sha256 = _string(package["sha256"], f"{context.label} package SHA-256")
+    """Parse the named package fields without making claims about the upload."""
+    package = _object(data[key], {"name", "sha256"}, f"{label} package")
+    package_name = _string(package["name"], f"{label} package name")
+    package_sha256 = _string(package["sha256"], f"{label} package SHA-256")
     require(
         re.fullmatch(r"[0-9a-f]{64}", package_sha256),
-        f"Invalid package SHA-256: {context.label}",
+        f"Invalid package SHA-256: {label}",
     )
+    return package_name, package_sha256
+
+
+def _match_uploaded_package(
+    package_name: str, package_sha256: str, context: PackageValidationContext
+) -> None:
+    """Match parsed package identity and digest against the verified upload."""
     require(
         package_name == _expected_package(context.tag, context.platform, context.arch),
         f"Wrong package for target: {context.label}",
@@ -202,7 +200,43 @@ def _uploaded_package(
         context.package_hashes.get(package_name) == f"sha256:{package_sha256}",
         f"Package digest differs from upload: {context.label}",
     )
-    return package_name, package_sha256
+
+
+@dataclass(frozen=True)
+class TargetReceipt:
+    data: dict[str, object]
+    platform: str
+    arch: str
+    delivery: str
+
+
+def _parse_target_header(path: Path, tag: str, commit: str) -> TargetReceipt:
+    """Parse and validate a receipt's identity before delivery-specific fields."""
+    data = _json_object(path, "qualification receipt")
+    receipt_tag = _string(data.get("tag"), f"{path.name} tag")
+    receipt_commit = _string(data.get("commit"), f"{path.name} commit")
+    platform = _string(data.get("platform"), f"{path.name} platform")
+    arch = _string(data.get("arch"), f"{path.name} arch")
+    receipt_delivery = _string(data.get("delivery"), f"{path.name} delivery")
+    require(receipt_tag == tag, f"Wrong weekly tag: {path.name}")
+    require(receipt_commit == commit, f"Wrong commit: {path.name}")
+    require(platform in FORMATS and arch in ARCHES, f"Unsupported target: {path.name}")
+    require(
+        path.name == f"{platform}-{arch}.json", f"Wrong target filename: {path.name}"
+    )
+    return TargetReceipt(data, platform, arch, receipt_delivery)
+
+
+def _delivery_schema(receipt: TargetReceipt, label: str) -> dict[str, object]:
+    """Check delivery policy, then validate its exact installer or ZIP schema."""
+    expected_delivery = delivery(receipt.platform, receipt.arch)
+    require(receipt.delivery == expected_delivery, f"Wrong delivery kind: {label}")
+    keys = (
+        PORTABLE_RECEIPT_KEYS
+        if receipt.delivery == "portable"
+        else INSTALLER_RECEIPT_KEYS
+    )
+    return _object(receipt.data, keys, "qualification receipt")
 
 
 def _read_target(
@@ -212,42 +246,34 @@ def _read_target(
     package_hashes: dict[str, str],
 ) -> TargetEvidence:
     """Validate one installer or portable record against the uploaded package."""
-    data = _json_object(path, "qualification receipt")
-    receipt_tag = _string(data.get("tag"), f"{path.name} tag")
-    receipt_commit = _string(data.get("commit"), f"{path.name} commit")
-    platform = _string(data.get("platform"), f"{path.name} platform")
-    arch = _string(data.get("arch"), f"{path.name} arch")
-    require(receipt_tag == tag, f"Wrong weekly tag: {path.name}")
-    require(receipt_commit == commit, f"Wrong commit: {path.name}")
-    require(platform in FORMATS and arch in ARCHES, f"Unsupported target: {path.name}")
-    delivery = _string(data.get("delivery"), f"{path.name} delivery")
-    expected_delivery = _delivery(platform, arch)
-    require(delivery == expected_delivery, f"Wrong delivery kind: {path.name}")
-    require(
-        path.name == f"{platform}-{arch}.json", f"Wrong target filename: {path.name}"
+    receipt = _parse_target_header(path, tag, commit)
+    data = _delivery_schema(receipt, path.name)
+    platform, arch, receipt_delivery = (
+        receipt.platform,
+        receipt.arch,
+        receipt.delivery,
     )
-    keys = PORTABLE_RECEIPT_KEYS if delivery == "portable" else INSTALLER_RECEIPT_KEYS
-    data = _object(data, keys, "qualification receipt")
 
-    previous_tag = _string(data["previous_tag"], f"{path.name} previous_tag")
+    receipt_previous_tag = _string(data["previous_tag"], f"{path.name} previous_tag")
     require(
-        previous_tag == _expected_previous_tag(tag),
+        receipt_previous_tag == previous_tag(tag),
         f"Expected the previous Monday tag: {path.name}",
     )
     signature_state, disclosure = _signature(data, path.name)
-    package_key = "package" if delivery == "portable" else "installer"
-    package_name, package_sha256 = _uploaded_package(
-        data,
-        package_key,
+    package_key = "package" if receipt_delivery == "portable" else "installer"
+    package_name, package_sha256 = _package_fields(data, package_key, path.name)
+    _match_uploaded_package(
+        package_name,
+        package_sha256,
         PackageValidationContext(tag, platform, arch, package_hashes, path.name),
     )
     pty_smoke = _true(data["pty_smoke"], f"{path.name} PTY smoke")
-    if delivery == "portable":
+    if receipt_delivery == "portable":
         return PortableEvidence(
             platform,
             arch,
-            delivery,
-            previous_tag,
+            receipt_delivery,
+            receipt_previous_tag,
             _true(data["extracted"], f"{path.name} extraction"),
             _true(data["cleaned_up"], f"{path.name} cleanup"),
             _true(data["launch_succeeded"], f"{path.name} launch"),
@@ -260,8 +286,8 @@ def _read_target(
     return InstallerEvidence(
         platform,
         arch,
-        delivery,
-        previous_tag,
+        receipt_delivery,
+        receipt_previous_tag,
         _string(data["upgraded_from"], f"{path.name} upgraded_from"),
         _true(data["installed"], f"{path.name} installation"),
         _true(data["removed"], f"{path.name} removal"),

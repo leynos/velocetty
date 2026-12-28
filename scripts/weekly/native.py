@@ -2,33 +2,26 @@
 
 import json
 import os
-import platform
 import shutil
 import struct
-import subprocess
-import sys
 import tempfile
-from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import NamedTuple
 
+import native_types
 from artifacts import digest
-from policy import Package, names, require
+from native_types import (
+    InstallerMetadata,
+    NativeContext,
+    PackageArchitectureReader,
+    PackageMetadataPorts,
+    ProcessRunner,
+)
+from policy import Package, architecture_labels, canonical_architecture, names, require
 
-ProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
-
-
-class NativePaths(NamedTuple):
-    cache: Path
-    dist: Path
-    weekly: Path
-    electron_dist: Path
-
-
-class InstallerMetadata(NamedTuple):
-    declared_architectures: frozenset[str] | None
+NativePaths = native_types.NativePaths
+Runner = native_types.Runner
 
 
 def run_command(process: ProcessRunner, *args: str | Path) -> None:
@@ -167,24 +160,11 @@ def native_payloads(root: Path, system: str) -> list[Path]:
     )
 
 
-def canonical_architecture(value: str) -> str:
-    """Map installer-specific architecture labels to the weekly CPU names."""
-    label = value.strip().split(";", 1)[0].lower()
-    try:
-        return {
-            "x86_64": "x86_64",
-            "amd64": "x86_64",
-            "x64": "x86_64",
-            "intel64": "x86_64",
-            "aarch64": "aarch64",
-            "arm64": "aarch64",
-        }[label]
-    except KeyError as error:
-        raise ValueError(f"Unsupported installer architecture: {value}") from error
-
-
 def installer_architectures(
-    package: Path, system: str, root: Path, process: ProcessRunner
+    package: Path,
+    system: str,
+    root: Path,
+    ports: PackageMetadataPorts,
 ) -> InstallerMetadata:
     """Read named installer metadata without printing from the verification unit."""
     suffix = package.suffix.lower()
@@ -193,13 +173,13 @@ def installer_architectures(
             ".rpm": ("rpm", "-qp", "--qf", "%{ARCH}", package),
             ".deb": ("dpkg-deb", "-f", package, "Architecture"),
         }[suffix]
-        value = command_output(process, *query)
+        value = command_output(ports.process, *query)
         return InstallerMetadata(frozenset({canonical_architecture(value)}))
     if system == "windows" and suffix == ".msi":
         path = str(package).replace("'", "''")
         script = f"$i=New-Object -ComObject WindowsInstaller.Installer; $d=$i.OpenDatabase('{path}',0); $s=$d.SummaryInformation(0); Write-Output $s.Property(7)"
         value = command_output(
-            process,
+            ports.process,
             "powershell.exe",
             "-NoProfile",
             "-NonInteractive",
@@ -208,9 +188,8 @@ def installer_architectures(
         )
         return InstallerMetadata(frozenset({canonical_architecture(value)}))
     if system == "macos" and suffix == ".pkg":
-        from macos_installer import pkg_architectures
-
-        return InstallerMetadata(pkg_architectures(root))
+        require(ports.pkg_reader is not None, "Missing macOS PKG metadata reader")
+        return InstallerMetadata(ports.pkg_reader(root))
     return InstallerMetadata(None)
 
 
@@ -224,7 +203,7 @@ def require_linux_sandbox(root: Path) -> Path:
 
 def verify_snapshots(binary: Path, context: "NativeContext") -> None:
     """Compare both packaged blobs with this native job's intended inputs."""
-    target = {"x86_64": "x64", "aarch64": "arm64"}[context.arch]
+    target = architecture_labels(context.arch).snapshot_cache
     source = context.paths.cache / target
     folder = binary.parent
     context_name = "v8_context_snapshot.bin"
@@ -304,44 +283,32 @@ def run_package_smoke(binary: Path, context: "NativeContext") -> None:
     run_command(context.process, *prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
 
 
-def smoke(package: Path, context: "NativeContext") -> None:
+def smoke(
+    package: Path,
+    context: "NativeContext",
+    pkg_reader: PackageArchitectureReader | None = None,
+) -> None:
     """Check a package and launch it except for Linux's installed-package trial."""
     with (
         tempfile.TemporaryDirectory() as folder,
         extract_package(package, Path(folder), context.process) as root,
     ):
         metadata = installer_architectures(
-            package, context.system, root, context.process
+            package,
+            context.system,
+            root,
+            PackageMetadataPorts(context.process, pkg_reader),
         )
         binary = verify_package_contents(root, metadata, context)
         if context.system != "linux":
             run_package_smoke(binary, context)
 
 
-class Runner(NamedTuple):
-    """Native build inputs read once at the CLI boundary."""
-
-    commit: str
-    machine: str
-
-
-class NativeContext(NamedTuple):
-    system: str
-    arch: str
-    identity: Runner
-    paths: NativePaths
-    process: ProcessRunner
-
-
 def package(dest: Path, context: NativeContext):
     """Stage one installer or archive from the native build tree."""
     if dest.name.endswith(".tar.gz"):
         build_tree = (
-            context.paths.dist
-            / {
-                "x86_64": "linux-unpacked",
-                "aarch64": "linux-arm64-unpacked",
-            }[context.arch]
+            context.paths.dist / architecture_labels(context.arch).linux_build_tree
         )
         run_command(context.process, "tar", "-czf", dest, "-C", build_tree, ".")
     else:
@@ -349,51 +316,68 @@ def package(dest: Path, context: NativeContext):
         shutil.copyfile(source, dest)
 
 
-def stage(tag: str, context: NativeContext):
-    """Stage the two native formats on Linux or Windows, or the macOS installer."""
-    if (
-        context.identity.machine.lower()
-        not in {"x86_64": ("amd64", "x86_64"), "aarch64": ("arm64", "aarch64")}[
-            context.arch
-        ]
-    ):
-        raise ValueError("Expected native runner")
+def stage_packages(tag: str, context: NativeContext) -> tuple[Path, ...]:
+    """Build every package for one native target without launching it."""
     out = context.paths.weekly
     out.mkdir(parents=True)
-    receipts = []
+    packages = []
     for name in sorted(names(tag, context.system, context.arch)):
-        dest = (out / name).resolve()
-        package(dest, context)
-        smoke(dest, context)
+        destination = (out / name).resolve()
+        package(destination, context)
+        packages.append(destination)
+    return tuple(packages)
+
+
+def smoke_staged(
+    paths: tuple[Path, ...],
+    context: NativeContext,
+    pkg_reader: PackageArchitectureReader | None = None,
+) -> tuple[Package, ...]:
+    """Smoke every staged package and bind its digest to the native job."""
+    receipts = []
+    for path in paths:
+        if pkg_reader is None:
+            smoke(path, context)
+        else:
+            smoke(path, context, pkg_reader)
         receipts.append(
             Package(
-                name,
+                path.name,
                 context.system,
                 context.arch,
                 context.identity.commit,
-                digest(dest),
+                digest(path),
                 True,
             )
         )
-    (out / f"{context.system}-{context.arch}.json").write_text(
+    return tuple(receipts)
+
+
+def write_receipt(receipts: tuple[Package, ...], context: NativeContext) -> Path:
+    """Persist smoke evidence only after all packages passed qualification."""
+    destination = context.paths.weekly / f"{context.system}-{context.arch}.json"
+    destination.write_text(
         json.dumps([asdict(item) for item in receipts]), encoding="utf-8"
     )
+    return destination
+
+
+def stage(
+    tag: str,
+    context: NativeContext,
+    pkg_reader: PackageArchitectureReader | None = None,
+) -> Path:
+    """Compose native packaging, smoke and receipt persistence in order."""
+    machine = context.identity.machine.lower()
+    require(
+        machine in architecture_labels(context.arch).runner, "Expected native runner"
+    )
+    packages = stage_packages(tag, context)
+    receipts = smoke_staged(packages, context, pkg_reader)
+    return write_receipt(receipts, context)
 
 
 if __name__ == "__main__":
-    root = Path.cwd()
-    paths = NativePaths(
-        root / "cache",
-        root / "dist",
-        root / "target/weekly",
-        root / "node_modules/electron/dist",
-    )
-    system, arch = sys.argv[2:4]
-    context = NativeContext(
-        system,
-        arch,
-        Runner(os.environ["GITHUB_SHA"], platform.machine()),
-        paths,
-        subprocess.run,
-    )
-    stage(sys.argv[1], context)
+    from native_cli import main
+
+    main()

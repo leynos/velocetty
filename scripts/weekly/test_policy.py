@@ -9,13 +9,21 @@ from itertools import combinations
 
 from policy import (
     ARCHES,
+    ARCHITECTURE_LABELS,
     FORMATS,
     Package,
     WeeklyRelease,
+    architecture_for_label,
+    architecture_labels,
+    canonical_architecture,
+    delivery,
     expected_packages,
+    hosted_runner_policy,
     legacy_expected_packages,
     manifest,
     names,
+    package_suffix,
+    previous_tag,
     retention,
     week,
 )
@@ -49,7 +57,59 @@ def matrix():
     ]
 
 
+def hosted_environment(runner_os: str) -> dict[str, str]:
+    return {
+        "GITHUB_ACTIONS": "true",
+        "CI": "true",
+        "GITHUB_RUN_ID": "1234",
+        "GITHUB_WORKSPACE": "/runner/work/velocetty",
+        "RUNNER_TEMP": "/runner/temp",
+        "WEEKLY_INSTALL_TRIAL": "true",
+        "WEEKLY_RUNNER_ENVIRONMENT": "github-hosted",
+        "RUNNER_OS": runner_os,
+    }
+
+
 class Policy(unittest.TestCase):
+    def test_shared_runner_gate_rejects_the_same_environment_mutations(self):
+        targets = (
+            ("linux", "Linux", "Linux", 1000),
+            ("windows", "Windows", "Windows", None),
+            ("macos", "Darwin", "macOS", 501),
+        )
+        for system, host, runner_os, uid in targets:
+            environment = hosted_environment(runner_os)
+            with self.subTest(system=system):
+                hosted_runner_policy(system, environment, host, uid)
+                for key in environment:
+                    with self.subTest(key=key), self.assertRaises(ValueError):
+                        hosted_runner_policy(
+                            system, {**environment, key: ""}, host, uid
+                        )
+                with self.assertRaisesRegex(ValueError, "host operating system"):
+                    hosted_runner_policy(system, environment, "local", uid)
+        with self.assertRaisesRegex(ValueError, "ordinary user"):
+            hosted_runner_policy("linux", hosted_environment("Linux"), "Linux", 0)
+
+    def test_shared_delivery_suffix_and_previous_week_policies(self):
+        self.assertEqual(delivery("windows", "aarch64"), "portable")
+        self.assertEqual(delivery("windows", "x86_64"), "installer")
+        self.assertEqual(package_suffix("windows", "aarch64"), ".zip")
+        self.assertEqual(package_suffix("windows", "x86_64"), ".msi")
+        self.assertEqual(package_suffix("linux", "aarch64"), ".rpm")
+        self.assertEqual(package_suffix("macos", "x86_64"), ".pkg")
+        self.assertEqual(previous_tag("weekly-2027-01-04"), "weekly-2026-12-28")
+
+    def test_architecture_aliases_and_platform_labels_have_one_mapping(self):
+        for arch, labels in ARCHITECTURE_LABELS.items():
+            self.assertEqual(architecture_labels(arch), labels)
+            for alias in labels.aliases:
+                with self.subTest(alias=alias):
+                    self.assertEqual(canonical_architecture(alias), arch)
+            self.assertEqual(
+                architecture_for_label(labels.msi_summary, "msi_summary"), arch
+            )
+
     def test_matrix(self):
         packages = matrix()
         first, *rest = packages

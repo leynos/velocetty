@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import native
+from macos_installer import pkg_architectures
 from test_policy import SHA, TAG
 
 
@@ -92,6 +93,21 @@ class LinuxStaging(unittest.TestCase):
                     self.assertEqual(binary.read(), expected.encode())
                 smoke.assert_any_call(archive.resolve(), app)
                 smoke.assert_any_call(base.with_suffix(".rpm").resolve(), app)
+
+    def test_receipt_is_not_written_when_any_staged_smoke_fails(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            app = context(root, "linux", "x86_64", lambda *_args, **_kwargs: None)
+            with (
+                patch.object(native, "stage_packages", return_value=(root / "rpm",)),
+                patch.object(
+                    native, "smoke_staged", side_effect=ValueError("bad smoke")
+                ),
+                patch.object(native, "write_receipt") as write_receipt,
+                self.assertRaisesRegex(ValueError, "bad smoke"),
+            ):
+                native.stage(TAG, app)
+            write_receipt.assert_not_called()
 
     def test_weekly_workflow_passes_arch_without_renaming_linux_stage(self):
         root = Path(__file__).resolve().parents[2]
@@ -211,6 +227,15 @@ class BinaryHeaders(unittest.TestCase):
 
 
 class InstallerArchitecture(unittest.TestCase):
+    def test_pkg_reader_is_an_explicit_native_boundary(self):
+        with self.assertRaisesRegex(ValueError, "Missing macOS PKG metadata reader"):
+            native.installer_architectures(
+                Path("Velocetty.pkg"),
+                "macos",
+                Path("expanded"),
+                native.PackageMetadataPorts(never_process),
+            )
+
     def test_linux_and_msi_metadata_are_named_and_checked_by_preflight(self):
         cases = (
             (Path("Velocetty-weekly-x86_64.rpm"), "linux", "x86_64", "x86_64"),
@@ -226,7 +251,10 @@ class InstallerArchitecture(unittest.TestCase):
 
             with self.subTest(package=package):
                 result = native.installer_architectures(
-                    package, system, Path("expanded"), process
+                    package,
+                    system,
+                    Path("expanded"),
+                    native.PackageMetadataPorts(process),
                 )
                 self.assertEqual(result.declared_architectures, frozenset({expected}))
                 app = context(Path("."), system, expected, process)
@@ -259,8 +287,10 @@ class InstallerArchitecture(unittest.TestCase):
                             package,
                             system,
                             Path("expanded"),
-                            lambda command, value=reported, **_: completed(
-                                command, value
+                            native.PackageMetadataPorts(
+                                lambda command, value=reported, **_: completed(
+                                    command, value
+                                )
                             ),
                         )
                     continue
@@ -268,7 +298,9 @@ class InstallerArchitecture(unittest.TestCase):
                     package,
                     system,
                     Path("expanded"),
-                    lambda command, value=reported, **_: completed(command, value),
+                    native.PackageMetadataPorts(
+                        lambda command, value=reported, **_: completed(command, value)
+                    ),
                 )
                 with self.assertRaisesRegex(ValueError, "Wrong installer architecture"):
                     native.verify_package_contents(Path(folder), metadata, app)
@@ -283,13 +315,19 @@ class InstallerArchitecture(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "Empty PKG hostArchitectures"):
                 native.installer_architectures(
-                    Path("Velocetty.pkg"), "macos", package_root, never_process
+                    Path("Velocetty.pkg"),
+                    "macos",
+                    package_root,
+                    native.PackageMetadataPorts(never_process, pkg_architectures),
                 )
 
     def test_pkg_without_host_architectures_leaves_binary_headers_authoritative(self):
         with TemporaryDirectory() as folder:
             metadata = native.installer_architectures(
-                Path("Velocetty.pkg"), "macos", Path(folder), never_process
+                Path("Velocetty.pkg"),
+                "macos",
+                Path(folder),
+                native.PackageMetadataPorts(never_process, pkg_architectures),
             )
         self.assertIsNone(metadata.declared_architectures)
 

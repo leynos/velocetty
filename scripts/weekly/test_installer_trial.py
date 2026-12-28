@@ -1,7 +1,6 @@
 """Check weekly installer trials with injected process and filesystem ports."""
 
 import os
-import plistlib
 import shutil
 import stat
 import subprocess
@@ -11,11 +10,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
 
-import installer_trial as trial
 import linux_installer as linux
-import macos_installer as mac
+from policy import desktop_version, hosted_runner_policy, previous_tag
 
 HOSTED = {
     "GITHUB_ACTIONS": "true",
@@ -37,13 +34,13 @@ class TrialTests(unittest.TestCase):
 
     def test_monday_rollover(self):
         new = "weekly-2027-01-04"
-        self.assertEqual(trial.previous_tag(new), TAG)
-        self.assertEqual(trial.desktop_version(TAG), "26.12.28")
+        self.assertEqual(previous_tag(new), TAG)
+        self.assertEqual(desktop_version(TAG), "26.12.28")
         with self.assertRaises(ValueError):
-            trial.desktop_version("weekly-2026-12-29")
+            desktop_version("weekly-2026-12-29")
 
     def test_workstation_is_not_a_trial_host(self):
-        trial.hosted_runner("linux", HOSTED)
+        hosted_runner_policy("linux", HOSTED, "Linux", 1000)
         for key in (
             "GITHUB_ACTIONS",
             "WEEKLY_RUNNER_ENVIRONMENT",
@@ -51,9 +48,9 @@ class TrialTests(unittest.TestCase):
             "WEEKLY_INSTALL_TRIAL",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                trial.hosted_runner("linux", {**HOSTED, key: ""})
+                hosted_runner_policy("linux", {**HOSTED, key: ""}, "Linux", 1000)
         with self.assertRaises(ValueError):
-            trial.hosted_runner("macos", HOSTED)
+            hosted_runner_policy("macos", HOSTED, "Linux", 501)
 
 
 class FakeLinuxTrial:
@@ -284,13 +281,16 @@ class LinuxTransactionTests(unittest.TestCase):
 
             self.assertEqual(result["upgraded_from"], "1.0")
             self.assertTrue(result["pty_smoke"])
-            launch = next(
-                command for command, _ in trial.calls if command[0] == "xvfb-run"
-            )
-            self.assertEqual(
-                launch[:4], ("xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts")
-            )
-            self.assertEqual(launch[4], install_root / "hyper")
+            launches = [cmd for cmd, _ in trial.calls if cmd[0] == "xvfb-run"]
+            self.assertEqual(len(launches), 3)
+            self.assertEqual(launches[0][4], install_root / "hyper")
+            self.assertEqual(launches[1][4].parts[-2:], ("Hyper", "hyper"))
+            self.assertEqual(launches[2][4].parts[-2:], ("application", "hyper"))
+            self.assertEqual(len({cmd[4] for cmd in launches}), 3)
+            for launch in launches:
+                self.assertEqual(
+                    launch[:4], ("xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts")
+                )
             self.assertFalse(
                 any(
                     command[0] == "sudo" and "bun" in command
@@ -311,83 +311,6 @@ def write_install_tree(root: Path) -> None:
     (root / "resources/app.bin").write_bytes(b"resource")
     (root / "resources/app.bin").chmod(0o644)
     (root / "current").symlink_to("hyper")
-
-
-class MacInstallerTests(unittest.TestCase):
-    def test_qualification_uses_explicit_environment_and_host_identity(self):
-        calls = []
-
-        def process(command, **options):
-            calls.append((command, options))
-            return subprocess.CompletedProcess(
-                command, 0, stdout="Status: no signature\n"
-            )
-
-        environment = {**HOSTED, "RUNNER_OS": "macOS"}
-        result = mac.signature(Path("test.pkg"), process, environment)
-        self.assertEqual(result["state"], "unsigned")
-        self.assertEqual(calls[0][1]["env"]["GITHUB_ACTIONS"], "true")
-        self.assertEqual(calls[0][1]["env"]["LC_ALL"], "C")
-        ports = mac.MacPorts(
-            process,
-            mac.MacPaths(Path("/no-install"), mac.RECEIPT),
-            501,
-            mac.HostContext("Linux", environment),
-        )
-
-        with self.assertRaisesRegex(ValueError, "macOS qualification runner"):
-            mac.qualify(
-                Path("old.pkg"),
-                Path("new.pkg"),
-                CPU,
-                ports,
-            )
-
-        self.assertEqual(len(calls), 1)
-
-    def test_installed_version_and_architecture_are_read_after_install(self):
-        with tempfile.TemporaryDirectory() as folder:
-            app = Path(folder) / "Hyper.app"
-            info = app / "Contents/Info.plist"
-            info.parent.mkdir(parents=True)
-            package = Path("Velocetty-weekly-2026-12-28-macos-x86_64.pkg")
-
-            def process(command, **options):
-                return subprocess.CompletedProcess(command, 0, stdout="receipt info\n")
-
-            ports = mac.MacPorts(
-                process,
-                mac.MacPaths(app, mac.RECEIPT),
-                501,
-                mac.HostContext("Darwin", {**HOSTED, "RUNNER_OS": "macOS"}),
-            )
-            for version, accepted in (("26.12.21", False), ("26.12.28", True)):
-                info.write_bytes(
-                    plistlib.dumps(
-                        {
-                            "CFBundleShortVersionString": version,
-                            "CFBundleIdentifier": mac.RECEIPT,
-                        }
-                    )
-                )
-                with patch("macos_installer.architecture", return_value=CPU):
-                    if accepted:
-                        self.assertEqual(
-                            mac.read_back_version(package, CPU, ports), version
-                        )
-                    else:
-                        with self.assertRaisesRegex(ValueError, "installed version"):
-                            mac.read_back_version(package, CPU, ports)
-
-    def test_unsigned_is_distinct_from_unverifiable(self):
-        result = subprocess.CompletedProcess([], 1, "Status: no signature")
-        process = lambda *_args, **_kwargs: result
-        self.assertEqual(
-            mac.signature(Path("test.pkg"), process, {})["state"], "unsigned"
-        )
-        result.stdout = "bad package"
-        with self.assertRaises(subprocess.CalledProcessError):
-            mac.signature(Path("test.pkg"), process, {})
 
 
 if __name__ == "__main__":

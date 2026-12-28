@@ -16,7 +16,7 @@ test('the Windows startup probe leaves one absolute batch path for node-pty to q
   expect(startup.shell).toBe('cmd.exe');
   expect(startup.shellArgs).toEqual(['/d', '/k', scriptPath]);
   expect(startup.shellArgs).toHaveLength(3);
-  expect(startup.scriptContents).toBe('@echo started > "%~dp0weekly-started"\r\n');
+  expect(startup.scriptContents).toBe('@cd /d "%~dp0" || exit /b 1\r\n@echo started > weekly-started\r\n');
 });
 
 test.skipIf(process.platform !== 'win32')(

@@ -17,14 +17,7 @@ from policy import (
     week,
 )
 from release_api import Github, ReleaseApi, ReleaseReader
-
-
-def report(message: str, summary: Path | None):
-    """Mirror decisions to the job log and optional step summary."""
-    print(message, file=sys.stderr)
-    if summary:
-        with summary.open("a", encoding="utf-8") as stream:
-            print("    " + message, file=stream)
+from reporting import report
 
 
 @dataclass(frozen=True)
@@ -40,17 +33,14 @@ def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
     require(
         len(matches) == 1 and managed(matches[0]), f"Publication not confirmed: {tag}"
     )
-    latest = matches[0]
-    verify_complete(latest, api.checksum_manifest(latest.identity))
-    verified = {latest}
-    for release in chain.from_iterable(pages):
-        if release in verified:
-            continue
-        if not managed(release) or not complete(release):
-            continue
-        verify_complete(release, api.checksum_manifest(release.identity))
-        verified.add(release)
-    require(api.target(tag) == latest.commit, f"Moved weekly tag: {tag}")
+    # The selected release must pass even when its manifest is incomplete.
+    counted = {matches[0]}
+    counted.update(
+        item for item in chain.from_iterable(pages) if managed(item) and complete(item)
+    )
+    for item in sorted(counted, key=lambda release: release.tag):
+        verify_complete(item, api.checksum_manifest(item.identity))
+        require(api.target(item.tag) == item.commit, f"Moved weekly tag: {item.tag}")
     return VerifiedReleases(tag, pages)
 
 

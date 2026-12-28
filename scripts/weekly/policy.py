@@ -1,14 +1,73 @@
 """Verify the complete weekly package set and select managed retention candidates."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from hashlib import sha256
 from itertools import chain, product
 
 FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
 ARCHES = ("x86_64", "aarch64")
+HOST_SYSTEMS = {"linux": "Linux", "macos": "Darwin", "windows": "Windows"}
+RUNNER_SYSTEMS = {"linux": "Linux", "macos": "macOS", "windows": "Windows"}
+
+
+@dataclass(frozen=True)
+class ArchitectureLabels:
+    aliases: frozenset[str]
+    runner: frozenset[str]
+    linux_build_tree: str
+    debian_artifact: str
+    snapshot_cache: str
+    msi_summary: str
+    conpty_directory: str
+
+
+ARCHITECTURE_LABELS = {
+    "x86_64": ArchitectureLabels(
+        frozenset({"x86_64", "amd64", "x64", "intel64"}),
+        frozenset({"amd64", "x86_64"}),
+        "linux-unpacked",
+        "x64",
+        "x64",
+        "x64",
+        "win10-x64",
+    ),
+    "aarch64": ArchitectureLabels(
+        frozenset({"aarch64", "arm64"}),
+        frozenset({"arm64", "aarch64"}),
+        "linux-arm64-unpacked",
+        "arm64",
+        "arm64",
+        "arm64",
+        "win10-arm64",
+    ),
+}
+
+
+def architecture_labels(arch: str) -> ArchitectureLabels:
+    """Return the shared external labels for one weekly CPU architecture."""
+    require(arch in ARCHES, "Unsupported architecture")
+    return ARCHITECTURE_LABELS[arch]
+
+
+def canonical_architecture(value: str) -> str:
+    """Map installer-specific labels to the weekly CPU names."""
+    label = value.strip().split(";", 1)[0].lower()
+    for arch, labels in ARCHITECTURE_LABELS.items():
+        if label in labels.aliases:
+            return arch
+    raise ValueError(f"Unsupported installer architecture: {value}")
+
+
+def architecture_for_label(value: str, field: str) -> str:
+    """Resolve a label from one exact package metadata field."""
+    label = value.strip().split(";", 1)[0].lower()
+    for arch, labels in ARCHITECTURE_LABELS.items():
+        if getattr(labels, field) == label:
+            return arch
+    raise ValueError(f"Unsupported installer architecture: {value}")
 
 
 def require(condition, message: str) -> None:
@@ -25,15 +84,90 @@ def week(tag: str) -> date:
     return day
 
 
+def previous_tag(tag: str) -> str:
+    """Return the Monday immediately before a weekly tag."""
+    return f"weekly-{week(tag) - timedelta(days=7)}"
+
+
+def desktop_version(tag: str) -> str:
+    """Encode the Monday in three package version fields, e.g. 26.12.28."""
+    day = week(tag)
+    require(2000 <= day.year < 2100, "Outside the weekly installer version range")
+    return f"{day.year - 2000}.{day.month}.{day.day}"
+
+
+def hosted_runner_policy(
+    system: str,
+    environment: Mapping[str, str],
+    host_system: str,
+    uid: int | None,
+) -> None:
+    """Require the native qualification job's hosted runner contract."""
+    require(system in HOST_SYSTEMS, f"Unsupported installer platform: {system}")
+    require(host_system == HOST_SYSTEMS[system], "Wrong host operating system")
+    require(
+        environment.get("GITHUB_ACTIONS", "").lower() == "true",
+        "Requires GitHub Actions",
+    )
+    require(
+        environment.get("WEEKLY_RUNNER_ENVIRONMENT") == "github-hosted",
+        "Requires a disposable GitHub-hosted VM",
+    )
+    require(
+        environment.get("RUNNER_OS") == RUNNER_SYSTEMS[system],
+        "Wrong operating system",
+    )
+    require(
+        environment.get("WEEKLY_INSTALL_TRIAL", "").lower() == "true",
+        "Installer trial not enabled",
+    )
+    require(environment.get("CI", "").lower() == "true", "Requires a CI runner")
+    require(
+        all(
+            environment.get(key)
+            for key in ("GITHUB_RUN_ID", "GITHUB_WORKSPACE", "RUNNER_TEMP")
+        ),
+        "Missing hosted-runner identity",
+    )
+    if system == "linux":
+        require(
+            uid is not None and uid != 0,
+            "The sandbox qualification must run as an ordinary user",
+        )
+
+
+def delivery(platform: str, arch: str) -> str:
+    """Select installer or portable delivery for one supported target."""
+    formats = formats_for_target(platform, arch)
+    return "portable" if platform == "windows" and "msi" not in formats else "installer"
+
+
+def package_suffix(platform: str, arch: str) -> str:
+    """Select the installer or portable file used by a native qualification."""
+    formats_for_target(platform, arch)
+    if platform == "linux":
+        return ".rpm"
+    if platform == "macos":
+        return ".pkg"
+    return ".zip" if delivery(platform, arch) == "portable" else ".msi"
+
+
+def formats_for_target(platform: str, arch: str) -> tuple[str, ...]:
+    """Return the supported upload formats for one native target."""
+    require(platform in FORMATS, f"Unsupported platform: {platform}")
+    require(arch in ARCHES, "Unsupported architecture")
+    if platform == "windows" and arch == "aarch64":
+        return ("zip",)
+    return FORMATS[platform]
+
+
 def names(tag: str, platform: str, arch: str) -> set[str]:
     """Return the current package names for one native target."""
     week(tag)
-    require(platform in FORMATS, f"Unsupported platform: {platform}")
-    require(arch in ARCHES, "Unsupported architecture")
-    extensions = FORMATS[platform]
-    if platform == "windows" and arch == "aarch64":
-        extensions = ("zip",)
-    return {f"Velocetty-{tag}-{platform}-{arch}.{ext}" for ext in extensions}
+    return {
+        f"Velocetty-{tag}-{platform}-{arch}.{extension}"
+        for extension in formats_for_target(platform, arch)
+    }
 
 
 @dataclass(frozen=True)

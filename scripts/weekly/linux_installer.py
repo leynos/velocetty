@@ -10,13 +10,14 @@ from typing import NamedTuple
 
 from artifacts import digest
 from native import (
+    PackageMetadataPorts,
     ProcessRunner,
     command_output,
     extract_package,
     installer_architectures,
     run_command,
 )
-from policy import require
+from policy import architecture_labels, hosted_runner_policy, require
 
 IMAGE = "quay.io/fedora/fedora:43"
 INSTALL_ROOT = Path("/opt/Hyper")
@@ -61,31 +62,6 @@ class HostContext(NamedTuple):
     environment: Mapping[str, str]
 
 
-def _require_disposable_runner(
-    host_system: str, uid: int, environment: Mapping[str, str]
-) -> None:
-    """Require an ordinary user in this repository's explicit hosted trial."""
-    require(host_system == "Linux", "Requires a Linux qualification runner")
-    require(environment.get("GITHUB_ACTIONS") == "true", "Requires GitHub Actions")
-    require(environment.get("CI") == "true", "Requires a CI runner")
-    require(
-        environment.get("WEEKLY_RUNNER_ENVIRONMENT") == "github-hosted",
-        "Requires a disposable GitHub-hosted VM",
-    )
-    require(
-        environment.get("WEEKLY_INSTALL_TRIAL") == "true", "Installer trial not enabled"
-    )
-    require(environment.get("RUNNER_OS") == "Linux", "Wrong operating system")
-    require(
-        all(
-            environment.get(key)
-            for key in ("GITHUB_RUN_ID", "GITHUB_WORKSPACE", "RUNNER_TEMP")
-        ),
-        "Missing hosted-runner identity",
-    )
-    require(uid != 0, "The sandbox qualification must run as an ordinary user")
-
-
 def rpm_version(package: Path, arch: str, process: ProcessRunner) -> str:
     """Check RPM name and architecture before passing a local package to Fedora."""
     spec = "%{NAME} %{ARCH} %{VERSION}"
@@ -98,8 +74,7 @@ def rpm_version(package: Path, arch: str, process: ProcessRunner) -> str:
 
 def _current_debian_package(dist: Path, arch: str) -> Path:
     """Select the unique current Debian side effect for the native build tree."""
-    label = {"x86_64": "x64", "aarch64": "arm64"}.get(arch)
-    require(label is not None, "Unsupported Linux architecture")
+    label = architecture_labels(arch).debian_artifact
     candidates = tuple(dist.glob(f"Hyper-*-{label}.deb"))
     require(
         len(candidates) == 1
@@ -256,6 +231,14 @@ def compare_trees(
         )
 
 
+def _launch_payloads(process: ProcessRunner, roots: tuple[Path, ...]) -> None:
+    """Launch each distinct tree on the disposable VM before its removal."""
+    for root in roots:
+        run_command(
+            process, "xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", root / "hyper"
+        )
+
+
 def _install_debian_trial(
     package: Path,
     rpm_tree: Path,
@@ -282,9 +265,7 @@ def _install_debian_trial(
             portable_root.mkdir()
             with extract_package(portable, portable_root, process) as portable_tree:
                 compare_trees(portable_tree, root, allow_installed_sandbox_mode=True)
-        run_command(
-            process, "xvfb-run", "-a", "bun", "test/e2e/weekly-smoke.ts", root / "hyper"
-        )
+                _launch_payloads(process, (root, rpm_tree, portable_tree))
     finally:
         if _installed(process):
             run_command(process, "sudo", "apt-get", "purge", "--yes", "hyper")
@@ -299,8 +280,8 @@ def qualify(
     ports: LinuxTrialPorts,
 ) -> dict[str, object]:
     """Upgrade RPM in Fedora, compare Debian/portable trees, and smoke as a user."""
-    _require_disposable_runner(
-        ports.host.system, ports.host.uid, ports.host.environment
+    hosted_runner_policy(
+        "linux", ports.host.environment, ports.host.system, ports.host.uid
     )
     require(not _installed(ports.process), "Existing Hyper Debian package")
     require(not ports.paths.install_root.exists(), "Existing /opt/Hyper tree")
@@ -309,7 +290,9 @@ def qualify(
     require(old != new, "Identical RPM versions")
     run_command(ports.process, "rpm", "--checksig", current)
     deb = _current_debian_package(ports.paths.dist, arch)
-    metadata = installer_architectures(deb, "linux", ports.paths.dist, ports.process)
+    metadata = installer_architectures(
+        deb, "linux", ports.paths.dist, PackageMetadataPorts(ports.process)
+    )
     require(
         metadata.declared_architectures == frozenset({arch}),
         "Wrong Debian architecture",

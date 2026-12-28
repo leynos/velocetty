@@ -71,8 +71,10 @@ test('derives strictly dated RPM versions that sort below the final stable relea
     expect(() => weeklyRpmVersion('4.0.0-canary.5', tag)).toThrow();
   }
   expect(() => weeklyRpmVersion('4.0.0-canary.5', 'weekly-2026-12-22')).toThrow('Expected a Monday');
-  expect(() => weeklyRpmVersion('4.0.0', 'weekly-2026-12-21')).toThrow('prerelease base version');
-  expect(() => weeklyRpmVersion('4.0.0-canary.01', 'weekly-2026-12-21')).toThrow('prerelease base version');
+  expect(weeklyRpmVersion('4.0.0', 'weekly-2026-12-21')).toBe(first);
+  for (const version of ['4.0.0-', '04.0.0', '4.0.0-canary.01']) {
+    expect(() => weeklyRpmVersion(version, 'weekly-2026-12-21')).toThrow('base version');
+  }
 });
 
 test('applies the weekly version to RPM only and preserves ordinary package versions', () => {

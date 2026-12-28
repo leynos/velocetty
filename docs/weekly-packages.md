@@ -27,14 +27,15 @@ RPM and portable archive share electron-builder's native staging tree. Keep
 x86-64 builds in `dist/linux-unpacked` and Arm64 builds in
 `dist/linux-arm64-unpacked`. The workflow passes `x64` or `arm64` to the
 packager and checks both extracted packages against the runner architecture.
-The weekly job stages the directory directly with electron-builder before
-running `bun bin/package-linux.ts "$ARCH" "$WEEK"`. That Monday tag supplies
-the RPM package version `4.0.0~weekly.YYYYMMDD`, derived from the current
-`4.0.0` prerelease base. RPM orders each later week above the previous one and
-orders the eventual stable `4.0.0` above every weekly build. The weekly Git tag
-and the Debian package version remain unchanged. Locally, `make package-linux`
-consumes the existing `make build-fast` stage and keeps the application
-version. The nFPM path uses the checked-in icon export in `build/linux/icons`.
+The weekly job sets staged directories and executables to 0755 and data files
+to 0644 before running `bun bin/package-linux.ts "$ARCH" "$WEEK"`. That Monday
+tag supplies the RPM package version `4.0.0~weekly.YYYYMMDD`, derived from
+either `4.0.0` or a prerelease such as `4.0.0-canary.5`. RPM orders each later
+week above the previous one and orders the eventual stable `4.0.0` above every
+weekly build. The weekly Git tag and the Debian package version remain
+unchanged. Locally, `make package-linux` consumes the existing
+`make build-fast` stage and keeps the application version. The nFPM path uses
+the checked-in icon export in `build/linux/icons`.
 
 Windows on Arm requires #367 for #35's native toolchain and renderer without
 custom snapshots. Keep publication disabled until both changes have landed. The
@@ -54,8 +55,10 @@ override the desktop build version.
 
 On Linux, Fedora installs the earlier RPM, upgrades it, verifies the files and
 removes the package in a disposable container. The hosted VM checks the
-upgraded payload against the installed Debian package and runs the PTY probe as
-an ordinary user with the installed Chromium sandbox. Windows and macOS use
+upgraded payload and extracted tarball against the installed Debian package. An
+ordinary user runs a separate PTY probe on each of the three trees. The
+upgraded RPM runs on the matching Linux VM after export from Fedora. The
+container only covers installation, upgrade and removal. Windows and macOS use
 fresh hosted VMs for the native installer transactions. No workstation should
 run these transactions. The pinned Windows builder still wraps Arm64 binaries
 in an x64 MSI. The maintainer deferred that installer to
@@ -159,6 +162,6 @@ the ref is absent before retrying cleanup for the original published week.
 Each cleanup decision appears on standard error in the retention job log and in
 the GitHub Actions step summary. Check the tag and reason on each kept, skipped
 or removed line. An incomplete historical release cannot displace one of the
-six complete weeklies. If the current tag has moved or a candidate changes
-between reads, cleanup fails. Inspect the named release and its target before
-retrying. See the [weekly decision](adrs/adr-0014-weekly-publication.md).
+six complete weeklies. If any counted weekly tag has moved or a candidate
+changes between reads, cleanup fails. Inspect the named release and its target
+before retrying. See the [weekly decision](adrs/adr-0014-weekly-publication.md).

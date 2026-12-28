@@ -15,10 +15,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import native
+from policy import ARCHITECTURE_LABELS
 
 ARCHITECTURES = {
-    "x64": ("win10-x64", "x86_64"),
-    "arm64": ("win10-arm64", "aarch64"),
+    labels.conpty_directory.removeprefix("win10-"): (labels.conpty_directory, arch)
+    for arch, labels in ARCHITECTURE_LABELS.items()
 }
 REQUIRED_HELPERS = ("OpenConsole.exe", "conpty.dll")
 PACKAGE_PATH = Path("dist/app/node_modules/node-pty/third_party/conpty")

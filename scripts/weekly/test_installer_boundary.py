@@ -8,9 +8,12 @@ from pathlib import Path
 
 from artifacts import digest
 from installer_trial import (
-    CliOptions,
+    TrialAdapters,
+    TrialContext,
+    TrialHost,
     TrialPaths,
-    TrialPorts,
+    TrialRuntime,
+    TrialTarget,
     main,
     previous_tag,
     qualify,
@@ -65,24 +68,28 @@ class InstallerBoundaryTests(unittest.TestCase):
                     root / "cache", root / "dist", current.parent, root / "electron"
                 ),
             )
-            ports = TrialPorts(
-                windows_host,
-                "Windows",
-                Runner(HOSTED["GITHUB_SHA"], "ARM64"),
-                process,
-                paths,
-                {},
-                smoke,
+            host = TrialHost(windows_host, "Windows", None)
+            runtime = TrialRuntime(Runner(HOSTED["GITHUB_SHA"], "ARM64"), process)
+            adapters = TrialAdapters({}, smoke)
+            evidence = qualify(
+                TrialContext(
+                    TrialTarget(TAG, "windows", "aarch64"),
+                    host,
+                    runtime,
+                    paths,
+                    adapters,
+                )
             )
-            evidence = qualify(TAG, "windows", "aarch64", ports)
 
             self.assertEqual(
                 [call[0].name for call in smoke_calls], [previous.name, current.name]
             )
             self.assertTrue(
-                all(call[1].identity == ports.identity for call in smoke_calls)
+                all(call[1].identity == runtime.identity for call in smoke_calls)
             )
-            self.assertTrue(all(call[1].process is process for call in smoke_calls))
+            self.assertTrue(
+                all(call[1].process is runtime.process for call in smoke_calls)
+            )
             self.assertEqual(evidence["delivery"], "portable")
             self.assertTrue(
                 evidence["extracted"]
@@ -141,15 +148,22 @@ class InstallerBoundaryTests(unittest.TestCase):
 
             main(
                 [TAG, "linux", "x86_64"],
-                options=CliOptions(
-                    HOSTED,
-                    "Linux",
-                    "x86_64",
-                    1000,
-                    process,
-                    root,
-                    {"linux": qualify},
-                    lambda _package, _context: None,
+                TrialContext(
+                    TrialTarget(TAG, "linux", "x86_64"),
+                    TrialHost(HOSTED, "Linux", 1000),
+                    TrialRuntime(Runner(HOSTED["GITHUB_SHA"], "x86_64"), process),
+                    TrialPaths(
+                        old_folder,
+                        current_folder,
+                        root / "target/qualification",
+                        NativePaths(
+                            root / "cache",
+                            root / "dist",
+                            current_folder,
+                            root / "node_modules/electron/dist",
+                        ),
+                    ),
+                    TrialAdapters({"linux": qualify}, lambda _package, _context: None),
                 ),
             )
 
