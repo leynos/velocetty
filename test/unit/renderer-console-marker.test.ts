@@ -14,3 +14,9 @@ for (const level of ['info', 'warning', 'debug'] as const) {
     expect(rendererConsoleErrorMarker({level, message: 'noise', lineNumber: 7, sourceId: 'app.js'})).toBeNull();
   });
 }
+
+// Pin the listener contract even on Electron versions that still emit positional arguments.
+type ConsoleDetails = Parameters<typeof rendererConsoleErrorMarker>[0];
+// @ts-expect-error Electron's structured event cannot have a numeric severity.
+const numericSeverity: ConsoleDetails = {level: 3, message: 'boom', lineNumber: 42, sourceId: 'app.js'};
+void numericSeverity;

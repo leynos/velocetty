@@ -2006,6 +2006,14 @@ a timeout names the marker that never arrived. Existing markers include
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
 
+The RPC listener passes Electron's structured console event to
+`rendererConsoleErrorMarker` in `app/config/renderer-console-marker.ts`. Only
+level `error` produces a marker such as `[e2e][renderer-error] app.js:42 boom`.
+Other levels return `null`. The spawn driver extracts the message and excludes
+known non-critical errors. `test/e2e/renderer-console.e2e.test.ts` launches a
+disposable development window and emits a warning and an error to exercise that
+path.
+
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
 `app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
@@ -2135,7 +2143,7 @@ sequenceDiagram
 
   PWTest->>Renderer: type sentinel command into terminal
   Renderer-->>ElectronMain: console-message events
-  ElectronMain->>Console: log high severity errors as [e2e][renderer-error]
+  ElectronMain->>Console: log error events as [e2e][renderer-error] sourceId:lineNumber message
 
   PWTest->>Renderer: wait for rendered output containing sentinel
   Renderer-->>PWTest: terminal output with sentinel
