@@ -3,7 +3,7 @@
 Status: APPROVED
 
 The user approved this plan for #351 on 26 December 2026. Local checks passed.
-Native review remains open.
+Windows glyph verification passed. Manual macOS review moved to #469.
 
 ## Purpose and context
 
@@ -27,7 +27,7 @@ possible.
 
 The seven surface modules and their React owners give a review boundary of
 fourteen production files plus six test files and 650 net code lines. Allow two
-test configuration files and 60 net configuration lines, plus four
+test configuration files and 60 net configuration lines, plus five
 documentation files and 250 net documentation lines. Exclude this plan from all
 counts. Revisit the scope with the maintainer before exceeding any limit,
 changing a public contract or accepting an unexplained discrepancy. Stop a
@@ -111,7 +111,8 @@ tab, terminal or test surfaces. Check their bases before each edit.
   build jobs passed.
 - [x] 2026-12-28. Record the maintainer’s Windows observation. The windowed
   Maximize glyph was absent. Restore remained visible when maximized.
-- [ ] Confirm the corrected Maximize glyph on Windows.
+- [x] 2026-12-28. Confirm the corrected Maximize glyph in the Windows
+  capture at `f209fa1b` before and after fullscreen.
 - [x] 2026-12-28. Defer manual macOS validation to
   [#469](https://github.com/leynos/velocetty/issues/469). The maintainer
   classified macOS support as best effort. This follow-up does not block #351
@@ -240,6 +241,10 @@ variants. These observations do not assess native window chrome.
 
 ## Decision log
 
+- On 28 December 2026 the maintainer approved a fifth documentation file
+  for the users’ guide. Explain the search box and notification badge font
+  choice, fallback and live reload. All other limits remain unchanged.
+
 - On 28 December 2026 the maintainer approved four documentation files for
   the two guides, the comparison image and the spelling correction. The
   existing code, test, configuration and line limits still apply. Record
@@ -280,14 +285,11 @@ both packaged E2E lanes. Keep all intermediate evidence in the expiring
 Reference selection, build and controlled Linux launch are complete. The
 CSS-processing fault is corrected and its focused production bundle and
 packaged Electron tests pass. The corrected local fast and deep E2E lanes pass.
-Native macOS and Windows appearance still needs hosted review; the local
-Windows observation below covers app chrome but not outer window controls. The
-Linux Xvfb capture cannot represent native window controls. The final source
-gates verified 1,685 unit tests, 9 skipped E2E cases in the isolated unit
-runner, four deep Electron tests, nine fast Electron tests and all five Dafny
-proof groups. Markdownlint, Nixie, diff check and CodeScene reported no errors.
-The draft PR remains intentionally unmerged while native chrome evidence is
-outstanding.
+Windows CI verified the corrected Maximize glyph at `f209fa1b`. Manual macOS
+validation moved to #469. The Linux Xvfb capture cannot represent native window
+controls. The local gates at that revision passed with 1,685 isolated tests,
+ten skips, four deep Electron tests and nine fast Electron tests. The proofs,
+Markdown lint, Nixie, diff check and CodeScene also passed.
 
 ## Discrepancy register and review evidence, 28 December 2026
 
@@ -311,7 +313,7 @@ to isolate CSS-06.
 | CSS-08 | The search field inherited 12 px text and a 4 px radius. Resetting the font also selected Arial despite the configured family.                                                                              | Regression. Restore native metrics and a 2 px radius. Retain configured text. The 484 changed pixels are intentional. |
 | DIV-01 | Golden Path prefixes, search controls and the Settings tab differ from Hyper.                                                                                                                               | Intentional. Preserve keyboard operation and Velocetty features.                                                      |
 | RT-01  | Text antialiasing varies across Chromium releases.                                                                                                                                                          | Runtime difference. Pin geometric assertions and use text-free raster crops.                                          |
-| ENV-01 | Xvfb did not yield an unfocused window or real fullscreen transition.                                                                                                                                       | Unverified. Require native desktop review, including macOS and Windows controls.                                      |
+| ENV-01 | Xvfb did not yield an unfocused window or real fullscreen transition.                                                                                                                                       | Windows state checks and Maximize capture passed. Manual macOS review moved to #469.                                  |
 
 ### Measurements behind the register
 
@@ -349,8 +351,8 @@ The
 recorded focus, blur, fullscreen and restore. The first tab started at 77, 77,
 0 and 77 CSS px on macOS (artefact 18066254156) and 1 CSS px in all four
 Windows samples (18066359953). Both viewports returned to 900 × 600 after 1024
-× 768. Masked crops exclude native window controls. Human appearance review
-remains open.
+× 768. Masked crops exclude native window controls. The later Windows check
+below adds a direct capture of the application-owned Maximize icon.
 
 ### Capture provenance
 
@@ -444,8 +446,8 @@ before changing a fixture. For an intentional change, document the affected
 register entry, repeat the comparison against Hyper and pre-migration
 Velocetty, and obtain visual approval. Run the focused command with
 `--update-snapshots` instead of `--repeat-each=2`, inspect both images, then
-repeat twice without the update flag. Keep Windows acceptance open until a
-reviewer has checked the corrected glyph. Manual macOS acceptance belongs to
+repeat twice without the update flag. The Windows glyph check is recorded
+below. Manual macOS acceptance belongs to
 [issue 469](https://github.com/leynos/velocetty/issues/469).
 
 ### Local Windows window-state observation
@@ -494,5 +496,12 @@ CSS bounds through the Electron zoom factor before capturing the button. At
 120% zoom an unadjusted screenshot missed the button. Counting the entire crop
 also mistook the window border for a painted glyph. Compare the central 16 × 16
 pixels against the hollow centre and require at least 20 contrasting pixels.
-This reproduces the renderer defect independently of the remaining Windows
-visual check.
+
+The
+[Windows job](https://github.com/leynos/velocetty/actions/runs/52360313566/job/161950283520)
+at `f209fa1b` passed both glyph assertions. Inspection of the
+[Windows archive](https://github.com/leynos/velocetty/actions/runs/52360313566/artifacts/18077287675)
+confirmed an outlined square in the focused header and restored button crop.
+The viewport measured 900 × 600 before and after 1024 × 768 fullscreen. The
+SHA-256 digest of `maximize.png` was
+`32c5dde9db4c9688c741fdf410e66e83d9e5358e76d0e00729e1caf4fb58615b`.

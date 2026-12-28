@@ -453,6 +453,17 @@ shortcut that uses `command` is meaningful on macOS and inert elsewhere.
 
 [^1]: Mousetrap documentation: <https://craig.is/killing/mice>.
 
+## Terminal search and notifications
+
+The terminal search box and notification badge use **UI font family**
+(`uiFontFamily`). Velocetty applies the setting at startup and whenever it
+reloads your configuration. If you leave the setting empty or the font is
+unavailable, the search box falls back to the default font.
+
+The search box and badge now follow your font choice. Tabs and split pane
+dividers retain the spacing of the earlier Hyper layout. On Windows, the
+Maximize button shows a square when the window is at its normal size.
+
 ## Commands and keybindings
 
 Velocetty treats every action as a command. Keyboard shortcuts, the close
