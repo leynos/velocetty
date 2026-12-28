@@ -97,7 +97,7 @@ type ElectronMock = {
     getFocusedWindow: () => MockBrowserWindow | null;
     fromWebContents: () => {
       isDestroyed: () => boolean;
-      sessions: ReadonlyMap<string, Pick<import('../../app/utils/shell-literal').DropSession, 'shell' | 'pty'>>;
+      sessions: ReadonlyMap<string, Pick<import('../../app/utils/foreground-shell').DropSession, 'shell' | 'pty'>>;
     } | null;
   };
   default: {
