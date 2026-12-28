@@ -944,9 +944,9 @@ roadmap item.
   `// oxlint-disable-next-line unicorn/prefer-code-point -- UTF-16
   code units are the proof model`);
   `retired-style-hooks.ts` (the registry and `findRetiredStyleHooks`); and
-  `advisory-policy.ts` (`collectCustomCssAdvisories`). Add `fast-check` and
-  write `test/unit/css-class-tokens.property.test.ts` (SPEC-VALID differential
-  and the implementation-versus-specification property) and
+  `advisory-policy.ts` (`hasInertTermCss`). Add `fast-check` and write
+  `test/unit/css-class-tokens.property.test.ts` (SPEC-VALID differential and
+  the implementation-versus-specification property) and
   `test/unit/retired-style-hooks.property.test.ts` (ADVISE-EXACT). The retired
   list comes from `Concrete steps` §EP-M4, minus the four retained names; each
   entry carries its group guidance from D-4.
@@ -1011,7 +1011,8 @@ roadmap item.
 - Red: add `test/unit/custom-css-advisory-reporter.test.ts` (REPORTER).
 - Green: create a reporter in `app/config/custom-css/advisory-reporter.ts`.
   Call `reportConfig` from the configuration command before the early return in
-  the deprecation check. Deliver its warning there. In
+  the deprecation check. Render the decision with
+  `app/config/custom-css-presentation.ts` and deliver its warning there. In
   `app/plugin-css-advice.ts`, call `reportPluginHooks` when refreshing findings
   and deliver any new warning. Call `forgetPlugin` on removal. The
   `getDeprecatedConfig` query returns cached `retiredHooks` on each plugin's
@@ -1320,18 +1321,23 @@ export const findRetiredStyleHooks: (css: string) => readonly RetiredHookFinding
 In `app/config/custom-css/advisory-policy.ts`:
 
 ```ts
+export const hasInertTermCss: (config: TermCssConfig) => boolean;
+```
+
+In `app/config/custom-css/hook-advice.ts`:
+
+```ts
 export type CustomCssAdvisory =
-  | {readonly kind: 'retired-hook'; readonly hook: RetiredStyleHook; readonly source: 'config' | 'profile'}
-  | {readonly kind: 'inert-term-css'};
-export const collectCustomCssAdvisories: (config: {readonly css: string; readonly termCSS: string}) => readonly CustomCssAdvisory[];
+  | Readonly<{kind: 'config'; names: readonly string[]; inert: boolean}>
+  | Readonly<{kind: 'plugin'; name: string; names: readonly string[]}>;
 ```
 
 In `app/config/custom-css/advisory-reporter.ts`:
 
 ```ts
 export const createCustomCssAdvisoryReporter: () => {
-  readonly reportConfig: (config: AdvisoryConfig) => AdvisoryDecision;
-  readonly reportPluginHooks: (name: string, names: readonly string[]) => string | undefined;
+  readonly reportConfig: (config: AdvisoryConfig) => CustomCssAdvisory | undefined;
+  readonly reportPluginHooks: (name: string, names: readonly string[]) => CustomCssAdvisory | undefined;
   readonly forgetPlugin: (name: string) => void;
 };
 ```

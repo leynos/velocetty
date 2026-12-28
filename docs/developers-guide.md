@@ -509,23 +509,27 @@ registries as appropriate, their migration guidance, the users' guide and the
 `retired-style-hooks` unit and property tests. Keep generated class names out
 of both registries. `hook-advice.ts` collects root and profile findings.
 `createCustomCssAdvisoryReporter` in `advisory-reporter.ts` returns advice when
-findings change. Only the configuration and plug-in commands notify. The
-`custom-css-advisory-reporter` tests check exact messages and suppression.
+findings change. Its `reportConfig` and `reportPluginHooks` methods return
+structured decisions. The configuration and plug-in adapters call
+`renderCustomCssAdvisory` and deliver notifications. The
+`custom-css-advisory-reporter` tests check messages and suppression.
 
-When a plug-in opens a window during `onApp`, the application factory inspects
-the current decorators before creating that window. Once all plug-ins have
-initialized, `app/start.ts` starts the CSS lifecycle from
-`app/plugin-css-composition.ts` with ports supplied by `app/plugins.ts`. The
-command in `app/plugin-css-advice.ts` applies decorators in load order to a
-fresh copy of each profile at start-up and on configuration or plug-in reload.
-A plug-in warning covers newly introduced names absent from the undecorated
-profile. The inspector matches equal, trimmed text fragments ending at each
-closing brace, consuming one copy at a time. Replacing a red rule with a blue
-one or appending a duplicate counts as a new contribution. This is a lexical
-comparison. The scanner reads the original sheet and excludes tokens in
-comments and strings. The comparison ignores comments and preserves quoted
-braces. Reformatting inside a fragment can still change attribution. The
-reporter combines names across profiles before returning its decision. The
+`app/start.ts` creates the inspection service and binds its reader through
+`app/plugin-css-composition.ts`. A pending snapshot rejects a premature query.
+Opening a window during `onApp` triggers inspection before creation. After
+initialization, the lifecycle in `app/plugin-css-lifecycle.ts` starts regular
+inspection and restores the normal window factory. With ports from
+`app/plugin-css-ports.ts`, the command in `app/plugin-css-advice.ts` applies
+decorators in load order to a fresh copy of each profile at start-up and on
+configuration or plug-in reload. A plug-in warning covers newly introduced
+names absent from the undecorated profile. The inspector matches trimmed
+fragments once each, ignoring comments. A closing brace ends a fragment. A
+semicolon or opening brace also ends an at-rule header, so adding a layer
+before an unchanged selector does not transfer ownership. Replacing a red rule
+with a blue one or appending a duplicate counts as a new contribution. This is
+a lexical comparison. Reformatting within a fragment can change attribution.
+The scanner still ignores tokens inside strings and comments. The reporter
+combines names across profiles before returning its decision. The
 `getDeprecatedConfig` query reads the snapshot without running decorators or
 sending notifications.
 

@@ -1,4 +1,7 @@
 /** @file Build CSS inspection ports from the live profile and plug-in sources. */
+import type {CustomCssAdvisory} from './config/custom-css/hook-advice';
+import {renderCustomCssAdvisory} from './config/custom-css-presentation';
+import type {NotificationDetails} from './utils/notification-log';
 import type {PluginCssPorts, CssPlugin} from './plugin-css-advice';
 
 type PluginCssConfigQueries = Pick<
@@ -10,7 +13,7 @@ type PluginCssConfigQueries = Pick<
 export type PluginCssPortDependencies = Readonly<{
   config: PluginCssConfigQueries;
   getModules: () => readonly CssPlugin[];
-  notify: PluginCssPorts['notify'];
+  notify: (title: string, body: string, details?: NotificationDetails) => void;
   onPluginChange: PluginCssPorts['onPluginChange'];
 }>;
 
@@ -38,8 +41,25 @@ export function createPluginCssPorts({config, getModules, notify, onPluginChange
     },
     getModules,
     deprecatedClasses: config.getDeprecatedCSS,
-    notify,
+    ...pluginCssNotifications(notify),
     onConfigChange: config.subscribe,
     onPluginChange
   } satisfies PluginCssPorts;
+}
+
+/** Example: forward decorator exceptions with the main-process diagnostic category. */
+export function pluginCssNotifications(notify: PluginCssPortDependencies['notify']) {
+  return {
+    warnPlugin(advisory: CustomCssAdvisory) {
+      const {title, body} = renderCustomCssAdvisory(advisory);
+      notify(title, body);
+    },
+    reportFailure(name: string, error: unknown) {
+      notify('Plugin error!', `"${name}" has encountered an error. Check Developer Tools for details.`, {
+        category: 'thrown',
+        error,
+        operation: 'plugin-decoration'
+      });
+    }
+  };
 }

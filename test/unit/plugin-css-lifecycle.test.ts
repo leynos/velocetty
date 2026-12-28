@@ -1,7 +1,7 @@
 /** @file Keep the first decorated window aligned with plug-in CSS inspection. */
 import {expect, test} from 'bun:test';
 
-import {initializePluginCssBeforeFirstWindow} from '../../app/plugin-css-lifecycle';
+import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from '../../app/plugin-css-lifecycle';
 
 test('the app factory stays bound while onApp and CSS inspection precede the first window', () => {
   const calls: string[] = [];
@@ -16,7 +16,7 @@ test('the app factory stays bound while onApp and CSS inspection precede the fir
   let lifecycleCreateWindow: typeof createWindow | undefined;
 
   initializePluginCssBeforeFirstWindow({
-    bindCreateWindow: () => {
+    bindInspectingWindowFactory: () => {
       calls.push('bind app.createWindow');
       appCreateWindow = createWindow;
     },
@@ -32,7 +32,7 @@ test('the app factory stays bound while onApp and CSS inspection precede the fir
     },
     makeMenu: () => calls.push('make menu'),
     subscribeToPluginChanges: () => calls.push('subscribe to plug-in changes'),
-    inspectEarlyWindow: () => calls.push('early inspection'),
+    bindWindowFactory: () => calls.push('bind normal factory'),
     startCssInspection: () => {
       calls.push('inspect CSS');
       inspectedCss = pluginCss;
@@ -48,6 +48,7 @@ test('the app factory stays bound while onApp and CSS inspection precede the fir
     'make menu',
     'subscribe to plug-in changes',
     'inspect CSS',
+    'bind normal factory',
     'subscribe to config changes',
     'first window'
   ]);
@@ -64,11 +65,13 @@ test('onApp can create a window before removing its retired rule', () => {
   };
   const seen: string[] = [];
   initializePluginCssBeforeFirstWindow({
-    bindCreateWindow: (beforeOpen) => {
-      open = () => {
-        beforeOpen();
-        seen.push('window ' + css);
-      };
+    bindInspectingWindowFactory: () => {
+      open = inspectingWindowFactory(
+        () => seen.push('inspection ' + css),
+        () => {
+          seen.push('window ' + css);
+        }
+      );
     },
     registerWindowLifecycle: () => {},
     onApp: () => {
@@ -77,7 +80,11 @@ test('onApp can create a window before removing its retired rule', () => {
     },
     makeMenu: () => {},
     subscribeToPluginChanges: () => {},
-    inspectEarlyWindow: () => seen.push('inspection ' + css),
+    bindWindowFactory: () => {
+      open = () => {
+        seen.push('window ' + css);
+      };
+    },
     startCssInspection: () => seen.push('start ' + css),
     subscribeToConfigChanges: () => {},
     createInitialWindow: () => open()

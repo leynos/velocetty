@@ -2,8 +2,8 @@
 
 /** Side effects needed to expose and initialize plug-in views before opening a window. */
 export type PluginCssStartupPorts = Readonly<{
-  bindCreateWindow: (beforeOpen: () => void) => void;
-  inspectEarlyWindow: () => void;
+  bindInspectingWindowFactory: () => void;
+  bindWindowFactory: () => void;
   registerWindowLifecycle: () => void;
   onApp: () => void;
   makeMenu: () => void;
@@ -28,16 +28,24 @@ export type PluginCssStartupPorts = Readonly<{
  * ```
  */
 export function initializePluginCssBeforeFirstWindow(ports: PluginCssStartupPorts): void {
-  let starting = true;
-  ports.bindCreateWindow(() => {
-    if (starting) ports.inspectEarlyWindow();
-  });
+  ports.bindInspectingWindowFactory();
   ports.registerWindowLifecycle();
   ports.onApp();
   ports.makeMenu();
   ports.subscribeToPluginChanges();
   ports.startCssInspection();
-  starting = false;
+  ports.bindWindowFactory();
   ports.subscribeToConfigChanges();
   ports.createInitialWindow();
+}
+
+/** Example: an onApp plug-in opening two windows inspects CSS before each call. */
+export function inspectingWindowFactory<Args extends unknown[], Window>(
+  inspect: () => void,
+  open: (...args: Args) => Window
+) {
+  return (...args: Args) => {
+    inspect();
+    return open(...args);
+  };
 }

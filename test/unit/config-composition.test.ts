@@ -181,7 +181,7 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
         'Retired CSS selectors: .tab_tab. See https://github.com/leynos/velocetty/blob/main/docs/users-guide.md#custom-css.'
       ]
     ]);
-    expect(advice.read()).toEqual({'palette-aware': {css: [], retiredHooks: ['tab_tab']}});
+    expect(advice.read()).toEqual({kind: 'ready', findings: {'palette-aware': {css: [], retiredHooks: ['tab_tab']}}});
 
     const runtimeConfig = harness.configModule.decorateProfileConfig('default', plugin.decorateConfig);
     expect(observedRed).toEqual([undefined, undefined]);

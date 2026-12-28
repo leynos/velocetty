@@ -4,7 +4,9 @@ import {hasInertTermCss, type CssSource, type TermCssConfig} from './advisory-po
 
 export type AdvisoryConfig = TermCssConfig & CssSource;
 
-const guide = 'https://github.com/leynos/velocetty/blob/main/docs/users-guide.md#custom-css';
+export type CustomCssAdvisory =
+  | Readonly<{kind: 'config'; names: readonly string[]; inert: boolean}>
+  | Readonly<{kind: 'plugin'; name: string; names: readonly string[]}>;
 
 /** Example: repeated uses of the same selector produce a single finding. */
 export function hookNames(css: string) {
@@ -12,24 +14,9 @@ export function hookNames(css: string) {
 }
 
 /** Example: a profile can add a finding absent from global CSS. */
-export function configFindings(config: AdvisoryConfig) {
+export function configFindings(config: AdvisoryConfig): Extract<CustomCssAdvisory, {kind: 'config'}> {
   const sources: CssSource[] = [config, ...(config.profiles ?? []).map(({config: profile}) => profile)];
   const names = [...new Set(sources.flatMap(({css}) => hookNames(css ?? '')))].toSorted();
   const inert = hasInertTermCss(config);
-  return {names, inert};
-}
-
-/** Example: keep a long list readable by naming the first five hooks. */
-export function advice(names: readonly string[], inert: boolean) {
-  const messages: string[] = [];
-  if (names.length > 0) {
-    const selectors = names
-      .slice(0, 5)
-      .map((name) => '.' + name)
-      .join(', ');
-    const remaining = names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '';
-    messages.push('Retired CSS selectors: ' + selectors + remaining + '.');
-  }
-  if (inert) messages.push('termCSS has no effect. Move its rules to css.');
-  return [...messages, 'See ' + guide + '.'].join(' ');
+  return {kind: 'config', names, inert};
 }

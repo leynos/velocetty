@@ -149,8 +149,14 @@ function* significantUnits(css: string) {
     if (previous === 'comment' || previous === 'comment-star') continue;
     if (state === 'comment') continue;
     if (state === 'slash' && css[index + 1] === '*') continue;
-    yield {index, closes: state === 'normal' && css[index] === '}'};
+    yield {index, structural: previous === 'normal' && state === 'normal'};
   }
+}
+
+function endsFragment(fragment: string, unit: string) {
+  if (unit === '}') return true;
+  if (unit !== ';' && unit !== '{') return false;
+  return fragment.trimStart().startsWith('@');
 }
 
 /** Preserve source offsets and count unchanged fragments independently of comments. */
@@ -158,11 +164,11 @@ function* retiredFragments(css: string) {
   const tokens = new Map(scanClassTokens(css).map(({start, name}) => [start, name]));
   const names = new Set<string>();
   let fragment = '';
-  for (const {index, closes} of significantUnits(css)) {
+  for (const {index, structural} of significantUnits(css)) {
     const name = tokens.get(index);
     if (name && retiredByName.has(name)) names.add(name);
     fragment += css[index];
-    if (!closes) continue;
+    if (!structural || !endsFragment(fragment, css[index])) continue;
     if (names.size > 0) yield {fragment: fragment.trim(), hooks: [...names]};
     names.clear();
     fragment = '';

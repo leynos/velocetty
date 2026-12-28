@@ -14,20 +14,21 @@ test('only non-empty termCSS has no effect', () => {
 test('separate configuration roots keep independent warning state', () => {
   const first = createCustomCssAdvisoryReporter();
   const second = createCustomCssAdvisoryReporter();
-  expect(first.reportConfig({termCSS: '.term_term {}'})).toMatchObject({finding: 'inert-term-css', transition: 'warn'});
-  expect(first.reportConfig({termCSS: '.term_active {}'}).transition).toBe('unchanged');
-  expect(second.reportConfig({termCSS: '.term_term {}'}).transition).toBe('warn');
-  expect(first.reportConfig({termCSS: ''})).toEqual({finding: 'clear', transition: 'rearm'});
-  expect(second.reportConfig({termCSS: '.term_term {}'}).transition).toBe('unchanged');
+  expect(first.reportConfig({termCSS: '.term_term {}'})).toEqual({kind: 'config', names: [], inert: true});
+  expect(first.reportConfig({termCSS: '.term_active {}'})).toBeUndefined();
+  expect(second.reportConfig({termCSS: '.term_term {}'})).toEqual({kind: 'config', names: [], inert: true});
+  expect(first.reportConfig({termCSS: ''})).toBeUndefined();
+  expect(second.reportConfig({termCSS: '.term_term {}'})).toBeUndefined();
+  expect(first.reportConfig({termCSS: '.term_term {}'})).toEqual({kind: 'config', names: [], inert: true});
 });
 
 test('profile-only values warn once and clearing all profiles rearms the warning', () => {
   const reporter = createCustomCssAdvisoryReporter();
   const check = (termCSS: string) =>
-    reporter.reportConfig({termCSS: '', profiles: [{config: {}}, {config: {termCSS}}]}).transition;
-  expect(check('  ')).toBe('unchanged');
-  expect(check('.term {}')).toBe('warn');
-  expect(check('/* another profile rule */')).toBe('unchanged');
-  expect(check('')).toBe('rearm');
-  expect(check('.term {}')).toBe('warn');
+    reporter.reportConfig({termCSS: '', profiles: [{config: {}}, {config: {termCSS}}]});
+  expect(check('  ')).toBeUndefined();
+  expect(check('.term {}')).toEqual({kind: 'config', names: [], inert: true});
+  expect(check('/* another profile rule */')).toBeUndefined();
+  expect(check('')).toBeUndefined();
+  expect(check('.term {}')).toEqual({kind: 'config', names: [], inert: true});
 });
