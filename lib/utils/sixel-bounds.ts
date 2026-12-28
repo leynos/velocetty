@@ -6,6 +6,8 @@
  */
 
 import {
+  createGuardState,
+  type GuardState,
   installSixelFinalizerGuard,
   findSixelHandler,
   reportRegistryMismatch,
@@ -17,7 +19,7 @@ type DisposableAddon = {dispose: () => void};
 type SixelAddonConstructor<T extends DisposableAddon> = new (options: {pixelLimit: number}) => T;
 
 export type SixelProtectionResult =
-  | Readonly<{status: 'guarded'}>
+  | Readonly<{status: 'guarded' | 'already-guarded'}>
   | Readonly<{status: 'unsupported'; reason: 'registry-contract-mismatch'}>;
 
 export type SixelLoadResult =
@@ -26,6 +28,7 @@ export type SixelLoadResult =
   | Readonly<{status: 'unsupported'; reason: 'registry-contract-mismatch'}>;
 
 export type SixelLoadOptions = Readonly<{
+  state?: GuardState;
   limits?: SixelLimits;
   report?: SixelDiagnosticReporter;
 }>;
@@ -37,24 +40,28 @@ const reportSixelWarning: SixelDiagnosticReporter = (diagnostic) => {
 /** Inspect and guard an activated image add-on's registered Sixel finalizer.
  *
  * @param addon - Activated image add-on instance.
- * @param options - Optional bounds and a bounded diagnostic sink.
+ * @param options - Terminal guard state, optional bounds and a diagnostic sink.
  * @returns Whether the Sixel parser handler is guarded or incompatible.
  *
  * @example
- * const result = protectImages(addon);
+ * const result = protectImages(addon, {state: createGuardState()});
  * if (result.status === 'unsupported') addon.dispose();
  */
-export function protectImages(addon: DisposableAddon, options: SixelLoadOptions = {}): SixelProtectionResult {
+export function protectImages(
+  addon: DisposableAddon,
+  options: SixelLoadOptions & {readonly state: GuardState}
+): SixelProtectionResult {
   const limits = options.limits ?? DEFAULT_SIXEL_LIMITS;
   const report = options.report ?? reportSixelWarning;
+  const {state} = options;
   const registration = findSixelHandler(addon);
   if (registration.status === 'unsupported') {
-    reportRegistryMismatch(addon, report);
+    reportRegistryMismatch(addon, report, state);
     return registration;
   }
 
-  installSixelFinalizerGuard(registration.handler, limits, report);
-  return {status: 'guarded'};
+  const result = installSixelFinalizerGuard(registration.handler, limits, report, state);
+  return {status: result.status === 'installed' ? 'guarded' : 'already-guarded'};
 }
 
 /** Load image support and protect the registered Sixel handler before output.
@@ -80,7 +87,7 @@ export function loadImages<T extends DisposableAddon>(
   const images = new Images({pixelLimit: limits.pixels});
   terminal.loadAddon(images);
 
-  const protection = protectImages(images, options);
+  const protection = protectImages(images, {...options, state: options.state ?? createGuardState()});
   if (protection.status === 'unsupported') {
     images.dispose();
     return protection;

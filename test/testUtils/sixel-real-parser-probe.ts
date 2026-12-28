@@ -6,6 +6,12 @@ import type {SixelDiagnostic} from '../../lib/utils/sixel-handler-adapter';
 const write = (terminal: import('xterm').Terminal, data: string): Promise<void> =>
   new Promise((resolve) => terminal.write(data, resolve));
 
+function probeOptions(diagnostics: SixelDiagnostic[]) {
+  const report = (diagnostic: SixelDiagnostic) => diagnostics.push(diagnostic);
+  if (process.argv[2] === 'reduced') return {limits: {axis: 8, pixels: 64}, report};
+  return {report};
+}
+
 async function runProbe() {
   const cleanup = await setupHappyDom();
   const diagnostics: SixelDiagnostic[] = [];
@@ -19,10 +25,7 @@ async function runProbe() {
     });
     const [{Terminal}, {ImageAddon}] = await Promise.all([import('xterm'), import('xterm-addon-image')]);
     terminal = new Terminal({cols: 60, rows: 20});
-    const loadResult = loadImages(terminal, true, ImageAddon, {
-      limits: {axis: 8, pixels: 64},
-      report: (diagnostic) => diagnostics.push(diagnostic)
-    });
+    const loadResult = loadImages(terminal, true, ImageAddon, probeOptions(diagnostics));
     if (loadResult.status !== 'loaded') throw new Error('The real image add-on did not load');
     terminal.open(document.createElement('div'));
     const canvasPrototype = Object.getPrototypeOf(document.createElement('canvas'));

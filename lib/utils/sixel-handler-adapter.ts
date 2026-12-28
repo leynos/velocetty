@@ -42,9 +42,13 @@ export type SixelRegistryResult =
 
 export type GuardInstallationResult = Readonly<{status: 'installed'}> | Readonly<{status: 'already-installed'}>;
 
-const warnedRegistries = new WeakSet<object>();
-const warnedHandlers = new WeakSet<object>();
-const guardedHandlers = new WeakSet<object>();
+/** Example: share a state only between guard operations on the same terminal. */
+export const createGuardState = () => ({
+  warnedRegistries: new WeakSet<object>(),
+  warnedHandlers: new WeakSet<object>(),
+  guardedHandlers: new WeakSet<object>()
+});
+export type GuardState = ReturnType<typeof createGuardState>;
 
 /** Query the add-on's parser registry without leaking its private shape. */
 export function findSixelHandler(addon: unknown): SixelRegistryResult {
@@ -68,7 +72,8 @@ export function findSixelHandler(addon: unknown): SixelRegistryResult {
 export function installSixelFinalizerGuard(
   handler: SixelHandler,
   limits: SixelLimits,
-  report: SixelDiagnosticReporter
+  report: SixelDiagnosticReporter,
+  {guardedHandlers, warnedHandlers}: GuardState
 ): GuardInstallationResult {
   if (guardedHandlers.has(handler)) return {status: 'already-installed'};
 
@@ -101,7 +106,11 @@ export function installSixelFinalizerGuard(
 }
 
 /** Emit one bounded registry warning for each incompatible add-on instance. */
-export function reportRegistryMismatch(addon: SixelAddonOwner, report: SixelDiagnosticReporter): void {
+export function reportRegistryMismatch(
+  addon: SixelAddonOwner,
+  report: SixelDiagnosticReporter,
+  {warnedRegistries}: GuardState
+): void {
   if (warnedRegistries.has(addon)) return;
   warnedRegistries.add(addon);
   report({category: 'registry-contract-mismatch'});

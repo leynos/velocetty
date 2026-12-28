@@ -3,6 +3,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
 import {protectImages} from '../../lib/utils/sixel-bounds';
+import {createGuardState} from '../../lib/utils/sixel-handler-adapter';
 import {DEFAULT_SIXEL_LIMITS} from '../../lib/utils/sixel-raster-policy';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -23,7 +24,7 @@ test('only positive integer dimensions within both axis bounds publish', () => {
         }
       };
       const addon = {dispose: () => {}, _handlers: new Map([['sixel', handler]])};
-      expect(protectImages(addon, {report: () => {}})).toEqual({status: 'guarded'});
+      expect(protectImages(addon, {state: createGuardState(), report: () => {}})).toEqual({status: 'guarded'});
 
       handler.unhook(true);
       const validAxes =

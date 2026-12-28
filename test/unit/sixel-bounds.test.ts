@@ -1,4 +1,5 @@
 /** @file Check Sixel guard boundaries, failure handling, and bounded diagnostics. */
+import {createGuardState} from '../../lib/utils/sixel-handler-adapter';
 import {expect, test} from 'bun:test';
 
 import {loadImages, protectImages} from '../../lib/utils/sixel-bounds';
@@ -15,7 +16,7 @@ function fixture(width: number, height: number, report: (diagnostic: SixelDiagno
     }
   };
   const addon = {_handlers: new Map([['sixel', handler]]), dispose: () => actions.push('dispose')};
-  const result = protectImages(addon, {report});
+  const result = protectImages(addon, {state: createGuardState(), report});
   return {actions, addon, handler, result};
 }
 
@@ -54,7 +55,9 @@ test('incompatible registry results are explicit and dispose at the load boundar
     }
   };
 
-  expect(protectImages(addon, {report: (diagnostic) => diagnostics.push(diagnostic)})).toEqual({
+  expect(
+    protectImages(addon, {state: createGuardState(), report: (diagnostic) => diagnostics.push(diagnostic)})
+  ).toEqual({
     status: 'unsupported',
     reason: 'registry-contract-mismatch'
   });
@@ -77,7 +80,10 @@ test('incompatible registry results are explicit and dispose at the load boundar
 test('a registered Sixel handler without a callable finalizer is rejected', () => {
   const diagnostics: SixelDiagnostic[] = [];
   const addon = {_handlers: new Map([['sixel', {unhook: undefined}]]), dispose: () => {}};
-  const result = protectImages(addon, {report: (diagnostic) => diagnostics.push(diagnostic)});
+  const result = protectImages(addon, {
+    state: createGuardState(),
+    report: (diagnostic) => diagnostics.push(diagnostic)
+  });
 
   expect(result).toEqual({status: 'unsupported', reason: 'registry-contract-mismatch'});
   expect(diagnostics).toEqual([{category: 'registry-contract-mismatch'}]);
@@ -140,4 +146,32 @@ test('image loading respects imageSupport and uses the configured pixel budget',
   expect(loadImages(terminal, true, Images, {report: () => {}})).toEqual({status: 'loaded'});
   handler.unhook(true);
   expect(actions).toEqual(['create', 'release']);
+});
+
+test('a shared terminal state prevents a duplicate guard and reports a pixel-only rejection once', () => {
+  const diagnostics: SixelDiagnostic[] = [];
+  const state = createGuardState();
+  const options = {state, limits: {axis: 8, pixels: 12}, report: (event: SixelDiagnostic) => diagnostics.push(event)};
+  const releases: string[] = [];
+  const handler = {
+    _dec: {width: 4, height: 4, release: () => releases.push('released')},
+    unhook: (_ok: boolean) => false
+  };
+  const addon = {_handlers: new Map([['sixel', handler]]), dispose: () => {}};
+  expect(protectImages(addon, options)).toEqual({status: 'guarded'});
+  const guarded = handler.unhook;
+  expect(protectImages(addon, options)).toEqual({status: 'already-guarded'});
+  expect(handler.unhook).toBe(guarded);
+  handler.unhook(true);
+  handler.unhook(true);
+  expect(releases).toEqual(['released', 'released']);
+  expect(diagnostics).toEqual([
+    {
+      category: 'empty-or-oversized-raster',
+      axisLimit: 8,
+      widthRejected: false,
+      heightRejected: false,
+      pixelBudgetRejected: true
+    }
+  ]);
 });

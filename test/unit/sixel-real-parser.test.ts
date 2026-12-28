@@ -13,32 +13,34 @@ type ParserObservation = Readonly<{
   diagnostics: ReadonlyArray<SixelDiagnostic>;
 }>;
 
-test('a bounded real-parser Sixel leaves cursor work bounded and keeps images available', () => {
-  const probePath = path.resolve(import.meta.dir, '../testUtils/sixel-real-parser-probe.ts');
-  const child = spawnSync(process.execPath, [probePath], {
-    cwd: process.cwd(),
-    encoding: 'utf8',
-    maxBuffer: 4096,
-    timeout: 5000
+for (const mode of ['production', 'reduced'] as const) {
+  test(`a bounded Sixel keeps images available under ${mode} limits`, () => {
+    const probePath = path.resolve(import.meta.dir, '../testUtils/sixel-real-parser-probe.ts');
+    const child = spawnSync(process.execPath, [probePath, mode], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      maxBuffer: 4096,
+      timeout: 5000
+    });
+
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(0);
+    // SAFETY: The child probe serializes this exact object before it exits.
+    const observation = JSON.parse(child.stdout.trim()) as ParserObservation;
+
+    expect(observation.loadStatus).toBe('loaded');
+    expect(observation.afterInvalid.y).toBe(observation.beforeInvalid.y);
+    expect(observation.afterInvalid.x).toBe(observation.beforeInvalid.x + 1);
+    expect(observation.paintsAfterInvalid).toBe(1);
+    expect(observation.paintsAfterNormal).toBe(2);
+    expect(observation.diagnostics).toEqual([
+      {
+        category: 'empty-or-oversized-raster',
+        axisLimit: mode === 'production' ? 4096 : 8,
+        widthRejected: true,
+        heightRejected: mode === 'reduced',
+        pixelBudgetRejected: false
+      }
+    ]);
   });
-
-  expect(child.error).toBeUndefined();
-  expect(child.status).toBe(0);
-  // SAFETY: The child probe serializes this exact object before it exits.
-  const observation = JSON.parse(child.stdout.trim()) as ParserObservation;
-
-  expect(observation.loadStatus).toBe('loaded');
-  expect(observation.afterInvalid.y).toBe(observation.beforeInvalid.y);
-  expect(observation.afterInvalid.x).toBe(observation.beforeInvalid.x + 1);
-  expect(observation.paintsAfterInvalid).toBe(1);
-  expect(observation.paintsAfterNormal).toBe(2);
-  expect(observation.diagnostics).toEqual([
-    {
-      category: 'empty-or-oversized-raster',
-      axisLimit: 8,
-      widthRejected: true,
-      heightRejected: true,
-      pixelBudgetRejected: false
-    }
-  ]);
-});
+}
