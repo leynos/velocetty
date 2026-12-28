@@ -59,9 +59,10 @@ export function createPluginCssReaders({
   now(): number;
   record(value: InspectionRecord): void;
 }) {
-  const advice = createPluginCssLifecycle(createPluginCssAdvice(reporter), {now, record});
+  const cssAdvice = createPluginCssAdvice(reporter);
+  const advice = createPluginCssLifecycle(cssAdvice, {now, record});
   const read = requirePluginCssSnapshot(advice.read);
-  return {advice, read};
+  return {advice, read, reportRuntimeDecorations: cssAdvice.reportRuntimeDecorations};
 }
 
 /** Example: an early remote query reports pending until startup supplies the process reader. */

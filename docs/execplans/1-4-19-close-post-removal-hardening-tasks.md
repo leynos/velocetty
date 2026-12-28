@@ -124,8 +124,8 @@ After this change, a user or maintainer can observe the following:
   on the `getDeprecatedConfig` record (`shared/src/types/common.ts:192`,
   `lib/transport/ipc-schemas.ts:110`), and the `console-message` listener
   signature in `app/rpc.ts`. The maintainer also approved caller-owned
-  notifications under D-6. Any other exported signature change requires
-  escalation.
+  notifications and the explicit renderer configuration command under D-6. Any
+  other exported signature change requires escalation.
 - Dependencies: pre-authorized are `fast-check` (`^4.10.2`) and `lemmascript`
   (`^0.6.5`) as development dependencies, and `dafny-lang/setup-dafny-action`
   (SHA-pinned) in CI. Anything else requires escalation.
@@ -358,14 +358,22 @@ After this change, a user or maintainer can observe the following:
 - D-6 (architecture): pure policy in `app/config/custom-css/` (scanner,
   registry, advisory policy). The reporter tracks changes and returns
   decisions. Configuration and plug-in commands own notification delivery.
-  Reading cached findings has no effects. The maintainer approved this
-  adjustment on 28 December 2026. The pure modules sit in `app/` rather than
-  `shared/` because only the main process uses them and `app/` cannot import
-  runtime values from `@shared/*`. A unit test enforces that the pure modules
-  import nothing but each other. Do not model the CSP as a domain object: it is
-  static configuration in one HTML file with no second consumer, so a contract
-  test is proportionate and a policy builder would be a pattern transplant.
-  Date/ Author: 2026-10-29, planning agent.
+  Reading cached findings has no effects. On 28 December 2026 the maintainer
+  approved an explicit command to prepare configuration for the renderer. A
+  stateful decorator can change CSS between inspection and use. The command
+  must inspect the decoration it supplies to the renderer and deliver the
+  resulting warnings without invoking the decorator a second time. Cached
+  queries stay pure. The file, line and proof limits still apply. The renderer
+  now uses `prepareRendererConfig` on initial delivery and reload. Runtime
+  findings are replaced per profile until the next full inspection. The
+  regression in `test/unit/renderer-config-advice.test.ts` covers state
+  changes, silent reads, clearing and rearming warnings. The pure modules sit in
+  `app/` rather than `shared/` because only the main process uses them and
+  `app/` cannot import runtime values from `@shared/*`. A unit test enforces
+  that the pure modules import nothing but each other. Do not model the CSP as
+  a domain object: it is static configuration in one HTML file with no second
+  consumer, so a contract test is proportionate and a policy builder would be a
+  pattern transplant. Date/ Author: 2026-10-29, planning agent.
 - D-7 (verification tooling): add `fast-check` and `lemmascript` with Dafny,
   as the task requires. Wire the proof into `make proofs` and a separate
   `proofs` CI job so it cannot rot. Date/Author: 2026-10-29, planning agent.
@@ -939,10 +947,11 @@ roadmap item.
   keeps #431 at 45 counted files. The combined review at #431 revision
   `717d6b0d` and #435 revision `c0e3fd5b` covers 84 files and 4,297 net lines
   after exclusions. The roadmap links ADR 012 and CSSCOMPAT-001. The window
-  command refreshes findings after window hooks. Reading decorated settings
-  does not deliver CSS warnings or write to the cached snapshot. The proof
-  workflow now covers every source in the LemmaScript manifest. Its regression
-  test caught omitted scanner and command-dispatch paths.
+  command refreshes findings after window hooks. D-6 also requires coverage of
+  state changes between hooks. Cached reads must neither deliver warnings nor
+  write to the snapshot. The proof workflow now covers every source in the
+  LemmaScript manifest. Its regression test caught omitted scanner and
+  command-dispatch paths.
 - Red: add `test/unit/css-class-tokens.test.ts` (one named example per
   lexical rule, plus the specification examples),
   `test/unit/retired-style-hooks.test.ts` (REG-WELLFORMED and ADVISE-EXACT

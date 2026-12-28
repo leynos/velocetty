@@ -25,6 +25,11 @@ export function getConfig() {
   return getPlugins().getDecoratedConfig(globalThis.profileName);
 }
 
+/** Example: prepareRendererConfig() reports CSS from the config the renderer receives. */
+export function prepareRendererConfig() {
+  return getPlugins().prepareRendererConfig(globalThis.profileName);
+}
+
 export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
   ipcRenderer.on('config change', fn);
   ipcRenderer.on('plugins change', fn);

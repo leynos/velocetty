@@ -58,13 +58,20 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
-const {advice: pluginCssAdvice, read: readPluginCss} = createPluginCssReaders({
+const {
+  advice: pluginCssAdvice,
+  read: readPluginCss,
+  reportRuntimeDecorations
+} = createPluginCssReaders({
   reporter: createCustomCssAdvisoryReporter(),
   now: () => performance.now(),
   record: (record) => console.debug('[plugin-css] inspection', record)
 });
 plugins.bindPluginCssReader(readPluginCss);
 const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
+plugins.bindRendererConfigObserver((preparation) => {
+  reportRuntimeDecorations(plugins.pluginCssPorts(notify), preparation);
+});
 registerPluginCssReader(ipcMain, readPluginCss);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */

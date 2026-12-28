@@ -37,6 +37,7 @@ type StoreLike = {
 
 type ConfigModuleLike = {
   getConfig: () => configOptions;
+  prepareRendererConfig: () => configOptions;
   subscribe: (listener: () => void) => undefined | (() => void);
 };
 
@@ -523,13 +524,14 @@ export const initializeRendererConfig = ({
       });
   };
 
-  store.dispatch(actions.loadConfig(config.getConfig()));
-  fetchFileData(config.getConfig());
+  const initialConfig = config.prepareRendererConfig();
+  store.dispatch(actions.loadConfig(initialConfig));
+  fetchFileData(initialConfig);
 
   const unsubscribe =
     config.subscribe(() => {
       const currentUi = store.getState().ui;
-      const nextConfig = config.getConfig();
+      const nextConfig = config.prepareRendererConfig();
       const configInfo: configOptions = {...nextConfig, bellSound: currentUi.bellSound};
       if (!isBellSoundEnabled(nextConfig)) {
         configInfo.bellSound = null;

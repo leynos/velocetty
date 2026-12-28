@@ -553,8 +553,17 @@ Records omit names, CSS and exception text.
 
 Window hooks can enable CSS after initial inspection. The window command
 refreshes findings after `onWindowClass` and `onWindow`, including the
-`onWindow` call on each successful plug-in reload. Reads of decorated
-configuration cannot change the snapshot or send CSS warnings.
+`onWindow` call on each successful plug-in reload.
+
+A stateful plug-in can also change its CSS between window hooks. When
+delivering settings to the renderer, `prepareRendererConfig` records the CSS
+before and after each decorator in that same invocation. The command reports
+newly introduced retired hooks without calling the decorator again. Each
+delivery replaces the runtime findings for that profile. Clearing a runtime
+finding rearms its warning once no other profile or inspection reports it. A
+full inspection replaces the baseline and clears runtime findings. Ordinary
+configuration queries and reads of cached findings send no CSS warnings and do
+not update the snapshot.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
