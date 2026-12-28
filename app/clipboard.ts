@@ -63,7 +63,7 @@ const clipboardPort: ClipboardPort = {
  * - `registerClipboardIpcHandlers()` makes `transport.invoke('clipboard.readFilePaths')`
  *   available to every renderer.
  */
-export const registerClipboardIpcHandlers = () => {
+export const registerClipboardIpcHandlers = (platform = process.platform) => {
   ipcMain.handle('clipboard.readFileArguments', async (event, uid) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window || !isString(uid)) return '';
@@ -74,7 +74,7 @@ export const registerClipboardIpcHandlers = () => {
     // fall back to plain text when the session has gone away.
     if (!session || window.isDestroyed()) return '';
     if (window.sessions.get(uid) !== session) return '';
-    const shell = foregroundShell(session);
+    const shell = foregroundShell(session, platform);
     return shell ? quoteShellPaths(paths, shell) : '';
   });
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));

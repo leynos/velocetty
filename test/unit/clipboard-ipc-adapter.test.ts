@@ -48,7 +48,7 @@ function makeUnusedIpcEvent(): Electron.IpcMainEvent {
 
 let handlers: Map<string, IpcHandleListener>;
 let writtenText: string[];
-let registerClipboardIpcHandlers: () => void;
+let registerClipboardIpcHandlers: typeof import('../../app/clipboard').registerClipboardIpcHandlers;
 
 /** Takes the handler `registerClipboardIpcHandlers` registered for `channel`. */
 const handlerFor = (channel: string): IpcHandleListener => {
@@ -185,7 +185,7 @@ test('formats only for sessions belonging to the sending window', async () => {
   registry.fromWebContents = () => ({sessions, isDestroyed: () => false});
   try {
     stubClipboardEntries([{types: [uriListType], getType: async () => tempUri("O'Brien.txt")}]);
-    registerClipboardIpcHandlers();
+    registerClipboardIpcHandlers('darwin');
     const read = handlerFor('clipboard.readFileArguments');
     expect(await read(unusedIpcEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
     expect(await read(unusedIpcEvent, 'other')).toBe('');
