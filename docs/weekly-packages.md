@@ -8,7 +8,12 @@ module and bundled Bun architecture, then starts the extracted application,
 runs a shell command through its PTY and exits. The check ignores inactive
 vendor prebuilds for other platforms.
 
-Linux builds use the [nFPM packaging path](developers-guide.md) from #300.
+Linux builds use the [nFPM packaging path](developers-guide.md) from #300. The
+RPM and portable archive share electron-builder's native staging tree. Keep
+x86-64 builds in `dist/linux-unpacked` and Arm64 builds in
+`dist/linux-arm64-unpacked`. The workflow passes `x64` or `arm64` to the
+packager and checks both extracted packages against the runner architecture.
+
 Windows on Arm requires #35's native toolchain and snapshot-free renderer. Keep
 publication disabled until both changes have landed. Windows MSI uses
 administrative extraction and macOS uses expanded package contents. These

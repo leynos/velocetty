@@ -100,8 +100,7 @@ jobs:
           case "$SYSTEM" in
             linux)
               "${builder[@]}" --linux dir
-              if [[ -d dist/linux-arm64-unpacked ]]; then mv dist/linux-arm64-unpacked dist/linux-unpacked; fi
-              bun bin/package-linux.ts ;;
+              bun bin/package-linux.ts "$ARCH" ;;
             windows) "${builder[@]}" --win msi zip ;;
             macos) "${builder[@]}" --mac pkg ;;
           esac

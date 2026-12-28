@@ -14,6 +14,12 @@ from pathlib import Path
 
 from policy import Package, digest, names
 
+# Both the portable archive and nFPM must consume the same native builder tree.
+LINUX_STAGE = {
+    "x86_64": "dist/linux-unpacked",
+    "aarch64": "dist/linux-arm64-unpacked",
+}
+
 
 def run(*args):
     """Stop the native job on a failed installation or shell probe."""
@@ -111,7 +117,7 @@ def stage(tag: str, system: str, arch: str):
     for name in sorted(names(tag, system, arch)):
         dest = (out / name).resolve()
         if name.endswith(".tar.gz"):
-            run("tar", "-czf", dest, "-C", "dist/linux-unpacked", ".")
+            run("tar", "-czf", dest, "-C", LINUX_STAGE[arch], ".")
         else:
             (source,) = Path("dist").glob("*" + dest.suffix)
             shutil.copyfile(source, dest)
