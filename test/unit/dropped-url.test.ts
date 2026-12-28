@@ -11,7 +11,7 @@ function writesFor(value: string, foreground: string) {
   const writes: string[] = [];
   const session = {shell: 'bash', pty: {process: foreground}, write: (data: string) => writes.push(data)};
   const input = droppedInput(value);
-  if (input?.escaped) submitDroppedPath(session, input.data, 'linux');
+  if (input?.escaped) submitDroppedPath(session, input.data, 'darwin');
   return writes;
 }
 
