@@ -44,6 +44,8 @@ async function readMeasurements() {
       dpr: 1,
       logical: {width: 800, height: 400},
       terminal: {x: 0, y: 0, width: 800, height: 400, top: 0, right: 800, bottom: 400, left: 0},
+      grid: {columns: 80, rows: 20},
+      domRows: 0,
       cssCell: {width: 10, height: 20},
       font: {family: 'DejaVu Sans Mono', size: 14},
       canvases: [{layer: 'xterm-text-layer', css: {width: 800, height: 400}, backing: {width: 800, height: 400}}]

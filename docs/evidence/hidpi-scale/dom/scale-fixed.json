@@ -1,0 +1,194 @@
+{
+  "control": {
+    "changed": 0,
+    "stale": 40284
+  },
+  "selectionPreserved": true,
+  "steps": [
+    {
+      "measured": {
+        "expected": {
+          "width": 1661,
+          "height": 742
+        },
+        "viewport": {
+          "width": 1661,
+          "height": 742
+        },
+        "measuredBacking": false,
+        "deviceCell": {
+          "width": 33.22,
+          "height": 39.05263157894737
+        },
+        "imageNative": false
+      },
+      "hash": "8847a3c4b3a1d60806866617f672e9fd44ddbd94348631bf4b1b51e305546d00",
+      "telemetry": {
+        "dpr": [2.4000000953674316],
+        "atlasChanges": 0,
+        "observable": false,
+        "selection": "HIDPI-END",
+        "range": {
+          "start": {
+            "x": 0,
+            "y": 13
+          },
+          "end": {
+            "x": 9,
+            "y": 13
+          }
+        },
+        "frames": 272,
+        "longestFrameMs": 300
+      }
+    },
+    {
+      "measured": {
+        "expected": {
+          "width": 1688,
+          "height": 768
+        },
+        "viewport": {
+          "width": 1688,
+          "height": 768
+        },
+        "measuredBacking": false,
+        "deviceCell": {
+          "width": 27.672131147540984,
+          "height": 32
+        },
+        "imageNative": false
+      },
+      "hash": "97dae79e942667d564e7d7cf7c01fef86211c5043fbfdc7651942cb0166727e3",
+      "telemetry": {
+        "dpr": [2.4000000953674316, 2],
+        "atlasChanges": 0,
+        "observable": false,
+        "selection": "HIDPI-END",
+        "range": {
+          "start": {
+            "x": 0,
+            "y": 13
+          },
+          "end": {
+            "x": 9,
+            "y": 13
+          }
+        },
+        "frames": 392,
+        "longestFrameMs": 300
+      }
+    },
+    {
+      "measured": {
+        "expected": {
+          "width": 1661,
+          "height": 742
+        },
+        "viewport": {
+          "width": 1661,
+          "height": 742
+        },
+        "measuredBacking": false,
+        "deviceCell": {
+          "width": 33.22,
+          "height": 39.05263157894737
+        },
+        "imageNative": false
+      },
+      "hash": "8847a3c4b3a1d60806866617f672e9fd44ddbd94348631bf4b1b51e305546d00",
+      "telemetry": {
+        "dpr": [2.4000000953674316, 2, 2.4000000953674316],
+        "atlasChanges": 0,
+        "observable": false,
+        "selection": "HIDPI-END",
+        "range": {
+          "start": {
+            "x": 0,
+            "y": 13
+          },
+          "end": {
+            "x": 9,
+            "y": 13
+          }
+        },
+        "frames": 506,
+        "longestFrameMs": 300
+      }
+    },
+    {
+      "measured": {
+        "expected": {
+          "width": 1688,
+          "height": 768
+        },
+        "viewport": {
+          "width": 1688,
+          "height": 768
+        },
+        "measuredBacking": false,
+        "deviceCell": {
+          "width": 27.672131147540984,
+          "height": 32
+        },
+        "imageNative": false
+      },
+      "hash": "97dae79e942667d564e7d7cf7c01fef86211c5043fbfdc7651942cb0166727e3",
+      "telemetry": {
+        "dpr": [2.4000000953674316, 2, 2.4000000953674316, 2],
+        "atlasChanges": 0,
+        "observable": false,
+        "selection": "HIDPI-END",
+        "range": {
+          "start": {
+            "x": 0,
+            "y": 13
+          },
+          "end": {
+            "x": 9,
+            "y": 13
+          }
+        },
+        "frames": 632,
+        "longestFrameMs": 300
+      }
+    },
+    {
+      "measured": {
+        "expected": {
+          "width": 1661,
+          "height": 742
+        },
+        "viewport": {
+          "width": 1661,
+          "height": 742
+        },
+        "measuredBacking": false,
+        "deviceCell": {
+          "width": 33.22,
+          "height": 39.05263157894737
+        },
+        "imageNative": false
+      },
+      "hash": "8847a3c4b3a1d60806866617f672e9fd44ddbd94348631bf4b1b51e305546d00",
+      "telemetry": {
+        "dpr": [2.4000000953674316, 2, 2.4000000953674316, 2, 2.4000000953674316],
+        "atlasChanges": 0,
+        "observable": false,
+        "selection": "HIDPI-END",
+        "range": {
+          "start": {
+            "x": 0,
+            "y": 13
+          },
+          "end": {
+            "x": 9,
+            "y": 13
+          }
+        },
+        "frames": 760,
+        "longestFrameMs": 300
+      }
+    }
+  ]
+}

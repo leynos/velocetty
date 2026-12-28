@@ -8,7 +8,9 @@ export function backendFor(ownership: Ownership['kind'], attached: boolean) {
 }
 
 /** Example: two observed buffers do not uniquely identify a single pane's renderer. */
-export function rendererFor(buffers: number, textLayer: boolean) {
+export function rendererFor(buffers: number, textLayer: boolean, completeRows = false) {
   if (buffers === 1) return 'webgl';
-  return buffers === 0 && textLayer ? 'canvas' : 'unconfirmed';
+  if (buffers !== 0) return 'unconfirmed';
+  if (textLayer) return 'canvas';
+  return completeRows ? 'dom' : 'unconfirmed';
 }

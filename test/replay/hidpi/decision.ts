@@ -6,7 +6,7 @@ const referenceSchema = z.object({
   window: z.object({scaleFactor: z.literal(1), zoom: z.number()}),
   pane: z.object({
     font: terminalFont,
-    renderer: z.enum(['webgl', 'canvas'])
+    renderer: z.enum(['webgl', 'canvas', 'dom'])
   }),
   cells: z.string(),
   deviations: z.tuple([z.literal(0), z.literal(0)]),
