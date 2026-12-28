@@ -1,4 +1,9 @@
-/** @file Exercise clipboard resolution without Electron, real processes or file-system access. */
+/**
+ * @file Exercise the paste resolver in app/utils/clipboard-arguments.ts.
+ *
+ * Simulated sessions and clipboard reads expose refusal metadata and empty
+ * results independently of Electron, real processes and the file system.
+ */
 import {expect, test} from 'bun:test';
 import {resolveFileArguments} from '../../app/utils/clipboard-arguments';
 import type {ClipboardSnapshot} from '../../app/utils/clipboard-paths';

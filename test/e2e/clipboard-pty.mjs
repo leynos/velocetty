@@ -1,4 +1,10 @@
-/** @file Read copied file URIs from an isolated Electron clipboard and paste them into two real shells. */
+/**
+ * @file Exercise the built clipboard reader and resolver with real shell PTYs.
+ *
+ * Run only through clipboard-paste.e2e.test.ts under xvfb-run. This fixture
+ * reads dist/app/utils clipboard modules, then pastes an isolated Electron
+ * clipboard's file URIs into real Bash and PowerShell sessions.
+ */
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';

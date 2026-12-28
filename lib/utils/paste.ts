@@ -1,4 +1,9 @@
-/** @file Selects platforms with native clipboard file lists. */
+/**
+ * @file Decide which platforms require the main process to read copied files.
+ *
+ * lib/components/term.tsx uses this decision to intercept native file lists
+ * while leaving ordinary browser paste available on other platforms.
+ */
 
 /**
  * Platforms whose clipboard exposes copied files as a native file list that
