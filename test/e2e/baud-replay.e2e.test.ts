@@ -12,15 +12,36 @@ import {readFile} from 'node:fs/promises';
 
 const replayTest = process.env.RUN_E2E === '1' && process.platform === 'linux' ? test : test.skip;
 
+// Playwright puts Electron in a separate process group. The Linux supervisor
+// adopts detached children so the outer test can wait for all of them to exit.
+async function runBounded(command: string[], seconds = 115) {
+  await promisify(execFile)('python3', ['test/replay/bounded_xvfb.py', String(seconds), ...command], {
+    env: {...process.env, WAYLAND_DISPLAY: ''}
+  });
+}
+
+replayTest(
+  'a forced timeout reaps even detached descendants',
+  async () => {
+    const child = 'import os,time; os.setsid(); print(os.getpid(), flush=True); time.sleep(30)';
+    const parent = 'import subprocess,sys; subprocess.run([sys.executable, "-c", sys.argv[1]])';
+    const result = await runBounded(['python3', '-c', parent, child], 5).then(
+      () => ({code: 0, stdout: ''}),
+      (error: unknown) => z.object({code: z.literal(124), stdout: z.string()}).parse(error)
+    );
+    expect(result.code).toBe(124);
+    const pid = z.coerce.number().int().positive().parse(result.stdout.trim());
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH|no such process/i);
+  },
+  10_000
+);
+
 replayTest(
   'pinned synthetic PTY trace reaches the terminal and presented frame',
   async () => {
     const destination = path.resolve('dist/tmp/root/test/baud-replay');
     const command = [process.execPath, 'test/replay/run.ts', destination];
-    await promisify(execFile)('xvfb-run', ['-a', '-s', '-screen 0 640x480x24', ...command], {
-      env: {...process.env, WAYLAND_DISPLAY: ''},
-      timeout: 115_000
-    });
+    await runBounded(command);
   },
   120_000
 );
@@ -41,10 +62,7 @@ for (const mode of ['hidden', 'over-pool'] as const) {
     async () => {
       const destination = path.resolve('dist/tmp/root/test/baud-replay', mode);
       const command = [process.execPath, 'test/replay/run.ts', destination, mode];
-      await promisify(execFile)('xvfb-run', ['-a', '-s', '-screen 0 640x480x24', ...command], {
-        env: {...process.env, WAYLAND_DISPLAY: ''},
-        timeout: 115_000
-      });
+      await runBounded(command);
       const contents = await readFile(path.join(destination, mode + '.json'), 'utf8');
       const report = recoveryReport.parse(JSON.parse(contents));
       expect(report.mode).toBe(mode);

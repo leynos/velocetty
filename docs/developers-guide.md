@@ -2122,8 +2122,10 @@ Fast lane (required on pull requests):
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
   at `node_modules/electron/dist/electron`, Xvfb, DejaVu Sans Mono and
-  Bitstream Vera Sans. Its timeout is 120 seconds. CI archives
-  `dist/tmp/root/test/baud-replay` on success and failure.
+  Bitstream Vera Sans and Python 3. The Linux supervisor terminates the Xvfb
+  process group after 115 seconds and reaps detached Electron children before
+  the 120-second test limit. CI archives `dist/tmp/root/test/baud-replay` on
+  success and failure.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
