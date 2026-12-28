@@ -1,6 +1,7 @@
 /** @file Adapt the application snapshot to the shared IPC and remote query. */
 import type {IpcCommands} from '@shared/types/common';
-import type {PluginCssSnapshot} from './plugin-css-advice';
+import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import {createPluginCssAdvice, type PluginCssSnapshot} from './plugin-css-advice';
 
 export type PluginCssReader = IpcCommands['getDeprecatedConfig'];
 
@@ -39,3 +40,11 @@ export function windowCssCommands<Window>(
     }
   };
 }
+
+// Electron remote requires the module by path. Both entry points must bind
+// the same reader without consulting the mutable plug-in surface on app.
+export const pluginCssAdvice = createPluginCssAdvice(createCustomCssAdvisoryReporter(), {
+  now: () => performance.now(),
+  record: (record) => console.debug('[plugin-css] inspection', record)
+});
+export const readPluginCss = requirePluginCssSnapshot(pluginCssAdvice.read);

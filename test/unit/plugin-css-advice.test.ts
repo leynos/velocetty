@@ -10,7 +10,13 @@ import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
-import {requirePluginCssSnapshot, registerPluginCssReader, windowCssCommands} from '../../app/plugin-css-composition';
+import {
+  pluginCssAdvice,
+  readPluginCss,
+  requirePluginCssSnapshot,
+  registerPluginCssReader,
+  windowCssCommands
+} from '../../app/plugin-css-composition';
 import {pluginCssNotifications} from '../../app/plugin-css-ports';
 import {warnPluginCss} from '../../lib/utils/plugin-css-warnings';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
@@ -345,4 +351,42 @@ test('onWindow refreshes CSS on first load and every successful plug-in reload',
   next = '.tab_tab {}';
   commands.onWindow({});
   expect(notices).toHaveLength(2);
+});
+
+test('the remote reader uses the composed snapshot without an Electron app', () => {
+  const {ports} = fixture(load({theme: {decorateConfig: append}}));
+  pluginCssAdvice.inspect(ports);
+  expect(readPluginCss()).toEqual({theme: {css: [], retiredHooks: ['tab_tab']}});
+});
+
+test('inspection records triggers and cumulative totals without plug-in names or CSS', () => {
+  const {ports, reload, reloadPlugins} = fixture(
+    load({
+      theme: {decorateConfig: append},
+      broken: {
+        decorateConfig: () => {
+          throw new Error('private');
+        }
+      }
+    })
+  );
+  let tick = 0;
+  const observations: unknown[] = [];
+  const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter(), {
+    now: () => tick++,
+    record: (value) => observations.push(value)
+  });
+  advice.start(ports);
+  reload();
+  reloadPlugins();
+  advice.inspect(ports);
+  expect(observations).toEqual(
+    ['startup', 'config', 'plugin', 'window'].map((trigger, index) => ({
+      trigger,
+      durationMs: 1,
+      runs: index + 1,
+      decoratorFailures: index + 1,
+      retiredHooks: index + 1
+    }))
+  );
 });
