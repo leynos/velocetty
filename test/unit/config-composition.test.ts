@@ -171,7 +171,7 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
       onPluginChange: () => {}
     });
 
-    const [rawProfile] = ports.getConfigs();
+    const [{config: rawProfile}] = ports.getProfileConfigs();
     expect(rawProfile.colors.red).toBeUndefined();
 
     advice.start(ports);

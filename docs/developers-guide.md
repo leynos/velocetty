@@ -557,8 +557,9 @@ Window hooks can enable CSS after initial inspection. The window command
 refreshes findings after `onWindowClass` and `onWindow`, including the
 `onWindow` call on each successful plug-in reload.
 
-In `app/plugin-css-composition.ts`, `createRendererConfigCommand` requires one
-`bindRendererConfigObserver` call before delivery. A second bind throws. Calling
+At startup, `app/start.ts` calls `bindRendererConfigObserver` once on the
+command created by `createRendererConfigCommand` in
+`app/plugin-css-composition.ts`. A second bind throws. Calling
 `deliverRendererConfig` first throws `Renderer config observer is not bound`.
 
 A stateful plug-in can also change its CSS between window hooks. When

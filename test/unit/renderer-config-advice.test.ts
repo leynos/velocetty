@@ -35,8 +35,10 @@ test('runtime decoration reports a stateful result without losing other-profile 
   const notices: string[][] = [];
   const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
   const ports = {
-    getProfileNames: () => ['default', 'other'],
-    getConfigs: () => [base, {...base, css: `${base.css}/* secondary */`}],
+    getProfileConfigs: () => [
+      {name: 'default', config: base},
+      {name: 'other', config: {...base, css: `${base.css}/* secondary */`}}
+    ],
     getModules: () => [plugin, profileTheme],
     deprecatedClasses: () => [],
     ...pluginCssNotifications((title, body) => notices.push([title, body]))
@@ -93,8 +95,7 @@ test('delivery replaces inspection for its profile and survives inspection of a 
   const modules: CssPlugin[] = [plugin, {_name: 'other', decorateConfig: (config) => config}];
   const notices: string[] = [];
   const ports = {
-    getProfileNames: () => ['default'],
-    getConfigs: () => [base],
+    getProfileConfigs: () => [{name: 'default', config: base}],
     getModules: () => modules,
     deprecatedClasses: () => [],
     ...pluginCssNotifications((title) => notices.push(title))
@@ -121,15 +122,13 @@ test('delivery replaces inspection for its profile and survives inspection of a 
   expect(notices).toEqual(['Plugin warning: theme', 'Plugin warning: theme']);
   active = false;
   advice.inspect(ports);
-  const retained = read();
-  expect(retained).toEqual(original);
+  expect(read()).toEqual(original);
   modules.shift();
   advice.inspect(ports);
-  const unloaded = read();
-  expect(unloaded).toEqual({});
+  expect(read()).toEqual({});
 });
 
-test('renderer loads and reloads the prepared CSS without reading the cached query', () => {
+test('renderer loads and reloads the prepared CSS without reading the cached query', async () => {
   using warning = spyOn(console, 'warn').mockImplementation(() => {});
   const base = makeParsedConfig({}).config;
   const delivered: string[] = [];
@@ -137,16 +136,18 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
   let preparations = 0;
   const notices: string[] = [];
   const command = createRendererConfigCommand((profile) => ({
-    config: {...base, css: 'delivery-' + ++preparations, bellSoundURL: null},
+    config: {
+      ...base,
+      css: 'delivery-' + ++preparations,
+      bell: 'SOUND',
+      bellSoundURL: preparations === 2 ? null : 'test.wav'
+    },
     observation: {profile, base, decorations: []}
   }));
   command.bindRendererConfigObserver(({profile}) => {
     notices.push(profile);
     throw new Error('unavailable notification sink');
   });
-  const getConfig = () => ({...base, css: 'cached'});
-  expect(getConfig().css).toBe('cached');
-  expect(notices).toEqual([]);
   const dispose = initializeRendererConfig({
     actions: {
       loadConfig(config) {
@@ -159,7 +160,9 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
       }
     },
     config: {
-      getConfig,
+      getConfig: () => {
+        throw new Error('Unexpected renderer query');
+      },
       deliverRendererConfig: () => command.deliverRendererConfig('default'),
       subscribe(listener) {
         changes.add(listener);
@@ -174,20 +177,20 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
   });
   for (const change of changes) change();
   for (const change of changes) change();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   dispose();
   expect(changes.size).toBe(0);
   const diagnostic = {operation: 'renderer-config-delivery', category: 'observer-failure'};
   expect(warning.mock.calls).toEqual(Array.from({length: 3}, () => ['[plugin-css]', diagnostic]));
   expect(notices).toEqual(['default', 'default', 'default']);
-  expect(delivered).toEqual(['load delivery-1', 'reload delivery-1', 'reload delivery-2', 'reload delivery-3']);
+  expect(delivered).toEqual(['load delivery-1', 'reload delivery-2', 'reload delivery-3']);
 });
 
 test('inherited retired hooks belong to the base configuration even if repeated on delivery', () => {
   const base = {...makeParsedConfig({}).config, css: '.tab_tab{}'};
   const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
   const ports = {
-    getProfileNames: () => ['default', 'other'],
-    getConfigs: () => [base],
+    getProfileConfigs: () => [{name: 'default', config: base}],
     getModules: () => [{decorateConfig: () => base}],
     deprecatedClasses: () => [],
     ...pluginCssNotifications(() => {
@@ -255,8 +258,7 @@ function deliveryTrial() {
     const names = kind === 'remove' ? profileNames.filter((name) => name !== profile) : profileNames;
     const after = active ? decorated : base;
     const ports = {
-      getConfigs: () => names.map(() => base),
-      getProfileNames: () => names,
+      getProfileConfigs: () => names.map((name) => ({name, config: base})),
       getModules: () => (kind === 'unload' ? [] : [{_name: 'theme', decorateConfig: () => after}]),
       deprecatedClasses: () => [],
       ...pluginCssNotifications((title) => notices.push(title))
@@ -337,8 +339,7 @@ test('delivery metrics count the published hooks and failures without including 
   });
   const base = makeParsedConfig({}).config;
   const ports = {
-    getProfileNames: () => ['default', 'other'],
-    getConfigs: () => [base],
+    getProfileConfigs: () => [{name: 'default', config: base}],
     getModules: () => [],
     deprecatedClasses: () => [],
     reportFailure: () => {},

@@ -499,10 +499,9 @@ export const initializeRendererConfig = ({
   store: Pick<StoreLike, 'getState'> & {dispatch(action: ReturnType<BootstrapActionModules['loadConfig']>): void};
 }): (() => void) => {
   let activeBellSoundRequest = 0;
-  let disposed = false;
 
   const fetchFileData = (configData: configOptions) => {
-    const requestId = ++activeBellSoundRequest;
+    const requestId = activeBellSoundRequest;
     const configInfo: configOptions = {...configData, bellSound: null};
     if (!isBellSoundEnabled(configInfo)) {
       store.dispatch(actions.reloadConfig(configInfo));
@@ -512,10 +511,7 @@ export const initializeRendererConfig = ({
     void getBase64FileData(configInfo.bellSoundURL)
       .catch(() => null)
       .then((base64FileData) => {
-        if (disposed || requestId !== activeBellSoundRequest) {
-          return;
-        }
-        if (config.getConfig().bellSoundURL !== configInfo.bellSoundURL) {
+        if (requestId !== activeBellSoundRequest) {
           return;
         }
 
@@ -532,6 +528,8 @@ export const initializeRendererConfig = ({
 
   const unsubscribe =
     config.subscribe(() => {
+      // Every delivery supersedes pending audio, including a switch to silence.
+      activeBellSoundRequest += 1;
       const currentUi = store.getState().ui;
       // A subscription delivers a new decoration, even when the cached CSS is unchanged.
       const nextConfig = config.deliverRendererConfig();
@@ -550,7 +548,6 @@ export const initializeRendererConfig = ({
     }) ?? (() => {});
 
   return () => {
-    disposed = true;
     activeBellSoundRequest += 1;
     unsubscribe();
   };

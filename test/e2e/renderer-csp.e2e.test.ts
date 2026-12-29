@@ -117,9 +117,10 @@ let calls = 0;
 let windowOpened = false;
 exports.onApp = () => {
   const {Notification} = require('electron');
-  globalThis.cssWarnings = [];
+  // Plug-in refresh calls onApp again after the first delivery.
+  globalThis.cssWarnings ??= [];
   Notification.prototype.show = function () {
-    if (this.title.startsWith('Plugin warning:')) globalThis.cssWarnings.push(this.title);
+    if (this.title.startsWith('Plugin warning:')) globalThis.cssWarnings.push(this.title + ' ' + this.body);
   };
 };
 exports.onWindow = () => { windowOpened = true; };
@@ -156,7 +157,9 @@ e2eTest(
         const page = await app.firstWindow({timeout: timeoutMs});
         await waitForRendererReady(page, timeoutMs);
         const warnings = await app.evaluate(() => globalThis.cssWarnings);
-        expect(warnings).toEqual(['Plugin warning: delivery-theme']);
+        expect(warnings).toEqual([
+          expect.stringContaining('Plugin warning: delivery-theme Retired CSS selectors: .tab_tab.')
+        ]);
       } finally {
         await app.close();
       }

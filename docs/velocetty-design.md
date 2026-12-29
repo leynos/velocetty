@@ -1369,7 +1369,10 @@ The composition root in `app/start.ts` supplies profile and plug-in ports to
 the inspection command. It runs at startup, on configuration and plug-in
 changes and after window hooks. The lexical scanner matches class tokens
 against the retired-hook registry. The advisory reporter returns decisions to
-the command for delivery. Remote and IPC readers share a cached snapshot. The
+the command for delivery. In `app/start.ts`, `bindRendererConfigObserver`
+connects `deliverRendererConfig` to the caller-owned reporter. The CSS actually
+delivered supersedes inspection for that profile and decorator until replaced
+or removed. Remote and IPC queries read a cached snapshot without reporting. The
 [migration guide](migration-custom-css.md) lists the supported hooks.
 
 #### Loading plug-ins

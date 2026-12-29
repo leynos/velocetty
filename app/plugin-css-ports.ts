@@ -30,16 +30,17 @@ export type PluginCssPortDependencies = Readonly<{
  * @example
  * ```ts
  * const ports = createPluginCssPorts({config, getModules, notify, onPluginChange});
- * ports.getConfigs(); // current raw profile configurations
+ * ports.getProfileConfigs(); // each current raw profile with its name
  * ```
  */
 export function createPluginCssPorts({config, getModules, notify, onPluginChange}: PluginCssPortDependencies) {
-  const getProfileNames = () => [
-    ...new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)])
-  ];
+  const getProfileConfigs = () =>
+    [...new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)])].map((name) => ({
+      name,
+      config: config.getProfileConfig(name)
+    }));
   return {
-    getProfileNames,
-    getConfigs: () => getProfileNames().map((profile) => config.getProfileConfig(profile)),
+    getProfileConfigs,
     getModules,
     deprecatedClasses: config.getDeprecatedCSS,
     ...pluginCssNotifications(notify),

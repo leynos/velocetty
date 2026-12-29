@@ -30,8 +30,7 @@ export type RendererConfigPreparation = Readonly<{
 }>;
 type Subscribe = (refresh: () => void) => void;
 export type PluginCssPorts = Readonly<{
-  getConfigs(): readonly configOptions[];
-  getProfileNames(): readonly string[];
+  getProfileConfigs(): readonly Readonly<{name: string; config: configOptions}>[];
   getModules(): readonly CssPlugin[];
   deprecatedClasses(config: configOptions): string[];
   warnPlugin(advisory: CustomCssAdvisory): void;
@@ -89,12 +88,9 @@ function inspectPlugins(ports: PluginCssInspectionPorts) {
   const modules = ports.getModules().filter((plugin) => plugin.decorateConfig);
   const loaded = new Set(modules.map((plugin) => plugin._name));
   if (modules.length === 0) return {profiles, failures, loaded};
-  const names = ports.getProfileNames();
-  for (const [index, base] of ports.getConfigs().entries()) {
+  for (const {name, config: base} of ports.getProfileConfigs()) {
     const profile: Inspection = {findings: new Map(), failures};
     inspectProfile(base, modules, ports, profile);
-    const name = names.at(index);
-    if (name === undefined) throw new Error('Missing CSS inspection profile');
     profiles.set(name, profile.findings);
   }
   return {profiles, failures, loaded};
