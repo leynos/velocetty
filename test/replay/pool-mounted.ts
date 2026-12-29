@@ -41,11 +41,14 @@ function readMounted() {
   });
 }
 
+export type SelectionTarget = {uid: string; length: number};
+export type MountedTarget = Partial<SelectionTarget>;
+
 /** Example: withMounted(page, panes => panes.length) counts mounted terminals. */
 export async function withMounted<T>(
   page: Page,
-  inspect: (panes: Mounted[], argument: string | null) => T,
-  argument: string | null
+  inspect: (panes: Mounted[], argument: MountedTarget) => T,
+  argument: MountedTarget = {}
 ): Promise<T> {
   const handle = await page.evaluateHandle(readMounted);
   try {

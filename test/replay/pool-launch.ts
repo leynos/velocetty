@@ -17,14 +17,22 @@ const gpuFlags = [
 export function poolOptions(args: string[]) {
   const flags = args.slice(5);
   const poolFlags = flags.filter((flag) => flag !== '--stress');
-  const allowed = new Set(['--cap=2', '--fallback=dom', '--fallback=canvas', '--disable-gpu', '--preserve-pty']);
+  const allowed = new Set([
+    '--cap=2',
+    '--fallback=dom',
+    '--fallback=canvas',
+    '--disable-gpu',
+    '--preserve-pty',
+    '--coalesced-close'
+  ]);
   if (poolFlags.some((flag) => !allowed.has(flag))) throw new Error('Unknown pool flag or unsupported cap');
   const probe = parseProbeArguments([...args.slice(0, 5), ...flags.filter((flag) => flag === '--stress')]);
   const disableGPU = flags.includes('--disable-gpu');
   if (disableGPU && probe.renderer === 'webgl')
     throw new Error('GPU-disabled runs require the actual fallback renderer');
   const fallback = expectedFallback(probe, flags);
-  return {...probe, fallback, disableGPU, cap: 2, rounds: probe.rounds === 1 ? 1 : 6};
+  const coalescedClose = flags.includes('--coalesced-close');
+  return {...probe, fallback, disableGPU, coalescedClose, cap: 2, rounds: probe.rounds === 1 ? 1 : 6};
 }
 function defaultFallback(probe: ReturnType<typeof parseProbeArguments>) {
   if (probe.renderer !== 'webgl') return probe.renderer;
@@ -76,6 +84,6 @@ export function poolLaunch(options: PoolOptions): RunProbePorts {
       });
     },
     launch: (request) => filmstripLaunch.launch({...request, args: poolArgs(request?.args ?? [], options.disableGPU)}),
-    installProbe: (page) => filmstripLaunch.installProbe(page, null, undefined, 'preserve')
+    installProbe: (page) => filmstripLaunch.installProbe(page, {size: null, buffer: 'preserve'})
   };
 }

@@ -3,6 +3,7 @@
  * context-pool.ts records each new pane once and reuses that expectation through all transitions.
  */
 import assert from 'node:assert/strict';
+import type {SelectionTarget} from './pool-mounted';
 import type {PaneState} from './pool-probe';
 
 export type ExpectedPane = Readonly<{uid: string; records: string[]; selection: string}>;
@@ -17,7 +18,7 @@ export function expectedPane(pane: PaneState): ExpectedPane {
 
 type InitialSelection = Readonly<{
   settle: (uid: string) => Promise<void>;
-  select: (uid: string) => Promise<string>;
+  select: (target: SelectionTarget) => Promise<string>;
 }>;
 
 /** For example, wait for the new pane's first fit without reselecting any existing owner. */
@@ -28,7 +29,11 @@ export async function selectNewPane(panes: PaneState[], expected: Map<string, Ex
   if ([...expected.values()].some((old) => old.selection === owner.selection)) throw new Error('Reused PTY owner');
   expected.set(owner.uid, owner);
   await ports.settle(owner.uid);
-  assert.equal(await ports.select(owner.uid), owner.selection, 'Initial selection did not match the PTY owner');
+  assert.equal(
+    await ports.select({uid: owner.uid, length: owner.selection.length}),
+    owner.selection,
+    'Initial selection did not match the PTY owner'
+  );
 }
 
 /** Example: a swapped record stream must fail even when its local numbering is correct. */
@@ -37,6 +42,30 @@ export function verifyPane(pane: PaneState, expected: ExpectedPane) {
   if (pane.records.length !== expected.records.length || pane.records.some((line, i) => line !== expected.records[i]))
     throw new Error(`Missing or changed PTY record in ${pane.uid}`);
   if (pane.selection !== expected.selection) throw new Error(`Lost selection in ${pane.uid}`);
+}
+
+/** For example, three visible panes can still have the old height after the tab closes. */
+export function allPanesFitted(states: PaneState[], owners: readonly string[]) {
+  if (states.length !== owners.length || owners.length === 0) return false;
+  const byUid = new Map(states.map((pane) => [pane.uid, pane]));
+  return owners.every((uid) => {
+    const pane = byUid.get(uid);
+    if (!pane?.visible || !pane.proposed) return false;
+    return pane.columns === pane.proposed.cols && pane.rows === pane.proposed.rows;
+  });
+}
+
+type TabClosePorts = {
+  settle: () => Promise<void>;
+  record: (name: 'tab-closed') => Promise<PaneState[]>;
+};
+
+/** For example, --coalesced-close skips only the fit barrier, keeping the same checkpoint assertions. */
+export async function observeTabClose(owners: string[], coalesced: boolean, ports: TabClosePorts) {
+  if (!coalesced) await ports.settle();
+  const state = await ports.record('tab-closed');
+  assert.deepEqual(state.map((pane) => pane.uid).toSorted(), owners.toSorted(), 'Unexpected surviving pane UIDs');
+  if (!coalesced) assert.ok(allPanesFitted(state, owners), 'Tab-close geometry changed before capture');
 }
 
 type Policy = Readonly<{cap: number; actual: string; fallback: string}>;
@@ -91,4 +120,29 @@ export function verifyReacquisition(lost: PaneState, recovered: PaneState | unde
   assert.equal(recovered.failureCount, 0, 'Failure count was not reset');
   assert.equal(recovered.retryPending, false, 'Unexpected pending retry');
   assert.ok(recovered.observedAt - lost.lastFailureAt >= lost.cooldownMs, 'Premature reacquisition');
+}
+
+/** For example, reject an unrecognized UID even when occupancy is correct. */
+export function verifyCheckpoint(
+  {name, panes}: {name: string; panes: PaneState[]},
+  policy: Policy,
+  expected: ReadonlyMap<string, ExpectedPane>
+) {
+  verifyPool(panes, policy, name);
+  for (const pane of panes) {
+    const owner = expected.get(pane.uid);
+    if (!owner) throw new Error('Unknown pane UID');
+    verifyPane(pane, owner);
+  }
+}
+
+/** For example, the three splits covered by the new tab must all be hidden and in fallback. */
+export function verifyCoveredPanes(hidden: PaneState[]) {
+  if (hidden.slice(0, 3).some((pane) => pane.visible || pane.backend === 'webgl'))
+    throw new Error('Covered pane retained a slot');
+}
+
+/** For example, closing the active split removes its UID even if the remaining slot count is correct. */
+export function verifyClosedPane(closed: PaneState[], closing: string) {
+  assert.ok(!closed.some((pane) => pane.uid === closing), 'Closed pane retained its slot');
 }

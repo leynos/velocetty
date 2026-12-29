@@ -1,0 +1,25 @@
+/** @file Confine context pool screenshot and report writes to the run directory. */
+import {writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import type {Page} from 'playwright';
+
+import type {Checkpoint} from './pool-recorder';
+import type {PaneState} from './pool-probe';
+
+export type PoolReport = {checkpoints: Checkpoint[]};
+type Outcome = PoolReport & ({negativeCaught: true} | {observed: PaneState[]; error: string});
+
+export type PoolWriter = {
+  screenshot: (picture: string) => Promise<void>;
+  json: (name: 'report.json' | 'failure.json', data: Outcome) => Promise<void>;
+};
+
+/** For example, writer.json('report.json', report) saves the completed run. */
+export function poolWriter(page: Page, destination: string): PoolWriter {
+  return {
+    screenshot: async (picture) => {
+      await page.screenshot({path: path.join(destination, picture)});
+    },
+    json: (name, data) => writeFile(path.join(destination, name), JSON.stringify(data, null, 2))
+  };
+}

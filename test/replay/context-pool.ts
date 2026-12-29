@@ -4,28 +4,31 @@
  * See docs/baud-to-the-bone-context-pool.md for the revision and renderer matrix.
  */
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
-import path from 'node:path';
+import {poolWriter, type PoolWriter} from './pool-evidence';
+import {createRecorder, type Checkpoint, type Recorder, saveOutcome} from './pool-recorder';
+import {loseContext, selectRecord} from './pool-commands';
 import type {Page} from 'playwright';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {defaultPtyTimeouts} from './pty-options';
 import {runProbe, type Probe} from './launch';
 import {
-  expectedPane,
+  allPanesFitted,
+  verifyCheckpoint,
+  verifyCoveredPanes,
+  verifyClosedPane,
+  observeTabClose,
   selectNewPane,
   verifyCooldown,
   verifyReacquisition,
   verifyPressure,
   verifyPane,
-  verifyPool,
   type ExpectedPane
 } from './pool-checks';
 import {poolLaunch, poolOptions, shellCommand} from './pool-launch';
-import {hasFittedRows, loseContext, panes, selectRecord, type PaneState} from './pool-probe';
+import {hasFittedRows, panes, type PaneState} from './pool-probe';
 
-type Checkpoint = {name: string; mounted?: PaneState[]; panes: PaneState[]; webgl: number; picture: string};
 const options = poolOptions(process.argv.slice(2));
-const {cap, fallback, rounds, disableGPU} = options;
+const {cap, fallback, rounds, disableGPU, coalescedClose} = options;
 
 async function waitForPanes(page: Page, count: number) {
   await waitForCondition(
@@ -56,7 +59,7 @@ async function addPane(page: Page, expected: Map<string, ExpectedPane>, count: n
       await settleLayout(page);
       await waitForCondition(() => hasFittedRows(page, uid), 5000, `Initial row fit did not settle for ${uid}`);
     },
-    select: (uid) => selectRecord(page, uid)
+    select: (target) => selectRecord(page, target)
   });
   return mounted;
 }
@@ -75,46 +78,7 @@ async function focusPane(page: Page, index: number) {
   );
 }
 
-async function checkpointPanes(page: Page, name: string, actual: string) {
-  let state = await panes(page);
-  if (actual !== 'webgl' || name === 'context-lost') return state;
-  // Visibility updates precede renderer retries. Keep the exact first sample
-  // that reaches capacity, rejecting excess ownership even during the wait.
-  const ready = () => {
-    const slots = state.filter((pane) => pane.backend === 'webgl').length;
-    const visible = state.filter((pane) => pane.visible).length;
-    return slots >= Math.min(visible, cap);
-  };
-  if (!ready())
-    await waitForCondition(
-      async () => {
-        state = await panes(page);
-        return ready();
-      },
-      5000,
-      `WebGL capacity did not recover at ${name}`
-    );
-  return state;
-}
-
-function recorder(probe: Probe, checkpoints: Checkpoint[], expected: Map<string, ExpectedPane>) {
-  const {page, actual, destination} = probe;
-  return async (name: string, mounted?: PaneState[]) => {
-    const state = await checkpointPanes(page, name, actual);
-    const picture = `${name}.png`;
-    const webgl = state.filter((pane) => pane.backend === 'webgl').length;
-    checkpoints.push({name, mounted, panes: state, webgl, picture});
-    await page.screenshot({path: path.join(destination, picture)});
-    verifyPool(state, {cap, actual, fallback}, name);
-    for (const pane of state) {
-      const owner = expected.get(pane.uid);
-      if (!owner) throw new Error('Unknown pane UID');
-      verifyPane(pane, owner);
-    }
-    return state;
-  };
-}
-type RecordState = ReturnType<typeof recorder>;
+type RecordState = (name: string, mounted?: PaneState[]) => Promise<PaneState[]>;
 
 async function simulateLoss(page: Page, record: RecordState) {
   const state = await panes(page);
@@ -153,8 +117,7 @@ async function cycleTab(page: Page, record: RecordState, expected: Map<string, E
   await page.keyboard.press('Control+Shift+T');
   const mounted = await addPane(page, expected, 4);
   const hidden = await record('tab-hidden', mounted);
-  if (hidden.slice(0, 3).some((pane) => pane.visible || pane.backend === 'webgl'))
-    throw new Error('Covered pane retained a slot');
+  verifyCoveredPanes(hidden);
   await page.keyboard.press('Control+1');
   await waitForCondition(
     async () => {
@@ -165,11 +128,24 @@ async function cycleTab(page: Page, record: RecordState, expected: Map<string, E
     'Split panes did not become visible'
   );
   await settleLayout(page);
-  await record('tab-restored');
+  const restored = await record('tab-restored');
+  const owners = restored.filter((pane) => pane.visible).map((pane) => pane.uid);
+  assert.equal(owners.length, 3, 'Expected three surviving split panes');
   await page.keyboard.press('Control+2');
   await page.keyboard.press('Control+Shift+W');
   await waitForPanes(page, 3);
-  await settleLayout(page);
+  const afterClose = await panes(page);
+  await observeTabClose(owners, coalescedClose, {
+    settle: async () => {
+      await settleLayout(page);
+      await waitForCondition(
+        async () => allPanesFitted(await panes(page), owners),
+        5000,
+        'Split panes did not reach their proposed dimensions after tab close'
+      );
+    },
+    record: (name) => record(name, afterClose)
+  });
 }
 
 async function reopen(page: Page, record: RecordState, expected: Map<string, ExpectedPane>) {
@@ -180,23 +156,29 @@ async function reopen(page: Page, record: RecordState, expected: Map<string, Exp
   await waitForPanes(page, 2);
   await settleLayout(page);
   const closed = await record('pane-closed');
-  assert.ok(!closed.some((pane) => pane.uid === closing), 'Closed pane retained its slot');
+  verifyClosedPane(closed, closing);
   await page.keyboard.press('Control+Shift+D');
   const mounted = await addPane(page, expected, 3);
   await record('pane-reopened', mounted);
 }
 
-async function runPool(probe: Probe) {
-  const {page, actual, destination, build} = probe;
+async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
+  const {page, actual, build} = probe;
   const checkpoints: Checkpoint[] = [];
   const expected = new Map<string, ExpectedPane>();
-  const record = recorder(probe, checkpoints, expected);
+  const record: RecordState = async (name, mounted) => {
+    const checkpoint = await capture(name, mounted);
+    checkpoints.push(checkpoint);
+    verifyCheckpoint(checkpoint, {cap, actual, fallback}, expected);
+    return checkpoint.panes;
+  };
   const report = () => ({
     build,
     actual,
     cap,
     fallback,
     disableGPU,
+    coalescedClose,
     rounds,
     shellCommand,
     expected: [...expected.values()],
@@ -211,23 +193,28 @@ async function runPool(probe: Probe) {
       await record(`cycle-${round}`);
     }
     const [first] = await record('final');
-    const owner = expectedPane(first);
+    const owner = expected.get(first.uid);
+    assert.ok(owner, 'Unknown final pane');
     assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
     assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
-    await writeFile(
-      path.join(destination, 'report.json'),
-      JSON.stringify({...report(), negativeCaught: true}, null, 2)
-    );
+    await saveOutcome(writer, report());
     console.log(JSON.stringify({actual, cap, checkpoints: checkpoints.map(({name, webgl}) => ({name, webgl}))}));
   } catch (error) {
     const observed = await panes(page).catch(() => []);
-    await page.screenshot({path: path.join(destination, 'failure.png')}).catch(() => {});
-    await writeFile(
-      path.join(destination, 'failure.json'),
-      JSON.stringify({...report(), observed, error: String(error)}, null, 2)
-    );
+    await saveOutcome(writer, report(), {observed, error});
     throw error;
   }
 }
 
-await runProbe(options, runPool, poolLaunch(options));
+await runProbe(
+  options,
+  (probe) => {
+    const writer = poolWriter(probe.page, probe.destination);
+    const capture = createRecorder(
+      {read: () => panes(probe.page), wait: waitForCondition, cap, actual: probe.actual},
+      writer
+    );
+    return runPool(probe, capture, writer);
+  },
+  poolLaunch(options)
+);

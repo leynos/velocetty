@@ -1,0 +1,59 @@
+/** @file Observe the first sample at capacity and delegate all evidence writes to the run's writer. */
+import type {waitForCondition} from '../e2e/terminal-restore-probe';
+import type {PoolWriter, PoolReport} from './pool-evidence';
+import type {PaneState} from './pool-probe';
+
+export type Checkpoint = {name: string; mounted?: PaneState[]; panes: PaneState[]; webgl: number; picture: string};
+
+export type Recorder = (name: string, mounted?: PaneState[]) => Promise<Checkpoint>;
+type Source = {
+  read: () => Promise<PaneState[]>;
+  wait: typeof waitForCondition;
+  actual: string;
+  cap: number;
+};
+
+/** For example, retain the first context-lost sample even while the slot is empty. */
+export async function checkpointPanes({read, wait, actual, cap}: Source, name: string) {
+  let state = await read();
+  if (actual !== 'webgl' || name === 'context-lost') return state;
+  // Visibility updates precede renderer retries. Keep the exact first sample
+  // that reaches capacity, rejecting excess ownership even during the wait.
+  const ready = () => {
+    const slots = state.filter((pane) => pane.backend === 'webgl').length;
+    const visible = state.filter((pane) => pane.visible).length;
+    return slots >= Math.min(visible, cap);
+  };
+  if (!ready())
+    await wait(
+      async () => {
+        state = await read();
+        return ready();
+      },
+      5000,
+      `WebGL capacity did not recover at ${name}`
+    );
+  return state;
+}
+
+/** For example, capture('final') returns the observed panes and writes final.png. */
+export function createRecorder(source: Source, writer: Pick<PoolWriter, 'screenshot'>): Recorder {
+  return async (name, mounted) => {
+    const panes = await checkpointPanes(source, name);
+    const picture = `${name}.png`;
+    const webgl = panes.filter((pane) => pane.backend === 'webgl').length;
+    await writer.screenshot(picture);
+    return {name, mounted, panes, webgl, picture};
+  };
+}
+
+/** For example, a failed check still preserves its JSON if the renderer can no longer take screenshots. */
+export async function saveOutcome(
+  writer: PoolWriter,
+  report: PoolReport,
+  failure?: {error: unknown; observed: PaneState[]}
+) {
+  if (!failure) return writer.json('report.json', {...report, negativeCaught: true});
+  await writer.screenshot('failure.png').catch(() => {});
+  await writer.json('failure.json', {...report, observed: failure.observed, error: String(failure.error)});
+}

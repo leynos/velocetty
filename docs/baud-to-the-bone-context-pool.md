@@ -8,6 +8,15 @@ extra test service. The probe reconstructs wrapped xterm lines before comparing
 the records, so the split layout can narrow the terminal without changing the
 expected stream.
 
+The renderer cannot read the shell PID independently. The fixture therefore
+uses Bash's `$$` in its first record as the ownership contract. At creation,
+the probe accepts only `P<digits>-1` and rejects any PID already seen in the
+run. It pins the PID to the mounted UID, derives all three expected records and
+the ASCII selection length from that identity, and never resets the expectation
+after a resize or tab change. This verifies continuity from the first
+observation. It cannot detect a consistently misidentified stream before that
+observation.
+
 ## Running the probe
 
 Use Linux with Bun dependencies, Bash, Xvfb and the matching packaged
@@ -55,18 +64,19 @@ checks the original selection and three ordered records against each pane's
 UID, including its final numbered sentinel. Removing a record and clearing a
 selection in copies of the final state must each fail the corresponding check.
 
-| Checkpoint         | Pane count | WebGL expectation | Additional state                                    |
-| ------------------ | ---------: | ----------------: | --------------------------------------------------- |
-| `cap-minus-one`    | 1          | 1                 | First PTY has ordered records 1–3.                  |
-| `at-cap`           | 2          | 2                 | Both split panes retain their own records.          |
-| `over-cap`         | 3          | 2                 | First pane moves to Canvas or DOM.                  |
-| `context-lost`     | 3          | At most 2         | Lost owner falls back with one failure and a retry. |
-| `reacquired`       | 3          | 2                 | Lost owner regains WebGL after cooldown.            |
-| `tab-hidden`       | 4          | 1                 | Three split panes become ineligible.                |
-| `tab-restored`     | 4          | 2                 | Three split panes become visible again.             |
-| `pane-closed`      | 2          | 2                 | Closed UID and its slot are absent.                 |
-| `pane-reopened`    | 3          | 2                 | New UID and PTY records appear.                     |
-| `cycle-*`, `final` | 3          | 2                 | Focus cycles retain records and selection.          |
+| Checkpoint         | Pane count | WebGL expectation | Additional state                                               |
+| ------------------ | ---------: | ----------------: | -------------------------------------------------------------- |
+| `cap-minus-one`    | 1          | 1                 | First PTY has ordered records 1–3.                             |
+| `at-cap`           | 2          | 2                 | Both split panes retain their own records.                     |
+| `over-cap`         | 3          | 2                 | First pane moves to Canvas or DOM.                             |
+| `context-lost`     | 3          | At most 2         | Lost owner falls back with one failure and a retry.            |
+| `reacquired`       | 3          | 2                 | Lost owner regains WebGL after cooldown.                       |
+| `tab-hidden`       | 4          | 1                 | Three split panes become ineligible.                           |
+| `tab-restored`     | 4          | 2                 | Three split panes become visible again.                        |
+| `tab-closed`       | 3          | 2                 | Original split UIDs retain their selections after tab closure. |
+| `pane-closed`      | 2          | 2                 | Closed UID and its slot are absent.                            |
+| `pane-reopened`    | 3          | 2                 | New UID and PTY records appear.                                |
+| `cycle-*`, `final` | 3          | 2                 | Focus cycles retain records and selection.                     |
 
 On Canvas and DOM runs, the expected WebGL count is zero at every checkpoint.
 Every backend must retain three ordered records per pane and support selection.
@@ -82,6 +92,13 @@ later showed two occupied slots. The probe allows five seconds for eligible
 panes to fill the available slots. It rejects excess slots and records the
 first sample at capacity. During simulated context loss it takes the fallback
 sample immediately to capture the cooldown.
+
+The mounted terminal records `lastFailureAt` using the renderer's wall clock in
+epoch milliseconds. The probe obtains `observedAt` by evaluating the same clock
+adapter in the renderer immediately before reading the panes. This conservative
+timestamp excludes time spent transferring a captured sample back to the test
+process. The injected clock is independent of the frame recorder's performance
+timer.
 
 The probe checks the initial eviction, cooldown state, observed reacquisition
 and occupancy at named checkpoints. It cannot establish that ownership remains
@@ -106,9 +123,9 @@ initially had 14 rows. Its fit changed that to 15. On xterm.js 6.0 an early
 selection disappeared in the same millisecond as that resize. On 5.5 the
 selection survived. Waiting for the first fit prevents this setup race.
 
-A separate failure remains in the ordinary tab transition. Opening the second
-tab shifted the Linux terminal area. All three established split panes shrank
-from 15 rows to 13. In the 6.0 DOM run their selections were present in the
+The migration alone failed the ordinary tab transition. Opening the second tab
+shifted the Linux terminal area. All three established split panes shrank from
+15 rows to 13. In the 6.0 DOM run their selections were present in the
 `tab-hidden` mount sample and empty in the settled sample, with all numbered
 records intact. The matching 5.5 DOM run retained all three selections. This is
 a failed selection check for #349 and #456. It prevents qualification of later
@@ -131,3 +148,51 @@ In a separate diagnostic run, compensating for the 34-pixel change in tab
 height kept all three panes at 15 rows. The 6.0 DOM and WebGL runs then passed
 nine and eleven checkpoints respectively. Both negative controls fired. The
 ordinary transition remains the acceptance test.
+
+## Distinguishing a tab close from a split close
+
+The first #456 integration candidate restored the selections when the terminal
+height changed at constant width. A separate failure followed at `pane-closed`.
+In a captured 6.0 DOM run, all three surviving split panes still measured seven
+columns and 13 rows after the debounce. Their fit add-ons proposed seven
+columns and 15 rows. Closing a split at that point combined the pending height
+change with a width change to 12 columns.
+
+The nine selected cells initially occupied two physical rows. Reflow merged
+them onto one row, and the simultaneous height change cleared the selection.
+The PTY records remained intact. A WebGL run also lost selections when the
+panes grew to 13 columns and 15 rows. The unchanged-width guard cannot infer a
+new range safely from text alone.
+
+The standard replay checks each surviving UID against its own proposed columns
+and rows, allowing five seconds after the layout debounce. It records
+`tab-closed` before closing a split. The checkpoint includes the immediate
+`mounted` and subsequent `panes` samples with measured and proposed geometry.
+In separate diagnostic runs, allowing the height-only resize to finish before
+closing the split preserved selections on DOM and WebGL.
+
+To exercise overlapping changes, add `--coalesced-close` to the same command
+with a fresh evidence directory. This diagnostic omits the wait for the
+tab-close fit. It retains both checkpoints and all selection checks. Inspect
+`coalescedClose` and compare `tab-closed` with `pane-closed` in the report or
+failure record. Timing can still allow the fit to finish first. A run with
+separate resizes cannot establish that the combined resize is safe. The first
+candidate failed this diagnostic for #349 and #456.
+
+## Local integration of #463 and #434
+
+The wider selection fix in the combined xterm.js 6.0 build passed eight
+packaged Linux runs on Xvfb. The `app.asar` SHA-256 digest was
+`28e58fbeded0596ccc9427a0b42d4298280637e4e3abfc63cf5446ac1d6e4ffb`.
+
+| Renderer          | Short checkpoints | Stress checkpoints | Settled close | Coalesced close |
+| ----------------- | ----------------: | -----------------: | ------------- | --------------- |
+| GPU-disabled DOM  | 10                | 15                 | Both passed   | Both passed     |
+| SwiftShader WebGL | 12                | 17                 | Both passed   | Both passed     |
+
+In every settled run the first surviving pane measured seven columns by 15 rows
+at `tab-closed`. All four coalesced runs captured seven columns by 13 rows at
+that checkpoint. At `pane-closed`, the pane had 15 rows and measured 12 columns
+on DOM or 13 on WebGL. Both negative controls fired in every run. These results
+cover the local combination only. The migration alone still has the recorded
+failure, and physical GPU qualification remains open.
