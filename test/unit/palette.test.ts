@@ -10,15 +10,48 @@ import {
   standaloneReplay,
   retainSample,
   verifyPalette,
+  sampleGrid,
   verifyReference
-} from '../replay/palette';
+} from '../replay/palette-policy';
 
-test('reject a stale palette without changing any cell indices', () => {
-  const frame = {cells: [[' ', 42, -1, 0, 0]], pixels: Array.from({length: 5}, () => [0, 215, 135])};
-  expect(() => verifyPalette(frame, frame, [204, 34, 51])).toThrow();
+const make = (colour: number[]) => ({
+  cells: [[' ', 42, -1, 0, 0]],
+  pixels: [colour, colour, colour, [0, 0, 0], [16, 32, 48]]
 });
 
-test('short and stress replays retain the reviewed image and OSC terminators', () => {
+test('BEL, ST and the restored palette require current colours with unchanged cells', () => {
+  const reference = make([0, 215, 135]);
+  for (const colour of [
+    [204, 34, 51],
+    [34, 85, 204],
+    [34, 85, 204]
+  ]) {
+    const current = make(colour);
+    verifyPalette(reference, current, colour);
+    expect(current.pixels).toEqual([colour, colour, colour, [0, 0, 0], [16, 32, 48]]);
+    expect(() => verifyPalette(reference, structuredClone(reference), colour)).toThrow();
+  }
+});
+
+test('the control locates shifted cells and rejects absent or clipped grids', () => {
+  const pixels = [
+    [204, 34, 51],
+    [204, 34, 51],
+    [204, 34, 51],
+    [0, 0, 0],
+    [16, 32, 48]
+  ];
+  const row = Buffer.from(pixels.flatMap(([r, g, b]) => [b, g, r, 255]));
+  expect(sampleGrid(row, 5, 1)).toEqual(pixels);
+  const shifted = Buffer.concat([Buffer.alloc(8), row]);
+  expect(sampleGrid(shifted, 7, 1)).toEqual(pixels);
+  expect(sampleGrid(Buffer.alloc(20), 5, 1)).toBeNull();
+  expect(sampleGrid(row.subarray(4), 5, 1)).toBeNull();
+  const clipped = Buffer.concat([row.subarray(4), Buffer.alloc(4)]);
+  expect(sampleGrid(clipped, 5, 1)).toBeNull();
+});
+
+test('fixture pins for short and stress replays retain the reviewed image and OSC terminators', () => {
   const short = Buffer.from(paletteInput(1));
   expect(digest(short)).toBe('d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8');
   const stress = Buffer.from(paletteInput(20));

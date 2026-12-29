@@ -1,0 +1,159 @@
+{
+  "command": "xvfb-run -a bun test/replay/run-palette.ts OUT packaged APP RENDERER REVISION [--stress]",
+  "runs": [
+    {
+      "trial": "5.3-canvas-short",
+      "renderer": "canvas",
+      "artifact": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 412.93,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "5.3-canvas-stress",
+      "renderer": "canvas",
+      "artifact": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 406.16,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "5.3-webgl-short",
+      "renderer": "webgl",
+      "artifact": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 121.85,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current"]
+    },
+    {
+      "trial": "5.3-webgl-stress",
+      "renderer": "webgl",
+      "artifact": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 121.78,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current"]
+    },
+    {
+      "trial": "5.5-canvas-short",
+      "renderer": "canvas",
+      "artifact": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 484.95,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "5.5-canvas-stress",
+      "renderer": "canvas",
+      "artifact": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 330.67,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "5.5-dom-short",
+      "renderer": "dom",
+      "artifact": "55bf71f5703755752fa42d6b30ec41cd1e1a7ee51cba858ac3367e8bf98c947a",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 318.79,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "5.5-dom-stress",
+      "renderer": "dom",
+      "artifact": "55bf71f5703755752fa42d6b30ec41cd1e1a7ee51cba858ac3367e8bf98c947a",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 308.15,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "5.5-webgl-short",
+      "renderer": "webgl",
+      "artifact": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 120.07,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current"]
+    },
+    {
+      "trial": "5.5-webgl-stress",
+      "renderer": "webgl",
+      "artifact": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 122.24,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current"]
+    },
+    {
+      "trial": "6.0-dom-short",
+      "renderer": "dom",
+      "artifact": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 310.04,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "6.0-dom-stress",
+      "renderer": "dom",
+      "artifact": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 294.79,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current", "current"]
+    },
+    {
+      "trial": "6.0-webgl-short",
+      "renderer": "webgl",
+      "artifact": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "input": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+      "cycles": 1,
+      "first": true,
+      "stableFromMs": 124.26,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current"]
+    },
+    {
+      "trial": "6.0-webgl-stress",
+      "renderer": "webgl",
+      "artifact": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "input": "b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b",
+      "cycles": 20,
+      "first": true,
+      "stableFromMs": 121.81,
+      "returned": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]],
+      "observations": ["current", "current"]
+    }
+  ]
+}

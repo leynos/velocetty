@@ -2228,12 +2228,24 @@ harness decisions; they do not replace this renderer evidence.
 
 ### Indexed palette probe
 
-Use the [indexed palette replay](indexed-palette-probe.md) to distinguish a
-stale renderer from changed cell indices. Run `test/replay/run-palette.ts` with
-an evidence directory, entry, executable, backend and generation. Add
-`--stress` to repeat each OSC terminator twenty times. The driver uses the
-filmstrip launcher to identify the application and the renderer. Inspect
-`palette.json` and the screenshots for independent pane and restore checks.
+Follow the [indexed palette procedure](indexed-palette-probe.md) with Xvfb, Bun
+and a packaged Linux binary. The
+[measured runs](evidence/indexed-palette/runs.json) identify the binaries and
+actual renderers. Software WebGL uses SwiftShader.
+
+- `test/replay/run-palette.ts` delegates to `runProbe` with `filmstripLaunch`.
+  It supplies a monotonic clock to `runPalette` in `palette.ts`, which drives
+  the terminal, saves images and restores defaults even after a failed check.
+- `test/testUtils/terminal-observer.ts` resolves the mounted component by
+  selector through `resolveComponent`. Its `activeTerminalHandle` returns a
+  handle to the active xterm. The caller disposes each handle after use.
+- `palette-policy.ts` constructs the OSC 4 input with `paletteInput`.
+  `sampleGrid` reads five cell centres. `verifyReference` checks the initial
+  cells and controls. `verifyPalette` checks each changed colour independently
+  of the saved cell indices.
+- `observePaletteRestore` records successive images without recovery writes.
+  `requireStableRestore` rejects a missing or unstable final pair. Inspect
+  `palette.json` and checkpoint images for pane isolation and return timing.
 
 ### Synchronized update probe
 
