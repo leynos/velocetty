@@ -4,8 +4,12 @@
  * See docs/baud-to-the-bone-context-pool.md for the revision and renderer matrix.
  */
 import assert from 'node:assert/strict';
+import {withMounted} from './pool-mounted';
+import {inspectClose, verifyCleanup, type Cleanup} from './pool-cleanup';
+import {challengeRecency, verifyRecency, type Recency} from './pool-recency';
+import {readDriver, requireHardware, type Driver} from './pool-driver';
 import {poolWriter, type PoolWriter} from './pool-evidence';
-import {createRecorder, type Checkpoint, type Recorder, saveOutcome} from './pool-recorder';
+import {createRecorder, type Checkpoint, type Recorder, observeFailure, saveOutcome} from './pool-recorder';
 import {loseContext, selectRecord} from './pool-commands';
 import type {Page} from 'playwright';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
@@ -28,7 +32,7 @@ import {poolLaunch, poolOptions, shellCommand} from './pool-launch';
 import {hasFittedRows, panes, type PaneState} from './pool-probe';
 
 const options = poolOptions(process.argv.slice(2));
-const {cap, fallback, rounds, disableGPU, coalescedClose} = options;
+const {cap, fallback, rounds, disableGPU, hardwareGPU, coalescedClose} = options;
 
 async function waitForPanes(page: Page, count: number) {
   await waitForCondition(
@@ -113,7 +117,20 @@ async function pressure(probe: Probe, record: RecordState, expected: Map<string,
   if (actual === 'webgl') await simulateLoss(page, record);
 }
 
-async function cycleTab(page: Page, record: RecordState, expected: Map<string, ExpectedPane>) {
+type ClosePane = (uid: string, remaining: number) => Promise<void>;
+
+function closeWithEvidence(probe: Probe, cleanup: Cleanup[]): ClosePane {
+  return async (uid, remaining) => {
+    const evidence = await inspectClose(probe.page, uid, async () => {
+      await probe.page.keyboard.press('Control+Shift+W');
+      await waitForPanes(probe.page, remaining);
+    });
+    cleanup.push(evidence);
+    verifyCleanup(evidence, probe.actual === 'webgl');
+  };
+}
+
+async function cycleTab(page: Page, record: RecordState, expected: Map<string, ExpectedPane>, close: ClosePane) {
   await page.keyboard.press('Control+Shift+T');
   const mounted = await addPane(page, expected, 4);
   const hidden = await record('tab-hidden', mounted);
@@ -131,9 +148,19 @@ async function cycleTab(page: Page, record: RecordState, expected: Map<string, E
   const restored = await record('tab-restored');
   const owners = restored.filter((pane) => pane.visible).map((pane) => pane.uid);
   assert.equal(owners.length, 3, 'Expected three surviving split panes');
+  const tab = restored.find((pane) => !pane.visible);
+  assert.ok(tab, 'Missing covered tab');
   await page.keyboard.press('Control+2');
-  await page.keyboard.press('Control+Shift+W');
-  await waitForPanes(page, 3);
+  await waitForCondition(
+    async () => {
+      const state = await panes(page);
+      const current = state.find((pane) => pane.uid === tab.uid);
+      return Boolean(current?.active && current.visible && current.backend === options.renderer);
+    },
+    5000,
+    'Closing tab renderer did not become active'
+  );
+  await close(tab.uid, 3);
   const afterClose = await panes(page);
   await observeTabClose(owners, coalescedClose, {
     settle: async () => {
@@ -148,12 +175,11 @@ async function cycleTab(page: Page, record: RecordState, expected: Map<string, E
   });
 }
 
-async function reopen(page: Page, record: RecordState, expected: Map<string, ExpectedPane>) {
+async function reopen(page: Page, record: RecordState, expected: Map<string, ExpectedPane>, close: ClosePane) {
   const state = await panes(page);
   const closing = state.find((pane) => pane.active)?.uid;
   if (!closing) throw new Error('Closing pane missing');
-  await page.keyboard.press('Control+Shift+W');
-  await waitForPanes(page, 2);
+  await close(closing, 2);
   await settleLayout(page);
   const closed = await record('pane-closed');
   verifyClosedPane(closed, closing);
@@ -162,8 +188,19 @@ async function reopen(page: Page, record: RecordState, expected: Map<string, Exp
   await record('pane-reopened', mounted);
 }
 
+async function cycleFocus(page: Page, record: RecordState) {
+  for (let round = 0; round < rounds; round++) {
+    for (let index = 0; index < 3; index++) await focusPane(page, index);
+    await record(`cycle-${round}`);
+  }
+}
+
 async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
   const {page, actual, build} = probe;
+  const cleanup: Cleanup[] = [];
+  const close = closeWithEvidence(probe, cleanup);
+  let driver: Driver | undefined;
+  let recency: Recency | undefined;
   const checkpoints: Checkpoint[] = [];
   const expected = new Map<string, ExpectedPane>();
   const record: RecordState = async (name, mounted) => {
@@ -178,6 +215,10 @@ async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
     cap,
     fallback,
     disableGPU,
+    hardwareGPU,
+    driver,
+    recency,
+    cleanup,
     coalescedClose,
     rounds,
     shellCommand,
@@ -185,23 +226,33 @@ async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
     checkpoints
   });
   try {
+    if (actual === 'webgl') {
+      driver = await readDriver(probe);
+      if (hardwareGPU) requireHardware(driver);
+    }
     await pressure(probe, record, expected);
-    await cycleTab(page, record, expected);
-    await reopen(page, record, expected);
-    for (let round = 0; round < rounds; round++) {
-      for (let index = 0; index < 3; index++) await focusPane(page, index);
-      await record(`cycle-${round}`);
+    await cycleTab(page, record, expected, close);
+    await reopen(page, record, expected, close);
+    await cycleFocus(page, record);
+    if (actual === 'webgl') {
+      recency = await withMounted(page, challengeRecency);
+      verifyRecency(recency);
+      assert.ok(
+        cleanup.some((sample) => sample.owned),
+        'No live owner checked at closure'
+      );
     }
     const [first] = await record('final');
     const owner = expected.get(first.uid);
     assert.ok(owner, 'Unknown final pane');
     assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
     assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
+    assert.throws(() => verifyCleanup({...cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
     await saveOutcome(writer, report());
     console.log(JSON.stringify({actual, cap, checkpoints: checkpoints.map(({name, webgl}) => ({name, webgl}))}));
   } catch (error) {
-    const observed = await panes(page).catch(() => []);
-    await saveOutcome(writer, report(), {observed, error});
+    const observation = await observeFailure(() => panes(page));
+    await saveOutcome(writer, report(), {...observation, error});
     throw error;
   }
 }

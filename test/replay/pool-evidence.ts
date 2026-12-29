@@ -7,7 +7,8 @@ import type {Checkpoint} from './pool-recorder';
 import type {PaneState} from './pool-probe';
 
 export type PoolReport = {checkpoints: Checkpoint[]};
-type Outcome = PoolReport & ({negativeCaught: true} | {observed: PaneState[]; error: string});
+export type Observation = {observed: PaneState[]} | {observed: null; observationError: string};
+type Outcome = PoolReport & ({negativeCaught: true} | (Observation & {error: string}));
 
 export type PoolWriter = {
   screenshot: (picture: string) => Promise<void>;

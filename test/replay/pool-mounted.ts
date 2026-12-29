@@ -1,7 +1,11 @@
 /** @file Scope private mounted terminal access to one version-checked browser handle. */
 import type {Page} from 'playwright';
 
+export type Pool = {has: (uid: string) => boolean};
 export type Mounted = {
+  ensureWebGLRenderer(pool: Pool): void;
+  syncRendererForVisibility(): void;
+  detachWebGLRenderer(): void;
   props: {uid: string; webGLRendererMaxContexts: number};
   term: {
     element?: HTMLElement;
@@ -27,7 +31,8 @@ export type Mounted = {
 };
 type Fiber = {stateNode?: Partial<Mounted>; return?: Fiber | null};
 
-function readMounted() {
+/** For example, retain a handle to the current pane instances before a tab closes. */
+export function readMounted() {
   return [...document.querySelectorAll('.term_wrapper')].map((element) => {
     const key = Object.getOwnPropertyNames(element).find((name) => name.startsWith('__reactFiber$'));
     // SAFETY: React owns this property and the terminal is checked below.

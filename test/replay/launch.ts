@@ -35,6 +35,8 @@ export type Probe = Pick<ProbeArguments, 'destination' | 'revision' | 'rounds'> 
   build: BuildIdentity;
 };
 
+export type StartupFailure = {page: Page; error: unknown; build?: BuildIdentity; actual?: Renderer};
+
 type FilmstripProfile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
 export type RunProbePorts = Readonly<{
   createProfile: typeof createIsolatedE2EEnvironment;
@@ -45,6 +47,7 @@ export type RunProbePorts = Readonly<{
   waitForRendererReady: typeof waitForRendererReady;
   installProbe: typeof installProbe;
   detectRenderer: (page: Page) => Promise<Renderer>;
+  startupFailure?: (failure: StartupFailure) => Promise<void>;
 }>;
 
 async function seedProfile(profile: FilmstripProfile, renderer: Renderer) {
@@ -77,6 +80,21 @@ export const filmstripLaunch = {
   detectRenderer
 } satisfies RunProbePorts;
 
+async function identifyStartup(request: Parameters<BuildIdentityReader>[0], renderer: Renderer, ports: RunProbePorts) {
+  const {page} = request;
+  let build: BuildIdentity | undefined;
+  let actual: Renderer | undefined;
+  try {
+    build = await ports.identifyBuild(request);
+    actual = await ports.detectRenderer(page);
+    requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
+    return {build, actual};
+  } catch (error) {
+    await ports.startupFailure?.({page, error, build, actual});
+    throw error;
+  }
+}
+
 /** Example: runProbe(options, work, filmstripLaunch) cleans up even when identification fails. */
 export async function runProbe(options: ProbeArguments, work: (probe: Probe) => Promise<void>, ports: RunProbePorts) {
   const {destination, entry, binary, renderer} = options;
@@ -95,9 +113,11 @@ export async function runProbe(options: ProbeArguments, work: (probe: Probe) => 
       const uninstall = await ports.installProbe(page);
       try {
         await page.waitForTimeout(1500);
-        const build = await ports.identifyBuild({app, page, entry, expectedGeneration: options.revision});
-        const actual = await ports.detectRenderer(page);
-        requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
+        const {build, actual} = await identifyStartup(
+          {app, page, entry, expectedGeneration: options.revision},
+          renderer,
+          ports
+        );
         await work({page, app, destination, actual, revision: build.xterm.generation, rounds: options.rounds, build});
       } finally {
         await uninstall();

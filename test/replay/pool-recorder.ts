@@ -1,6 +1,6 @@
 /** @file Observe the first sample at capacity and delegate all evidence writes to the run's writer. */
 import type {waitForCondition} from '../e2e/terminal-restore-probe';
-import type {PoolWriter, PoolReport} from './pool-evidence';
+import type {Observation, PoolWriter, PoolReport} from './pool-evidence';
 import type {PaneState} from './pool-probe';
 
 export type Checkpoint = {name: string; mounted?: PaneState[]; panes: PaneState[]; webgl: number; picture: string};
@@ -47,13 +47,18 @@ export function createRecorder(source: Source, writer: Pick<PoolWriter, 'screens
   };
 }
 
+/** For example, preserve a renderer crash separately from a successful read of zero panes. */
+export async function observeFailure(read: Source['read']): Promise<Observation> {
+  try {
+    return {observed: await read()};
+  } catch (error) {
+    return {observed: null, observationError: String(error)};
+  }
+}
+
 /** For example, a failed check still preserves its JSON if the renderer can no longer take screenshots. */
-export async function saveOutcome(
-  writer: PoolWriter,
-  report: PoolReport,
-  failure?: {error: unknown; observed: PaneState[]}
-) {
+export async function saveOutcome(writer: PoolWriter, report: PoolReport, failure?: Observation & {error: unknown}) {
   if (!failure) return writer.json('report.json', {...report, negativeCaught: true});
   await writer.screenshot('failure.png').catch(() => {});
-  await writer.json('failure.json', {...report, observed: failure.observed, error: String(failure.error)});
+  await writer.json('failure.json', {...report, ...failure, error: String(failure.error)});
 }

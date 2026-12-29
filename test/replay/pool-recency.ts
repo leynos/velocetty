@@ -1,0 +1,71 @@
+/** @file Exercise a real retry with a recency order that contradicts insertion order. */
+import assert from 'node:assert/strict';
+import type {Mounted, Pool} from './pool-mounted';
+
+type Owner = Pick<
+  Mounted,
+  'props' | 'webglAddon' | 'ensureWebGLRenderer' | 'syncRendererForVisibility' | 'detachWebGLRenderer'
+>;
+export type Recency = {
+  refreshed: string;
+  newest: string;
+  contender: string;
+  members: string[];
+  attached: string[];
+};
+
+/** For example, refreshing A after inserting B must evict B when C next retries. */
+export function challengeRecency(mounted: Owner[]): Promise<Recency> {
+  const owners = mounted.filter((pane) => pane.webglAddon);
+  if (owners.length !== 2) throw new Error('Expected two owners');
+  const [older, newer] = owners;
+  const candidate = mounted.find((pane) => !pane.webglAddon);
+  if (!candidate) throw new Error('Expected a retry candidate');
+  const retry = candidate;
+  const acquire = retry.ensureWebGLRenderer;
+  const previous = Object.getOwnPropertyDescriptor(retry, 'ensureWebGLRenderer');
+  function restore() {
+    if (previous) Object.defineProperty(retry, 'ensureWebGLRenderer', previous);
+    else Reflect.deleteProperty(retry, 'ensureWebGLRenderer');
+  }
+  // Keep normal cooldown and visibility checks. Run all four operations in
+  // the same renderer turn only when the contender actually qualifies.
+  function pressure(pool: Pool) {
+    newer.detachWebGLRenderer();
+    if (pool.has(newer.props.uid)) throw new Error('Could not release newer owner');
+    newer.syncRendererForVisibility();
+    if (!pool.has(newer.props.uid)) throw new Error('Could not reinsert newer owner');
+    older.syncRendererForVisibility();
+    acquire.call(retry, pool);
+    return {
+      refreshed: older.props.uid,
+      newest: newer.props.uid,
+      contender: retry.props.uid,
+      members: mounted.flatMap((pane) => (pool.has(pane.props.uid) ? [pane.props.uid] : [])),
+      attached: mounted.flatMap((pane) => (pane.webglAddon ? [pane.props.uid] : []))
+    };
+  }
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      restore();
+      reject(new Error('No eligible retry for recency pressure'));
+    }, 5000);
+    retry.ensureWebGLRenderer = (pool) => {
+      clearTimeout(timeout);
+      restore();
+      try {
+        resolve(pressure(pool));
+      } catch (error) {
+        reject(error);
+      }
+    };
+  });
+}
+
+/** For example, FIFO would drop the refreshed owner and leave the newest insertion in the pool. */
+export function verifyRecency(result: Recency) {
+  const expected = [result.refreshed, result.contender].toSorted();
+  assert.equal(new Set([...expected, result.newest]).size, 3, 'Expected three distinct pane owners');
+  assert.deepEqual(result.members.toSorted(), expected, 'Wrong eviction after a recency change');
+  assert.deepEqual(result.attached.toSorted(), expected, 'Mounted renderers disagree with pool membership');
+}

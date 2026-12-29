@@ -2169,9 +2169,12 @@ Under `test/replay/`, `pool-launch.ts` adapts the shared launcher. It uses
 `installProbe(page, {size: null, buffer: 'preserve'})` to keep real PTY records
 and the mounted geometry. Other probes still reset the buffer by default.
 `pool-mounted.ts` and `pool-probe.ts` inspect each pane. `pool-commands.ts`
-selects new owners and triggers context loss. `context-pool.ts` runs the
-scenario and validates each checkpoint with `pool-checks.ts`. The injected
-recorder in `pool-recorder.ts` samples capacity and delegates file writes to
+selects new owners and triggers context loss. `pool-recency.ts` checks the
+victim of a real retry after refreshing an older owner. `pool-cleanup.ts`
+retains the closing pane and pool across unmount. `pool-driver.ts` inspects the
+active context for `--hardware-gpu` runs. `context-pool.ts` runs the scenario
+and validates each checkpoint with `pool-checks.ts`. The injected recorder in
+`pool-recorder.ts` samples capacity and delegates file writes to
 `pool-evidence.ts`. Run `bun test test/unit/pool-*.test.ts` to check these
 boundaries without launching Electron.
 

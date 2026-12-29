@@ -37,8 +37,8 @@ and 5.5 default to Canvas fallback. Specify `--fallback=dom` for the 5.5 build
 after #320. Version 6.0 defaults to DOM fallback. Select `canvas` or `dom`
 directly to switch off WebGL in the profile. With `--disable-gpu`, the profile
 requests WebGL but Chromium disables graphics acceleration and WebGL, so the
-actual renderer must match the expected fallback. Other runs use SwiftShader.
-Add `--stress` to repeat the focus cycle six times.
+actual renderer must match the expected fallback. WebGL defaults to
+SwiftShader. Add `--stress` to repeat the focus cycle six times.
 
 The launcher verifies the actual build and renderer before the trial. It
 preserves real PTY records while installing the observer. The mounted cap must
@@ -47,6 +47,36 @@ optional. Each run saves screenshots and `report.json` or `failure.json` with
 build identity, shell input, expected records and observed pane states. Keep
 failed captures and repeat on the matching earlier revision before attributing
 any discrepancy to the migration.
+
+A build or renderer mismatch writes `failure.json` with `stage: "startup"`, the
+requested revision and renderer, the error and any completed identity checks
+before the observer is removed. An unavailable pane read records
+`observed: null` and `observationError`. A successful read of zero panes records
+`observed: []`. The writer still saves JSON if the failure screenshot is
+unavailable.
+
+### Opt in to a hardware run
+
+Run from the physical display session with the matching executable. For
+example, on a 6.0 build run the following command.
+
+```sh
+timeout 240 bun test/replay/context-pool.ts "$OUT/hardware" packaged "$APP" webgl 6.0 --hardware-gpu
+```
+
+`--hardware-gpu` removes the forced SwiftShader switch. It requires an actual
+WebGL renderer and cannot be combined with `--disable-gpu`. The `driver` record
+includes the ANGLE switch, Electron feature status and the unmasked vendor and
+device from the terminal's existing live WebGL2 context. Some Chromium versions
+report a combined WebGL status and omit the separate WebGL2 field. The report
+records the missing field as `null`. The combined status must be enabled. If
+supplied, the separate status must also be enabled.
+
+The hardware check rejects software, masked or unrecognized drivers. The
+recognized devices cover selected NVIDIA, AMD, Intel and Apple families. A pass
+establishes the observed renderer identity. Physical GPU qualification still
+requires evidence from a known machine and display session. Xvfb and
+SwiftShader runs cannot supply that evidence.
 
 ## Checkpoints
 
@@ -81,6 +111,35 @@ selection in copies of the final state must each fail the corresponding check.
 On Canvas and DOM runs, the expected WebGL count is zero at every checkpoint.
 Every backend must retain three ordered records per pane and support selection.
 
+### Distinguish recency from insertion order
+
+Before `final`, the WebGL replay waits up to five seconds for the third pane's
+next eligible retry. A temporary hook at the acquisition boundary lets the
+normal visibility and cooldown checks run first. In that renderer turn, the
+probe releases and reinserts owner B, refreshes owner A through the mounted
+visibility method, then lets C acquire its slot. A was inserted earlier and
+refreshed later. First-in, first-out eviction would discard A. The `recency`
+evidence must instead show A and C in both the pool and the attached renderers.
+The hook is removed before the retry proceeds or when the wait expires. A unit
+test runs the same challenge with a deliberately incorrect eviction policy.
+
+### Check closed resources
+
+For both tab and split closure the probe retains browser handles to the closing
+component, its WebGL context and the shared pool when observable. It reads the
+pool argument during a synchronous visibility check and restores the original
+acquisition method immediately. After unmount it examines these references
+independently of the surviving DOM nodes. The `cleanup` samples must show no
+pool entry, attached renderer, parented WebGL canvas or pending retry. A WebGL
+run must check at least one live owner. When no WebGL pool is observable on a
+fallback run, membership is `null`. An additional negative control injects a
+pending retry into a copy of a cleanup record and requires rejection.
+
+The browser controls context reclamation. A disconnected canvas can still have
+a live context while the observer holds a reference. `contextLost` reports the
+browser's answer before releasing that handle. The replay does not request
+context loss to make cleanup appear complete.
+
 ## Interpretation
 
 A packaged 5.3 WebGL trial reached all 11 short-case checkpoints. The initial
@@ -100,8 +159,8 @@ timestamp excludes time spent transferring a captured sample back to the test
 process. The injected clock is independent of the frame recorder's performance
 timer.
 
-The probe checks the initial eviction, cooldown state, observed reacquisition
-and occupancy at named checkpoints. It cannot establish that ownership remains
+The probe checks eviction, cooldown state, observed reacquisition, cleanup and
+occupancy at named checkpoints. It cannot establish that ownership remains
 stable during the intervals between them. SwiftShader results leave physical
 GPU behaviour open.
 
@@ -196,3 +255,19 @@ that checkpoint. At `pane-closed`, the pane had 15 rows and measured 12 columns
 on DOM or 13 on WebGL. Both negative controls fired in every run. These results
 cover the local combination only. The migration alone still has the recorded
 failure, and physical GPU qualification remains open.
+
+### Recency, disposal and hardware refusal
+
+A later local #463 and #434 integration used the packaged `app.asar` digest
+`15316c29af86e78abbef44d1ae04cc1d251caddeae9a5d8e05be0af7c4bafb52`. The short
+and stress WebGL runs identified SwiftShader. Both refreshed owners survived
+the controlled retry. The four closures across those runs released their slots
+and add-ons, detached their WebGL canvases and left no retry pending. None had
+a pending timer before closure. The live-timer regression case uses a test
+double. All four contexts still returned `contextLost: false` while retained
+for inspection.
+
+With `--hardware-gpu` on the same Xvfb host, startup selected DOM. The renderer
+guard rejected the run and saved the build identity, the observed pane and a
+screenshot. This confirms refusal of a fallback on this host. Physical GPU
+qualification remains open.

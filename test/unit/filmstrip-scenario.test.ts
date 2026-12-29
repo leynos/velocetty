@@ -307,3 +307,19 @@ test('detectRenderer and liveContexts inspect the active pane without mutating i
     cleanup();
   }
 });
+
+for (const revision of ['5.3', '6.0']) {
+  test(`startup reports the ${revision} mismatch before uninstalling the observer`, async () => {
+    const {events, ports} = launchPorts({hasInput: true, hasSynchronizedOutputMode: true}, 'canvas');
+    const options = parseProbeArguments(['out', 'dev', 'electron', 'dom', revision]);
+    const reason = revision === '5.3' ? 'generation mismatch' : 'Unexpected renderer canvas';
+    const startupFailure: NonNullable<RunProbePorts['startupFailure']> = async ({build, actual, error}) => {
+      events.push('startup:evidence');
+      expect(String(error)).toContain(reason);
+      expect(build?.xterm.generation).toBe(revision === '5.3' ? undefined : '6.0');
+      expect(actual).toBe(revision === '5.3' ? undefined : 'canvas');
+    };
+    await expect(runProbe(options, async () => {}, {...ports, startupFailure})).rejects.toThrow(reason);
+    expect(events.slice(-4)).toEqual(['startup:evidence', 'probe:uninstall', 'app:close', 'profile:cleanup']);
+  });
+}

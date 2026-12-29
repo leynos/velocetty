@@ -2,7 +2,10 @@
  * @file Adapt the shared launch.ts lifecycle to the real PTY pool workload.
  * The pool keeps the mounted buffer and uses the standard renderer and build checks.
  */
-import {filmstripLaunch, parseProbeArguments, type RunProbePorts} from './launch';
+import {poolWriter} from './pool-evidence';
+import {panes} from './pool-probe';
+import {observeFailure, saveOutcome} from './pool-recorder';
+import {filmstripLaunch, parseProbeArguments, type RunProbePorts, type StartupFailure} from './launch';
 
 export const shellCommand = String.raw`for n in 1 2 3; do printf "P%s-%s\n" "$$" "$n"; done; exec sleep 900`;
 const gpuFlags = [
@@ -22,18 +25,25 @@ export function poolOptions(args: string[]) {
     '--fallback=dom',
     '--fallback=canvas',
     '--disable-gpu',
+    '--hardware-gpu',
     '--preserve-pty',
     '--coalesced-close'
   ]);
   if (poolFlags.some((flag) => !allowed.has(flag))) throw new Error('Unknown pool flag or unsupported cap');
   const probe = parseProbeArguments([...args.slice(0, 5), ...flags.filter((flag) => flag === '--stress')]);
-  const disableGPU = flags.includes('--disable-gpu');
-  if (disableGPU && probe.renderer === 'webgl')
-    throw new Error('GPU-disabled runs require the actual fallback renderer');
+  const {disableGPU, hardwareGPU} = gpuMode(flags, probe.renderer);
   const fallback = expectedFallback(probe, flags);
   const coalescedClose = flags.includes('--coalesced-close');
-  return {...probe, fallback, disableGPU, coalescedClose, cap: 2, rounds: probe.rounds === 1 ? 1 : 6};
+  return {...probe, fallback, disableGPU, hardwareGPU, coalescedClose, cap: 2, rounds: probe.rounds === 1 ? 1 : 6};
 }
+function gpuMode(flags: string[], renderer: string) {
+  const disableGPU = flags.includes('--disable-gpu');
+  const hardwareGPU = flags.includes('--hardware-gpu');
+  if (hardwareGPU && renderer !== 'webgl') throw new Error('Hardware runs require WebGL');
+  if (disableGPU && renderer === 'webgl') throw new Error('GPU-disabled runs require the actual fallback renderer');
+  return {disableGPU, hardwareGPU};
+}
+
 function defaultFallback(probe: ReturnType<typeof parseProbeArguments>) {
   if (probe.renderer !== 'webgl') return probe.renderer;
   return probe.revision === '6.0' ? 'dom' : 'canvas';
@@ -67,9 +77,23 @@ export function poolProfile(options: PoolOptions) {
 }
 
 /** Example: replace SwiftShader when testing GPU-disabled startup, preserving the entry path. */
-export function poolArgs(args: string[], disableGPU: boolean) {
-  if (!disableGPU) return args;
-  return [...gpuFlags, ...args.filter((arg) => !arg.startsWith('--use-angle='))];
+export function poolArgs(args: string[], disableGPU: boolean, hardwareGPU = false) {
+  if (!disableGPU && !hardwareGPU) return args;
+  const filtered = args.filter((arg) => !arg.startsWith('--use-angle='));
+  return disableGPU ? [...gpuFlags, ...filtered] : filtered;
+}
+
+async function saveStartupFailure(options: PoolOptions, {page, error, build, actual}: StartupFailure) {
+  const report = {
+    stage: 'startup',
+    expectedRevision: options.revision,
+    expectedRenderer: options.renderer,
+    build,
+    actual,
+    checkpoints: []
+  };
+  const observation = await observeFailure(() => panes(page));
+  await saveOutcome(poolWriter(page, options.destination), report, {...observation, error});
 }
 
 /** Example: poolLaunch(options) preserves PTY output through build identification. */
@@ -83,7 +107,12 @@ export function poolLaunch(options: PoolOptions): RunProbePorts {
         contents: JSON.stringify(poolProfile(options))
       });
     },
-    launch: (request) => filmstripLaunch.launch({...request, args: poolArgs(request?.args ?? [], options.disableGPU)}),
+    launch: (request) =>
+      filmstripLaunch.launch({
+        ...request,
+        args: poolArgs(request?.args ?? [], options.disableGPU, options.hardwareGPU)
+      }),
+    startupFailure: (failure) => saveStartupFailure(options, failure),
     installProbe: (page) => filmstripLaunch.installProbe(page, {size: null, buffer: 'preserve'})
   };
 }
