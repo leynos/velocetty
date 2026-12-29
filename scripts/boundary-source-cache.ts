@@ -3,14 +3,14 @@ import {lstatSync} from 'node:fs';
 import path from 'node:path';
 
 /**
- * Cache multiply linked sources during a single checker invocation.
+ * Cache physical sources during a single checker invocation.
  * Example: two links to view.ts share a parse but retain their own relative imports.
  */
 export function cacheLinkedSources<T>(parse: (file: string) => T) {
   const entries = new Map<string, {extension: string; result: T}>();
   return (file: string): T => {
-    const {dev, ino, nlink} = lstatSync(file, {bigint: true});
-    if (nlink === 1n) return parse(file);
+    const {dev, ino} = lstatSync(file, {bigint: true});
+    // A bind mount can expose another path without changing the link count.
     const key = `${dev}:${ino}`;
     const extension = path.extname(file);
     const entry = entries.get(key);

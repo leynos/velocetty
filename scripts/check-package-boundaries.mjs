@@ -227,6 +227,7 @@ const handleCallExpressionNode = (node, imports) => {
 };
 
 const readImports = cacheLinkedSources((filePath) => {
+  if (process.argv.includes('--trace-parses')) console.log('Parsing boundary source');
   const source = readFileSync(filePath, 'utf8');
   const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
   const imports = [];

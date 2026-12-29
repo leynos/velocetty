@@ -97,10 +97,10 @@ Dependency direction must remain one-way:
 `frontend` must not import `backend`, and `backend` must not import `frontend`.
 
 The checker skips symbolic links, including links in configured roots. It
-parses hard-linked sources once per device and inode, then checks imports
-relative to each path. Use the same source extension on every hard link. The
-checker rejects conflicting extensions because they can select different
-TypeScript grammars.
+parses each source once per device and inode, then checks imports relative to
+each path. Use the same source extension on every hard link. The checker
+rejects conflicting extensions because they can select different TypeScript
+grammars.
 
 The boundary checker accepts one specific import.
 
