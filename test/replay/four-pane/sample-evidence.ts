@@ -2,12 +2,14 @@
 import {appendFile, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {requireTransition} from './qualification';
 import type {SampleRecord} from './schedule';
 
 export type FailedTransitionSample = Readonly<{
   recordType: 'transition-failure';
   step: number;
   elapsed: number;
+  transition?: Parameters<typeof requireTransition>[0];
   error: Readonly<{name: string; message: string}>;
 }>;
 
@@ -54,11 +56,24 @@ export function sampleEvidence(folder: string): SampleEvidence {
 /** Example: persist a failed minimize transition before recovery starts. */
 export async function persistTransitionFailure(
   writer: Pick<SampleEvidence, 'writeSample'>,
-  input: Readonly<{step: number; elapsed: number; error: unknown}>
+  input: Readonly<{step: number; elapsed: number; error: unknown; transition?: Parameters<typeof requireTransition>[0]}>
 ) {
   const error =
     input.error instanceof Error
       ? {name: input.error.name, message: input.error.message}
       : {name: 'UnknownError', message: String(input.error)};
-  await writer.writeSample({recordType: 'transition-failure', step: input.step, elapsed: input.elapsed, error});
+  await writer.writeSample({recordType: 'transition-failure', ...input, error});
+}
+
+/** Example: preserve unchanged divider readings before rejecting the step. */
+export async function validateRecordedTransition(
+  writer: Pick<SampleEvidence, 'writeSample'>,
+  input: Readonly<{step: number; elapsed: number; transition: Parameters<typeof requireTransition>[0]}>
+) {
+  try {
+    requireTransition(input.transition);
+  } catch (error) {
+    await persistTransitionFailure(writer, {...input, error});
+    throw error;
+  }
 }

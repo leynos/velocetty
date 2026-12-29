@@ -2,7 +2,7 @@
 import type {Surface} from './captures';
 import {captureSelectedGlyphFrames, GlyphCaptureFailure, samplePanes} from './observe';
 import {failedSelections} from './pane-markers';
-import type {RestoreAttempt, RestoreFailure} from './restore-failure-evidence';
+import type {RestoreAttempt} from './restore-failure-evidence';
 import {
   requireCompleteSelectedGlyphs,
   requireGlyphIdentity,
@@ -19,13 +19,11 @@ export type RestoreGlyphEvidence = Readonly<{
 type RestorePorts = Readonly<{
   capture: (state: readonly GlyphState[]) => Promise<Pick<RestoreAttempt, 'evidence' | 'frames'>>;
   sample: () => Promise<readonly GlyphState[]>;
-  retain: (failure: RestoreFailure) => Promise<void>;
 }>;
 
-/** Example: restorePorts(surface, retain) binds capture and retries to the same window. */
-export function restorePorts(surface: Surface, retain: RestorePorts['retain']): RestorePorts {
+/** Example: restorePorts(surface) binds capture and retries to the same window. */
+export function restorePorts(surface: Surface): RestorePorts {
   return {
-    retain,
     sample: () => samplePanes(surface.page),
     capture: async (state) => {
       try {
@@ -38,11 +36,11 @@ export function restorePorts(surface: Surface, retain: RestorePorts['retain']): 
   };
 }
 
-/** Example: inspectRestoredGlyphs({step, before, after}, ports) saves a failed restore before the next input. */
+/** Example: inspectRestoredGlyphs({step, before, after}, ports) returns frames for explicit retention. */
 export async function inspectRestoredGlyphs(
-  {step, before, after}: Readonly<{step: number; before: readonly GlyphState[]; after: readonly GlyphState[]}>,
-  {capture, sample, retain}: RestorePorts
-): Promise<RestoreGlyphEvidence> {
+  {before, after}: Readonly<{step: number; before: readonly GlyphState[]; after: readonly GlyphState[]}>,
+  {capture, sample}: RestorePorts
+): Promise<RestoreGlyphEvidence & {attempts: RestoreAttempt[]}> {
   const attempts: RestoreAttempt[] = [];
   const read = async (state: readonly GlyphState[]) => {
     const {evidence: selected, frames} = await capture(state);
@@ -54,8 +52,7 @@ export async function inspectRestoredGlyphs(
     () => read(after),
     async () => read(await sample())
   );
-  if (result.failure) await retain({step, before, attempts, failure: result.failure, selected: result.evidence});
-  return result;
+  return {...result, attempts};
 }
 
 type ReadMarkers = () => Promise<readonly SelectedGlyphEvidence[]>;

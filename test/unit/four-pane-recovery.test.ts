@@ -1,7 +1,7 @@
 /** @file Keep recovery marker submission and delayed failures observable. */
 import {expect, test} from 'bun:test';
 import {recoverOnFailure, recoverBeforeReporting, submitRecoveryMarker} from '../replay/four-pane/recovery';
-import {persistTransitionFailure} from '../replay/four-pane/sample-evidence';
+import {persistTransitionFailure, validateRecordedTransition} from '../replay/four-pane/sample-evidence';
 
 test('recovery clears the marker row before submitting the return sentinel', async () => {
   const calls: Array<{kind: 'type'; text: string; delay: number} | {kind: 'submit'}> = [];
@@ -86,3 +86,16 @@ test('a failed transition is persisted before recovery can run', async () => {
     'recovered'
   ]);
 });
+
+for (const minimized of [true, false]) {
+  test(`preserve invalid transition readings when minimized is ${minimized}`, async () => {
+    const events: unknown[] = [];
+    const transition = {minimized, divider: {before: '40%', after: '40%'}};
+    const input = {step: 6, elapsed: 61_250, transition};
+    const message = minimized ? 'Divider did not move' : 'Minimization failed';
+    await expect(
+      validateRecordedTransition({writeSample: async (sample) => void events.push(sample)}, input)
+    ).rejects.toThrow(message);
+    expect(events).toEqual([{recordType: 'transition-failure', ...input, error: {name: 'Error', message}}]);
+  });
+}

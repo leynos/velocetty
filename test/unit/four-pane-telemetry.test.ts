@@ -7,7 +7,7 @@ import {expect, spyOn, test} from 'bun:test';
 import type {Terminal} from '@xterm/xterm';
 import type {Locator, Page} from 'playwright';
 import {z} from 'zod';
-import {attach, instrument, readIntervalSnapshot, drainInterval} from '../replay/four-pane/telemetry';
+import {attach, installPaneMeters, readIntervalSnapshot, drainInterval} from '../replay/four-pane/telemetry';
 import * as disk from 'node:fs/promises';
 import {installPaneReaders, isOnScreen, registerPaneTerminals, samplePanes} from '../replay/four-pane/observe';
 
@@ -64,14 +64,10 @@ function fakePage(panes: readonly Locator[]) {
 
 function preserveReaders() {
   const oldMount = globalThis.fourPaneMount;
-  const oldReader = globalThis.fourPaneGeneration;
-  const oldGenerations = globalThis.fourPaneTerminalGenerations;
-  const oldGenerationCounter = globalThis.nextFourPaneTerminalGeneration;
+  const oldReader = globalThis.fourPaneRegistry;
   return () => {
     globalThis.fourPaneMount = oldMount;
-    globalThis.fourPaneGeneration = oldReader;
-    globalThis.fourPaneTerminalGenerations = oldGenerations;
-    globalThis.nextFourPaneTerminalGeneration = oldGenerationCounter;
+    globalThis.fourPaneRegistry = oldReader;
   };
 }
 
@@ -108,7 +104,7 @@ test('the next interval retains writes and callbacks during snapshot delivery', 
   const clock = spyOn(performance, 'now').mockImplementation(() => now);
   try {
     await installPaneReaders(page);
-    const handle = await instrument(page);
+    const handle = await installPaneMeters(page);
     expect(handle.panes.map(({index}) => index)).toEqual([0, 1, 2, 3]);
     let completed = 0;
     terms[0]?.write('é', () => completed++);
@@ -203,9 +199,7 @@ test('pane sampling excludes off-screen terminals and returns explicit pane regi
     expect(isOnScreen({x: 0})).toBe(true);
     await installPaneReaders(page);
     const mount = globalThis.fourPaneMount;
-    const generation = globalThis.fourPaneGeneration;
-    const counter = globalThis.nextFourPaneTerminalGeneration;
-    const registered = globalThis.fourPaneTerminalGenerations;
+    const {generation} = globalThis.fourPaneRegistry;
     const view = mount(host).view;
     const expectedGeneration = generation(view);
     expect(expectedGeneration).toBeGreaterThan(0);
@@ -216,9 +210,7 @@ test('pane sampling excludes off-screen terminals and returns explicit pane regi
     const sample = await withoutEvidenceWrites(() => samplePanes(page));
     expect(sample).toMatchObject([{cols: 2, rows: 1, lines: ['ok'], generation: expectedGeneration}]);
     expect(globalThis.fourPaneMount).toBe(mount);
-    expect(globalThis.fourPaneGeneration).toBe(generation);
-    expect(globalThis.fourPaneTerminalGenerations).toBe(registered);
-    expect(globalThis.nextFourPaneTerminalGeneration).toBe(counter);
+    expect(globalThis.fourPaneRegistry.generation).toBe(generation);
     const registrations = await registerPaneTerminals(page);
     expect(registrations.map(({index}) => index)).toEqual([0]);
     expect(registrations[0]?.host).toBe(active);
@@ -226,5 +218,39 @@ test('pane sampling excludes off-screen terminals and returns explicit pane regi
     restoreReaders();
     if (oldDpr) Object.defineProperty(globalThis, 'devicePixelRatio', oldDpr);
     else Reflect.deleteProperty(globalThis, 'devicePixelRatio');
+  }
+});
+
+test('disposing the meters cancels frame recording and restores every writer', async () => {
+  const terms = Array.from({length: 4}, () => terminalWithWrites([]));
+  const writers = terms.map((term) => term.write);
+  const page = fakePage(terms.map((term, index) => paneLocator(hostWithTerminal(term, `pane-${index}`))));
+  const restore = preserveReaders();
+  const pending = new Map<number, FrameRequestCallback>();
+  const restoreRequest = suspendAnimation();
+  const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    value: (callback: FrameRequestCallback) => {
+      pending.set(1, callback);
+      return 1;
+    }
+  });
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+    configurable: true,
+    value: (id: number) => void pending.delete(id)
+  });
+  try {
+    await installPaneReaders(page);
+    const handle = await installPaneMeters(page);
+    expect(pending.size).toBe(1);
+    await handle.dispose();
+    expect(pending.size).toBe(0);
+    for (const [index, term] of terms.entries()) expect(term.write).toBe(writers[index]);
+  } finally {
+    if (previousCancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', previousCancel);
+    else Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+    restoreRequest();
+    restore();
   }
 });

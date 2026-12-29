@@ -1,6 +1,6 @@
 /**
  * @file Measure renderer frames and bytes submitted to each parser.
- * instrument() installs a page-scoped closure and returns the typed handles
+ * installPaneMeters() installs a page-scoped closure and returns the typed handles
  * used by interaction.ts and schedule.ts to attach, inspect and drain its meters.
  */
 import type {Page} from 'playwright';
@@ -13,7 +13,14 @@ type Meter = {
   bytesSubmitted: number;
   callbackMs: number[];
 };
-type PageMeter = Meter & {epoch: number; readyAt: number; lastWriteMs: number; frames: number[]};
+type PageMeter = Meter & {
+  dispose: () => void;
+  frame?: number;
+  epoch: number;
+  readyAt: number;
+  lastWriteMs: number;
+  frames: number[];
+};
 type RawSnapshot = Readonly<{frames: readonly number[]; meters: readonly Meter[]}>;
 type PageSnapshot = Readonly<{frames: readonly number[]} & Meter>;
 
@@ -23,6 +30,7 @@ export type InstrumentHandle = Readonly<{
   attachPane: (pane: PaneRegistration) => Promise<void>;
   inspect: () => Promise<RawSnapshot>;
   drain: () => Promise<RawSnapshot>;
+  dispose: () => Promise<void>;
   startMeasuring: () => Promise<void>;
 }>;
 
@@ -51,24 +59,43 @@ async function attachRegisteredPane(panes: readonly PaneRegistration[], pane: Pa
   const registeredPane = panes.find(({index}) => index === pane.index);
   if (!registeredPane) throw new Error(`Missing registered pane ${pane.index}`);
   await registeredPane.host.evaluate(attachPageMeter);
-  if (registeredPane.index === panes[0]?.index) await registeredPane.host.evaluate(recordFrames);
+  if (registeredPane.index === panes[0]?.index) {
+    try {
+      await registeredPane.host.evaluate(recordFrames);
+    } catch (error) {
+      await registeredPane.host.evaluate(detachPageMeter);
+      throw error;
+    }
+  }
 }
 
-/** Example: instrument(page) returns explicit handles for the four registered panes. */
-export async function instrument(page: Page): Promise<InstrumentHandle> {
+/** Example: installPaneMeters(page) returns explicit handles for the four registered panes. */
+export async function installPaneMeters(page: Page): Promise<InstrumentHandle> {
   const panes = await registerPaneTerminals(page);
   if (panes.length !== 4) throw new Error('Expected four registered instrument panes');
+  const attached: PaneRegistration[] = [];
   const handle: InstrumentHandle = {
     page,
     panes,
     attachPane: (pane) => attachRegisteredPane(panes, pane),
     inspect: () => inspectPageMeters(panes),
     drain: () => drainPageMeters(panes),
+    dispose: async () => {
+      await Promise.all(attached.map(({host}) => host.evaluate(detachPageMeter)));
+    },
     startMeasuring: async () => {
       await beginPageMeters(panes);
     }
   };
-  for (const pane of panes) await attach(handle, pane);
+  try {
+    for (const pane of panes) {
+      await attach(handle, pane);
+      attached.push(pane);
+    }
+  } catch (error) {
+    await handle.dispose();
+    throw error;
+  }
   return handle;
 }
 
@@ -116,12 +143,24 @@ function requireInstrument(handle: InstrumentHandle | null): InstrumentHandle {
   return handle;
 }
 
+function detachPageMeter(host: Element) {
+  const {term} = globalThis.fourPaneMount(host);
+  // SAFETY: only this probe owns the optional meter on the mounted terminal.
+  (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter?.dispose();
+}
+
 function attachPageMeter(host: Element) {
   const {term} = globalThis.fourPaneMount(host);
   // SAFETY: This optional field is private to this probe and does not change xterm's public API.
   const measuredTerm = term as typeof term & {__fourPaneMeter?: PageMeter};
   if (measuredTerm.__fourPaneMeter) throw new Error('Pane meter already attached');
+  const original = term.write;
   const meter: PageMeter = {
+    dispose: () => {
+      if (meter.frame !== undefined) cancelAnimationFrame(meter.frame);
+      term.write = original;
+      delete measuredTerm.__fourPaneMeter;
+    },
     epoch: 0,
     readyAt: performance.now(),
     lastWriteMs: performance.now(),
@@ -163,9 +202,9 @@ function recordFrames(host: Element) {
   function tick(now: number) {
     if (last >= meter.readyAt) meter.frames.push(now - last);
     last = now;
-    requestAnimationFrame(tick);
+    meter.frame = requestAnimationFrame(tick);
   }
-  requestAnimationFrame(tick);
+  meter.frame = requestAnimationFrame(tick);
 }
 
 // Playwright serializes each callback. Keep the page-side readers self-contained.

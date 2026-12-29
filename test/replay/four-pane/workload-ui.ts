@@ -101,7 +101,10 @@ export async function exercise(run: WorkloadSurface, sample: number, retain: Ret
   const minimized = await minimize(app, run.clock);
   const paneReturnToViewportMs = await restore(page, run.clock);
   const state = {step: sample, before, after: await samplePanes(page)};
-  const report = await inspectRestoredGlyphs(state, restorePorts(run, retain));
+  const report = await inspectRestoredGlyphs(state, restorePorts(run));
+  if (report.failure !== null) {
+    await retain({step: sample, before, attempts: report.attempts, failure: report.failure, selected: report.evidence});
+  }
   return {
     divider,
     minimized,

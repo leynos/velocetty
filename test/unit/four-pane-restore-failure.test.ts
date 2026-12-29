@@ -46,6 +46,21 @@ async function inFolder(check: (folder: string) => Promise<void>) {
   }
 }
 
+async function retainMismatch(
+  retain: ReturnType<typeof createRestoreRecorder>,
+  step: number,
+  result: Awaited<ReturnType<typeof inspectRestoredGlyphs>>
+) {
+  if (!result.failure) throw new Error('Missing restore mismatch');
+  await retain({
+    step,
+    before: state('before'),
+    attempts: result.attempts,
+    selected: result.evidence,
+    failure: result.failure
+  });
+}
+
 const moving = 'Buffer marker changed before raster comparison';
 
 test('the first incomplete restore keeps the scored pane and the independently retried frame', async () => {
@@ -55,7 +70,6 @@ test('the first incomplete restore keeps the scored pane and the independently r
     const retry = observation('retry', ['second mismatch']);
     const captures = [first, retry, observation('later', ['later failure'])];
     const ports = {
-      retain,
       sample: async () => state('retry'),
       capture: async () => {
         const capture = captures.shift();
@@ -68,10 +82,13 @@ test('the first incomplete restore keeps the scored pane and the independently r
     expect(result.failure).toContain('wrong glyph');
     expect(result.failure).toContain('second mismatch');
     expect(captures).toHaveLength(1);
+    expect(await readdir(folder)).toEqual([]);
+    await retainMismatch(retain, 6, result);
     const directory = path.join(folder, 'first-incomplete-restore');
     const metadata = path.join(directory, 'metadata.json');
     const original = await readFile(metadata, 'utf8');
-    await inspectRestoredGlyphs({step: 12, before, after: state('later')}, ports);
+    const later = await inspectRestoredGlyphs({step: 12, before, after: state('later')}, ports);
+    await retainMismatch(retain, 12, later);
     expect(await readFile(metadata, 'utf8')).toBe(original);
     const report = JSON.parse(original);
     expect(report).toMatchObject({step: 6, before, failure: result.failure});
@@ -87,7 +104,7 @@ test('the first incomplete restore keeps the scored pane and the independently r
         expect(await readFile(path.join(directory, saved.file))).toEqual(frame.png);
       }
     }
-    expect(JSON.stringify(result)).not.toContain('Buffer"');
+    expect(JSON.stringify(report)).not.toContain('Buffer"');
   });
 });
 
@@ -97,7 +114,6 @@ test('a recovered marker creates no diagnostic files', async () => {
     const result = await inspectRestoredGlyphs(
       {step: 0, before: state('before'), after: state('first')},
       {
-        retain: createRestoreRecorder(sampleEvidence(folder)),
         sample: async () => state('retry'),
         capture: async () => (count++ === 0 ? observation('first', [moving]) : observation('retry', []))
       }
@@ -111,15 +127,24 @@ test('a substituted capture cannot be published as the scored image', async () =
   await inFolder(async (folder) => {
     const scored = observation('scored', ['wrong glyph']);
     const later = observation('later', []);
-    const result = inspectRestoredGlyphs(
+    const result = await inspectRestoredGlyphs(
       {step: 0, before: state('before'), after: state('scored')},
       {
-        retain: createRestoreRecorder(sampleEvidence(folder)),
         sample: async () => state('retry'),
         capture: async () => ({evidence: scored.evidence, frames: later.frames})
       }
     );
-    await expect(result).rejects.toThrow('Restore frame mismatch for pane 0 in attempt 0');
+    if (!result.failure) throw new Error('Missing mismatch');
+    const retain = createRestoreRecorder(sampleEvidence(folder));
+    await expect(
+      retain({
+        step: 0,
+        before: state('before'),
+        attempts: result.attempts,
+        selected: result.evidence,
+        failure: result.failure
+      })
+    ).rejects.toThrow('Restore frame mismatch for pane 0 in attempt 0');
     expect(await readdir(folder)).toEqual([]);
   });
 });

@@ -33,7 +33,7 @@ async function banner(instrument: InstrumentHandle, pane: PaneRegistration): Pro
       columns: term.cols,
       progressGlyphs,
       uid: view.props?.uid ?? '',
-      generation: globalThis.fourPaneGeneration(view)
+      generation: globalThis.fourPaneRegistry.generation(view)
     };
   });
   const progressCells = progressGlyphs.map(({column}) => column);

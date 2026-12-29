@@ -6,6 +6,7 @@ import {
   nextWorkloadContinuity,
   requireWorkloadProgress,
   workloadIdleLimitMs,
+  WorkloadStallError,
   workloadNames
 } from '../replay/four-pane/continuity';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -87,3 +88,30 @@ test('the command returns the next tracker so callers store the state transition
   expect(tracker.lastOutputAtMs).toEqual([0, 0, 0, 0]);
   expect(next.lastOutputAtMs).toEqual([10_000, 0, 0, 0]);
 });
+
+test('an empty final drain follows recent output from every pane', () => {
+  const recent = requireWorkloadProgress(
+    createWorkloadContinuity(),
+    workloadNames.map(() => ({bytesSubmitted: 1, peakIdleMs: 0})),
+    35_000
+  );
+  const final = requireWorkloadProgress(
+    recent,
+    workloadNames.map(() => ({bytesSubmitted: 0, peakIdleMs: 5})),
+    35_005
+  );
+  expect(final.lastOutputAtMs).toEqual(recent.lastOutputAtMs);
+});
+
+for (const lateWrite of [true, false]) {
+  test(`dashboard stalls at the limit with late write ${lateWrite}`, () => {
+    const panes = workloadNames.map((name) =>
+      name === 'dashboard'
+        ? {bytesSubmitted: Number(lateWrite), peakIdleMs: lateWrite ? workloadIdleLimitMs : 0}
+        : {bytesSubmitted: 1, peakIdleMs: 0}
+    );
+    const drain = () => requireWorkloadProgress(createWorkloadContinuity(), panes, workloadIdleLimitMs);
+    expect(drain).toThrow(WorkloadStallError);
+    expect(drain).toThrow('Workload output stalled for dashboard');
+  });
+}

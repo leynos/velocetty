@@ -17,9 +17,7 @@ import type {GlyphProbeSelection} from './selected-glyph';
 
 declare global {
   var fourPaneMount: (host: Element) => {view: Mounted; term: Terminal};
-  var fourPaneGeneration: (view: Mounted) => number;
-  var fourPaneTerminalGenerations: WeakMap<object, number> | undefined;
-  var nextFourPaneTerminalGeneration: number | undefined;
+  var fourPaneRegistry: {generation: (view: Mounted) => number; register: (view: Mounted) => void};
 }
 
 type Mounted = {term?: Terminal; props?: {uid?: string}; webglAddon?: object; canvasAddon?: object};
@@ -32,7 +30,7 @@ function observe(host: Element) {
   const {view, term} = globalThis.fourPaneMount(host);
   const uid = view.props?.uid;
   if (!uid) throw new Error('Terminal UID missing');
-  const generation = globalThis.fourPaneGeneration(view);
+  const generation = globalThis.fourPaneRegistry.generation(view);
   const buffer = term.buffer.active;
   const {theme = {}} = term.options;
   const lines = Array.from({length: term.rows}, (_, i) =>
@@ -95,18 +93,19 @@ function installReadersInPage() {
     }
     throw new Error('No mounted terminal');
   };
-  // A mount outside the registered set must differ from every original generation.
-  globalThis.fourPaneGeneration = (view: Mounted) => globalThis.fourPaneTerminalGenerations?.get(view) ?? -1;
+  // The weak registry lives for one probe in this page and releases unmounted views.
+  const generations = new WeakMap<Mounted, number>();
+  let next = 0;
+  globalThis.fourPaneRegistry = {
+    generation: (view) => generations.get(view) ?? -1,
+    register: (view) => {
+      if (!generations.has(view)) generations.set(view, ++next);
+    }
+  };
 }
 
 function registerGeneration(host: Element) {
-  const {view} = globalThis.fourPaneMount(host);
-  globalThis.fourPaneTerminalGenerations ??= new WeakMap();
-  const generations = globalThis.fourPaneTerminalGenerations;
-  if (generations.has(view)) return;
-  const generation = (globalThis.nextFourPaneTerminalGeneration ?? 0) + 1;
-  globalThis.nextFourPaneTerminalGeneration = generation;
-  generations.set(view, generation);
+  globalThis.fourPaneRegistry.register(globalThis.fourPaneMount(host).view);
 }
 
 /** Example: await installPaneReaders(page) registers the four original mounts before any sampling. */

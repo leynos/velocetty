@@ -48,7 +48,7 @@ test('capture reports a typed environmental failure with probe identity', async 
 
 test('sample and restore boundaries turn the failure into explicit incomplete evidence', async () => {
   const sample = await captureSelectedGlyphEvidence(surface, states);
-  const restore = await restorePorts(surface, async () => {}).capture(states);
+  const restore = await restorePorts(surface).capture(states);
   expect(sample).toHaveLength(4);
   expect(sample[0]).toMatchObject({pane: 0, uid: 'uid-0', generation: 1, status: 'incomplete'});
   expect(restore.frames).toEqual([]);
