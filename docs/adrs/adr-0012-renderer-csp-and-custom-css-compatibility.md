@@ -60,13 +60,11 @@ overrides. Attribute only new findings to a decorating plug-in.
 
 ### Addendum of 29 December 2026
 
-The
-[D-8 outcome](../execplans/1-4-19-close-post-removal-hardening-tasks.md#outcomes--retrospective)
-supersedes the timing condition above. The sandboxed sixel probe in #435
-required WebAssembly compilation. Accordingly, #435 adds `'wasm-unsafe-eval'` to
-`script-src` in `app/index.html` before #441. JavaScript string evaluation
-remains disabled. Deliver both changes together. The sandboxed renderer still
-depends on #441 and the
+The [D-8 outcome][d8] supersedes the timing condition above. The sandboxed
+sixel probe in #435 required WebAssembly compilation. Accordingly, #435 adds
+`'wasm-unsafe-eval'` to `script-src` in `app/index.html` before #441.
+JavaScript string evaluation remains disabled. Deliver both changes together.
+The sandboxed renderer still depends on #441 and the
 [integration review](../tracking-issues.md#post-removal-hardening-review).
 
 ## Known risks and limitations
@@ -75,3 +73,5 @@ depends on #441 and the
 tracks compatibility. Lexical detection skips quoted strings, comments and URL
 bodies. It cannot resolve escaped identifiers or decide whether every token
 occurs in a selector. It never rewrites CSS.
+
+[d8]: ../execplans/1-4-19-close-post-removal-hardening-tasks.md#outcomes--retrospective
