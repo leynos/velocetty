@@ -234,3 +234,39 @@ test('an initial listener failure preserves a replacement opened synchronously',
   expect(() => host.send(open)).toThrow('old listener failed');
   host.send({type: 'close', session: 'A'});
 });
+
+test('a stale listener cannot disable input twice or write after exit', () => {
+  const effects: string[] = [];
+  const listeners: Array<(event: HostEvent) => void> = [];
+  const host: BrowserTerminalHost = {
+    send(request) {
+      effects.push(request.type);
+    },
+    subscribe(receive) {
+      listeners.push(receive);
+      return () => {
+        effects.push('unsubscribe');
+      };
+    }
+  };
+  connectSession(
+    host,
+    'A',
+    {cols: 80, rows: 24},
+    {
+      write(_bytes, done) {
+        effects.push('write');
+        done();
+      },
+      disableInput() {
+        effects.push('disable');
+      }
+    }
+  );
+  const [receive] = listeners;
+  const exit = {type: 'exit', session: 'A', code: 0} as const;
+  receive(exit);
+  receive(exit);
+  receive({type: 'data', session: 'A', bytes: Uint8Array.of(65)});
+  expect(effects).toEqual(['open', 'disable', 'unsubscribe', 'close']);
+});
