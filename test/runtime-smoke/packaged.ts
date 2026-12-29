@@ -17,7 +17,7 @@ try {
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
     contents: JSON.stringify({
-      config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc']},
+      config: {shell: '/bin/bash', env: {PS1: 'PTY-READY> '}, shellArgs: ['--noprofile', '--norc']},
       plugins: [],
       localPlugins: []
     })
@@ -30,8 +30,13 @@ try {
   try {
     const page = await app.firstWindow();
     await waitForRendererReady(page, 45_000);
-    await page.locator('.xterm').first().click();
     await installTerminalObserver(page);
+    // The surface mounts before Bash accepts input. Wait for its first prompt.
+    await page.waitForFunction(() => {
+      const buffer = globalThis.__velocettyRestoreCapture?.terminal.buffer.active;
+      return buffer?.getLine(0)?.translateToString(true).trim() === 'PTY-READY>';
+    });
+    await page.locator('.xterm').first().click();
     const grid = () =>
       page.evaluate(() => {
         const term = globalThis.__velocettyRestoreCapture?.terminal;
@@ -49,7 +54,7 @@ try {
           return content.length > 0;
         },
         30_000,
-        'Missing shell dimensions'
+        'Missing shell dimensions for ' + name
       );
       const text = await file.text();
       return text.trim();
