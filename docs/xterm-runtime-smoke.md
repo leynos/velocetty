@@ -146,13 +146,39 @@ remains separate from these short automated comparisons.
 
 ## Scoped 5.5 checkpoint
 
-The renderer and snapshot now use one scoped package family. Plug-ins which
-import xterm types should use `@xterm/xterm`. Canvas remains the fallback and
-Unicode 11 stays active. Run `xvfb-run -a bun test/runtime-smoke/addons.ts`
-after building the Electron entry. This checks fit, selection, search, link
-detection, ligature registration and sixel storage under the application
-policy. It does not establish font shaping, link activation safety or image
-resource limits.
+The application uses the scoped xterm.js 5.5 family. Canvas remains the
+fallback for pooled WebGL and Unicode 11 stays active. Plug-ins must import
+terminal types from `@xterm/xterm` and add-on types from `@xterm/addon-*`. See
+the [4.0.0 migration note](migration-xterm-5.5.md).
+
+On Linux, run `bun install --frozen-lockfile` and ensure the locked Electron
+binary, Python 3 and Xvfb are available. Prepare the Electron entry at
+`dist/app/e2e-entry.mjs`, then run the smoke check from the repository root.
+
+```bash
+bun run test:e2e:prepare
+bun run test:e2e:runtime-smoke
+```
+
+The Linux fast lane runs the second command after `bun run test:e2e:fast`. The
+script sets `RUN_E2E=1` and starts `test/runtime-smoke/addons.ts` under Xvfb
+with a 115-second bound. It disables WebGL for the Canvas check. It exercises
+fit, selection, search, link detection, ligature registration, Unicode 11 and
+sixel storage under the application policy. The pointer must appear over a URL
+and clear over plain text. The probe never opens the URL. It uses React
+internals to find the mounted terminal and the xterm add-on registry to check
+ligatures and image storage. It does not establish font shaping, link
+activation safety or image resource limits.
+
+On the separate 80 × 24 Canvas width probe, write `A`, select cyan with SGR 36,
+write U+0600, reset styling with SGR 0 and request the cursor with DSR 6. With
+Unicode 11 selected, 5.3 reported row 1, column 2 and 5.5 reported row 1,
+column 3. Without the style boundary both reported column 2. Unpaced runs and
+runs at 120 and 960 bytes per second agreed. See the
+[recorded observation](https://github.com/leynos/velocetty/issues/319#issuecomment-8101070957)
+and the
+[capability matrix in #419](https://github.com/leynos/velocetty/pull/419) for
+[issue 353](https://github.com/leynos/velocetty/issues/353).
 
 On Linux with SwiftShader, the 12 by 4 trace retained the 5.3 cell hashes at
 all four checkpoints. Screen height changed from 71 to 68 pixels at 161 pixels

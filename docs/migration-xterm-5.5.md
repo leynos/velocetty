@@ -1,0 +1,31 @@
+# Migrating xterm imports for Velocetty 4.0.0
+
+Velocetty now supplies xterm.js 5.5 and eight add-ons under the `@xterm` scope.
+The legacy `xterm` and `xterm-addon-*` packages are no longer provided. The
+package change needs no configuration edits.
+
+## Updating a plug-in
+
+Plug-ins that import terminal types must use `@xterm/xterm`. Import add-on
+types from the corresponding `@xterm/addon-*` package. For example, a plug-in
+that uses the search add-on can import both types without loading another
+terminal implementation.
+
+```typescript
+import type {Terminal} from '@xterm/xterm';
+import type {SearchAddon} from '@xterm/addon-search';
+```
+
+Update the plug-in's development dependencies and lockfile together. Use the
+[scoped package versions](velocetty-hyper-codebase.md#xtermjs-core) and
+type-check the plug-in against the new imports. Follow the
+[scoped 5.5 smoke procedure](xterm-runtime-smoke.md#scoped-55-checkpoint) to
+check the application and its add-ons.
+
+## Checking text alignment
+
+The 5.5 checkpoint retains Canvas as the fallback for pooled WebGL. With
+Unicode 11 selected on Canvas, a colour change between `A` and U+0600 can
+advance the cursor one column further than in 5.3. See the
+[users' guide](users-guide.md#terminal-rendering-in-400) for the observed
+difference and [ADR 018](adrs/adr-0018-scoped-xterm-55.md) for the decision.

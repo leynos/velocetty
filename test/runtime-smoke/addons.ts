@@ -1,13 +1,20 @@
-/** @file Smoke-test the scoped add-ons in the application renderer under its normal CSP. */
+/**
+ * @file Exercise the scoped add-ons in the application renderer under its normal CSP.
+ * React fibre gives the test access to the mounted terminal and its fit and search
+ * add-ons without exposing a production hook. xterm has no public list of loaded
+ * add-ons, so the private registry checks ligature registration and locates the
+ * image add-on for its public storageUsage counter. Link detection uses a real
+ * hover without opening a URL. Run with bun run test:e2e:runtime-smoke on Linux.
+ */
 import path from 'node:path';
-import type {ILinkProvider, Terminal} from '@xterm/xterm';
-import {_electron} from 'playwright';
+import type {Terminal} from '@xterm/xterm';
+import {_electron, type Page} from 'playwright';
+import {waitForFit} from '../replay/pty-fit';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../e2e/electron-e2e-helpers';
 
 type Mounted = {
   term: Terminal & {
     _addonManager: {_addons: {instance: unknown}[]};
-    _core: {_linkProviderService: {linkProviders: ILinkProvider[]}};
   };
   fitAddon: {fit(): void};
   searchAddon: {findNext(text: string): boolean};
@@ -15,16 +22,12 @@ type Mounted = {
 };
 type Fiber = {stateNode?: Mounted; return?: Fiber};
 
-function findWrapper() {
-  const wrapper = document.querySelector('.term_wrapper');
-  if (!wrapper) throw new Error('Missing wrapper');
-  const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$'));
+function findTerminal(wrapper: Element) {
+  const descriptors = Object.getOwnPropertyDescriptors(wrapper);
+  const key = Object.keys(descriptors).find((name) => name.startsWith('__reactFiber$'));
   if (!key) throw new Error('Missing React fibre');
-  return {wrapper, key};
-}
-function findTerminal({wrapper, key}: {wrapper: Element; key: string}) {
   // SAFETY: Test-only inspection of the mounted component, bounded to the wrapper ancestors.
-  let node = Object.getOwnPropertyDescriptor(wrapper, key)?.value as Fiber | undefined;
+  let node = descriptors[key].value as Fiber | undefined;
   for (let depth = 0; node && depth < 80; depth += 1) {
     if (node.stateNode?.term) return node.stateNode;
     node = node.return;
@@ -38,21 +41,22 @@ function fit({term, fitAddon, ligaturesAddon}: Mounted) {
   if (term.unicode.activeVersion !== '11' || term.cols < 20) throw new Error('Unicode or fit mismatch');
 }
 async function search({term, searchAddon}: Mounted) {
-  const url = 'https://example.org';
-  await new Promise<void>((resolve) => term.write('\x1Bc' + url + ' =>', resolve));
+  await new Promise<void>((resolve) => term.write('\x1Bchttps://example.org\r\nplain text =>', resolve));
   if (!searchAddon.findNext('example') || term.getSelection() !== 'example') throw new Error('Search mismatch');
-  return url;
+  return {cols: term.cols, rows: term.rows};
 }
-async function checkLinks({term}: Mounted, url: string) {
-  const links = await Promise.all(
-    term._core._linkProviderService.linkProviders.map(
-      (provider) =>
-        new Promise<boolean>((resolve) =>
-          provider.provideLinks(1, (values) => resolve(values?.some((link) => link.text === url) ?? false))
-        )
-    )
-  );
-  if (!links.includes(true)) throw new Error('Link missing');
+
+async function checkLinks(page: Page, {cols, rows}: {cols: number; rows: number}) {
+  const screen = page.locator('.xterm-screen').first();
+  const bounds = await screen.boundingBox();
+  if (!bounds) throw new Error('Missing terminal screen');
+  const x = (bounds.width / cols) * 2.5;
+  const height = bounds.height / rows;
+  const pointer = page.locator('.xterm-screen.xterm-cursor-pointer');
+  await screen.hover({position: {x, y: height * 0.5}});
+  await pointer.waitFor({state: 'attached', timeout: 5000});
+  await screen.hover({position: {x, y: height * 1.5}});
+  await pointer.waitFor({state: 'detached', timeout: 5000});
 }
 async function imageUsage({term}: Mounted) {
   const addons = term._addonManager._addons.map(({instance}) => instance);
@@ -65,32 +69,39 @@ async function imageUsage({term}: Mounted) {
   if (!(image.storageUsage > before)) throw new Error('Sixel not retained');
   return {cols: term.cols, rows: term.rows, storage: image.storageUsage};
 }
+async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) {
+  await profile.seedFile({
+    configDir: profile.velocettyConfigDir,
+    fileName: 'config.json5',
+    contents: JSON.stringify({
+      config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc'], disableLigatures: false, webGLRenderer: false},
+      plugins: [],
+      localPlugins: []
+    })
+  });
+  const app = await _electron.launch({
+    executablePath: path.resolve('node_modules/electron/dist/electron'),
+    args: ['--no-sandbox', 'dist/app/e2e-entry.mjs'],
+    env: {...profile.env, RUN_E2E: '1'}
+  });
+  try {
+    const page = await app.firstWindow();
+    await waitForRendererReady(page, 45_000);
+    await waitForFit(page, 500);
+    const mounted = await page.locator('.term_wrapper').first().evaluateHandle(findTerminal);
+    await mounted.evaluate(fit);
+    await page.locator('.xterm-text-layer').first().waitFor({state: 'visible'});
+    const geometry = await mounted.evaluate(search);
+    await checkLinks(page, geometry);
+    console.log(await mounted.evaluate(imageUsage));
+  } finally {
+    await app.close();
+  }
+}
+
 const profile = await createIsolatedE2EEnvironment();
-await profile.seedFile({
-  configDir: profile.velocettyConfigDir,
-  fileName: 'config.json5',
-  contents: JSON.stringify({
-    config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc'], disableLigatures: false, webGLRenderer: false},
-    plugins: [],
-    localPlugins: []
-  })
-});
-const app = await _electron.launch({
-  executablePath: path.resolve('node_modules/electron/dist/electron'),
-  args: ['--no-sandbox', 'dist/app/e2e-entry.mjs'],
-  env: {...profile.env, RUN_E2E: '1'}
-});
 try {
-  const page = await app.firstWindow();
-  await waitForRendererReady(page, 45_000);
-  await page.waitForTimeout(1500);
-  const wrapper = await page.evaluateHandle(findWrapper);
-  const mounted = await wrapper.evaluateHandle(findTerminal);
-  await mounted.evaluate(fit);
-  const url = await mounted.evaluate(search);
-  await mounted.evaluate(checkLinks, url);
-  console.log(await mounted.evaluate(imageUsage));
+  await runSmoke(profile);
 } finally {
-  await app.close();
   await profile.cleanup();
 }

@@ -98,8 +98,11 @@ jobs:
           npm_config_python=${{ steps.setup_node_gyp_python.outputs.python }}
           npm_config_node_gyp=${{ github.workspace }}/node_modules/node-gyp/bin/node-gyp.js
           EOF
+      - name: Install frozen dependencies on Linux x64
+        if: runner.os == 'Linux'
+        run: bun install --frozen-lockfile
       - name: Install
-        if: runner.os != 'Windows'
+        if: runner.os == 'macOS'
         run: bun install
       - name: Install (Windows)
         if: runner.os == 'Windows'
@@ -212,6 +215,12 @@ jobs:
           DEBUG: pw:browser*
           ELECTRON_ENABLE_LOGGING: '1'
           ELECTRON_ENABLE_STACK_DUMPING: '1'
+          SHELL: /bin/bash
+      - name: Exercise scoped terminal add-ons on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: bun run test:e2e:runtime-smoke
+        env:
           SHELL: /bin/bash
       - name: Debug Linux Electron bundle
         if: failure() && runner.os == 'Linux'

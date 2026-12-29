@@ -164,9 +164,9 @@ Velocetty integrates with development environments through:
 
 1. **Terminal Emulation Core** - PTY session management with intelligent data
 
-   batching (16ms/200 KiB thresholds) - Full terminal emulation via xterm.js
-   v5.3.0 - Hardware-accelerated WebGL rendering with canvas/DOM fallbacks -
-   Support for terminal images via xterm-addon-image
+   batching (16ms/200 KiB thresholds) - Terminal emulation via `@xterm/xterm`
+   5.5.0 - Pooled WebGL rendering with a Canvas fallback - Terminal images via
+   `@xterm/addon-image`
 
 2. **Multi-Window and Multi-Tab Architecture** - Multiple independent windows
 
@@ -253,8 +253,8 @@ policy boundary.
 | Main Process       | Node.js/TypeScript | 5.4.5   | OS integration, PTY management    |
 | Renderer Framework | React              | 19.2.4  | UI component architecture         |
 | State Management   | Redux              | 5.0.1   | Centralized state with middleware |
-| Terminal Core      | xterm.js           | 5.3.0   | Terminal emulation and rendering  |
-| GPU Rendering      | xterm-addon-webgl  | 0.16.0  | Hardware-accelerated display      |
+| Terminal Core      | @xterm/xterm       | 5.5.0   | Terminal emulation and rendering  |
+| GPU Rendering      | @xterm/addon-webgl | 0.18.0  | Hardware-accelerated display      |
 | Build System       | esbuild            | 0.25.12 | Module bundling and optimization  |
 | Packaging          | electron-builder   | 24.13.3 | Cross-platform distribution       |
 
@@ -334,9 +334,9 @@ ______________________________________________________________________
 | Category               | Feature                                 | Implementation Evidence                                    |
 | ---------------------- | --------------------------------------- | ---------------------------------------------------------- |
 | **Terminal Emulation** | Full PTY session management             | `app/session.ts` and `app/session-data-batcher.ts`         |
-| **Rendering**          | WebGL/Canvas/DOM rendering pipeline     | xterm-addon-webgl, xterm-addon-canvas                      |
+| **Rendering**          | Pooled WebGL with Canvas fallback       | @xterm/addon-webgl, @xterm/addon-canvas                    |
 | **Multi-Session**      | Tabs, windows, and split panes          | `lib/components/tabs.tsx`, `lib/components/split-pane.tsx` |
-| **Search**             | In-terminal search with regex support   | xterm-addon-search integration                             |
+| **Search**             | In-terminal search with regex support   | @xterm/addon-search integration                            |
 | **Configuration**      | JSON-based settings with profiles       | `app/config/`, `typings/config.d.ts`                       |
 | **Extensions**         | Full plugin lifecycle management        | `app/plugins.ts`, `lib/utils/plugins.ts`                   |
 | **Updates**            | Auto-update with stable/canary channels | `app/auto-updater.ts`                                      |
@@ -416,7 +416,7 @@ flowchart TB
     subgraph External["External Dependencies"]
         Electron40["Electron 40.2.1"]
         NodePTY["node-pty"]
-        XtermJS5["xterm.js 5.3.0"]
+        XtermJS5["@xterm/xterm 5.5.0"]
         NPMRegistry["NPM Registry"]
     end
     
@@ -556,7 +556,7 @@ ______________________________________________________________________
 | ---------------- | -------------- | -------------------- |
 | Velocetty (base) | 4.0.0-canary.5 | Fork of Hyper canary |
 | Electron         | 40.2.1         | Runtime framework    |
-| xterm.js         | 5.3.0          | Terminal emulation   |
+| @xterm/xterm     | 5.5.0          | Terminal emulation   |
 | React            | 19.2.4         | UI framework         |
 | TypeScript       | 5.4.5          | Development language |
 
@@ -646,12 +646,12 @@ codebase.
 
 ##### Dependencies
 
-| Dependency Type              | Details                                                            |
-| ---------------------------- | ------------------------------------------------------------------ |
-| **Prerequisite Features**    | None (foundational feature)                                        |
-| **System Dependencies**      | node-pty native module, operating system PTY support               |
-| **External Dependencies**    | xterm.js 5.3.0, xterm-addon-webgl 0.16.0, xterm-addon-canvas 0.5.0 |
-| **Integration Requirements** | Electron IPC bridge (`app/rpc.ts`), Redux store for session state  |
+| Dependency Type              | Details                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| **Prerequisite Features**    | None (foundational feature)                                              |
+| **System Dependencies**      | node-pty native module, operating system PTY support                     |
+| **External Dependencies**    | @xterm/xterm 5.5.0, @xterm/addon-webgl 0.18.0, @xterm/addon-canvas 0.7.0 |
+| **Integration Requirements** | Electron IPC bridge (`app/rpc.ts`), Redux store for session state        |
 
 ______________________________________________________________________
 
@@ -702,7 +702,7 @@ ______________________________________________________________________
 | **Overview**          | Search functionality within terminal scrollback buffer with support for case sensitivity, whole word matching, and regular expressions |
 | **Business Value**    | Improves developer productivity by enabling quick location of command output, error messages, and log entries                          |
 | **User Benefits**     | Find text in terminal history, navigate search results, filter with regex patterns                                                     |
-| **Technical Context** | Implemented via `xterm-addon-search` 0.13.0 with overlay component in `lib/components/searchBox.tsx`                                   |
+| **Technical Context** | Implemented via `@xterm/addon-search` 0.15.0 with overlay component in `lib/components/searchBox.tsx`                                  |
 
 ##### Dependencies (2.1.3 In-terminal search)
 
@@ -710,7 +710,7 @@ ______________________________________________________________________
 | ---------------------------- | ---------------------------------------------------------------------- |
 | **Prerequisite Features**    | F-001 (Terminal Emulation Core)                                        |
 | **System Dependencies**      | None                                                                   |
-| **External Dependencies**    | xterm-addon-search 0.13.0                                              |
+| **External Dependencies**    | @xterm/addon-search 0.15.0                                             |
 | **Integration Requirements** | Redux actions in `lib/actions/sessions.ts` for search state management |
 
 ______________________________________________________________________
@@ -980,7 +980,7 @@ ______________________________________________________________________
 | ---------------------------- | ------------------------------------- |
 | **Prerequisite Features**    | F-001 (Terminal Emulation Core)       |
 | **System Dependencies**      | GPU for WebGL acceleration            |
-| **External Dependencies**    | xterm-addon-webgl 0.16.0              |
+| **External Dependencies**    | @xterm/addon-webgl 0.18.0             |
 | **Integration Requirements** | Custom Redux middleware configuration |
 
 ______________________________________________________________________
@@ -1507,10 +1507,10 @@ ______________________________________________________________________
 | -------------- | ---------------------------------------- | ----------------- |
 | F-001-RQ-001   | Session Manager, node-pty                | Electron IPC      |
 | F-001-RQ-002   | xterm.js, Term Component                 | React, Redux      |
-| F-001-RQ-005   | xterm-addon-webgl                        | GPU driver        |
+| F-001-RQ-005   | @xterm/addon-webgl                       | GPU driver        |
 | F-002-RQ-001   | Tabs Component, Term Groups Reducer      | Redux             |
 | F-002-RQ-003   | SplitPane Component, Term Groups Actions | React             |
-| F-003-RQ-002   | xterm-addon-search, SearchBox Component  | xterm.js          |
+| F-003-RQ-002   | @xterm/addon-search, SearchBox Component | xterm.js          |
 | F-004-RQ-001   | Config Module, JSON Schema               | File system       |
 | F-004-RQ-004   | Chokidar, Config Module                  | File system       |
 | F-005-RQ-001   | Plugin Loader, Extensions Registry       | Node.js modules   |
@@ -1597,13 +1597,13 @@ ______________________________________________________________________
 
 - Redux 5.0.1
 
-- xterm.js 5.3.0
+- @xterm/xterm 5.5.0
 
-- xterm-addon-webgl 0.16.0
+- @xterm/addon-webgl 0.18.0
 
-- xterm-addon-canvas 0.5.0
+- @xterm/addon-canvas 0.7.0
 
-- xterm-addon-search 0.13.0
+- @xterm/addon-search 0.15.0
 
 - node-pty (native PTY module)
 
@@ -1829,21 +1829,21 @@ bounded by a two-second timeout and is cancelled on hide or close.
 ```mermaid
 flowchart TB
     subgraph XtermCore["xterm.js Core"]
-        Terminal["Terminal Instance<br/>xterm 5.3.0"]
+        Terminal["Terminal Instance<br/>@xterm/xterm 5.5.0"]
     end
     
     subgraph Renderers["Rendering Layer"]
-        WebGLAddon["WebGL Renderer<br/>xterm-addon-webgl 0.16.0"]
-        CanvasAddon["Canvas Renderer<br/>xterm-addon-canvas 0.5.0"]
+        WebGLAddon["WebGL Renderer<br/>@xterm/addon-webgl 0.18.0"]
+        CanvasAddon["Canvas Renderer<br/>@xterm/addon-canvas 0.7.0"]
     end
     
     subgraph Features["Feature Addons"]
-        FitAddon["Fit Addon 0.8.0"]
-        SearchAddon["Search Addon 0.13.0"]
-        WebLinksAddon["Web Links Addon 0.9.0"]
-        ImageAddon["Image Addon 0.5.0"]
-        LigaturesAddon["Ligatures Addon 0.7.0"]
-        UnicodeAddon["Unicode11 Addon 0.6.0"]
+        FitAddon["@xterm/addon-fit 0.10.0"]
+        SearchAddon["@xterm/addon-search 0.15.0"]
+        WebLinksAddon["@xterm/addon-web-links 0.11.0"]
+        ImageAddon["@xterm/addon-image 0.8.0"]
+        LigaturesAddon["@xterm/addon-ligatures 0.9.0"]
+        UnicodeAddon["@xterm/addon-unicode11 0.8.0"]
     end
     
     XtermCore --> Renderers
@@ -1853,9 +1853,12 @@ flowchart TB
 
 ### xterm.js core
 
-| Package | Version | Purpose                               |
-| ------- | ------- | ------------------------------------- |
-| `xterm` | 5.3.0   | Full terminal emulation (VT100/xterm) |
+[ADR 018](adrs/adr-0018-scoped-xterm-55.md) records the scoped 5.5 package
+decision. These versions match the application lockfile at this checkpoint.
+
+| Package        | Version | Purpose                               |
+| -------------- | ------- | ------------------------------------- |
+| `@xterm/xterm` | 5.5.0   | Full terminal emulation (VT100/xterm) |
 
 **Selection Justification**: xterm.js is the industry-standard terminal
 emulation library for web applications, powering VS Code, Hyper, Tabby, and
@@ -1873,27 +1876,25 @@ numerous other terminal interfaces. It provides:
 
 #### Rendering addons
 
-| Package              | Version | Purpose                            | Constraint                                        |
-| -------------------- | ------- | ---------------------------------- | ------------------------------------------------- |
-| `xterm-addon-webgl`  | 0.16.0  | Hardware-accelerated GPU rendering | **Maximum 16 simultaneous WebGL contexts**        |
-| `xterm-addon-canvas` | 0.5.0   | Canvas-based fallback renderer     | Used when WebGL unavailable or contexts exhausted |
+| Package               | Version | Purpose                            | Constraint                                        |
+| --------------------- | ------- | ---------------------------------- | ------------------------------------------------- |
+| `@xterm/addon-webgl`  | 0.18.0  | Hardware-accelerated GPU rendering | Shared pool for visible panes                     |
+| `@xterm/addon-canvas` | 0.7.0   | Canvas-based fallback renderer     | Used when WebGL unavailable or contexts exhausted |
 
-**Critical Constraint**: The WebGL renderer is limited to 16 simultaneous
-terminal contexts. This browser-level limitation means that when viewing more
-than 16 terminals simultaneously, some terminals must fall back to the canvas
-renderer. Velocetty should prioritize WebGL allocation to visible panes rather
-than using first-come-first-served allocation.
+The renderer shares a WebGL context pool across visible panes. The
+`webGLRendererMaxContexts` setting controls its capacity. A pane that loses a
+context falls back to Canvas. The package migration retains Unicode 11.
 
 ##### Feature addons
 
-| Package                 | Version | Purpose                                    |
-| ----------------------- | ------- | ------------------------------------------ |
-| `xterm-addon-fit`       | 0.8.0   | Automatic terminal sizing to container     |
-| `xterm-addon-search`    | 0.13.0  | In-terminal text search with regex support |
-| `xterm-addon-web-links` | 0.9.0   | Clickable URL detection and handling       |
-| `xterm-addon-image`     | 0.5.0   | Terminal image protocol support            |
-| `xterm-addon-ligatures` | 0.7.0   | Programming font ligature rendering        |
-| `xterm-addon-unicode11` | 0.6.0   | Unicode 11 character width support         |
+| Package                  | Version | Purpose                                    |
+| ------------------------ | ------- | ------------------------------------------ |
+| `@xterm/addon-fit`       | 0.10.0  | Automatic terminal sizing to container     |
+| `@xterm/addon-search`    | 0.15.0  | In-terminal text search with regex support |
+| `@xterm/addon-web-links` | 0.11.0  | Clickable URL detection and handling       |
+| `@xterm/addon-image`     | 0.8.0   | Terminal image protocol support            |
+| `@xterm/addon-ligatures` | 0.9.0   | Programming font ligature rendering        |
+| `@xterm/addon-unicode11` | 0.8.0   | Unicode 11 character width support         |
 
 **Rendering Architecture Note**: xterm.js renders terminal output to a canvas
 element, not a DOM structure. This means plugins cannot directly manipulate
@@ -1965,15 +1966,15 @@ Root Dependencies (package.json):
 ├── react-redux: 9.2.0
 ├── redux: 5.0.1
 ├── redux-thunk: 3.1.0
-├── xterm: 5.3.0
-├── xterm-addon-canvas: 0.5.0
-├── xterm-addon-fit: 0.8.0
-├── xterm-addon-image: 0.5.0
-├── xterm-addon-ligatures: 0.7.0
-├── xterm-addon-search: 0.13.0
-├── xterm-addon-unicode11: 0.6.0
-├── xterm-addon-web-links: 0.9.0
-└── xterm-addon-webgl: 0.16.0
+├── @xterm/xterm: 5.5.0
+├── @xterm/addon-canvas: 0.7.0
+├── @xterm/addon-fit: 0.10.0
+├── @xterm/addon-image: 0.8.0
+├── @xterm/addon-ligatures: 0.9.0
+├── @xterm/addon-search: 0.15.0
+├── @xterm/addon-unicode11: 0.8.0
+├── @xterm/addon-web-links: 0.11.0
+└── @xterm/addon-webgl: 0.18.0
 ```
 
 #### 3.3.3 Runtime package dependencies
@@ -2383,7 +2384,7 @@ flowchart TB
         Electron["Electron 40.2.1"]
         React["React 19.2.4"]
         Redux["Redux 5.0.1"]
-        Xterm["xterm.js 5.3.0"]
+        Xterm["@xterm/xterm 5.5.0"]
         NodePTY["node-pty 1.1.0"]
     end
     
@@ -2431,7 +2432,7 @@ flowchart TB
 | **Application Shell**  | Electron 40.2.1                                                               | Cross-platform desktop framework                        |
 | **Main Process**       | Node.js/TypeScript, node-pty                                                  | OS integration, PTY management                          |
 | **Renderer Process**   | React 19.2.4, Redux 5.0.1                                                     | UI components, state management                         |
-| **Terminal Rendering** | xterm.js 5.3.0 + WebGL addon                                                  | Terminal emulation and display                          |
+| **Terminal Rendering** | @xterm/xterm 5.5.0 + WebGL addon                                              | Terminal emulation and display                          |
 | **Build System**       | esbuild 0.25.12, tsgo 7.0.0-dev.20260128.1, node-gyp 10.x, node-gyp-build 4.x | Module bundling, type safety, native module compilation |
 | **Distribution**       | electron-builder 24.13.3                                                      | Cross-platform packaging                                |
 
@@ -2447,12 +2448,12 @@ flowchart TB
 
 #### 3.8.3 Technical debt and future considerations
 
-| Item                           | Priority | Description                                               |
-| ------------------------------ | -------- | --------------------------------------------------------- |
-| **Electron Upgrade**           | Critical | Electron 40 baseline adopted; keep patch releases current |
-| **xterm.js Package Migration** | Medium   | Migrate from `xterm` to scoped `@xterm/*` packages        |
-| **IPC Modernization**          | Medium   | Replace `@electron/remote` with explicit IPC              |
-| **Plugin Sandboxing**          | Low      | Investigate capability-based plugin permissions           |
+| Item                               | Priority | Description                                               |
+| ---------------------------------- | -------- | --------------------------------------------------------- |
+| **Electron Upgrade**               | Critical | Electron 40 baseline adopted; keep patch releases current |
+| **xterm.js package compatibility** | Medium   | Keep the core and add-ons on one scoped package family    |
+| **IPC Modernization**              | Medium   | Replace `@electron/remote` with explicit IPC              |
+| **Plugin Sandboxing**              | Low      | Investigate capability-based plugin permissions           |
 
 ______________________________________________________________________
 
@@ -2498,7 +2499,7 @@ ______________________________________________________________________
 | Source                 | Information Retrieved                                      |
 | ---------------------- | ---------------------------------------------------------- |
 | Electron Documentation | Electron 40 release/runtime compatibility details          |
-| npm Registry           | xterm.js 5.3.0 current status, package deprecation notices |
+| npm Registry           | Historical xterm.js 5.3.0 baseline and deprecation notices |
 | xterm.js GitHub        | Package migration to @xterm/* scoped packages              |
 
 ## 4. Process flowchart
@@ -3135,8 +3136,8 @@ flowchart TB
 
 #### 4.3.2 In-terminal search flow
 
-The search feature integrates xterm-addon-search with a React overlay component
-for text search within the terminal scrollback buffer.
+The search feature integrates `@xterm/addon-search` with a React overlay for
+text search within the terminal scrollback buffer.
 
 ```mermaid
 flowchart TB
@@ -3161,7 +3162,7 @@ flowchart TB
     end
     
     subgraph ResultHandling["Result Handling"]
-        AddonSearch["xterm-addon-search<br/>Scans Buffer"]
+        AddonSearch["@xterm/addon-search<br/>Scans Buffer"]
         MatchFound{{"Match<br/>Found?"}}
         HighlightMatch["Highlight Match<br/>in Terminal"]
         ScrollToMatch["Scroll Terminal<br/>to Match"]
@@ -4081,19 +4082,19 @@ flowchart TB
 
 #### 5.1.2 Core components table
 
-| Component Name                                            | Primary Responsibility                                     | Key Dependencies                                  | Integration Points                        |
-| --------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
-| Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing   | `@electron/remote`, config module, plugins module | IPC bridge, OS event handlers             |
-| Configuration System (`app/config/`)                      | JSON config loading, schema validation, hot-reload         | chokidar, electron-store, fs-extra                | Plugin decoration, renderer bridge        |
-| Session Manager (`app/session.ts`)                        | PTY lifecycle and shell spawning                           | node-pty 1.1.0                                    | RPC to renderer, plugin env hooks         |
-| PTY Data Batcher (`app/session-data-batcher.ts`)          | UTF-8 decoding and IPC batching                            | StringDecoder                                     | Session output channel                    |
-| RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                      | Electron ipcMain/ipcRenderer, uuid                | All cross-process communication           |
-| Plugin Manager (`app/plugins.ts`, `lib/utils/plugins.ts`) | Extension loading, decoration, lifecycle hooks             | electron-store, Module._load patching             | Both processes, all extensible components |
-| Redux Store (`lib/store/`)                                | Centralized renderer state management                      | Redux 5.0.1, redux-thunk, seamless-immutable      | React containers, plugin middleware       |
-| Terminal Component (`lib/components/term.tsx`)            | xterm.js hosting, addon management, WebGL/Canvas rendering | xterm.js 5.3.0, WebGL/Canvas addons               | Redux state, session data stream          |
-| UI Components (`lib/components/`)                         | React component tree for terminal UI                       | React 19.2.4, styled-jsx                          | Redux containers, plugin decoration       |
-| CLI Tool (`cli/`)                                         | Plugin management, application launching                   | args, got, npm registry                           | Config file, npm ecosystem                |
-| Menu System (`app/menus/`)                                | Application and context menus                              | Electron Menu API, keymaps                        | Command dispatcher, config system         |
+| Component Name                                            | Primary Responsibility                                         | Key Dependencies                                  | Integration Points                        |
+| --------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
+| Main Process Entry (`app/index.mts`)                      | Electron initialization, window lifecycle, event routing       | `@electron/remote`, config module, plugins module | IPC bridge, OS event handlers             |
+| Configuration System (`app/config/`)                      | JSON config loading, schema validation, hot-reload             | chokidar, electron-store, fs-extra                | Plugin decoration, renderer bridge        |
+| Session Manager (`app/session.ts`)                        | PTY lifecycle and shell spawning                               | node-pty 1.1.0                                    | RPC to renderer, plugin env hooks         |
+| PTY Data Batcher (`app/session-data-batcher.ts`)          | UTF-8 decoding and IPC batching                                | StringDecoder                                     | Session output channel                    |
+| RPC Bridge (`app/rpc.ts`, `lib/utils/rpc.ts`)             | Typed bidirectional IPC communication                          | Electron ipcMain/ipcRenderer, uuid                | All cross-process communication           |
+| Plugin Manager (`app/plugins.ts`, `lib/utils/plugins.ts`) | Extension loading, decoration, lifecycle hooks                 | electron-store, Module._load patching             | Both processes, all extensible components |
+| Redux Store (`lib/store/`)                                | Centralized renderer state management                          | Redux 5.0.1, redux-thunk, seamless-immutable      | React containers, plugin middleware       |
+| Terminal Component (`lib/components/term.tsx`)            | @xterm/xterm hosting, addon management, WebGL/Canvas rendering | @xterm/xterm 5.5.0, WebGL/Canvas addons           | Redux state, session data stream          |
+| UI Components (`lib/components/`)                         | React component tree for terminal UI                           | React 19.2.4, styled-jsx                          | Redux containers, plugin decoration       |
+| CLI Tool (`cli/`)                                         | Plugin management, application launching                       | args, got, npm registry                           | Config file, npm ecosystem                |
+| Menu System (`app/menus/`)                                | Application and context menus                                  | Electron Menu API, keymaps                        | Command dispatcher, config system         |
 
 #### 5.1.3 Data flow description
 
@@ -4482,23 +4483,23 @@ flowchart TB
 
 **Technologies and Frameworks**:
 
-- xterm.js 5.3.0 (core terminal emulation)
+- @xterm/xterm 5.5.0 (core terminal emulation)
 
-- xterm-addon-webgl 0.16.0 (GPU-accelerated rendering)
+- @xterm/addon-webgl 0.18.0 (GPU-accelerated rendering)
 
-- xterm-addon-canvas 0.5.0 (fallback renderer)
+- @xterm/addon-canvas 0.7.0 (fallback renderer)
 
-- xterm-addon-fit 0.8.0 (automatic sizing)
+- @xterm/addon-fit 0.10.0 (automatic sizing)
 
-- xterm-addon-search 0.13.0 (in-terminal search)
+- @xterm/addon-search 0.15.0 (in-terminal search)
 
-- xterm-addon-web-links 0.9.0 (clickable URLs)
+- @xterm/addon-web-links 0.11.0 (clickable URLs)
 
-- xterm-addon-image 0.5.0 (image display support)
+- @xterm/addon-image 0.8.0 (image display support)
 
-- xterm-addon-ligatures 0.7.0 (font ligature support)
+- @xterm/addon-ligatures 0.9.0 (font ligature support)
 
-- xterm-addon-unicode11 0.6.0 (Unicode support)
+- @xterm/addon-unicode11 0.8.0 (Unicode support)
 
 **Addon Loading Sequence**:
 
@@ -4684,7 +4685,7 @@ ______________________________________________________________________
 | Process Model     | Main/Renderer split  | Security isolation, native access in main, web UI in renderer           | IPC overhead, state synchronization complexity                                     |
 | UI Framework      | React 19.2.4         | Component composition model enables plugin decoration pattern           | Bundle size, rendering overhead vs. native UI                                      |
 | State Management  | Redux 5.0.1          | Predictable state, plugin middleware integration, time-travel debugging | Boilerplate, performance overhead for high-frequency updates                       |
-| Terminal Engine   | xterm.js 5.3.0       | Mature ecosystem, WebGL support, addon architecture                     | Browser-based limitations, no native text rendering                                |
+| Terminal Engine   | @xterm/xterm 5.5.0   | Mature ecosystem, WebGL support, addon architecture                     | Browser-based limitations, no native text rendering                                |
 | IPC Optimization  | Custom data batching | Reduce serialization overhead, align with frame timing                  | Added complexity, latency tradeoff                                                 |
 | Plugin Model      | Full trust execution | Maximum extensibility, React/Redux composition                          | Security risk, no sandboxing                                                       |
 
@@ -9615,17 +9616,17 @@ The user interface follows several core principles:
 The renderer process UI layer utilizes a modern JavaScript component
 architecture:
 
-| Technology             | Version | Purpose                                     | Justification                                   |
-| ---------------------- | ------- | ------------------------------------------- | ----------------------------------------------- |
-| **Electron**           | 40.2.1  | Application shell (Chromium 144.0.7559.111) | Cross-platform desktop integration              |
-| **React**              | 19.2.4  | Component-based UI framework                | Enables plugin decoration pattern               |
-| **Redux**              | 5.0.1   | Centralized state management                | Predictable state for complex multi-session UI  |
-| **styled-jsx**         | 5.1.2   | Scoped CSS-in-JS styling                    | Component-local styles without global conflicts |
-| **xterm.js**           | 5.3.0   | Terminal emulation engine                   | Industry-standard terminal rendering            |
-| **xterm-addon-webgl**  | 0.16.0  | GPU-accelerated rendering                   | High-performance terminal output                |
-| **xterm-addon-canvas** | 0.5.0   | Fallback renderer                           | Compatibility when WebGL unavailable            |
-| **Mousetrap**          | Fork    | Keyboard shortcut handling                  | Platform-aware key binding                      |
-| **reselect**           | 4.1.8   | Memoized Redux selectors                    | Performance optimization for derived state      |
+| Technology              | Version | Purpose                                     | Justification                                   |
+| ----------------------- | ------- | ------------------------------------------- | ----------------------------------------------- |
+| **Electron**            | 40.2.1  | Application shell (Chromium 144.0.7559.111) | Cross-platform desktop integration              |
+| **React**               | 19.2.4  | Component-based UI framework                | Enables plugin decoration pattern               |
+| **Redux**               | 5.0.1   | Centralized state management                | Predictable state for complex multi-session UI  |
+| **styled-jsx**          | 5.1.2   | Scoped CSS-in-JS styling                    | Component-local styles without global conflicts |
+| **@xterm/xterm**        | 5.5.0   | Terminal emulation engine                   | Industry-standard terminal rendering            |
+| **@xterm/addon-webgl**  | 0.18.0  | GPU-accelerated rendering                   | High-performance terminal output                |
+| **@xterm/addon-canvas** | 0.7.0   | Fallback renderer                           | Compatibility when WebGL unavailable            |
+| **Mousetrap**           | Fork    | Keyboard shortcut handling                  | Platform-aware key binding                      |
+| **reselect**            | 4.1.8   | Memoized Redux selectors                    | Performance optimization for derived state      |
 
 ______________________________________________________________________
 
@@ -11536,22 +11537,22 @@ versions used in Velocetty:
 | TypeScript       | 5.4.5          | Primary development language   | `package.json`     |
 | React            | 19.2.4         | UI component framework         | `package.json`     |
 | Redux            | 5.0.1          | State management library       | `package.json`     |
-| xterm.js         | 5.3.0          | Terminal emulation library     | `package.json`     |
+| @xterm/xterm     | 5.5.0          | Terminal emulation library     | `package.json`     |
 | esbuild          | 0.25.12        | Module bundler                 | `package.json`     |
 | electron-builder | 24.13.3        | Application packaging tool     | `package.json`     |
 
 #### 9.1.2 xterm.js addon versions
 
-| Addon                 | Version | Purpose                         |
-| --------------------- | ------- | ------------------------------- |
-| xterm-addon-webgl     | 0.16.0  | GPU-accelerated WebGL rendering |
-| xterm-addon-canvas    | 0.5.0   | Canvas fallback renderer        |
-| xterm-addon-fit       | 0.8.0   | Automatic terminal sizing       |
-| xterm-addon-search    | 0.13.0  | In-terminal text search         |
-| xterm-addon-web-links | 0.9.0   | Clickable URL detection         |
-| xterm-addon-image     | 0.5.0   | Image display support           |
-| xterm-addon-ligatures | 0.7.0   | Font ligature rendering         |
-| xterm-addon-unicode11 | 0.6.0   | Unicode 11 support              |
+| Addon                  | Version | Purpose                         |
+| ---------------------- | ------- | ------------------------------- |
+| @xterm/addon-webgl     | 0.18.0  | GPU-accelerated WebGL rendering |
+| @xterm/addon-canvas    | 0.7.0   | Canvas fallback renderer        |
+| @xterm/addon-fit       | 0.10.0  | Automatic terminal sizing       |
+| @xterm/addon-search    | 0.15.0  | In-terminal text search         |
+| @xterm/addon-web-links | 0.11.0  | Clickable URL detection         |
+| @xterm/addon-image     | 0.8.0   | Image display support           |
+| @xterm/addon-ligatures | 0.9.0   | Font ligature rendering         |
+| @xterm/addon-unicode11 | 0.8.0   | Unicode 11 support              |
 
 #### 9.1.3 WebGL context constraints
 
@@ -11624,7 +11625,7 @@ flowchart TB
     end
     
     subgraph Implementation["xterm.js Implementation"]
-        Core["xterm.js Core<br/>v5.3.0"]
+        Core["@xterm/xterm<br/>5.5.0"]
         EscSeq["Escape Sequence Parser"]
         SGR["SGR (Select Graphic Rendition)<br/>Color & formatting"]
         CSI["CSI (Control Sequence Introducer)<br/>Cursor & screen control"]

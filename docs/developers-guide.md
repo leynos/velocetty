@@ -1448,6 +1448,22 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
+For the 5.5 checkpoint, `rendererExternalRequireMap` in
+`build/esbuild/constants.ts` maps the scoped `@xterm/*` renderer externals to
+their installed entry points. In `bin/snapshot-modules.mjs`,
+`snapshotRuntimeModules` includes `@xterm/addon-unicode11`.
+`snapshotOptionalModules` lists the core and the Canvas, fit, image, search,
+web links and WebGL add-ons. The renderer imports `@xterm/addon-ligatures`
+separately. Keep legacy `xterm` and `xterm-addon-*` names out of the runtime
+dependencies, renderer aliases and snapshot lists. Run
+`bun test test/unit/xterm-package-family.test.ts` to check the package family
+and renderer aliases.
+
+Plug-ins must import terminal types from `@xterm/xterm` and add-on types from
+the matching `@xterm/addon-*` packages. See the
+[4.0.0 migration note](migration-xterm-5.5.md) and
+[ADR 018](adrs/adr-0018-scoped-xterm-55.md).
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build
@@ -1995,6 +2011,21 @@ disposable profile to check Bash startup, PTY resize and shell exit.
   timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
 )
 ```
+
+#### Scoped 5.5 add-ons
+
+`test/runtime-smoke/addons.ts` checks the application's 5.5 Canvas renderer. It
+requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
+binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
+the Linux fast lane.
+
+```bash
+bun run test:e2e:prepare
+bun run test:e2e:runtime-smoke
+```
+
+See the [scoped add-on procedure](xterm-runtime-smoke.md#scoped-55-checkpoint)
+for the checks and their limits.
 
 #### Rapid PTY redraws
 

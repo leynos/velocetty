@@ -296,6 +296,21 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
+## Terminal rendering in 4.0.0
+
+Velocetty uses xterm.js 5.5 with Canvas as the fallback for WebGL. Plug-in
+authors should follow the [4.0.0 migration note](migration-xterm-5.5.md) when
+updating terminal and add-on imports.
+
+### Current limits for styled text
+
+On Canvas with Unicode 11 selected, changing the text colour between `A` and
+U+0600 (Arabic Number Sign) can shift the following text one column to the
+right. In the measured example, xterm.js 5.3 left the cursor in column 2 and
+5.5 left it in column 3. Without the colour change, both left it in column 2.
+See
+[the width comparison in #419](https://github.com/leynos/velocetty/pull/419).
+
 ## Keyboard shortcuts
 
 Keyboard shortcuts are stored in `keybindings.json5`, separately from the rest
