@@ -1,5 +1,6 @@
 /** @file Exercise pane attribution and explicit clipboard consent without accessing system data. */
 import {expect, test} from 'bun:test';
+import {OSC52_PROMPT_TIMEOUT_MS} from '../../lib/utils/osc52';
 import {createClipboardPresenter} from '../../lib/utils/osc52-prompt';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
@@ -11,7 +12,7 @@ function pane() {
 
 test('a second pane cannot cover a pending clipboard decision after the rate limit expires', async () => {
   const cleanup = await setupHappyDom();
-  const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}});
+  const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}}, OSC52_PROMPT_TIMEOUT_MS);
   const lifetime = new AbortController();
   try {
     const source = pane();
@@ -32,7 +33,7 @@ test('a second pane cannot cover a pending clipboard decision after the rate lim
 for (const choice of ['Deny', 'Send once']) {
   test(`clipboard decision applies once for ${choice}`, async () => {
     const cleanup = await setupHappyDom();
-    const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}});
+    const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}}, OSC52_PROMPT_TIMEOUT_MS);
     const lifetime = new AbortController();
     try {
       const pending = confirmClipboardRead(pane(), lifetime.signal);
@@ -52,7 +53,7 @@ for (const choice of ['Deny', 'Send once']) {
 
 test('background panes cannot prompt or complete an old decision after losing focus', async () => {
   const cleanup = await setupHappyDom();
-  const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}});
+  const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}}, OSC52_PROMPT_TIMEOUT_MS);
   const lifetime = new AbortController();
   try {
     let active = false;
@@ -78,15 +79,18 @@ test('the timer denies an unanswered request after ten seconds and removes the d
   const timer = Promise.withResolvers<() => void>();
   let delayMs = 0;
   let cancelled = false;
-  const present = createClipboardPresenter({
-    schedule: (deny, delay) => {
-      delayMs = delay;
-      timer.resolve(deny);
-      return () => {
-        cancelled = true;
-      };
-    }
-  });
+  const present = createClipboardPresenter(
+    {
+      schedule: (deny, delay) => {
+        delayMs = delay;
+        timer.resolve(deny);
+        return () => {
+          cancelled = true;
+        };
+      }
+    },
+    OSC52_PROMPT_TIMEOUT_MS
+  );
   try {
     const decision = present(pane(), lifetime.signal);
     const expire = await timer.promise;

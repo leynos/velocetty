@@ -1451,6 +1451,32 @@ Example pattern:
 
 
 
+### OSC 52 remote clipboard
+
+OSC 52 clipboard access uses a dedicated renderer-to-main-process boundary.
+When renderer isolation is enabled, plug-ins that depend on Node integration or
+Electron remote access must move those operations to dedicated bridge commands.
+The renderer receives no general clipboard or Node capability.
+
+`shared/src/types/clipboard.ts` defines the typed clipboard IPC group. The
+restricted command `clipboard.getSessionOsc52Mode(uid)` returns only `off`,
+`write`, or `ask`. The main process resolves the UID within the sending window,
+checks that the session's profile still exists, and returns `off` if any lookup
+fails.
+
+Each terminal pane registers its own OSC 52 policy with narrow ports for the
+current mode, consent, host clipboard reads and writes, diagnostics, and
+replies. `lib/utils/osc52.ts` owns the policy and consumes protocol-independent
+values. `lib/utils/osc52-protocol.ts` owns request parsing, bounded UTF-8 and
+base64 conversion, and wire framing. `lib/utils/osc52-prompt.ts` presents a
+cancellable decision inside the requesting pane.
+
+Replies return through the transport with the UID of the pane that originated
+the request. The reply never follows the currently selected session. Logs and
+diagnostics use fixed reason codes and counters. Clipboard text, session IDs,
+profile names, and exception messages do not enter diagnostic output.
+
+
 ### Plugin settings persistence
 
 

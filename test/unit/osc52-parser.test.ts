@@ -3,11 +3,19 @@ import type {Terminal} from '@xterm/xterm';
 import {expect, test} from 'bun:test';
 
 import {paneClipboard, promptLimiter, type ClipboardMode} from '../../lib/utils/osc52';
+import {decode, encode, formatReply, parseRequest} from '../../lib/utils/osc52-protocol';
+import type {ClipboardReply} from '../../lib/utils/osc52-types';
 import {setupHappyDom} from '../testUtils/happy-dom';
+
+const protocol = {decode, encode, parseRequest};
+
+test('formats a domain reply as OSC 52 only at the protocol boundary', () => {
+  expect(formatReply({selector: 'c', payload: 'Zml4dHVyZQ=='})).toBe('\x1B]52;c;Zml4dHVyZQ==\x1B\\');
+});
 
 type ParserHarness = Readonly<{
   writes: string[];
-  replies: string[];
+  replies: ClipboardReply[];
   readCount: () => number;
   confirmCount: () => number;
   writeOsc: (request: string) => Promise<void>;
@@ -29,11 +37,12 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
   const {Terminal: XtermTerminal} = await import('@xterm/xterm');
   const terminal: Terminal = new XtermTerminal({cols: 20, rows: 2, allowProposedApi: true});
   const writes: string[] = [];
-  const replies: string[] = [];
+  const replies: ClipboardReply[] = [];
   let reads = 0;
   let confirmations = 0;
   const pane = paneClipboard(
     {
+      ...protocol,
       mode: async () => mode(),
       confirmRead: (signal) => {
         confirmations++;
@@ -46,7 +55,7 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
       write: async (text) => {
         writes.push(text);
       },
-      reply: (data) => replies.push(data),
+      reply: (reply) => replies.push(reply),
       now: () => 0
     },
     promptLimiter()
@@ -108,7 +117,7 @@ const consentScenarios = [
     readText: 'fixture',
     expectedConfirmations: 1,
     expectedReads: 1,
-    expectedReplies: ['\x1B]52;c;Zml4dHVyZQ==\x1B\\']
+    expectedReplies: [{selector: 'c', payload: 'Zml4dHVyZQ=='}]
   }
 ] as const;
 

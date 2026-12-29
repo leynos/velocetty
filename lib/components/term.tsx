@@ -37,8 +37,10 @@ import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
 import {useTranslation} from '../hooks/use-translation';
-import {paneClipboard, promptLimiter} from '../utils/osc52';
+import {paneClipboard, promptLimiter, OSC52_PROMPT_TIMEOUT_MS} from '../utils/osc52';
 import {createClipboardPresenter} from '../utils/osc52-prompt';
+import {createClipboardDiagnostics} from '../utils/osc52-diagnostics';
+import {decode, encode, formatReply, parseRequest} from '../utils/osc52-protocol';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
@@ -62,12 +64,18 @@ import '@xterm/xterm/css/xterm.css';
 const {shell} = electron;
 // One renderer owns the consent budget across all its panes.
 const requestClipboardConsent = promptLimiter();
-const confirmClipboardRead = createClipboardPresenter({
-  schedule: (deny, delay) => {
-    const id = globalThis.setTimeout(deny, delay);
-    return () => globalThis.clearTimeout(id);
-  }
+const clipboardDiagnostics = createClipboardDiagnostics((reason, count) => {
+  console.warn('OSC 52', reason, count);
 });
+const confirmClipboardRead = createClipboardPresenter(
+  {
+    schedule: (deny, delay) => {
+      const id = globalThis.setTimeout(deny, delay);
+      return () => globalThis.clearTimeout(id);
+    }
+  },
+  OSC52_PROMPT_TIMEOUT_MS
+);
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
@@ -409,17 +417,18 @@ export default class Term extends React.PureComponent<
       this.props.isTermActive && this.props.isActiveRootGroup && !this.props.isSettingsSurfaceActive;
     const clipboard = paneClipboard(
       {
+        parseRequest,
+        decode,
+        encode,
         mode: () => transport.invoke('clipboard.getSessionOsc52Mode', asSessionId(props.uid)),
         now: () => clock.now(),
         isActive,
-        report: (reason) => {
-          if (reason === 'port-failure') console.warn('OSC 52', reason);
-        },
+        report: clipboardDiagnostics.report,
         confirmRead: (signal) => confirmClipboardRead({container: this.termWrapperRef, isActive}, signal),
         read: () => transport.invoke('clipboard.readText'),
         write: (text) => transport.invoke('clipboard.writeText', text),
         // Keep private replies out of Redux action history and never target a fallback session.
-        reply: (data) => transport.emit('data', {uid: asSessionId(props.uid), data})
+        reply: (reply) => transport.emit('data', {uid: asSessionId(props.uid), data: formatReply(reply)})
       },
       requestClipboardConsent
     );

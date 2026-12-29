@@ -1,35 +1,11 @@
 /**
- * @file Parse and encode bounded OSC 52 clipboard protocol values.
- * This module is pure apart from platform UTF-8 and base64 primitives; it
- * returns finite reason codes so policy can fail closed without retaining data.
+ * @file Parse, encode, and frame bounded OSC 52 clipboard values.
+ * This adapter owns UTF-8, base64, and wire-format concerns while policy
+ * consumes the protocol-independent values in `osc52-types.ts`.
  */
+import type {ClipboardFailure, ClipboardReply, ClipboardRequest, ClipboardResult} from './osc52-types';
 
-/** A finite, payload-free reason reported by OSC 52 policy. */
-export type ClipboardFailure =
-  | 'malformed-request'
-  | 'unsupported-selector'
-  | 'request-too-large'
-  | 'empty-payload'
-  | 'encoded-payload-too-large'
-  | 'invalid-base64'
-  | 'non-canonical-base64'
-  | 'decoded-payload-too-large'
-  | 'invalid-utf8'
-  | 'text-too-large'
-  | 'mode-denied'
-  | 'prompt-rate-limited'
-  | 'prompt-refused'
-  | 'pane-inactive'
-  | 'pane-disposed'
-  | 'port-failure';
-
-/** A successful value or one finite reason for its rejection. */
-export type ClipboardResult<Value> =
-  | Readonly<{ok: true; value: Value}>
-  | Readonly<{ok: false; reason: ClipboardFailure}>;
-
-/** The only OSC 52 selectors the application currently accepts. */
-export type ClipboardRequest = Readonly<{selector: '' | 'c'; payload: string}>;
+export type {ClipboardFailure, ClipboardReply, ClipboardRequest, ClipboardResult} from './osc52-types';
 
 const maxBytes = 65_536;
 const maxEncoded = Math.ceil(maxBytes / 3) * 4;
@@ -84,3 +60,6 @@ export const encode = (text: string): ClipboardResult<string> => {
   for (const byte of bytes) binary += String.fromCodePoint(byte);
   return success(btoa(binary));
 };
+
+/** Frames an already validated reply for xterm's OSC 52 handler. */
+export const formatReply = ({selector, payload}: ClipboardReply): string => `\x1B]52;${selector};${payload}\x1B\\`;

@@ -1,14 +1,19 @@
 /** @file Clipboard consent, bounds and pane ownership using in-memory ports. */
 import {expect, test} from 'bun:test';
 import {paneClipboard, promptLimiter, type ClipboardMode} from '../../lib/utils/osc52';
+import {decode, encode, parseRequest} from '../../lib/utils/osc52-protocol';
+import type {ClipboardDiagnostic, ClipboardReply} from '../../lib/utils/osc52-types';
+
+const protocol = {decode, encode, parseRequest};
 
 function fixture(mode: ClipboardMode = 'off', confirm = async (_signal: AbortSignal) => true, limit = promptLimiter()) {
-  const replies: string[] = [];
+  const replies: ClipboardReply[] = [];
   const writes: string[] = [];
   let reads = 0;
   let now = 0;
   const pane = paneClipboard(
     {
+      ...protocol,
       mode: async () => mode,
       now: () => now,
       confirmRead: confirm,
@@ -19,7 +24,7 @@ function fixture(mode: ClipboardMode = 'off', confirm = async (_signal: AbortSig
       write: async (text) => {
         writes.push(text);
       },
-      reply: (data) => replies.push(data)
+      reply: (reply) => replies.push(reply)
     },
     limit
   );
@@ -65,7 +70,7 @@ test('only the requesting pane receives an approved reply and prompts are rate l
     limit
   );
   await Promise.all([first.handle('c;?'), second.handle(';?')]);
-  expect(first.replies).toEqual(['\x1B]52;c;w6k=\x1B\\']);
+  expect(first.replies).toEqual([{selector: 'c', payload: 'w6k='}]);
   expect(prompts).toBe(0);
   second.advance();
   await second.handle(';?');
@@ -118,9 +123,10 @@ for (const action of ['revoke', 'dispose'] as const) {
     const started = Promise.withResolvers<void>();
     const result = Promise.withResolvers<string>();
     let mode: ClipboardMode = 'ask';
-    const replies: string[] = [];
+    const replies: ClipboardReply[] = [];
     const pane = paneClipboard(
       {
+        ...protocol,
         mode: async () => mode,
         now: () => 0,
         confirmRead: async () => true,
@@ -129,7 +135,7 @@ for (const action of ['revoke', 'dispose'] as const) {
           return result.promise;
         },
         write: async () => {},
-        reply: (data) => replies.push(data)
+        reply: (reply) => replies.push(reply)
       },
       promptLimiter()
     );
@@ -144,11 +150,13 @@ for (const action of ['revoke', 'dispose'] as const) {
 }
 
 test('inactive requests leave the window budget available and diagnostics omit port data', async () => {
-  const failures: string[] = [];
+  const failures: ClipboardDiagnostic[] = [];
+  let replies = 0;
   let active = false;
   let prompts = 0;
   const pane = paneClipboard(
     {
+      ...protocol,
       mode: async () => 'ask',
       isActive: () => active,
       now: () => 0,
@@ -159,7 +167,9 @@ test('inactive requests leave the window budget available and diagnostics omit p
       read: async () => {
         throw new Error('private fixture');
       },
-      reply: () => failures.push('unexpected reply'),
+      reply: () => {
+        replies++;
+      },
       write: async () => {},
       report: (reason) => failures.push(reason)
     },
@@ -170,5 +180,6 @@ test('inactive requests leave the window budget available and diagnostics omit p
   active = true;
   await pane.handle('c;?');
   expect(prompts).toBe(1);
-  expect(failures).toEqual(['pane-inactive', 'port-failure']);
+  expect(failures).toEqual(['pane-inactive', 'granted', 'port-failure']);
+  expect(replies).toBe(0);
 });

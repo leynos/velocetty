@@ -2,9 +2,10 @@
 import {app, BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
-import type {Osc52Mode} from '@shared/types/clipboard';
 import type {IpcMainWithCommands} from '@shared/types/common';
 import {isString} from './utils/runtime-guards';
+import {createSessionOsc52ModeHandler} from './utils/session-osc52-mode';
+import type {SessionOsc52ModeFailure, SessionOsc52ModePort} from './utils/session-osc52-mode';
 
 import {readClipboardFilePaths} from './utils/clipboard-paths';
 import type {ClipboardItemPort, ClipboardPort, ClipboardPayload} from './utils/clipboard-paths';
@@ -52,6 +53,21 @@ const clipboardPort: ClipboardPort = {
     )
 };
 
+const sessionOsc52ModePort: SessionOsc52ModePort<Electron.WebContents, BrowserWindow> = {
+  windowForSender: (sender) => BrowserWindow.fromWebContents(sender),
+  sessionForWindow: (window, uid) => window.sessions.get(uid),
+  profileNames: () => app.config.getConfig().profiles.map((profile) => profile.name),
+  decoratedOsc52Value: (profileName) => app.plugins.getDecoratedConfig(profileName).osc52
+};
+
+const reportSessionOsc52ModeFailure = (reason: SessionOsc52ModeFailure, errorClassName?: string) => {
+  if (errorClassName === undefined) {
+    console.warn('clipboard.getSessionOsc52Mode', reason);
+  } else {
+    console.warn('clipboard.getSessionOsc52Mode', reason, errorClassName);
+  }
+};
+
 /**
  * Registers clipboard IPC handlers.
  *
@@ -63,36 +79,9 @@ const clipboardPort: ClipboardPort = {
  *   available to every renderer.
  */
 export const registerClipboardIpcHandlers = () => {
+  const getSessionOsc52Mode = createSessionOsc52ModeHandler(sessionOsc52ModePort, reportSessionOsc52ModeFailure);
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());
   ipcMain.handle('clipboard.writeText', (_event, text) => clipboard.writeText(text));
-  ipcMain.handle('clipboard.getSessionOsc52Mode', (event, uid) => {
-    try {
-      const window = BrowserWindow.fromWebContents(event.sender);
-      if (!window) return 'off';
-      if (!isString(uid) || uid.length === 0) {
-        return 'off';
-      }
-
-      const session = window.sessions.get(uid);
-      if (!session || !isString(session.profile)) {
-        return 'off';
-      }
-
-      const profileExists = app.config.getConfig().profiles.some((profile) => profile.name === session.profile);
-      if (!profileExists) {
-        return 'off';
-      }
-
-      const mode = app.plugins.getDecoratedConfig(session.profile).osc52;
-      return isOsc52Mode(mode) ? mode : 'off';
-    } catch {
-      // Clipboard access fails closed if a window, session, profile, or plug-in
-      // cannot be resolved while the renderer is asking for permission.
-      return 'off';
-    }
-  });
+  ipcMain.handle('clipboard.getSessionOsc52Mode', (event, uid) => getSessionOsc52Mode(event.sender, uid));
 };
-
-/** Accepts only values the restricted renderer bridge may return. */
-const isOsc52Mode = (mode: unknown): mode is Osc52Mode => mode === 'off' || mode === 'write' || mode === 'ask';

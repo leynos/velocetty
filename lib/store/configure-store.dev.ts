@@ -17,12 +17,13 @@ import rootReducer from '../reducers/index';
 import effects from '../utils/effects';
 import * as plugins from '../utils/plugins';
 
+import {includeDevToolsAction} from './devtools-actions';
 import {trackPluginOutputGroups} from './plugin-output-metadata';
 import {createWriteMiddleware, type OutputWiring} from './write-middleware';
 
 const configureStoreForDevelopment = (wiring: OutputWiring) => {
   const writeMiddleware = createWriteMiddleware(wiring);
-  const enhancer = composeWithDevTools(
+  const enhancer = composeWithDevTools({predicate: includeDevToolsAction})(
     applyMiddleware(thunk, trackPluginOutputGroups(plugins.middleware, wiring), writeMiddleware, effects)
   );
 

@@ -1,7 +1,10 @@
 /** @file Verifies the per-session OSC 52 mode bridge using fake windows. */
 import {beforeAll, beforeEach, expect, test} from 'bun:test';
+import defaultConfiguration from '../../app/config/config-default.json';
 
 import type {Osc52Mode} from '@shared/types/clipboard';
+import {paneClipboard, promptLimiter} from '../../lib/utils/osc52';
+import {decode, encode, parseRequest} from '../../lib/utils/osc52-protocol';
 import {ipcResponseSchemas} from '../../lib/transport/ipc-schemas';
 import type {IpcHandleListener} from '../testUtils/electron-path';
 import {getElectronMock, registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
@@ -154,6 +157,71 @@ test('fails closed when configuration resolution throws or returns an invalid mo
 
   expect(invoke(senderOne, 'broken')).toBe('off');
   expect(invoke(senderOne, 'invalid')).toBe('off');
+});
+
+test('the bundled default keeps a profile without an override off through IPC and policy', async () => {
+  const defaultProfile = defaultConfiguration.config.profiles.find(({name}) => name === 'default');
+  expect(defaultProfile?.config).toEqual({});
+  expect(defaultConfiguration.config.osc52).toBe('off');
+
+  profileNames = ['default'];
+  modes.set('default', defaultConfiguration.config.osc52);
+  windowsBySender.set(senderOne, {sessions: new Map([['default-session', {profile: 'default'}]])});
+  setConfiguration();
+
+  const writes: string[] = [];
+  const pane = paneClipboard(
+    {
+      parseRequest,
+      decode,
+      encode,
+      mode: async () => invoke(senderOne, 'default-session'),
+      confirmRead: async () => true,
+      now: () => 0,
+      read: async () => 'synthetic clipboard text',
+      write: async (text) => {
+        writes.push(text);
+      },
+      reply: () => {}
+    },
+    promptLimiter()
+  );
+  try {
+    expect(invoke(senderOne, 'default-session')).toBe('off');
+    await pane.handle('c;YQ==');
+    expect(writes).toEqual([]);
+  } finally {
+    pane.dispose();
+  }
+});
+
+test('logs only a fixed category and error class when plug-in configuration throws', () => {
+  profileNames = ['private-profile'];
+  windowsBySender.set(senderOne, {
+    sessions: new Map([['private-session-id', {profile: 'private-profile'}]])
+  });
+  Object.assign(getElectronMock().app, {
+    plugins: {
+      getDecoratedConfig: () => {
+        throw new Error('clipboard payload and private session details');
+      }
+    }
+  });
+
+  const warnings: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...values: unknown[]) => warnings.push(values);
+  try {
+    expect(invoke(senderOne, 'private-session-id')).toBe('off');
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  expect(warnings).toEqual([['clipboard.getSessionOsc52Mode', 'plugin-config-failed', 'Error']]);
+  const diagnostic = JSON.stringify(warnings);
+  expect(diagnostic).not.toContain('private-session-id');
+  expect(diagnostic).not.toContain('private-profile');
+  expect(diagnostic).not.toContain('clipboard payload');
 });
 
 test('rejects a non-string uid at the IPC boundary', () => {

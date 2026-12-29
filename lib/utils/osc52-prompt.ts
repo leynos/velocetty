@@ -10,8 +10,11 @@ function canAsk({container, isActive}: RequestingPane) {
 
 type PromptTimer = Readonly<{schedule: (deny: () => void, delay: number) => () => void}>;
 
-/** Example: closing the requesting pane aborts its prompt and resolves to false. */
-export function createClipboardPresenter(timer: PromptTimer) {
+/**
+ * Example: `createClipboardPresenter(timer, 10_000)` expires an unanswered
+ * decision through the supplied timer without owning the timeout policy.
+ */
+export function createClipboardPresenter(timer: PromptTimer, expiryMs: number) {
   let pending = false;
   return async (source: RequestingPane, signal: AbortSignal) => {
     const {container} = source;
@@ -19,14 +22,19 @@ export function createClipboardPresenter(timer: PromptTimer) {
     if (pending || signal.aborted) return false;
     pending = true;
     try {
-      return await presentDecision(container, source, signal, timer);
+      return await presentDecision(container, source, signal, {clock: timer, expiryMs});
     } finally {
       pending = false;
     }
   };
 }
 
-function presentDecision(container: HTMLElement, source: RequestingPane, signal: AbortSignal, clock: PromptTimer) {
+function presentDecision(
+  container: HTMLElement,
+  source: RequestingPane,
+  signal: AbortSignal,
+  {clock, expiryMs}: Readonly<{clock: PromptTimer; expiryMs: number}>
+) {
   const document = container.ownerDocument;
   return new Promise<boolean>((resolve) => {
     const dialog = document.createElement('dialog');
@@ -49,7 +57,7 @@ function presentDecision(container: HTMLElement, source: RequestingPane, signal:
       dialog.remove();
       resolve(allowed && canAsk(source));
     }
-    const cancelExpiry = clock.schedule(deny, 10_000);
+    const cancelExpiry = clock.schedule(deny, expiryMs);
     refuse.addEventListener('click', deny);
     approve.addEventListener('click', () => finish(true));
     dialog.addEventListener('cancel', deny);

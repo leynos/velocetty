@@ -3,11 +3,14 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
 import {paneClipboard, promptLimiter, type ClipboardMode, type ClipboardPorts} from '../../lib/utils/osc52';
+import {decode, encode, parseRequest} from '../../lib/utils/osc52-protocol';
+import type {ClipboardReply} from '../../lib/utils/osc52-types';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const maxBytes = 65_536;
 const maxEncoded = Math.ceil(maxBytes / 3) * 4;
 const propertyOptions = {numRuns: fastCheckRunCount(), seed: 440_052} as const;
+const protocol = {decode, encode, parseRequest};
 const scalarCodePoint = fc.oneof(fc.integer({min: 0, max: 55_295}), fc.integer({min: 57_344, max: 1_114_111}));
 const boundedText = fc.oneof(
   fc
@@ -37,6 +40,7 @@ function canonicalUtf8(payload: string): string | undefined {
 
 function basicPorts(overrides: Partial<ClipboardPorts> = {}): ClipboardPorts {
   return {
+    ...protocol,
     mode: async () => 'off',
     confirmRead: async () => false,
     read: async () => 'synthetic clipboard text',
@@ -47,20 +51,11 @@ function basicPorts(overrides: Partial<ClipboardPorts> = {}): ClipboardPorts {
   };
 }
 
-function responsePayload(response: string): string {
-  const prefix = '\x1B]52;c;';
-  const suffix = '\x1B\\';
-  if (!response.startsWith(prefix) || !response.endsWith(suffix)) {
-    throw new Error('Expected one synthetic OSC 52 clipboard response.');
-  }
-  return response.slice(prefix.length, -suffix.length);
-}
-
 test('encoding and decoding round-trip arbitrary bounded Unicode through the policy ports', async () => {
   await fc.assert(
     fc.asyncProperty(boundedText, async (text) => {
       expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(maxBytes);
-      const replies: string[] = [];
+      const replies: ClipboardReply[] = [];
       const writes: string[] = [];
       const source = paneClipboard(
         basicPorts({
@@ -83,7 +78,8 @@ test('encoding and decoding round-trip arbitrary bounded Unicode through the pol
       try {
         await source.handle('c;?');
         expect(replies).toHaveLength(1);
-        await destination.handle(`c;${responsePayload(replies[0] ?? '')}`);
+        expect(replies[0]?.selector).toBe('c');
+        await destination.handle(`c;${replies[0]?.payload ?? ''}`);
         expect(writes).toEqual([text]);
       } finally {
         source.dispose();
@@ -122,7 +118,7 @@ test('arbitrary payloads are written only when they are canonical bounded UTF-8 
 test('oversized synthetic read results never produce OSC 52 replies', async () => {
   await fc.assert(
     fc.asyncProperty(fc.integer({min: maxBytes / 4 + 1, max: maxBytes / 4 + 64}), async (emojiCount) => {
-      const replies: string[] = [];
+      const replies: ClipboardReply[] = [];
       const pane = paneClipboard(
         basicPorts({
           mode: async () => 'ask',
@@ -237,7 +233,7 @@ test('an approved query rechecks live mode and pane lifetime before reading or r
       const decision = Promise.withResolvers<boolean>();
       let mode: ClipboardMode = 'ask';
       const reads: string[] = [];
-      const replies: string[] = [];
+      const replies: ClipboardReply[] = [];
       const pane = paneClipboard(
         basicPorts({
           mode: async () => mode,

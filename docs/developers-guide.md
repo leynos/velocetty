@@ -700,12 +700,21 @@ the Redux action log.
 `lib/utils/osc52.ts` checks the live mode and pane lifetime across asynchronous
 operations. `lib/utils/osc52-prompt.ts` accepts a cancellable timer. Use fake
 ports and a manual clock to check overlap, expiry, disposal and mode changes.
+In development, `includeDevToolsAction` in `lib/store/devtools-actions.ts`
+excludes both `SESSION_ADD_DATA` and `SESSION_PTY_DATA` from Redux DevTools. An
+OSC sequence can span arbitrary writes. Filtering whole actions avoids
+recording even partial payloads and leaves the terminal stream unchanged.
 Diagnostics receive fixed reasons only. Keep text and exception data private.
+
+See the
+[design boundary for OSC 52](velocetty-design.md#osc-52-remote-clipboard) for
+the typed IPC, policy ports, and pane-scoped reply path.
 
 Run `bun test --isolate test/unit/osc52*.test.ts` for policy and parser tests.
 The deep Electron suite replaces clipboard handlers in its isolated app before
 the shell emits any requests. Run it on Linux under Xvfb to verify approval,
-denial and pending pane closure. See [remote clipboard access](osc52.md).
+denial and pending pane closure. See the
+[remote clipboard access guide](osc52.md).
 
 ### Plugin loading
 
