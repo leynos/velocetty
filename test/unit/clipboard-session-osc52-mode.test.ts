@@ -173,12 +173,14 @@ test('the bundled default keeps a profile without an override off through IPC an
   const readMode = async () => invoke(senderOne, 'default-session');
   const policy = paneClipboard(
     {
+      isActive: () => true,
       mode: readMode,
       confirmRead: async () => true,
       now: () => 0,
       read: async () => 'synthetic clipboard text'
     },
     {
+      isActive: () => true,
       mode: readMode,
       write: async (text) => {
         writes.push(text);

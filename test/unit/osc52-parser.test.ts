@@ -44,6 +44,7 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
   const readMode = async () => mode();
   const policy = paneClipboard(
     {
+      isActive: () => true,
       mode: readMode,
       confirmRead: (signal) => {
         confirmations++;
@@ -56,6 +57,7 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
       now: () => 0
     },
     {
+      isActive: () => true,
       mode: readMode,
       write: async (text) => {
         writes.push(text);

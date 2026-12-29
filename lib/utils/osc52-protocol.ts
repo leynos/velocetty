@@ -1,4 +1,6 @@
-/** @file Translate OSC 52 wire requests into domain clipboard operations. */
+/** @file Translate OSC 52 wire requests into domain clipboard operations.
+ * The terminal handler supplies the policy and a pane-specific reply port.
+ */
 import type {ClipboardPolicyOutcome, ClipboardPolicyPort} from './osc52-types';
 
 /** A protocol-specific rejection that never includes request contents. */
@@ -56,7 +58,7 @@ export const decode = (payload: string): ClipboardProtocolResult<string> => {
 
   try {
     return success(
-      new TextDecoder('utf-8', {fatal: true}).decode(
+      new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(
         Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0)
       )
     );

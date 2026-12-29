@@ -1,4 +1,6 @@
-/** @file Domain values shared by OSC 52 policy and protocol adapters. */
+/** @file Domain values shared by OSC 52 policy and protocol adapters.
+ * The pane policy and wire adapter use these outcomes to report decisions.
+ */
 
 /** A finite, payload-free reason reported by domain clipboard policy. */
 export type ClipboardFailure =

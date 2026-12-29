@@ -43,10 +43,9 @@ clipboard adapter.
   from explicit identity, activity, container, transport, timer, limiter, and
   diagnostic inputs. It returns the xterm handler and its pane-owned disposable;
   `Term` only registers and disposes them.
-- The renderer policy separates the purpose-shaped ports for
-  `replyWithApprovedClipboardText` and writes plain text through a separate
-  write operation. OSC selectors, base64 conversion, reply framing, and
-  protocol rejection stay in the protocol adapter.
+- The renderer policy uses separate ports for approved read replies and
+  plain-text writes. The protocol adapter handles OSC selectors, base64
+  conversion, reply framing, and protocol rejection.
 - Diagnostics use fixed reason codes and bounded counters. They exclude
   clipboard text, session identifiers, profile names, and exception messages.
 

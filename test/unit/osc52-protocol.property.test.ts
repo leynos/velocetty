@@ -21,7 +21,7 @@ function canonicalUtf8(candidate: string): string | undefined {
   try {
     const binary = atob(candidate);
     if (binary.length > maxBytes || btoa(binary) !== candidate) return;
-    return new TextDecoder('utf-8', {fatal: true}).decode(
+    return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(
       Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0)
     );
   } catch {
@@ -108,12 +108,14 @@ test('oversized clipboard reads report a protocol failure without sending a repl
       const replies: string[] = [];
       const policy = paneClipboard(
         {
+          isActive: () => true,
           mode: askMode,
           now: () => 0,
           confirmRead: async () => true,
           read: async () => '😀'.repeat(emojiCount)
         },
         {
+          isActive: () => true,
           mode: askMode,
           write: async () => {}
         },
@@ -141,4 +143,11 @@ test('response encoding and wire framing stay together in the protocol adapter',
     ok: true,
     value: '\x1B]52;c;c3ludGhldGljIHRleHQ=\x1B\\'
   });
+});
+
+test('a leading byte order mark is clipboard data, including when it is the only character', () => {
+  for (const text of ['\uFEFF', '\uFEFFhello', '\uFEFF\uFEFFhello']) {
+    const payload = Buffer.from(text).toString('base64');
+    expect(parseRequest(`c;${payload}`)).toEqual({ok: true, value: {kind: 'write', text}});
+  }
 });

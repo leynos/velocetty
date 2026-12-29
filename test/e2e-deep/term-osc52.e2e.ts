@@ -98,6 +98,7 @@ async function decide(page: Page, decision: 'approve' | 'refuse' | 'close') {
     return;
   }
   await dialog.getByRole('button', {name: decision === 'approve' ? 'Send once' : 'Deny'}).click();
+  await expect(page.locator('.term_active .xterm-helper-textarea')).toBeFocused();
 }
 
 for (const decision of ['mixed', 'off', 'write', 'approve', 'refuse', 'close'] as const) {

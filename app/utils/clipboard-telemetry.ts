@@ -1,4 +1,6 @@
-/** @file Bound clipboard IPC diagnostics to fixed names and elapsed times. */
+/** @file Bound clipboard IPC diagnostics to fixed names and elapsed times.
+ * The main clipboard adapter records outcomes here without passing payloads.
+ */
 import type {SessionOsc52ModeFailure, SessionOsc52ModeReporter} from './session-osc52-mode';
 
 type Operation = 'clipboard.getSessionOsc52Mode' | 'clipboard.readText' | 'clipboard.writeText';

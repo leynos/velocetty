@@ -23,6 +23,12 @@ export function createClipboardPresenter(timer: PromptTimer, expiryMs: number) {
   };
 }
 
+function restoreFocus(source: RequestingPane, previous: Element | null) {
+  const view = source.container?.ownerDocument.defaultView;
+  if (!view || !(previous instanceof view.HTMLElement)) return;
+  if (source.container.contains(previous) && canAsk(source)) previous.focus({preventScroll: true});
+}
+
 function presentDecision(
   container: HTMLElement,
   source: RequestingPane,
@@ -31,6 +37,7 @@ function presentDecision(
 ) {
   const document = container.ownerDocument;
   return new Promise<boolean>((resolve) => {
+    const previous = document.activeElement;
     const dialog = document.createElement('dialog');
     dialog.dataset.osc52 = '';
     const question = document.createElement('p');
@@ -48,7 +55,10 @@ function presentDecision(
     function finish(allowed: boolean) {
       cancelExpiry();
       signal.removeEventListener('abort', deny);
+      const ownedFocus = dialog.contains(document.activeElement);
       dialog.remove();
+      // Never reclaim focus after the user has moved to another control or pane.
+      if (ownedFocus) restoreFocus(source, previous);
       resolve(allowed && canAsk(source));
     }
     const cancelExpiry = clock.schedule(deny, expiryMs);

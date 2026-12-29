@@ -1,4 +1,6 @@
-/** @file Share the OSC 52 consent cooldown across terminal panes. */
+/** @file Share the OSC 52 consent cooldown across terminal panes.
+ * The renderer provides a shared limiter to each pane policy in osc52.ts.
+ */
 import type {ClipboardFailure, ClipboardResult} from './osc52-types';
 
 /** Presents one explicit consent request. */
@@ -8,7 +10,7 @@ export type ClipboardConsentPort = Readonly<{confirmRead: (signal: AbortSignal) 
 export type ClipboardClockPort = Readonly<{now: () => number}>;
 
 /** Reports whether the requesting pane may still act. */
-export type ClipboardActivityPort = Readonly<{isActive?: () => boolean}>;
+export type ClipboardActivityPort = Readonly<{isActive: () => boolean}>;
 
 type PromptLimiterPorts = ClipboardConsentPort & ClipboardClockPort & ClipboardActivityPort;
 type CooldownState = {nextAllowedAt: number; isPending: boolean};
@@ -25,7 +27,7 @@ const denied = (reason: ClipboardFailure): GateResult => ({ok: false, reason});
 /** Reads pane activity without changing the shared prompt budget. */
 function paneActivity(ports: ClipboardActivityPort): GateResult {
   try {
-    const isActive = ports.isActive?.() ?? true;
+    const isActive = ports.isActive();
     return isActive ? allowed() : denied('pane-inactive');
   } catch {
     return denied('port-failure');

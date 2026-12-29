@@ -1,4 +1,7 @@
-/** @file Compose one terminal pane's OSC 52 parser and disposable policy. */
+/** @file Compose one terminal pane's OSC 52 parser and disposable policy.
+ * Term registers this adapter. It connects the OSC 52 parser to the pane
+ * policy, consent prompt and session transport.
+ */
 import {asSessionId, type SessionId} from '@shared/types/common';
 import type {Osc52Mode} from '@shared/types/clipboard';
 

@@ -1,4 +1,6 @@
-/** @file Count OSC 52 outcomes and emit bounded, payload-free diagnostics. */
+/** @file Count OSC 52 outcomes and emit bounded, payload-free diagnostics.
+ * The protocol adapter reports decisions here for the developer tools.
+ */
 import type {ClipboardDiagnostic, ClipboardProtocolFailure} from './osc52-protocol';
 
 export type {ClipboardDiagnostic} from './osc52-protocol';

@@ -1,4 +1,7 @@
-/** @file Apply permission, consent, and lifetime rules to clipboard operations. */
+/** @file Apply permission, consent, and lifetime rules to clipboard operations.
+ * The pane handler supplies activity and clipboard ports. The protocol
+ * adapter consumes the semantic operations defined in osc52-types.
+ */
 import type {
   ClipboardPolicyOutcome,
   ClipboardFailure,
@@ -46,7 +49,7 @@ const denied = (reason: ClipboardFailure): GateResult => ({ok: false, reason});
 
 /** Reads pane activity without reporting or changing policy state. */
 function isPaneActive(ports: ClipboardActivityPort): boolean {
-  return ports.isActive?.() ?? true;
+  return ports.isActive();
 }
 
 /** Reads pane lifetime without reporting or changing policy state. */

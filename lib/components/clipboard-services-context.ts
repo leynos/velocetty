@@ -1,4 +1,6 @@
-/** @file Share per-renderer OSC 52 services with terminal pane components. */
+/** @file Share per-renderer OSC 52 services with terminal pane components.
+ * The renderer root supplies one limiter to all panes through TermGroup.
+ */
 import {createContext} from 'react';
 
 import type {ClipboardConsentLimiter} from '../utils/osc52';

@@ -22,6 +22,7 @@ function fixture(
   const readMode = async () => mode;
   const pane = paneClipboard(
     {
+      isActive: () => true,
       mode: readMode,
       now: () => now,
       confirmRead: confirm,
@@ -31,6 +32,7 @@ function fixture(
       }
     },
     {
+      isActive: () => true,
       mode: readMode,
       write: async (text) => {
         writes.push(text);
@@ -165,6 +167,7 @@ for (const action of ['revoke', 'dispose'] as const) {
     const readMode = async () => mode;
     const pane = paneClipboard(
       {
+        isActive: () => true,
         mode: readMode,
         now: () => 0,
         confirmRead: async () => true,
@@ -174,6 +177,7 @@ for (const action of ['revoke', 'dispose'] as const) {
         }
       },
       {
+        isActive: () => true,
         mode: readMode,
         write: async () => {}
       },

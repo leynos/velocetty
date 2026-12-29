@@ -24,6 +24,7 @@ const timestampSequence = fc.array(fc.integer({min: -1_000_000, max: 1_000_000})
 
 function basicReadReplyPorts(overrides: Partial<ClipboardReadReplyPorts> = {}): ClipboardReadReplyPorts {
   return {
+    isActive: () => true,
     mode: async () => 'off',
     confirmRead: async () => false,
     read: async () => 'synthetic clipboard text',
@@ -34,6 +35,7 @@ function basicReadReplyPorts(overrides: Partial<ClipboardReadReplyPorts> = {}): 
 
 function basicWritePorts(overrides: Partial<ClipboardWritePorts> = {}): ClipboardWritePorts {
   return {
+    isActive: () => true,
     mode: async () => 'off',
     write: async () => {},
     ...overrides

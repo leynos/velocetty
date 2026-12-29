@@ -1,4 +1,6 @@
-/** @file Resolve a session's restricted OSC 52 mode through injected lookups. */
+/** @file Resolve a session's restricted OSC 52 mode through injected lookups.
+ * The clipboard IPC adapter uses this lookup before granting pane access.
+ */
 import type {Osc52Mode} from '@shared/types/clipboard';
 import {isString} from './runtime-guards';
 
