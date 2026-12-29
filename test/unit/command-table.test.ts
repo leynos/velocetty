@@ -47,7 +47,7 @@ const asCommandWindow = <TDouble>(windowDouble: TDouble): BrowserWindow => {
  *
  * @returns The double plus the mocks its members record into.
  */
-const createFocusedWindow = () => {
+const createFocusedWindow = (isDestroyed = () => false) => {
   const emit = mock((_event: string, ..._payload: unknown[]) => {});
   const isDevToolsOpened = mock(() => false);
   const openDevTools = mock((_options: unknown) => {});
@@ -55,6 +55,7 @@ const createFocusedWindow = () => {
   const setAlwaysOnTop = mock((_isAlwaysOnTop: boolean) => {});
   const reload = mock(() => {});
   const window = asCommandWindow({
+    isDestroyed,
     isAlwaysOnTop: () => false,
     reload,
     rpc: {emit},
@@ -86,8 +87,9 @@ const createHarness = (overrides: Partial<CommandDependencies> = {}) => {
     record('installCLI');
   });
   const isHamburgerMenuEnabled = mock(() => true);
-  const openConfig = mock(() => {
+  const openConfig = mock(async () => {
     record('openConfig');
+    return true;
   });
   const openSettingsWindow = mock(() => {
     record('openSettingsWindow');
@@ -207,12 +209,40 @@ test('window:preferences opens a settings window when none has focus', () => {
   expect(harness.effects).toEqual(['openSettingsWindow']);
 });
 
-test('window:openConfigFile opens the configuration in the editor', () => {
+test('window:openConfigFile reports a successful launch to Preferences', async () => {
   const harness = createHarness();
+  const focused = createFocusedWindow();
 
-  harness.table['window:openConfigFile']?.();
+  harness.table['window:openConfigFile']?.(focused.window);
+  await settleOpeners();
 
   expect(harness.effects).toEqual(['openConfig']);
+  expect(focused.emit.mock.calls).toEqual([
+    ['add notification', {text: 'Config file opened in editor.', url: '', dismissable: true}]
+  ]);
+});
+
+test('window:openConfigFile reports a failed launch to Preferences', async () => {
+  const harness = createHarness({openConfig: async () => false});
+  const focused = createFocusedWindow();
+
+  harness.table['window:openConfigFile']?.(focused.window);
+  await settleOpeners();
+
+  expect(focused.emit.mock.calls).toEqual([
+    ['add notification', {text: 'Could not open the config file.', url: '', dismissable: true}]
+  ]);
+});
+
+test('closing Preferences during editor startup discards the late result', async () => {
+  const harness = createHarness();
+  let closed = false;
+  const focused = createFocusedWindow(() => closed);
+  harness.table['window:openConfigFile']?.(focused.window);
+  closed = true;
+  await settleOpeners();
+  expect(harness.effects).toEqual(['openConfig']);
+  expect(focused.emit).not.toHaveBeenCalled();
 });
 
 test('plugins:update and cli:install call the adapters they were given', () => {
@@ -327,12 +357,13 @@ test('a reloadable dispatcher reaches a table rebuilt for a profile added mid-se
   expect(rebuilt.openWindow.mock.calls).toEqual([['ops']]);
 });
 
-test('the dispatcher runs a known command and ignores an unknown one', () => {
+test('the dispatcher runs a known command and ignores an unknown one', async () => {
   const harness = createHarness();
   const dispatch = createCommandDispatcher(harness.table);
 
   dispatch(asCommandId('window:openConfigFile'));
   dispatch(asCommandId('not:a:command'));
+  await settleOpeners();
 
   // The unknown identifier reaches nothing: the same single effect runs.
   expect(harness.effects).toEqual(['openConfig']);

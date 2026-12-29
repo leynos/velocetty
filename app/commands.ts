@@ -44,7 +44,7 @@ export type CommandDependencies = Readonly<{
   /** Receives every command-executed marker the table reports. */
   readonly markerSink: E2EMarkerSink;
   /** Opens the user's configuration file for editing. */
-  readonly openConfig: () => void;
+  readonly openConfig: () => Promise<boolean>;
   /**
    * Creates a window and asks it to open the settings tab once its renderer has
    * loaded. Used when the preferences command runs with no window focused.
@@ -128,8 +128,18 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
       }
       openSettingsWindow();
     },
-    'window:openConfigFile': () => {
-      openConfig();
+    'window:openConfigFile': (focusedWindow) => {
+      const report = (opened: boolean) => {
+        if (!focusedWindow || focusedWindow.isDestroyed()) return;
+        focusedWindow.rpc.emit('add notification', {
+          text: opened ? 'Config file opened in editor.' : 'Could not open the config file.',
+          url: '',
+          dismissable: true
+        });
+      };
+      void Promise.resolve()
+        .then(openConfig)
+        .then(report, () => report(false));
     },
     'editor:clearBuffer': (focusedWindow) => {
       focusedWindow?.rpc.emit('session clear req');

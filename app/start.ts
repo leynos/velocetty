@@ -364,7 +364,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             isHamburgerMenuEnabled: () =>
               process.platform !== 'darwin' && ['', true].includes(config.getConfig().showHamburgerMenu),
             markerSink,
-            openConfig: () => void config.openConfig(),
+            openConfig: () => config.openConfig(),
             openSettingsWindow: () => {
               const created = createWindow();
               created.webContents.once('did-finish-load', () => requestSettingsSurface(created.rpc));
