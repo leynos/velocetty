@@ -2,7 +2,8 @@
 
 Use the [filmstrip environment](synchronized-filmstrip.md). Set `APP` to the
 unpacked executable and `OUT` to a private scratch directory. Each invocation
-creates its own new subdirectory.
+creates its own new subdirectory. WebGL also creates a sibling directory with
+the suffix `-fallback-reference`.
 
 ```bash
 xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/webgl" packaged "$APP" webgl 6.0
@@ -18,19 +19,22 @@ delivery.
 
 ## Font prerequisites
 
-The Linux measurements used Fedora 43 with DejaVu Sans Mono 2.37-26.fc43 and
-the Google Noto emoji font 20260921-1.fc43. To use extracted RPMs without
-installing them, point `FONTCONFIG_FILE` for the test process at a fontconfig
-file including `/etc/fonts/fonts.conf` and the absolute directory containing
-the extracted fonts. Omit the variable to restore normal font lookup. The
-original host lacked a font for U+1F310.
+The Linux measurements used Fedora 43 with DejaVu Sans and DejaVu Sans Mono
+2.37-26.fc43, Google Droid Sans 20200215-23.fc43 and the Google Noto emoji font
+20260921-1.fc43. Install Fontconfig for `fc-list`. To use extracted RPMs
+without installing them, point `FONTCONFIG_FILE` at a configuration file
+including `/etc/fonts/fonts.conf` and the absolute directory containing the
+extracted fonts. Omit the variable to restore normal font lookup. The original
+host lacked a font for U+1F310.
 
 The probe checks Unicode 11, DejaVu Sans Mono at 14 CSS pixels and Chromium's
-platform font counts across the entire character set. It requires 141 glyphs
-from DejaVuSansMono, 512 from DejaVuSans and 17 each from DroidSansFallback and
-the Noto emoji face. A substitution or count change fails before the
-comparison. This sample checks the browser's font selection. Inspect
-`initial.png` for rasterization errors, particularly in styled runs.
+platform font counts across the entire character set in normal, bold and italic
+text. Each sample requires 141 glyphs from the corresponding regular, bold or
+oblique DejaVu Sans Mono face, 512 from DejaVu Sans and 17 each from Droid Sans
+Fallback and the Noto emoji face. For each style, the selected files must cover
+every code point. `atlas-fonts.ts` pins their SHA-256 digests. `initial.json`
+records the face names, file names, digests and Fontconfig character maps.
+Inspect `initial.png` for rasterization errors even when coverage passes.
 
 ## Checkpoints
 
@@ -42,10 +46,11 @@ comparison. This sample checks the browser's font selection. Inspect
   (zero-based). Wide characters occupy two cells of widths 2 and 0.
 - `cycle.ansi` contains the initial frame, 32 pressure pages and one return.
   Its SHA-256 is
-  `9a5838e5ac1271338904507517511f0fc50f1659b15d3c1f60a76a08f9507745`. For WebGL
+  `01c3241c2c43e41fada61e82419b35a3b798ec09693ad0a30a948e6262ba84ae`. For WebGL
   insert `pressure.ansi` after the initial frame once. Its 96 RGB pages have
-  SHA-256 `9d99b536bb246f652549df8b69d3f4185289734ebd3b38f711a1b29b461ef05c`.
-  The probe waits for paint between pages.
+  SHA-256 `66729b1b31824d4ff63ca9e2c6229c59efc7dec5380f0b0fd96c40e60daa8297`.
+  Each row alternates bold and italic on successive pages. The probe waits for
+  paint between pages.
 - `stale.png` retains the last pressure page. The text, widths and cursor
   still match the reference. The same assertion used for the returning image
   must reject the captured stale image hash.
@@ -59,37 +64,54 @@ comparison. This sample checks the browser's font selection. Inspect
   hashes within one run because geometry and rasterization vary across builds.
 - After all cycles, two visible WebGL panes compete for one slot. The probe
   waits for the original pane to yield the slot, checks its fallback image,
-  changes the colours and returns to the reference. It checks the fallback
-  renderer and live context count again. After closing the split it compares
-  the original pane with its pre-split image before writing anything else. DOM
-  and Canvas use a tab round trip with zero contexts. The initial tab warm-up
-  keeps tab bar geometry stable.
+  changes colour and style, then returns to the reference. It checks the
+  fallback renderer and live context count again. After closing the split it
+  compares the original pane with its pre-split image before writing anything
+  else. DOM and Canvas use a tab round trip with zero contexts. The initial tab
+  warm-up keeps tab bar geometry stable.
+- After the WebGL trial closes, the same build renders a fresh split with
+  WebGL disabled. The reference pane takes the measured grid dimensions and
+  draws the original workload independently. A full-height crop spanning
+  approximately 60 columns includes all 44 occupied cells. Both fallback
+  captures must match the reference grid, scale and crop hash exactly.
 
-On a mismatch retain the trace, initial, stale and failing JSON and PNG files
-together. Repeat against the preceding package with matching fonts, backend and
-scale before attributing a regression to the migration.
+The probe saves each PNG and its observed JSON before verification, including
+`fallback`, `fallback-return` and `before-repaint`. On a mismatch retain both
+directories, including the trace, reference and failing captures. Repeat
+against the preceding package with matching fonts, backend and scale before
+attributing a regression to the migration.
 
 ## Packaged observations
 
+The first independent 6.0 DOM control fitted 103 columns and 23 rows, while the
+evicted pane had 104 columns and 23 rows. The crop hashes differed even though
+the text, cell widths and cursor matched. The probe rejected that comparison.
+It now sizes only the control pane to the observed grid.
+
 At device pixel ratio 1.2 all 30 returning screenshots matched their initial
 images, with unchanged text, widths and cursor. All seven captured stale
-controls failed the return assertion as expected. Each WebGL trial recovered
-WebGL after the split. The fallback comparison used Canvas on 5.3 and 5.5, and
-DOM on 6.0. All seven pre-write restoration comparisons matched.
+controls failed the return assertion as expected. All seven restoration
+screenshots matched before repainting. Each WebGL pane recovered its slot.
+
+With matching grids, all six fallback crops and their full screenshots matched
+the independent controls. Canvas used 104 columns and 22 rows on 5.3, then 104
+columns and 23 rows on 5.5. The 6.0 DOM comparison passed at 104 columns and 23
+rows. All three WebGL runs recorded 24 canvas removals before the first forced
+clear.
 
 | Version | Renderer | Cycles | First return added / removed | First / final working set (KiB) |
 | ------- | -------- | ------ | ---------------------------- | ------------------------------- |
-| 5.3     | Canvas   | 2      | 28 / unavailable             | 871,932 / 888,920               |
-| 5.3     | WebGL    | 2      | 49 / 20                      | 1,029,600 / 1,052,576           |
-| 5.5     | Canvas   | 2      | 24 / unavailable             | 867,188 / 866,456               |
-| 5.5     | WebGL    | 2      | 47 / 16                      | 992,956 / 995,860               |
-| 5.5     | DOM      | 2      | No atlas                     | 794,384 / 813,160               |
-| 6.0     | DOM      | 10     | No atlas                     | 821,832 / 834,308               |
-| 6.0     | WebGL    | 10     | 47 / 16                      | 1,025,936 / 1,050,764           |
+| 5.3     | Canvas   | 2      | 52 / unavailable             | 890,020 / 917,192               |
+| 5.3     | WebGL    | 2      | 55 / 24                      | 1,029,860 / 1,030,316           |
+| 5.5     | Canvas   | 2      | 40 / unavailable             | 879,328 / 875,272               |
+| 5.5     | WebGL    | 2      | 53 / 24                      | 1,028,488 / 1,021,040           |
+| 5.5     | DOM      | 2      | No atlas                     | 822,224 / 825,076               |
+| 6.0     | DOM      | 10     | No atlas                     | 816,404 / 826,668               |
+| 6.0     | WebGL    | 10     | 53 / 24                      | 1,042,868 / 1,069,912           |
 
-Across ten single-pane returns, 6.0 DOM increased by 12,476 KiB and WebGL by
-24,828 KiB. Both decreased on some intervening cycles. The WebGL maximum was
-1,070,336 KiB on the ninth return. The totals sum Electron process working sets
+Across ten single-pane returns, 6.0 DOM increased by 10,264 KiB and WebGL by
+27,044 KiB. Both decreased on some intervening cycles. The WebGL maximum was
+1,069,912 KiB on the tenth return. The totals sum Electron process working sets
 and can count shared pages more than once. They show growth over this interval.
 A longer run with allocation tracing would be needed to distinguish cache
 growth from a leak. These software-rendered measurements leave physical GPU

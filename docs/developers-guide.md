@@ -2204,6 +2204,31 @@ supported renderer combinations and limits of the sampled screenshots. The
 [packaged observations](evidence/synchronized-filmstrip/observations.json)
 include the capture intervals and hashes used to verify the archived images.
 
+### Glyph atlas probe
+
+The manual [glyph atlas procedure](glyph-atlas-probe.md) checks glyphs after
+repeated cache pressure, fallback and restoration. Install the Bun
+dependencies, Bash, `xvfb-run`, Fontconfig and the pinned DejaVu Sans Mono and
+fallback fonts. Use a packaged executable or a development entry with its
+matching Electron binary. The launcher selects SwiftShader.
+
+```bash
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/webgl" packaged "$APP" webgl 6.0
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/dev" "$ENTRY" "$ELECTRON" canvas 5.3 --stress
+```
+
+Choose the actual renderer (`webgl`, `canvas` or `dom`) and matching xterm
+generation (`5.3`, `5.5` or `6.0`). Use `--stress` for ten cycles instead of
+two.
+
+Under `test/replay/`, `atlas.ts` launches the trial and `glyphs.ts` generates
+the workload and verifies returns. `atlas-trial.ts` coordinates commands,
+read-only queries, checks and evidence writers. In `browser-fonts.ts`,
+`mountMeasureAndRemoveFontSample(page, text?, style?)` passes the workload
+through `FontOptions.text` in `font-sample.ts`. The optional style selects
+normal, bold or italic text. Unit coverage lives in `test/unit/glyphs.test.ts`,
+`test/unit/atlas.test.ts` and `test/unit/replay-font-sample.test.ts`.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the

@@ -47,7 +47,8 @@ async function hideTab(page: Page) {
   };
 }
 
-async function split(page: Page) {
+/** Example: openSplit(page) reproduces the pool geometry even with WebGL disabled. */
+export async function openSplit(page: Page) {
   await page.keyboard.press('Control+Shift+E');
   await waitForCondition(
     async () => (await page.locator('.term_wrapper .xterm-screen:visible').count()) === 2,
@@ -56,6 +57,10 @@ async function split(page: Page) {
   );
   await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Split did not take focus');
   await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
+}
+
+async function split(page: Page) {
+  await openSplit(page);
   await waitForCondition(async () => (await liveContexts(page)) === 1, 5000, 'Expected a saturated single-slot pool');
   return async () => {
     await page.keyboard.press('Control+Shift+W');

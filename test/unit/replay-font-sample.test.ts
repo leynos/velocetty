@@ -143,19 +143,24 @@ test('the font query measures the supplied atlas glyphs and removes the sample',
     const {session} = createSession();
     const text = '漢字 é ⣷';
     const original = document.body.innerHTML;
-    let observed = '';
-    await withFontSample({
-      evaluate: createEvaluator(),
-      createSession: async () => ({
-        ...session,
-        getPlatformFonts: async () => {
-          observed = document.body.textContent;
-          return {fonts: platformFonts};
-        }
-      }),
-      fontOptions: {...fontOptions, text}
-    });
-    expect(observed).toContain(text);
+    for (const style of ['normal', 'bold', 'italic'] as const) {
+      let observed = '';
+      await withFontSample({
+        evaluate: createEvaluator(),
+        createSession: async () => ({
+          ...session,
+          getPlatformFonts: async () => {
+            observed = document.body.textContent;
+            const sample = document.querySelector<HTMLElement>('#baud-font-sample');
+            expect(sample?.style.fontWeight).toBe(style === 'bold' ? 'bold' : 'normal');
+            expect(sample?.style.fontStyle).toBe(style === 'italic' ? 'italic' : 'normal');
+            return {fonts: platformFonts};
+          }
+        }),
+        fontOptions: {...fontOptions, text, style}
+      });
+      expect(observed).toContain(text);
+    }
     expect(document.body.innerHTML).toBe(original);
   } finally {
     cleanup();

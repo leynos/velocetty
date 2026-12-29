@@ -1,4 +1,8 @@
-/** @file Deterministic atlas pressure with explicit row addressing to isolate reflow. */
+/**
+ * @file Supply deterministic atlas pressure to atlas.ts and glyphs.test.ts.
+ * stationary anchors the first row while glyphCycle and atlasSweep replay glyphPage
+ * below it. verifyGlyphs checks expectedGlyphs separately from verifyReturn's pixels.
+ */
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 
@@ -17,12 +21,15 @@ const reference = `\x1B[?25l\x1B[2J\x1B[H${stationary}`;
 const pressurePages = 32;
 
 /** Example: reject missing emoji coverage even if identical tofu survives all cycles. */
-export function verifyFontSample(fonts: readonly {postScriptName: string; glyphCount: number}[]) {
+export function verifyFontSample(
+  fonts: readonly {postScriptName: string; glyphCount: number}[],
+  mono = 'DejaVuSansMono'
+) {
   const counts = fonts.map(({postScriptName, glyphCount}) => [postScriptName, glyphCount]);
   assert.deepEqual(
     Object.fromEntries(counts),
     {
-      DejaVuSansMono: 141,
+      [mono]: 141,
       DejaVuSans: 512,
       DroidSansFallback: 17,
       NotoColorEmoji: 17
@@ -36,13 +43,13 @@ function glyphRow(row: number) {
   return braille + symbols(row);
 }
 
-export const fontSample = stationary + Array.from({length: 16}, (_, row) => glyphRow(row)).join('') + 'END';
+export const fontSample = `${stationary + Array.from({length: 16}, (_, row) => glyphRow(row)).join('')}END`;
 
 /** Example: glyphPage(0) starts below the stationary first row. */
 export function glyphPage(page: number) {
   const rows = Array.from({length: 16}, (_, row) => {
     const colour = page <= pressurePages ? `5;${16 + ((page * 16 + row) % 216)}` : `2;${page};${row * 15};180`;
-    const style = row % 2 ? 1 : 3;
+    const style = (page + row) % 2 ? 1 : 3;
     return `\x1B[${row + 2};1H\x1B[2K\x1B[${style};38;${colour}m${glyphRow(row)}\x1B[0m`;
   });
   return `${rows.join('')}\x1B[18;1HEND`;
