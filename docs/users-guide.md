@@ -296,6 +296,18 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
+## Keeping a selection when the pane changes size
+
+Resizing a pane or changing the zoom can change the number of terminal rows.
+Velocetty keeps your selection when it can verify the same text and cells. If
+you make a new selection, it takes precedence. This happens automatically. No
+setting controls it.
+
+A selection can disappear if text wraps differently, selected lines leave
+scrollback or an application uses the alternate screen. If the selection could
+refer to different cells, Velocetty leaves it cleared. Copy important text
+before resizing in those cases.
+
 ## Keyboard shortcuts
 
 Keyboard shortcuts are stored in `keybindings.json5`, separately from the rest

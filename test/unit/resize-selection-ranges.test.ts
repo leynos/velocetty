@@ -225,3 +225,55 @@ test('matching clipboard text cannot conceal a changed non-breaking space', () =
   });
   expect(f.calls).toEqual([]);
 });
+
+test('a selected prefix cannot unwrap as a complete record after losing its suffix', () => {
+  const f = fixture('abcdeXYZ');
+  f.lines[1].text = 'abcde';
+  f.lines[2] = row('XYZuv', true);
+  f.range.start.x = 0;
+  f.fit(() => {
+    f.term.cols = 10;
+    f.lines[1] = row('abcdeXYZ');
+    f.lines[2] = row('next');
+    f.markers[2].line = -1;
+  });
+  expect(f.calls).toEqual([]);
+  expect(f.markers.map((marker) => marker.disposed)).toEqual([0, 1, 1, 0]);
+});
+
+test('an out-of-bounds start is rejected before any marker is registered', () => {
+  const f = fixture('\ndef');
+  f.range.start.x = f.term.cols;
+  f.fit(() => {
+    f.term.cols++;
+  });
+  expect(f.markers.every((marker) => marker.disposed === 0)).toBe(true);
+  expect(f.calls).toEqual([]);
+});
+
+test('same-width selection rejects different trailing blanks even when trimmed text matches', () => {
+  const f = fixture('bc');
+  f.range.end.y = 1;
+  f.fit(() => {
+    const original = f.lines[1].translateToString.bind(f.lines[1]);
+    f.lines[1].translateToString = (trim, start, end) => (trim ? original(trim, start, end) : 'abc ');
+  });
+  expect(f.calls).toEqual([]);
+  expect(f.markers[1].disposed).toBe(1);
+});
+
+for (const trailing of ['\u00A0', ' ']) {
+  test(`unwrap retains a populated trailing space U+${trailing.codePointAt(0)?.toString(16)}`, () => {
+    const f = fixture('abcdeXY ');
+    f.lines[1] = row('abcde');
+    f.lines[2] = row(`XY${trailing}`, true);
+    f.range.start.x = 0;
+    f.fit(() => {
+      f.term.cols = 10;
+      f.lines[1] = row(`abcdeXY${trailing}`);
+      f.lines[2] = row('next');
+      f.markers[2].line = -1;
+    });
+    expect(f.calls).toEqual([[0, 1, 8]]);
+  });
+}

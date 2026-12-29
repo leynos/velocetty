@@ -1835,7 +1835,13 @@ Context loss recovery:
   timeout. See [ADR 011](adrs/adr-0011-pty-output-restore.md), the
   [delivery protocol](developers-guide.md#terminal-output-during-hide-and-restore)
   and the [replay measurements](hidden-terminal-replay.md).
-- Ensure pane resize operations coalesce via `ResizeObserver`.
+- Coalesce pane resize operations via `ResizeObserver`. Route every terminal
+  fit and resize through `resizeWithSelection`. xterm.js 6 clears selections
+  when the row count changes due to
+  [xterm.js issue 5300](https://github.com/xtermjs/xterm.js/issues/5300).
+  Restore a cleared range only when normal-buffer markers and cells verify its
+  identity. Keep any surviving selection. See the
+  [selection policy](terminal-scale.md#preserve-only-an-unambiguous-selection).
 
 
 

@@ -28,6 +28,10 @@ At the same width, the guard can also restore part of a soft-wrapped line. It
 checks the unselected prefix and suffix rows of that line as well as the
 selected rows and every wrap boundary.
 
+The clipboard normalizes non-breaking spaces. The guard keeps the original cell
+text for comparison and lets xterm trim only empty padding on the last row. A
+populated trailing space is part of the record.
+
 When a simultaneous pane close widens the grid, a complete selected record can
 instead fit on one unwrapped row. In this case the first marker must remain in
 place, and the whole row and selected cells must match the original record. A
@@ -50,6 +54,27 @@ The guard never replaces a surviving or new selection. If xterm clears an
 unverifiable selection, it stays cleared. These cases remain gaps in #456. The
 automated range tests exercise the public API through doubles. The packaged
 replay evidence below covers only the specific ranges it exercised.
+
+## Automated selection checks
+
+The Linux `e2e-deep-linux` job discovers
+`test/e2e-deep/resize-selection.e2e.ts` through `playwright.e2e.config.ts`. It
+grows a real Electron pane and checks that the row count increases. A one-shot
+resize listener reproduces the xterm.js 6 clearing behaviour on older packages.
+The test checks both text and range for a stable selection. A second case
+selects text that a narrower rectangle could also produce and checks that the
+selection stays cleared. The separate `HIDPI_SCALE_CYCLE` trial below is opt-in
+and does not run in that job.
+
+The local command below passed all four properties with 1,000 examples each and
+seed 456463. The generated cases cover horizontal spans, hard and soft line
+breaks, marker moves and losses, failed fits and ambiguous rectangles. The
+marker-loss property checks intact physical rows. The complete-record
+unwrapping exception has separate regression examples.
+
+```sh
+FAST_CHECK_NUM_RUNS=1000 bun test test/unit/resize-selection.property.test.ts
+```
 
 ## Run the existing replay driver
 

@@ -156,12 +156,9 @@ function completeRecord({range, lines, text, first}: Saved) {
   if (range.start.x !== 0 || range.start.y !== first) return false;
   if (range.end.y !== first + lines.length - 1) return false;
   if (lines.slice(1).some((line) => !line.wrapped)) return false;
-  return (
-    lines
-      .map((line) => line.text)
-      .join('')
-      .trimEnd() === text
-  );
+  // Only xterm distinguishes empty padding from a populated space cell.
+  // Keep intermediate rows full-width and trim empty cells on the last row.
+  return lines.map((line, index) => (index === lines.length - 1 ? line.trimmed : line.text)).join('') === text;
 }
 
 // Widening can remove continuation rows and their markers. Only the start

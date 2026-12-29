@@ -1976,6 +1976,27 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Terminal resize and selection
+
+In `lib/components/term.tsx`, wrap each synchronous fit or resize with
+`resizeWithSelection` from `lib/utils/resize-selection.ts`. This includes the
+initial fit of a cached terminal, `fitResize()` and explicit `resize()` calls.
+The wrapper releases its temporary markers even when fitting throws.
+
+In `lib/utils/resize-selection-record.ts`, `capture` records the selected cells
+and their enclosing logical lines. `restoredRange` requires the same active
+normal buffer, matching text and verifiable marker positions. Restore only
+after the row count changes and xterm has cleared the selection. A surviving or
+replacement selection always wins. Skip ambiguous rectangles, trimmed anchors
+and partial wrap chains whose boundaries cannot be verified. At a fixed width,
+a partial range can survive if its whole chain still matches.
+
+The regression examples live in `test/unit/resize-selection.test.ts` and
+`test/unit/resize-selection-ranges.test.ts`. The generated cases in
+`test/unit/resize-selection.property.test.ts` cover marker and range changes.
+`test/unit/term-resize-selection.test.ts` exercises all three component paths.
+See [terminal scale measurements](terminal-scale.md) for the packaged checks.
+
 ### Linux HiDPI baseline
 
 Use a Linux desktop with Bash, Bun, `xprop` and a Wayland compositor. Run
@@ -2040,6 +2061,20 @@ validates the delivered bytes and builds the report from the observations.
 - Set `HIDPI_HOST_CAPTURE=1` to request an external capture of the disposable
   window. Follow the [HiDPI baseline procedure](hidpi-baseline.md) to supply
   the image and interpret the observations.
+
+For the optional zoom cycle, prepare the Linux baseline above, use a disposable
+display session and a fresh output directory, and select a renderer supported
+by the executable. Set `HIDPI_SCALE_CYCLE=1`. The driver runs
+`test/replay/hidpi/turnover.ts` after the baseline capture. It changes zoom
+four times on the same PTY and verifies the selected sentinel.
+`test/replay/hidpi/scale.ts` checks device geometry and compares glyph crops
+against a resampled stale control.
+
+The retained [scale evidence](evidence/hidpi-scale/) has `dom/` and `webgl/`
+directories. Each contains `scale-cycle.json` from the unmodified build,
+`scale-fixed.json` from the guarded comparison, the two scale crops and
+`scale-stale.png`. See the
+[reproduction commands](terminal-scale.md#run-the-existing-replay-driver).
 
 ### Real Electron terminal replay
 
