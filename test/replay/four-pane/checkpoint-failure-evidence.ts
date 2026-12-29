@@ -35,13 +35,13 @@ type RetainIncompleteInput = Readonly<{
   retain: RetainFirstIncomplete;
 }>;
 
-type PersistedFramePair = Readonly<{pane: number; before: string; after: string}>;
+type PersistedFramePair = Readonly<{pane: number; before: string | null; after: string | null}>;
 
 type PersistedAttempt = Omit<CheckpointFailureAttempt, 'beforeFrames' | 'afterFrames'> &
   Readonly<{frames: readonly PersistedFramePair[]}>;
 
 type FailureBundle = Readonly<{
-  schemaVersion: 2;
+  schemaVersion: 3;
   dashboardCapture: Readonly<{
     pane: 3;
     source: 'input';
@@ -58,23 +58,22 @@ function frameName(attempt: number, pane: number, edge: 'before' | 'after') {
   return `attempt-${String(attempt).padStart(3, '0')}-pane-${pane}-${edge}.png`;
 }
 
-function requirePaneFrames(attempt: CheckpointFailureAttempt) {
-  if (attempt.beforeFrames.length !== paneCount || attempt.afterFrames.length !== paneCount) {
-    throw new Error(`Incomplete checkpoint attempt ${attempt.attempt} needs four pane frame pairs`);
-  }
+async function persistFrame(writer: SampleEvidence, name: string, frame: Buffer | undefined) {
+  // A probe can fail before either screenshot. Preserve its slot and all later attempts.
+  if (!frame) return null;
+  await writer.writeFailureFrame('checkpoint', name, frame);
+  return name;
 }
 
 async function persistAttempt(writer: SampleEvidence, attempt: CheckpointFailureAttempt): Promise<PersistedAttempt> {
-  requirePaneFrames(attempt);
   const frames: PersistedFramePair[] = [];
-  for (const pane of Array.from({length: paneCount}, (_, index) => index)) {
-    const before = frameName(attempt.attempt, pane, 'before');
-    const after = frameName(attempt.attempt, pane, 'after');
-    const beforeFrame = attempt.beforeFrames.at(pane);
-    const afterFrame = attempt.afterFrames.at(pane);
-    if (!beforeFrame || !afterFrame) throw new Error(`Missing frame pair for pane ${pane}`);
-    await writer.writeFailureFrame('checkpoint', before, beforeFrame);
-    await writer.writeFailureFrame('checkpoint', after, afterFrame);
+  for (let pane = 0; pane < paneCount; pane++) {
+    const before = await persistFrame(
+      writer,
+      frameName(attempt.attempt, pane, 'before'),
+      attempt.beforeFrames.at(pane)
+    );
+    const after = await persistFrame(writer, frameName(attempt.attempt, pane, 'after'), attempt.afterFrames.at(pane));
     frames.push({pane, before, after});
   }
   const details: Omit<CheckpointFailureAttempt, 'beforeFrames' | 'afterFrames'> = {
@@ -91,7 +90,7 @@ async function writeFailureBundle(writer: SampleEvidence, input: FirstIncomplete
   const attempts: PersistedAttempt[] = [];
   for (const attempt of input.attempts) attempts.push(await persistAttempt(writer, attempt));
   const bundle: FailureBundle = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     dashboardCapture: {
       pane: 3,
       source: 'input',

@@ -118,3 +118,14 @@ test('a missing pane during disposal cannot replace the original measurement err
   );
   await expect(result).rejects.toMatchObject({cause: first, errors: [first, second]});
 });
+
+test('failed pane sampling records a diagnostic and preserves the measurement error', async () => {
+  const {recordRunFailure} = await import('../replay/four-pane/run');
+  const events: object[] = [];
+  const original = new Error('lost frame');
+  const result = recoverOnFailure(Promise.reject(original), () =>
+    recordRunFailure(() => Promise.reject(new Error('page closed')), {recordEvent: (event) => events.push(event)})
+  );
+  await expect(result).rejects.toBe(original);
+  expect(events).toEqual([{failure: null, samplingError: 'page closed'}]);
+});

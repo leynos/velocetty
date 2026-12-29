@@ -1,5 +1,5 @@
 /** @file Pair a screenshot with each pane's independent xterm buffer and renderer. */
-import type {Terminal} from '@xterm/xterm';
+import type {Mounted} from './page-port';
 import type {Locator, Page} from 'playwright';
 import {renderExpectedGlyphCells} from './glyph-reference';
 import {
@@ -15,12 +15,6 @@ import {failedSelections, scorePaneMarkers, selectPaneMarkers} from './pane-mark
 import type {GlyphState, SelectedGlyphEvidence, SelectedGlyphProbe} from './selected-glyph';
 import type {GlyphProbeSelection} from './selected-glyph';
 
-declare global {
-  var fourPaneMount: (host: Element) => {view: Mounted; term: Terminal};
-  var fourPaneRegistry: {generation: (view: Mounted) => number; register: (view: Mounted) => void};
-}
-
-type Mounted = {term?: Terminal; props?: {uid?: string}; webglAddon?: object; canvasAddon?: object};
 type Fiber = {stateNode?: Mounted; return?: Fiber};
 
 export type PaneRegistration = Readonly<{index: number; host: Locator}>;
@@ -78,7 +72,12 @@ export async function registerPaneTerminals(page: Page): Promise<readonly PaneRe
 export const isOnScreen = (area: {x: number} | null): area is {x: number} => area !== null && area.x >= 0;
 
 // Install in the page realm because evaluate cannot capture the runner's WeakMap.
-function installReadersInPage() {
+function configureReadersInPage(operation: 'install' | 'dispose') {
+  if (operation === 'dispose') {
+    Reflect.deleteProperty(globalThis, 'fourPaneMount');
+    Reflect.deleteProperty(globalThis, 'fourPaneRegistry');
+    return;
+  }
   globalThis.fourPaneMount = (host: Element) => {
     const key = Object.getOwnPropertyNames(host).find((name) => name.startsWith('__reactFiber$'));
     if (!key) throw new Error('Terminal fibre missing');
@@ -110,8 +109,13 @@ function registerGeneration(host: Element) {
 
 /** Example: await installPaneReaders(page) registers the four original mounts before any sampling. */
 export async function installPaneReaders(page: Page) {
-  await page.evaluate(installReadersInPage);
+  await page.evaluate(configureReadersInPage, 'install' as const);
   for (const {host} of await registerPaneTerminals(page)) await host.evaluate(registerGeneration);
+}
+
+/** Example: release the generation registry after shell recovery and failure sampling. */
+export async function disposePaneReaders(page: Page) {
+  await page.evaluate(configureReadersInPage, 'dispose' as const);
 }
 
 /** Example: samplePanes(page) checks the original terminals after returning from an over-cap tab. */

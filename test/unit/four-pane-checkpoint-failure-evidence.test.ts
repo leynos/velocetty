@@ -1,4 +1,5 @@
 /** @file Guard failure-only persistence of pane checkpoint retry evidence. */
+import assert from 'node:assert/strict';
 import {expect, mock, test} from 'bun:test';
 import {mkdtemp, readFile, readdir, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -147,7 +148,7 @@ test('the run-scoped recorder writes every retry frame and state for only its fi
     const files = await readdir(evidenceFolder);
     const metadata = JSON.parse(await readFile(path.join(evidenceFolder, 'metadata.json'), 'utf8'));
     expect(metadata).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       dashboardCapture: {
         pane: 3,
         source: 'input',
@@ -174,5 +175,32 @@ test('the run-scoped recorder writes every retry frame and state for only its fi
     );
     expect(metadata.attempts[0].evidence[1].reason).toBe('No changing timer pixels');
     expect(metadata.rasterAttempts.map(({attempt}: {attempt: number}) => attempt)).toEqual([1, 2]);
+  });
+});
+
+test('missing frames preserve attribution and later complete attempts', async () => {
+  await withTemporaryDirectory(async (folder) => {
+    const input = failure('partial', 3);
+    const [empty, partial, complete] = input.attempts;
+    assert.ok(empty);
+    assert.ok(partial);
+    assert.ok(complete);
+    await createFailureRecorder(sampleEvidence(folder))({
+      ...input,
+      attempts: [
+        {...empty, beforeFrames: [], afterFrames: []},
+        {...partial, beforeFrames: partial.beforeFrames.slice(0, 1), afterFrames: []},
+        complete
+      ]
+    });
+    const directory = path.join(folder, 'first-incomplete-checkpoint');
+    const report = JSON.parse(await readFile(path.join(directory, 'metadata.json'), 'utf8'));
+    expect(report.schemaVersion).toBe(3);
+    expect(report.attempts).toHaveLength(3);
+    expect(report.attempts[0].frames).toEqual([0, 1, 2, 3].map((pane) => ({pane, before: null, after: null})));
+    expect(report.attempts[1].frames[0]).toEqual({pane: 0, before: 'attempt-002-pane-0-before.png', after: null});
+    expect(report.attempts[2].frames[3].after).toBe('attempt-003-pane-3-after.png');
+    expect(report.attempts[0].evidence).toEqual(empty.evidence);
+    expect(await readdir(directory)).toHaveLength(10);
   });
 });

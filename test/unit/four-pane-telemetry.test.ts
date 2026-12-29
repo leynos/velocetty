@@ -9,7 +9,13 @@ import type {Locator, Page} from 'playwright';
 import {z} from 'zod';
 import {attach, installPaneMeters, readIntervalSnapshot, drainInterval} from '../replay/four-pane/telemetry';
 import * as disk from 'node:fs/promises';
-import {installPaneReaders, isOnScreen, registerPaneTerminals, samplePanes} from '../replay/four-pane/observe';
+import {
+  disposePaneReaders,
+  installPaneReaders,
+  isOnScreen,
+  registerPaneTerminals,
+  samplePanes
+} from '../replay/four-pane/observe';
 
 async function withoutEvidenceWrites<T>(read: () => Promise<T>) {
   const png = spyOn(disk, 'writeFile').mockImplementation(async () => {});
@@ -246,6 +252,11 @@ test('disposing the meters cancels frame recording and restores every writer', a
     expect(pending.size).toBe(1);
     await handle.dispose();
     expect(pending.size).toBe(0);
+    expect(Object.keys(globalThis.fourPaneRegistry).toSorted()).toEqual(['generation', 'register']);
+    for (const term of terms) expect(Object.hasOwn(term, '__fourPaneMeter')).toBe(false);
+    await disposePaneReaders(page);
+    expect(Object.hasOwn(globalThis, 'fourPaneMount')).toBe(false);
+    expect(Object.hasOwn(globalThis, 'fourPaneRegistry')).toBe(false);
     for (const [index, term] of terms.entries()) expect(term.write).toBe(writers[index]);
   } finally {
     if (previousCancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', previousCancel);

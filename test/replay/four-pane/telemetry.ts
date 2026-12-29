@@ -6,21 +6,7 @@
 import type {Page} from 'playwright';
 import {registerPaneTerminals, type PaneRegistration} from './observe';
 
-type Meter = {
-  peakIdleMs: number;
-  pendingParserBytes: number;
-  peakParserBytes: number;
-  bytesSubmitted: number;
-  callbackMs: number[];
-};
-type PageMeter = Meter & {
-  dispose: () => void;
-  frame?: number;
-  epoch: number;
-  readyAt: number;
-  lastWriteMs: number;
-  frames: number[];
-};
+import type {Meter, PageMeter} from './page-port';
 type RawSnapshot = Readonly<{frames: readonly number[]; meters: readonly Meter[]}>;
 type PageSnapshot = Readonly<{frames: readonly number[]} & Meter>;
 
@@ -145,21 +131,18 @@ function requireInstrument(handle: InstrumentHandle | null): InstrumentHandle {
 
 function detachPageMeter(host: Element) {
   const {term} = globalThis.fourPaneMount(host);
-  // SAFETY: only this probe owns the optional meter on the mounted terminal.
-  (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter?.dispose();
+  term.__fourPaneMeter?.dispose();
 }
 
 function attachPageMeter(host: Element) {
   const {term} = globalThis.fourPaneMount(host);
-  // SAFETY: This optional field is private to this probe and does not change xterm's public API.
-  const measuredTerm = term as typeof term & {__fourPaneMeter?: PageMeter};
-  if (measuredTerm.__fourPaneMeter) throw new Error('Pane meter already attached');
+  if (term.__fourPaneMeter) throw new Error('Pane meter already attached');
   const original = term.write;
   const meter: PageMeter = {
     dispose: () => {
       if (meter.frame !== undefined) cancelAnimationFrame(meter.frame);
       term.write = original;
-      delete measuredTerm.__fourPaneMeter;
+      delete term.__fourPaneMeter;
     },
     epoch: 0,
     readyAt: performance.now(),
@@ -171,7 +154,7 @@ function attachPageMeter(host: Element) {
     callbackMs: [],
     frames: []
   };
-  measuredTerm.__fourPaneMeter = meter;
+  term.__fourPaneMeter = meter;
   const write = term.write.bind(term);
   const encoder = new TextEncoder();
   term.write = (data, callback) => {
@@ -196,22 +179,21 @@ function attachPageMeter(host: Element) {
 // Playwright serializes each page callback separately, so resolve the meter in the renderer.
 function recordFrames(host: Element) {
   const {term} = globalThis.fourPaneMount(host);
-  // SAFETY: the caller awaits attachPageMeter on this host before recording frames.
-  const meter = (term as typeof term & {__fourPaneMeter: PageMeter}).__fourPaneMeter;
+  const meter = term.__fourPaneMeter;
+  if (!meter) throw new Error('Pane meter is not attached');
   let last = performance.now();
-  function tick(now: number) {
+  const tick = (now: number) => {
     if (last >= meter.readyAt) meter.frames.push(now - last);
     last = now;
     meter.frame = requestAnimationFrame(tick);
-  }
+  };
   meter.frame = requestAnimationFrame(tick);
 }
 
 // Playwright serializes each callback. Keep the page-side readers self-contained.
 function inspectPageMeter(host: Element): PageSnapshot {
   const {term} = globalThis.fourPaneMount(host);
-  // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
-  const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;
+  const meter = term.__fourPaneMeter;
   if (!meter) throw new Error('Pane meter is not attached');
   const now = performance.now();
   const peakIdleMs = Math.max(meter.peakIdleMs, now - meter.lastWriteMs);
@@ -227,8 +209,7 @@ function inspectPageMeter(host: Element): PageSnapshot {
 
 function drainPageMeter(host: Element): PageSnapshot {
   const {term} = globalThis.fourPaneMount(host);
-  // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
-  const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;
+  const meter = term.__fourPaneMeter;
   if (!meter) throw new Error('Pane meter is not attached');
   const now = performance.now();
   const snapshot: PageSnapshot = {
@@ -249,8 +230,7 @@ function drainPageMeter(host: Element): PageSnapshot {
 
 function beginPageMeter(host: Element) {
   const {term} = globalThis.fourPaneMount(host);
-  // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
-  const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;
+  const meter = term.__fourPaneMeter;
   if (!meter) throw new Error('Pane meter is not attached');
   // Pre-readiness callbacks still release pending bytes, but do not contribute latency.
   meter.epoch += 1;

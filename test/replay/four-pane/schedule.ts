@@ -30,6 +30,7 @@ type Run = WorkloadSurface & {
   folder: string;
   seconds: number;
   readLoadAverage: () => number[];
+  logSample: (step: number) => void;
   evidence: SampleEvidence;
 };
 
@@ -299,6 +300,22 @@ async function* scheduledSteps(clock: InteractionClock, start: number, seconds: 
   }
 }
 
+function createSampleTotals() {
+  const timings: number[] = [];
+  const paneReturnToViewportMs: number[] = [];
+  const presentations: number[] = [];
+  const points: ReturnType<typeof counters>[] = [];
+  const incompleteSamples: IncompleteSample[] = [];
+  const accumulate = (record: SampleRecord, assessed: ReturnType<typeof assessStep>) => {
+    if (assessed.transition) paneReturnToViewportMs.push(assessed.transition.paneReturnToViewportMs);
+    if (record.response.presentationMs !== null) presentations.push(record.response.presentationMs);
+    timings.push(record.input);
+    points.push(counters(assessed.sample));
+    incompleteSamples.push(...assessed.failures);
+  };
+  return {accumulate, totals: {timings, paneReturnToViewportMs, presentations, points, incompleteSamples}};
+}
+
 async function collectSamples({
   run,
   start,
@@ -315,27 +332,19 @@ async function collectSamples({
   const {seconds} = run;
   const retainFirstIncomplete = createFailureRecorder(run.evidence);
   const retainRestore = createRestoreRecorder(run.evidence);
-  const timings: number[] = [];
-  const paneReturnToViewportMs: number[] = [];
-  const presentations: number[] = [];
-  const points: ReturnType<typeof counters>[] = [];
-  const incompleteSamples: IncompleteSample[] = [];
+  const {accumulate, totals} = createSampleTotals();
   const sample = async (step: number) => {
     logSample(step);
     const assessed = assessStep(
       await measureStep({run, step, start, clock, meter, retainFirstIncomplete, retainRestore})
     );
     const record = await persistStep({evidence: run.evidence, assessed});
-    if (assessed.transition) paneReturnToViewportMs.push(assessed.transition.paneReturnToViewportMs);
-    if (record.response.presentationMs !== null) presentations.push(record.response.presentationMs);
-    timings.push(record.input);
-    points.push(counters(assessed.sample));
-    incompleteSamples.push(...assessed.failures);
+    accumulate(record, assessed);
     return record.metrics.panes;
   };
   const finish = async () => ({...(await readSample(run)), metrics: await drainInterval(meter)});
   const final = await collectIntervals({clock, start, seconds, sample, finish});
-  return {...final, timings, paneReturnToViewportMs, presentations, points, incompleteSamples};
+  return {...final, ...totals};
 }
 
 /** Example: pass seconds=1800 after the startup checks for a reference run. */
@@ -359,7 +368,7 @@ async function measureWorkloads(run: Run, meter: InstrumentHandle) {
     start,
     clock,
     instrument: meter,
-    logSample: (step) => console.log('Sampling', step)
+    logSample: run.logSample
   });
   const {duration, finalState} = collected;
   const finalAssessment = assessFinalState({

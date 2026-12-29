@@ -3,7 +3,21 @@ import {appendFile, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {requireTransition} from './qualification';
-import type {SampleRecord} from './schedule';
+import type {SampleRecord, assembleSoakSummary} from './schedule';
+import type {samplePanes} from './observe';
+import type {assessStartup} from './startup-checkpoint';
+
+type PaneState = Awaited<ReturnType<typeof samplePanes>>;
+type CapturedState = {state: PaneState; hashes: string[]};
+type RunEvent =
+  | {key: string; at: number}
+  | {visibleAfterMs: number}
+  | (CapturedState & {recovered: boolean[]})
+  | (CapturedState & {label: string; at: number; contexts: number; glyphs: ReturnType<typeof assessStartup>['glyphs']})
+  | {failure: PaneState}
+  | {failure: null; samplingError: string}
+  | {complete: true}
+  | ReturnType<typeof assembleSoakSummary>;
 
 export type FailedTransitionSample = Readonly<{
   recordType: 'transition-failure';
@@ -14,6 +28,8 @@ export type FailedTransitionSample = Readonly<{
 }>;
 
 export type SampleEvidence = Readonly<{
+  recordEvent: (event: RunEvent) => void;
+  writeEvents: (binary: string, backend: string) => Promise<void>;
   writeCaptureEvidence: (label: string, images: readonly Buffer[]) => Promise<string[]>;
   writeSample: (record: SampleRecord | FailedTransitionSample) => Promise<void>;
   writeInputPair: (step: number, before: Buffer, after: Buffer) => Promise<void>;
@@ -25,7 +41,13 @@ const failureDirectory = {checkpoint: 'first-incomplete-checkpoint', restore: 'f
 
 /** Example: await sampleEvidence(folder).writeCaptureEvidence('initial', images) returns ordered SHA-256 hashes. */
 export function sampleEvidence(folder: string): SampleEvidence {
+  const events: RunEvent[] = [];
   return {
+    recordEvent: (event) => {
+      events.push(event);
+    },
+    writeEvents: (binary, backend) =>
+      writeFile(path.join(folder, 'events.json'), JSON.stringify({binary, backend, events}, null, 2), {flag: 'wx'}),
     writeCaptureEvidence: (label, images) =>
       Promise.all(
         images.map(async (png, index) => {

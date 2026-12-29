@@ -73,6 +73,12 @@ restores the window and replaces a split in an auxiliary tab. Compare
 ratios and add-on flags in `state`. The recorded global context count excludes
 lost contexts. These snapshots can miss transient peaks.
 
+The default Electron test lane runs `four-pane-glyph.e2e.test.ts` against a
+mounted xterm. It compares Canvas pixels and competing glyphs, checks invalid
+markers and missing fonts, and rejects constant and wrong-width controls. The
+probe in `page-port.ts` types the mounted terminal, generation registry and
+optional meter. The runner removes both readers after recovery or failure.
+
 The Playwright transition commands and restore viewport wait in
 `workload-ui.ts` rely on the packaged runs below. Their `samples.jsonl` records
 contain each `transition`, `paneReturnToViewportMs` and returned `state`. The
@@ -102,9 +108,12 @@ For the first sample that remains incomplete after retries, inspect
 `first-incomplete-checkpoint/metadata.json` alongside the before and after
 images for each pane and attempt. The metadata includes the interaction,
 dashboard progress and retry results. Later failures leave this first set
-intact. In schema version 2 the dashboard paths are relative to the metadata
-file and point to the actual input crops. The pane pairs record the separate
-workload checks. Historical runs predate this capture.
+intact. Schema version 3 records a null path for each missing frame, retaining
+the pane index, state and failure evidence even when no probes were ready.
+Available frames on either side and subsequent retries remain inspectable. As
+in version 2, the dashboard paths are relative to the metadata file and point
+to the actual input crops. The pane pairs record the separate workload checks.
+Historical runs predate this capture.
 
 Measurement begins after all four workload markers appear. Outstanding parser
 bytes carry over from startup. Their callbacks release those bytes without
