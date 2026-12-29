@@ -1,8 +1,11 @@
 /** @file Terminal group action creators and split-session orchestration. */
+import {resolvePaneMove} from '../utils/pane-transfer';
+import type {PaneMove} from '@shared/types/common';
 import {asProfileId, asSessionId, asTermGroupId} from '@shared/types/common';
 import {SESSION_REQUEST} from '@shared/constants/sessions';
 import {
   DIRECTION,
+  TERM_GROUP_MOVE_PANE,
   TERM_GROUP_RESIZE,
   TERM_GROUP_REQUEST,
   TERM_GROUP_EXIT,
@@ -227,5 +230,14 @@ export function exitActiveTermGroup() {
         dispatch(userExitTermGroup(uid));
       }
     });
+  };
+}
+
+/** Move an existing pane, for example to tab 2, without starting another shell. */
+export function movePane(move: PaneMove) {
+  return (dispatch: HyperDispatch, getState: () => HyperState) => {
+    if (!resolvePaneMove(getState().termGroups, move)) return;
+    dispatch({...move, type: TERM_GROUP_MOVE_PANE});
+    dispatch(setActiveSession(move.uid));
   };
 }

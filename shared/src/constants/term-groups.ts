@@ -1,7 +1,8 @@
 /** @file Shared terminal group action constants and action contracts. */
-import type {TermGroupId} from '../types/common';
+import type {PaneMove, TermGroupId} from '../types/common';
 import type {TabMovePosition} from '../tabs/reorder';
 
+export const TERM_GROUP_MOVE_PANE = 'TERM_GROUP_MOVE_PANE';
 export const TERM_GROUP_REQUEST = 'TERM_GROUP_REQUEST';
 export const TERM_GROUP_EXIT = 'TERM_GROUP_EXIT';
 export const TERM_GROUP_RESIZE = 'TERM_GROUP_RESIZE';
@@ -51,4 +52,5 @@ export type TermGroupActions =
   | TermGroupExitAction
   | TermGroupResizeAction
   | TermGroupExitActiveAction
+  | (PaneMove & {readonly type: typeof TERM_GROUP_MOVE_PANE})
   | TermGroupReorderAction;

@@ -68,15 +68,17 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     this.terms[uid] = term;
   }
 
+  private readonly onPaneMenu = (event: MouseEvent) => {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    const pane = Object.values(this.terms).find((entry) => entry.termWrapperRef?.contains(target));
+    if (!pane) return;
+    const selection = pane.term.getSelection() || globalThis.getSelection()?.toString() || '';
+    this.props.onContextMenu(pane.props.uid, selection);
+  };
+
   componentDidMount() {
-    globalThis.addEventListener('contextmenu', () => {
-      const selection = globalThis.getSelection()?.toString() ?? '';
-      const activeTerm = this.getActiveTerm();
-      if (!activeTerm) {
-        return;
-      }
-      this.props.onContextMenu(activeTerm.props.uid, selection);
-    });
+    globalThis.addEventListener('contextmenu', this.onPaneMenu);
   }
 
   componentDidUpdate(prevProps: TermsProps) {
@@ -89,6 +91,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
   }
 
   componentWillUnmount() {
+    globalThis.removeEventListener('contextmenu', this.onPaneMenu);
     this.props.ref_(null);
   }
 

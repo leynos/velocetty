@@ -79,6 +79,7 @@ const TransportEvent = {
   SessionSearch: 'session search',
   SessionSearchClose: 'session search close',
   TermGroupCloseReq: 'termgroup close req',
+  MovePane: 'move pane',
   SettingsOpenReq: 'settings open req',
   TermGroupAddReq: 'termgroup add req',
   SplitHorizontal: 'split request horizontal',
@@ -246,6 +247,7 @@ describe('bootstrap transport event wiring', () => {
       TransportEvent.MoveJumpReq,
       TransportEvent.NextPaneReq,
       TransportEvent.PrevPaneReq,
+      TransportEvent.MovePane,
       TransportEvent.SettingsOpenReq,
       TransportEvent.OpenFile,
       TransportEvent.OpenSsh,
@@ -406,6 +408,15 @@ describe('bootstrap transport event wiring', () => {
       creator: 'addSessionData',
       args: [{uid, data: 'hello world', outputBytes: 11}]
     });
+  });
+
+  test('a native pane move forwards the captured IDs only on a terminal surface', () => {
+    clearDispatch();
+    const move = {uid: 'pane', source: 'source', target: 'target'};
+    getListener(TransportEvent.MovePane)(move);
+    setSettingsSurfaceActive(true);
+    getListener(TransportEvent.MovePane)(move);
+    expect(recordedCalls.filter(({creator}) => creator === 'movePane')).toEqual([{creator: 'movePane', args: [move]}]);
   });
 
   test('settings open req forwards whether the open survives the initial session', () => {

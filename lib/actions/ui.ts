@@ -32,6 +32,7 @@ import {
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
 import {isExecutable} from '../utils/file';
+import {paneMenu} from '../utils/pane-transfer';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -51,7 +52,7 @@ export function openContextMenu(uid: string, selection: string) {
         const state = getState();
         const show = !state.ui.quickEdit;
         if (show) {
-          transport.emit('open context menu', selection);
+          transport.emit('open context menu', paneMenu(state, uid, selection));
         }
       }
     });
