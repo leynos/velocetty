@@ -107,6 +107,12 @@ launcher prints `Verbose launch exited ...` and exits with status 1.
 If a supplied path does not exist, the launcher prints
 `Error! Directory or file does not exist` and exits with status 1.
 
+If the launcher cannot inspect the path for another reason, it prints
+`Error! Directory or file could not be read` followed by the resolved path and
+exits with status 1. Check the path and its permissions before retrying. For a
+path that treats a regular file as a directory, Windows reports the child as
+missing. Linux reports that the path could not be read.
+
 ### Moving an existing configuration
 
 1. Quit Velocetty.

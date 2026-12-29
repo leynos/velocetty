@@ -45,14 +45,15 @@ test.skipIf(process.platform !== 'darwin')('passes each CLI path as one literal 
   }
 });
 
-test('real CLI distinguishes a missing path from a failed inspection', () => {
+test('real CLI reports missing paths and native inspection errors', () => {
   const workspace = mkdtempSync(path.join(tmpdir(), 'velocetty-inspect-'));
   try {
     const regular = path.join(workspace, 'file');
     writeFileSync(regular, '');
     const cases = [
       [path.join(workspace, 'missing'), 'does not exist'],
-      [path.join(regular, 'child'), 'could not be read']
+      // Windows reports PATH_NOT_FOUND for this child. POSIX reports ENOTDIR.
+      [path.join(regular, 'child'), process.platform === 'win32' ? 'does not exist' : 'could not be read']
     ] as const;
     for (const [candidate, message] of cases) {
       const result = spawnSync('bun', [cliEntryPoint, candidate], {cwd: repositoryRoot, encoding: 'utf8'});
