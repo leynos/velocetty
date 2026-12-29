@@ -26,7 +26,7 @@ class VerifiedReleases:
     tag : str
         Selected, published week.
     releases : tuple[WeeklyRelease, ...]
-        Releases whose identity and completeness were checked.
+        Full release listing, including unmanaged and incomplete entries.
     """
 
     tag: str
@@ -46,7 +46,8 @@ def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
     Returns
     -------
     VerifiedReleases
-        Published week and verified retention candidates.
+        Full snapshot after checking the selected week and every complete
+        managed release against its manifest and tag.
 
     Raises
     ------
@@ -60,7 +61,7 @@ def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
     require(
         len(matches) == 1 and managed(matches[0]), f"Publication not confirmed: {tag}"
     )
-    # The selected release must pass even when its manifest is incomplete.
+    # Always verify the selected release, so an incomplete manifest fails.
     counted = {matches[0]}
     counted.update(item for item in releases if managed(item) and complete(item))
     for item in sorted(counted, key=lambda release: release.tag):

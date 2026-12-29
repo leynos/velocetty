@@ -1860,11 +1860,12 @@ under `scripts/weekly/`.
   MSI upgrade, removal and Authenticode status. `stage_conpty.py` sets aside
   the other architecture's ConPTY helpers before packaging. Windows Arm64 uses
   a portable ZIP smoke test pending #470. `qualification_io.py` reads the job
-  records. `qualification.py` checks five installer records and one portable
-  record against the nine packages before the publication job can start. It
-  checks receipt identities and JSON structure. `qualification_policy.py`
-  evaluates typed installer and portable evidence, including observed version
-  order, PTY and signing requirements.
+  records for `qualification_cli.py`, which invokes the pure validator and
+  prints the result. `qualification.py` checks five installer records and one
+  portable record against the nine packages before the publication job can
+  start. It checks receipt identities and JSON structure.
+  `qualification_policy.py` evaluates typed installer and portable evidence,
+  including observed version order, PTY and signing requirements.
 - `native_types.py` defines injected `ProcessRunner`, `PackageMetadataPorts`
   and `PackageArchitectureReader` ports. Its `NativeContext`, `NativePaths`,
   `Runner` and `InstallerMetadata` values pass inputs to the adapters.
@@ -1876,7 +1877,8 @@ under `scripts/weekly/`.
   `policy.py` composes the package matrix in `weekly_targets.py` with the
   ownership, completeness and retention rules in `release_records.py`. These
   modules do no I/O.
-- `trial_cli.py` wires platform trials and persists receipts. `trial_io.py`
+- `trial_cli.py` supplies platform adapters, installation roots and file
+  metadata queries to the installer trial and persists receipts. `trial_io.py`
   supplies temporary workspaces and stage reporting. `tree_compare.py` reads
   installed and extracted trees to compare contents and modes.
   `windows_inspection.py` reads MSI metadata through injected process calls.
@@ -1902,12 +1904,14 @@ under `scripts/weekly/`.
   publishing. Draft preparation and upload are internal steps. The
   `release_cli.py` entry point binds the workflow environment and passes
   package names, digests and manifest bytes to the command. `release_ports.py`
-  defines release contracts and domain errors. `release_api.py` builds release
-  notes, resolves and rechecks package files, stages the checksum file during
-  upload and translates command failures to `ReleaseTransportError`. Malformed
-  rows raise `ReleasePayloadError`. Tag checks are silent. The command reports
-  observed transitions using `publication_events.py`, including any confirmed
-  return to draft state.
+  defines release contracts and domain errors. `release_notes.py` renders
+  release notes. `artifacts.py` resolves and rechecks package digests just
+  before transport. `release_api.py` stages the checksum file during upload and
+  translates command failures to `ReleaseTransportError`. Malformed rows raise
+  `ReleasePayloadError`. Tag checks are silent. The command reports observed
+  transitions using `publication_events.py`, including any confirmed return to
+  draft state. A retry of a published release verifies assets and tag ownership
+  without issuing a write.
 - `retention.py <tag>` verifies the release snapshot and rechecks eligibility,
   ownership and tag targets before each deletion. Only the workflow should
   invoke these commands. Their preflight checks reduce stale reads. The

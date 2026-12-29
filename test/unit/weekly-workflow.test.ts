@@ -18,7 +18,7 @@ const target = z.object({system: z.string(), cpu: z.string()});
 const matrix = z.object({include: z.array(target)});
 const packageJob = z.object({'timeout-minutes': z.number().optional(), strategy: z.object({matrix}), steps});
 const schema = z.object({
-  jobs: z.object({package: packageJob, publish: writer, retention: writer, verify: z.object({needs})})
+  jobs: z.object({package: packageJob, publish: writer, retention: writer, verify: z.object({needs, steps})})
 });
 const {package: packageStep, publish, retention, verify} = schema.parse(Bun.YAML.parse(workflow)).jobs;
 
@@ -45,6 +45,12 @@ test('only a verified weekly outside a pull request can publish with explicit op
   expect(publish.needs).toEqual(['plan', 'verify']);
   expect(publish.if).toBe("github.event_name != 'pull_request' && vars.WEEKLY_PUBLISH == 'true'");
   expect(publish.steps.at(-1)?.run).toBe('python3 scripts/weekly/publish.py "$WEEK"');
+});
+
+test('the verification job runs the qualification CLI adapter', () => {
+  expect(verify.steps.at(-1)?.run).toBe(
+    'python3 scripts/weekly/qualification_cli.py "$WEEK" "$GITHUB_SHA" artifacts evidence'
+  );
 });
 
 test('pruning requires a successful plan, explicit opt-in and either publication or a cleanup dispatch', () => {

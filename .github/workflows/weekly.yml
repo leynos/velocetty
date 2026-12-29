@@ -212,7 +212,7 @@ jobs:
       - name: Match six target proofs to the nine uploaded packages
         env:
           WEEK: ${{ needs.plan.outputs.tag }}
-        run: python3 scripts/weekly/qualification.py "$WEEK" "$GITHUB_SHA" artifacts evidence
+        run: python3 scripts/weekly/qualification_cli.py "$WEEK" "$GITHUB_SHA" artifacts evidence
   publish:
     needs: [plan, verify]
     if: github.event_name != 'pull_request' && vars.WEEKLY_PUBLISH == 'true'

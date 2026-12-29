@@ -37,6 +37,24 @@ class ReleasePorts(unittest.TestCase):
         api.target.assert_called_once_with(TAG)
         notify.assert_not_called()
 
+    def test_existing_verified_publication_has_no_write_or_notification(self) -> None:
+        final = release(0)
+        api = Mock(spec=ReleaseApi)
+        api.releases.return_value = [final]
+        api.target.return_value = SHA
+        notify = Mock()
+        upload = Upload((), checksum_content(final).encode(), dict(final.assets))
+
+        publish(api, upload, TAG, PublicationContext(BUILD, notify))
+
+        api.target.assert_called_with(TAG)
+        api.create_draft.assert_not_called()
+        api.upload.assert_not_called()
+        api.publish.assert_not_called()
+        api.restore_draft.assert_not_called()
+        api.delete.assert_not_called()
+        notify.assert_not_called()
+
     def test_command_transitions_and_original_manifest_reach_ports_in_order(
         self,
     ) -> None:

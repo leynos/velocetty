@@ -1,13 +1,17 @@
 """Verify native qualification receives ports and persists only at the CLI edge."""
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Never
+from unittest.mock import patch
 
+import linux_installer as linux
+import trial_cli
 from artifacts import digest
 from installer_trial import (
     TrialAdapters,
@@ -92,6 +96,47 @@ def rpm_name(tag: str) -> str:
 
 
 class InstallerBoundaryTests(unittest.TestCase):
+    def test_cli_composes_trials_with_explicit_install_roots_and_lstat(self) -> None:
+        target = TrialTarget(TAG, "linux", "x86_64")
+        host = TrialHost(HOSTED, "Linux", 1000)
+        runtime = TrialRuntime(Runner(HOSTED["GITHUB_SHA"], "x86_64"), subprocess.run)
+        with (
+            patch.object(trial_cli, "_cli_host", return_value=host),
+            patch.object(trial_cli, "_cli_runtime", return_value=runtime),
+            patch.object(
+                trial_cli, "platform_trials", return_value={"linux": lambda *_: {}}
+            ) as compose,
+        ):
+            context = trial_cli._cli_context(target)
+
+        self.assertEqual(context.target, target)
+        options = compose.call_args.kwargs
+        self.assertEqual(options["linux_install_root"], Path("/opt/Hyper"))
+        self.assertEqual(options["macos_install_root"], Path("/Applications/Hyper.app"))
+        self.assertIs(options["stat_path"], os.lstat)
+
+    def test_platform_trial_uses_injected_linux_root_and_lstat(self) -> None:
+        target = TrialTarget(TAG, "linux", "x86_64")
+        host = TrialHost(HOSTED, "Linux", 1000)
+        runtime = TrialRuntime(Runner(HOSTED["GITHUB_SHA"], "x86_64"), subprocess.run)
+        context = trial_cli.PlatformTrialContext(target, host, runtime, Path.cwd())
+        observed = []
+
+        def capture(_previous: Path, _current: Path, _arch: str, ports: object) -> dict:
+            observed.append(ports)
+            return {}
+
+        install_root = Path("/test/opt/Hyper")
+        with patch.object(linux, "qualify", side_effect=capture):
+            adapter = trial_cli.platform_trials(
+                context, install_root, Path("/test/Applications/Hyper.app"), os.lstat
+            )["linux"]
+            adapter(Path("old.rpm"), Path("current.rpm"), "x86_64")
+
+        self.assertEqual(len(observed), 1)
+        self.assertEqual(observed[0].paths.install_root, install_root)
+        self.assertIs(observed[0].sandbox_stat, os.lstat)
+
     def test_windows_arm64_uses_portable_zip_smoke_without_installer_claims(
         self,
     ) -> None:

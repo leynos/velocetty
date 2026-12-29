@@ -155,3 +155,32 @@ def upload_set(root: Path, tag: str, sha: str) -> Upload:
         sums,
         hashes,
     )
+
+
+def verified_paths(root: Path, upload: Upload) -> tuple[Path, ...]:
+    """Resolve the original package names immediately before transport.
+
+    Parameters
+    ----------
+    root : Path
+        Downloaded job directories.
+    upload : Upload
+        Approved names and digests.
+    Returns
+    -------
+    tuple[Path, ...]
+        Verified files in manifest order.
+    Raises
+    ------
+    ValueError, KeyError
+        The package set or a digest changed.
+    OSError
+        A local package could not be read.
+
+    Example: ``verified_paths(root, upload)`` rejects a replaced package.
+    """
+    paths, _ = collect_packages(root)
+    require(set(paths) == set(upload.names), "Package names changed before upload")
+    for name, path in paths.items():
+        require(digest(path) == upload.expected[name], "Package changed before upload")
+    return tuple(paths[name] for name in upload.names)

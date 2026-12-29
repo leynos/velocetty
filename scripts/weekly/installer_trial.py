@@ -1,9 +1,8 @@
 """Generate native package evidence on a fresh GitHub-hosted machine."""
 
-import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple
 
 import native
 from artifacts import digest
@@ -19,7 +18,6 @@ from runner_facts import hosted_runner_policy, runner_facts
 
 PlatformTrial = Callable[[Path, Path, str], dict[str, object]]
 PortableSmoke = Callable[[Path, NativeContext], None]
-PortsT = TypeVar("PortsT")
 
 
 class TrialPaths(NamedTuple):
@@ -76,13 +74,6 @@ class ReceiptInput(NamedTuple):
     package: Path
     checksum: str
     delivery: str
-
-
-class PlatformTrialContext(NamedTuple):
-    target: TrialTarget
-    host: TrialHost
-    runtime: TrialRuntime
-    root: Path
 
 
 def qualified_package(tag: str, system: str, arch: str, folder: Path) -> Path:
@@ -307,82 +298,3 @@ def qualify(context: TrialContext) -> dict[str, object]:
             delivery_kind,
         )
     )
-
-
-def platform_trials(context: PlatformTrialContext) -> Mapping[str, PlatformTrial]:
-    """Build platform adapters once at the CLI composition boundary.
-
-    Parameters
-    ----------
-    context : PlatformTrialContext
-        Target, host identity, process runner and package root.
-
-    Returns
-    -------
-    Mapping[str, PlatformTrial]
-        The one adapter registered for the selected platform.
-
-    Raises
-    ------
-    ValueError
-        If the selected platform is unsupported or lacks a user identity.
-
-    Examples
-    --------
-    >>> adapters = platform_trials(context)
-    >>> context.target.system in adapters
-    True
-    """
-    adapters = {
-        "linux": _unix_trial,
-        "macos": _unix_trial,
-        "windows": _windows_trial,
-    }
-    system = context.target.system
-    adapter = adapters.get(system)
-    if adapter is None:
-        raise ValueError(f"Unsupported installer platform: {system}")
-    return {system: adapter(context)}
-
-
-def _bind_trial(
-    qualify: Callable[[Path, Path, str, PortsT], dict[str, object]], ports: PortsT
-) -> PlatformTrial:
-    return lambda previous, current, arch: qualify(previous, current, arch, ports)
-
-
-def _unix_trial(context: PlatformTrialContext) -> PlatformTrial:
-    system, host, runtime = context.target.system, context.host, context.runtime
-    if host.uid is None:
-        raise ValueError(f"Missing {system} runner user identity")
-    if system == "linux":
-        from linux_installer import HostContext, LinuxPaths, LinuxTrialPorts, qualify
-
-        ports = LinuxTrialPorts(
-            runtime.process,
-            LinuxPaths(context.root / "dist", Path("/opt/Hyper")),
-            os.lstat,
-            HostContext(host.host_system, host.uid, host.environment),
-        )
-    elif system == "macos":
-        from macos_installer import HostContext, MacPaths, MacPorts, qualify
-
-        ports = MacPorts(
-            runtime.process,
-            MacPaths(Path("/Applications/Hyper.app"), "co.zeit.hyper"),
-            host.uid,
-            HostContext(host.host_system, host.environment),
-            context.target.tag,
-        )
-    else:
-        raise ValueError(f"Unsupported Unix installer platform: {system}")
-    return _bind_trial(qualify, ports)
-
-
-def _windows_trial(context: PlatformTrialContext) -> PlatformTrial:
-    from windows_installer import HostContext, qualify
-
-    host = HostContext(
-        context.host.host_system, context.host.environment, context.runtime.process
-    )
-    return _bind_trial(qualify, host)

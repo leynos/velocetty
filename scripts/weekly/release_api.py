@@ -7,11 +7,11 @@ from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from artifacts import collect_packages, digest
-from policy import ChecksumManifest, WeeklyRelease, require, week
+from artifacts import verified_paths
+from policy import ChecksumManifest, WeeklyRelease
+from release_notes import release_notes
 from release_payload import exact_tag_target, parse_manifest, release_record
 from release_ports import (
-    MARKER,
     Build,
     MissingTagError,
     ReleasePayloadError,
@@ -19,37 +19,6 @@ from release_ports import (
     TagLookupUnavailable,
     Upload,
 )
-
-
-def release_notes(tag: str, build: Build) -> str:
-    """Describe the weekly build and link its verification material.
-
-    Parameters
-    ----------
-    tag : str
-        Weekly release tag.
-    build : Build
-        Repository, workflow run and commit identity.
-    Returns
-    -------
-    str
-        Markdown release notes with links to the build and install guide.
-    Raises
-    ------
-    ValueError
-        The tag does not identify a valid week.
-
-    Example: ``release_notes(tag, build)`` creates the draft notes.
-    """
-    repo = f"{build.server}/{build.repository}"
-    return (
-        f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
-        f"[Commit]({repo}/commit/{build.sha}) · [Build and PTY checks]({repo}/actions/runs/{build.run})\n\n"
-        "Select your OS and CPU. Extract the portable archive or use the native installer. "
-        "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
-        f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
-        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
-    )
 
 
 def run_cli(*args: str) -> str:
@@ -273,15 +242,7 @@ class Github:
         if self.root is None:
             raise ValueError("Missing upload directory")
         try:
-            paths, _ = collect_packages(self.root)
-            require(
-                set(paths) == set(upload.names), "Package names changed before upload"
-            )
-            for name, path in paths.items():
-                require(
-                    digest(path) == upload.expected[name],
-                    "Package changed before upload",
-                )
+            paths = verified_paths(self.root, upload)
             with TemporaryDirectory() as folder:
                 sums = Path(folder) / "SHA256SUMS"
                 sums.write_bytes(upload.sums)
@@ -289,7 +250,7 @@ class Github:
                     "release",
                     "upload",
                     tag,
-                    *(str(paths[name]) for name in upload.names),
+                    *map(str, paths),
                     str(sums),
                     "--clobber",
                 )

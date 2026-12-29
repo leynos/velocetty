@@ -7,14 +7,30 @@ import os
 import platform
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import NamedTuple, TypeVar
 
 import native
+from installer_trial import (
+    PlatformTrial,
+    TrialAdapters,
+    TrialContext,
+    TrialHost,
+    TrialPaths,
+    TrialRuntime,
+    TrialTarget,
+)
 from policy import desktop_version, previous_tag, require
 
-if TYPE_CHECKING:
-    from installer_trial import TrialContext, TrialHost, TrialRuntime, TrialTarget
+PortsT = TypeVar("PortsT")
+
+
+class PlatformTrialContext(NamedTuple):
+    target: TrialTarget
+    host: TrialHost
+    runtime: TrialRuntime
+    root: Path
 
 
 def print_versions(current: str) -> None:
@@ -123,10 +139,103 @@ def write_receipt(path: Path, evidence: dict[str, object]) -> None:
     path.write_text(json.dumps(evidence), encoding="utf-8")
 
 
+def _bind_trial(
+    qualify: Callable[[Path, Path, str, PortsT], dict[str, object]], ports: PortsT
+) -> PlatformTrial:
+    return lambda previous, current, arch: qualify(previous, current, arch, ports)
+
+
+def _unix_trial(
+    context: PlatformTrialContext,
+    linux_install_root: Path,
+    macos_install_root: Path,
+    stat_path: Callable[[Path], os.stat_result],
+) -> PlatformTrial:
+    system, host, runtime = context.target.system, context.host, context.runtime
+    if host.uid is None:
+        raise ValueError(f"Missing {system} runner user identity")
+    if system == "linux":
+        from linux_installer import HostContext, LinuxPaths, LinuxTrialPorts, qualify
+
+        ports = LinuxTrialPorts(
+            runtime.process,
+            LinuxPaths(context.root / "dist", linux_install_root),
+            stat_path,
+            HostContext(host.host_system, host.uid, host.environment),
+        )
+    elif system == "macos":
+        from macos_installer import HostContext, MacPaths, MacPorts, qualify
+
+        ports = MacPorts(
+            runtime.process,
+            MacPaths(macos_install_root, "co.zeit.hyper"),
+            host.uid,
+            HostContext(host.host_system, host.environment),
+            context.target.tag,
+        )
+    else:
+        raise ValueError(f"Unsupported Unix installer platform: {system}")
+    return _bind_trial(qualify, ports)
+
+
+def _windows_trial(context: PlatformTrialContext) -> PlatformTrial:
+    from windows_installer import HostContext, qualify
+
+    host = HostContext(
+        context.host.host_system, context.host.environment, context.runtime.process
+    )
+    return _bind_trial(qualify, host)
+
+
+def platform_trials(
+    context: PlatformTrialContext,
+    linux_install_root: Path,
+    macos_install_root: Path,
+    stat_path: Callable[[Path], os.stat_result],
+) -> Mapping[str, PlatformTrial]:
+    """Compose the selected platform adapter from explicit host dependencies.
+
+    Parameters
+    ----------
+    context : PlatformTrialContext
+        Target, host identity, process runner and package root.
+    linux_install_root : Path
+        Destination used for the Linux Debian installation.
+    macos_install_root : Path
+        Application bundle path used by the macOS trial.
+    stat_path : Callable[[Path], os.stat_result]
+        Filesystem stat port used to verify the Linux sandbox helper.
+
+    Returns
+    -------
+    Mapping[str, PlatformTrial]
+        The adapter registered for the selected platform.
+
+    Raises
+    ------
+    ValueError
+        If the selected platform is unsupported or lacks a user identity.
+
+    Examples
+    --------
+    >>> adapters = platform_trials(context, linux_root, macos_root, os.lstat)
+    >>> context.target.system in adapters
+    True
+    """
+    system = context.target.system
+    if system in {"linux", "macos"}:
+        adapter = _unix_trial(
+            context, linux_install_root, macos_install_root, stat_path
+        )
+    elif system == "windows":
+        adapter = _windows_trial(context)
+    else:
+        raise ValueError(f"Unsupported installer platform: {system}")
+    return {system: adapter}
+
+
 def _cli_host() -> TrialHost:
     """Read runner environment and host identity at the CLI boundary."""
-    from installer_trial import TrialHost
-
     host_system = platform.system()
     uid = (
         os.geteuid()
@@ -140,7 +249,6 @@ def _cli_host() -> TrialHost:
 
 def _cli_runtime(host: TrialHost) -> TrialRuntime:
     """Bind commit, machine and process adapters for one local invocation."""
-    from installer_trial import TrialRuntime
     from native import Runner
 
     return TrialRuntime(
@@ -150,13 +258,6 @@ def _cli_runtime(host: TrialHost) -> TrialRuntime:
 
 def _cli_context(target: TrialTarget) -> TrialContext:
     """Compose paths and platform adapters after the CLI selects a target."""
-    from installer_trial import (
-        PlatformTrialContext,
-        TrialAdapters,
-        TrialContext,
-        TrialPaths,
-        platform_trials,
-    )
     from native import NativePaths
 
     host = _cli_host()
@@ -174,7 +275,12 @@ def _cli_context(target: TrialTarget) -> TrialContext:
         ),
     )
     adapters = TrialAdapters(
-        platform_trials(PlatformTrialContext(target, host, runtime, root)),
+        platform_trials(
+            PlatformTrialContext(target, host, runtime, root),
+            linux_install_root=Path("/opt/Hyper"),
+            macos_install_root=Path("/Applications/Hyper.app"),
+            stat_path=os.lstat,
+        ),
         native.smoke,
     )
     return TrialContext(target, host, runtime, paths, adapters)
@@ -225,8 +331,6 @@ def main(
     if arguments[0] == "versions":
         print_versions(arguments[1])
         return
-
-    from installer_trial import TrialTarget
 
     target = TrialTarget(*arguments)
     if context is None:

@@ -2,7 +2,7 @@
 
 Example::
 
-    python3 scripts/weekly/qualification.py weekly-2026-12-28 <commit> artifacts qualification-evidence
+    python3 scripts/weekly/qualification_cli.py weekly-2026-12-28 <commit> artifacts qualification-evidence
 
 The validator confirms six parsed target records and ties each tested package
 to the upload digests. Windows ARM64 records portable extraction and smoke
@@ -10,7 +10,6 @@ evidence without claiming installer lifecycle qualification.
 """
 
 import re
-import sys
 from dataclasses import dataclass
 
 from policy import ARCHES, FORMATS, require, week
@@ -303,40 +302,3 @@ def validate_qualification(
         )
         validate_target(tag, record, package_hashes.get(package_name))
     return tuple(sorted(records, key=lambda record: f"{record.platform}-{record.arch}"))
-
-
-def main(arguments: list[str]) -> None:
-    """Validate the weekly package and evidence directories from the CLI.
-
-    Example: `main([tag, sha, "artifacts", "evidence"])` prints the count.
-
-    Parameters
-    ----------
-    arguments : list[str]
-        Tag, commit, downloaded package root and evidence directory.
-
-    Raises
-    ------
-    ValueError
-        A receipt or its target binding fails validation.
-    SystemExit
-        The argument count is incorrect.
-    """
-    if len(arguments) != 4:
-        raise SystemExit(
-            "usage: qualification.py <tag> <commit> <package-artifact-root> <evidence-dir>"
-        )
-    tag, commit, package_root, evidence_root = arguments
-    from pathlib import Path
-
-    from qualification_io import load_qualification_inputs
-
-    package_hashes, parsed_records = load_qualification_inputs(
-        tag, commit, Path(package_root), Path(evidence_root)
-    )
-    records = validate_qualification(tag, commit, package_hashes, parsed_records)
-    print(f"Validated {len(records)} package qualification targets for {tag}")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1:])

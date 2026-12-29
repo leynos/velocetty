@@ -94,7 +94,7 @@ verification job checks all six records against the package files and existing
 that check offline, run the following command.
 
 ```bash
-python3 scripts/weekly/qualification.py \
+python3 scripts/weekly/qualification_cli.py \
   "$WEEK" "$GITHUB_SHA" artifacts qualification-evidence
 ```
 

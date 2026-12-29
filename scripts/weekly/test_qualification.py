@@ -13,10 +13,10 @@ from policy import ARCHES, FORMATS, Package, names
 from qualification import (
     TargetEvidence,
     installed_version_order,
-    main,
     parse_target_evidence,
     validate_qualification,
 )
+from qualification_cli import main
 from qualification_io import load_qualification_inputs
 from qualification_policy import PortableEvidence
 

@@ -121,6 +121,10 @@ def create_draft(api: ReleaseApi, tag: str, build: Build) -> None:
     ------
     ValueError
         A tag already exists.
+    TagLookupUnavailable
+        The tag lookup failed.
+    ReleaseTransportError
+        A release request failed.
     """
     require(not api.tag_exists(tag), f"Tag already exists: {tag}")
     api.create_draft(tag, build)
@@ -151,6 +155,10 @@ def ensure_draft(
     ------
     ValueError
         The draft is absent, ambiguous or belongs to another build.
+    TagLookupUnavailable
+        The tag lookup failed.
+    ReleaseTransportError
+        A release request failed.
     """
     existing = find(api, tag)
     created = existing is None
@@ -164,13 +172,13 @@ def ensure_draft(
 
 
 def read_original(
-    api: ReleaseApi, original: WeeklyRelease, reason: str
+    api: ReleaseReader, original: WeeklyRelease, reason: str
 ) -> WeeklyRelease:
     """Check identity and ownership again after a possible remote change.
 
     Parameters
     ----------
-    api : ReleaseApi
+    api : ReleaseReader
         Release service for this operation.
     original : WeeklyRelease
         Snapshot whose identity must be preserved.
@@ -186,6 +194,8 @@ def read_original(
     ------
     ValueError
         The original release disappeared or changed identity.
+    ReleaseTransportError
+        A release request failed.
     """
     current = find(api, original.tag)
     if current is None or current.identity != original.identity:
@@ -195,13 +205,13 @@ def read_original(
 
 
 def checked_release(
-    api: ReleaseApi, original: WeeklyRelease, expected: dict[str, str]
+    api: ReleaseReader, original: WeeklyRelease, expected: dict[str, str]
 ) -> WeeklyRelease:
     """A replaced draft or mismatched remote upload must not become visible.
 
     Parameters
     ----------
-    api : ReleaseApi
+    api : ReleaseReader
         Release service for this operation.
     original : WeeklyRelease
         Snapshot whose identity must be preserved.
@@ -217,6 +227,8 @@ def checked_release(
     ------
     ValueError
         The release changed or the digests differ.
+    ReleaseTransportError
+        A release request failed.
     """
     current = read_original(api, original, "Release changed")
     verify_assets(current, expected)
@@ -245,6 +257,8 @@ def restore_published_release(
     ------
     ValueError
         The release changed or restoration cannot be confirmed.
+    ReleaseTransportError
+        A release request failed.
     """
     if original is None:
         return None
@@ -273,7 +287,7 @@ def stage_upload(
     existing : WeeklyRelease
         Validated draft awaiting upload.
     upload : Upload
-        Verified package paths and original checksum bytes.
+        Verified package names and original checksum bytes.
 
     Returns
     -------
@@ -284,11 +298,36 @@ def stage_upload(
     ------
     ValueError
         The upload changed identity, digests or draft status.
+    ReleaseTransportError
+        A release request failed.
     """
     api.upload(existing.tag, upload)
     staged = checked_release(api, existing, upload.expected)
     require(not staged.published, f"Draft changed: {existing.tag}")
     return staged
+
+
+def _verify_publication(
+    api: ReleaseReader,
+    original: WeeklyRelease,
+    upload: Upload,
+    context: PublicationContext,
+) -> WeeklyRelease:
+    """Read the current release and verify its assets before accepting it."""
+    current = checked_release(api, original, upload.expected)
+    validate_owner(current, context.build.sha)
+    return current
+
+
+def _publish_draft(
+    api: ReleaseApi, draft: WeeklyRelease, upload: Upload, context: PublicationContext
+) -> None:
+    """Only an unpublished draft can reach either write."""
+    check_tag_if_present(api, draft, context)
+    staged = stage_upload(api, draft, upload)
+    report_transition(context.notify, PublicationState.UPLOAD_VERIFIED, staged)
+    check_tag_if_present(api, staged, context)
+    api.publish(draft.tag)
 
 
 def publish(
@@ -301,7 +340,7 @@ def publish(
     api : ReleaseApi
         Release service for this operation.
     upload : Upload
-        Verified package paths and original checksum bytes.
+        Verified package names and original checksum bytes.
     tag : str
         Exact weekly tag.
     context : PublicationContext
@@ -311,6 +350,8 @@ def publish(
     ------
     ValueError, TagLookupUnavailable
         Release evidence conflicts or the final tag cannot be confirmed.
+    ReleaseTransportError
+        A release request failed.
     """
     existing, created = ensure_draft(api, tag, context)
     if created:
@@ -319,12 +360,8 @@ def publish(
     recovery_candidate = None
     try:
         if not existing.published:
-            check_tag_if_present(api, existing, context)
-            current = stage_upload(api, existing, upload)
-            report_transition(context.notify, PublicationState.UPLOAD_VERIFIED, current)
-            check_tag_if_present(api, current, context)
-            api.publish(tag)
-        current = checked_release(api, existing, upload.expected)
+            _publish_draft(api, existing, upload, context)
+        current = _verify_publication(api, existing, upload, context)
         if not existing.published and current.published:
             recovery_candidate = current
             report_transition(
@@ -332,8 +369,7 @@ def publish(
             )
         require_tag_target(api, current, context)
     except (MovedTagError, MissingTagError, TagLookupUnavailable) as error:
-        state = tag_failure_state(error)
-        report_transition(context.notify, state, current)
+        report_transition(context.notify, tag_failure_state(error), current)
         restored = restore_published_release(api, recovery_candidate)
         if restored is not None:
             report_transition(context.notify, PublicationState.DRAFT_RESTORED, restored)
