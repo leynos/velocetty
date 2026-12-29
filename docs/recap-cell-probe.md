@@ -33,8 +33,8 @@ The quiet shell keeps the mounted terminal available. This replay calls
 [#342](https://github.com/leynos/velocetty/issues/342), IPC and application
 output acknowledgements. Every recap update ends normally. For the separate
 [#350](https://github.com/leynos/velocetty/issues/350) recovery checks, see the
-[abandoned update results](https://github.com/leynos/velocetty/blob/8f73e15bdb2c3a824f688b3fa5aacdd8c96161ac/docs/abandoned-update.md#packaged-linux-observations)
-in [PR #404](https://github.com/leynos/velocetty/pull/404). They cover delayed
+[abandoned update results](https://github.com/leynos/velocetty/blob/e6f2677e54641fde35111696a98a6b12804a63bb/docs/abandoned-update.md#packaged-linux-observations)
+in [PR #432](https://github.com/leynos/velocetty/pull/432). They cover delayed
 and withheld terminators, hidden and restored terminals and process exit.
 
 Follow the [filmstrip setup](synchronized-filmstrip.md). From the worktree
