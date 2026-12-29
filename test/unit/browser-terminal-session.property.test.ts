@@ -120,6 +120,7 @@ const createLifecycleModel = (): LifecycleModel => ({
 });
 
 const requestInput = (action: Extract<SessionAction, {type: 'input'}>, model: LifecycleModel) => {
+  if (!action.text) return;
   if (model.active[action.session]) {
     model.requests.push({type: 'input', session: action.session, bytes: new TextEncoder().encode(action.text)});
   }
@@ -132,6 +133,7 @@ const requestResize = (action: Extract<SessionAction, {type: 'resize'}>, model: 
 };
 
 const requestData = (action: Extract<SessionAction, {type: 'data'}>, model: LifecycleModel) => {
+  if (action.length === 0) return;
   if (model.active[action.session]) {
     model.writes[action.session].push(action.length);
     model.callbacks[action.session].push(action.length);

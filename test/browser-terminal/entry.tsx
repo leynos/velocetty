@@ -1,4 +1,12 @@
-/** @file Development-only browser entry for the two-session terminal fixture. */
+/**
+ * @file Mount the two-session xterm comparison fixture.
+ *
+ * This entry creates one terminal per pane, selects WebGL when supported and
+ * enabled, and otherwise loads the configured fallback. It uses `connectSession`
+ * from `session.ts` with `replayHost` from `replay.ts`. `build.ts` bundles it as
+ * the static fixture entrypoint; it does not change the production Electron
+ * entry. The `fixtureTerminals` global below is an e2e probe used by `check.ts`.
+ */
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Terminal} from 'xterm';
@@ -12,7 +20,8 @@ import type {BrowserTerminalHost} from '../../lib/transport';
 import {connectSession} from './session';
 import {replayHost} from './replay';
 
-const terminals = new Map<string, Terminal>();
+type FixtureProbe = Readonly<{terminals: Map<string, Terminal>}>;
+
 const host = replayHost();
 function selectRenderer(term: Terminal, element: HTMLElement) {
   if (config.webGLRenderer && document.createElement('canvas').getContext('webgl2')) {
@@ -23,7 +32,7 @@ function selectRenderer(term: Terminal, element: HTMLElement) {
   }
 }
 
-function mount(element: HTMLElement, session: string, port: BrowserTerminalHost) {
+function mount(element: HTMLElement, session: string, port: BrowserTerminalHost, probe: FixtureProbe) {
   const {fontSize, fontFamily, lineHeight, letterSpacing, scrollback, foregroundColor, backgroundColor} = config;
   const term = new Terminal({
     fontSize,
@@ -39,7 +48,7 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
   selectRenderer(term, element);
   term.attachCustomKeyEventHandler((event: KeyboardEvent & {catched?: boolean}) => !event.catched);
   fit.fit();
-  terminals.set(session, term);
+  probe.terminals.set(session, term);
   const connection = connectSession(
     port,
     session,
@@ -62,16 +71,16 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
     try {
       connection.close();
     } finally {
-      terminals.delete(session);
+      probe.terminals.delete(session);
       term.dispose();
     }
   };
 }
 
-function Pane({session, selected}: Readonly<{session: string; selected: boolean}>) {
+function Pane({probe, session, selected}: Readonly<{probe: FixtureProbe; session: string; selected: boolean}>) {
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (element.current) return mount(element.current, session, host);
+    if (element.current) return mount(element.current, session, host, probe);
   }, [session]);
   return (
     <section
@@ -89,7 +98,7 @@ function Pane({session, selected}: Readonly<{session: string; selected: boolean}
   );
 }
 
-function Fixture() {
+function Fixture({probe}: Readonly<{probe: FixtureProbe}>) {
   const [current, select] = useState('A');
   return (
     <>
@@ -98,7 +107,7 @@ function Fixture() {
           <button type="button" aria-pressed={session === current} onClick={() => select(session)}>
             {session}
           </button>
-          <Pane session={session} selected={session === current} />
+          <Pane probe={probe} session={session} selected={session === current} />
         </React.Fragment>
       ))}
     </>
@@ -107,5 +116,6 @@ function Fixture() {
 
 const root = document.querySelector('#root');
 if (!root) throw new Error('Missing fixture root');
-Object.defineProperty(globalThis, 'fixtureTerminals', {value: terminals});
-createRoot(root).render(<Fixture />);
+const probe: FixtureProbe = {terminals: new Map<string, Terminal>()};
+Object.defineProperty(globalThis, 'fixtureTerminals', {value: probe.terminals});
+createRoot(root).render(<Fixture probe={probe} />);

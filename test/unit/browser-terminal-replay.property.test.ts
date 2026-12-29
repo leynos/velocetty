@@ -48,6 +48,7 @@ const modelOutput = (
   const available = balances.get(session);
   if (available === undefined) return 'Unknown session';
   if (length > available) return 'Outside replay credit';
+  if (length === 0) return null;
   balances.set(session, available - length);
   events.push({type: 'data', session, length});
   return null;

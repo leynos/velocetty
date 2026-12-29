@@ -19,16 +19,36 @@ compiled assets in the worktree. The normal Electron entry is unchanged.
 ## Host protocol
 
 Import the BrowserTerminalHost type through lib/transport. Subscribe before
-opening a session. Each open carries a fresh session identifier and positive
-column and row counts. Open and resize reject fractional, zero, negative or
-unsafe sizes. Replay is independent of dimensions and lets xterm reflow the
-existing rows. Input and output are ordered byte arrays per session. Send
-credit only after the xterm write callback and only for the delivered length.
-Each of two sessions starts with 65,536 bytes of output credit. Reject excess
-credit, unknown sessions and writes beyond available credit. Close releases the
-session. Exit ends input, includes a process status and causes the surface to
-unsubscribe and send close exactly once. A future network adapter must validate
-the wire format and never resend uncertain input.
+opening a session. `send` returns `void`; the replay host reports a rejected
+request by throwing `Error`. It rejects these cases:
+
+- `open`: `Invalid terminal size` for non-positive, fractional, non-finite or
+  unsafe dimensions; `Invalid replay session` for a duplicate session or when
+  two sessions are already open.
+- `resize`: `Invalid terminal size` for invalid dimensions; `Unknown session`
+  when the session is not open.
+- `input`: `Unknown session` when the session is not open;
+  `Outside replay credit` when the bytes exceed that session's remaining
+  allowance.
+- `credit`: `Unknown session`; `Invalid credit` for a non-positive or unsafe
+  byte count; `Excess credit` when the byte count would raise its allowance
+  above 65,536.
+- `close`: `Unknown session` when the session is not open.
+
+For a known session, empty input and output arrays do nothing: they emit no
+event, schedule no terminal write and return no credit. Each open starts with
+65,536 bytes of output credit. Input and output are ordered byte arrays per
+session; send credit only after the xterm write callback and only for the
+delivered length. Replay is independent of dimensions and lets xterm reflow
+existing rows.
+
+The replay host activates a session and synchronously delivers its initial
+`data` event before `send(open)` returns. If a host exits while opening,
+earlier data events are followed by `exit` in dispatch order, still within the
+open call. Listener exceptions propagate through the current `send`. On `exit`,
+`connectSession` disables input, unsubscribes and sends one `close` in that
+order. A future network adapter must validate the wire format and never resend
+uncertain input.
 
 ## Replay and limitations
 

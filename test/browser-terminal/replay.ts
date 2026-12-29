@@ -8,10 +8,13 @@ const windowBytes = 65_536;
 
 /** Example: subscribe before opening session A to receive the numbered rows. */
 export function replayHost(): BrowserTerminalHost {
+  // Keep the source, credit ledger and event dispatch in one closure so each
+  // synchronous request updates session state before its listeners run.
   const sessions = new Map<string, number>();
   const listeners = new Set<(event: HostEvent) => void>();
   function output(session: string, bytes: Uint8Array) {
     const available = sessions.get(session);
+    if (bytes.length === 0) return;
     if (available === undefined || bytes.length > available) throw new Error('Outside replay credit');
     sessions.set(session, available - bytes.length);
     for (const receive of listeners) receive({type: 'data', session, bytes});

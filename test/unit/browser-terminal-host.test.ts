@@ -95,3 +95,107 @@ test('host exit releases the session once and ignores late parser credit', () =>
     {type: 'close', session: 'A'}
   ]);
 });
+
+test('empty input and output consume no replay credit or write callbacks', () => {
+  const host = replayHost();
+  const writes: number[] = [];
+  const session = connectSession(
+    host,
+    'A',
+    {cols: 80, rows: 24},
+    {
+      write(bytes, done) {
+        writes.push(bytes.length);
+        done();
+      },
+      disableInput() {}
+    }
+  );
+  expect(writes).toHaveLength(1);
+  session.input('');
+  host.send({type: 'input', session: 'A', bytes: new Uint8Array()});
+  expect(writes).toHaveLength(1);
+  session.input('é');
+  expect(writes.slice(1)).toEqual([2]);
+  session.close();
+});
+
+test('open failure rethrows and removes its listener without sending close', () => {
+  const requests: TerminalRequest[] = [];
+  const listeners = new Set<(event: HostEvent) => void>();
+  const openFailure = new Error('open refused');
+  let unsubscribeCalls = 0;
+  const port: BrowserTerminalHost = {
+    send(request) {
+      requests.push(request);
+      if (request.type === 'open') throw openFailure;
+    },
+    subscribe(receive) {
+      listeners.add(receive);
+      return () => {
+        unsubscribeCalls += 1;
+        listeners.delete(receive);
+      };
+    }
+  };
+  let observedError: unknown;
+
+  try {
+    connectSession(port, 'A', {cols: 80, rows: 24}, {write: () => {}, disableInput: () => {}});
+  } catch (error) {
+    observedError = error;
+  }
+
+  expect(observedError).toBe(openFailure);
+  expect(unsubscribeCalls).toBe(1);
+  expect(listeners.size).toBe(0);
+  expect(requests).toEqual([{type: 'open', session: 'A', size: {cols: 80, rows: 24}}]);
+});
+
+test('synchronous exit during open disables input and closes in delivery order', () => {
+  const requests: TerminalRequest[] = [];
+  const listeners = new Set<(event: HostEvent) => void>();
+  const effects: string[] = [];
+  let unsubscribeCalls = 0;
+  const port: BrowserTerminalHost = {
+    send(request) {
+      requests.push(request);
+      if (request.type === 'open') {
+        effects.push('open:start');
+        for (const receive of listeners) {
+          receive({type: 'data', session: 'A', bytes: new Uint8Array([65])});
+          receive({type: 'exit', session: 'A', code: 0});
+        }
+        effects.push('open:return');
+      } else if (request.type === 'close') {
+        effects.push('close');
+      }
+    },
+    subscribe(receive) {
+      listeners.add(receive);
+      return () => {
+        unsubscribeCalls += 1;
+        listeners.delete(receive);
+      };
+    }
+  };
+  const connection = connectSession(
+    port,
+    'A',
+    {cols: 80, rows: 24},
+    {
+      write: (_bytes, _done) => effects.push('data'),
+      disableInput: () => effects.push('disable')
+    }
+  );
+
+  expect(effects).toEqual(['open:start', 'data', 'disable', 'close', 'open:return']);
+  expect(unsubscribeCalls).toBe(1);
+  expect(listeners.size).toBe(0);
+  expect(requests).toEqual([
+    {type: 'open', session: 'A', size: {cols: 80, rows: 24}},
+    {type: 'close', session: 'A'}
+  ]);
+  connection.close();
+  expect(requests).toHaveLength(2);
+});

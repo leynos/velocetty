@@ -22,7 +22,31 @@ export type TerminalRequest =
   | {type: 'credit'; session: string; bytes: number}
   | {type: 'close'; session: string};
 
-/** Example: host.send({type: 'close', session: 'left'}) releases that session. */
+/**
+ * Commands for the offline replay host. `send` returns `void`; a rejected
+ * request throws `Error` with these messages:
+ *
+ * - `open`: `Invalid terminal size` for non-positive, fractional, non-finite
+ *   or unsafe dimensions; `Invalid replay session` for a duplicate session or
+ *   when both supported sessions are already open.
+ * - `resize`: `Invalid terminal size` for invalid dimensions; `Unknown session`
+ *   when the session is not open.
+ * - `input`: `Unknown session` when the session is not open; `Outside replay
+ *   credit` when the input bytes exceed its remaining output allowance.
+ * - `credit`: `Unknown session`, `Invalid credit` for a non-positive or unsafe
+ *   byte count, or `Excess credit` when the allowance would exceed 65,536.
+ * - `close`: `Unknown session` when the session is not open.
+ *
+ * Subscribe before `open`. The replay host activates the session and
+ * synchronously sends its initial `data` event before `send(open)` returns. A
+ * host that exits during open delivers any earlier data and then `exit` in
+ * dispatch order, still within that call. Listener exceptions propagate from
+ * the current `send`; `connectSession` handles `exit` by disabling input,
+ * unsubscribing, then sending one `close` reentrantly.
+ *
+ * @example
+ * host.send({type: 'close', session: 'left'}); // releases session "left"
+ */
 export interface BrowserTerminalHost {
   send(request: TerminalRequest): void;
   subscribe(receive: (event: HostEvent) => void): () => void;

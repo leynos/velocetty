@@ -10,10 +10,24 @@ type Terminal = Pick<import('xterm').Terminal, 'getSelection' | 'select' | 'cols
 declare global {
   var fixtureTerminals: Map<string, Terminal>;
 }
+
+async function assertRendererSelection(page: Page) {
+  const renderers = await page
+    .locator('section[aria-label] > [data-renderer]')
+    .evaluateAll((elements) => elements.map((element) => element.getAttribute('data-renderer')));
+  assert.equal(renderers.length, 2);
+  assert.ok(
+    renderers.every((renderer) => renderer === 'Canvas' || renderer === 'DOM' || renderer === 'WebGL'),
+    `Unexpected terminal renderer: ${renderers.join(', ')}`
+  );
+  return renderers;
+}
+
 async function exercise(page: Page) {
   page.on('pageerror', (error) => console.error(error));
   await page.locator('.xterm').first().waitFor();
   await page.waitForFunction(() => globalThis.fixtureTerminals.get('B')?.buffer.active.cursorX === 4);
+  const renderers = await assertRendererSelection(page);
   const initial = await page.evaluate(() => {
     const term = globalThis.fixtureTerminals.get('A');
     if (!term) throw new Error('No first terminal');
@@ -43,7 +57,7 @@ async function exercise(page: Page) {
     Array.from(globalThis.fixtureTerminals.values(), (term) => term.buffer.active.getLine(79)?.translateToString(true))
   );
   assert.deepEqual(lines, ['A-79', 'B-79xyz']);
-  return {initial, lines};
+  return {initial, lines, renderers};
 }
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_BIN, args: ['--no-sandbox']});
 async function browserRun() {
