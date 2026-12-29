@@ -440,24 +440,23 @@ empty strings; both may also appear in a profile's `config` override
 into `lib/containers/hyper.tsx`, which scopes it to `#hyper` with `stylis`.
 Plugins' `decorateConfig` hooks run in the main process (`app/plugins.ts`).
 
-Configuration warnings: `checkDeprecatedConfig` in `app/config.ts` calls
-`notify('Configuration warning', …)` (`app/notify.ts`, which also logs
-`[Notification] <title>: <body>` to stdout) at start-up (line 159) and after
-each reload (line 69). `getDeprecatedConfig` in `app/plugins.ts:463-487` runs
-each plugin's `decorateConfig` on a clone and returns
-`Record<string, {css: string[]}>` over IPC (`app/plugins.ts:553`,
-`lib/transport/ipc-schemas.ts:110,183`, `shared/src/types/common.ts:192`).
+Configuration and plug-in commands deliver warnings through `app/notify.ts`.
+The renderer configuration command inspects the actual decorated CSS.
+`getDeprecatedConfig` reads cached findings. The notification logger omits the
+title and body. On 29 December 2026 the maintainer approved verifying
+WARNING-E2E at the desktop notification sink to preserve that privacy boundary.
+The isolated fixture intercepts `Notification.prototype.show` and retains only
+configuration warning bodies in memory.
 
 Tests: `make test` runs `bun test --concurrent --isolate test/unit`. The fast
 E2E lane is `bun run test:e2e:fast` (`test/e2e/electron.e2e.test.ts`, gated by
 `RUN_E2E=1`, default `spawn` driver, needs a packaged build from
-`make build-fast`). Spawn output carries `[e2e][renderer-ready]`,
-`[e2e][renderer-error]` (from `app/rpc.ts`), and `[Notification]` lines. The
-isolated configuration lives at `$XDG_CONFIG_HOME/Hyper/config.json5`
-(`app/config/paths.ts:16,30`). The deep Playwright lane is `test/e2e-deep/`
-(`bun run test:e2e:deep`), run on schedule, manual trigger, and pushes to
-`master` and `canary`. The maintainer's memory note "Velocetty local E2E
-headless" explains running the fast lane locally with
+`make build-fast`). Spawn output carries `[e2e][renderer-ready]` and
+`[e2e][renderer-error]` (from `app/rpc.ts`). The isolated configuration lives at
+`$XDG_CONFIG_HOME/Hyper/config.json5` (`app/config/paths.ts:16,30`). The deep
+Playwright lane is `test/e2e-deep/` (`bun run test:e2e:deep`), run on schedule,
+manual trigger, and pushes to `master` and `canary`. The maintainer's memory
+note "Velocetty local E2E headless" explains running the fast lane locally with
 `--ozone-platform=headless`. `bunfig.toml` preloads only
 `test/testUtils/css-modules-plugin.ts`; there is no global DOM in unit tests.
 Dafny 4.11 is at `~/.local/bin/dafny` on the development host.
@@ -762,10 +761,11 @@ that a bug in the specification cannot pass unnoticed:
   sixel sequence to the active terminal produces no CSP error line. Method: E2E
   in the same file. Non-vacuity: run once without the keyword (seeded) and
   observe the error.
-- Obligation WARNING-E2E: a fast-lane launch with
-  `css: '.tab_tab { color: red; }'` in the seeded configuration prints a
-  `[Notification] Configuration warning:` line naming `.tab_tab`; a launch with
-  clean configuration prints none. Method: E2E over spawn output.
+- Obligation WARNING-E2E: seed `css: '.tab_tab {color:red}'` in an isolated
+  fast-lane launch. Capture exactly one desktop notification titled
+  `Configuration warning` with `.tab_tab` in its body. A separate launch with
+  the supported `.term_term` selector must produce no configuration warning.
+  Keep the message and selector out of logs.
 - Obligation HOOKS-PRESENT: after start-up, the DOM contains `#hyper`,
   `.term_fit`, `.term_term`, `.term_wrapper`, and an active pane with
   `.term_active`. Method: deep Playwright lane, driven by
@@ -1046,8 +1046,8 @@ roadmap item.
   hooks too. Add `dist/app/config/custom-css/advisory-reporter.js` to
   `targetFilesRequiringResolvableRuntimeImports` in
   `test/e2e/electron.e2e.test.ts`.
-- E2E: add WARNING-E2E to `test/e2e/post-removal-hardening.e2e.test.ts`,
-  seeding `$XDG_CONFIG_HOME/Hyper/config.json5`.
+- Exercise WARNING-E2E in `test/e2e/custom-css-advice.e2e.test.ts` with
+  `test/e2e/css-warning-entry.mjs` and an isolated `config.json5`.
 - Acceptance evidence: unit, behavioural, and E2E checks pass; code gates and
   `make proofs` pass.
 - Conformance check: `getDeprecatedCSS` and `htermConfigTranslate`
@@ -1207,10 +1207,10 @@ The item is accepted when all of the following hold:
 3. `bun run test:e2e:fast` passes, including
    `test/e2e/post-removal-hardening.e2e.test.ts`, and the recorded seeded-fault
    runs show the CSP check failing under both drivers.
-4. Launching with `css: '.tab_tab { color: red; }'` prints
-   `[Notification] Configuration warning:` naming `.tab_tab`; launching with
-   clean configuration prints no such line; saving the configuration again
-   without changing it does not repeat the warning.
+4. The isolated desktop notification sink captures one configuration warning
+   naming `.tab_tab` for retired CSS and none for supported `.term_term` CSS.
+   Saving unchanged configuration does not repeat the warning. Verification
+   requires no message content in logs.
 5. `make proofs` passes locally and in the `proofs` CI job, and each seeded
    fault was rejected (recorded).
 6. `docs/tracking-issues.md` contains `CSP-001`, `CSP-002`, `XTERM-001`,
