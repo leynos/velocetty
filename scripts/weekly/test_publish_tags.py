@@ -1,13 +1,24 @@
 """Exercise the different tag requirements before and after weekly publication."""
 
+import json
 import unittest
-from subprocess import CalledProcessError
+from dataclasses import replace
+from pathlib import Path
+from subprocess import CalledProcessError, TimeoutExpired
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
-from publish import MovedTagError, check_tag_if_present, require_tag_target
-from release_api import ReleaseReader
+import publish
+from publish import MovedTagError, check_tag_if_present
+from release_api import (
+    MARKER,
+    Github,
+    MissingTagError,
+    ReleaseReader,
+    TagLookupUnavailable,
+)
 from test_policy import SHA, TAG, release
-from test_publication import CONTEXT
+from test_publication import BUILD, CONTEXT, FakeReleases, downloads
 
 
 class PublicationTags(unittest.TestCase):
@@ -28,10 +39,155 @@ class PublicationTags(unittest.TestCase):
         with self.assertRaisesRegex(MovedTagError, TAG):
             check_tag_if_present(api, release(0), CONTEXT)
 
-    def test_missing_published_tag_propagates_lookup_failure(self):
-        api = Mock(spec=ReleaseReader)
-        api.target.side_effect = CalledProcessError(1, "gh")
+    def test_existing_tag_blocks_create(self):
+        run = Mock(
+            return_value=json.dumps(
+                [{"ref": f"refs/tags/{TAG}", "object": {"sha": SHA}}]
+            )
+        )
+        with self.assertRaisesRegex(ValueError, TAG):
+            publish.create_draft(Github(run), TAG, BUILD)
+        self.assertIn("matching-refs", run.call_args.args[1])
+        self.assertTrue(all(call.args[0] == "api" for call in run.call_args_list))
+
+    def test_missing_tag_creates_only_a_prerelease_draft(self):
+        run = Mock(return_value="[]")
+        publish.create_draft(Github(run), TAG, BUILD)
+        writes = [call.args for call in run.call_args_list if call.args[0] == "release"]
+        (creation,) = writes
+        self.assertEqual(creation[1:3], ("create", TAG))
+        self.assertTrue(
+            {"--draft", "--prerelease", "--latest=false", SHA} <= set(creation)
+        )
+        notes = creation[creation.index("--notes") + 1]
+        self.assertTrue(notes.startswith(MARKER + "\n"))
+        self.assertIn("/actions/runs/123", notes)
+
+    def test_exact_target_ignores_longer_tag_names(self):
+        other = {"ref": f"refs/tags/{TAG}-backup", "object": {"sha": "b" * 40}}
+        exact = {"ref": f"refs/tags/{TAG}", "object": {"sha": SHA}}
+        run = Mock(return_value=json.dumps([other]))
+        api = Github(run)
+        self.assertFalse(api.tag_exists(TAG))
+        with self.assertRaises(MissingTagError):
+            api.target(TAG)
+        run.return_value = json.dumps([other, exact])
+        self.assertEqual(api.target(TAG), SHA)
+        self.assertTrue(api.tag_exists(TAG))
+
+    def test_unusable_listing_never_proves_absence(self):
+        ref = {"ref": f"refs/tags/{TAG}", "object": {"sha": SHA}}
+        for raw in (
+            "",
+            "null",
+            "{}",
+            "[{}]",
+            json.dumps([ref, ref]),
+            json.dumps([ref]).replace(SHA, ""),
+        ):
+            with self.subTest(raw=raw), self.assertRaises(TagLookupUnavailable):
+                Github(Mock(return_value=raw)).tag_exists(TAG)
+
+
+class PublicationRecovery(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        downloads(self.root)
+        self.api = FakeReleases([])
+        self.lines = []
+        self.context = publish.PublicationContext(BUILD, self.lines.append)
+
+    def publish(self):
+        publish.publish(self.api, self.root, TAG, self.context)
+
+    def check_recovery(self, run, expected, message):
+        self.api.target = Github(run).target
+        with self.assertRaises(expected):
+            self.publish()
+        run.assert_called_once_with(
+            "api", "repos/{owner}/{repo}/git/matching-refs/tags/" + TAG
+        )
+        self.assertEqual(
+            self.api.changes,
+            [
+                ("draft", TAG),
+                ("upload", TAG),
+                ("publish", TAG),
+                ("restore-draft", self.api.items[0].identity),
+            ],
+        )
+        self.assertFalse(self.api.items[0].published)
+        self.assertIn(message, self.lines[-2])
+        self.assertIn("draft restored", self.lines[-1])
+        self.assertNotIn("moved tag", "\n".join(self.lines))
+
+    def test_missing_tag_returns_new_publication_to_draft(self):
+        self.check_recovery(Mock(return_value="[]"), MissingTagError, "missing tag")
+
+    def test_unavailable_lookup_returns_new_publication_to_draft(self):
+        self.check_recovery(
+            Mock(side_effect=TimeoutExpired("gh", 1200)),
+            TagLookupUnavailable,
+            "tag lookup unavailable",
+        )
+
+    def test_published_retry_never_writes_on_tag_failure(self):
+        self.publish()
+        self.api.changes.clear()
+        for run, failure in (
+            (Mock(return_value="[]"), MissingTagError),
+            (Mock(side_effect=CalledProcessError(1, "gh")), TagLookupUnavailable),
+        ):
+            self.api.target = Github(run).target
+            with self.subTest(failure=failure), self.assertRaises(failure):
+                self.publish()
+            self.assertTrue(self.api.items[0].published)
+            self.assertEqual(self.api.changes, [])
+
+    def test_replaced_release_during_lookup_is_never_edited(self):
+        def replace_and_fail(*_args):
+            self.api.items[0] = replace(self.api.items[0], identity=900)
+            raise CalledProcessError(1, "gh")
+
+        self.api.target = Github(replace_and_fail).target
+        with self.assertRaisesRegex(
+            ValueError, "Cannot safely restore changed release"
+        ):
+            self.publish()
+        self.assertEqual(len(self.api.changes), 3)
+        self.assertTrue(self.api.items[0].published)
+        self.assertIn("tag lookup unavailable", self.lines[-1])
+
+    def test_changed_assets_during_lookup_prevent_recovery(self):
+        def change_assets(*_args):
+            self.api.items[0] = replace(self.api.items[0], assets=())
+            return "[]"
+
+        self.api.target = Github(change_assets).target
+        with self.assertRaisesRegex(ValueError, "Cannot safely restore changed assets"):
+            self.publish()
+        self.assertEqual(len(self.api.changes), 3)
+        self.assertTrue(self.api.items[0].published)
+
+    def test_read_outage_during_recovery_never_triggers_blind_write(self):
+        def outage(*_args):
+            self.api.pages = Mock(side_effect=CalledProcessError(1, "gh"))
+            raise CalledProcessError(1, "gh")
+
+        self.api.target = Github(outage).target
         with self.assertRaises(CalledProcessError):
-            require_tag_target(api, release(0), CONTEXT)
-        api.target.assert_called_once_with(TAG)
-        api.tag_exists.assert_not_called()
+            self.publish()
+        self.api.pages.assert_called_once_with()
+        self.assertTrue(self.api.items[0].published)
+        self.assertEqual(len(self.api.changes), 3)
+        self.assertIn("tag lookup unavailable", self.lines[-1])
+
+    def test_uncertain_draft_write_is_never_retried(self):
+        self.api.target = Github(Mock(return_value="[]")).target
+        self.api.restore_draft = Mock(side_effect=TimeoutExpired("gh", 1200))
+        with self.assertRaises(TimeoutExpired):
+            self.publish()
+        self.api.restore_draft.assert_called_once_with(self.api.items[0].identity)
+        self.assertIn("missing tag", self.lines[-1])

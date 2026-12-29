@@ -145,10 +145,33 @@ different commit cannot overwrite the week's release.
 
 The publish job writes each status transition to standard error and the Actions
 step summary. Lines identify the weekly tag, release ID and commit for the
-created draft, verified upload and published release. If the tag moves during
-publication, the log records the refusal and any confirmed restoration to
-draft. Check the release ID named in those lines before retrying; a moved-tag
-failure can leave that release as a draft.
+created draft, verified upload and published release. The final check compares
+the exact Git ref with the build commit. A longer tag sharing the same prefix
+does not count. A successful listing without the exact ref confirms a missing
+tag. A different target means the tag moved. An API failure, timeout or
+malformed response leaves the target unknown.
+
+All three outcomes fail publication and block automatic pruning. For a release
+published by this attempt, the job reads the release again. If the release ID,
+ownership, commit and uploaded assets still match, it attempts one return to
+draft by ID and checks the result. An unavailable release listing or a changed
+release stops recovery before the write. A retry that finds a published release
+is read-only.
+
+If the summary lacks a confirmed `draft restored` line, the release may still
+be public. Keep publication and pruning paused while investigating.
+
+1. Wait for API access to recover. Compare the release ID, automation author,
+   weekly marker, commit and asset digests with the failed run. Check the exact
+   `refs/tags/weekly-YYYY-MM-DD` target and the current draft state.
+2. If ownership or identity is uncertain, leave the release and tag untouched
+   and escalate to a maintainer. Never repeat an unconfirmed write blindly.
+3. If the original release is still public with a missing or incorrect tag,
+   have a maintainer return that verified release to draft by ID and confirm
+   its visibility. Investigate any tag movement before retrying. Do not move or
+   delete a ref to force the check to pass.
+4. Once the conflict is resolved, re-run the original workflow for the same
+   commit. Confirm its release and checksums before considering cleanup.
 
 Leave `WEEKLY_PRUNE` unset during qualification. Test the policy locally with
 `python3 -m unittest discover -s scripts/weekly`. The tests use fixtures for

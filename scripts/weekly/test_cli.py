@@ -33,9 +33,9 @@ elif args[0]=='api' and any('/releases/assets/' in arg for arg in args):
     release=next(r for r in items if r['id']==identity)
     sys.stdout.write(''.join(f"{asset['digest'][7:]}  {asset['name']}\\n" for asset in release['assets'] if asset['name']!='SHA256SUMS'))
 elif args[0]=='api' and '/git/matching-refs/tags/' in args[1]:
-    print(sum(args[1].endswith('/'+r['tag_name']) for r in items))
-elif args[0]=='api' and '/git/ref/tags/' in args[1]:
-    print(next(r['target_commitish'] for r in items if args[1].endswith('/'+r['tag_name'])))
+    prefix=args[1].split('/git/matching-refs/',1)[1]
+    print(json.dumps([{'ref':'refs/tags/'+r['tag_name'],'object':{'sha':r['target_commitish']}}
+                      for r in items if ('tags/'+r['tag_name']).startswith(prefix)]))
 elif args[:2]==['release','delete'] and '--cleanup-tag' in args and '--yes' in args:
     source.write_text(json.dumps([r for r in items if r['tag_name']!=args[2]]))
 else:

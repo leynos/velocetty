@@ -170,7 +170,13 @@ class Publication(unittest.TestCase):
         expected = [
             f"{api.items[0].tag}: {state.value}; release {api.items[0].identity}; "
             f"commit {api.items[0].commit}"
-            for state in publish.PublicationState
+            for state in (
+                publish.PublicationState.DRAFT_CREATED,
+                publish.PublicationState.UPLOAD_VERIFIED,
+                publish.PublicationState.RELEASE_PUBLISHED,
+                publish.PublicationState.MOVED_TAG_REFUSED,
+                publish.PublicationState.DRAFT_RESTORED,
+            )
         ]
         self.assertEqual(stderr.getvalue().splitlines(), expected)
         self.assertEqual(summary_lines, [f"    {line}" for line in expected])
@@ -223,26 +229,6 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, TAG):
                 publish.ensure_draft(api, TAG, CONTEXT)
         self.assertEqual(api.changes, [])
-
-    def test_existing_tag_blocks_create(self):
-        run = Mock(return_value="1\n")
-        with self.assertRaisesRegex(ValueError, TAG):
-            publish.create_draft(Github(run), TAG, BUILD)
-        self.assertIn("matching-refs", run.call_args.args[1])
-        self.assertTrue(all(call.args[0] == "api" for call in run.call_args_list))
-
-    def test_missing_tag_creates_only_a_prerelease_draft(self):
-        run = Mock(return_value="0\n")
-        publish.create_draft(Github(run), TAG, BUILD)
-        writes = [call.args for call in run.call_args_list if call.args[0] == "release"]
-        (creation,) = writes
-        self.assertEqual(creation[1:3], ("create", TAG))
-        self.assertTrue(
-            {"--draft", "--prerelease", "--latest=false", SHA} <= set(creation)
-        )
-        notes = creation[creation.index("--notes") + 1]
-        self.assertTrue(notes.startswith(MARKER + "\n"))
-        self.assertIn("/actions/runs/123", notes)
 
     def test_checksum_download_uses_the_release_and_asset_identities(self):
         content = "a" * 64 + "  package.rpm\n"

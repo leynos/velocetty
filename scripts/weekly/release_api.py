@@ -55,13 +55,48 @@ def release_notes(tag: str, build: Build) -> str:
     )
 
 
+class MissingTagError(ValueError):
+    """A successful GitHub ref listing omitted the exact weekly tag."""
+
+
+class TagLookupUnavailable(RuntimeError):
+    """The tag target could not be determined from a trustworthy response."""
+
+
+def validated_ref(row: dict, prefix: str) -> tuple[str, str]:
+    """Reject malformed rows before inferring that an exact tag is absent."""
+    ref = row["ref"]
+    if not isinstance(ref, str) or not ref.startswith(prefix):
+        raise ValueError("Unexpected tag ref")
+    sha = row["object"]["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Invalid tag target")
+    return ref, sha
+
+
+def exact_tag_target(raw: str, tag: str) -> str | None:
+    """Ignore longer prefix matches, e.g. weekly-2026-12-21-backup."""
+    rows = json.loads(raw)
+    if not isinstance(rows, list):
+        raise TypeError("Expected a list of matching refs")
+    exact = f"refs/tags/{tag}"
+    refs = (validated_ref(row, exact) for row in rows)
+    matches = [sha for ref, sha in refs if ref == exact]
+    if not matches:
+        return None
+    (target,) = matches
+    return target
+
+
 class ReleaseReader(Protocol):
     """Inspect releases, manifests and tags without publication privileges."""
 
     def pages(self) -> list[list[WeeklyRelease]]: ...
     def checksum_manifest(self, identity: int) -> ChecksumManifest: ...
     def tag_exists(self, tag: str) -> bool: ...
-    def target(self, tag: str) -> str: ...
+    def target(self, tag: str) -> str:
+        """Raise MissingTagError for confirmed absence or TagLookupUnavailable for uncertainty."""
+        ...
 
 
 class ReleaseApi(ReleaseReader, Protocol):
@@ -141,19 +176,30 @@ class Github:
 
         return parse_manifest(content)
 
-    def tag_exists(self, tag):
-        count = self.run(
-            "api",
-            "repos/{owner}/{repo}/git/matching-refs/tags/" + tag,
-            "--jq",
-            "length",
-        )
-        return count.strip() != "0"
+    def _lookup_tag(self, tag: str) -> str | None:
+        """Only a complete response can establish absence. CLI errors are ambiguous."""
+        try:
+            raw = self.run("api", "repos/{owner}/{repo}/git/matching-refs/tags/" + tag)
+            return exact_tag_target(raw, tag)
+        except (
+            subprocess.SubprocessError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as error:
+            raise TagLookupUnavailable(
+                f"Weekly tag lookup unavailable: {tag}"
+            ) from error
 
-    def target(self, tag):
-        return self.run(
-            "api", "repos/{owner}/{repo}/git/ref/tags/" + tag, "--jq", ".object.sha"
-        ).strip()
+    def tag_exists(self, tag: str) -> bool:
+        return self._lookup_tag(tag) is not None
+
+    def target(self, tag: str) -> str:
+        sha = self._lookup_tag(tag)
+        if sha is None:
+            raise MissingTagError(f"Missing weekly tag: {tag}")
+        return sha
 
     def create_draft(self, tag, sha, notes):
         self.run(

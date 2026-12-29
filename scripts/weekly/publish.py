@@ -20,7 +20,15 @@ from policy import (
     verify_assets,
     week,
 )
-from release_api import Build, Github, ReleaseApi, ReleaseReader, release_notes
+from release_api import (
+    Build,
+    Github,
+    MissingTagError,
+    ReleaseApi,
+    ReleaseReader,
+    TagLookupUnavailable,
+    release_notes,
+)
 from reporting import report
 
 
@@ -30,6 +38,8 @@ class PublicationState(Enum):
     RELEASE_PUBLISHED = "release published"
     MOVED_TAG_REFUSED = "publication refused (moved tag)"
     DRAFT_RESTORED = "draft restored"
+    MISSING_TAG_REFUSED = "publication refused (missing tag)"
+    TAG_UNAVAILABLE = "publication unconfirmed (tag lookup unavailable)"
 
 
 Reporter = Callable[[str], None]
@@ -59,8 +69,16 @@ class MovedTagError(ValueError):
 def require_tag_target(
     api: ReleaseReader, release: WeeklyRelease, context: PublicationContext
 ) -> None:
-    """Require the build SHA. A missing tag propagates the reader's lookup error."""
-    if api.target(release.tag) != context.build.sha:
+    """Require the build SHA and distinguish absence from an inconclusive read."""
+    try:
+        target = api.target(release.tag)
+    except MissingTagError:
+        report_transition(context.notify, PublicationState.MISSING_TAG_REFUSED, release)
+        raise
+    except TagLookupUnavailable:
+        report_transition(context.notify, PublicationState.TAG_UNAVAILABLE, release)
+        raise
+    if target != context.build.sha:
         report_transition(context.notify, PublicationState.MOVED_TAG_REFUSED, release)
         raise MovedTagError(f"Moved weekly tag: {release.tag}")
 
@@ -141,6 +159,9 @@ def restore_published_release(
     if not current.published:
         return
 
+    require(
+        current == original, f"Cannot safely restore changed assets: {original.tag}"
+    )
     api.restore_draft(original.identity)
     restored = read_original(api, original, "Draft restoration changed release")
     require(not restored.published, f"Draft restoration not confirmed: {original.tag}")
@@ -182,9 +203,9 @@ def publish(
         report_transition(context.notify, PublicationState.RELEASE_PUBLISHED, final)
     try:
         require_tag_target(api, final, context)
-    except MovedTagError:
-        if not existing.published:
-            restore_published_release(api, existing, context)
+    except (MovedTagError, MissingTagError, TagLookupUnavailable):
+        if not existing.published and final.published:
+            restore_published_release(api, final, context)
         raise
     require(managed(final), f"Publication not confirmed: {tag}")
 
