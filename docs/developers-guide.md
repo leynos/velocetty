@@ -703,6 +703,18 @@ returns the parser handler and a disposable; `Term` only registers them and
 disposes them with the pane. The limiter owns both the pending-prompt lock and
 the cooldown. The presenter owns only the dialog lifetime.
 
+`app/utils/clipboard-telemetry.ts` exposes `createModeWarningSink`, a
+`SessionOsc52ModeReporter` for `window-unresolved`, `session-unresolved`,
+`profile-missing` and `plugin-config-failed`. Its `createClipboardSpan` tracks
+`clipboard.getSessionOsc52Mode`, `clipboard.readText` and
+`clipboard.writeText`. Neither sink receives clipboard payloads.
+
+In `lib/utils/osc52-types.ts`, `ClipboardResult` pairs success with a value or
+failure with a `ClipboardFailure` reason. A `ClipboardPolicyOutcome` is either
+that reason or a grant. The protocol adapter reports a reply encoding rejection
+after attempting to encode the reply. It keeps that rejection separate from the
+policy outcome.
+
 The policy names clipboard disclosure as `replyWithApprovedClipboardText(...)`.
 Pass the originating session ID to the mode lookup and reply transport. Never
 route a reply through the currently selected session or the Redux action log.

@@ -1464,6 +1464,13 @@ restricted command `clipboard.getSessionOsc52Mode(uid)` returns only `off`,
 checks that the session's profile still exists, and returns `off` if any lookup
 fails.
 
+Terminal output can contain clipboard requests across several chunks. Filtering
+the DevTools display alone leaves those chunks in exported history. The live
+reducer receives the original action, while `privateHistory` records only
+action types and PTY activity metadata for output actions. Replay uses this
+projection so it cannot recover clipboard content or invoke the original effect
+closure.
+
 Each terminal pane registers its own OSC 52 policy with narrow ports for the
 current mode, consent, host clipboard reads and writes, diagnostics, and
 replies. `lib/utils/osc52.ts` owns the policy and consumes protocol-independent
