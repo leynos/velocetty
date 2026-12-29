@@ -47,15 +47,18 @@ export type RunProbePorts = Readonly<{
   detectRenderer: (page: Page) => Promise<Renderer>;
 }>;
 
-async function seedProfile(profile: FilmstripProfile, renderer: Renderer) {
+type ProfileOptions = Readonly<{shellCommand?: string; webGLRendererMaxContexts?: number}>;
+
+async function seedProfile(profile: FilmstripProfile, renderer: Renderer, options: ProfileOptions = {}) {
+  const {shellCommand = 'exec sleep 900', webGLRendererMaxContexts = 1} = options;
   await profile.seedFile({
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
     contents: JSON.stringify({
       config: {
         shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc', '-c', 'exec sleep 900'],
-        webGLRendererMaxContexts: 1,
+        shellArgs: ['--noprofile', '--norc', '-c', shellCommand],
+        webGLRendererMaxContexts,
         webGLRenderer: renderer === 'webgl',
         fontFamily: 'DejaVu Sans Mono',
         fontSize: 14
