@@ -59,11 +59,14 @@ async function mountLink(page: Page) {
     const link = '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
     // Isolate the link from the initial shell prompt and keep the cursor
     // several rows below it so a cursor redraw cannot replace the hover.
-    await new Promise<void>((resolve) => term.write(`\x1B[?1049h\x1B[2J\x1B[H${link}\x1B[5;1H`, resolve));
+    await new Promise<void>((resolve) =>
+      term.write(`\x1B[?1049h\x1B[2J\x1B[H${link}\x1B[3;1H${link}\x1B[6;1H`, resolve)
+    );
     const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
     if (!screen) throw new Error('No mounted terminal screen');
     return {
       away: screen.top + screen.height / 2,
+      secondRow: screen.top + (screen.height * 2.5) / term.rows,
       x: screen.left + (screen.width * 2.5) / term.cols,
       y: screen.top + screen.height / (2 * term.rows)
     };
@@ -72,20 +75,37 @@ async function mountLink(page: Page) {
 
 async function checkActivation(app: ElectronApplication, page: Page) {
   const opened = await recordBrowserRequests(app);
-  const {x, y, away} = await mountLink(page);
-  const hoverLink = async () => {
-    await page.mouse.move(x, y);
-    await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'attached', timeout: 5000});
+  const {x, y, secondRow, away} = await mountLink(page);
+  const hoverLink = async (row: number) => {
+    // A repaint invalidates xterm’s link cache. Reacquire the range before
+    // clicking, without ever repeating the activation itself.
+    await waitForCondition(
+      async () => {
+        await page.mouse.move(x, away);
+        await page.mouse.move(x, row, {steps: 3});
+        return page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve(Boolean(document.querySelector('.xterm-cursor-pointer'))))
+              );
+            })
+        );
+      },
+      5000,
+      'Could not resolve OSC 8 link under pointer'
+    );
   };
-  await hoverLink();
+  await hoverLink(y);
   await page.mouse.click(x, y);
   expect(await opened()).toEqual([]);
-  // A focus redraw can discard the first hover. Approach the link again
-  // for the modified click so xterm has resolved it before mouse down.
-  await page.mouse.move(x, away);
+  // A rapid out-and-back move can be coalesced on Windows. Use a separate
+  // link row so the second click requires a fresh hover and a new range.
+  await page.mouse.move(x, (y + secondRow) / 2);
+  await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'detached', timeout: 5000});
   await page.keyboard.down(activationKey);
-  await hoverLink();
-  await page.mouse.click(x, y);
+  await hoverLink(secondRow);
+  await page.mouse.click(x, secondRow);
   await page.keyboard.up(activationKey);
   await waitForCondition(
     async () => {

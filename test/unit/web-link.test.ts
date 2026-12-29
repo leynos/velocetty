@@ -31,3 +31,15 @@ test('the main process rejects non-web destinations and malformed input', () => 
   }
   expect(webUrl('HTTPS://EXAMPLE.ORG')).toBe('https://example.org/');
 });
+
+test('the default accepts one ordinary click per plain or labelled destination', () => {
+  const opened: string[] = [];
+  const activate = createWebLinkHandler(
+    () => '',
+    (url) => opened.push(url)
+  );
+  const click = {ctrlKey: false, metaKey: false, shiftKey: false, altKey: false};
+  activate(click, 'http://example.org/plain');
+  activate(click, 'https://example.org/labelled');
+  expect(opened).toEqual(['http://example.org/plain', 'https://example.org/labelled']);
+});
