@@ -20,8 +20,11 @@ async function assertRendererSelection(page: Page) {
   return renderers;
 }
 
+const readSelection = (page: Page) => page.evaluate(() => globalThis.fixtureTerminals.get('A')?.getSelection());
+
 async function exercise(page: Page) {
-  page.on('pageerror', (error) => console.error(error));
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
   await page.locator('.xterm').first().waitFor();
   await page.waitForFunction(() => globalThis.fixtureTerminals.get('B')?.buffer.active.cursorX === 4);
   const renderers = await assertRendererSelection(page);
@@ -41,6 +44,7 @@ async function exercise(page: Page) {
   assert.equal(initial.scrollback, 80 - initial.rows);
   assert.equal(initial.cursor, initial.rows - 1);
   await page.getByRole('button', {name: 'B'}).click();
+  assert.equal(await readSelection(page), initial.selection, 'selection after switching away');
   await page.locator('.xterm:visible').click();
   await page.keyboard.type('xyz');
   await page.waitForFunction(() => globalThis.fixtureTerminals.get('B')?.buffer.active.cursorX === 7);
@@ -49,11 +53,14 @@ async function exercise(page: Page) {
     if (section) section.style.width = '420px';
   });
   await page.waitForFunction((cols) => globalThis.fixtureTerminals.get('A')?.cols !== cols, initial.cols);
+  assert.equal(await readSelection(page), initial.selection, 'selection after fit');
   await page.getByRole('button', {name: 'A'}).click();
+  assert.equal(await readSelection(page), initial.selection, 'selection after returning');
   const lines = await page.evaluate(() =>
     Array.from(globalThis.fixtureTerminals.values(), (term) => term.buffer.active.getLine(79)?.translateToString(true))
   );
   assert.deepEqual(lines, ['A-79', 'B-79xyz']);
+  assert.deepEqual(errors, [], 'uncaught fixture page errors');
   return {initial, lines, renderers};
 }
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_BIN, args: ['--no-sandbox']});
