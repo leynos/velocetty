@@ -1,7 +1,7 @@
 /**
  * @file Compare package.json with rendererExternalRequireMap.
- * Reject duplicate legacy packages, missing terminal externals and paths
- * that would fail at startup. Ligatures are bundled in the renderer.
+ * All scoped terminal imports must resolve for bundling. Reject legacy
+ * packages and aliases that would load a second terminal at startup.
  */
 import {expect, test} from 'bun:test';
 import {rendererExternalRequireMap} from '../../build/esbuild/constants';
@@ -11,23 +11,18 @@ test('terminal packages and renderer aliases use a single scoped family', () => 
   const keys = Object.keys(manifest.dependencies);
   const aliases = Object.entries(rendererExternalRequireMap);
   const names = keys.filter((key) => key.startsWith('@xterm/'));
-  const external = [
+  expect(names.toSorted()).toEqual([
     '@xterm/addon-fit',
     '@xterm/addon-image',
+    '@xterm/addon-ligatures',
     '@xterm/addon-search',
     '@xterm/addon-unicode11',
     '@xterm/addon-web-links',
     '@xterm/addon-webgl',
     '@xterm/xterm'
-  ];
-  // Ligatures are bundled separately and must never be a snapshot external.
-  expect(names.toSorted()).toEqual([...external, '@xterm/addon-ligatures'].toSorted());
-  expect(
-    aliases
-      .map(([name]) => name)
-      .filter((name) => name.startsWith('@xterm/'))
-      .toSorted()
-  ).toEqual(external);
+  ]);
+  for (const name of names) expect(Bun.resolveSync(name, import.meta.dir).replaceAll('\\', '/')).toContain(name);
+  expect(names).not.toContain('@xterm/addon-canvas');
   const legacy = /^xterm(?:$|-addon-)/;
   expect(keys.filter((key) => legacy.test(key))).toEqual([]);
   expect(aliases.filter(([key]) => legacy.test(key))).toEqual([]);

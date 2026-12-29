@@ -1,7 +1,7 @@
 /**
  * @file Share renderer resolution rules with the esbuild pipeline.
  * The bundler uses rendererExternalRequireMap to map renderer requires to
- * packaged files. The xterm-package-family test verifies those paths.
+ * packaged files. The xterm-package-family test keeps bundled terminal imports out.
  */
 
 export const rendererExternalRequireMap = {

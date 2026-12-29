@@ -1,6 +1,7 @@
 # Migrating xterm imports for Velocetty 4.0.0
 
-Velocetty now supplies xterm.js 5.5 and eight add-ons under the `@xterm` scope.
+The 5.5 checkpoint introduced the `@xterm` scope. Velocetty now bundles
+xterm.js 6.0 and seven add-ons. The DOM renderer replaces the Canvas add-on.
 The legacy `xterm` and `xterm-addon-*` packages are no longer provided. The
 package change needs no configuration edits.
 
@@ -19,8 +20,8 @@ import type {SearchAddon} from '@xterm/addon-search';
 Update the plug-in's development dependencies and lockfile together. Use the
 [scoped package versions](velocetty-hyper-codebase.md#xtermjs-core) and
 type-check the plug-in against the new imports. Follow the
-[scoped 5.5 smoke procedure](xterm-runtime-smoke.md#scoped-55-checkpoint) to
-check the application and its add-ons.
+[6.0 smoke procedure](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
+to check the application and its add-ons.
 
 ## Checking text alignment
 

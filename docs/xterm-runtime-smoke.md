@@ -248,8 +248,20 @@ The keyboard handler retains AltGraph handling. Unclaimed Alt+arrow keys emit
 CSI 1;3 followed by D, A, C or B for left, up, right or down, including in
 application cursor mode. A shortcut already accepted by the application
 suppresses terminal input. The shipped macOS keymap was exercised in a test
-harness. Native routing remains unverified. In both 5.5 and 6.0 a focused
+harness. Native macOS routing remains unverified. In both 5.5 and 6.0 a focused
 terminal consumed Ctrl+Alt+Left before the body listener received it.
+
+The packaged Linux test reads all four arrows from the PTY in both modes. The
+Linux keymap leaves Alt+arrow unbound. Ctrl+Shift+F opens search once without
+writing to the shell. In a separate probe, the configured tab shortcuts
+Ctrl+Alt+Left and Ctrl+Alt+Right sent CSI 1;7 D and CSI 1;7 C instead of
+dispatching. Issue #473 tracks this pre-existing routing gap.
+
+A vertical resize can clear a selection in 6.0. The shared guard from #463
+tracks normal-buffer rows with markers during a synchronous fit or resize. It
+leaves an existing selection untouched and restores a lost range only when its
+position and text can be verified. It does not promise to recover ambiguous
+reflow or alternate-screen selections.
 
 Proposed APIs remain enabled for existing add-ons. Cursor callbacks use the
 rendered grid and public row and column counts. Detached grids are skipped. No

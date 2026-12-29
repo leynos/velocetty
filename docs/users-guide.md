@@ -303,9 +303,15 @@ instructions for plugin authors.
 
 ## Terminal rendering in 4.0.0
 
-Velocetty uses xterm.js 5.5 with DOM as the fallback for WebGL. Plug-in authors
+Velocetty uses xterm.js 6.0 with DOM as the fallback for WebGL. Plug-in authors
 should follow the [4.0.0 migration note](migration-xterm-5.5.md) when updating
 terminal and add-on imports.
+
+The terminal scrollbar now follows the pane border colour while idle, hovered
+or dragged. A translucent cursor can appear darker against black in WebGL.
+Unclaimed Alt+arrow keys send modified cursor sequences to the shell. The
+renderer preserves a selection on resize only when it can verify that the same
+text is still present.
 
 ### Styled text at the earlier Canvas checkpoint
 

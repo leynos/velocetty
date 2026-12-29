@@ -2028,7 +2028,7 @@ tests set their own run counts and per-test timeouts.
 
 ### Runtime smoke harness
 
-Use the [scoped 5.5 add-on check](#scoped-55-add-ons) for the application. The
+Use the [scoped 6.0 add-on check](#scoped-60-add-ons) for the application. The
 standalone xterm.js 6 fixture is a separate manual check. Prepare the locked
 Electron install, `xvfb-run` and a staged Linux application built for the
 pinned Electron ABI. Follow the
@@ -2048,9 +2048,9 @@ disposable profile to check Bash startup, PTY resize and shell exit.
 )
 ```
 
-#### Scoped 5.5 add-ons
+#### Scoped 6.0 add-ons
 
-`test/runtime-smoke/addons.ts` checks the application's 5.5 DOM renderer. It
+`test/runtime-smoke/addons.ts` checks the application's 6.0 DOM renderer. It
 requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
 binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
 the Linux fast lane.
@@ -2272,7 +2272,7 @@ qualification.
 The harness in `test/replay/` uses these contracts.
 
 - `visible-references.ts` uses `baselineFor` to choose `pictures-dom.json` for
-  DOM and `pictures-5.5.json` for WebGL. Its `composeBaseline` pairs each
+  DOM and `pictures-6.0.json` for WebGL. Its `composeBaseline` pairs each
   picture with the original 5.3 cell signature in `baseline.json`. Only the
   alternate screen accepts a second picture for the hidden cursor. Update the
   appropriate renderer file after reviewing a screenshot change and leave the
@@ -2340,7 +2340,7 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Run `bun run test:e2e:runtime-smoke` on Linux to exercise the
-  [scoped 5.5 add-ons](#scoped-55-add-ons).
+  [scoped 6.0 add-ons](#scoped-60-add-ons).
 - Executes Bun-driven smoke checks in `test/e2e/`.
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
