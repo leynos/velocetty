@@ -30,10 +30,28 @@ describe('scrolling-region oracle', () => {
     expect(frame('next-full-screen-scroll').scrollback).toBe(1);
   });
 
-  test('splitting bytes inside CSI leaves the input stream unchanged', () => {
+  test('each cycle splits within a control sequence and preserves the input stream', () => {
     const input = Buffer.concat(steps.map((step) => Buffer.from(step.bytes)));
     for (let cycle = 0; cycle < stressCycles; cycle++) {
-      const chunks = steps.flatMap((step) => stressChunks(step.bytes, cycle));
+      const partitions = steps.map((step) => stressChunks(step.bytes, cycle));
+      const chunks = partitions.flat();
+      // A prefix ending just after ESC also splits the following CSI or designator.
+      const splitInside = partitions.some((parts, index) => {
+        const inputBytes = steps[index].bytes;
+        const prefixes = parts.slice(0, -1);
+        return (
+          prefixes.length > 0 &&
+          prefixes.every((part) => {
+            const prefix = inputBytes.slice(0, part.byteOffset + part.byteLength);
+            const escapeIndex = prefix.lastIndexOf(27);
+            const suffix = Buffer.from(prefix.slice(escapeIndex + 1)).toString();
+            return (
+              escapeIndex !== -1 && [91, 40].includes(inputBytes[escapeIndex + 1]) && /^(?:\[[0-?]*|\()?$/.test(suffix)
+            );
+          })
+        );
+      });
+      expect(splitInside).toBe(true);
       expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(input);
     }
     expect(stressChunks(steps[0].bytes, 0)[0]).toEqual(new Uint8Array([27]));

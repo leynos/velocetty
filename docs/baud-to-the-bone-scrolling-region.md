@@ -23,19 +23,26 @@ The input is pinned by SHA-256
 [oracle](../test/replay/scrolling-region/oracle.ts) derives the expected rows
 by moving array entries; it does not parse escape sequences or read xterm state
 to decide the answer. Named checkpoints pin every row, cursor position,
-scrollback count and the moving red/bold cell. The unit test checks manually
-worked rows for the boundary operations. Its negative control changes the
-stationary `OUT7` guard and proves that the comparison rejects it.
+scrollback count and both red bold digits. All cells are checked for colour
+values, colour modes and styles, including the unstyled blanks. The unit tests
+check manually worked rows and deliberately change the stationary `OUT7` guard.
+A separate negative control changes a pixel on the bottom guard's last scanline
+while keeping the terminal state correct.
 
-The short run captures all 13 intermediate screens. It first measures text-row
-positions from the setup screenshot, then hashes the interiors of fully visible
-guard rows at the same positions after each region operation. The logical
-terminal can be taller than the displayed screen after a test resize, so
-clipped rows are checked through xterm cells and omitted from pixel crops.
-Hiding the cursor during the fixture keeps it from altering guard pixels; the
-cursor location remains part of the semantic assertion. The stress variant
-repeats all 13 state checkpoints for 12 cycles and splits the input inside
-escape sequences using seed `9600`. Its byte stream must remain identical.
+The short run captures all 13 intermediate screens. It converts the terminal's
+CSS bounds to device pixels using the measured zoom, then divides a single PNG
+into eight complete row bands. The setup image supplies an independent stride
+estimate from the text. A clipped grid fails measurement. Each region setup
+establishes its own reference hashes for all guard bands. The cursor is hidden
+to avoid changing guard pixels, but its location is still checked.
+
+The stress variant repeats all 13 state checkpoints for 12 cycles and splits
+input inside escape sequences using seed `9600`. Its byte stream must remain
+identical. Run `bun run test:scrolling-region` for the display-independent
+checks. The generated cases compare the packaged xterm parser with an array
+model for 200 random region and operation sequences at seed `9600`. Override
+the count with `FAST_CHECK_NUM_RUNS`. Every step checks guards independently of
+the expected row order.
 
 ## Run locally
 
@@ -75,32 +82,35 @@ BAUD_APP_ROOT="$CANDIDATE" \
 
 Each `report.json` names the actual backend, package versions, input digest,
 expected and observed state, per-checkpoint delivery digest and screenshot
-hashes. The short case keeps one PNG per checkpoint. A mismatch preserves the
-expected state, observed state and relevant PNG in the same scratch task. The
-runner labels semantic or guard-picture mismatches as regressions and launch or
-measurement errors as infrastructure failures.
+hashes. The short case keeps one PNG per checkpoint. A mismatch in either mode
+saves the expected and observed state in `mismatch.json` and the corresponding
+PNG in the same cycle directory. The runner reports `unclassified_mismatch`
+until triage. Repeat the same input, renderer and chunk schedule on the
+preceding revision. Record a shared failure as pre-existing and identify a
+regression only when the matching control passes. Keep unmatched renderer
+comparisons unclassified. Launch or measurement errors are infrastructure
+failures.
 
 ## Comparison on the pinned Linux host
 
-The short runs on Electron 45.2.1 and Xvfb passed all 13 checkpoints on both
-Canvas and software WebGL with xterm 5.3.0 and 5.5.0. Actual backend selection
-matched each request. Full-screen PNG hashes differed between versions at all
-13 checkpoints: measured text-row stride changed from 21 to 20 pixels. The
-stationary guard crops matched across versions at every checkpoint. Cell rows,
-cursor, red/bold cell and scrollback also matched exactly.
+On Electron 45.2.1 and Xvfb the committed 5.3.0 and 5.5.0 builds passed the
+short and 12-cycle stress cases on Canvas and software WebGL. The committed
+6.0.0 build passed both cases on DOM and software WebGL. Each run selected the
+requested backend. The observed text stride changed from 21 device pixels on
+5.3 to 20 on 5.5 and 6.0. Compare stationary pixels against each renderer's own
+setup because the geometry and rasterization can differ.
 
-All four 12-cycle stress runs passed their 13 checkpoints per cycle with the
-same pinned byte stream. Each run selected the requested renderer. These runs
-cover chunk boundaries within CSI sequences on both xterm versions.
+The original short runs omitted clipped guard rows. At 1.2 zoom the 5.3 Canvas
+setup now covers 120 by 168 device pixels. Its previous 101 by 141 picture
+omitted the bottom guard. The 5.5 and 6.0 captures measure 120 by 160 pixels,
+except for the 121 by 160 DOM capture.
 
-The staged 6.0 build also passed the short and 12-cycle stress cases on WebGL
-and DOM. Its WebGL short run matched 5.5 WebGL semantic state, guard crops and
-full-screen pictures at all 13 checkpoints. That WebGL result remains
-provisional until the committed #321 revision can start with software WebGL on
-this host. The committed #321 DOM build passed the short and 12-cycle stress
-cases with all 13 checkpoints per cycle and the actual DOM backend. It matched
-5.5 Canvas semantic state; cross-renderer PNG hashes differed, so guard pixels
-were checked for stability within each DOM run instead.
+All 12 runs passed again with zoom-aware capture. Across the six short runs and
+six stress runs, all 1,014 checkpoints matched the previous reports on every
+nonvisual field, including the delivered byte digest. Independently decoding
+the 78 short-run images confirmed that all 216 expected guard bands matched
+their setup hashes. Stress runs check terminal state on every step and save a
+picture only on mismatch.
 
 The results qualify parser state and the pixels sampled on this Xvfb display.
 They do not establish physical GPU behaviour, hardware timing or atomic

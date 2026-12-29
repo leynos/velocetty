@@ -21,6 +21,7 @@
     "audit": "bun scripts/run-audit.mjs",
     "test": "bun run lint && bun run test:unit",
     "test:unit:run": "bun test --concurrent --isolate test/unit",
+    "test:scrolling-region": "bun test --isolate ./test/unit/scrolling-region*.test.ts",
     "test:unit": "bun run test:unit:run",
     "test:unit:serialized": "bun test --max-concurrency=1 test/unit",
     "test:unit:shuffled": "bun test --randomize --seed=12345 test/unit",

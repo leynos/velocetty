@@ -18,7 +18,7 @@ export type ExpectedFrame = Readonly<{
   guardRows: readonly number[];
 }>;
 
-export type TraceStep = Readonly<{id: string; bytes: Uint8Array; expected: ExpectedFrame}>;
+export type TraceStep = Readonly<{id: string; baseline: boolean; bytes: Uint8Array; expected: ExpectedFrame}>;
 
 const position = (row: number) => `${CSI}${row};1H`;
 
@@ -42,7 +42,13 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
   const rows = ['TOP', '02', '03', '04', '05', '06', '07', 'BOT'];
   const steps: TraceStep[] = [];
   let scrollback = 0;
-  const record = (id: string, input: string, cursor: readonly [number, number], guardRows: readonly number[]) => {
+  const record = (
+    id: string,
+    input: string,
+    cursor: readonly [number, number],
+    guardRows: readonly number[],
+    baseline = false
+  ) => {
     const redBoldRow = rows.indexOf('03');
     const expected: ExpectedFrame = {
       id,
@@ -52,7 +58,7 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
       redBoldRow: redBoldRow === -1 ? null : redBoldRow,
       guardRows
     };
-    steps.push({id, bytes: encode(input), expected});
+    steps.push({id, baseline, bytes: encode(input), expected});
   };
   const up = (top: number, bottom: number) => {
     rows.splice(top, 1);
@@ -65,7 +71,7 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
   const outerGuards = [0, 7];
   const innerGuards = [0, 1, 5, 6, 7];
 
-  record('outer-setup', initialScreen(), [0, 1], outerGuards);
+  record('outer-setup', initialScreen(), [0, 1], outerGuards, true);
   up(1, 6);
   record('outer-ind', `${position(6)}${ESC}D`, [0, 6], outerGuards);
   down(1, 6);
@@ -82,7 +88,7 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
   record('outer-scroll-down', `${CSI}T`, [0, 4], outerGuards);
 
   rows.splice(1, 6, 'OUT2', 'IN3', 'IN4', 'IN5', 'OUT6', 'OUT7');
-  record('inner-setup', innerScreen(), [0, 2], innerGuards);
+  record('inner-setup', innerScreen(), [0, 2], innerGuards, true);
   up(2, 4);
   record('inner-ind', `${position(3)}${ESC}D`, [0, 4], innerGuards);
   down(2, 4);

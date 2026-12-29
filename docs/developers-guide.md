@@ -2339,6 +2339,36 @@ interaction and reporting.
 Before either lane, build packaged artefacts with `bun run dist` if they do not
 already exist.
 
+### Scrolling-region replay harness
+
+Run `bun run test:scrolling-region` for the unit and generated cases. The
+manual Electron comparison needs `xvfb-run`, Bash, the `C.UTF-8` locale, DejaVu
+Sans Mono and a built `dist/app/e2e-entry.mjs` with its matching Electron and
+native PTY module. Use an expiring scratch directory for the evidence.
+
+The [pinned baseline](baud-to-the-bone-baseline.md) starts at
+`test/replay/run.ts`. Its helpers live under `test/replay/`:
+
+- `probe.ts` exposes `installProbe` and `snapshot` to inspect the mounted
+  terminal and its parsed writes.
+- `compare.ts` uses `fingerprint` and `mismatch` to compare state and pictures.
+- `surfaces.ts` supplies `hide` for recovery cases. The `liveContexts` query
+  in `contexts.ts` counts live WebGL contexts.
+
+The [scrolling-region comparison](baud-to-the-bone-scrolling-region.md) starts
+at `test/replay/scrolling-region/run.ts`. Set `BAUD_APP_ROOT` to a candidate
+build root, which the harness never edits. It defaults to the current
+directory. Set `BAUD_DISABLE_GPU=1` to pass `--disable-gpu` and
+`--ozone-platform=x11`. Otherwise Electron uses `--use-angle=swiftshader`.
+Request WebGL by default, `--canvas` on 5.x or `--dom` on 6.0. Add `--stress`
+for 12 cycles of segmented input with seed 9600.
+
+In `test/replay/scrolling-region/oracle.ts`, `buildScrollingRegionTrace` models
+row movement, `traceDigest` fingerprints input bytes, `stressChunks` splits
+writes and `compareFrame` checks the resulting state. The Electron driver in
+`runner.ts` delegates cell checks to `checkpoint.ts` and guard measurement to
+`pixels.ts`.
+
 ### Proofs
 
 The dispatcher's contractual logic is one pure state machine,
