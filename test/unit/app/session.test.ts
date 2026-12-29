@@ -4,6 +4,7 @@ import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offs
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
+import {PTY_BATCH_MAX_BYTES} from '../../../app/constants/runtime-telemetry';
 import type SessionClass from '../../../app/session';
 import type {SessionRuntimePorts} from '../../../app/session';
 import {registerModuleMock} from '../../testUtils/mock-module';
@@ -128,6 +129,18 @@ const observe = (session: SessionClass, order: string[]) => {
   return output;
 };
 
+class RestoreRpc {
+  private restoreListener: ((payload: unknown) => void) | undefined;
+
+  on(event: 'session output ack' | 'session output restore', listener: (payload: unknown) => void): void {
+    if (event === 'session output restore') this.restoreListener = listener;
+  }
+
+  restore(payload: unknown): void {
+    this.restoreListener?.(payload);
+  }
+}
+
 test('destroy flushes buffered output before killing the PTY and ignores later output', () => {
   const f = fixture();
   const session = new Session({uid: 'session', profile: 'work'}, f.ports);
@@ -210,6 +223,78 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
   }
 });
 
+test('fallback finish publishes all output before a re-entrant destroy exits the session', () => {
+  for (const splitsBeforeTail of [false, true]) {
+    const f = fixture();
+    const session = new Session(
+      {uid: 'session', profile: 'work', shell: '/custom-shell', shellArgs: ['--broken']},
+      f.ports
+    );
+    const output = observe(session, f.order);
+    const bufferedPrefix = 'x'.repeat(PTY_BATCH_MAX_BYTES - Buffer.byteLength('session') - 1);
+    f.order.length = 0;
+    if (splitsBeforeTail) f.ptys[0].emitData(bufferedPrefix);
+
+    let destroyed = false;
+    session.on('data', () => {
+      if (destroyed) return;
+      destroyed = true;
+      session.destroy();
+    });
+    f.advance(20);
+    f.ptys[0].emitExit(1);
+
+    const diagnostic = f.warnings[0]?.replaceAll('\n', '\r\n');
+    expect(diagnostic).toBeDefined();
+    expect(destroyed).toBe(true);
+    expect(session.ended).toBe(true);
+    expect(f.spawns).toHaveLength(1);
+    expect(f.ptys[0].kills).toBe(1);
+    expect(output).toEqual(
+      splitsBeforeTail ? [`session${bufferedPrefix}`, `session${diagnostic}`] : [`session${diagnostic}`]
+    );
+    expect(f.order.at(-1)).toBe('exit');
+    expect(f.order.lastIndexOf('data')).toBeLessThan(f.order.indexOf('exit'));
+  }
+});
+
+test('restore flushes a real Session through the output channel and closes it on exit', () => {
+  const f = fixture();
+  const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+  const session = new Session({uid, profile: 'work'}, f.ports);
+  const rpc = new RestoreRpc();
+  const frames: string[] = [];
+  const barriers: Array<{uid: string; token: number; bytes: number}> = [];
+  const router = new SessionOutputRouter(
+    (data) => frames.push(data),
+    (barrier) => barriers.push(barrier)
+  );
+  router.register(rpc);
+  router.attach(uid, session);
+  try {
+    f.ptys[0].emitData('first');
+    rpc.restore({uid, token: 1});
+    f.ptys[0].emitData('second');
+    rpc.restore({uid, token: 2});
+
+    expect(frames).toEqual([`${uid}first`, `${uid}second`]);
+    expect(barriers).toEqual([
+      {uid, token: 1, bytes: Buffer.byteLength('first')},
+      {uid, token: 2, bytes: Buffer.byteLength('firstsecond')}
+    ]);
+
+    session.destroy();
+    f.ptys[0].emitData('late');
+    rpc.restore({uid, token: 3});
+    expect(frames).toHaveLength(2);
+    expect(barriers).toHaveLength(2);
+    expect(f.ptys[0].kills).toBe(1);
+  } finally {
+    session.destroy();
+    router.closeAll();
+  }
+});
+
 test('environment failures propagate before PTY spawn without a startup diagnostic', () => {
   const f = fixture();
   const failure = new Error('environment read failed');
@@ -249,8 +334,9 @@ for (const end of ['destroy', 'exit', 'fallback']) {
     );
     const output = observe(session, f.order);
     const old = session.batcher;
-    old?.write(Buffer.from([240, 159]));
-    old?.flush();
+    if (!old) throw new Error('Expected an active batcher');
+    old.write(Buffer.from([240, 159]));
+    old.flush();
     expect(output).toEqual([]);
     if (end === 'destroy') session.destroy();
     else {
@@ -258,7 +344,7 @@ for (const end of ['destroy', 'exit', 'fallback']) {
       f.ptys[0].emitExit(1);
     }
     expect(output[0]?.startsWith('session�')).toBe(true);
-    old?.finish();
+    old.finish();
     f.ptys[0].emitData('late');
     f.ptys[0].emitExit(1);
     session.batcher?.flush();

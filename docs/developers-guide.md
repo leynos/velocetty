@@ -1276,11 +1276,11 @@ arrived and the batcher's Node `StringDecoder` emits U+FFFD for the suffix at
 finish. Session retains the platform default. The #337 adapter should preserve
 the same distinction between decoded text and raw input.
 
-Run `dafny verify app/session-batch-policy.dfy` to check the length model. It
-assumes sequential callbacks, reliable cancellation flags and decoded lengths
-supplied by the adapter. Tests cover the decoder and scheduler. The model
-counts terminal drains, which may flush a preceding batch before publishing the
-final tail.
+Run `make prove` to check the LemmaScript proof list and the standalone length
+model in `app/session-batch-policy.dfy`. The length model assumes sequential
+callbacks, reliable cancellation flags and decoded lengths supplied by the
+adapter. Tests cover the decoder and scheduler. The model counts terminal
+drains, which may flush a preceding batch before publishing the final tail.
 
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed

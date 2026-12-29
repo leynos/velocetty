@@ -87,6 +87,9 @@ export default class Session extends EventEmitter {
   ended: boolean;
   initTimestamp: number;
   profile!: string;
+  // Keep the session exit signal behind any finish that can re-enter via data listeners.
+  private batcherFinishDepth = 0;
+  private exitPending = false;
   constructor(
     options: SessionOptions,
     private readonly runtime: SessionRuntimePorts = sessionRuntime
@@ -161,15 +164,29 @@ export default class Session extends EventEmitter {
 
     const message = formatSessionExitMessage(outcome, options);
     this.runtime.warn(message);
-    this.batcher?.finish(message.replaceAll('\n', '\r\n'));
+    this.finishBatcher(this.batcher, message.replaceAll('\n', '\r\n'));
     if (outcome.kind === 'fallback') {
       this.init({...options, shell: outcome.shell, shellArgs: outcome.shellArgs});
     }
   }
 
+  private finishBatcher(batcher: DataBatcher | null, message = '') {
+    if (!batcher) return;
+    this.batcherFinishDepth++;
+    try {
+      batcher.finish(message);
+    } finally {
+      this.batcherFinishDepth--;
+      if (this.batcherFinishDepth === 0 && this.exitPending) {
+        this.exitPending = false;
+        this.emit('exit');
+      }
+    }
+  }
+
   private finishPtyOutput() {
     this.ended = true;
-    this.batcher?.finish();
+    this.finishBatcher(this.batcher);
     this.emit('exit');
   }
 
@@ -200,7 +217,7 @@ export default class Session extends EventEmitter {
   destroy() {
     if (this.ended) return;
     this.ended = true;
-    this.batcher?.finish();
+    this.finishBatcher(this.batcher);
     if (this.pty) {
       try {
         this.pty.kill();
@@ -210,6 +227,10 @@ export default class Session extends EventEmitter {
     } else {
       console.warn('Warning: Attempted to destroy a session with no pty');
     }
-    this.emit('exit');
+    if (this.batcherFinishDepth > 0) {
+      this.exitPending = true;
+    } else {
+      this.emit('exit');
+    }
   }
 }

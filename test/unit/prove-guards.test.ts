@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
+import {withoutGitEnv, dafnyStub, standaloneProof} from '../testUtils/proof-environment';
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, '..', '..');
 const PROVE_SCRIPT = path.join(REPOSITORY_ROOT, 'bin', 'prove.sh');
@@ -32,30 +33,6 @@ type GeneratedArtefact = Readonly<{
  */
 const generatedWithHeader = ({body = GENERATED_STUB, headerLine}: GeneratedArtefact): string =>
   [HEADER_RULE, `// ${headerLine}`, HEADER_RULE, body].join('\n');
-
-/**
- * Git variables that would point a fixture at the outer repository.
- *
- * Git exports `GIT_DIR` to hooks, so a test that runs under the pre-push hook
- * would otherwise make the fixture's `git diff` inspect the real worktree.
- */
-const GIT_ENV_KEYS = [
-  'GIT_DIR',
-  'GIT_WORK_TREE',
-  'GIT_INDEX_FILE',
-  'GIT_OBJECT_DIRECTORY',
-  'GIT_COMMON_DIR',
-  'GIT_PREFIX'
-] as const;
-
-/** Copies the environment without the variables that bind it to a repository. */
-const withoutGitEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
-  const cleaned = {...env};
-  for (const key of GIT_ENV_KEYS) {
-    delete cleaned[key];
-  }
-  return cleaned;
-};
 
 /** A fixture repository the guards run inside. */
 type Fixture = Readonly<{
@@ -90,7 +67,8 @@ const createFixture = (): Fixture => {
   // The wrapper regeneration step only has to succeed and leave the tracked
   // artefacts unchanged; the fixture keeps those artefacts untouched.
   writeFileSync(path.join(fixture.root, 'bin', 'generate-dafny.mjs'), 'export {};\n', 'utf8');
-  writeStub({body: '#!/usr/bin/env bash\necho "4.11.0"\n', filePath: path.join(fixture.root, 'fake-bin', 'dafny')});
+  writeSource(fixture, {relativePath: standaloneProof, content: GENERATED_STUB});
+  writeStub({body: dafnyStub(1), filePath: path.join(fixture.root, 'fake-bin', 'dafny')});
   writeStub({body: '#!/usr/bin/env bash\nexit 0\n', filePath: path.join(fixture.root, 'fake-bin', 'z3')});
   writeStub({
     body:
@@ -391,5 +369,14 @@ proofTest('prove admits only the emptyUserKeymaps axiom and then verifies', () =
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
+  });
+});
+
+proofTest('prove refuses a vacuous standalone session model even when generated proofs pass', () => {
+  inFixture((fixture) => {
+    writeStub({body: dafnyStub(0), filePath: path.join(fixture.root, 'fake-bin', 'dafny')});
+    const result = runWithProof(fixture, {dafnySource: GENERATED_STUB, generated: GENERATED_STUB});
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`Dafny verified no programs in '${standaloneProof}'`);
   });
 });
