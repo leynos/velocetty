@@ -1,20 +1,16 @@
-/** @file Compose one parsed CLI invocation with its launch request. */
+/** @file Compose an injected CLI invocation and keep process access in run(). */
 // This is a CLI tool, using console is OK
 /* eslint no-console: 0 */
 import {spawn} from 'node:child_process';
 import {statSync} from 'node:fs';
 
 import {ExpectedFailureError} from './errors';
-import got from 'got';
-import open from 'open';
 import {version} from '../app/package.json';
-import * as plugins from './api';
 import {commandOutput} from './command-output';
 import {dispatchCommand, type CommandPorts, type CommandResult} from './plugin-command';
 import {searchPlugins} from './plugin-search';
-import {parseLaunchFlags} from './commands';
+import {createLaunchParser, parseLaunchFlags, type LaunchParser, type UsageRequest} from './commands';
 import {executeFile, launchApplication, type LaunchPorts} from './launch';
-
 import {prepareLaunchRequest, type LaunchInputs} from './launch-policy';
 
 /** Distinguish missing launch paths from paths that cannot be inspected. */
@@ -26,48 +22,46 @@ const inspectLaunchPath: LaunchInputs['inspect'] = (candidate) => {
   }
 };
 
-const commandPorts: CommandPorts = {
-  plugins,
-  version,
-  output: commandOutput,
-  search: searchPlugins(async (url) => {
-    const response = await got(url);
-    return response.body;
-  }),
-  openDocs: async (name) => {
-    await open(`http://ghub.io/${name}`, {wait: false});
-  }
-};
-
-type Invocation = Readonly<{
+export type Invocation = Readonly<{
   argv: string[];
-  commands?: CommandPorts;
+  commands: CommandPorts;
   launchInputs: LaunchInputs;
   launcher: Readonly<{platform: NodeJS.Platform; ports: LaunchPorts}>;
+  parser: LaunchParser;
+  reportUsage: (request: UsageRequest, showHelp: () => void) => void;
+  setExitCode: (code: number) => void;
 }>;
 
-/** Run one invocation. Example: main({argv, launchInputs, launcher}) opens its paths. */
+/** Run one invocation. Example: main({argv, parser, commands, launchInputs, launcher}) opens paths. */
 export const main = async ({
   argv,
+  commands,
   launchInputs,
   launcher,
-  commands = commandPorts
+  parser,
+  reportUsage,
+  setExitCode
 }: Invocation): Promise<CommandResult | undefined> => {
-  const {flags, command} = parseLaunchFlags(argv);
-  if (command) return dispatchCommand(command, commands);
+  const parsed = parseLaunchFlags(argv, parser);
+  if (parsed.kind === 'usage') {
+    reportUsage(parsed.request, () => parser.showHelp());
+    setExitCode(0);
+    return undefined;
+  }
+  if (parsed.command) return dispatchCommand(parsed.command, commands);
 
-  const request = prepareLaunchRequest(flags, launchInputs);
-  await launchApplication({...launcher, ...request, isVerbose: flags.verbose});
+  const request = prepareLaunchRequest(parsed.flags, launchInputs);
+  await launchApplication({...launcher, ...request, isVerbose: parsed.flags.verbose});
 };
 
 /** Print an invocation failure and give the process a failing exit status. */
 const reportFailure = (error: unknown): void => {
   if (error instanceof ExpectedFailureError) {
-    console.error(error.message);
+    commandOutput.reportError(error.message);
   } else if (error instanceof Error) {
-    console.error(error.stack || error);
+    commandOutput.reportError(error.stack || error.message);
   } else {
-    console.error(error);
+    commandOutput.reportError(String(error));
   }
   process.exitCode = 1;
 };
@@ -83,11 +77,13 @@ export function applyCommandStatus(result: CommandResult | undefined, target: Pi
 
 // esbuild emits this entrypoint as CommonJS, which cannot express top-level
 // `await`, while the lint profile requires top-level promise chains to be
-// awaited. A synchronous wrapper satisfies both.
-/** Invoke the CLI using the process and filesystem ports at its composition root. */
+// awaited. This wrapper keeps process access at the composition boundary.
+/** Invoke the CLI using process and filesystem ports at its composition root. */
 export const run = (): void => {
-  const invocation: Invocation = {
+  const parser = createLaunchParser();
+  const invocation: Omit<Invocation, 'commands'> = {
     argv: process.argv,
+    parser,
     launchInputs: {
       cwd: process.cwd(),
       env: process.env,
@@ -102,12 +98,38 @@ export const run = (): void => {
         log: (output) => console.log(output),
         error: (output) => console.error(output)
       }
+    },
+    reportUsage: (request, showHelp) => {
+      if (request.kind === 'unknown-option') {
+        console.log(`The option "${request.option}" is unknown.`);
+      }
+      showHelp();
+    },
+    setExitCode: (code) => {
+      process.exitCode = code;
     }
   };
 
-  try {
-    main(invocation).then((result) => applyCommandStatus(result, process), reportFailure);
-  } catch (error) {
-    reportFailure(error);
-  }
+  const invoke = async (): Promise<CommandResult | undefined> => {
+    const [{default: got}, {default: open}, plugins] = await Promise.all([
+      import('got'),
+      import('open'),
+      import('./api')
+    ]);
+    const commands: CommandPorts = {
+      plugins,
+      version,
+      output: commandOutput,
+      search: searchPlugins(async (url) => {
+        const response = await got(url);
+        return response.body;
+      }),
+      openDocs: async (name) => {
+        await open(`http://ghub.io/${name}`, {wait: false});
+      }
+    };
+    return main({...invocation, commands});
+  };
+
+  void invoke().then((result) => applyCommandStatus(result, process), reportFailure);
 };

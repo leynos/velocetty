@@ -1,23 +1,36 @@
 /** @file Dispatch a parsed command using the services composed by cli/main.ts. */
-import chalk from 'chalk';
-import type * as api from './api';
+import type {ConfigInspection} from '@shared/config/config-tree';
 import type {Selection} from './commands';
-import type {commandOutput} from './command-output';
 import type {SearchResults} from './plugin-search';
 import {ExpectedFailureError} from './errors';
 
-type Plugins = Pick<
-  typeof api,
-  'configInspection' | 'configPath' | 'exists' | 'install' | 'uninstall' | 'list' | 'pluginSpecifier'
->;
+export type PluginCommandApi = Readonly<{
+  configInspection: ConfigInspection;
+  configPath: string;
+  exists: () => boolean;
+  install: (plugin: string) => Promise<void>;
+  list: () => string | false;
+  pluginSpecifier: (plugin: string) => string;
+  uninstall: (plugin: string) => Promise<void>;
+}>;
+
+export type CommandMessage = Readonly<{kind: 'plain' | 'success' | 'warning'; text: string}>;
+
+export type CommandOutputPort = Readonly<{
+  failed: (error: unknown) => void;
+  failSearch: (error: unknown) => void;
+  message: (message: CommandMessage) => void;
+  noResults: (query: string) => void;
+  searching: () => {succeed: () => void; fail: () => void};
+  showResults: (entries: SearchResults) => void;
+}>;
+
 export type CommandPorts = Readonly<{
-  plugins: Plugins;
+  plugins: PluginCommandApi;
   version: string;
   openDocs: (name: string) => Promise<void>;
   search: (pattern?: string) => Promise<SearchResults>;
-  output: Omit<typeof commandOutput, 'searching'> & {
-    searching: () => {succeed: () => void; fail: () => void};
-  };
+  output: CommandOutputPort;
 }>;
 
 export type CommandResult = 'success' | 'failure';
@@ -29,10 +42,10 @@ export type CommandResult = 'success' | 'failure';
  * @returns The trimmed name.
  * @throws {ExpectedFailureError} When the name is empty or whitespace only.
  */
-const assertPluginName = (pluginName: string): string => {
-  const normalizedPluginName = pluginName.trim();
+const assertPluginName = ({argument}: Pick<Selection, 'argument'>): string => {
+  const normalizedPluginName = argument.trim();
   if (!normalizedPluginName) {
-    throw new ExpectedFailureError(chalk.red('Plugin name is required'));
+    throw new ExpectedFailureError('Plugin name is required');
   }
   return normalizedPluginName;
 };
@@ -46,23 +59,19 @@ const assertPluginName = (pluginName: string): string => {
  *
  * @returns `true` when the configuration path is present and inspectable.
  */
-export const checkConfig = (plugins: Pick<Plugins, 'exists' | 'configPath' | 'configInspection'>) => {
+export const checkConfig = (plugins: Pick<PluginCommandApi, 'exists' | 'configPath' | 'configInspection'>) => {
   // A permission or I/O fault is not absence: telling the user the file is
   // missing would send them to recreate one that is already there.
   if (plugins.configInspection === 'inaccessible') {
     throw new ExpectedFailureError(
-      chalk.red(
-        `Error! Config file could not be read: ${plugins.configPath}\n` +
-          'Check that the file and its directory are readable, then retry.'
-      )
+      `Error! Config file could not be read: ${plugins.configPath}\n` +
+        'Check that the file and its directory are readable, then retry.'
     );
   }
   if (plugins.exists()) {
     return true;
   }
-  throw new ExpectedFailureError(
-    chalk.red(`Error! Config file not found: ${plugins.configPath}\nPlease launch Hyper and retry.`)
-  );
+  throw new ExpectedFailureError(`Error! Config file not found: ${plugins.configPath}\nPlease launch Hyper and retry.`);
 };
 
 async function showRemote(query: string | undefined, {search, output}: CommandPorts): Promise<CommandResult> {
@@ -89,11 +98,11 @@ export async function dispatchCommand({name, argument}: Selection, ports: Comman
   const {plugins, output} = ports;
   switch (name) {
     case 'version': {
-      output.print(ports.version);
+      output.message({kind: 'plain', text: ports.version});
       return 'success';
     }
     case 'docs': {
-      await ports.openDocs(assertPluginName(argument));
+      await ports.openDocs(assertPluginName({argument}));
       return 'success';
     }
     case 'search': {
@@ -110,25 +119,30 @@ export async function dispatchCommand({name, argument}: Selection, ports: Comman
     case 'install':
     case 'uninstall': {
       checkConfig(plugins);
-      return changePlugin(name, assertPluginName(argument), ports);
+      return changePlugin({name, plugin: assertPluginName({argument}), ports});
     }
   }
   return 'failure';
 }
 
 function showInstalled({plugins, output}: CommandPorts) {
-  output.print(plugins.list() || chalk.red('No plugins installed yet.'));
+  const installed = plugins.list();
+  if (installed) {
+    output.message({kind: 'plain', text: installed});
+    return;
+  }
+  output.message({kind: 'warning', text: 'No plugins installed yet.'});
 }
 
-async function changePlugin(
-  name: 'install' | 'uninstall',
-  plugin: string,
-  {plugins, output}: CommandPorts
-): Promise<CommandResult> {
+async function changePlugin({
+  name,
+  plugin,
+  ports: {plugins, output}
+}: Readonly<{name: 'install' | 'uninstall'; plugin: string; ports: CommandPorts}>): Promise<CommandResult> {
   const specifier = plugins.pluginSpecifier(plugin);
   try {
     await plugins[name](specifier);
-    output.print(chalk.green(`${plugin} ${name}ed successfully!`));
+    output.message({kind: 'success', text: `${plugin} ${name}ed successfully!`});
     return 'success';
   } catch (error) {
     output.failed(error);

@@ -682,16 +682,26 @@ exercise without Electron or a real clock.
 
 The executable entry point in `cli/index.ts` calls `run()` from `cli/main.ts`.
 `cli/commands.ts` registers the plugin and informational commands and parses
-launch flags. Each invocation selects a command or a launch request without
-storing a shared promise. `cli/main.ts` supplies the configuration, search,
-presentation and documentation services to `cli/plugin-command.ts`. The search
-adapter validates responses before the output adapter formats them.
+launch flags with a fresh `args` parser. It returns either a parsed command or
+launch request, or a help/unknown-option request. It does not print usage or
+change process exit state. The parser disables `args`' automatic help and exit
+behaviour; the process boundary reports those requests through injected
+callbacks.
 
-The `Invocation` passed to `main` carries `LaunchInputs` (`cwd`, `env`, and an
-`inspect` function) and a launcher with a platform and `LaunchPorts`. `run()`
-is the process boundary that supplies `process.argv`, `process.cwd()`,
-`process.env`, and a filesystem adapter. The adapter distinguishes present,
-absent and inaccessible paths. Tests supply synthetic inspection results.
+The `Invocation` passed to `main` requires a parser and command ports, plus the
+usage reporter and exit-code setter. It also carries `LaunchInputs` (`cwd`,
+`env`, and an `inspect` function) and a launcher with a platform and
+`LaunchPorts`. `main` reads no process globals. `run()` supplies `process.argv`,
+`process.cwd()`, `process.env`, the filesystem adapter, and those
+process-facing callbacks. It creates production command ports inside the
+invocation, including loading the plugin API there rather than when
+`cli/main.ts` is imported. Tests supply synthetic parsers, command ports and
+inspection results.
+
+`cli/plugin-command.ts` returns plain error text and uses a domain-shaped
+output port. `cli/command-output.ts` owns terminal formatting, including
+colour, progress and aligned search results. The search adapter validates
+registry responses before the output adapter formats them.
 
 ### macOS launcher
 

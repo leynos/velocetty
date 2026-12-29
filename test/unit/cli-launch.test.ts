@@ -7,9 +7,9 @@ import type {SpawnOptions} from 'node:child_process';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
-import {parseLaunchFlags} from '../../cli/commands';
+import {createLaunchParser, parseLaunchFlags} from '../../cli/commands';
 import {macOpenArguments, type LaunchInputs} from '../../cli/launch-policy';
-import {applyCommandStatus, main} from '../../cli/main';
+import {applyCommandStatus, main as composeMain, type Invocation} from '../../cli/main';
 import {commandFixture} from '../testUtils/cli-commands';
 import {executeFile, launchApplication, type LaunchPorts} from '../../cli/launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -52,6 +52,17 @@ const launchPorts = (overrides: Partial<LaunchPorts> = {}): LaunchPorts => ({
   error: () => {},
   ...overrides
 });
+
+const main = (options: Pick<Invocation, 'argv'> & Partial<Omit<Invocation, 'argv'>>) =>
+  composeMain({
+    argv: options.argv,
+    commands: options.commands ?? commandFixture().ports,
+    launchInputs: options.launchInputs ?? launchInputs(),
+    launcher: options.launcher ?? {platform: 'darwin', ports: launchPorts()},
+    parser: options.parser ?? createLaunchParser(),
+    reportUsage: options.reportUsage ?? (() => {}),
+    setExitCode: options.setExitCode ?? (() => {})
+  });
 
 test('ordinary macOS launch calls open with separate literal path arguments', async () => {
   const calls: Array<{file: string; args: string[]; options: {env: NodeJS.ProcessEnv}}> = [];
@@ -240,6 +251,35 @@ test('the CLI parser passes resolved literal directories to Launch Services', as
   expect(calls).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', ...directories]]);
 });
 
+test('usage output and exit status are supplied through the invocation ports', async () => {
+  const requests: string[] = [];
+  const exitCodes: number[] = [];
+  const result = await main({
+    argv: ['bun', 'hyper', '--unknown'],
+    reportUsage: (request) => requests.push(request.kind === 'unknown-option' ? request.option : request.kind),
+    setExitCode: (code) => exitCodes.push(code)
+  });
+
+  expect(result).toBeUndefined();
+  expect(requests).toEqual(['--unknown']);
+  expect(exitCodes).toEqual([0]);
+});
+
+test('main uses the parser supplied by the invocation', async () => {
+  const parser = createLaunchParser();
+  const parsedArguments: string[][] = [];
+  const parse = parser.parse.bind(parser);
+  parser.parse = (argv, options) => {
+    parsedArguments.push([...argv]);
+    return parse(argv, options);
+  };
+
+  const result = await main({argv: ['bun', 'hyper', 'version'], parser});
+
+  expect(result).toBe('success');
+  expect(parsedArguments).toEqual([['bun', 'hyper', 'version']]);
+});
+
 test('launch path and environment come from the invocation ports', async () => {
   const child = childProcessDouble();
   const checked: string[] = [];
@@ -305,8 +345,14 @@ test('each invocation independently selects a command or launch', async () => {
     launchInputs: launchInputs(),
     launcher: {platform: 'darwin', ports: launchPorts()}
   });
-  expect(parseLaunchFlags(['bun', 'hyper', 'version']).command?.name).toBe('version');
-  expect(parseLaunchFlags(['bun', 'hyper', 'nested'])).toEqual({flags: {verbose: false, positional: ['nested']}});
+  expect(parseLaunchFlags(['bun', 'hyper', 'version'], createLaunchParser())).toMatchObject({
+    kind: 'invocation',
+    command: {name: 'version'}
+  });
+  expect(parseLaunchFlags(['bun', 'hyper', 'nested'], createLaunchParser())).toEqual({
+    kind: 'invocation',
+    flags: {verbose: false, positional: ['nested']}
+  });
 
   const opened: string[][] = [];
   const nextInvocation = main({

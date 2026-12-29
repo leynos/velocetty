@@ -31,9 +31,7 @@ export function commandFixture() {
       return [{name: 'example', description: ''}];
     },
     output: {
-      print: (text) => {
-        events.push(text);
-      },
+      message: ({text}) => events.push(text),
       failed: unexpected,
       noResults: unexpected,
       failSearch: unexpected,

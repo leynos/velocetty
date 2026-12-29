@@ -2,7 +2,7 @@
 import {expect, spyOn, test} from 'bun:test';
 import {commandFixture as fixture} from '../testUtils/cli-commands';
 import {commandOutput} from '../../cli/command-output';
-import {parseLaunchFlags} from '../../cli/commands';
+import {createLaunchParser, parseLaunchFlags} from '../../cli/commands';
 import {dispatchCommand, type CommandPorts} from '../../cli/plugin-command';
 
 const quietCommandOutput: CommandPorts['output'] = {
@@ -33,18 +33,56 @@ const expectFailedSearch = async (
 };
 
 test('each invocation parses command state from its own argv', () => {
-  const command = parseLaunchFlags(['bun', 'hyper', 'version']);
-  const launch = parseLaunchFlags(['bun', 'hyper', 'nested']);
-  const verboseAlias = parseLaunchFlags(['bun', 'hyper', '-v', 'ls-remote']);
-  const verboseLong = parseLaunchFlags(['bun', 'hyper', '--verbose', 'nested']);
+  const command = parseLaunchFlags(['bun', 'hyper', 'version'], createLaunchParser());
+  const launch = parseLaunchFlags(['bun', 'hyper', 'nested'], createLaunchParser());
+  const verboseAlias = parseLaunchFlags(['bun', 'hyper', '-v', 'ls-remote'], createLaunchParser());
+  const verboseLong = parseLaunchFlags(['bun', 'hyper', '--verbose', 'nested'], createLaunchParser());
 
-  expect(command.command).toEqual({name: 'version', argument: ''});
-  expect(launch).toEqual({flags: {verbose: false, positional: ['nested']}});
+  expect(command).toMatchObject({kind: 'invocation', command: {name: 'version', argument: ''}});
+  expect(launch).toEqual({kind: 'invocation', flags: {verbose: false, positional: ['nested']}});
   expect(verboseAlias).toEqual({
+    kind: 'invocation',
     flags: {verbose: true, positional: ['ls-remote']},
     command: {name: 'list-remote', argument: ''}
   });
-  expect(verboseLong.flags.verbose).toBe(true);
+  expect(verboseLong).toMatchObject({kind: 'invocation', flags: {verbose: true}});
+});
+
+for (const [alias, name] of [
+  ['i', 'install'],
+  ['u', 'uninstall'],
+  ['rm', 'uninstall'],
+  ['remove', 'uninstall'],
+  ['ls', 'list'],
+  ['s', 'search'],
+  ['lsr', 'list-remote'],
+  ['ls-remote', 'list-remote'],
+  ['d', 'docs'],
+  ['h', 'docs'],
+  ['home', 'docs']
+] as const) {
+  test(`command alias ${alias} still selects ${name}`, () => {
+    const parsed = parseLaunchFlags(['bun', 'hyper', alias, 'example'], createLaunchParser());
+    expect(parsed).toMatchObject({kind: 'invocation', command: {name, argument: 'example'}});
+  });
+}
+
+test('unknown options return usage without writing stdout or exiting', () => {
+  const stdoutWrite = spyOn(process.stdout, 'write').mockImplementation(() => true);
+  const processExit = spyOn(process, 'exit').mockImplementation(() => {
+    throw new Error('The parser must not exit the process');
+  });
+  try {
+    expect(parseLaunchFlags(['bun', 'hyper', '--verbos'], createLaunchParser())).toEqual({
+      kind: 'usage',
+      request: {kind: 'unknown-option', option: '--verbos'}
+    });
+    expect(stdoutWrite).not.toHaveBeenCalled();
+    expect(processExit).not.toHaveBeenCalled();
+  } finally {
+    stdoutWrite.mockRestore();
+    processExit.mockRestore();
+  }
 });
 
 for (const [name, expected] of [
@@ -55,9 +93,9 @@ for (const [name, expected] of [
 ] as const) {
   test(`${name} only produces the requested query effects`, async () => {
     const {ports, events} = fixture();
-    const {command} = parseLaunchFlags(['bun', 'hyper', name, 'Example']);
-    if (!command) throw new Error('Expected a named command');
-    const result = await dispatchCommand(command, ports);
+    const parsed = parseLaunchFlags(['bun', 'hyper', name, 'Example'], createLaunchParser());
+    if (parsed.kind !== 'invocation' || !parsed.command) throw new Error('Expected a named command');
+    const result = await dispatchCommand(parsed.command, ports);
     expect(result).toBe('success');
     expect(events).toEqual([...expected]);
   });
@@ -79,11 +117,20 @@ test('search failures return failure without writing process exit status', async
 
 test('an install request waits for explicit dispatch', async () => {
   const {ports, events} = fixture();
-  const {command} = parseLaunchFlags(['bun', 'hyper', 'i', 'example']);
-  if (!command) throw new Error('Expected an install command');
+  const parsed = parseLaunchFlags(['bun', 'hyper', 'i', 'example'], createLaunchParser());
+  if (parsed.kind !== 'invocation' || !parsed.command) throw new Error('Expected an install command');
   expect(events).toEqual([]);
-  expect(await dispatchCommand(command, ports)).toBe('success');
+  expect(await dispatchCommand(parsed.command, ports)).toBe('success');
   expect(events[0]).toBe('install');
+});
+
+test('plugin messages use the output port instead of command formatting', async () => {
+  const {ports, events} = fixture();
+  const emptyPlugins = {...ports.plugins, list: (): string | false => false};
+
+  expect(await dispatchCommand({name: 'list', argument: ''}, {...ports, plugins: emptyPlugins})).toBe('success');
+  expect(await dispatchCommand({name: 'install', argument: 'example'}, ports)).toBe('success');
+  expect(events).toEqual(['No plugins installed yet.', 'install', 'example installed successfully!']);
 });
 
 test('a rejected plugin mutation returns command failure', async () => {
@@ -131,6 +178,12 @@ test('search output includes the recovery command and aligned results', () => {
       {name: 'three', description: 'second'}
     ]);
     expect(Bun.stripANSI(String(log.mock.calls[0]?.[0])).trimEnd()).toMatch(/^one +first *\nthree +second$/);
+    commandOutput.message({kind: 'warning', text: 'No plugins installed yet.'});
+    commandOutput.message({kind: 'success', text: 'example installed successfully!'});
+    expect(log.mock.calls.slice(1).map(([message]) => Bun.stripANSI(String(message)))).toEqual([
+      'No plugins installed yet.',
+      'example installed successfully!'
+    ]);
   } finally {
     error.mockRestore();
     log.mockRestore();

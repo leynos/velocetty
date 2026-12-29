@@ -2,6 +2,7 @@
 import chalk from 'chalk';
 import _columnify from 'columnify';
 import ora from 'ora';
+import type {CommandMessage} from './plugin-command';
 import type {SearchResults} from './plugin-search';
 
 const columnify = (data: {name: string; description: string}[]) => {
@@ -21,8 +22,17 @@ const columnify = (data: {name: string; description: string}[]) => {
 };
 
 export const commandOutput = {
-  print: (message: string) => console.log(message),
+  message: ({kind, text}: CommandMessage) => {
+    if (kind === 'success') {
+      console.log(chalk.green(text));
+    } else if (kind === 'warning') {
+      console.log(chalk.red(text));
+    } else {
+      console.log(text);
+    }
+  },
   failed: (error: unknown) => console.error(chalk.red(String(error))),
+  reportError: (message: string) => console.error(chalk.red(message)),
   searching: () => ora('Searching').start(),
   showResults: (entries: SearchResults) => console.log(columnify(entries)),
   noResults: (query: string) => {
