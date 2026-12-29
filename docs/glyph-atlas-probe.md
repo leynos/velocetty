@@ -1,12 +1,12 @@
 # Glyph atlas turnover
 
 Use the [filmstrip environment](synchronized-filmstrip.md). Set `APP` to the
-absolute path of the unpacked executable and `OUT` to a private scratch
-directory. Each invocation creates its own new subdirectory.
+unpacked executable and `OUT` to a private scratch directory. Each invocation
+creates its own new subdirectory.
 
 ```bash
-xvfb-run -a bun test/replay/atlas.ts "$OUT/webgl" packaged "$APP" webgl 6.0
-xvfb-run -a bun test/replay/atlas.ts "$OUT/dom" packaged "$APP" dom 6.0 --stress
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/webgl" packaged "$APP" webgl 6.0
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/dom" packaged "$APP" dom 6.0 --stress
 ```
 
 Use the matching revision (`5.3`, `5.5` or `6.0`). Choose `canvas` for the
@@ -16,37 +16,54 @@ ten. The launcher uses a disposable profile, a sleeping shell, a one-context
 pool and SwiftShader. Direct xterm writes isolate painting from pseudo-terminal
 delivery.
 
+## Font prerequisites
+
+The Linux measurements used Fedora 43 with DejaVu Sans Mono 2.37-26.fc43 and
+the Google Noto emoji font 20260921-1.fc43. To use extracted RPMs without
+installing them, point `FONTCONFIG_FILE` for the test process at a fontconfig
+file including `/etc/fonts/fonts.conf` and the absolute directory containing
+the extracted fonts. Omit the variable to restore normal font lookup. The
+original host lacked a font for U+1F310.
+
+The probe checks Unicode 11, DejaVu Sans Mono at 14 CSS pixels and Chromium's
+platform font counts across the entire character set. It requires 141 glyphs
+from DejaVuSansMono, 512 from DejaVuSans and 17 each from DroidSansFallback and
+the Noto emoji face. A substitution or count change fails before the
+comparison. This sample checks the browser's font selection. Inspect
+`initial.png` for rasterization errors, particularly in styled runs.
+
 ## Checkpoints
 
+- `initial.json` records the build identity, archive digest, expected and
+  observed text, widths, cursor, grid, renderer, scale and font sample. The
+  first row stays fixed. The next 16 combine all 256 Braille patterns, ten
+  quadrants, 48 box-drawing characters, 16 combining sequences, 16 CJK
+  characters and 16 emoji. The `END` cursor must reach column 3, row 17
+  (zero-based). Wide characters occupy two cells of widths 2 and 0.
 - `cycle.ansi` contains the initial frame, 32 pressure pages and one return.
-  Its pinned SHA-256 is
-  `4e8d1efb231cc8f870ed052c6433a055829019a2341061a396491d6e8de82c8b`. For
-  successive cycles the probe repeats the pressure and return bytes. The atlas
-  clear and final window interactions require the probe.
-- `initial.json` records the expected and measured text, cell widths and cursor,
-  plus the grid, renderer, scale, Unicode version, requested font and browser
-  font sample. The probe checks Unicode 11 and DejaVu Sans Mono at 14 CSS
-  pixels. Keep the host font packages and display settings fixed. Inspect
-  `initial.png` for missing glyphs before judging the returning picture.
-- The first row stays fixed. The next 16 rows combine all 256 Braille patterns
-  with quadrants, box drawing, combining marks, CJK and emoji. Colours and
-  styles create atlas pressure. The `END` cursor must reach column 3, row 17
-  (zero-based). Each wide character must occupy two cells of widths 2 and 0.
-- `stale.png` retains the last pressure page before the first clear. Its text,
-  widths and cursor still match the reference. Its colours must change the
-  picture hash. The unit test also checks that a stale hash fails the return
-  assertion independently of changed text, width or cursor.
-- After each clear, `0.json`, `1.json` and subsequent numbered reports compare
-  the returning page with the original. Each corresponding PNG covers the
-  terminal screen. Compare hashes within the same run. Cross-version geometry
-  and rasterization can differ. The reports sample process working sets in KiB
-  and record canvas additions on the initial add-on. An addition measures
-  allocation. It cannot establish which texture was evicted.
-- On the last WebGL cycle two visible panes compete for one slot. Record
-  the second pane's renderer, then close the split and require the original
-  pane to return on WebGL. DOM and Canvas use a tab round trip with zero WebGL
-  contexts. Opening a second tab before the fallback reference keeps the tab
-  bar's geometry stable.
+  Its SHA-256 is
+  `9a5838e5ac1271338904507517511f0fc50f1659b15d3c1f60a76a08f9507745`. For WebGL
+  insert `pressure.ansi` after the initial frame once. Its 96 RGB pages have
+  SHA-256 `9d99b536bb246f652549df8b69d3f4185289734ebd3b38f711a1b29b461ef05c`.
+  The probe waits for paint between pages.
+- `stale.png` retains the last pressure page. The text, widths and cursor
+  still match the reference. The same assertion used for the returning image
+  must reject the captured stale image hash.
+- Even-numbered cycles starting at zero return without clearing the atlas.
+  On WebGL the first return requires canvas removal when that event is exposed.
+  Allocation alone cannot prove turnover. Removal may reflect a page merge and
+  cannot identify an individual evicted glyph. Odd-numbered cycles explicitly
+  clear the atlas before returning.
+- Each numbered JSON report records the process working sets in KiB before
+  any pane changes. The corresponding PNG covers the terminal screen. Compare
+  hashes within one run because geometry and rasterization vary across builds.
+- After all cycles, two visible WebGL panes compete for one slot. The probe
+  waits for the original pane to yield the slot, checks its fallback image,
+  changes the colours and returns to the reference. It checks the fallback
+  renderer and live context count again. After closing the split it compares
+  the original pane with its pre-split image before writing anything else. DOM
+  and Canvas use a tab round trip with zero contexts. The initial tab warm-up
+  keeps tab bar geometry stable.
 
 On a mismatch retain the trace, initial, stale and failing JSON and PNG files
 together. Repeat against the preceding package with matching fonts, backend and
@@ -54,30 +71,26 @@ scale before attributing a regression to the migration.
 
 ## Packaged observations
 
-The Linux Xvfb runs used a device pixel ratio of 1.2. Chromium reported
-Bitstream Vera Sans, Droid Sans Fallback and DejaVu Sans for the stationary
-sample. Fontconfig listed no face for U+1F310 on this host. Stable pictures
-therefore leave emoji coverage open, as well as physical GPU behaviour.
+At device pixel ratio 1.2 all 30 returning screenshots matched their initial
+images, with unchanged text, widths and cursor. All seven captured stale
+controls failed the return assertion as expected. Each WebGL trial recovered
+WebGL after the split. The fallback comparison used Canvas on 5.3 and 5.5, and
+DOM on 6.0. All seven pre-write restoration comparisons matched.
 
-All 30 returning screenshots matched their corresponding initial images, with
-unchanged text, widths and cursor. Feeding the seven stale screenshots to the
-return assertion rejected all seven despite matching glyph text and widths.
-Each WebGL split had one live context. The active split sampled DOM on 6.0 and
-WebGL on the earlier packages. All three original panes returned on WebGL.
-These samples do not establish the duration of the fallback.
+| Version | Renderer | Cycles | First return added / removed | First / final working set (KiB) |
+| ------- | -------- | ------ | ---------------------------- | ------------------------------- |
+| 5.3     | Canvas   | 2      | 28 / unavailable             | 871,932 / 888,920               |
+| 5.3     | WebGL    | 2      | 49 / 20                      | 1,029,600 / 1,052,576           |
+| 5.5     | Canvas   | 2      | 24 / unavailable             | 867,188 / 866,456               |
+| 5.5     | WebGL    | 2      | 47 / 16                      | 992,956 / 995,860               |
+| 5.5     | DOM      | 2      | No atlas                     | 794,384 / 813,160               |
+| 6.0     | DOM      | 10     | No atlas                     | 821,832 / 834,308               |
+| 6.0     | WebGL    | 10     | 47 / 16                      | 1,025,936 / 1,050,764           |
 
-| Package | Renderer | Returns | Canvas additions | First / last working set (KiB) |
-| ------- | -------- | ------: | ---------------: | -----------------------------: |
-| 5.3     | Canvas   | 2       | 44               | 853,344 / 910,012              |
-| 5.3     | WebGL    | 2       | 10               | 841,024 / 870,756              |
-| 5.5     | Canvas   | 2       | 32               | 860,936 / 895,120              |
-| 5.5     | WebGL    | 2       | 8                | 833,604 / 862,096              |
-| 5.5     | DOM      | 2       | No atlas         | 777,512 / 787,352              |
-| 6.0     | DOM      | 10      | No atlas         | 771,556 / 826,132              |
-| 6.0     | WebGL    | 10      | 16               | 817,936 / 890,944              |
-
-The working sets sum Electron process samples after the first and last returns.
-The last sample includes the split or extra tab interaction. Shared pages may
-count more than once. The 6.0 WebGL samples peaked at 906,084 KiB. Different
-cycle counts and changing pane counts prevent a leak or performance verdict
-from these totals alone.
+Across ten single-pane returns, 6.0 DOM increased by 12,476 KiB and WebGL by
+24,828 KiB. Both decreased on some intervening cycles. The WebGL maximum was
+1,070,336 KiB on the ninth return. The totals sum Electron process working sets
+and can count shared pages more than once. They show growth over this interval.
+A longer run with allocation tracing would be needed to distinguish cache
+growth from a leak. These software-rendered measurements leave physical GPU
+behaviour open.

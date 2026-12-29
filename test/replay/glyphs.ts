@@ -1,22 +1,49 @@
 /** @file Deterministic atlas pressure with explicit row addressing to isolate reflow. */
+import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 
-const symbols = '▘▝▖▗─┼╬é界🌐';
+const quadrants = [...'▖▗▘▙▚▛▜▝▞▟'];
+const cjk = [...'界漢字日本語中文天地東西南北山水'];
+const emoji = [...'🌐🍎🚀🐈🔥🎨🎵🏠🏆🌸🍋🚲🐟🌍💡🍇'];
+const accents = [...'aeiouycnAEIOUYCN'];
+
+function symbols(row: number) {
+  const blocks = Array.from({length: 4}, (_, x) => quadrants[(row + x) % quadrants.length]);
+  const lines = Array.from({length: 3}, (_, x) => String.fromCodePoint(9472 + row * 3 + x));
+  return [...blocks, ...lines, accents[row], '\u0301', cjk[row], emoji[row]].join('');
+}
 export const stationary = 'KEEP ▀ 界 é 🌐';
 const reference = `\x1B[?25l\x1B[2J\x1B[H${stationary}`;
 const pressurePages = 32;
 
+/** Example: reject missing emoji coverage even if identical tofu survives all cycles. */
+export function verifyFontSample(fonts: readonly {postScriptName: string; glyphCount: number}[]) {
+  const counts = fonts.map(({postScriptName, glyphCount}) => [postScriptName, glyphCount]);
+  assert.deepEqual(
+    Object.fromEntries(counts),
+    {
+      DejaVuSansMono: 141,
+      DejaVuSans: 512,
+      DroidSansFallback: 17,
+      NotoColorEmoji: 17
+    },
+    'Unexpected full-workload font coverage'
+  );
+}
+
 function glyphRow(row: number) {
   const braille = Array.from({length: 32}, (_, i) => String.fromCodePoint(10_240 + ((row * 32 + i) % 256))).join('');
-  return braille + symbols;
+  return braille + symbols(row);
 }
+
+export const fontSample = stationary + Array.from({length: 16}, (_, row) => glyphRow(row)).join('') + 'END';
 
 /** Example: glyphPage(0) starts below the stationary first row. */
 export function glyphPage(page: number) {
   const rows = Array.from({length: 16}, (_, row) => {
-    const colour = 16 + ((page * 16 + row) % 216);
+    const colour = page <= pressurePages ? `5;${16 + ((page * 16 + row) % 216)}` : `2;${page};${row * 15};180`;
     const style = row % 2 ? 1 : 3;
-    return `\x1B[${row + 2};1H\x1B[2K\x1B[${style};38;5;${colour}m${glyphRow(row)}\x1B[0m`;
+    return `\x1B[${row + 2};1H\x1B[2K\x1B[${style};38;${colour}m${glyphRow(row)}\x1B[0m`;
   });
   return `${rows.join('')}\x1B[18;1HEND`;
 }
@@ -47,4 +74,14 @@ export function glyphCycle() {
   const pressure = Array.from({length: pressurePages}, (_, i) => glyphPage(i + 1));
   const start = reference + glyphPage(0);
   return {start, pressure, trace: Buffer.from(start + pressure.join('') + glyphPage(0))};
+}
+
+/** Example: one extra sweep before the first natural return pressures multi-page caches. */
+export function atlasSweep() {
+  return Array.from({length: 96}, (_, index) => glyphPage(pressurePages + 1 + index));
+}
+
+/** Example: allocating 32 new canvases alone cannot confirm removal of a page. */
+export function verifyNaturalTurnover(events: {removed: number; tracksRemoval: boolean}) {
+  if (events.tracksRemoval && events.removed === 0) throw new Error('No natural atlas removal observed');
 }
