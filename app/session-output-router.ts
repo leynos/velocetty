@@ -19,11 +19,13 @@ export type SessionOutputTransition = OutputFlowState & {
 export type SessionOutputSession = {
   batcher: {flush(): void} | null;
   pty: {pause(): void; resume(): void} | null;
+  exit(): void;
   on(event: 'data' | 'exit' | 'pty ready', listener: (data?: string) => void): void;
 };
 
 type SessionOutputData = {
   uid: string;
+  session: SessionOutputSession;
   channel: SessionOutputChannel;
   data: string | undefined;
 };
@@ -113,7 +115,7 @@ export class SessionOutputRouter {
 
   private bindSessionEvents(uid: string, session: SessionOutputSession, channel: SessionOutputChannel): void {
     session.on('data', (data) => {
-      this.forwardSessionData({uid, channel, data});
+      this.forwardSessionData({uid, session, channel, data});
     });
     session.on('pty ready', () => {
       if (this.isCurrent(uid, channel)) channel.reapplyPause();
@@ -123,12 +125,14 @@ export class SessionOutputRouter {
     });
   }
 
-  private forwardSessionData({uid, channel, data}: SessionOutputData): void {
+  private forwardSessionData({uid, session, channel, data}: SessionOutputData): void {
     if (!this.isCurrent(uid, channel)) return;
     const bytes = sessionOutputByteLength({uid, data});
     if (bytes === undefined || data === undefined) return;
     if (!channel.recordProduced(bytes)) {
+      if (!this.isCurrent(uid, channel)) return;
       this.close(uid, channel);
+      session.exit();
       return;
     }
     this.emitData(data);

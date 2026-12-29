@@ -1,6 +1,6 @@
 /** @file Extracts renderer bootstrap wiring into injectable helpers for tests. */
 import type {configOptions} from '@shared/types/config';
-import type {RendererEvents} from '@shared/types/common';
+import {asSessionId, type RendererEvents} from '@shared/types/common';
 import type {RendererCommandTransport} from '@shared/types/transport';
 import {z} from 'zod';
 import type {HyperDispatch} from '../../typings/hyper';
@@ -230,7 +230,7 @@ const cleanupTransportListenerRemovers = (
 
 type RendererTransportRegistrationDependencies = {outputs: OutputRegistry} & Pick<
   RendererBootstrapDependencies,
-  'actions' | 'plugins'
+  'actions' | 'plugins' | 'transport'
 > & {
     store: StoreLike;
   };
@@ -242,7 +242,7 @@ type RendererTransportRegister = <Event extends keyof RendererEvents>(
 
 const registerRendererTransportEventHandlers = (
   register: RendererTransportRegister,
-  {actions, plugins, store, outputs}: RendererTransportRegistrationDependencies
+  {actions, plugins, store, transport, outputs}: RendererTransportRegistrationDependencies
 ): void => {
   /** Whether the settings tab, not a terminal, owns input right now. */
   const isSettingsSurfaceActive = (): boolean => store.getState().settingsTab.isActive;
@@ -285,6 +285,7 @@ const registerRendererTransportEventHandlers = (
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       outputs.lookup(uid)?.close();
+      transport.emit('exit', {uid: asSessionId(uid)});
       return;
     }
     store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
@@ -603,7 +604,7 @@ export const registerRendererTransportListeners = ({
   };
 
   try {
-    registerRendererTransportEventHandlers(register, {actions, plugins, store, outputs});
+    registerRendererTransportEventHandlers(register, {actions, plugins, store, transport, outputs});
   } catch (error) {
     outputs.closeAll();
     const rollbackErrors = cleanupTransportListenerRemovers(removers, 'transport listener removal (rollback)');

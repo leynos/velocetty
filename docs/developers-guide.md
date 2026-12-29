@@ -1224,6 +1224,13 @@ the admission checks in `shared/src/offset-admission.ts` and the arithmetic in
 limit ends output for that generation before publication or parser scheduling.
 The last exact totals remain unchanged. Replacing the session creates fresh
 counters. A restore flush that closes the channel emits no barrier.
+Representability exhaustion exits only the affected session through the
+existing exit request and `session exit` notification. The main process closes
+its channel and kills that PTY; a renderer-side refusal requests the same exit
+before accepting more output. Closing the renderer handle discards late parser
+callbacks. No offset is reset or reused, and peer sessions continue normally.
+Malformed or out-of-range acknowledgements remain rejected without exiting a
+session.
 
 Run `dafny verify shared/src/offset-policy.dfy` to check bounded addition,
 completion ranges, subtraction and hysteresis. The integer model assumes the

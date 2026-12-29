@@ -102,6 +102,9 @@ const createSessionSource = () => {
   const session: SessionOutputSession = {
     batcher: null,
     pty: null,
+    exit() {
+      throw new Error('Representable split input must keep the session open');
+    },
     on(event, listener) {
       listeners.set(event, listener);
     }
