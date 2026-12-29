@@ -11,11 +11,13 @@ bun test/browser-terminal/build.ts
 timeout 150 xvfb-run -a bun test/browser-terminal/check.ts
 ```
 
-The manual `check.ts` probe runs outside `make test`. It checks both panes in
-Chromium and Electron with the default WebGL setting disabled. Expect Canvas on
-both legacy panes and DOM on both scoped panes. Keep `XTERM_SCOPED_ROOT` set
-consistently for the build and probe. Unset it for the legacy run. The unit
-suite checks the two fallback adapters separately.
+Run the commands above and the scoped build below as a required fixture check
+before merging changes to the browser entry. The `check.ts` probe is the only
+check of the assembled UI wiring. It runs outside `make test`. It checks both
+panes in Chromium and Electron with the default WebGL setting disabled. Expect
+Canvas on both legacy panes and DOM on both scoped panes. Keep
+`XTERM_SCOPED_ROOT` set consistently for the build and probe. Unset it for the
+legacy run. The unit suite checks the two fallback adapters separately.
 
 Load target/browser-terminal-v1/index.html from the same build in Servo. The
 static bundle uses no privileged host imports. The test launcher uses a

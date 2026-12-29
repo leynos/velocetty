@@ -112,9 +112,13 @@ test('empty input and output consume no replay credit or write callbacks', () =>
     }
   );
   expect(writes).toHaveLength(1);
+  const events: HostEvent[] = [];
+  const unsubscribe = host.subscribe((event) => events.push(event));
   session.input('');
   host.send({type: 'input', session: 'A', bytes: new Uint8Array()});
   expect(writes).toHaveLength(1);
+  expect(events).toEqual([]);
+  unsubscribe();
   session.input('é');
   expect(writes.slice(1)).toEqual([2]);
   session.close();
