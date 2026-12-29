@@ -1218,19 +1218,24 @@ decoded source text with `shared/src/utf8-byte-length.ts`. Run
 helper. The standalone app cannot resolve shared aliases at runtime. Its four
 generated files under `app/utils` are compared byte for byte in the tests.
 
-The main output channel and renderer parser keep separate counters. Both use
-the admission checks in `shared/src/offset-admission.ts` and the arithmetic in
-`shared/src/offset-policy.ts`. A positive increment beyond the safe integer
-limit ends output for that generation before publication or parser scheduling.
-The last exact totals remain unchanged. Replacing the session creates fresh
-counters. A restore flush that closes the channel emits no barrier.
-Representability exhaustion exits only the affected session through the
-existing exit request and `session exit` notification. The main process closes
-its channel and kills that PTY; a renderer-side refusal requests the same exit
-before accepting more output. Closing the renderer handle discards late parser
-callbacks. No offset is reset or reused, and peer sessions continue normally.
-Malformed or out-of-range acknowledgements remain rejected without exiting a
-session.
+The main output channel and renderer parser keep separate byte counters.
+`shared/src/offset-admission.ts` checks the inputs and
+`shared/src/offset-policy.ts` defines the arithmetic. An accepted update
+returns the exact total. Zero bytes and an acknowledgement at the current
+offset succeed without changing the total. A refusal preserves that total and
+distinguishes `invalid`, `closed` and `exhausted`. Invalid input leaves the
+session running. A late callback cannot reopen a closed channel.
+
+Only a positive increment beyond the safe integer limit exhausts a counter. The
+main router closes the channel before publishing further output. The renderer
+closes its registry entry before scheduling another parser write. Each reports
+`output-offset-exhausted` with only the side (`main` or `renderer`). The
+warning omits session identifiers, data and byte counts. The window owns the
+main session exit callback. The renderer requests exit through the existing
+bridge. Peer sessions continue, and replacing the session creates fresh
+counters. A restore flush that closes the channel emits no barrier. A failed
+shell cannot start a fallback PTY if flushing its final output already closed
+the session.
 
 Run `dafny verify shared/src/offset-policy.dfy` to check bounded addition,
 completion ranges, subtraction and hysteresis. The integer model assumes the

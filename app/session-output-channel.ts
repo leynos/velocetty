@@ -1,6 +1,7 @@
 /** @file Owns ordered parser backpressure for one PTY output stream. */
 import {SessionOutputFlow} from './session-output-flow';
-import type {OutputFlowState, OutputFlowTransition} from './session-output-flow';
+import type {OutputFlowInitialOffsets, OutputFlowState, OutputFlowTransition} from './session-output-flow';
+import type {OffsetDecision} from './utils/offset-policy';
 
 export type SessionOutputChannelPorts = {
   setPaused: (paused: boolean) => void;
@@ -22,18 +23,22 @@ export class SessionOutputChannel {
   private isClosed = false;
   private readonly flow: SessionOutputFlow;
 
-  constructor(private readonly ports: SessionOutputChannelPorts) {
-    this.flow = new SessionOutputFlow(ports.setPaused, (transition, state) =>
-      ports.reportTransition(transition, state)
+  constructor(
+    private readonly ports: SessionOutputChannelPorts,
+    initialOffsets?: OutputFlowInitialOffsets
+  ) {
+    this.flow = new SessionOutputFlow(
+      ports.setPaused,
+      (transition, state) => ports.reportTransition(transition, state),
+      initialOffsets
     );
   }
 
-  recordProduced(bytes: number): boolean {
-    if (!this.isOpen()) return false;
-    const before = this.flow.produced;
-    if (this.flow.recordProduced(bytes) > before) return true;
-    this.close();
-    return false;
+  recordProduced(bytes: number): OffsetDecision {
+    if (!this.isOpen()) return {kind: 'refused', reason: 'closed', total: this.flow.produced};
+    const decision = this.flow.recordProduced(bytes);
+    if (decision.kind === 'refused' && decision.reason === 'exhausted') this.close();
+    return decision;
   }
 
   acknowledge(bytes: number): boolean {

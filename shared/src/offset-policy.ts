@@ -1,12 +1,27 @@
 /** @file Exact byte-offset decisions after validation as safe integers. */
 
-/** Example: advanceOffset(8, 4) returns 12. A refused increment returns 8. */
+export type OffsetRefusalReason = 'closed' | 'exhausted' | 'invalid';
+export type OffsetDecision =
+  | {kind: 'accepted'; total: number}
+  | {kind: 'refused'; reason: OffsetRefusalReason; total: number};
+
+/** Example: decideOffsetAdvance(8, 4) accepts total 12. */
+export function decideOffsetAdvance(current: number, delta: number): OffsetDecision {
+  if (!isSafeOffset(current) || !isSafeOffset(delta)) return {kind: 'refused', reason: 'invalid', total: current};
+  const total = advanceOffset(current, delta);
+  if (delta > 0 && total === current) return {kind: 'refused', reason: 'exhausted', total};
+  return {kind: 'accepted', total};
+}
+
+const isSafeOffset = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
+
+/** Proved integer arithmetic for validated offsets. */
 //@ requires current >= 0 && current <= 9007199254740991
 //@ requires delta >= 0 && delta <= 9007199254740991
 //@ ensures \result >= current && \result <= 9007199254740991
 //@ ensures delta > 9007199254740991 - current ==> \result === current
 //@ ensures delta <= 9007199254740991 - current ==> \result === current + delta
-export function advanceOffset(current: number, delta: number): number {
+function advanceOffset(current: number, delta: number): number {
   return delta > 9_007_199_254_740_991 - current ? current : current + delta;
 }
 

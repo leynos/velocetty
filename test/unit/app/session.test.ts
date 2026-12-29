@@ -1,4 +1,6 @@
 /** @file Actual Session lifecycle ordering with injected PTY and clock ports. */
+import {SessionOutputRouter} from '../../../app/session-output-router';
+import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offset';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
@@ -217,4 +219,27 @@ test('environment failures propagate before PTY spawn without a startup diagnost
   expect(() => new Session({uid: 'session', profile: 'work'}, f.ports)).toThrow(failure);
   expect(f.spawns).toEqual([]);
   expect(f.warnings).toEqual([]);
+});
+
+test('offset exhaustion while flushing a failed shell prevents fallback', () => {
+  const f = fixture();
+  const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+  const session = new Session({uid, profile: 'work', shell: '/custom-shell', shellArgs: ['--broken']}, f.ports);
+  const frames: string[] = [];
+  const router = new SessionOutputRouter(
+    (frame) => frames.push(frame),
+    noop,
+    undefined,
+    undefined,
+    (_sessionUid, owner) => owner.exit(),
+    createOffsetSeededChannelFactory(uid, Number.MAX_SAFE_INTEGER)
+  );
+  router.attach(uid, session);
+  session.on('exit', () => f.order.push('exit'));
+  f.order.length = 0;
+  f.advance(20);
+  f.ptys[0].emitExit(1);
+  expect(f.spawns).toHaveLength(1);
+  expect(f.order).toEqual(['warn', 'kill', 'exit']);
+  expect(frames).toEqual([]);
 });

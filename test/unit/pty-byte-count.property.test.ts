@@ -7,6 +7,7 @@ import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {PTY_BATCH_MAX_BYTES} from '../../app/constants/runtime-telemetry';
 import DataBatcher from '../../app/session-data-batcher';
 import {sessionOutputByteLength} from '../../app/session-output-protocol';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const uid = '終端';
 const encoder = new TextEncoder();
@@ -34,7 +35,7 @@ function checkFrames(parts: string[], flushEach: boolean) {
     const count = encoder.encode(source).length;
     expect(sessionOutputByteLength({uid, data})).toBe(count);
     prefix += count;
-    expect(output.recordReceivedBytes(source)).toBe(prefix);
+    expect(acceptedOffsetTotal(output.recordReceivedBytes(source))).toBe(prefix);
   }
 }
 

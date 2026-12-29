@@ -1,7 +1,8 @@
 /** @file Tracks unparsed PTY bytes for SessionOutputChannel and requests pause or resume. */
 
-import {advanceOffset, pendingBytes, remainPaused} from './utils/offset-policy';
+import {decideOffsetAdvance, pendingBytes, remainPaused} from './utils/offset-policy';
 import {acceptsCompletion, isOutputByteOffset} from './utils/offset-admission';
+import type {OffsetDecision} from './utils/offset-policy';
 
 export const OUTPUT_HIGH_WATER_BYTES = 512 * 1024;
 export const OUTPUT_LOW_WATER_BYTES = 128 * 1024;
@@ -15,6 +16,7 @@ export type OutputFlowState = {
   resumeCount: number;
   reapplyCount: number;
 };
+export type OutputFlowInitialOffsets = {producedBytes: number; acknowledgedBytes: number};
 
 /** Backpressure and restore barriers for one terminal stream.
  *
@@ -29,8 +31,8 @@ export type OutputFlowState = {
  * ```
  */
 export class SessionOutputFlow {
-  private producedBytes = 0;
-  private acknowledgedBytes = 0;
+  private producedBytes: number;
+  private acknowledgedBytes: number;
   private isPaused = false;
   private isClosed = false;
   private pauseCount = 0;
@@ -39,29 +41,41 @@ export class SessionOutputFlow {
 
   constructor(
     private readonly setPaused: (paused: boolean) => void,
-    private readonly reportTransition?: (transition: OutputFlowTransition, state: OutputFlowState) => void
-  ) {}
+    private readonly reportTransition?: (transition: OutputFlowTransition, state: OutputFlowState) => void,
+    initialOffsets?: OutputFlowInitialOffsets
+  ) {
+    const offsets = initialOffsets ?? {producedBytes: 0, acknowledgedBytes: 0};
+    if (
+      !isOutputByteOffset(offsets.producedBytes) ||
+      !isOutputByteOffset(offsets.acknowledgedBytes) ||
+      offsets.acknowledgedBytes > offsets.producedBytes
+    ) {
+      throw new RangeError('Invalid initial PTY output offsets');
+    }
+    this.producedBytes = offsets.producedBytes;
+    this.acknowledgedBytes = offsets.acknowledgedBytes;
+  }
 
   get produced(): number {
     return this.producedBytes;
   }
 
-  recordProduced(bytes: number): number {
-    if (this.isClosed) return this.producedBytes;
-    if (!isOutputByteOffset(bytes) || bytes === 0) return this.producedBytes;
-    const next = advanceOffset(this.producedBytes, bytes);
-    if (next === this.producedBytes) {
-      this.close();
-      return this.producedBytes;
+  recordProduced(bytes: number): OffsetDecision {
+    if (this.isClosed) return {kind: 'refused', reason: 'closed', total: this.producedBytes};
+    const decision = decideOffsetAdvance(this.producedBytes, bytes);
+    if (decision.kind === 'refused') {
+      if (decision.reason === 'exhausted') this.close();
+      return decision;
     }
-    this.producedBytes = next;
+    if (decision.total === this.producedBytes) return decision;
+    this.producedBytes = decision.total;
     if (!this.isPaused && this.shouldPause()) {
       this.setPaused(true);
       this.isPaused = true;
       this.pauseCount += 1;
       this.report('paused');
     }
-    return this.producedBytes;
+    return decision;
   }
 
   acknowledge(bytes: number): boolean {

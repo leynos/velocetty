@@ -1,9 +1,10 @@
 /** @file Main-process output IPC routing and lifecycle. */
 import {describe, expect, test} from 'bun:test';
-import {seedProducedOffset} from '../../testUtils/seed-output-offset';
+import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offset';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 import {asSessionId} from '../../../app/utils/shared-ids';
+import type {SessionOutputChannelFactory, SessionOutputExhaustionHandler} from '../../../app/session-output-router';
 
 import {SessionOutputRouter} from '../../../app/session-output-router';
 import {OUTPUT_HIGH_WATER_BYTES, OUTPUT_LOW_WATER_BYTES} from '../../../app/session-output-flow';
@@ -66,13 +67,19 @@ class FakeSession {
 const createRouter = (
   rpc: FakeRpc,
   transitions: SessionOutputTransition[],
-  diagnostics?: SessionOutputRouterDiagnostics
+  options: {
+    diagnostics?: SessionOutputRouterDiagnostics;
+    onExhausted?: SessionOutputExhaustionHandler;
+    channelFactory?: SessionOutputChannelFactory;
+  } = {}
 ) => {
   const router = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     (payload) => rpc.emit('session output barrier', payload),
     (transition) => transitions.push(transition),
-    diagnostics
+    options.diagnostics,
+    options.onExhausted,
+    options.channelFactory
   );
   router.register(rpc);
   return router;
@@ -120,12 +127,14 @@ describe('SessionOutputRouter', () => {
 
   test('terminates only the exhausted session and leaves its peer writable', () => {
     const rpc = new FakeRpc();
-    const router = createRouter(rpc, []);
     const session = new FakeSession('33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2');
     const peer = new FakeSession('1324d240-5712-49d5-936e-a35b9896629e');
+    const router = createRouter(rpc, [], {
+      onExhausted: (_uid, owner) => owner.exit(),
+      channelFactory: createOffsetSeededChannelFactory(session.uid, Number.MAX_SAFE_INTEGER)
+    });
     router.attach(session.uid, session);
     router.attach(peer.uid, peer);
-    seedProducedOffset(router, session.uid, Number.MAX_SAFE_INTEGER);
 
     session.emitData('unrepresentable');
     session.emitData('late');
@@ -138,12 +147,14 @@ describe('SessionOutputRouter', () => {
 
   test('an exhausted stale channel cannot terminate a replacement session', () => {
     const rpc = new FakeRpc();
-    const router = createRouter(rpc, []);
     const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
     const stale = new FakeSession(uid);
     const current = new FakeSession(uid);
+    const router = createRouter(rpc, [], {
+      onExhausted: (_sessionUid, owner) => owner.exit(),
+      channelFactory: createOffsetSeededChannelFactory(uid, Number.MAX_SAFE_INTEGER, 0)
+    });
     router.attach(uid, stale);
-    seedProducedOffset(router, uid, Number.MAX_SAFE_INTEGER);
     router.attach(uid, current);
 
     stale.emitData('must be ignored');
@@ -202,7 +213,7 @@ describe('SessionOutputRouter', () => {
       recordRejectedIpc: (event) => warnings.push(event),
       beginSessionOutputBarrier: () => (outcome) => outcomes.push(outcome)
     };
-    const router = createRouter(rpc, [], diagnostics);
+    const router = createRouter(rpc, [], {diagnostics});
     const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
     const session = new FakeSession(uid);
     router.attach(uid, session);

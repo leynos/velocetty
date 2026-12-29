@@ -1,9 +1,11 @@
 /** @file Tracks bytes accepted by xterm and coalesces parser acknowledgements. */
-import {advanceOffset} from '@shared/offset-policy';
+import {decideOffsetAdvance} from '@shared/offset-policy';
 import {acceptsCompletion, isOutputByteOffset} from '@shared/offset-admission';
+import type {OffsetDecision} from '@shared/offset-policy';
 
 export type OutputAcknowledgement = (bytes: number) => void;
 export type OutputAcknowledgementScheduler = (callback: () => void) => void;
+export type OutputParserInitialOffsets = {receivedBytes: number; completedBytes: number};
 
 export const scheduleOutputAcknowledgement: OutputAcknowledgementScheduler = (callback) => queueMicrotask(callback);
 
@@ -11,24 +13,38 @@ export const scheduleOutputAcknowledgement: OutputAcknowledgementScheduler = (ca
  * Example: recordReceivedBytes(2) reserves two UTF-8 bytes.
  */
 export class OutputParserProgress {
-  private receivedBytes = 0;
-  private completedBytes = 0;
+  private receivedBytes: number;
+  private completedBytes: number;
   private pendingAcknowledgement: {bytes: number; acknowledge: OutputAcknowledgement} | undefined;
   private acknowledgementScheduled = false;
   private isClosed = false;
 
-  constructor(private readonly scheduleAcknowledgement = scheduleOutputAcknowledgement) {}
-
-  /** Reserves transport bytes before plugin decoration. Example: recordReceivedBytes(2) returns 2. */
-  recordReceivedBytes(bytes: number): number {
-    if (this.isClosed || !isOutputByteOffset(bytes)) throw new RangeError('Invalid PTY receipt');
-    const next = advanceOffset(this.receivedBytes, bytes);
-    if (bytes > 0 && next === this.receivedBytes) {
-      this.close();
-      throw new RangeError('PTY byte offset exhausted');
+  constructor(
+    private readonly scheduleAcknowledgement = scheduleOutputAcknowledgement,
+    initialOffsets?: OutputParserInitialOffsets
+  ) {
+    const offsets = initialOffsets ?? {receivedBytes: 0, completedBytes: 0};
+    if (
+      !isOutputByteOffset(offsets.receivedBytes) ||
+      !isOutputByteOffset(offsets.completedBytes) ||
+      offsets.completedBytes > offsets.receivedBytes
+    ) {
+      throw new RangeError('Invalid initial parser output offsets');
     }
-    this.receivedBytes = next;
-    return this.receivedBytes;
+    this.receivedBytes = offsets.receivedBytes;
+    this.completedBytes = offsets.completedBytes;
+  }
+
+  /** Reserves transport bytes before plugin decoration. Example: recordReceivedBytes(2) accepts total 2. */
+  recordReceivedBytes(bytes: number): OffsetDecision {
+    if (this.isClosed) return {kind: 'refused', reason: 'closed', total: this.receivedBytes};
+    const decision = decideOffsetAdvance(this.receivedBytes, bytes);
+    if (decision.kind === 'refused') {
+      if (decision.reason === 'exhausted') this.close();
+      return decision;
+    }
+    this.receivedBytes = decision.total;
+    return decision;
   }
 
   /** Records a completed xterm write and coalesces its cumulative ack per task turn. */

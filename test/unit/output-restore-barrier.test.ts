@@ -63,3 +63,15 @@ test('late replies and expiries cannot complete a newer restore generation', () 
     {numRuns: fastCheckRunCount(), seed: 316}
   );
 });
+
+test('invalid byte targets leave the current restore generation unchanged', () => {
+  const barrier = new OutputRestoreBarrier();
+  barrier.updateVisibility({visible: false, now: 0});
+  const token = requestedToken(barrier.updateVisibility({visible: true, now: 20}));
+  const before = barrier.snapshot();
+  for (const target of [Number.MAX_SAFE_INTEGER + 1, -1, 1.5, Number.NaN]) {
+    expect(barrier.acceptBarrier({token, target})).toBe(false);
+    expect(barrier.snapshot()).toEqual(before);
+  }
+  expect(barrier.acceptBarrier({token, target: 0})).toBe(true);
+});

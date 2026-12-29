@@ -119,6 +119,8 @@ test('plugin failures emit content-free warnings independently of invalid offset
   const warnings: unknown[] = [];
   const diagnostics = new OutputWriteDiagnostics({now: () => now, warn: (event) => warnings.push(event)});
   diagnostics.rejectOutputOffset();
+  diagnostics.reportOffsetExhaustion();
+  diagnostics.reportOffsetExhaustion();
   diagnostics.reportPluginFailure();
   now = 999;
   diagnostics.reportPluginFailure();
@@ -126,6 +128,7 @@ test('plugin failures emit content-free warnings independently of invalid offset
   diagnostics.reportPluginFailure();
   expect(warnings).toEqual([
     {category: 'invalid-output-offset'},
+    {category: 'output-offset-exhausted', side: 'renderer'},
     {category: 'plugin-output-failed'},
     {category: 'plugin-output-failed'}
   ]);

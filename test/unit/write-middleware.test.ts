@@ -7,6 +7,7 @@ import {legacy_createStore as createStore, applyMiddleware, type Middleware} fro
 import {isObject} from '@shared/types/guards';
 import {OutputWriteDiagnostics} from '../../lib/utils/output-write-diagnostics';
 import {trackPluginOutputGroups} from '../../lib/store/plugin-output-metadata';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const noop = () => {};
 const passthroughPlugin: Middleware = () => (next) => (action) => next(action);
@@ -75,10 +76,10 @@ test('sends cumulative acknowledgements only after parser completion and ignores
   const middleware = createWriteMiddleware({
     outputs,
     acknowledge: (uid, bytes) => acknowledgements.push([uid, bytes]),
-    diagnostics: {reportPluginFailure: noop, rejectOutputOffset: noop}
+    diagnostics: {reportPluginFailure: noop, rejectOutputOffset: noop, reportOffsetExhaustion: noop}
   });
   const store = createStore((state = 0) => state, applyMiddleware(middleware));
-  const bytes = output.recordReceivedBytes('é');
+  const bytes = acceptedOffsetTotal(output.recordReceivedBytes('é'));
   store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'decorated', now: 1, outputBytes: bytes});
   expect(writes).toEqual(['decorated']);
   expect(acknowledgements).toEqual([]);
@@ -132,11 +133,15 @@ test('source offsets survive plugin rebuilding before the real writer validates 
     {
       outputs,
       acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-      diagnostics: {reportPluginFailure: noop, rejectOutputOffset: () => rejections.push(true)}
+      diagnostics: {
+        reportPluginFailure: noop,
+        rejectOutputOffset: () => rejections.push(true),
+        reportOffsetExhaustion: noop
+      }
     },
     rebuildingPlugin
   );
-  const bytes = outputs.reserveSourceBytes('session', 'é😀');
+  const bytes = acceptedOffsetTotal(outputs.reserveSourceBytes('session', 'é😀'));
   store.dispatch({type: 'SESSION_PTY_DATA', uid: 'session', data: 'é😀', now: 1, outputBytes: bytes});
   while (tasks.length > 0) tasks.shift()?.();
   expect(writes).toEqual(['decorated']);
@@ -162,12 +167,12 @@ test('a deferred post-plugin envelope retains source ownership outside the origi
     {
       outputs,
       acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-      diagnostics: {reportPluginFailure: noop, rejectOutputOffset: noop}
+      diagnostics: {reportPluginFailure: noop, rejectOutputOffset: noop, reportOffsetExhaustion: noop}
     },
     passthroughPlugin,
     deferred
   );
-  const offset = outputs.reserveSourceBytes('session', 'é😀');
+  const offset = acceptedOffsetTotal(outputs.reserveSourceBytes('session', 'é😀'));
   const result: unknown = store.dispatch({
     type: 'SESSION_PTY_DATA',
     uid: 'session',

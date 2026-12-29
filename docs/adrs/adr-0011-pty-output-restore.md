@@ -61,3 +61,27 @@ progress by the native encoder, equivalent decoded source at both consumers and
 exact arithmetic within the safe integer range. The pair correction lemma
 covers arithmetic alone. Consumer tests cover the decision to join or split a
 pair at the batch threshold.
+
+### Addendum 2026-12-29 on offset refusal and exhaustion
+
+For [#391](https://github.com/leynos/velocetty/issues/391), main and renderer
+offset admission return an explicit accepted or refused result. Refusals
+distinguish invalid input, a closed owner and exhausted safe-integer range.
+Zero-byte production is an accepted no-op, and an acknowledgement equal to the
+current acknowledged offset remains valid.
+
+The arithmetic proof remains in `advanceOffsetTotal`; its caller validates the
+non-negative safe-integer operands first. Invalid input does not close a
+session. Genuine exhaustion preserves the last valid counters and closes only
+the affected output owner before any further output is published or parser
+acknowledgement is scheduled. Offsets are never rounded, wrapped, saturated or
+reset to make an overflowing write appear valid.
+
+The main router closes its channel, records the bounded
+`output-offset-exhausted` warning with `side: main`, then asks the window's
+session lifecycle callback to exit the still-current session. The renderer
+closes its registry handle before reporting the same warning with
+`side: renderer` and requesting exit. Late renderer data receives a closed
+refusal and cannot recreate the handle or request another exit. The
+[PTY byte accounting guide](../developers-guide.md#pty-byte-accounting)
+describes the shared counters and transport boundary.

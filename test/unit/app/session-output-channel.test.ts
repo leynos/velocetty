@@ -15,7 +15,10 @@ describe('SessionOutputChannel', () => {
       emitBarrier: (token, bytes) => actions.push(`barrier:${token}:${bytes}`),
       reportTransition: (transition) => transitions.push(transition)
     });
-    channel.recordProduced(OUTPUT_HIGH_WATER_BYTES);
+    expect(channel.recordProduced(OUTPUT_HIGH_WATER_BYTES)).toEqual({
+      kind: 'accepted',
+      total: OUTPUT_HIGH_WATER_BYTES
+    });
     expect(actions).toEqual(['pause']);
 
     channel.reapplyPause();
@@ -24,7 +27,7 @@ describe('SessionOutputChannel', () => {
 
     expect(channel.acknowledge(OUTPUT_HIGH_WATER_BYTES)).toBe(true);
     channel.close();
-    channel.recordProduced(100);
+    expect(channel.recordProduced(100)).toEqual({kind: 'refused', reason: 'closed', total: OUTPUT_HIGH_WATER_BYTES});
     expect(channel.acknowledge(OUTPUT_HIGH_WATER_BYTES + 1)).toBe(false);
     expect(channel.restore(8)).toBe(false);
     expect(actions).toEqual(['pause', 'pause', 'flush', `barrier:7:${OUTPUT_HIGH_WATER_BYTES}`, 'resume']);

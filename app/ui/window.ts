@@ -25,6 +25,7 @@ import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
+import type {SessionOutputExhaustionHandler} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import {clock} from '../utils/clock';
@@ -119,13 +120,15 @@ function createWindowOptions(
 /** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
 function createOutputRouter(
   rpc: ReturnType<typeof createRPC>,
-  {diagnostics}: WindowOutputDependencies
+  {diagnostics}: WindowOutputDependencies,
+  onOutputOffsetExhausted: SessionOutputExhaustionHandler
 ): SessionOutputRouter {
   const router = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
     (transition) => diagnostics.recordBackpressure(transition),
-    diagnostics
+    diagnostics,
+    onOutputOffsetExhausted
   );
   router.register(rpc);
   return router;
@@ -198,7 +201,10 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const outputRouter = createOutputRouter(rpc, outputDependencies);
+  const outputRouter = createOutputRouter(rpc, outputDependencies, (uid, expectedSession) => {
+    const session = sessions.get(uid);
+    if (session === expectedSession) session.exit();
+  });
 
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);

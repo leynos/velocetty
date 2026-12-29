@@ -3,6 +3,7 @@ import type {Terminal as XtermTerminal} from 'xterm';
 import {expect, test} from 'bun:test';
 import {setupHappyDom} from '../testUtils/happy-dom';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const noop = () => {};
 const grid = (term: XtermTerminal) => {
@@ -37,7 +38,7 @@ test('matches foreground cells, attributes, cursor, scrollback and terminal repl
       output.write({
         data: chunk,
         acknowledge: noop,
-        source: {kind: 'offset', bytes: output.recordReceivedBytes(chunk)}
+        source: {kind: 'offset', bytes: acceptedOffsetTotal(output.recordReceivedBytes(chunk))}
       });
     }
     let released = false;

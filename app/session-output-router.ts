@@ -1,5 +1,6 @@
 /** @file Adapts renderer output IPC to per-session output channels. */
 import {SessionOutputChannel} from './session-output-channel';
+import type {SessionOutputChannelPorts} from './session-output-channel';
 import {
   parseOutputAcknowledgement,
   parseOutputRestoreRequest,
@@ -39,6 +40,8 @@ export type SessionOutputRouterDiagnostics = Pick<
   BackpressureDiagnosticsPort,
   'recordRejectedIpc' | 'beginSessionOutputBarrier'
 >;
+export type SessionOutputChannelFactory = (uid: string, ports: SessionOutputChannelPorts) => SessionOutputChannel;
+export type SessionOutputExhaustionHandler = (uid: string, session: SessionOutputSession) => void;
 
 const noopDiagnostics: SessionOutputRouterDiagnostics = {
   recordRejectedIpc: () => {},
@@ -64,7 +67,9 @@ export class SessionOutputRouter {
     private readonly emitData: (data: string) => void,
     private readonly emitBarrier: (payload: {uid: SessionId; token: number; bytes: number}) => void,
     private readonly reportTransition?: (transition: SessionOutputTransition) => void,
-    private readonly diagnostics: SessionOutputRouterDiagnostics = noopDiagnostics
+    private readonly diagnostics: SessionOutputRouterDiagnostics = noopDiagnostics,
+    private readonly onOutputOffsetExhausted: SessionOutputExhaustionHandler = () => {},
+    private readonly channelFactory: SessionOutputChannelFactory = (_uid, ports) => new SessionOutputChannel(ports)
   ) {}
 
   register(rpc: SessionOutputRpc): void {
@@ -102,7 +107,7 @@ export class SessionOutputRouter {
   }
 
   private createChannel(uid: string, session: SessionOutputSession): SessionOutputChannel {
-    return new SessionOutputChannel({
+    return this.channelFactory(uid, {
       setPaused: (paused) => {
         if (paused) session.pty?.pause();
         else session.pty?.resume();
@@ -129,10 +134,16 @@ export class SessionOutputRouter {
     if (!this.isCurrent(uid, channel)) return;
     const bytes = sessionOutputByteLength({uid, data});
     if (bytes === undefined || data === undefined) return;
-    if (!channel.recordProduced(bytes)) {
+    const result = channel.recordProduced(bytes);
+    if (result.kind === 'refused') {
       if (!this.isCurrent(uid, channel)) return;
-      this.close(uid, channel);
-      session.exit();
+      if (result.reason === 'exhausted') {
+        this.close(uid, channel);
+        this.diagnostics.recordRejectedIpc({category: 'output-offset-exhausted', side: 'main'});
+        this.onOutputOffsetExhausted(uid, session);
+      } else if (result.reason === 'invalid') {
+        this.diagnostics.recordRejectedIpc({category: 'invalid-payload'});
+      }
       return;
     }
     this.emitData(data);

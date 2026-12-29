@@ -2,13 +2,14 @@
 import {expect, test} from 'bun:test';
 import {pluginOutputEnvelope, readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 import {fixture} from '../testUtils/plugin-output-fixture';
 
 const noop = () => {};
 
 test('writes distinguish acceptance, a stale source owner and a closed terminal', () => {
   const old = new TerminalOutput();
-  const group = old.beginSourceOutput(old.recordReceivedBytes('source'));
+  const group = old.beginSourceOutput(acceptedOffsetTotal(old.recordReceivedBytes('source')));
   if (!group) throw new Error('Expected reserved source group');
   const current = new TerminalOutput();
   const request = {data: 'source', acknowledge: noop, source: {kind: 'group' as const, group}};
@@ -25,7 +26,7 @@ test('writes distinguish acceptance, a stale source owner and a closed terminal'
 
 test('explicit envelopes leave frozen actions unchanged and reject lookalike discriminants', () => {
   const output = new TerminalOutput();
-  const source = output.beginSourceOutput(output.recordReceivedBytes('source'));
+  const source = output.beginSourceOutput(acceptedOffsetTotal(output.recordReceivedBytes('source')));
   if (!source) throw new Error('Expected reserved source group');
   const action = Object.freeze({type: 'SESSION_PTY_DATA', uid: 'session'});
   const before = Reflect.ownKeys(action);

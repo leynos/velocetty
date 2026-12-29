@@ -7,6 +7,7 @@ import {OutputParserProgress} from '../../lib/utils/output-parser-progress';
 
 const limit = Number.MAX_SAFE_INTEGER;
 const increment = fc.integer({min: 1, max: 32});
+const accepted = (total: number) => ({kind: 'accepted', total}) as const;
 test('cumulative source offsets remain exact or close before rounding', () => {
   fc.assert(
     fc.property(
@@ -16,21 +17,25 @@ test('cumulative source offsets remain exact or close before rounding', () => {
         const flow = new SessionOutputFlow(() => {});
         const parser = new OutputParserProgress(() => {});
         let expected = BigInt(limit - headroom);
-        flow.recordProduced(Number(expected));
-        parser.recordReceivedBytes(Number(expected));
+        expect(flow.recordProduced(Number(expected))).toEqual(accepted(Number(expected)));
+        expect(parser.recordReceivedBytes(Number(expected))).toEqual(accepted(Number(expected)));
         for (const bytes of events) {
           const next = expected + BigInt(bytes);
           if (next > BigInt(limit)) {
-            expect(flow.recordProduced(bytes)).toBe(Number(expected));
-            expect(() => parser.recordReceivedBytes(bytes)).toThrow(RangeError);
+            expect(flow.recordProduced(bytes)).toEqual({kind: 'refused', reason: 'exhausted', total: Number(expected)});
+            expect(parser.recordReceivedBytes(bytes)).toEqual({
+              kind: 'refused',
+              reason: 'exhausted',
+              total: Number(expected)
+            });
             expect(parser.received).toBe(Number(expected));
             expect(flow.acknowledge(Number(expected))).toBe(false);
-            expect(flow.recordProduced(1)).toBe(Number(expected));
+            expect(flow.recordProduced(1)).toEqual({kind: 'refused', reason: 'closed', total: Number(expected)});
             break;
           }
           expected = next;
-          expect(flow.recordProduced(bytes)).toBe(Number(expected));
-          expect(parser.recordReceivedBytes(bytes)).toBe(Number(expected));
+          expect(flow.recordProduced(bytes)).toEqual(accepted(Number(expected)));
+          expect(parser.recordReceivedBytes(bytes)).toEqual(accepted(Number(expected)));
         }
       }
     ),
@@ -52,9 +57,9 @@ test('overflow during restore cancels the barrier without affecting a peer', () 
     }
   });
   const peer = new SessionOutputChannel({...ports, flush: () => {}});
-  expect(channel.recordProduced(limit)).toBe(true);
+  expect(channel.recordProduced(limit)).toEqual(accepted(limit));
   expect(channel.restore(1)).toBe(false);
-  expect(peer.recordProduced(3)).toBe(true);
+  expect(peer.recordProduced(3)).toEqual(accepted(3));
   expect(peer.restore(2)).toBe(true);
   expect(seen).toEqual([3]);
 });
@@ -104,7 +109,9 @@ function channelOracle() {
 
   function write(bytes: bigint) {
     open = open && produced + bytes <= BigInt(limit);
-    expect(channel.recordProduced(Number(bytes))).toBe(open);
+    const decision = channel.recordProduced(Number(bytes));
+    expect(decision.kind === 'accepted').toBe(open);
+    if (open) expect(decision).toEqual(accepted(Number(produced + bytes)));
     if (open) produced += bytes;
   }
 

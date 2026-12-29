@@ -50,6 +50,36 @@ test('does not acknowledge after close and ignores synthetic output offsets', ()
   expect(acknowledgements).toEqual([]);
 });
 
+test('reports invalid and closed receipts without advancing parser state', () => {
+  const progress = new OutputParserProgress(() => {});
+  expect(progress.recordReceivedBytes(5)).toEqual({kind: 'accepted', total: 5});
+  for (const bytes of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(progress.recordReceivedBytes(bytes)).toEqual({kind: 'refused', reason: 'invalid', total: 5});
+  }
+  expect(progress.received).toBe(5);
+  expect(progress.recordReceivedBytes(1)).toEqual({kind: 'accepted', total: 6});
+
+  progress.close();
+  expect(progress.recordReceivedBytes(1)).toEqual({kind: 'refused', reason: 'closed', total: 6});
+  expect(progress.received).toBe(6);
+});
+
+test('refuses exhaustion once and preserves the final valid parser counter', () => {
+  const progress = new OutputParserProgress(() => {}, {
+    receivedBytes: Number.MAX_SAFE_INTEGER,
+    completedBytes: Number.MAX_SAFE_INTEGER
+  });
+  expect(progress.recordReceivedBytes(0)).toEqual({kind: 'accepted', total: Number.MAX_SAFE_INTEGER});
+  expect(progress.recordReceivedBytes(1)).toEqual({
+    kind: 'refused',
+    reason: 'exhausted',
+    total: Number.MAX_SAFE_INTEGER
+  });
+  const closed = progress.recordReceivedBytes(1);
+  expect(closed).toEqual({kind: 'refused', reason: 'closed', total: Number.MAX_SAFE_INTEGER});
+  expect(progress.received).toBe(Number.MAX_SAFE_INTEGER);
+});
+
 function feedSlice(progress: OutputParserProgress, lengths: number[], offset: number, actual: number[]) {
   for (const length of lengths) {
     offset += length;

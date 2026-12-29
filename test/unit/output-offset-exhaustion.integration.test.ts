@@ -1,5 +1,5 @@
 /** @file Exercises offset exhaustion across the real main and renderer boundaries. */
-import {seedProducedOffset} from '../testUtils/seed-output-offset';
+import {createOffsetSeededChannelFactory} from '../testUtils/seed-output-offset';
 import {applyMiddleware, legacy_createStore as createStore, type UnknownAction} from 'redux';
 import {expect, test} from 'bun:test';
 import {SESSION_PTY_DATA} from '@shared/constants/sessions';
@@ -10,7 +10,8 @@ import {SessionOutputRouter, type SessionOutputSession} from '../../app/session-
 import {registerRendererTransportListeners} from '../../lib/bootstrap/renderer-bootstrap';
 import {createWriteMiddleware} from '../../lib/store/write-middleware';
 import {OutputRegistry} from '../../lib/utils/output-registry';
-import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
+import {TerminalOutput, type OutputTerminal, type TerminalOutputOptions} from '../../lib/utils/terminal-output';
+import type {OutputWriteDiagnosticsPort} from '../../lib/utils/output-write-diagnostics';
 import type {RestoreReportEvent} from '../../lib/utils/output-restore-barrier';
 import {createTransportMock} from '../testUtils/transport-mock';
 import {
@@ -59,13 +60,6 @@ class BoundarySession implements SessionOutputSession {
   }
 }
 
-function seedRendererOffset(output: TerminalOutput) {
-  // This is a synthetic boundary state; the last accepted counter must stay exact.
-  const progress = output['progress'];
-  progress['receivedBytes'] = limit;
-  return () => progress['receivedBytes'];
-}
-
 const isDispatchableAction = (action: unknown): action is UnknownAction => {
   if (!isObject(action)) return false;
   if (!('type' in action)) return false;
@@ -84,7 +78,7 @@ const addSessionData: typeof import('../../lib/actions/sessions').addSessionData
     dispatch({type: SESSION_PTY_DATA, uid: asSessionId(uid), data, outputBytes, now: 0});
   };
 
-function createHarness() {
+function createHarness(options: {mainInitialOffset?: number; rendererInitialOffset?: number} = {}) {
   resetFixture();
   const {transportMock} = createTransportMock();
   const reports = new Map<string, RestoreReportEvent[]>();
@@ -92,13 +86,25 @@ function createHarness() {
   const acknowledgements: unknown[] = [];
   const barriers: unknown[] = [];
   const cancellations = new Map<string, number>();
-  const outputs = new OutputRegistry(
-    (uid) =>
-      new TerminalOutput(() => () => cancellations.set(uid, (cancellations.get(uid) ?? 0) + 1), {
-        report: (event) => reports.get(uid)?.push(event),
-        scheduleAcknowledgement: (callback) => callback()
-      })
-  );
+  const lifecycle = {events: new Array<string>(), warnings: new Array<unknown>()};
+  const outputs = new OutputRegistry((uid) => {
+    const terminalOptions: TerminalOutputOptions = {
+      report: (event) => reports.get(uid)?.push(event),
+      scheduleAcknowledgement: (callback) => callback()
+    };
+    if (uid === ownerUid && options.rendererInitialOffset !== undefined) {
+      terminalOptions.initialOffsets = {receivedBytes: options.rendererInitialOffset, completedBytes: 0};
+    }
+    return new TerminalOutput(() => () => cancellations.set(uid, (cancellations.get(uid) ?? 0) + 1), terminalOptions);
+  });
+  const outputDiagnostics: OutputWriteDiagnosticsPort = {
+    reportPluginFailure: () => {},
+    rejectOutputOffset: () => lifecycle.events.push('renderer-invalid-offset'),
+    reportOffsetExhaustion: () => {
+      expect(outputs.lookup(ownerUid)).toBeUndefined();
+      lifecycle.events.push('renderer-exhausted');
+    }
+  };
 
   const writer = createStore(
     (state = 0) => state,
@@ -106,7 +112,7 @@ function createHarness() {
       createWriteMiddleware({
         outputs,
         acknowledge: (uid, bytes) => transportMock.emit('session output ack', {uid: asSessionId(uid), bytes}),
-        diagnostics: {reportPluginFailure: () => {}, rejectOutputOffset: () => {}}
+        diagnostics: outputDiagnostics
       })
     )
   );
@@ -128,6 +134,7 @@ function createHarness() {
   const unregisterRenderer = registerRendererTransportListeners({
     actions,
     outputs,
+    outputDiagnostics,
     plugins,
     store,
     transport: rendererTransport
@@ -135,7 +142,24 @@ function createHarness() {
 
   const router = new SessionOutputRouter(
     (data) => transportMock.emit('session data', data),
-    (payload) => transportMock.emit('session output barrier', payload)
+    (payload) => transportMock.emit('session output barrier', payload),
+    undefined,
+    {
+      recordRejectedIpc: (event) => {
+        lifecycle.warnings.push(event);
+        if (event.category === 'output-offset-exhausted') lifecycle.events.push('main-exhausted');
+      },
+      beginSessionOutputBarrier: () => () => {}
+    },
+    (_uid, session) => {
+      const before = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
+      if (session instanceof BoundarySession) session.emitOutput('late-after-close');
+      const after = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
+      expect(after).toBe(before);
+      lifecycle.events.push('main-channel-closed', 'main-exit');
+      session.exit();
+    },
+    createOffsetSeededChannelFactory(ownerUid, options.mainInitialOffset ?? 0)
   );
   router.register(transportMock);
   transportMock.on('session output ack', (payload) => acknowledgements.push(payload));
@@ -150,6 +174,7 @@ function createHarness() {
   function attachSession(session: BoundarySession): void {
     sessions.set(session.uid, session);
     router.attach(session.uid, session);
+    session.on('exit', () => lifecycle.events.push(session.uid === ownerUid ? 'session-exit' : 'peer-exit'));
     session.on('exit', () => transportMock.emit('session exit', {uid: asSessionId(session.uid)}));
   }
 
@@ -182,6 +207,7 @@ function createHarness() {
     cancellations,
     outputs,
     reports,
+    lifecycle,
     router,
     transportMock,
     writes,
@@ -195,7 +221,7 @@ function createHarness() {
 }
 
 test('main exhaustion exits one owner, cancels its restore and preserves the peer', () => {
-  const harness = createHarness();
+  const harness = createHarness({mainInitialOffset: limit - Buffer.byteLength('pending')});
   try {
     const owner = new BoundarySession(ownerUid);
     const peer = new BoundarySession(peerUid);
@@ -207,8 +233,6 @@ test('main exhaustion exits one owner, cancels its restore and preserves the pee
     owner.emitOutput('pending');
     expect(harness.writes.get(ownerUid)).toHaveLength(1);
     owner.setFlushOutput(() => owner.emitOutput('unaccounted'));
-    const lastValid = seedProducedOffset(harness.router, ownerUid, limit);
-
     ownerOutput.updateVisibility(false, () => {});
     ownerOutput.updateVisibility(true, (token) =>
       harness.transportMock.emit('session output restore', {uid: asSessionId(ownerUid), token})
@@ -218,7 +242,13 @@ test('main exhaustion exits one owner, cancels its restore and preserves the pee
     expect(peer.exitCalls).toBe(0);
     expect(harness.outputs.lookup(ownerUid)).toBeUndefined();
     expect(harness.outputs.lookup(peerUid)).toBe(peerOutput);
-    expect(lastValid()).toBe(limit);
+    expect(harness.lifecycle.warnings).toContainEqual({category: 'output-offset-exhausted', side: 'main'});
+    expect(harness.lifecycle.events.slice(-4)).toEqual([
+      'main-exhausted',
+      'main-channel-closed',
+      'main-exit',
+      'session-exit'
+    ]);
     expect(harness.barriers).toEqual([]);
     expect(harness.reports.get(ownerUid)?.some((event) => event.kind === 'closed')).toBe(true);
     expect(harness.cancellations.get(ownerUid)).toBe(1);
@@ -234,8 +264,8 @@ test('main exhaustion exits one owner, cancels its restore and preserves the pee
   }
 });
 
-test('renderer exhaustion requests the same owner exit and ignores late completion', () => {
-  const harness = createHarness();
+test('renderer exhaustion closes its handle before diagnostics and exit, then ignores late completion', () => {
+  const harness = createHarness({rendererInitialOffset: limit - Buffer.byteLength('pending')});
   try {
     const owner = new BoundarySession(ownerUid);
     const peer = new BoundarySession(peerUid);
@@ -253,16 +283,20 @@ test('renderer exhaustion requests the same owner exit and ignores late completi
     );
     expect(harness.barriers).toContainEqual({uid: asSessionId(ownerUid), token: 1, bytes: 7});
 
-    const lastValid = seedRendererOffset(ownerOutput);
+    expect(ownerOutput.recordReceivedBytes('')).toEqual({kind: 'accepted', total: limit});
     owner.emitOutput('overflow');
 
-    expect(lastValid()).toBe(limit);
+    expect(harness.lifecycle.events.slice(-2)).toEqual(['renderer-exhausted', 'session-exit']);
     expect(owner.exitCalls).toBe(1);
     expect(peer.exitCalls).toBe(0);
     expect(harness.outputs.lookup(ownerUid)).toBeUndefined();
     expect(harness.outputs.lookup(peerUid)).toBe(peerOutput);
     expect(harness.reports.get(ownerUid)?.some((event) => event.kind === 'closed')).toBe(true);
     expect(harness.cancellations.get(ownerUid)).toBe(1);
+
+    harness.transportMock.emit('session data', `${ownerUid}late data`);
+    expect(harness.outputs.lookup(ownerUid)).toBeUndefined();
+    expect(owner.exitCalls).toBe(1);
 
     for (const complete of writes ?? []) complete();
     peer.emitOutput('still live');

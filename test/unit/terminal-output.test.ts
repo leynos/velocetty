@@ -3,6 +3,7 @@ import {describe, expect, test} from 'bun:test';
 import {TerminalOutput, type OutputTerminal, type TerminalOutputReport} from '../../lib/utils/terminal-output';
 import {shouldRestoreOutput} from '../../lib/utils/output-restore-barrier';
 import {createTerminalOutputReporter, type EnrichedTerminalOutputReport} from '../../lib/utils/output-reporter';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const noop = () => {};
 
@@ -40,7 +41,7 @@ function fixture() {
 }
 
 function writeSource(output: TerminalOutput, data: string, acknowledge: (bytes: number) => void): number {
-  const sourceBytes = output.recordReceivedBytes(data);
+  const sourceBytes = acceptedOffsetTotal(output.recordReceivedBytes(data));
   output.write({data, acknowledge, source: {kind: 'offset', bytes: sourceBytes}});
   return sourceBytes;
 }
@@ -290,10 +291,10 @@ describe('terminal restore', () => {
     output.attach(f.terminal, f.element);
     const acknowledgements: number[] = [];
     const acknowledge = (n: number) => acknowledgements.push(n);
-    const first = output.recordReceivedBytes('source');
+    const first = acceptedOffsetTotal(output.recordReceivedBytes('source'));
     output.write({data: 'decorated longer text', acknowledge, source: {kind: 'offset', bytes: first}});
     output.write({data: 'local plugin output', acknowledge, source: {kind: 'offset', bytes: null}});
-    const second = output.recordReceivedBytes('é');
+    const second = acceptedOffsetTotal(output.recordReceivedBytes('é'));
     output.write({data: 'x', acknowledge, source: {kind: 'offset', bytes: second}});
     f.writes.forEach((w) => w.done());
     await Promise.resolve();
