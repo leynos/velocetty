@@ -29,7 +29,7 @@ import {createTransportMock} from './transport-mock';
 
 type TransportMock = ReturnType<typeof createTransportMock>['transportMock'];
 
-const registerTermModuleMocks = (transportMock: TransportMock) => {
+const registerTermModuleMocks = (transportMock: TransportMock, colorAlpha = 1) => {
   registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
 
   // Stub heavy renderer dependencies that Term pulls in transitively.
@@ -46,7 +46,7 @@ const registerTermModuleMocks = (transportMock: TransportMock) => {
   registerModuleMock('color', () => ({
     default: () => ({
       alpha() {
-        return 1;
+        return colorAlpha;
       },
       hex() {
         return '#000000';
@@ -94,7 +94,7 @@ export type TermTestHarness = {
  * - `const {Term} = await createTermTestHarness()` then
  *   `new Term({uid, ref_: mock(() => {})})`.
  */
-export const createTermTestHarness = async (cacheKey = 'term_harness'): Promise<TermTestHarness> => {
+export const createTermTestHarness = async (cacheKey = 'term_harness', colorAlpha = 1): Promise<TermTestHarness> => {
   const cleanupHappyDom = await setupHappyDom();
   const {transportMock} = createTransportMock();
   let cleanupCalled = false;
@@ -113,7 +113,7 @@ export const createTermTestHarness = async (cacheKey = 'term_harness'): Promise<
   };
 
   try {
-    registerTermModuleMocks(transportMock);
+    registerTermModuleMocks(transportMock, colorAlpha);
     const {default: Term} = await import(`../../lib/components/term.tsx?${cacheKey}=${randomUUID()}`);
     // Each harness loads its own cache-busted module, so the shared renderer
     // registry must start empty or deduplication would leak across suites.

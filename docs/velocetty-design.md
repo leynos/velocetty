@@ -1795,6 +1795,16 @@ A pane is “visible” if:
 
 ### WebGL context pool
 
+#### Addendum on passive retries, 2026-12-29
+
+An explicit request for a visible pane may evict the least recently used owner.
+A timed WebGL retry waits for a released slot, then rechecks capacity before
+attaching. It never evicts another pane. Hiding or closing the waiting pane
+cancels its wait. The shared coordination lives in
+`lib/utils/webgl-renderer-pool.ts`. The
+[developer guide](developers-guide.md#webgl-context-loss-recovery-practice)
+records the retry and diagnostic contract.
+
 
 
 Implement a renderer service in the frontend:

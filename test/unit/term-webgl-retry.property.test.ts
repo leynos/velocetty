@@ -106,7 +106,7 @@ function checkPane(model: Model, real: Real, uid: Key) {
   const closed = expected.eligibility === 'closed';
   expect(contexts.size).toBe(Number(live));
   expect(listeners.size).toBe(Number(live));
-  expect(getWebGLContextPool(1).has(uid)).toBe(live);
+  expect(getWebGLContextPool().has(uid)).toBe(live);
   expect(resource.subscribed).toBe(!closed);
   if (!closed) expect(reported()).toBe(live ? 'WebGL' : 'DOM');
   if (live) {
@@ -125,7 +125,7 @@ function checkState(model: Model, real: Real) {
   for (const uid of panes) checkPane(model, real, uid);
   const total = real.a.contexts.size + real.b.contexts.size;
   expect(total).toBeLessThanOrEqual(1);
-  expect(getWebGLContextPool(1).size).toBe(total);
+  expect(getWebGLContextPool().size).toBe(total);
   const timers = panes.filter((key) => real[key].pane.webglRetryTimer !== null);
   expect(jest.getTimerCount()).toBe(timers.length);
 }

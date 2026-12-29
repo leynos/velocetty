@@ -42,7 +42,13 @@ import {ObjectTypedKeys} from '../utils/object';
 import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
-import {acquireWebGLSlot, getWebGLContextPool, releaseWebGLSlot, waitForWebGLSlot} from '../utils/webgl-renderer-pool';
+import {
+  acquireWebGLSlot,
+  getWebGLPoolCoordinator,
+  releaseWebGLSlot,
+  waitForWebGLSlot
+} from '../utils/webgl-renderer-pool';
+import {decideWebGLRetry, WebGLRetryState} from '../utils/webgl-retry-state';
 
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
@@ -53,7 +59,6 @@ const {shell} = electron;
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
-type WebGLRecoveryState = 'idle' | 'cooldown' | 'waiting-for-slot';
 type TimeMs = number & {readonly brand: 'TimeMs'};
 type RendererReportPayload = Readonly<{
   uid: RendererUid;
@@ -229,8 +234,8 @@ export default class Term extends React.PureComponent<
   hasWarnedAboutTransparentWebGL: boolean;
   hasWarnedAboutUnsupportedWebGL: boolean;
   // Failure history may decay while the pane is still waiting for a free slot.
-  private webglRecoveryState: WebGLRecoveryState = 'idle';
-  private deferredWebGLRetries = 0;
+  private readonly webglRetryState = new WebGLRetryState();
+  private readonly webglPoolCoordinator = getWebGLPoolCoordinator();
   webglFailureCount: number;
   webglLastFailureAt: number;
   webglCooldownMs: number;
@@ -747,7 +752,7 @@ export default class Term extends React.PureComponent<
     return {
       inputKeydownToSend: {...this.runtimeInputLatencyMetrics},
       frameTiming: {...this.runtimeFrameTimingMetrics},
-      deferredWebGLRetries: this.deferredWebGLRetries,
+      deferredWebGLRetries: this.webglRetryState.deferredCount,
       reportIntervalMs: RUNTIME_METRICS_REPORT_INTERVAL_MS,
       updatedAtMs: clock.now()
     };
@@ -852,7 +857,7 @@ export default class Term extends React.PureComponent<
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
     this.ensureDOMRenderer('context-loss');
-    this.setWebGLRecoveryState('cooldown');
+    this.webglRetryState.onFailure();
     this.scheduleRendererVisibilitySync();
     this.scheduleDeterministicRendererRetry();
   };
@@ -861,7 +866,7 @@ export default class Term extends React.PureComponent<
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
     this.ensureDOMRenderer('pool-evicted');
-    this.setWebGLRecoveryState('cooldown');
+    this.webglRetryState.onFailure();
     this.scheduleDeterministicRendererRetry();
   };
 
@@ -925,7 +930,7 @@ export default class Term extends React.PureComponent<
   }
 
   private markWebGLInitSuccess() {
-    this.setWebGLRecoveryState('idle');
+    this.webglRetryState.onAttach();
     this.webglFailureCount = 0;
     this.webglLastFailureAt = 0;
   }
@@ -1001,7 +1006,7 @@ export default class Term extends React.PureComponent<
   }
 
   detachWebGLRenderer() {
-    releaseWebGLSlot(this.props.uid);
+    releaseWebGLSlot(this.props.uid, this.webglPoolCoordinator);
 
     if (this.webglAddon) {
       this.webglAddon.dispose();
@@ -1009,25 +1014,27 @@ export default class Term extends React.PureComponent<
     }
   }
 
-  private setWebGLRecoveryState(state: WebGLRecoveryState) {
-    this.webglRecoveryState = state;
-  }
-
-  retryWebGLRenderer(pool = getWebGLContextPool(this.props.webGLRendererMaxContexts)) {
-    if (pool.size >= pool.maxContexts) {
-      if (waitForWebGLSlot({pool, uid: this.props.uid, schedule: this.scheduleRendererVisibilitySync})) {
-        this.deferredWebGLRetries += 1;
-        this.maybeReportRuntimeMetrics(true);
-      }
-      this.setWebGLRecoveryState('waiting-for-slot');
+  retryWebGLRenderer(pool = this.webglPoolCoordinator.pool) {
+    if (
+      decideWebGLRetry({pending: this.webglRetryState.pending, poolSize: pool.size, poolMax: pool.maxContexts}) ===
+      'wait'
+    ) {
+      const isNewWait = waitForWebGLSlot({
+        pool,
+        uid: this.props.uid,
+        schedule: this.scheduleRendererVisibilitySync,
+        coordinator: this.webglPoolCoordinator
+      });
+      this.webglRetryState.onWait(isNewWait);
+      if (isNewWait) this.maybeReportRuntimeMetrics(true);
       return;
     }
     this.ensureWebGLRenderer(pool);
   }
 
-  ensureWebGLRenderer(pool = getWebGLContextPool(this.props.webGLRendererMaxContexts)) {
+  ensureWebGLRenderer(pool = this.webglPoolCoordinator.pool) {
     try {
-      acquireWebGLSlot(pool, this.props.uid, this.onWebGLEvicted);
+      acquireWebGLSlot(pool, this.props.uid, this.onWebGLEvicted, this.webglPoolCoordinator);
       if (!this.webglAddon) {
         this.webglAddon = new WebglAddon();
         this.term.loadAddon(this.webglAddon);
@@ -1047,7 +1054,7 @@ export default class Term extends React.PureComponent<
       this.recordWebGLFailure();
       this.detachWebGLRenderer();
       this.ensureDOMRenderer('webgl-init-failed');
-      this.setWebGLRecoveryState('cooldown');
+      this.webglRetryState.onFailure();
       this.scheduleDeterministicRendererRetry();
     }
   }
@@ -1076,18 +1083,18 @@ export default class Term extends React.PureComponent<
       this.detachWebGLRenderer();
       this.ensureDOMRenderer();
       if (paneVisible && hasFailureCooldown) {
-        this.setWebGLRecoveryState('cooldown');
+        this.webglRetryState.onFailure();
         this.scheduleDeterministicRendererRetry();
       } else {
-        this.setWebGLRecoveryState('idle');
+        this.webglRetryState.onIneligible(false);
         this.clearRendererRetryTimer();
       }
       return;
     }
 
-    const webGLContextPool = getWebGLContextPool(this.props.webGLRendererMaxContexts);
-    if (this.webglRecoveryState === 'idle') this.ensureWebGLRenderer(webGLContextPool);
-    else this.retryWebGLRenderer(webGLContextPool);
+    const webGLContextPool = this.webglPoolCoordinator.reconfigure(this.props.webGLRendererMaxContexts);
+    if (this.webglRetryState.pending) this.retryWebGLRenderer(webGLContextPool);
+    else this.ensureWebGLRenderer(webGLContextPool);
   }
 
   private hasFontPropsChanged(prevProps: TermProps): boolean {

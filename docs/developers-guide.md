@@ -1110,10 +1110,12 @@ rules when changing terminal rendering behaviour:
 - Use `lib/utils/webgl-context-pool.ts` for WebGL capacity and LRU bookkeeping.
   `lib/utils/webgl-renderer-pool.ts` owns the shared pool singleton, capacity
   wait queue, and cross-pane slot transfers for `Term` instances.
-- `getWebGLContextPool(maxContexts)` supplies the shared pool when a pane syncs
-  its renderer. `acquireWebGLSlot(pool, uid, onEvicted)` transfers the LRU slot
-  for an explicit request. `releaseWebGLSlot(uid)` frees an owned slot and
-  cancels that pane's pending wait when it hides or closes.
+- `getWebGLContextPool()` reads the shared pool without changing it.
+  `reconfigureWebGLContextPool(maxContexts)` explicitly changes capacity and
+  wakes waiting panes. `WebGLRendererPoolCoordinator` owns the queue and
+  accepts an injected logger in tests. `acquireWebGLSlot(pool, uid, onEvicted)`
+  transfers the LRU slot for an explicit request. `releaseWebGLSlot(uid)` frees
+  an owned slot and cancels that pane's pending wait when it hides or closes.
 - Keep renderer switching in `lib/components/term.tsx` and continue reporting
   renderer changes through `Term.reportRenderer(...)` so diagnostics and About
   dialog reporting stay consistent.
@@ -1138,8 +1140,8 @@ rules when changing context-loss handling and renderer instrumentation:
   `scheduleDeterministicRendererRetry()` and preserve timer cleanup in
   `componentWillUnmount()` to avoid leaked retries.
 - Keep retry entry through visibility/pool coordination
-  (`syncRendererForVisibility` and `getWebGLContextPool(...)`) so retries occur
-  only when pane visibility and pool capacity allow a safe WebGL reattach.
+  (`syncRendererForVisibility` and explicit pool reconfiguration) so retries
+  occur only when pane visibility and pool capacity allow a safe WebGL reattach.
 - An explicit request can evict the least recently used pane. A timed retry
   waits for a free slot and checks capacity again before attaching. Hiding or
   closing a pane cancels its wait. The state-machine test in
@@ -1150,6 +1152,9 @@ rules when changing context-loss handling and renderer instrumentation:
   waiters, which recheck capacity on their next animation frame. An LRU
   eviction transfers ownership directly and does not wake them. Pool
   replacement wakes waiters after clearing the old allocations.
+- `decideWebGLRetry` and `WebGLRetryState` in `lib/utils/webgl-retry-state.ts`
+  retain recovery intent after the failure counter decays. `Term` owns the
+  cooldown clock and applies the decision to the browser renderer.
 - A new wait logs `webgl-retry-deferred` with the pane identifier and pool
   occupancy. A release wake logs `webgl-retry-woken` with its reason. The About
   dialog reports the cumulative deferred WebGL retry count for active panes.
