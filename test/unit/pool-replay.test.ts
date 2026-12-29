@@ -5,7 +5,8 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
-import {poolArgs, poolOptions, poolProfile, shellCommand} from '../replay/pool-launch';
+import {poolArgs, poolOptions, shellCommand} from '../replay/pool-options';
+import {poolProfile} from '../replay/pool-profile';
 import {
   allPanesFitted,
   expectedPane,

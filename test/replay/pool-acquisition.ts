@@ -4,32 +4,16 @@
  */
 import type {Page} from 'playwright';
 import {readMounted, type Mounted} from './pool-mounted';
+import {installPaneInstrumentation, type PaneInstrumentationOptions} from './pool-instrumentation';
 
 export type Acquisition = {uid: string; failedAt: number; acquiredAt: number};
 
 /** Example: attaching at 499 ms and sampling at 550 ms still records the early 499 ms entry. */
 export function watchAcquisition(mounted: Mounted[], uid: string, now: () => number = Date.now) {
-  const target = mounted.find((pane) => pane.props.uid === uid);
-  if (!target) throw new Error('Missing acquisition target');
-  const original = target.ensureWebGLRenderer;
-  const previous = Object.getOwnPropertyDescriptor(target, 'ensureWebGLRenderer');
-  let event: Acquisition | null = null;
-  target.ensureWebGLRenderer = (pool, intent) => {
-    const detached = !target.webglAddon;
-    const failedAt = target.webglLastFailureAt;
-    // The synchronous call acquires the slot before loading the add-on. Timestamp
-    // entry so slow initialisation cannot mask an early attempt that succeeded.
-    const acquiredAt = now();
-    original.call(target, pool, intent);
-    // A failed initialisation detaches the add-on before returning.
-    if (detached && target.webglAddon) event ??= {uid, failedAt, acquiredAt};
-  };
+  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid}, now});
   return {
-    read: (): Acquisition | null => event,
-    stop: () => {
-      if (previous) Object.defineProperty(target, 'ensureWebGLRenderer', previous);
-      else Reflect.deleteProperty(target, 'ensureWebGLRenderer');
-    }
+    read: (): Acquisition | null => instrumentation.read().acquisition,
+    stop: instrumentation.stop
   };
 }
 
@@ -41,9 +25,12 @@ export async function withAcquisition(
 ) {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const observer = await mounted.evaluateHandle(watchAcquisition, uid);
+    const observer = await mounted.evaluateHandle<
+      ReturnType<typeof installPaneInstrumentation>,
+      PaneInstrumentationOptions
+    >(installPaneInstrumentation, {request: {kind: 'acquisition', uid}});
     try {
-      await work(() => observer.evaluate((handle) => handle.read()));
+      await work(() => observer.evaluate((handle) => handle.read().acquisition));
     } finally {
       await observer.evaluate((handle) => handle.stop()).finally(() => observer.dispose());
     }

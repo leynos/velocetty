@@ -9,8 +9,7 @@ import type {Page} from 'playwright';
 export type Pool = {has: (uid: string) => boolean};
 export type Mounted = {
   componentWillUnmount(): void;
-  retryWebGLRenderer?(pool: Pool): void;
-  ensureWebGLRenderer(pool: Pool, intent?: 'request' | 'retry'): void;
+  ensureWebGLRenderer(pool: Pool): void;
   syncRendererForVisibility(): void;
   detachWebGLRenderer(): void;
   props: {uid: string; webGLRendererMaxContexts: number};
@@ -35,6 +34,7 @@ export type Mounted = {
   webglCooldownMs: number;
   webglRetryTimer: number | null;
   isPaneVisible: () => boolean;
+  canUseWebGLRenderer: () => boolean;
 };
 type Fiber = {stateNode?: Partial<Mounted>; return?: Fiber | null};
 

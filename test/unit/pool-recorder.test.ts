@@ -211,3 +211,32 @@ test('a successful scenario still fails if its report cannot be saved', async ()
   ).rejects.toBe(primary);
   expect(writes).toEqual(['report.json', 'failure.png', 'failure.json']);
 });
+
+test('a failed failure-screenshot is recorded without hiding the primary error', async () => {
+  const writes: unknown[] = [];
+  const writer: PoolWriter = {
+    screenshot: async () => {
+      throw new Error('window closed');
+    },
+    json: async (name, data) => {
+      writes.push([name, data]);
+    }
+  };
+  await saveOutcome(
+    writer,
+    {checkpoints: []},
+    {observed: null, observationError: 'page closed', error: new Error('lost')}
+  );
+  expect(writes).toEqual([
+    [
+      'failure.json',
+      {
+        checkpoints: [],
+        observed: null,
+        observationError: 'page closed',
+        error: 'Error: lost',
+        failureScreenshotError: 'Error: window closed'
+      }
+    ]
+  ]);
+});

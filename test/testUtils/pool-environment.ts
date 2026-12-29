@@ -1,4 +1,12 @@
-/** @file Exercise pool policy with three mounted doubles and two live slots. */
+/**
+ * @file Build mounted doubles around the real WebGL context pool.
+ *
+ * `environment` is the shared fixture for the pool lifecycle and property tests.
+ * It provides three mounted pane doubles, two live slots, and an optional FIFO
+ * mutation for proving that the recency verifier rejects insertion-order policy.
+ * The fixture wraps `WebGLContextPool` from `lib/utils/webgl-context-pool.ts` and
+ * implements the `Mounted` contract from `test/replay/pool-mounted.ts`.
+ */
 import {WebGLContextPool} from '../../lib/utils/webgl-context-pool';
 import type {Mounted} from '../replay/pool-mounted';
 
@@ -17,11 +25,12 @@ export function environment(fifo = false) {
       props: {uid},
       webglRetryTimer: null,
       isPaneVisible: () => true,
+      canUseWebGLRenderer: () => true,
       webglFailureCount: 0,
       webglLastFailureAt: 0,
       webglAddon: null,
       syncRendererForVisibility(this: Mounted) {
-        this.ensureWebGLRenderer(pool);
+        if (this.canUseWebGLRenderer()) this.ensureWebGLRenderer(pool);
       },
       detachWebGLRenderer() {
         pool.release(uid);

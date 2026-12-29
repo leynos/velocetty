@@ -5,9 +5,14 @@
  * Use pool-retry.ts to check cancellation when the closing pane has a pending retry.
  */
 import assert from 'node:assert/strict';
-import type {Page} from 'playwright';
-import {watchUnmount, traceClose, removedDuringUnmount} from './pool-retry';
+import type {JSHandle, Page} from 'playwright';
+import {traceClose, removedDuringUnmount} from './pool-retry';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
+import {
+  installPaneInstrumentation,
+  type PaneInstrumentationOptions,
+  type RendererRequestPorts
+} from './pool-instrumentation';
 
 /**
  * Synchronize an eligible owner to intercept the module-scoped pool argument.
@@ -15,20 +20,14 @@ import {readMounted, type Mounted, type Pool} from './pool-mounted';
  * A cooling owner could detach and schedule a retry. Other policy refusals can
  * still switch to fallback, in which case no pool is observed and the run fails.
  */
-export function runVisibilityAndCapturePool(mounted: Mounted[]) {
+export function synchronizeOwnerAndCapturePool(
+  mounted: Mounted[],
+  instrumentation?: {uid: string; ports: RendererRequestPorts}
+) {
   const owner = mounted.find((item) => item.webglAddon);
   if (!owner) return [null];
-  if (!owner.isPaneVisible()) throw new Error('Cannot synchronize a hidden owner');
-  if (owner.webglFailureCount !== 0) throw new Error('Cannot synchronize an owner in cooldown');
-  const found: Pool[] = [];
-  const receiver = new Proxy(owner, {
-    get(target, key: keyof Mounted) {
-      if (key === 'ensureWebGLRenderer') return (pool: Pool) => found.push(pool);
-      return target[key];
-    }
-  });
-  owner.syncRendererForVisibility.call(receiver);
-  return found;
+  if (!instrumentation || instrumentation.uid !== owner.props.uid) throw new Error('Missing pool-capture port');
+  return [instrumentation.ports.requestRetry(owner)];
 }
 
 /** For example, retain the old WebGL canvas even if unmount nulls the add-on. */
@@ -59,6 +58,13 @@ export function inspectReleased({uid, pane, pool, gl, owned, hadRetry}: ReturnTy
 
 type Cancellation = {pendingAtUnmount: boolean; cancelledAtUnmount: boolean};
 export type Cleanup = ReturnType<typeof inspectReleased> & {cancellation?: Cancellation};
+type RetainedCloseRequest = {
+  page: Page;
+  mounted: JSHandle<Mounted[]>;
+  close: () => Promise<void>;
+  pending: boolean;
+  inspect: JSHandle<ReturnType<typeof retainClosing>>;
+};
 
 /** Example: a timer that fires between keyboard input and unmount cannot pass as cancelled. */
 export function verifyPendingClose(state: Cleanup) {
@@ -77,6 +83,42 @@ export function verifyCleanup(state: Cleanup, webgl: boolean) {
   assert.equal(state.retryPending, false, 'Closed pane retained a retry timer');
 }
 
+async function capturePoolHandle(mounted: JSHandle<Mounted[]>) {
+  const ownerUid = await mounted.evaluate((items) => items.find((item) => item.webglAddon)?.props.uid ?? null);
+  if (!ownerUid) return mounted.evaluateHandle((): (Pool | null)[] => [null]);
+  const instrumentation = await mounted.evaluateHandle<
+    ReturnType<typeof installPaneInstrumentation>,
+    PaneInstrumentationOptions
+  >(installPaneInstrumentation, {request: {kind: 'capture-pool', uid: ownerUid}});
+  try {
+    return await mounted.evaluateHandle(synchronizeOwnerAndCapturePool, instrumentation);
+  } finally {
+    await instrumentation.evaluate((state) => state.stop());
+    await instrumentation.dispose();
+  }
+}
+
+async function closeAndInspectRetainedPane({page, mounted, close, pending, inspect}: RetainedCloseRequest) {
+  if (!pending) {
+    await close();
+    return inspect.evaluate(inspectReleased);
+  }
+
+  const watcher = await mounted.evaluateHandle<
+    ReturnType<typeof installPaneInstrumentation>,
+    PaneInstrumentationOptions
+  >(installPaneInstrumentation, {request: {kind: 'unmount', uid: await inspect.evaluate((state) => state.uid)}});
+  try {
+    const events = await traceClose(page, close);
+    const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.read());
+    if (timer === null) throw new Error('No pending retry before close');
+    const cancellation = {pendingAtUnmount, cancelledAtUnmount: removedDuringUnmount(events, timer)};
+    return {...(await inspect.evaluate(inspectReleased)), cancellation};
+  } finally {
+    await watcher.evaluate((state) => state.stop()).finally(() => watcher.dispose());
+  }
+}
+
 /** For example, hold the closing split through the keyboard action, then release all browser handles. */
 export async function closeAndInspectPane(
   page: Page,
@@ -86,23 +128,11 @@ export async function closeAndInspectPane(
 ): Promise<Cleanup> {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const pools = await mounted.evaluateHandle(runVisibilityAndCapturePool);
+    const pools = await capturePoolHandle(mounted);
     try {
       const inspect = await mounted.evaluateHandle(retainClosing, {uid, pools});
       try {
-        if (!pending) {
-          await close();
-          return await inspect.evaluate(inspectReleased);
-        }
-        const watcher = await inspect.evaluateHandle(watchUnmount);
-        try {
-          const events = await traceClose(page, close);
-          const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.evidence);
-          const cancellation = {pendingAtUnmount, cancelledAtUnmount: removedDuringUnmount(events, timer)};
-          return {...(await inspect.evaluate(inspectReleased)), cancellation};
-        } finally {
-          await watcher.evaluate((state) => state.stop()).finally(() => watcher.dispose());
-        }
+        return await closeAndInspectRetainedPane({page, mounted, close, pending, inspect});
       } finally {
         await inspect.dispose();
       }
