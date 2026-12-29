@@ -1,4 +1,5 @@
 /** @file UTF-8 preservation and scheduled flush cancellation for PTY batches. */
+import {isString} from '../../../app/utils/runtime-guards';
 import {describe, expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
@@ -163,4 +164,50 @@ test('a decoded message follows any earlier malformed byte tail', () => {
   batcher.write('ready');
   batcher.finish();
   expect(frames).toEqual(['uid�ready']);
+});
+
+type StreamPart = {value: Uint8Array | string; flush: boolean};
+
+function expectedStream(parts: readonly StreamPart[]): string {
+  // Decode whole byte runs independently of StringDecoder and timer boundaries.
+  let text = '';
+  let pending: Uint8Array[] = [];
+  for (const {value} of parts) {
+    if (isString(value)) {
+      text += Buffer.concat(pending).toString('utf8') + value;
+      pending = [];
+    } else {
+      pending.push(value);
+    }
+  }
+  return text + Buffer.concat(pending).toString('utf8');
+}
+
+test('mixed PTY generations conserve frame charges and never inherit decoder carry', () => {
+  const part = fc.record({
+    value: fc.oneof(fc.uint8Array({maxLength: 32}), fc.string(), fc.constantFrom('\uD83D', '\uDE00')),
+    flush: fc.boolean()
+  });
+  const generation = fc.array(part, {maxLength: 16});
+  fc.assert(
+    fc.property(fc.array(generation, {minLength: 2, maxLength: 4}), (generations) => {
+      const {schedule, scheduled} = createFlushScheduler();
+      const output: string[] = [];
+      for (const [index, parts] of generations.entries()) {
+        const start = output.length;
+        const batcher = new DataBatcher('uid', (frame) => output.push(frame.slice(3)), schedule);
+        for (const {value, flush} of parts) {
+          batcher.write(isString(value) ? value : Buffer.from(value));
+          expect(batcher.dataBytes).toBe(Buffer.byteLength(batcher.data));
+          if (flush) batcher.flush();
+        }
+        const suffix = index + 1 < generations.length ? 'fallback' : '';
+        batcher.finish(suffix);
+        batcher.finish('duplicate');
+        for (const timer of scheduled) timer.callback();
+        expect(output.slice(start).join('')).toBe(expectedStream(parts) + suffix);
+      }
+    }),
+    {seed: 359, numRuns: fastCheckRunCount()}
+  );
 });
