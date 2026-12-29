@@ -121,7 +121,10 @@ export function VerticalTabsRail(props: TabsProps & {onMoveTab: MoveRootTab}) {
   const reorder = useRailReorder(props.tabs, props.onMoveTab);
 
   useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
-  useEffect(() => activeRow.current?.scrollIntoView({block: 'nearest'}), [activeUid]);
+  useEffect(() => {
+    // Chromium can return a promise here. React reserves the effect result for cleanup.
+    activeRow.current?.scrollIntoView({block: 'nearest'});
+  }, [activeUid]);
 
   return (
     <nav
