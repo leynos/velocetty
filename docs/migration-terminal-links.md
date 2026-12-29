@@ -12,3 +12,6 @@ For example, with `webLinksActivationKey` set to `meta` on macOS, use
 Command-click for both kinds of link. See
 [Opening terminal links](users-guide.md#opening-terminal-links) for all
 modifier choices.
+
+A pop-up request can no longer insert a file path or URL into the terminal as
+dropped text. Direct navigation still uses the existing drop handler.

@@ -13,7 +13,10 @@ test('only canonical web destinations reach the browser and warnings omit privat
       opened.push(url);
       throw new Error('private fixture');
     },
-    (reason) => failures.push(reason)
+    (reason) => failures.push(reason),
+    () => {
+      throw new Error('Unexpected drop');
+    }
   );
   for (const url of ['', 'about:blank', 'file:///example', 'not a URL']) {
     await links.openExternal({url});
@@ -21,7 +24,7 @@ test('only canonical web destinations reach the browser and warnings omit privat
   expect(opened).toEqual([]);
   await links.openExternal({url: 'HTTPS://EXAMPLE.ORG'});
   expect(opened).toEqual(['https://example.org/']);
-  expect(links.denyPopup()).toEqual({action: 'deny'});
+  expect(links.denyPopup({url: ''})).toEqual({action: 'deny'});
   expect(failures).toEqual([
     ...Array.from({length: 4}, () => 'invalid-destination'),
     'browser-handoff-failed',
@@ -42,4 +45,30 @@ test('every accepted destination is canonical, control-free HTTP or HTTPS', () =
     }),
     {numRuns: fastCheckRunCount()}
   );
+});
+
+test('popup denial never forwards a file or web destination as dropped session data', () => {
+  const drops: unknown[] = [];
+  const links = terminalLinks(
+    async () => {},
+    () => {},
+    (data) => drops.push(data)
+  );
+  const destination = 'https://example.org/';
+  for (const url of ['', 'about:blank', 'file:///C:/example.txt', 'http://example.org/', destination]) {
+    expect(links.denyPopup({url})).toEqual({action: 'deny'});
+  }
+  expect(drops).toEqual([]);
+  // Positive control for the same session data port.
+  let prevented = false;
+  links.navigate(
+    {
+      preventDefault: () => {
+        prevented = true;
+      }
+    },
+    destination
+  );
+  expect(prevented).toBeTrue();
+  expect(drops).toEqual([{uid: null, data: destination}]);
 });
