@@ -24,6 +24,7 @@ import {
   useSettingsTranslation
 } from '../settings/i18n';
 import {useSettingsEditor} from '../settings/hooks/use-settings-editor';
+import {useEditorResult} from '../settings/hooks/use-editor-result';
 import {createTransportSettingsGateway} from '../settings/adapters/transport-settings-gateway';
 import {transport} from '../transport';
 import {connect} from '../utils/plugins';
@@ -46,6 +47,9 @@ const viewStrings: SettingsViewStrings = {
   noResults: settingsStrings.noResults,
   clearFilters: settingsStrings.clearFilters,
   openConfigFile: settingsStrings.openConfigFile,
+  configEditorOpened: settingsStrings.configEditorOpened,
+  configEditorFailed: settingsStrings.configEditorFailed,
+  dismissConfigEditorResult: settingsStrings.dismissConfigEditorResult,
   modified: settingsStrings.modifiedNote
 };
 
@@ -53,6 +57,7 @@ const Settings = (props: SettingsConnectedProps) => {
   // The translation hook is called so a changed locale re-renders; the label
   // helpers themselves are stable module functions.
   useSettingsTranslation();
+  const editorResult = useEditorResult(props.onOpenConfigFile, transport);
   const gateway = useMemo(() => createTransportSettingsGateway(transport), []);
   const fieldStore = useMemo(() => createFieldStore({gateway, fields: FIELD_DEFINITIONS}), [gateway]);
   const editor = useSettingsEditor({
@@ -77,11 +82,13 @@ const Settings = (props: SettingsConnectedProps) => {
       resultCount={editor.resultCount}
       statusMessage={editor.statusMessage}
       banner={bannerFor(editor.fileStatus, editor.loadError)}
+      editorResult={editorResult.opened}
       isActive={props.isActive}
       onQueryChange={props.onQueryChange}
       onCategorySelect={props.onCategorySelect}
       onClearFilters={props.onClearFilters}
-      onOpenConfigFile={props.onOpenConfigFile}
+      onOpenConfigFile={editorResult.requestOpen}
+      onDismissEditorResult={editorResult.dismiss}
     />
   );
 };

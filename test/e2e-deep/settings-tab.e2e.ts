@@ -307,6 +307,22 @@ const exerciseEdits = async (window: Page, configPath: string, seededText: strin
   expect(afterPointerReset).toContain(SENTINEL);
 };
 
+async function verifyEditorFeedback(window: Page, app: ElectronApplication) {
+  // Exercise the packaged Settings command without launching a desktop editor.
+  if (process.platform !== 'linux') return;
+  for (const failure of ['', 'unavailable', 'unavailable']) {
+    await app.evaluate(({shell}, result) => {
+      shell.openPath = async () => result;
+    }, failure);
+    // Exercise keyboard activation independently of the tab overlap tracked in #471.
+    await window.getByRole('button', {name: 'Open config file'}).press('Enter');
+    const message = failure ? 'Could not open the config file.' : 'Config file opened in editor.';
+    await expect(window.getByText(message, {exact: true})).toBeVisible();
+    await window.getByRole('button', {name: 'Dismiss config editor result'}).click();
+    await expect(window.getByText(message, {exact: true})).toHaveCount(0);
+  }
+}
+
 test('settings tab edits, validates, and resets the config file', async ({page: _page}, testInfo) => {
   const isolatedEnvironment = await createIsolatedE2EEnvironment();
   const configPath = configPathFor(isolatedEnvironment);
@@ -337,6 +353,7 @@ test('settings tab edits, validates, and resets the config file', async ({page: 
     // registered asynchronously at start-up, so the press is repeated until the
     // tab appears rather than assuming the first one was bound.
     await openSettingsAndVerifyTerminalSize(window, sizeBefore);
+    await verifyEditorFeedback(window, app);
 
     const seededAtStart = await readConfig(configPath);
     expect(seededAtStart).toContain('fontSize: 14');

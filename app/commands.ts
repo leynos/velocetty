@@ -131,15 +131,14 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
     'window:openConfigFile': (focusedWindow) => {
       const report = (opened: boolean) => {
         if (!focusedWindow || focusedWindow.isDestroyed()) return;
-        focusedWindow.rpc.emit('add notification', {
-          text: opened ? 'Config file opened in editor.' : 'Could not open the config file.',
-          url: '',
-          dismissable: true
-        });
+        focusedWindow.rpc.emit('config editor result', {opened});
       };
       void Promise.resolve()
         .then(openConfig)
-        .then(report, () => report(false));
+        .then(report, () => {
+          console.error('open-config-editor', {reason: 'launch-rejected'});
+          report(false);
+        });
     },
     'editor:clearBuffer': (focusedWindow) => {
       focusedWindow?.rpc.emit('session clear req');

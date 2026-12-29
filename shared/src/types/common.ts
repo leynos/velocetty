@@ -147,6 +147,7 @@ export type RendererEvents = {
   'session move word left req': never;
   'session move word right req': never;
   'term selectAll': never;
+  'config editor result': {opened: boolean};
   reload: never;
   'session clear req': never;
   'split request horizontal': {activeUid?: SessionId; profile?: ProfileId};

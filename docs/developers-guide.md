@@ -805,7 +805,21 @@ Six further modules sit behind that root, each with one responsibility:
 [Configuration architecture](configuration-architecture.md) places each of them
 between the importer, the store, and the observability sinks.
 
+### Windows editor fallback
+
+In `app/config/open.ts`, `openNotepad` supplies the machine `SystemRoot` reader
+to `launchEditor` in `app/config/windows-editor.ts`. The launcher resolves
+`<SystemRoot>\System32\notepad.exe` and passes the configuration filename as
+one literal argument to `execFile`. It uses neither a shell nor a search path.
+The injected launch function lets tests simulate the child process. The promise
+resolves to true on spawn and false on error without waiting for the editor to
+exit.
+
 ### Command dispatch
+
+`openConfig` returns `Promise<boolean>`. The `window:openConfigFile` command
+sends a `config editor result` event to the requesting window unless it has
+closed. Settings shows this result independently of update notifications.
 
 `app/commands.ts` builds the application's command table rather than exporting
 one. `createCommandTable(dependencies)` takes a single `CommandDependencies`

@@ -45,6 +45,9 @@ export type SettingsViewStrings = {
   readonly noResults: string;
   readonly clearFilters: string;
   readonly openConfigFile: string;
+  readonly configEditorOpened: string;
+  readonly configEditorFailed: string;
+  readonly dismissConfigEditorResult: string;
   readonly modified: string;
 };
 
@@ -58,11 +61,13 @@ export type SettingsViewProps = {
   readonly resultCount: number;
   readonly statusMessage: string;
   readonly banner: string | null;
+  readonly editorResult: boolean | null;
   readonly isActive: boolean;
   readonly onQueryChange: (query: string) => void;
   readonly onCategorySelect: (category: SettingsCategorySelection) => void;
   readonly onClearFilters: () => void;
   readonly onOpenConfigFile: () => void;
+  readonly onDismissEditorResult: () => void;
 };
 
 const categoryIsCurrent = (category: SettingsCategory, selected: SettingsCategorySelection): 'true' | undefined =>
@@ -100,6 +105,15 @@ export const SettingsView = (props: SettingsViewProps): ReactElement => {
         <p className={styles.banner} role="note">
           {props.banner}
         </p>
+      )}
+
+      {props.editorResult !== null && (
+        <output className={styles.banner} aria-live="polite">
+          <span>{props.editorResult ? strings.configEditorOpened : strings.configEditorFailed}</span>
+          <button type="button" aria-label={strings.dismissConfigEditorResult} onClick={props.onDismissEditorResult}>
+            {strings.dismissConfigEditorResult}
+          </button>
+        </output>
       )}
 
       <div className={styles.searchRow}>

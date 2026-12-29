@@ -96,6 +96,9 @@ export const settingsStrings = {
   noResults: 'No settings match',
   clearFilters: 'Clear search and category',
   openConfigFile: 'Open config file',
+  configEditorOpened: 'Config file opened in editor.',
+  configEditorFailed: 'Could not open the config file.',
+  dismissConfigEditorResult: 'Dismiss config editor result',
   unparseableBanner: 'The config file has a syntax error, so settings cannot be saved until it is fixed.',
   legacyRow: 'The legacy hyper.json file is read-only here.',
   unreadableBanner:

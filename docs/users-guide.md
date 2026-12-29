@@ -255,7 +255,10 @@ Some settings are not covered by the tab because they are structured values or
 free-form code: the colour palette, environment variables, shell arguments,
 custom CSS, profiles, and plugin namespaces. Edit those in `config.json5`
 directly. The **Open config file** button in the settings tab opens it in your
-editor.
+editor. On Windows, Velocetty tries the system copy of Notepad if no editor is
+associated with JSON5 files. Settings reports whether the editor started. If
+the launch fails, check the file association and try again. Dismiss the result
+with **Dismiss config editor result**.
 
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.

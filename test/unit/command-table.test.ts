@@ -11,10 +11,11 @@
  * - Source: `app/commands.ts`, `app/commands/window-new.ts`
  * - Composition root: `app/start.ts`
  */
-import {expect, mock, test} from 'bun:test';
+import {expect, mock, spyOn, test} from 'bun:test';
 
 import type {BrowserWindow} from 'electron';
 import type {CommandDependencies} from '../../app/commands';
+import {rendererCommand} from '../../app/commands/renderer-command';
 import {createCommandDispatcher, createCommandTable, createReloadableDispatcher} from '../../app/commands';
 import {GOLDEN_PATH_COMMAND_ID} from '../../app/runtime/golden-path-demo';
 import {asCommandId, asProfileId} from '../../app/utils/shared-ids';
@@ -217,9 +218,7 @@ test('window:openConfigFile reports a successful launch to Preferences', async (
   await settleOpeners();
 
   expect(harness.effects).toEqual(['openConfig']);
-  expect(focused.emit.mock.calls).toEqual([
-    ['add notification', {text: 'Config file opened in editor.', url: '', dismissable: true}]
-  ]);
+  expect(focused.emit.mock.calls).toEqual([['config editor result', {opened: true}]]);
 });
 
 test('window:openConfigFile reports a failed launch to Preferences', async () => {
@@ -229,9 +228,38 @@ test('window:openConfigFile reports a failed launch to Preferences', async () =>
   harness.table['window:openConfigFile']?.(focused.window);
   await settleOpeners();
 
-  expect(focused.emit.mock.calls).toEqual([
-    ['add notification', {text: 'Could not open the config file.', url: '', dismissable: true}]
-  ]);
+  expect(focused.emit.mock.calls).toEqual([['config editor result', {opened: false}]]);
+});
+
+test('editor rejection reports failure without logging the private filename', async () => {
+  const log = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const harness = createHarness({
+      openConfig: async () => {
+        throw new Error('/private/config.json5');
+      }
+    });
+    const focused = createFocusedWindow();
+    harness.table['window:openConfigFile']?.(focused.window);
+    await settleOpeners();
+    expect(log.mock.calls).toEqual([['open-config-editor', {reason: 'launch-rejected'}]]);
+    expect(focused.emit.mock.calls).toEqual([['config editor result', {opened: false}]]);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test('an editor request stays with the requesting window through a focus change', async () => {
+  const harness = createHarness();
+  const requester = createFocusedWindow();
+  const other = createFocusedWindow();
+  let current = requester.window;
+  const handle = rendererCommand(requester.window, () => current, createCommandDispatcher(harness.table));
+  current = other.window;
+  handle('window:openConfigFile');
+  await settleOpeners();
+  expect(requester.emit.mock.calls).toEqual([['config editor result', {opened: true}]]);
+  expect(other.emit).not.toHaveBeenCalled();
 });
 
 test('closing Preferences during editor startup discards the late result', async () => {

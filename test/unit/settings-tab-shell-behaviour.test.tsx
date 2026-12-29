@@ -5,13 +5,14 @@
  * sees: focus lands in the search box, the current category is marked, the
  * empty state offers one clear action, and the live region announces counts.
  */
-import React, {act} from 'react';
+import React, {act, useState} from 'react';
 import {flushSync} from 'react-dom';
 import {createRoot, type Root} from 'react-dom/client';
 
 import {afterEach, beforeEach, describe, expect, test} from 'bun:test';
 
 import {SettingsView, type SettingsViewProps} from '../../lib/settings/components/settings-view';
+import {useEditorResult, type ConfigEditorResultTransport} from '../../lib/settings/hooks/use-editor-result';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
 let cleanup: (() => void) | null = null;
@@ -27,6 +28,9 @@ const strings: SettingsViewProps['strings'] = {
   noResults: 'No settings match',
   clearFilters: 'Clear search and category',
   openConfigFile: 'Open config file',
+  configEditorOpened: 'Config file opened in editor.',
+  configEditorFailed: 'Could not open the config file.',
+  dismissConfigEditorResult: 'Dismiss config editor result',
   modified: 'Changed'
 };
 
@@ -68,11 +72,13 @@ const baseProps: SettingsViewProps = {
   resultCount: 1,
   statusMessage: '2 settings',
   banner: null,
+  editorResult: null,
   isActive: true,
   onQueryChange: () => {},
   onCategorySelect: () => {},
   onClearFilters: () => {},
-  onOpenConfigFile: () => {}
+  onOpenConfigFile: () => {},
+  onDismissEditorResult: () => {}
 };
 
 const render = async (overrides: Partial<SettingsViewProps>): Promise<void> => {
@@ -88,7 +94,74 @@ const render = async (overrides: Partial<SettingsViewProps>): Promise<void> => {
   });
 };
 
+type EditorResultListener = (payload: {opened: boolean}) => void;
+const editorResultListeners = new Set<EditorResultListener>();
+const editorResultTransport: ConfigEditorResultTransport = {
+  on: (_event, listener) => {
+    editorResultListeners.add(listener);
+  },
+  off: (_event, listener) => {
+    editorResultListeners.delete(listener);
+  }
+};
+
+const EditorResultHarness = (props: {
+  readonly onRequest: () => void;
+  readonly updatePresent: boolean;
+  readonly banner: string | null;
+}) => {
+  const result = useEditorResult(props.onRequest, editorResultTransport);
+  const [updateVisible] = useState(props.updatePresent);
+  return (
+    <>
+      {updateVisible && <p data-testid="update-notification">Version 9.9.9 ready.</p>}
+      <SettingsView
+        {...baseProps}
+        banner={props.banner}
+        editorResult={result.opened}
+        onOpenConfigFile={result.requestOpen}
+        onDismissEditorResult={result.dismiss}
+      />
+    </>
+  );
+};
+
+const renderEditorResultHarness = async (props: Partial<React.ComponentProps<typeof EditorResultHarness>> = {}) => {
+  if (!root || !element) {
+    element = document.createElement('div');
+    document.body.append(element);
+    root = createRoot(element);
+  }
+  await act(async () => {
+    flushSync(() => {
+      root?.render(
+        React.createElement(EditorResultHarness, {
+          onRequest: () => {},
+          updatePresent: false,
+          banner: null,
+          ...props
+        })
+      );
+    });
+  });
+};
+
+const emitEditorResult = async (opened: boolean) => {
+  await act(async () => {
+    for (const listener of editorResultListeners) listener({opened});
+  });
+};
+
+const clickButton = async (selector: string) => {
+  const button = document.querySelector<HTMLButtonElement>(selector);
+  expect(button).not.toBeNull();
+  await act(async () => {
+    button?.dispatchEvent(new globalThis.window.MouseEvent('click', {bubbles: true}));
+  });
+};
+
 beforeEach(async () => {
+  editorResultListeners.clear();
   cleanup = await setupHappyDom();
 });
 
@@ -162,5 +235,44 @@ describe('settings view', () => {
   test('shows a file-status banner when given one', async () => {
     await render({banner: 'The config file has a syntax error.'});
     expect(document.querySelector('[role="note"]')?.textContent).toBe('The config file has a syntax error.');
+  });
+
+  test('shows the same editor result again after it was dismissed', async () => {
+    await renderEditorResultHarness();
+    await emitEditorResult(true);
+
+    expect(document.querySelector('output:not(#settings-result-count)')?.textContent).toContain(
+      'Config file opened in editor.'
+    );
+    await clickButton('[aria-label="Dismiss config editor result"]');
+    expect(document.querySelector('output:not(#settings-result-count)')).toBeNull();
+
+    await emitEditorResult(true);
+    expect(document.querySelector('output:not(#settings-result-count)')?.textContent).toContain(
+      'Config file opened in editor.'
+    );
+  });
+
+  test('keeps the editor result visible while an update and an existing banner are present', async () => {
+    await renderEditorResultHarness({updatePresent: true, banner: 'The config file has a syntax error.'});
+    await emitEditorResult(false);
+
+    expect(document.querySelector('[data-testid="update-notification"]')?.textContent).toBe('Version 9.9.9 ready.');
+    expect(document.querySelector('[role="note"]')?.textContent).toBe('The config file has a syntax error.');
+    expect(document.querySelector('output:not(#settings-result-count)')?.textContent).toContain(
+      'Could not open the config file.'
+    );
+  });
+
+  test('clears an old editor result before dispatching a new request', async () => {
+    let requests = 0;
+    await renderEditorResultHarness({onRequest: () => requests++});
+    await emitEditorResult(false);
+    expect(document.querySelector('output:not(#settings-result-count)')).not.toBeNull();
+
+    await clickButton('button:not([aria-label])');
+
+    expect(requests).toBe(1);
+    expect(document.querySelector('output:not(#settings-result-count)')).toBeNull();
   });
 });
