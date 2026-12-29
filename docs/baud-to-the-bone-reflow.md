@@ -2,7 +2,7 @@
 
 The #348 replay checks CJK wide cells at the right margin, a combining mark and
 explicit paragraphs. It compares both buffers across 12, 9, 16 and 12 columns
-at six rows. It then drags a splitter and checks the original terminal again.
+at six rows. It repeats the cycle on both buffers while holding a splitter.
 
 ## Running the probe
 
@@ -33,12 +33,22 @@ observation separately from text reflow.
 
 ## Reading the evidence
 
-`reflow.ansi` contains one cycle of input. Replay it with the resize schedule in
-`test/replay/reflow.ts`. The short run checks ten checkpoints. Stress mode
-repeats the nine buffer checks ten times with deterministic cuts inside escape
-and UTF-8 sequences, then checks one splitter drag. The runner verifies that
-the chunks reproduce the input bytes. Short runs save a screenshot per
-checkpoint. Stress runs save a screenshot on comparison failure.
+`reflow.ansi` contains one fresh cycle of input. Follow the schedule in
+`test/replay/reflow/run.ts` to replay the phases recorded in each sample.
+
+- A `fresh` cycle starts from a reset terminal. It checks four widths on each
+  buffer, then returns to the primary buffer for a ninth check.
+- Stress mode runs ten fresh cycles with deterministic cuts inside escape
+  sequences and UTF-8 characters. The runner verifies that the chunks reproduce
+  the input bytes. During the final cycle, each buffer also undergoes nine
+  further `retained` cycles of four widths without resets or writes. These 72
+  checks expose cumulative changes that a fresh fixture could hide.
+- The final `splitter` phase reuses the primary buffer, replays the alternate
+  and return portions of the input, and adds nine checks in both modes.
+
+The short run saves a screenshot for each of its 18 checkpoints. Stress mode
+checks 171 checkpoints and saves screenshots on failure. The file name records
+the zero-based cycle, phase and checkpoint.
 
 `report.json` records the build, input digest, observed renderer and terminal
 state. Compare each sample with the named expectations under
@@ -54,18 +64,21 @@ rows. Both buffers must preserve wide-cell continuations, cursor position and
 scrollback according to the checkpoint. The unit tests demonstrate failures for
 corrupted text, broken continuations and spurious output.
 
-A split can change geometry before any drag. The probe waits for the fit to
-settle, records `beforeDrag`, dispatches mouse events along the divider's axis
-and requires another size change. It refocuses the original pane and checks its
-PTY size, renderer and cursor at the sentinel. The Xvfb divider can have a
-zero-height hit target, so these events exercise the production splitter
-handler without qualifying physical pointer hit testing.
+A split can change geometry before any drag. The probe refocuses the original
+pane, waits for the fit to settle and records `beforeDrag`. It holds the
+divider through both cycles, checking the requested width and the mounted fit
+add-on's grid proposal against the terminal and PTY. Each sample includes the
+measured pane dimensions. The drag uses the production handler without calling
+the terminal resize method directly. The Xvfb divider can have a zero-height
+hit target. The probe dispatches synthetic mouse events and ignores unpressed
+pointer movement during capture. Physical hit testing remains unqualified.
 
-The fit waits before dragging and after refocusing each have a ten-second
-limit. A splitter failure leaves the completed samples and PTY notifications in
-`report.json` with status `splitter-failed`. The driver also attempts a
-diagnostic `splitter-failed.png` with its own three-second limit. A failed fit
-does not count as a completed reflow comparison.
+Each fit wait and PTY size wait has a ten-second limit. A failed PTY wait
+records `pty-failed`, the expected size, last observed size, notification log,
+terminal state and a screenshot. A comparison failure records `mismatch`. Other
+drag failures preserve completed samples with status `splitter-failed`. The
+driver attempts a diagnostic `splitter-failed.png` with a three-second limit.
+Only a completed comparison records `pass`.
 
 ## Known final-line loss
 
@@ -77,3 +90,16 @@ Narrowing an active wrapped final line from 12 to nine columns changed
 The control records expected and observed logical lines, screenshots and the
 input digest. It succeeds only for that exact loss. Review a changed baseline
 against the matching earlier revision before classifying a regression.
+
+The [packaged control reports](evidence/issue-348/observations.json) include
+the escaped UTF-8 replay, shared logical lines, application archive digests and
+image hashes for seven Linux runs. The table groups byte-identical images.
+These captures show the synthetic viewport only. The lower edge clips part of
+the text under Xvfb, so use the recorded logical lines to inspect the exact
+missing characters. WebGL used SwiftShader.
+
+| xterm.js and renderer           | 12 columns                                             | 9 columns                                              |
+| ------------------------------- | ------------------------------------------------------ | ------------------------------------------------------ |
+| 5.3 Canvas and WebGL            | [Original](evidence/issue-348/5.3-canvas-original.png) | [Narrowed](evidence/issue-348/5.3-canvas-narrowed.png) |
+| 5.5 Canvas and WebGL, 6.0 WebGL | [Original](evidence/issue-348/5.5-canvas-original.png) | [Narrowed](evidence/issue-348/5.5-canvas-narrowed.png) |
+| 5.5 and 6.0 DOM                 | [Original](evidence/issue-348/5.5-dom-original.png)    | [Narrowed](evidence/issue-348/5.5-dom-narrowed.png)    |

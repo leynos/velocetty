@@ -1,0 +1,112 @@
+/** @file Verify diagnostic persistence independently of Electron, the PTY and disk. */
+import {expect, test} from 'bun:test';
+import type {Evidence, Status} from '../replay/reflow/evidence';
+import {persistControl} from '../replay/reflow/no-sentinel';
+import {lastPtySize, observe, verdict, type Readers, type Step} from '../replay/reflow/observation';
+import {fixtureDigest, primaryParagraphs} from '../replay/reflow/oracle';
+import {createReport} from '../replay/reflow/report';
+
+const identity = {
+  revision: '5.3',
+  actual: 'canvas',
+  cycles: 10,
+  webGLRendererMaxContexts: 1,
+  fixtureDigest: fixtureDigest(),
+  build: {
+    packaged: true,
+    artifact: {kind: 'app.asar', path: 'test', sha256: 'a'.repeat(64)},
+    xterm: {generation: '5.3', capabilities: {hasInput: false, hasSynchronizedOutputMode: false}}
+  }
+} as const;
+const step: Step = {phase: 'fresh', id: 'primary-original', cycle: 0, expectedWrites: 1};
+
+function recording() {
+  const images: string[] = [];
+  const reports: {status: Status}[] = [];
+  const evidence: Evidence = {
+    trace: async () => {},
+    image: async (name) => {
+      images.push(name);
+    },
+    report: async (data) => {
+      reports.push(structuredClone(data));
+    }
+  };
+  return {images, reports, evidence, report: createReport(evidence, identity)};
+}
+
+function readers(log: string): Readers {
+  return {
+    snapshot: async () => ({
+      columns: 12,
+      rows: 6,
+      buffer: 'normal',
+      cursor: [8, 5],
+      scrollback: 2,
+      lines: primaryParagraphs.map((text) => ({wrapped: false, text, cells: []})),
+      writes: [{data: '', lag: 0}],
+      frames: [],
+      font: 'test',
+      scale: 1
+    }),
+    notifications: async () => log,
+    renderer: async () => 'canvas',
+    selection: async () => 'abc',
+    wait: async (condition) => {
+      if (!(await condition())) throw new Error('deadline');
+    }
+  };
+}
+
+test('a stress pass retains the successful checkpoint without a screenshot', async () => {
+  const {report, images, reports} = recording();
+  const observed = await observe(readers('6 9\n6 12\n'));
+  const differences = verdict(step, observed, identity.actual);
+  expect(differences).toEqual([]);
+  await report.persist(step, observed, differences);
+  await report.pass({});
+  expect(reports.map((r) => r.status)).toEqual(['running', 'pass']);
+  expect(images).toEqual([]);
+});
+
+test('a changed selection saves a mismatch and screenshot during stress', async () => {
+  const {report, images, reports} = recording();
+  const observed = {...(await observe(readers('6 12'))), selection: ''};
+  await report.persist(step, observed, verdict(step, observed, identity.actual));
+  expect(reports[0]).toMatchObject({status: 'mismatch', samples: [{differences: ['selection']}]});
+  expect(images).toEqual(['00-fresh-primary-original.png']);
+});
+
+test('a failed PTY wait records the expected and observed sizes, log and failing frame', async () => {
+  const {report, images, reports} = recording();
+  const observed = await observe(readers('6 9\n'));
+  await report.persist(step, observed, verdict(step, observed, identity.actual));
+  expect(reports[0]).toMatchObject({
+    status: 'pty-failed',
+    notifications: '6 9\n',
+    samples: [{expectedPtySize: '6 12', ptySize: '6 9', ptyError: 'Error: deadline', state: {columns: 12}}]
+  });
+  expect(images).toEqual(['00-fresh-primary-original.png']);
+});
+
+test('an empty or malformed PTY log is explicit', () => {
+  for (const log of ['', '\n', '6 9\n6']) expect(() => lastPtySize(log)).toThrow('Missing or malformed PTY size');
+});
+
+test('a failed splitter preserves the preceding checkpoint', async () => {
+  const {report, images, reports} = recording();
+  await report.persist(step, await observe(readers('6 12')), []);
+  await report.splitterFailed(new Error('fit'));
+  expect(reports[1]).toMatchObject({status: 'splitter-failed', error: 'Error: fit', samples: [{id: step.id}]});
+  expect(images).toEqual(['splitter-failed.png']);
+});
+
+test('only the exact active final-line loss is a known gap', async () => {
+  const {evidence, reports} = recording();
+  const before = primaryParagraphs.slice(0, -1);
+  const after = [...before.slice(0, -1), 'TAIL123459'];
+  await persistControl(evidence, identity, before, after);
+  await persistControl(evidence, identity, before, before);
+  await persistControl(evidence, identity, after, after);
+  expect(reports.map((r) => r.status)).toEqual(['known-baseline-gap', 'changed-baseline', 'changed-baseline']);
+});

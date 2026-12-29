@@ -3,7 +3,7 @@ import {alternateParagraphs, logicalLines, primaryParagraphs} from './oracle';
 import type {Frame} from './oracle';
 import {cellDifferences} from './compare-cells';
 import {placementDifferences, selectionDifferences} from './compare-placement';
-import type {Checkpoint} from './compare-placement';
+import type {Checkpoint, Fit} from './compare-placement';
 export type {Checkpoint} from './compare-placement';
 
 function contentDifferences(id: Checkpoint, frame: Frame, expectedWrites: number): string[] {
@@ -20,11 +20,11 @@ function contentDifferences(id: Checkpoint, frame: Frame, expectedWrites: number
 }
 
 /** Example: compareReflow('primary-original', matchingFrame) returns no differences. */
-export function compareReflow(id: Checkpoint, frame: Frame, expectedWrites: number): string[] {
+export function compareReflow(id: Checkpoint, frame: Frame, expectedWrites: number, fit?: Fit): string[] {
   return [
     ...contentDifferences(id, frame, expectedWrites),
     ...selectionDifferences(id, frame.selection),
-    ...placementDifferences(id, frame),
+    ...placementDifferences(id, frame, fit),
     ...cellDifferences(id, frame.lines)
   ];
 }

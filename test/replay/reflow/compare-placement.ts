@@ -13,24 +13,26 @@ const fixed = {
   'alternate-wide': {columns: 16, cursor: [4, 3], scrollback: 0},
   'alternate-restored': {columns: 12, cursor: [4, 3], scrollback: 0}
 } as const;
-export type Checkpoint = keyof typeof fixed | 'splitter-drag';
+export type Checkpoint = keyof typeof fixed;
+export type Fit = Readonly<{columns: number; rows: number}>;
 
-function fixedPlacementDifferences(id: Exclude<Checkpoint, 'splitter-drag'>, frame: Frame): string[] {
+function geometryDifferences(id: Checkpoint, frame: Frame, fit?: Fit): string[] {
   const expected = fixed[id];
   const differences: string[] = [];
-  if (frame.columns !== expected.columns || frame.rows !== initialRows) differences.push('geometry');
-  if (frame.cursor[0] !== expected.cursor[0] || frame.cursor[1] !== expected.cursor[1]) differences.push('cursor');
-  if (frame.scrollback !== expected.scrollback) differences.push('scrollback');
+  const rows = fit?.rows ?? initialRows;
+  if (frame.columns !== expected.columns || frame.rows !== rows) differences.push('geometry');
+  if (!fit) return differences;
+  if (frame.columns !== fit.columns || fit.rows <= initialRows) differences.push('splitter geometry');
   return differences;
 }
 
-/** For example, a dragged pane keeps the cursor at the end of the sentinel. */
-export function placementDifferences(id: Checkpoint, frame: Frame): string[] {
-  if (id !== 'splitter-drag') return fixedPlacementDifferences(id, frame);
-  const differences: string[] = [];
-  if (frame.rows <= initialRows || frame.scrollback !== 0) differences.push('splitter geometry or scrollback');
-  const sentinel = frame.lines.findIndex((line) => line.text === 'SENTINEL');
-  if (frame.cursor[0] !== 'SENTINEL'.length || frame.cursor[1] !== sentinel) differences.push('cursor');
+/** Example: a settled 12-column split has no scrollback and the sentinel on row seven. */
+export function placementDifferences(id: Checkpoint, frame: Frame, fit?: Fit): string[] {
+  const expected = fixed[id];
+  const differences = geometryDifferences(id, frame, fit);
+  const y = expected.cursor[1] + (fit ? expected.scrollback : 0);
+  if (frame.cursor[0] !== expected.cursor[0] || frame.cursor[1] !== y) differences.push('cursor');
+  if (frame.scrollback !== (fit ? 0 : expected.scrollback)) differences.push('scrollback');
   return differences;
 }
 

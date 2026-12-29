@@ -2204,6 +2204,30 @@ supported renderer combinations and limits of the sampled screenshots. The
 [packaged observations](evidence/synchronized-filmstrip/observations.json)
 include the capture intervals and hashes used to verify the archived images.
 
+### Mixed-width reflow replay
+
+Run `test/replay/reflow.ts` for a short comparison, add `--stress` for chunked
+input and repeated resizes on retained content, or use `--no-sentinel-control`
+to reproduce the known final-line loss. See the
+[reflow procedure](baud-to-the-bone-reflow.md) for commands and evidence.
+
+The launcher in `test/replay/launch.ts` accepts two optional `ProfileOptions`
+fields. Reflow uses `shellCommand` to log PTY size notifications from the
+original pane and sets `webGLRendererMaxContexts` to two for WebGL. The
+filmstrip defaults remain `exec sleep 900` and one context.
+
+The modules under `test/replay/reflow/` separate the following responsibilities.
+
+- `run.ts` schedules the traces. `browser.ts` drives terminal commands,
+  `splitter.ts` moves the divider and reads the fit proposal, and `fit.ts`
+  bounds the wait for a stable pane.
+- `oracle.ts` defines input and expectations. `compare.ts` checks content,
+  delegating placement to `compare-placement.ts` and wide cells and physical
+  alternate rows to `compare-cells.ts`.
+- `observation.ts` reads the mounted state and PTY log and evaluates the
+  comparison. `report.ts` records outcomes through the writers in `evidence.ts`.
+  `no-sentinel.ts` uses the same writers for the separate control.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the

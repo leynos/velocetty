@@ -1,67 +1,52 @@
-/** @file Preserve the pre-existing active-final-line reflow loss as a control. */
-import {createHash} from 'node:crypto';
-import {writeFile} from 'node:fs/promises';
-import path from 'node:path';
-import type {Page} from 'playwright';
+/**
+ * @file Preserve the pre-existing active-final-line loss as a separate control.
+ * Both frames are saved before the logical-line verdict is applied.
+ */
+import {digest} from '../digest';
 import type {Probe} from '../launch';
-import {snapshot} from '../probe';
-import {initialColumns, initialRows, logicalLines, noSentinelBytes, primaryParagraphs} from './oracle';
+import {resetBuffer, resize, settle, writeBytes} from './browser';
+import type {Evidence} from './evidence';
+import type {Readers} from './observation';
+import {logicalLines, noSentinelBytes, primaryParagraphs} from './oracle';
 
-const settle = (page: Page) =>
-  page.evaluate(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  );
-
-/** Example: runNoSentinelControl(probe) records the known loss. */
-export async function runNoSentinelControl({page, destination, revision, actual, build}: Probe) {
-  await writeFile(path.join(destination, 'reflow.ansi'), noSentinelBytes);
-  await page.evaluate(
-    ({columns, rows}) => {
-      const term = globalThis.__baudProbe.term;
-      term.resize(columns, rows);
-      term.reset();
-    },
-    {columns: initialColumns, rows: initialRows}
-  );
-  await page.evaluate(
-    (bytes) => new Promise<void>((resolve) => globalThis.__baudProbe.term.write(new Uint8Array(bytes), resolve)),
-    [...noSentinelBytes]
-  );
-  await settle(page);
-  const original = await snapshot(page);
-  await page
-    .locator('.term_active .xterm-screen')
-    .first()
-    .screenshot({path: path.join(destination, 'original.png')});
-  await page.evaluate((rows) => globalThis.__baudProbe.term.resize(9, rows), initialRows);
-  await settle(page);
-  const narrowed = await snapshot(page);
-  await page
-    .locator('.term_active .xterm-screen')
-    .first()
-    .screenshot({path: path.join(destination, 'narrowed.png')});
-  const before = logicalLines(original.lines);
-  const after = logicalLines(narrowed.lines);
+/** Example: a repaired final line is a changed baseline and needs review. */
+export async function persistControl(
+  evidence: Evidence,
+  identity: Pick<Probe, 'revision' | 'actual' | 'build'>,
+  before: string[],
+  after: string[]
+) {
   const expected = primaryParagraphs.slice(0, -1);
   const knownLoss = [...expected.slice(0, -1), 'TAIL123459'];
-  const isKnownGap =
+  const known =
     JSON.stringify(before) === JSON.stringify(expected) && JSON.stringify(after) === JSON.stringify(knownLoss);
-  await writeFile(
-    path.join(destination, 'report.json'),
-    JSON.stringify(
-      {
-        status: isKnownGap ? 'known-baseline-gap' : 'changed-baseline',
-        revision,
-        actual,
-        build,
-        digest: createHash('sha256').update(noSentinelBytes).digest('hex'),
-        before,
-        after,
-        expected
-      },
-      null,
-      2
-    )
+  const status = known ? 'known-baseline-gap' : 'changed-baseline';
+  await evidence.report({status, ...identity, digest: digest(noSentinelBytes), before, after, expected});
+  return status;
+}
+
+/** Example: runNoSentinelControl records the original and narrowed synthetic pane. */
+export async function runNoSentinelControl(
+  {page, revision, actual, build}: Probe,
+  evidence: Evidence,
+  snapshot: Readers['snapshot']
+) {
+  await evidence.trace(noSentinelBytes);
+  await resetBuffer(page);
+  await writeBytes(page, noSentinelBytes);
+  await settle(page);
+  const original = await snapshot();
+  await evidence.image('original.png');
+  await resize(page, 9);
+  await settle(page);
+  const narrowed = await snapshot();
+  await evidence.image('narrowed.png');
+  const status = await persistControl(
+    evidence,
+    {revision, actual, build},
+    logicalLines(original.lines),
+    logicalLines(narrowed.lines)
   );
-  if (!isKnownGap) throw new Error('No-sentinel control changed: review before interpreting the reflow comparison');
+  if (status === 'changed-baseline')
+    throw new Error('No-sentinel control changed: review before interpreting the reflow comparison');
 }

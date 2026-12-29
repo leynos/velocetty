@@ -1,5 +1,7 @@
 /** @file Pin the mixed-width trace and prove its reflow assertions reject corruption. */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {
   alternateBytes,
   fixtureDigest,
@@ -79,13 +81,15 @@ test('rejects a corrupted logical line and wide continuation cell', () => {
   expect(compareReflow('primary-original', frame, 2)).toContain('unexpected application or PTY output');
 });
 
-test('accepts a splitter that changes PTY height without changing its width', () => {
-  const dragged = {...frame, cursor: [8, 4] as const, rows: 15, scrollback: 0, selection: '', lastPtySize: '15 12'};
-  expect(compareReflow('splitter-drag', dragged, 1)).toEqual([]);
-  expect(compareReflow('splitter-drag', {...dragged, cursor: [8, 5]}, 1)).toContain('cursor');
-  expect(compareReflow('splitter-drag', {...dragged, rows: 6, lastPtySize: '6 12'}, 1)).toContain(
-    'splitter geometry or scrollback'
-  );
+test('splitter fit checks detect wrong pane dimensions even with a matching PTY', () => {
+  const dragged = {...frame, cursor: [8, 7] as const, rows: 15, scrollback: 0, lastPtySize: '15 12'};
+  const fit = {columns: 12, rows: 15};
+  expect(compareReflow('primary-original', dragged, 1, fit)).toEqual([]);
+  expect(compareReflow('primary-original', {...dragged, cursor: [8, 5]}, 1, fit)).toContain('cursor');
+  expect(compareReflow('primary-original', dragged, 1, {...fit, columns: 13})).toContain('splitter geometry');
+  expect(compareReflow('primary-original', dragged, 1, {...fit, rows: 16})).toContain('geometry');
+  expect(compareReflow('primary-narrow', dragged, 1, fit)).toContain('geometry');
+  expect(compareReflow('primary-original', {...dragged, scrollback: 2}, 1, fit)).toContain('scrollback');
 });
 
 test('alternate rows still require valid wide-cell continuations', () => {
@@ -116,4 +120,64 @@ const neverSettled = () => new Promise<void>(() => {});
 test('a continuously resizing pane fails with the stalled phase', async () => {
   await expect(boundFit('after refocus', neverSettled, 5)).rejects.toThrow('did not settle after refocus within 5 ms');
   await expect(boundFit('before drag', async () => {})).resolves.toBeUndefined();
+});
+
+const alternateFrame: Frame = {
+  ...frame,
+  buffer: 'alternate',
+  cursor: [4, 3],
+  scrollback: 0,
+  selection: '',
+  lines: ['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789'].map((text, i) => ({
+    text,
+    wrapped: i % 2 === 1,
+    cells: []
+  }))
+};
+
+test('alternate physical rows must not reflow even when logical paragraphs are unchanged', () => {
+  const lines = alternateFrame.lines.map((line, i) => ({...line, text: ['ALTabcdefgh', 'ijk界Z'][i] ?? line.text}));
+  expect(compareReflow('alternate-original', {...alternateFrame, lines}, 1)).toEqual([
+    'alternate-screen no-reflow policy'
+  ]);
+});
+
+test('both primary and alternate checkpoints require the intended buffer type', () => {
+  expect(compareReflow('alternate-original', {...alternateFrame, buffer: 'normal'}, 1)).toContain('buffer type');
+  expect(compareReflow('primary-original', {...frame, buffer: 'alternate'}, 1)).toContain('buffer type');
+});
+
+test('fixed geometry rejects a wrong column or row count', () => {
+  expect(compareReflow('primary-narrow', frame, 1)).toContain('geometry');
+  expect(compareReflow('primary-original', {...frame, rows: 15, lastPtySize: '15 12'}, 1)).toContain('geometry');
+});
+
+test('joining arbitrary wraps preserves the complete text with at most one leading continuation', () => {
+  const arbitraryLines = fc.array(fc.record({text: fc.string(), wrapped: fc.boolean()}));
+  fc.assert(
+    fc.property(arbitraryLines, (lines) => {
+      const result = logicalLines(lines);
+      const visible = lines.filter((line) => line.wrapped || line.text.length > 0);
+      const expected: string[] = [];
+      for (const line of visible) {
+        if (!line.wrapped || expected.length === 0) expected.push('');
+        expected[expected.length - 1] += line.text;
+      }
+      expect(result).toEqual(expected);
+      expect(result.join('')).toBe(visible.map((line) => line.text).join(''));
+      expect(result.length).toBeLessThanOrEqual(visible.filter((line) => !line.wrapped).length + 1);
+    }),
+    {numRuns: fastCheckRunCount(), seed: 348}
+  );
+});
+
+test('chunking preserves arbitrary byte arrays and bounds the initial cut', () => {
+  fc.assert(
+    fc.property(fc.uint8Array({maxLength: 64}), fc.integer({min: 0, max: 1000}), (bytes, cycle) => {
+      const chunks = stressChunks(bytes, cycle);
+      expect(Buffer.concat(chunks)).toEqual(Buffer.from(bytes));
+      if (bytes.length > 0) expect(chunks[0].length).toBeLessThanOrEqual(3);
+    }),
+    {numRuns: fastCheckRunCount(), seed: 349}
+  );
 });
