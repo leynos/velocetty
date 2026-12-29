@@ -207,3 +207,21 @@ for (const width of [5, 7]) {
     expect(f.markers.map((marker) => marker.disposed)).toEqual([0, 1, 1, 0]);
   });
 }
+
+test('non-breaking spaces survive xterm clipboard normalization', () => {
+  const f = fixture('b c');
+  f.range.end = {x: 4, y: 1};
+  f.lines[1] = row('ab\u00A0c');
+  f.fit();
+  expect(f.calls).toEqual([[1, 1, 3]]);
+});
+
+test('matching clipboard text cannot conceal a changed non-breaking space', () => {
+  const f = fixture('b c');
+  f.range.end = {x: 4, y: 1};
+  f.lines[1] = row('ab\u00A0c');
+  f.fit(() => {
+    f.lines[1] = row('ab c');
+  });
+  expect(f.calls).toEqual([]);
+});
