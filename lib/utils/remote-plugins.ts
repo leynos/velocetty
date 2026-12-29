@@ -15,7 +15,7 @@ export type RemotePluginsModule = Pick<
   | 'getDeprecatedConfig'
   | 'getDecoratedConfig'
   | 'getDecoratedKeymaps'
-> & {prepareRendererConfig(profile: string): configOptions};
+> & {deliverRendererConfig(profile: string): configOptions};
 
 type ElectronRemoteApi = Pick<typeof ElectronRemote, 'getCurrentWindow' | 'getGlobal' | 'require'>;
 type RuntimeGlobalScope = Omit<typeof globalThis, 'window'> & {window?: Window};
@@ -57,7 +57,7 @@ const isRemotePluginsModule = (candidate: unknown): candidate is RemotePluginsMo
     'getBasePaths',
     'getDeprecatedConfig',
     'getDecoratedConfig',
-    'prepareRendererConfig',
+    'deliverRendererConfig',
     'getDecoratedKeymaps'
   ]);
 

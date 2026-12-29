@@ -539,16 +539,12 @@ function decorateClass(base: any, key: string) {
 
 /** Example: pluginCssPorts(notify) supplies raw merged profiles and the latest module list. */
 export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']): PluginCssPorts {
-  const ports = createPluginCssPorts({
+  return createPluginCssPorts({
     config,
     getModules: () => modules,
     notify: notifyUser,
     onPluginChange: subscribe
   });
-  return {
-    ...ports,
-    getProfileNames: () => [...new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)])]
-  };
 }
 
 /**
@@ -590,8 +586,8 @@ export const getDecoratedConfig = (profile: string) => {
   return config.htermConfigTranslate(fixedConfig);
 };
 
-/** Example: prepareRendererConfig('default') reports only the CSS actually delivered to a renderer. */
-export const {prepareRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => {
+/** Example: deliverRendererConfig('default') reports only the CSS actually delivered to a renderer. */
+export const {deliverRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => {
   const decorations: RuntimeCssDecoration[] = [];
   let base: CssDecorationSnapshot | undefined;
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) => {

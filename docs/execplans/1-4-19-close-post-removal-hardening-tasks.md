@@ -114,12 +114,13 @@ After this change, a user or maintainer can observe the following:
   their respective issues and milestones. Require a further whole-plan
   assessment on #443 before marking it ready. The waiver for roadmap 9.2.4
   removes only the ordering constraint. All proof obligations remain.
-- Scope: if #431 needs more than 45 counted files, any other PR needs
-  more than 25 counted files, or the six issues together need more than 100
-  files or 5,000 net lines of code and other documentation, as agreed with the
-  maintainer on 28 December 2026, stop and escalate. This ExecPlan file,
-  `bun.lock`, generated `*.dfy.gen` files, and a regenerated `typos.toml` are
-  excluded from both counts.
+- Scope: if #431 needs more than 45 counted files, #443 needs more than 32
+  counted files (approved 29 December 2026), any other PR needs more than 25
+  counted files, or the six issues together need more than 100 files or 5,000
+  net lines of code and other documentation, as agreed with the maintainer on
+  28 December 2026, stop and escalate. This ExecPlan file, `bun.lock`, generated
+  `*.dfy.gen` files, and a regenerated `typos.toml` are excluded from both
+  counts.
 - Interface: the only pre-authorized interface changes are the new modules
   under `app/config/custom-css/`, an additional optional `retiredHooks` field
   on the `getDeprecatedConfig` record (`shared/src/types/common.ts:192`,
@@ -365,7 +366,7 @@ After this change, a user or maintainer can observe the following:
   must inspect the decoration it supplies to the renderer and deliver the
   resulting warnings without invoking the decorator a second time. Cached
   queries stay pure. The file, line and proof limits still apply. The renderer
-  now uses `prepareRendererConfig` on initial delivery and reload. Runtime
+  now uses `deliverRendererConfig` on initial delivery and reload. Runtime
   findings take precedence over inspection for the same profile and decorator.
   They survive re-inspection until replaced, unloaded or removed. The
   regression in `test/unit/renderer-config-advice.test.ts` covers state
@@ -402,8 +403,9 @@ Node-enabled sixel path. The sandboxed probe in #435 changed the D-8 outcome.
 The stylesheet contract now records 53 retired names out of 57 distinct
 historical names, after subtracting the four retained terminal classes. The
 warnings in #401 and #431 share configuration reporting. The integration review
-in #443 depends on both #431 and #435. It remains open until the combined
-proof, runtime and register checks pass.
+in #443 remains in draft pending whole-plan clearance and the sandboxed
+renderer integration in #441. Deliver #435 with #441 and repeat the combined
+proof, runtime and register checks before closing #294.
 
 ## Context and orientation
 
@@ -1239,6 +1241,15 @@ duplicate with a link. Each milestone is one or more commits, so `git revert`
 restores the previous plateau.
 
 ## Artefacts and notes
+
+### EP-M0 baseline observation, 29 December 2026
+
+The unmodified baseline at `ad983919` mounted a terminal under Linux Xvfb. Both
+the one-shot and watch builds registered React DOM 19.3.1 with React Developer
+Tools 7.0.1 in isolated profiles. The tracked tree remained clean. As in the
+later revision below, the watch command used the installed `dist/bin/index.js`
+because the scripted entry point was absent. Its watcher reported 11 errors.
+The observation establishes extension detection only.
 
 ### React DevTools observation, 28 December 2026
 

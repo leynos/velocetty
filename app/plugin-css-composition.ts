@@ -122,19 +122,26 @@ type PreparedConfig = Readonly<{config: configOptions; observation: RendererConf
 /**
  * Bind the main-process observer once. The renderer receives only its own
  * configuration. Intermediate CSS from individual decorators stays local.
- * Example: bindRendererConfigObserver(report) before prepareRendererConfig('default').
+ * Example: bindRendererConfigObserver(report) before deliverRendererConfig('default').
  */
 export function createRendererConfigCommand(prepare: (profile: string) => PreparedConfig) {
-  let report: ConfigObserver | undefined;
+  let publish: ConfigObserver | undefined;
   return {
     bindRendererConfigObserver(observer: ConfigObserver) {
-      if (report) throw new Error('Renderer config observer already bound');
-      report = observer;
+      if (publish) throw new Error('Renderer config observer already bound');
+      publish = (observation) => {
+        try {
+          observer(observation);
+        } catch {
+          // The observer records bounded failure counts. Never log plug-in CSS or exception text.
+          console.warn('[plugin-css] advisory unavailable');
+        }
+      };
     },
-    prepareRendererConfig(profile: string) {
-      if (!report) throw new Error('Renderer config observer is not bound');
+    deliverRendererConfig(profile: string) {
+      if (!publish) throw new Error('Renderer config observer is not bound');
       const {config, observation} = prepare(profile);
-      report(observation);
+      publish(observation);
       return config;
     }
   };

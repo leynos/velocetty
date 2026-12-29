@@ -35,6 +35,7 @@ test('runtime decoration reports a stateful result without losing other-profile 
   const notices: string[][] = [];
   const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
   const ports = {
+    getProfileNames: () => ['default', 'other'],
     getConfigs: () => [base, {...base, css: `${base.css}/* secondary */`}],
     getModules: () => [plugin, profileTheme],
     deprecatedClasses: () => [],
@@ -133,6 +134,18 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
   const delivered: string[] = [];
   const changes = new Set<() => void>();
   let preparations = 0;
+  const notices: string[] = [];
+  const command = createRendererConfigCommand((profile) => ({
+    config: {...base, css: 'delivery-' + ++preparations, bellSoundURL: null},
+    observation: {profile, base, decorations: []}
+  }));
+  command.bindRendererConfigObserver(({profile}) => {
+    notices.push(profile);
+    throw new Error('unavailable notification sink');
+  });
+  const getConfig = () => ({...base, css: 'cached'});
+  expect(getConfig().css).toBe('cached');
+  expect(notices).toEqual([]);
   const dispose = initializeRendererConfig({
     actions: {
       loadConfig(config) {
@@ -145,8 +158,8 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
       }
     },
     config: {
-      getConfig: () => ({...base, css: 'cached'}),
-      prepareRendererConfig: () => ({...base, css: 'delivery-' + ++preparations, bellSoundURL: null}),
+      getConfig,
+      deliverRendererConfig: () => command.deliverRendererConfig('default'),
       subscribe(listener) {
         changes.add(listener);
         return () => changes.delete(listener);
@@ -162,6 +175,7 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
   for (const change of changes) change();
   dispose();
   expect(changes.size).toBe(0);
+  expect(notices).toEqual(['default', 'default', 'default']);
   expect(delivered).toEqual(['load delivery-1', 'reload delivery-1', 'reload delivery-2', 'reload delivery-3']);
 });
 
@@ -169,6 +183,7 @@ test('inherited retired hooks belong to the base configuration even if repeated 
   const base = {...makeParsedConfig({}).config, css: '.tab_tab{}'};
   const advice = createPluginCssAdvice(createCustomCssAdvisoryReporter());
   const ports = {
+    getProfileNames: () => ['default', 'other'],
     getConfigs: () => [base],
     getModules: () => [{decorateConfig: () => base}],
     deprecatedClasses: () => [],
@@ -273,14 +288,14 @@ test('renderer preparation binds once and reports the same decoration it returns
   const config = {...base, css: '.tab_tab{}'};
   const observations: RendererConfigPreparation[] = [];
   const decorations = [{name: 'theme', before: base, after: config}];
-  const {prepareRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => ({
+  const {deliverRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => ({
     config,
     observation: {profile, base, decorations}
   }));
-  expect(() => prepareRendererConfig('default')).toThrow('Renderer config observer is not bound');
+  expect(() => deliverRendererConfig('default')).toThrow('Renderer config observer is not bound');
   bindRendererConfigObserver((value) => observations.push(value));
   expect(() => bindRendererConfigObserver(() => {})).toThrow('Renderer config observer already bound');
-  const delivered = prepareRendererConfig('default');
+  const delivered = deliverRendererConfig('default');
   expect(delivered).toBe(config);
   expect(observations).toEqual([{profile: 'default', base, decorations}]);
 });
@@ -301,7 +316,7 @@ test('the remote module must expose the renderer delivery command', () => {
   try {
     Object.defineProperty(globalThis, 'window', {configurable: true, value: {require: () => remote}});
     expect(() => loadRemotePluginsModule()).toThrow('Unable to resolve main-process plugins module');
-    Object.assign(partial, {prepareRendererConfig: remoteStub});
+    Object.assign(partial, {deliverRendererConfig: remoteStub});
     expect(Object.is(loadRemotePluginsModule(), partial)).toBe(true);
   } finally {
     if (original) Object.defineProperty(globalThis, 'window', original);
@@ -319,6 +334,7 @@ test('delivery metrics count the published hooks and failures without including 
   });
   const base = makeParsedConfig({}).config;
   const ports = {
+    getProfileNames: () => ['default', 'other'],
     getConfigs: () => [base],
     getModules: () => [],
     deprecatedClasses: () => [],

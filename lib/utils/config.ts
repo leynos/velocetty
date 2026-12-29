@@ -25,9 +25,9 @@ export function getConfig() {
   return getPlugins().getDecoratedConfig(globalThis.profileName);
 }
 
-/** Example: prepareRendererConfig() reports CSS from the config the renderer receives. */
-export function prepareRendererConfig() {
-  return getPlugins().prepareRendererConfig(globalThis.profileName);
+/** Example: deliverRendererConfig() reports CSS from the config the renderer receives. */
+export function deliverRendererConfig() {
+  return getPlugins().deliverRendererConfig(globalThis.profileName);
 }
 
 export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {

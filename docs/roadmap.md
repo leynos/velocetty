@@ -177,10 +177,12 @@ Scope notes:
     lockfile once build/test gates are green.
   - [x] Success criteria: `bun install`, `make build`, `make check-fmt`,
     `make lint`, and `make test` pass with no direct styled-jsx bridge path.
-- [x] 1.4.19. Close post-removal hardening tasks for security and compatibility.
-  Requires 1.4.18. The maintainer waived the 9.2.4 prerequisite on
-  26 December 2026 in [#250](https://github.com/leynos/velocetty/pull/250).
-  Regression coverage remains a separate deliverable in #68.
+- [ ] 1.4.19. Close post-removal hardening tasks for security and compatibility.
+  Final verification awaits the whole-plan review in #443 and the sandboxed
+  renderer in #441. Deliver #435 with #441. Requires 1.4.18. The maintainer
+  waived the 9.2.4 prerequisite on 26 December 2026 in
+  [#250](https://github.com/leynos/velocetty/pull/250). Regression coverage
+  remains a separate deliverable in #68.
   - [x] Reassess Content Security Policy (CSP) constraints that were tied to
     inline style transform behaviour and document any remaining blocker.
   - [x] Confirm plugin/custom CSS compatibility expectations and open tracking

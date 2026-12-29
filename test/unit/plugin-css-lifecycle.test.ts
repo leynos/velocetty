@@ -152,6 +152,7 @@ test('lifecycle records each inspection trigger and cumulative outcomes', () => 
   const configChanges: Array<() => void> = [];
   const pluginChanges: Array<() => void> = [];
   const ports: PluginCssPorts = {
+    getProfileNames: () => ['default', 'other'],
     getConfigs: () => [config],
     getModules: () => [plugin, broken],
     deprecatedClasses: () => [],

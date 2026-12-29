@@ -37,7 +37,8 @@ type StoreLike = {
 
 type ConfigModuleLike = {
   getConfig: () => configOptions;
-  prepareRendererConfig: () => configOptions;
+  /** Decorate once and publish advice for the configuration being dispatched. */
+  deliverRendererConfig: () => configOptions;
   subscribe: (listener: () => void) => undefined | (() => void);
 };
 
@@ -525,14 +526,15 @@ export const initializeRendererConfig = ({
       });
   };
 
-  const initialConfig = config.prepareRendererConfig();
+  const initialConfig = config.deliverRendererConfig();
   store.dispatch(actions.loadConfig(initialConfig));
   fetchFileData(initialConfig);
 
   const unsubscribe =
     config.subscribe(() => {
       const currentUi = store.getState().ui;
-      const nextConfig = config.prepareRendererConfig();
+      // A subscription delivers a new decoration, even when the cached CSS is unchanged.
+      const nextConfig = config.deliverRendererConfig();
       const configInfo: configOptions = {...nextConfig, bellSound: currentUi.bellSound};
       if (!isBellSoundEnabled(nextConfig)) {
         configInfo.bellSound = null;

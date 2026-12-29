@@ -558,14 +558,16 @@ refreshes findings after `onWindowClass` and `onWindow`, including the
 `onWindow` call on each successful plug-in reload.
 
 A stateful plug-in can also change its CSS between window hooks. When
-delivering settings to the renderer, `prepareRendererConfig` records the CSS
+delivering settings to the renderer, `deliverRendererConfig` records the CSS
 before and after each decorator in that same invocation. The command reports
 newly introduced retired hooks without calling the decorator again. Each
 delivery supersedes inspection results for those decorators in that profile.
 Later inspections preserve the last delivered findings until the next delivery,
 profile removal or plug-in unload. Clearing a finding rearms its warning once
 no other profile reports it. Ordinary configuration queries and reads of cached
-findings send no CSS warnings and do not update the snapshot.
+findings send no CSS warnings and do not update the snapshot. If the warning
+reporter fails, the command records a bounded diagnostic and still returns the
+decorated configuration.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
@@ -2578,10 +2580,12 @@ file has two artefacts:
 
 `.github/workflows/proofs.yml` runs on a pull request only when a path it
 covers changes: `shared/src/settings/**`, `app/config/keybindings-policy.ts`,
-`test/proofs/**`, any `*.dfy` or `*.dfy.gen`, `LemmaScript-files.txt`, the
-`Makefile`, `bin/prove.sh`, `bin/generate-dafny.mjs`,
-`scripts/check-proof-freshness.mjs`, the LemmaScript patch, `package.json`,
-`bun.lock`, or the workflow itself. It can also be dispatched by hand.
+`app/config/custom-css/css-class-tokens.ts`,
+`lib/command-dispatch/policy/invocation-machine.ts`, `test/proofs/**`, any
+`*.dfy` or `*.dfy.gen`, `LemmaScript-files.txt`, the `Makefile`, `bin/prove.sh`,
+`bin/generate-dafny.mjs`, `scripts/check-proof-freshness.mjs`, the LemmaScript
+patch, `package.json`, `bun.lock`, or the workflow itself. It can also be
+dispatched by hand.
 
 The job pins `DAFNY_VERSION: 4.11.0` and caches `~/.dotnet/tools` under that
 version. On a cache miss it installs Dafny with `dotnet tool install`, then

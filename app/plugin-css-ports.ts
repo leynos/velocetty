@@ -34,11 +34,12 @@ export type PluginCssPortDependencies = Readonly<{
  * ```
  */
 export function createPluginCssPorts({config, getModules, notify, onPluginChange}: PluginCssPortDependencies) {
+  const getProfileNames = () => [
+    ...new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)])
+  ];
   return {
-    getConfigs: () => {
-      const profiles = new Set([config.getDefaultProfile(), ...config.getProfiles().map(({name}) => name)]);
-      return Array.from(profiles, (profile) => config.getProfileConfig(profile));
-    },
+    getProfileNames,
+    getConfigs: () => getProfileNames().map((profile) => config.getProfileConfig(profile)),
     getModules,
     deprecatedClasses: config.getDeprecatedCSS,
     ...pluginCssNotifications(notify),

@@ -31,7 +31,7 @@ export type RendererConfigPreparation = Readonly<{
 type Subscribe = (refresh: () => void) => void;
 export type PluginCssPorts = Readonly<{
   getConfigs(): readonly configOptions[];
-  getProfileNames?(): readonly string[];
+  getProfileNames(): readonly string[];
   getModules(): readonly CssPlugin[];
   deprecatedClasses(config: configOptions): string[];
   warnPlugin(advisory: CustomCssAdvisory): void;
@@ -85,15 +85,17 @@ function inspectProfile(
 
 function inspectPlugins(ports: PluginCssInspectionPorts) {
   const failures = new Map<string, unknown>();
-  const profiles = new Map<string | number, Inspection['findings']>();
+  const profiles = new Map<string, Inspection['findings']>();
   const modules = ports.getModules().filter((plugin) => plugin.decorateConfig);
   const loaded = new Set(modules.map((plugin) => plugin._name));
   if (modules.length === 0) return {profiles, failures, loaded};
-  const names = ports.getProfileNames?.() ?? [];
+  const names = ports.getProfileNames();
   for (const [index, base] of ports.getConfigs().entries()) {
     const profile: Inspection = {findings: new Map(), failures};
     inspectProfile(base, modules, ports, profile);
-    profiles.set(names[index] ?? index, profile.findings);
+    const name = names.at(index);
+    if (name === undefined) throw new Error('Missing CSS inspection profile');
+    profiles.set(name, profile.findings);
   }
   return {profiles, failures, loaded};
 }
@@ -135,10 +137,7 @@ type ProfileHooks = ReturnType<typeof runtimeHookFindings>;
 type ProfileInspections = ReturnType<typeof inspectPlugins>['profiles'];
 
 /** A delivered empty set overrides the inspection for that decorator alone. */
-function reconcileProfiles(
-  inspected: ProfileInspections,
-  delivered: ReadonlyMap<string | number, ProfileHooks>
-): Findings {
+function reconcileProfiles(inspected: ProfileInspections, delivered: ReadonlyMap<string, ProfileHooks>): Findings {
   const combined: Inspection = {findings: new Map(), failures: new Map()};
   for (const [profile, findings] of inspected) {
     const runtime = delivered.get(profile);
@@ -177,29 +176,37 @@ function removeUnloadedPlugins(delivered: ProfileHooks, loaded: ReadonlySet<stri
   }
 }
 
-/** Example: read() reports pending, then returns a fresh snapshot after inspect(ports). */
-export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
+function createDelivery(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
   let snapshot: Findings | undefined;
-  let inspection: ProfileInspections = new Map();
-  const profiles = new Map<string, ProfileHooks>();
   function read(): PluginCssSnapshot {
     return snapshot ? {kind: 'ready', findings: structuredClone(snapshot)} : {kind: 'pending'};
   }
+  function publish(next: Findings, warn: PluginCssInspectionPorts['warnPlugin']) {
+    const previous = snapshot;
+    snapshot = next;
+    deliverChanges(reporter, warn, previous, next);
+  }
+  return {read, publish};
+}
+
+/** Example: read() reports pending, then returns a fresh snapshot after inspect(ports). */
+export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
+  const {read, publish} = createDelivery(reporter);
+  let inspection: ProfileInspections = new Map();
+  const profiles = new Map<string, ProfileHooks>();
   function inspect(ports: PluginCssInspectionPorts): PluginCssInspectionResult {
     const {profiles: inspected, failures, loaded} = inspectPlugins(ports);
     inspection = inspected;
     pruneDeliveries(profiles, inspection, loaded);
     const next = reconcileProfiles(inspection, profiles);
     for (const [name, error] of failures) ports.reportFailure(name, error);
-    deliverChanges(reporter, ports.warnPlugin, snapshot, next);
-    snapshot = next;
+    publish(next, ports.warnPlugin);
     return {decoratorFailures: failures.size, retiredHooks: countHooks(next)};
   }
   function reportRuntimeDecorations(ports: PluginCssInspectionPorts, preparation: RendererConfigPreparation) {
     profiles.set(preparation.profile, runtimeHookFindings(preparation));
     const next = reconcileProfiles(inspection, profiles);
-    deliverChanges(reporter, ports.warnPlugin, snapshot, next);
-    snapshot = next;
+    publish(next, ports.warnPlugin);
     return countHooks(next);
   }
   return {inspect, read, reportRuntimeDecorations};

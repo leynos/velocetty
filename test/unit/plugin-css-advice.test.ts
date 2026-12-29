@@ -50,6 +50,7 @@ function fixture(modules: CssPlugin[]) {
   const pluginChanges: Array<() => void> = [];
   const advice = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()));
   const ports: PluginCssPorts = {
+    getProfileNames: () => ['default', 'other'],
     getConfigs: () => [base],
     getModules: () => modules,
     deprecatedClasses: ({css}) => (css.includes('.x-screen') ? ['x-screen'] : []),
