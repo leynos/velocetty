@@ -6,8 +6,8 @@ import type {IPty} from 'node-pty';
 import type {TerminalSize} from '../../../lib/transport';
 import {ptyInput} from './pty-input';
 import {stopPty} from './shutdown';
-import {outputWindow} from './output';
-import {decode, encode} from './protocol';
+import {acknowledgeInput, outputWindow} from './output';
+import {decode} from './protocol';
 
 const spawn = loadPtySpawn(path.resolve('app'));
 
@@ -42,7 +42,7 @@ export function attachSession(socket: WebSocket, session: string) {
     if (opened) throw new Error('Duplicate open');
     opened = true;
     terminal = openShell(size);
-    writer = ptyInput(terminal, (bytes) => socket.send(encode({type: 'credit', session, bytes})), stop);
+    writer = ptyInput(terminal, (count) => acknowledgeInput(socket, session, count), stop);
     terminal.onData((chunk) => {
       if (terminal) void output.append(chunk);
     });

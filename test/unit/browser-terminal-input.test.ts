@@ -101,3 +101,15 @@ if (process.platform === 'linux') {
     writer.close();
   });
 }
+
+test('one paste can span immediate and pending credit without partial rejection', () => {
+  const frames: Uint8Array[] = [];
+  const writer = inputWindow((frame) => frames.push(frame));
+  expect(() => writer.enqueue(new Uint8Array(2 * initialCredit + 1))).toThrow('Input backlog full');
+  expect(frames).toHaveLength(0);
+  const paste = new Uint8Array(initialCredit + 1).fill(8);
+  writer.enqueue(paste);
+  expect(Buffer.concat(frames).length).toBe(initialCredit);
+  writer.acknowledge(1);
+  expect(Buffer.concat(frames)).toEqual(Buffer.from(paste));
+});

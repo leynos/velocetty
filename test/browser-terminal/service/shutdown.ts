@@ -7,11 +7,24 @@ const gracefulStopMs = 400;
 const forcedStopWaitMs = 1000;
 const processPollMs = 20;
 
-type ProcessIdentity = {
-  readonly pid: number;
-  readonly state: string;
-  readonly sessionId: number;
+type ProcessId = {readonly value: number};
+
+type PtySession = {
+  readonly id: number;
   readonly terminalDevice: number;
+};
+
+type ProcessStat = {
+  readonly pid: ProcessId;
+  readonly contents: string;
+};
+
+type ProcessDeadline = {readonly at: number};
+
+type ProcessIdentity = {
+  readonly pid: ProcessId;
+  readonly state: string;
+  readonly session: PtySession;
   readonly startTime: string;
 };
 
@@ -29,12 +42,12 @@ const stops = new WeakMap<IPty, Promise<void>>();
 export function stopPty(pty: IPty): Promise<void> {
   const existingStop = stops.get(pty);
   if (existingStop) return existingStop;
-  const stopping = stopSession(pty.pid);
+  const stopping = stopSession({value: pty.pid});
   stops.set(pty, stopping);
   return stopping;
 }
 
-async function stopSession(pid: number): Promise<void> {
+async function stopSession(pid: ProcessId): Promise<void> {
   if (process.platform !== 'linux') throw new Error('PTY session teardown requires Linux /proc process identities');
   const leader = readProcessIdentity(pid);
   if (!leader) return;
@@ -56,7 +69,7 @@ async function stopGracefully(session: TrackedSession): Promise<boolean> {
   do {
     refreshSession(session);
     if (!hasActiveMembers(session)) return true;
-    await delay(processPollMs);
+    await waitForNextProcessPoll();
   } while (performance.now() < deadline);
   return !hasActiveMembers(session);
 }
@@ -69,15 +82,19 @@ function refreshSession(session: TrackedSession): void {
 
 async function stopForcefully(session: TrackedSession): Promise<void> {
   signalMembers(activeMembers(session), 'SIGKILL', session.leader);
-  const deadline = performance.now() + forcedStopWaitMs;
+  const deadline = {at: performance.now() + forcedStopWaitMs};
   if (await waitForSessionStop(session, deadline)) return;
-  const survivors = activeMembers(session).map((member) => member.pid);
+  const survivors = activeMembers(session).map((member) => member.pid.value);
   throw new Error(`PTY session did not stop after SIGKILL: ${survivors.join(', ')}`);
 }
 
-async function waitForSessionStop(session: TrackedSession, deadline: number): Promise<boolean> {
-  while (performance.now() < deadline && hasActiveMembers(session)) await delay(processPollMs);
+async function waitForSessionStop(session: TrackedSession, deadline: ProcessDeadline): Promise<boolean> {
+  while (performance.now() < deadline.at && hasActiveMembers(session)) await waitForNextProcessPoll();
   return !hasActiveMembers(session);
+}
+
+function waitForNextProcessPoll(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, processPollMs));
 }
 
 function hasActiveMembers(session: TrackedSession): boolean {
@@ -85,35 +102,44 @@ function hasActiveMembers(session: TrackedSession): boolean {
 }
 
 function captureSessionMembers(session: TrackedSession): void {
-  for (const identity of listSessionMembers(session.leader.sessionId, session.leader.terminalDevice)) {
+  for (const identity of listSessionMembers(session.leader.session)) {
     rememberMember(session.members, identity);
   }
-  session.members.set(session.leader.pid, session.leader);
+  session.members.set(session.leader.pid.value, session.leader);
 }
 
 function rememberMember(members: Map<number, ProcessIdentity>, identity: ProcessIdentity): void {
-  const previous = members.get(identity.pid);
-  if (!previous || !sameIdentity(previous, identity)) members.set(identity.pid, identity);
+  const previous = members.get(identity.pid.value);
+  if (!previous || !sameIdentity(previous, identity)) members.set(identity.pid.value, identity);
 }
 
-function listSessionMembers(sessionId: number, terminalDevice: number): ProcessIdentity[] {
-  return readdirSync('/proc', {withFileTypes: true}).flatMap((entry) =>
-    readSessionMember(entry, sessionId, terminalDevice)
-  );
+function listSessionMembers(targetSession: PtySession): ProcessIdentity[] {
+  return readdirSync('/proc', {withFileTypes: true}).flatMap((entry) => readSessionMember(entry, targetSession));
 }
 
-function readSessionMember(
-  entry: import('node:fs').Dirent,
-  sessionId: number,
-  terminalDevice: number
-): ProcessIdentity[] {
-  if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) return [];
-  const identity = readAccessibleProcessIdentity(Number(entry.name));
-  if (!identity || identity.sessionId !== sessionId || identity.terminalDevice !== terminalDevice) return [];
+function readSessionMember(entry: import('node:fs').Dirent, targetSession: PtySession): ProcessIdentity[] {
+  const pid = processIdFromEntry(entry);
+  if (!pid) return [];
+  const identity = readAccessibleProcessIdentity(pid);
+  if (!identity) return [];
+  if (!belongsToSession(identity, targetSession)) return [];
   return [identity];
 }
 
-function readAccessibleProcessIdentity(pid: number): ProcessIdentity | undefined {
+function processIdFromEntry(entry: import('node:fs').Dirent): ProcessId | undefined {
+  if (!entry.isDirectory()) return undefined;
+  if (!/^\d+$/.test(entry.name)) return undefined;
+  const value = Number(entry.name);
+  if (!Number.isSafeInteger(value)) return undefined;
+  return {value};
+}
+
+function belongsToSession(identity: ProcessIdentity, session: PtySession): boolean {
+  if (identity.session.id !== session.id) return false;
+  return identity.session.terminalDevice === session.terminalDevice;
+}
+
+function readAccessibleProcessIdentity(pid: ProcessId): ProcessIdentity | undefined {
   try {
     return readProcessIdentity(pid);
   } catch (error) {
@@ -123,15 +149,15 @@ function readAccessibleProcessIdentity(pid: number): ProcessIdentity | undefined
   }
 }
 
-function readProcessIdentity(pid: number): ProcessIdentity | undefined {
+function readProcessIdentity(pid: ProcessId): ProcessIdentity | undefined {
   const stat = readProcessStat(pid);
-  return stat ? parseProcessIdentity(pid, stat) : undefined;
+  return stat ? parseProcessIdentity({pid, contents: stat}) : undefined;
 }
 
-function readProcessStat(pid: number): string | undefined {
+function readProcessStat(pid: ProcessId): string | undefined {
   let stat: string;
   try {
-    stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    stat = readFileSync(`/proc/${pid.value}/stat`, 'utf8');
   } catch (error) {
     const code = errorCode(error);
     if (code === 'ENOENT' || code === 'ESRCH') return undefined;
@@ -140,10 +166,10 @@ function readProcessStat(pid: number): string | undefined {
   return stat;
 }
 
-function parseProcessIdentity(pid: number, stat: string): ProcessIdentity | undefined {
-  const commandEnd = stat.lastIndexOf(')');
+function parseProcessIdentity({pid, contents}: ProcessStat): ProcessIdentity | undefined {
+  const commandEnd = contents.lastIndexOf(')');
   if (commandEnd === -1) return undefined;
-  const fields = stat
+  const fields = contents
     .slice(commandEnd + 2)
     .trim()
     .split(/\s+/);
@@ -153,25 +179,28 @@ function parseProcessIdentity(pid: number, stat: string): ProcessIdentity | unde
   const startTime = fields[19];
   if (!state || !startTime) return undefined;
   if (!Number.isSafeInteger(sessionId) || !Number.isSafeInteger(terminalDevice)) return undefined;
-  return {pid, state, sessionId, terminalDevice, startTime};
+  return {pid, state, session: {id: sessionId, terminalDevice}, startTime};
 }
 
 function signalNewMembers(session: TrackedSession, signal: NodeJS.Signals): void {
   const pending = activeMembers(session)
     .filter((member) => !session.termSignalsSent.has(identityKey(member)))
-    .toSorted((left, right) => Number(left.pid === session.leader.pid) - Number(right.pid === session.leader.pid));
+    .toSorted(
+      (left, right) =>
+        Number(left.pid.value === session.leader.pid.value) - Number(right.pid.value === session.leader.pid.value)
+    );
   signalMembers(pending, signal, session.leader);
   for (const member of pending) session.termSignalsSent.add(identityKey(member));
 }
 
 function signalMembers(members: readonly ProcessIdentity[], signal: NodeJS.Signals, leader: ProcessIdentity): void {
   const ordered = [...members].toSorted(
-    (left, right) => Number(left.pid === leader.pid) - Number(right.pid === leader.pid)
+    (left, right) => Number(left.pid.value === leader.pid.value) - Number(right.pid.value === leader.pid.value)
   );
   for (const member of ordered) {
     if (!isCurrentProcess(member)) continue;
     try {
-      process.kill(member.pid, signal);
+      process.kill(member.pid.value, signal);
     } catch (error) {
       if (errorCode(error) !== 'ESRCH') throw error;
     }
@@ -190,15 +219,15 @@ function isCurrentProcess(expected: ProcessIdentity): boolean {
 
 function sameIdentity(left: ProcessIdentity, right: ProcessIdentity): boolean {
   return (
-    left.pid === right.pid &&
-    left.sessionId === right.sessionId &&
-    left.terminalDevice === right.terminalDevice &&
+    left.pid.value === right.pid.value &&
+    left.session.id === right.session.id &&
+    left.session.terminalDevice === right.session.terminalDevice &&
     left.startTime === right.startTime
   );
 }
 
 function identityKey(identity: ProcessIdentity): string {
-  return `${identity.pid}:${identity.sessionId}:${identity.terminalDevice}:${identity.startTime}`;
+  return `${identity.pid.value}:${identity.session.id}:${identity.session.terminalDevice}:${identity.startTime}`;
 }
 
 function errorCode(error: unknown): 'ENOENT' | 'ESRCH' | 'EACCES' | 'EPERM' | 'other' {
@@ -214,8 +243,4 @@ function errorCode(error: unknown): 'ENOENT' | 'ESRCH' | 'EACCES' | 'EPERM' | 'o
       return 'other';
     }
   }
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

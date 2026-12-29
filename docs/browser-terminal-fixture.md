@@ -134,7 +134,7 @@ node target/browser.mjs --interactive
 The Node client withholds output credit from A for at least 350 ms while B
 resizes to 97 by 31 and runs the shared `service/trace.ts` command. The command
 splits a UTF-8 character and a colour sequence across writes. The client
-verifies 90,000 digits before exit status 7, sends two 40,000-byte inputs to B
+verifies 262,147 digits before exit status 7, sends two 65,537-byte inputs to B
 and checks both shell PIDs after disconnect and exit. The browser probe waits
 for two real prompts and the rendered trace sentinel. Close its window to stop
 both sessions. Set `CHROMIUM_BIN` to select a local browser executable.
@@ -151,8 +151,11 @@ replayed.
 - Open (1) and resize (3) carry unsigned 16-bit columns and rows, limited to
   500 by 250.
 - Input (2) and output (6) carry 1 to 16,384 bytes in order. Each pane accepts
-  up to 64 KiB in flight in each direction, with at most a further 64 KiB
-  pending per direction. The two panes have independent budgets.
+  up to 64 KiB in flight in each direction. A paste can also fill a further 64
+  KiB of pending input. A larger event than the combined remaining budget
+  closes the pane before sending any of that event. The PTY pauses at 64 KiB
+  pending output, with a further 64 KiB reserved for the crossing chunk. The
+  two panes have independent budgets.
 - Credit (4) carries an unsigned 32-bit count. The browser acknowledges
   output when xterm completes its write. The host acknowledges input after the
   Linux PTY accepts the bytes. Excess credit or queue overflow ends the

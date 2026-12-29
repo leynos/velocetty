@@ -119,7 +119,7 @@ try {
   const second = await terminal(b);
   await assert.rejects(once(connect(a), 'open'));
   first.stall();
-  first.input("printf '%090000d' 1; exit 7\n");
+  first.input("printf '%0262147d' 1; exit 7\n");
   await first.waitForStall();
   second.resize();
   second.input(`stty size; ${trace.command}\n`);
@@ -132,16 +132,16 @@ try {
   first.release();
   await closed;
   assert.equal(first.status(), 7);
-  assert.ok(first.text().includes(`${'0'.repeat(89_999)}1`));
+  assert.ok(first.text().includes(`${'0'.repeat(262_146)}1`));
   // Exercise cumulative input beyond a single window without replaying bytes.
   for (const suffix of ['A', 'B']) {
     second.input(
-      `stty raw -echo; printf 'READY\\055${suffix}'; head -c 40000 | wc -c; stty sane; printf 'END\\055${suffix}\\n'\n`
+      `stty raw -echo; printf 'READY\\055${suffix}'; head -c 65537 | wc -c; stty sane; printf 'END\\055${suffix}\\n'\n`
     );
     await second.waitFor(`READY-${suffix}`);
-    second.input('x'.repeat(40_000));
+    second.input('x'.repeat(65_537));
     await second.waitFor(`END-${suffix}`);
-    assert.ok(second.text().includes(`READY-${suffix}40000`));
+    assert.ok(second.text().includes(`READY-${suffix}65537`));
   }
   second.socket.terminate();
   await Promise.all([first, second].map(({pid}) => waitForExit(pid)));

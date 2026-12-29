@@ -11,7 +11,7 @@ export function inputWindow(send: (bytes: Uint8Array) => void) {
   let pending = new Uint8Array();
 
   const canDrain = () => available > 0 && pending.length > 0;
-  const backlogWouldOverflow = (incoming: number) => incoming > initialCredit - pending.length;
+  const backlogWouldOverflow = (incoming: number) => incoming > available + initialCredit - pending.length;
   const isValidAcknowledgement = (count: number) => {
     if (!Number.isSafeInteger(count)) return false;
     if (count <= 0) return false;

@@ -1,12 +1,16 @@
 /** @file Bound output and defer the exit frame until queued bytes have drained. */
 import type {IPty} from 'node-pty';
-import type {WebSocket} from 'ws';
 import {encode, initialCredit, maxPayload} from './protocol';
 
+type Outlet = {
+  readonly bufferedAmount: number;
+  send(packet: Uint8Array): void;
+};
+
 type Sink = {
-  socket: WebSocket;
+  socket: Outlet & {close(): void};
   session: string;
-  current: () => IPty | undefined;
+  current: () => Pick<IPty, 'pause' | 'resume'> | undefined;
   stop: () => Promise<void>;
 };
 
@@ -45,7 +49,7 @@ export function outputWindow({socket, session, current, stop}: Sink) {
 
   function append(chunk: unknown) {
     if (!Buffer.isBuffer(chunk)) return stop();
-    if (pending.length + chunk.length > initialCredit) return stop();
+    if (chunk.length > initialCredit || pending.length + chunk.length > 2 * initialCredit) return stop();
     pending = Buffer.concat([pending, chunk]);
     return drain();
   }
@@ -54,4 +58,11 @@ export function outputWindow({socket, session, current, stop}: Sink) {
     return drain();
   }
   return {append, finish, credit};
+}
+
+/** Example: refuse the next PTY credit if the browser has stopped reading. */
+export function acknowledgeInput(socket: Outlet, session: string, bytes: number) {
+  const packet = encode({type: 'credit', session, bytes});
+  if (socket.bufferedAmount + packet.length > initialCredit) throw new Error('Credit backlog full');
+  socket.send(packet);
 }
