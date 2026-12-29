@@ -60,9 +60,10 @@ platform font counts across the entire character set in normal, bold and italic
 text. Each sample requires 141 glyphs from the corresponding regular, bold or
 oblique DejaVu Sans Mono face, 512 from DejaVu Sans and 17 each from Droid Sans
 Fallback and the Noto emoji face. For each style, the selected files must cover
-every code point. `atlas-fonts.ts` pins their SHA-256 digests. `initial.json`
-records the face names, file names, digests and Fontconfig character maps.
-Inspect `initial.png` for rasterization errors even when coverage passes.
+every code point. `atlas-coverage.ts` pins their SHA-256 digests.
+`initial.json` records the face names, file names, digests and Fontconfig
+character maps. Inspect `initial.png` for rasterization errors even when
+coverage passes.
 
 ## Checkpoints
 
@@ -113,11 +114,12 @@ attributing a regression to the migration.
 ## Discrepancies and replay evidence
 
 The [5.5 pre-handoff image](evidence/issue-346/webgl-55-pre-handoff.png) shows
-the last saved stale frame at 105×49 before the #423 timeout. Two development
-trials based on `91b3eab1` reported "Original did not reacquire the slot" in
-`awaitFallback`. The intermediate selector was uncommitted. The split still
-held the only WebGL slot, so the passive retry waited. No post-timeout image
-was captured.
+the last saved stale frame before the #423 timeout. Its matching `stale.json`
+records 105 columns and 49 rows. The PNG measures 876 × 818 pixels. Two
+development trials based on `91b3eab1` reported "Original did not reacquire the
+slot" in `awaitFallback`. The intermediate selector was uncommitted. The split
+still held the only WebGL slot, so the passive retry waited. No post-timeout
+image was captured.
 
 To replay the handoff, use the 5.5 WebGL command above with the #423 package
 (`app.asar` SHA-256
