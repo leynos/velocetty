@@ -75,10 +75,18 @@ immediately before switching tabs. The
 black at 414 × 246 pixels. That run stopped on the missing control. It did not
 measure how long the blank lasted or establish its cause.
 
+The [original report](evidence/indexed-palette/blank-report.json) retains the
+5.3 Canvas build digest, input digest, cell readings before the switch and the
+second pane's state. Only the local archive path has been removed. The archive
+digest matches the package in the
+[filmstrip checkout](https://github.com/leynos/velocetty/tree/c5703f8e9694002284418fd9dff76ad167bf4275).
+The driver stopped with `Missing true-colour control` before saving the
+restored cell state. The black image alone cannot tell us whether the
+underlying cells changed. The cause remains unclassified.
+
 The [repeat run](evidence/indexed-palette/repeat.png) showed the expected
-colours without further input. The first matching pair began at 353 ms. The
-earlier observation predates the xterm.js migration and cannot establish a
-regression in 5.5 or 6.0.
+colours without further input. The first matching pair began at 353 ms. This
+5.3 observation cannot establish a regression in 5.5 or 6.0.
 
 In the first instrumented series across seven packaged configurations, all
 fourteen short and stress runs matched the expected cells and colours on the

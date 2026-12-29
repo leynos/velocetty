@@ -1,0 +1,65 @@
+{
+  "build": {
+    "packaged": true,
+    "artifact": {
+      "kind": "app.asar",
+      "sha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9"
+    },
+    "xterm": {
+      "generation": "5.3",
+      "capabilities": {
+        "hasInput": false,
+        "hasSynchronizedOutputMode": false
+      }
+    }
+  },
+  "actual": "canvas",
+  "sha256": "d7766d856c045ab1bec3f4b7a984d51c410b33834d5a6308c4edab0fd46bd5b8",
+  "contexts": 0,
+  "reference": {
+    "cells": [
+      [" ", 42, -1, false, false, true, false, false],
+      [" ", 42, -1, true, false, true, false, false],
+      [" ", -1, 42, false, true, false, true, false],
+      [" ", -1, -1, false, false, false, false, false],
+      [" ", 1056816, -1, false, false, false, false, true]
+    ],
+    "pixels": [[0, 215, 135], [0, 215, 135], [0, 215, 135], [0, 0, 0], [16, 32, 48]]
+  },
+  "results": [
+    {
+      "red": {
+        "cells": [
+          [" ", 42, -1, false, false, true, false, false],
+          [" ", 42, -1, true, false, true, false, false],
+          [" ", -1, 42, false, true, false, true, false],
+          [" ", -1, -1, false, false, false, false, false],
+          [" ", 1056816, -1, false, false, false, false, true]
+        ],
+        "pixels": [[204, 34, 51], [204, 34, 51], [204, 34, 51], [0, 0, 0], [16, 32, 48]]
+      },
+      "blue": {
+        "cells": [
+          [" ", 42, -1, false, false, true, false, false],
+          [" ", 42, -1, true, false, true, false, false],
+          [" ", -1, 42, false, true, false, true, false],
+          [" ", -1, -1, false, false, false, false, false],
+          [" ", 1056816, -1, false, false, false, false, true]
+        ],
+        "pixels": [[34, 85, 204], [34, 85, 204], [34, 85, 204], [0, 0, 0], [16, 32, 48]]
+      }
+    }
+  ],
+  "checkpoints": {
+    "other": {
+      "cells": [
+        [" ", 42, -1, false, false, true, false, false],
+        [" ", 42, -1, true, false, true, false, false],
+        [" ", -1, 42, false, true, false, true, false],
+        [" ", -1, -1, false, false, false, false, false],
+        [" ", 1056816, -1, false, false, false, false, true]
+      ],
+      "pixels": [[0, 215, 135], [0, 215, 135], [0, 215, 135], [0, 0, 0], [16, 32, 48]]
+    }
+  }
+}
