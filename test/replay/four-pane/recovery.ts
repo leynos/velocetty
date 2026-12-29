@@ -1,17 +1,15 @@
 /** @file Keep shell recovery markers and post-recovery failures explicit. */
 
-import {WorkloadStallError} from './continuity';
-
-/** Example: a stalled dashboard still gets a shell sentinel before the failure propagates. */
-export async function recoverOnStall<T>(measurement: Promise<T>, recover: () => Promise<void>): Promise<T> {
+/** Example: a failed transition still gets a shell sentinel before its error propagates. */
+export async function recoverOnFailure<T>(measurement: Promise<T>, recover: () => Promise<void>): Promise<T> {
   try {
     return await measurement;
   } catch (error) {
-    if (!(error instanceof WorkloadStallError)) throw error;
     try {
       await recover();
     } catch (recoveryError) {
-      throw new AggregateError([error, recoveryError], error.message, {cause: error});
+      const message = error instanceof Error ? error.message : 'Measurement and shell recovery failed';
+      throw new AggregateError([error, recoveryError], message, {cause: error});
     }
     throw error;
   }

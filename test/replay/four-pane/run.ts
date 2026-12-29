@@ -16,7 +16,7 @@ import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/elec
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {samplePanes, installPaneReaders, capturePaneCrops, captureSelectedGlyphEvidence} from './observe';
-import {recoverOnStall, recoverBeforeReporting, submitRecoveryMarker} from './recovery';
+import {recoverOnFailure, recoverBeforeReporting, submitRecoveryMarker} from './recovery';
 import type {InteractionClock} from './interaction';
 import {allPanesReturnedToViewport} from './selected-glyph';
 import {sampleEvidence, type SampleEvidence} from './sample-evidence';
@@ -212,7 +212,7 @@ async function runConfigured(config: FourPaneConfig) {
         await run(surface, context);
         if (config.seconds > 0) {
           if (!config.baudDir) throw new Error('Set BAUD_DIR to the reviewed workload directory');
-          const result = await recoverOnStall(
+          const result = await recoverOnFailure(
             soak({
               ...surface,
               folder: config.folder,

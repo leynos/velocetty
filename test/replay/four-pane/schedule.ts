@@ -20,7 +20,7 @@ import {type readIntervalSnapshot, drainInterval, instrument, type InstrumentHan
 import {createWorkloadContinuity, requireWorkloadProgress} from './continuity';
 import {createRestoreRecorder} from './restore-failure-evidence';
 import {launchWorkloads, exercise, type WorkloadSurface} from './workload-ui';
-import type {SampleEvidence} from './sample-evidence';
+import {persistTransitionFailure, type SampleEvidence} from './sample-evidence';
 import {markerFailures, scheduledSampleFailures} from './sample-policy';
 import type {IncompleteSample} from './recovery';
 
@@ -131,7 +131,15 @@ async function measureStep({
   retainRestore: ReturnType<typeof createRestoreRecorder>;
 }>) {
   const elapsed = clock.now() - start;
-  const transition = step % 6 === 0 ? await exercise(run, step, retainRestore) : null;
+  let transition: Awaited<ReturnType<typeof exercise>> | null = null;
+  if (step % 6 === 0) {
+    try {
+      transition = await exercise(run, step, retainRestore);
+    } catch (error) {
+      await persistTransitionFailure(run.evidence, {step, elapsed: clock.now() - start, error});
+      throw error;
+    }
+  }
   const measured = await measureInteraction({retainFirstIncomplete, run, step, instrument: meter, clock});
   const crops = step % 6 === 0 ? await capturePaneCrops(run) : [];
   return {step, elapsed, transition, crops, ...measured};

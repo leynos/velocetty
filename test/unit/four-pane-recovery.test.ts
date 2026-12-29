@@ -1,7 +1,7 @@
 /** @file Keep recovery marker submission and delayed failures observable. */
 import {expect, test} from 'bun:test';
-import {WorkloadStallError} from '../replay/four-pane/continuity';
-import {recoverOnStall, recoverBeforeReporting, submitRecoveryMarker} from '../replay/four-pane/recovery';
+import {recoverOnFailure, recoverBeforeReporting, submitRecoveryMarker} from '../replay/four-pane/recovery';
+import {persistTransitionFailure} from '../replay/four-pane/sample-evidence';
 
 test('recovery clears the marker row before submitting the return sentinel', async () => {
   const calls: Array<{kind: 'type'; text: string; delay: number} | {kind: 'submit'}> = [];
@@ -40,22 +40,49 @@ test('successful samples still run shell recovery', async () => {
   expect(events).toEqual(['recovered']);
 });
 
-test('a stalled pane gets a recovery attempt before the original failure propagates', async () => {
-  const stall = new WorkloadStallError('dashboard stalled');
+test('a non-stall transition failure gets a recovery attempt before it propagates', async () => {
+  const failure = new Error('divider did not move');
   const events: string[] = [];
   await expect(
-    recoverOnStall(Promise.reject(stall), async () => {
+    recoverOnFailure(Promise.reject(failure), async () => {
       events.push('sentinels');
     })
-  ).rejects.toBe(stall);
+  ).rejects.toBe(failure);
   expect(events).toEqual(['sentinels']);
-  const failure = new Error('shell unavailable');
+  const recoveryFailure = new Error('shell unavailable');
   await expect(
-    recoverOnStall(Promise.reject(stall), async () => {
-      throw failure;
+    recoverOnFailure(Promise.reject(failure), async () => {
+      throw recoveryFailure;
     })
   ).rejects.toMatchObject({
-    errors: [stall, failure],
-    cause: stall
+    errors: [failure, recoveryFailure],
+    cause: failure
   });
+});
+
+test('a failed transition is persisted before recovery can run', async () => {
+  const events: unknown[] = [];
+  const failure = new Error('minimize failed');
+  const measurement = persistTransitionFailure(
+    {writeSample: async (sample) => void events.push(sample)},
+    {step: 6, elapsed: 61_250, error: failure}
+  ).then(() => {
+    throw failure;
+  });
+
+  await expect(
+    recoverOnFailure(measurement, async () => {
+      events.push('recovered');
+    })
+  ).rejects.toBe(failure);
+
+  expect(events).toEqual([
+    {
+      recordType: 'transition-failure',
+      step: 6,
+      elapsed: 61_250,
+      error: {name: 'Error', message: 'minimize failed'}
+    },
+    'recovered'
+  ]);
 });

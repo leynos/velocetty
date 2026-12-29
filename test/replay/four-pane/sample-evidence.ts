@@ -4,9 +4,16 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import type {SampleRecord} from './schedule';
 
+export type FailedTransitionSample = Readonly<{
+  recordType: 'transition-failure';
+  step: number;
+  elapsed: number;
+  error: Readonly<{name: string; message: string}>;
+}>;
+
 export type SampleEvidence = Readonly<{
   writeCaptureEvidence: (label: string, images: readonly Buffer[]) => Promise<string[]>;
-  writeSample: (record: SampleRecord) => Promise<void>;
+  writeSample: (record: SampleRecord | FailedTransitionSample) => Promise<void>;
   writeInputPair: (step: number, before: Buffer, after: Buffer) => Promise<void>;
   writeFailureFrame: (kind: 'checkpoint' | 'restore', name: string, png: Buffer) => Promise<void>;
   writeFailureReport: (kind: 'checkpoint' | 'restore', report: unknown) => Promise<void>;
@@ -42,4 +49,16 @@ export function sampleEvidence(folder: string): SampleEvidence {
       await writeFile(path.join(directory, 'metadata.json'), `${JSON.stringify(report, null, 2)}\n`);
     }
   };
+}
+
+/** Example: persist a failed minimize transition before recovery starts. */
+export async function persistTransitionFailure(
+  writer: Pick<SampleEvidence, 'writeSample'>,
+  input: Readonly<{step: number; elapsed: number; error: unknown}>
+) {
+  const error =
+    input.error instanceof Error
+      ? {name: input.error.name, message: input.error.message}
+      : {name: 'UnknownError', message: String(input.error)};
+  await writer.writeSample({recordType: 'transition-failure', step: input.step, elapsed: input.elapsed, error});
 }

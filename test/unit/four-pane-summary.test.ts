@@ -36,18 +36,25 @@ test('a presentation requires visible changes at every expected progress glyph',
     sliding: false,
     area: {x: 20, y: 80, width: 100, height: 12},
     columns: 100,
+    rows: 24,
     screenWidth: 125,
-    progressCells: []
+    screenHeight: 288,
+    uid: 'dashboard',
+    generation: 1,
+    progressCells: [],
+    progressGlyphs: []
   };
   const after = {...before, sliding: true, progressCells: [60, 61, 62]};
-  expect(observedChange(before, after, [60, 61, 62])).toBe(true);
-  expect(observedChange(before, after, [4, 60, 61, 62])).toBe(true);
-  expect(observedChange(before, after, [4])).toBe(false);
-  expect(observedChange(before, after, [60, 61])).toBe(false);
-  expect(observedChange(after, after, [60, 61, 62])).toBe(false);
-  expect(observedChange(before, before, [60, 61, 62])).toBe(false);
-  expect(observedChange(before, {...after, area: {...after.area, y: 81}}, [60, 61, 62])).toBe(false);
-  expect(observedChange(before, {...after, columns: 99}, [60, 61, 62])).toBe(false);
+  const matched = [60, 61, 62];
+  expect(observedChange(before, after, [60, 61, 62], matched)).toBe(true);
+  expect(observedChange(before, after, [4, 60, 61, 62], matched)).toBe(true);
+  expect(observedChange(before, after, [60, 61, 62], [60, 61])).toBe(false);
+  expect(observedChange(before, after, [4], matched)).toBe(false);
+  expect(observedChange(before, after, [60, 61], matched)).toBe(false);
+  expect(observedChange(after, after, [60, 61, 62], matched)).toBe(false);
+  expect(observedChange(before, before, [60, 61, 62], matched)).toBe(false);
+  expect(observedChange(before, {...after, area: {...after.area, y: 81}}, [60, 61, 62], matched)).toBe(false);
+  expect(observedChange(before, {...after, columns: 99}, [60, 61, 62], matched)).toBe(false);
 });
 
 test('raster evidence rejects unchanged and one-pixel progress cells', () => {
@@ -59,9 +66,15 @@ test('raster evidence rejects unchanged and one-pixel progress cells', () => {
 
   expect(
     rasterChangedCells([
-      {column: 60, before: restingCell.toString('base64'), after: changedCell.toString('base64')},
-      {column: 61, before: restingCell.toString('base64'), after: onePixelCell.toString('base64')},
-      {column: 62, before: restingCell.toString('base64'), after: restingCell.toString('base64')}
+      {column: 60, width: 10, height: 1, before: restingCell.toString('base64'), after: changedCell.toString('base64')},
+      {
+        column: 61,
+        width: 10,
+        height: 1,
+        before: restingCell.toString('base64'),
+        after: onePixelCell.toString('base64')
+      },
+      {column: 62, width: 10, height: 1, before: restingCell.toString('base64'), after: restingCell.toString('base64')}
     ])
   ).toEqual([60]);
 });

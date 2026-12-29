@@ -12,7 +12,7 @@ import {
 } from './captures';
 import {insetCaptureArea} from './geometry';
 import {failedSelections, scorePaneMarkers, selectPaneMarkers} from './pane-markers';
-import type {GlyphState, SelectedGlyphEvidence} from './selected-glyph';
+import type {GlyphState, SelectedGlyphEvidence, SelectedGlyphProbe} from './selected-glyph';
 import type {GlyphProbeSelection} from './selected-glyph';
 
 declare global {
@@ -179,6 +179,40 @@ export class GlyphCaptureFailure extends Error {
   }
 }
 
+async function nativePaneGeometry(surface: Surface) {
+  const [areas, zoom] = await Promise.all([
+    visibleScreenAreas(surface.page),
+    surface.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor())
+  ]);
+  if (areas.length !== 4) throw new Error('Expected four visible terminal raster frames');
+  const native = areas.map((area) => nativeArea(area, zoom));
+  return {areas, native};
+}
+
+/** Capture one measured frame and score requested glyphs against stable Canvas references. */
+export async function captureTimedGlyphFrames(surface: Surface, probes: readonly SelectedGlyphProbe[]) {
+  if (probes.length === 0) return {frames: [], results: []};
+  const {areas, native} = await nativePaneGeometry(surface);
+  const requests = probes.map((probe) => {
+    const area = native.at(probe.pane);
+    const screen = areas.at(probe.pane);
+    if (!area || !screen) throw new Error(`Missing native pane geometry for pane ${probe.pane}`);
+    return {probe, width: area.width, height: area.height, screenHeight: screen.height};
+  });
+  const before = await surface.page.evaluate(renderExpectedGlyphCells, requests);
+  const pixels = await captureNativeAreas(surface.app, native);
+  const frames = pixels.map((png, index) => ({png, screen: areas[index]}));
+  const after = await surface.page.evaluate(renderExpectedGlyphCells, requests);
+  const references = before.map((reference, index) => (reference.valid ? after[index] : reference));
+  const {results} = await captureGlyphPixels(
+    (callback, panes) => surface.app.evaluate(callback, panes),
+    frames,
+    probes,
+    references
+  );
+  return {frames, results};
+}
+
 /** Example: retain the very same PNGs passed to captureGlyphPixels for a failed restore. */
 export async function captureSelectedGlyphFrames(
   surface: Surface,
@@ -191,31 +225,9 @@ export async function captureSelectedGlyphFrames(
     return {frames, evidence: failedSelections(selections, 'No selected glyph capture was available')};
 
   try {
-    const [areas, zoom] = await Promise.all([
-      visibleScreenAreas(surface.page),
-      surface.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor())
-    ]);
-    if (areas.length !== 4) throw new Error('Expected four visible terminal raster frames');
-    const native = areas.map((area) => nativeArea(area, zoom));
-    const requests = probes.map((probe) => ({
-      probe,
-      width: native[probe.pane].width,
-      height: native[probe.pane].height,
-      screenHeight: areas[probe.pane].height
-    }));
-    // A caption can change while Chromium encodes the frame. Require the
-    // same buffer marker on both sides of the capture before scoring ink.
-    const before = await surface.page.evaluate(renderExpectedGlyphCells, requests);
-    const pixels = await captureNativeAreas(surface.app, native);
-    frames = pixels.map((png, index) => ({png, screen: areas[index]}));
-    const after = await surface.page.evaluate(renderExpectedGlyphCells, requests);
-    const references = before.map((reference, index) => (reference.valid ? after[index] : reference));
-    const {results} = await captureGlyphPixels(
-      (callback, panes) => surface.app.evaluate(callback, panes),
-      frames,
-      probes,
-      references
-    );
+    const captured = await captureTimedGlyphFrames(surface, probes);
+    frames = captured.frames;
+    const {results} = captured;
     return {frames, evidence: scorePaneMarkers(selections, results)};
   } catch (error) {
     if (!(error instanceof Error)) throw error;

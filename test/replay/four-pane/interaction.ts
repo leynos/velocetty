@@ -2,14 +2,14 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright';
-import {captureAreas, type Surface, type Area} from './captures';
+import {matchingProgressGlyphs, referenceProgress, type Banner, type CellRasterEvidence} from './dashboard-glyphs';
+import {captureAreas, type Surface} from './captures';
 import {cropDashboardBanner} from './geometry';
 import {hasMaterialRasterChange} from './presented';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import type {InstrumentHandle} from './telemetry';
 import type {PaneRegistration} from './observe';
 import type {SampleEvidence} from './sample-evidence';
-type Banner = {area: Area; columns: number; screenWidth: number; sliding: boolean; progressCells: readonly number[]};
 export type InteractionClock = Readonly<{now: () => number; sleep: (milliseconds: number) => Promise<void>}>;
 
 async function banner(instrument: InstrumentHandle, pane: PaneRegistration): Promise<Banner> {
@@ -17,31 +17,42 @@ async function banner(instrument: InstrumentHandle, pane: PaneRegistration): Pro
   if (!registeredPane) throw new Error(`Missing registered pane ${pane.index}`);
   const screen = await registeredPane.host.locator('.xterm-screen').boundingBox();
   if (!screen) throw new Error('No dashboard screen');
-  const {rows, columns, progressCells} = await registeredPane.host.evaluate((host) => {
-    const {term} = globalThis.fourPaneMount(host);
+  const {rows, columns, progressGlyphs, uid, generation} = await registeredPane.host.evaluate((host) => {
+    const {view, term} = globalThis.fourPaneMount(host);
     const buffer = term.buffer.active;
     // Each of the three keys starts a 300 ms slide on row 9 in the pinned registry.
     const line = buffer.getLine(buffer.viewportY + 9);
     if (!line) throw new Error('Missing dashboard line');
     const text = line.translateToString();
-    const progressCells = Array.from(text.matchAll(/[▉▊▋▌▍▎▏]/gu), (match) => match.index).filter(
-      (column) => column + 1 <= term.cols * 0.8
-    );
-    return {rows: term.rows, columns: term.cols, progressCells};
+    const progressGlyphs = Array.from(text.matchAll(/[▉▊▋▌▍▎▏]/gu), (match) => ({
+      column: match.index,
+      glyph: match[0]
+    })).filter(({column}) => column + 1 <= term.cols * 0.8);
+    return {
+      rows: term.rows,
+      columns: term.cols,
+      progressGlyphs,
+      uid: view.props?.uid ?? '',
+      generation: globalThis.fourPaneGeneration(view)
+    };
   });
+  const progressCells = progressGlyphs.map(({column}) => column);
   const crop = cropDashboardBanner(screen, rows, columns, progressCells);
   return {
     area: crop.area,
     columns,
+    rows,
     screenWidth: screen.width,
+    screenHeight: screen.height,
+    uid,
+    generation,
     sliding: crop.progressCells.length > 0,
-    progressCells: crop.progressCells
+    progressCells: crop.progressCells,
+    progressGlyphs: progressGlyphs.filter(({column}) => crop.progressCells.includes(column))
   };
 }
 
 const hash = (png: Buffer) => createHash('sha256').update(png).digest('hex');
-
-type CellRasterEvidence = {column: number; before: string; after: string};
 
 async function captureProgressCells(surface: Surface, beforePng: Buffer, afterPng: Buffer, after: Banner) {
   return surface.app.evaluate(
@@ -60,6 +71,8 @@ async function captureProgressCells(surface: Surface, beforePng: Buffer, afterPn
         return [
           {
             column,
+            width: rectangle.width,
+            height: rectangle.height,
             before: before.crop(rectangle).toBitmap().toString('base64'),
             after: after.crop(rectangle).toBitmap().toString('base64')
           }
@@ -83,7 +96,12 @@ export function rasterChangedCells(evidence: readonly CellRasterEvidence[]) {
 }
 
 /** Example: only changed raster cells at all expected progress glyphs confirm a visible slide. */
-export function observedChange(before: Banner, after: Banner, changedCells: readonly number[]) {
+export function observedChange(
+  before: Banner,
+  after: Banner,
+  changedCells: readonly number[],
+  matchedGlyphCells: readonly number[]
+) {
   const stable = isDeepStrictEqual(before.area, after.area);
   const stableGrid = before.columns === after.columns && before.screenWidth === after.screenWidth;
   return (
@@ -92,7 +110,7 @@ export function observedChange(before: Banner, after: Banner, changedCells: read
     !before.sliding &&
     after.sliding &&
     after.progressCells.length > 0 &&
-    after.progressCells.every((column) => changedCells.includes(column))
+    after.progressCells.every((column) => changedCells.includes(column) && matchedGlyphCells.includes(column))
   );
 }
 
@@ -128,12 +146,18 @@ async function captureSlide({
   clock: InteractionClock;
 }>) {
   const after = await banner(instrument, dashboard);
-  const [last] = await captureAreas(surface, [after.area]);
+  // The slide advances during screenshot encoding. Start both reads together
+  // and accept a cell only when the captured pixels agree with that reference.
+  const [references, [last]] = await Promise.all([
+    referenceProgress(surface, after, first),
+    captureAreas(surface, [after.area])
+  ]);
   const elapsed = clock.now() - begin;
   const rasterEvidence = await captureProgressCells(surface, first, last, after);
   const visibleChangedCells = rasterChangedCells(rasterEvidence);
-  const observed = elapsed <= 900 && observedChange(before, after, visibleChangedCells);
-  return {after, last, elapsed, visibleChangedCells, observed};
+  const matchedGlyphCells = matchingProgressGlyphs(references, rasterEvidence);
+  const observed = elapsed <= 900 && observedChange(before, after, visibleChangedCells, matchedGlyphCells);
+  return {after, last, elapsed, visibleChangedCells, matchedGlyphCells, observed};
 }
 
 async function pressDashboard(page: Page, dashboard: PaneRegistration, key: string, clock: InteractionClock) {
@@ -180,7 +204,7 @@ export async function interact({
     () => captureSlide({surface, instrument, dashboard, before, first, begin, clock}),
     () => clock.sleep(15)
   );
-  const {after, last, elapsed, visibleChangedCells, observed} = frame;
+  const {after, last, elapsed, visibleChangedCells, matchedGlyphCells, observed} = frame;
   await evidence.writeInputPair(step, first, last);
   return {
     step,
@@ -189,7 +213,7 @@ export async function interact({
     before: {...before, hash: hash(first)},
     after: {...after, hash: hash(last)},
     attempts,
-    progressEvidence: {expectedCells: after.progressCells, visibleChangedCells},
+    progressEvidence: {expectedCells: after.progressCells, visibleChangedCells, matchedGlyphCells},
     presentationMs: observed ? elapsed : null
   };
 }

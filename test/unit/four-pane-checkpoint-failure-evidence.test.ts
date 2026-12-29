@@ -65,21 +65,31 @@ function failure(label: string, attempts: number): FirstIncomplete {
       before: {
         area: {x: 1, y: 2, width: 300, height: 200},
         columns: 80,
+        rows: 24,
         screenWidth: 300,
+        screenHeight: 288,
+        uid: 'dashboard',
+        generation: 1,
         sliding: false,
         progressCells: [],
+        progressGlyphs: [],
         hash: `${label}-before`
       },
       after: {
         area: {x: 1, y: 2, width: 300, height: 200},
         columns: 80,
+        rows: 24,
         screenWidth: 300,
+        screenHeight: 288,
+        uid: 'dashboard',
+        generation: 1,
         sliding: true,
         progressCells: [12],
+        progressGlyphs: [{column: 12, glyph: '▉'}],
         hash: `${label}-after`
       },
       attempts: [{elapsed: 40, observed: false}],
-      progressEvidence: {expectedCells: [12], visibleChangedCells: []},
+      progressEvidence: {expectedCells: [12], visibleChangedCells: [], matchedGlyphCells: []},
       presentationMs: null
     }
   };
@@ -143,7 +153,7 @@ test('the run-scoped recorder writes every retry frame and state for only its fi
         source: 'input',
         before: '../input-3-before.png',
         after: '../input-3-after.png',
-        progressEvidence: {expectedCells: [12], visibleChangedCells: []}
+        progressEvidence: {expectedCells: [12], visibleChangedCells: [], matchedGlyphCells: []}
       },
       interaction: {key: '1', presentationMs: null}
     });

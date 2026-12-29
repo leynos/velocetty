@@ -1,7 +1,9 @@
 /** @file Check complete paired samples across active workloads within the observation budget. */
 import {createHash} from 'node:crypto';
-import {captureRasterCellPairs, type Surface, type RasterCellRequest, type RasterCellCapture} from './captures';
-import {capturePaneScreens, samplePanes} from './observe';
+import type {Surface} from './captures';
+import type {GlyphPixelCapture} from './glyph-capture';
+import {captureTimedGlyphFrames, samplePanes} from './observe';
+import type {SelectedGlyphProbe} from './selected-glyph';
 import type {interact, InteractionClock} from './interaction';
 import {
   retainOnlyIncompleteEvidence,
@@ -16,12 +18,13 @@ import {
   retainVerifiedPaneCheckpoints,
   terminalIdentityFailure,
   type AttemptedPanePresentationEvidence,
+  type PaneDeltaAssessment,
   type PaneCheckpointState,
   type PanePresentationEvidence,
   type WorkloadName
 } from './presented';
 
-const rasterCheckedPanes = [0, 1, 2] as const;
+const rasterCheckedPanes = [0, 1, 2, 3] as const;
 const workloadRasterWaitMs = 2500;
 
 type CheckpointRun = {
@@ -34,8 +37,10 @@ export type CheckpointPorts = Readonly<{
   clock: InteractionClock;
   retainFirstIncomplete: RetainFirstIncomplete;
   sample: () => Promise<PaneCheckpointState[]>;
-  captureFrames: () => Promise<Buffer[]>;
-  captureCells: (requests: readonly RasterCellRequest[]) => Promise<readonly RasterCellCapture[]>;
+  captureGlyphs: (
+    states: readonly PaneCheckpointState[],
+    checkpoints: readonly PaneDeltaAssessment[]
+  ) => Promise<Readonly<{frames: readonly Buffer[]; results: readonly GlyphPixelCapture[]}>>;
 }>;
 
 /** Example: checkpointPorts(run, clock, retain) binds the screen and buffer reads to one runtime. */
@@ -48,8 +53,36 @@ export function checkpointPorts(
     clock,
     retainFirstIncomplete,
     sample: () => samplePanes(surface.page),
-    captureFrames: () => capturePaneScreens(surface),
-    captureCells: (requests) => captureRasterCellPairs(surface, requests)
+    captureGlyphs: async (states, checkpoints) => {
+      const probes: SelectedGlyphProbe[] = checkpoints.flatMap((assessment) => {
+        if (assessment.status !== 'ready') return [];
+        const state = states.at(assessment.checkpoint.pane);
+        if (!state) return [];
+        return [
+          {
+            pane: assessment.checkpoint.pane,
+            workload: assessment.checkpoint.workload,
+            uid: state.uid,
+            generation: state.generation,
+            marker: assessment.checkpoint.witness,
+            row: assessment.checkpoint.row,
+            column: assessment.checkpoint.column,
+            columns: state.cols,
+            rows: state.rows
+          }
+        ];
+      });
+      try {
+        const captured = await captureTimedGlyphFrames(surface, probes);
+        return {frames: captured.frames.map(({png}) => png), results: captured.results};
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        return {
+          frames: [],
+          results: probes.map((probe) => ({pane: probe.pane, valid: false, cells: [], frameSha256: null, reason}))
+        };
+      }
+    }
   };
 }
 
@@ -59,9 +92,10 @@ async function captureCheckpoint(input: CheckpointRun, ports: CheckpointPorts) {
   const deltas = rasterCheckedPanes.map((pane) =>
     inspectPaneDelta(paneStateAt(before, pane), paneStateAt(after, pane), pane)
   );
-  const afterFrames = await ports.captureFrames();
+  const glyphs = await ports.captureGlyphs(after, deltas);
+  const afterFrames = [...glyphs.frames];
   const dashboardIdentityFailure = terminalIdentityFailure(paneStateAt(before, 3), paneStateAt(after, 3));
-  const evidence = await presentedCheckpointEvidence(input, deltas, afterFrames, ports.captureCells);
+  const evidence = presentedCheckpointEvidence(deltas, glyphs.results, input.response);
   if (dashboardIdentityFailure) {
     const dashboard = evidence.findIndex((item) => item.pane === 3);
     const item = evidence.at(dashboard);
@@ -127,7 +161,15 @@ export async function waitForWorkloadRasterChanges(initial: CheckpointRun, ports
   const checkpointAttempts: CheckpointFailureAttempt[] = [];
   let presentedCheckpoints: AttemptedPanePresentationEvidence[] = [];
   let attempt = 0;
-  for (;;) {
+  const finish = async (afterState: PaneCheckpointState[]) => {
+    await retainOnlyIncompleteEvidence({
+      presentedCheckpoints,
+      failure: {attempts: checkpointAttempts, rasterAttempts, interaction: initial.response},
+      retain: retainFirstIncomplete
+    });
+    return {afterState, presentedCheckpoints, rasterAttempts};
+  };
+  while (attempt === 0 || clock.now() - start < workloadRasterWaitMs) {
     const checkpoint = await captureCheckpoint(input, ports);
     const {after, afterFrames, invalid} = checkpoint;
     attempt++;
@@ -150,18 +192,12 @@ export async function waitForWorkloadRasterChanges(initial: CheckpointRun, ports
     // Keep the single dashboard observation while checking the other workloads independently.
     const settled = pending.every((pane) => pane === 3);
     const finished = sampleInvalid || settled;
-    if (finished || elapsedMs >= workloadRasterWaitMs) {
-      await retainOnlyIncompleteEvidence({
-        presentedCheckpoints,
-        failure: {attempts: checkpointAttempts, rasterAttempts, interaction: initial.response},
-        retain: retainFirstIncomplete
-      });
-      return {afterState: after, presentedCheckpoints, rasterAttempts};
-    }
+    if (finished || elapsedMs >= workloadRasterWaitMs) return finish(after);
     // Retry only reads within this sample; the caller's one input is never repeated.
     input = {response: initial.response, before: after, beforeFrames: afterFrames};
     await clock.sleep(40);
   }
+  return finish(input.before);
 }
 
 function emptyPane(): PaneCheckpointState {
@@ -176,46 +212,45 @@ function incompletePaneEvidence(pane: number, workload: WorkloadName, reason: st
   return {pane, workload, status: 'incomplete', marker: '', expectedCells: [], confirmedCells: [], reason};
 }
 
-async function presentedCheckpointEvidence(
-  {before, beforeFrames, response}: CheckpointRun,
-  deltas: ReturnType<typeof inspectPaneDelta>[],
-  afterFrames: Buffer[],
-  captureCells: CheckpointPorts['captureCells']
-): Promise<PanePresentationEvidence[]> {
-  const requests = deltas.flatMap((assessment) => {
-    if (assessment.status !== 'ready') return [];
-    const {pane, cells} = assessment.checkpoint;
-    const priorState = before.at(pane);
-    const priorFrame = beforeFrames.at(pane);
-    const currentFrame = afterFrames.at(pane);
-    if (!priorState) return [];
-    if (!priorFrame || !currentFrame) return [];
-    return [
-      {
-        pane,
-        before: priorFrame,
-        after: currentFrame,
-        columns: priorState.cols,
-        rows: priorState.rows,
-        cells
-      }
-    ];
-  });
-  const captures = await captureCells(requests);
+function presentedCheckpointEvidence(
+  deltas: readonly PaneDeltaAssessment[],
+  captures: readonly GlyphPixelCapture[],
+  response: CheckpointRun['response']
+): PanePresentationEvidence[] {
   const observed = deltas.map((assessment) => {
     if (assessment.status !== 'ready') {
       return incompletePaneEvidence(assessment.pane, assessment.workload, assessment.reason);
     }
     const capture = captures.find(({pane}) => pane === assessment.checkpoint.pane);
-    if (!capture?.valid) return assessPaneRaster(assessment.checkpoint, []);
+    if (!capture) {
+      return incompletePaneEvidence(
+        assessment.checkpoint.pane,
+        assessment.checkpoint.workload,
+        'Glyph capture result missing for a ready pane checkpoint'
+      );
+    }
+    if (!capture.valid) {
+      return incompletePaneEvidence(
+        assessment.checkpoint.pane,
+        assessment.checkpoint.workload,
+        capture.reason ?? 'Glyph capture failed without a reason'
+      );
+    }
     return assessPaneRaster(assessment.checkpoint, capture.cells);
   });
-  observed.push(
-    assessDashboardRaster({
-      presentationMs: response.presentationMs,
-      expectedCells: response.progressEvidence.expectedCells,
-      visibleChangedCells: response.progressEvidence.visibleChangedCells
-    })
-  );
-  return observed;
+  const dashboardGlyphs = observed.find(({pane}) => pane === 3);
+  const dashboard = assessDashboardRaster({
+    presentationMs: response.presentationMs,
+    expectedCells: response.progressEvidence.expectedCells,
+    visibleChangedCells: response.progressEvidence.visibleChangedCells,
+    matchedGlyphCells: response.progressEvidence.matchedGlyphCells,
+    confirmedGlyphCells: dashboardGlyphs?.confirmedCells ?? []
+  });
+  return [
+    ...observed.filter(({pane}) => pane !== 3),
+    {
+      ...dashboard,
+      reason: dashboard.status === 'verified' ? null : (dashboardGlyphs?.reason ?? dashboard.reason)
+    }
+  ];
 }

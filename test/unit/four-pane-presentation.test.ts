@@ -1,7 +1,9 @@
-/** @file Prove per-pane raster checks reject swapped, stale, blank, and wrong content. */
+/** @file Prove timed pane raster checks reject wrong glyphs and incomplete evidence. */
 import {expect, test} from 'bun:test';
 
-import {beforePanes, afterPanes, pixels} from '../testUtils/four-pane-raster';
+import {beforePanes, afterPanes} from '../testUtils/four-pane-raster';
+import {hasVisibleRasterInk} from '../replay/four-pane/presented';
+import type {CapturedGlyphCell} from '../replay/four-pane/glyph-mask';
 import {rasterCellArea} from '../replay/four-pane/captures';
 import {readPngDimensions} from '../replay/four-pane/raster-geometry';
 import {
@@ -12,8 +14,7 @@ import {
   requireCompletePresentedCheckpoints,
   terminalIdentityFailure,
   type PaneCheckpointState,
-  type PaneCheckpoint,
-  type RasterCellPixels
+  type PaneCheckpoint
 } from '../replay/four-pane/presented';
 
 const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
@@ -24,22 +25,37 @@ function paneAt(panes: readonly PaneCheckpointState[], index: number) {
   return pane;
 }
 
-function evidenceFor(checkpoint: PaneCheckpoint) {
-  return checkpoint.cells.map(
-    (cell): RasterCellPixels => ({
-      pane: checkpoint.pane,
-      ...cell,
-      before: pixels(false),
-      after: pixels(true)
-    })
-  );
+function glyphCell(glyph: string, actualGlyph = glyph, row = 0, column = 0): CapturedGlyphCell {
+  const width = 8;
+  const height = 8;
+  const makePixels = (value: string, alpha: boolean) => {
+    const pixels = Buffer.alloc(width * height * 4);
+    const seed = value.codePointAt(0) ?? 0;
+    for (let bit = 0; bit < 8; bit++) {
+      if ((seed & (1 << bit)) === 0) continue;
+      const offset = bit * 4;
+      if (alpha) pixels[offset + 3] = 255;
+      else pixels.fill(255, offset, offset + 3);
+    }
+    return pixels.toString('base64');
+  };
+  return {
+    row,
+    column,
+    glyph,
+    width,
+    height,
+    expected: makePixels(glyph, true),
+    actual: makePixels(actualGlyph, false)
+  };
 }
 
-function assessRasterVariant(pane: number, transform: (cell: RasterCellPixels) => RasterCellPixels) {
-  const delta = inspectPaneDelta(paneAt(beforePanes, pane), paneAt(afterPanes, pane), pane);
-  if (delta.status !== 'ready') throw new Error('Expected a changing workload witness');
-  const evidence = evidenceFor(delta.checkpoint).map((cell) => transform(cell));
-  return assessPaneRaster(delta.checkpoint, evidence);
+function evidenceFor(checkpoint: PaneCheckpoint) {
+  return checkpoint.cells.map(({row, column}) => {
+    const glyph = [...checkpoint.witness][column - checkpoint.column];
+    if (!glyph) throw new Error('Missing witness glyph in fixture');
+    return glyphCell(glyph, glyph, row, column);
+  });
 }
 
 test('matching pane-specific buffer changes have visible raster cells', () => {
@@ -53,7 +69,9 @@ test('matching pane-specific buffer changes have visible raster cells', () => {
   const dashboard = assessDashboardRaster({
     presentationMs: 120,
     expectedCells: [6, 7, 8],
-    visibleChangedCells: [6, 7, 8]
+    visibleChangedCells: [6, 7, 8],
+    matchedGlyphCells: [6, 7, 8],
+    confirmedGlyphCells: [6, 7, 8].map((column) => ({row: 9, column}))
   });
   expect([...results, dashboard].map(({status}) => status)).toEqual(['verified', 'verified', 'verified', 'verified']);
   expect(() => requireCompletePresentedCheckpoints([...results, dashboard])).not.toThrow();
@@ -167,21 +185,32 @@ test('swapped pane states and raster evidence cannot satisfy another pane checkp
 
   const correct = inspectPaneDelta(paneAt(beforePanes, 0), paneAt(afterPanes, 0), 0);
   if (correct.status !== 'ready') throw new Error('Expected a changing recap witness');
-  const wrongPaneEvidence = evidenceFor(correct.checkpoint).map((cell) => ({...cell, pane: 1}));
+  const wrongPaneEvidence = evidenceFor(correct.checkpoint).map((cell) => glyphCell('W', 'W', cell.row, cell.column));
   expect(assessPaneRaster(correct.checkpoint, wrongPaneEvidence).status).toBe('incomplete');
 });
 
-test('stale raster cells do not confirm changed terminal cells', () => {
-  const result = assessRasterVariant(2, (cell) => ({...cell, before: pixels(true), after: pixels(true)}));
-  expect(result).toMatchObject({
+test('visible changed pixels depicting the wrong glyph fail the timed checkpoint', () => {
+  const delta = inspectPaneDelta(paneAt(beforePanes, 1), paneAt(afterPanes, 1), 1);
+  if (delta.status !== 'ready') throw new Error('Expected a changing timer witness');
+  const evidence = evidenceFor(delta.checkpoint).map((cell) => glyphCell(cell.glyph, 'W', cell.row, cell.column));
+  expect(evidence.every(({actual}) => hasVisibleRasterInk(actual))).toBe(true);
+  expect(assessPaneRaster(delta.checkpoint, evidence)).toMatchObject({
     status: 'incomplete',
-    reason: 'Captured raster did not change at a changed buffer cell'
+    reason: expect.stringContaining('does not match')
   });
 });
 
-test('blank captured cells are incomplete even when their pixels changed', () => {
-  const result = assessRasterVariant(1, (cell) => ({...cell, before: pixels(true), after: pixels(false)}));
-  expect(result).toMatchObject({status: 'incomplete', reason: 'Changed buffer cell is blank in the captured raster'});
+test('a matching reference is rejected when an alternative glyph scores as well', () => {
+  const delta = inspectPaneDelta(paneAt(beforePanes, 1), paneAt(afterPanes, 1), 1);
+  if (delta.status !== 'ready') throw new Error('Expected a changing timer witness');
+  const evidence = evidenceFor(delta.checkpoint).map((cell) => ({
+    ...cell,
+    alternatives: [cell.expected]
+  }));
+  expect(assessPaneRaster(delta.checkpoint, evidence)).toMatchObject({
+    status: 'incomplete',
+    reason: expect.stringContaining('does not match')
+  });
 });
 
 test('a changed but mismatched workload marker remains incomplete', () => {
@@ -235,10 +264,26 @@ test('captured PNG dimensions are read only from a valid image header', () => {
 for (const [scenario, override] of [
   ['missing timing', {presentationMs: null}],
   ['empty target', {expectedCells: []}],
-  ['partial progress', {visibleChangedCells: [6, 7]}]
+  ['partial progress', {visibleChangedCells: [6, 7]}],
+  ['missing glyph match', {matchedGlyphCells: [6, 7]}],
+  [
+    'unverified terminal glyph',
+    {
+      confirmedGlyphCells: [
+        {row: 9, column: 6},
+        {row: 9, column: 7}
+      ]
+    }
+  ]
 ] as const) {
   test(`dashboard rejects ${scenario}`, () => {
-    const complete = {presentationMs: 120, expectedCells: [6, 7, 8], visibleChangedCells: [6, 7, 8]};
+    const complete = {
+      presentationMs: 120,
+      expectedCells: [6, 7, 8],
+      visibleChangedCells: [6, 7, 8],
+      matchedGlyphCells: [6, 7, 8],
+      confirmedGlyphCells: [6, 7, 8].map((column) => ({row: 9, column}))
+    };
     const verdict = assessDashboardRaster({...complete, ...override});
     expect(verdict).toMatchObject({
       status: 'incomplete',

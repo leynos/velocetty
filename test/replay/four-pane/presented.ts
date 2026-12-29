@@ -1,6 +1,8 @@
 /** @file Match changing pane content with independent captured raster cells. */
 import {workloadMarkers, workloadNames} from './qualification';
 
+export {assessPaneRaster} from './presented-glyphs';
+
 export type PaneCheckpointState = {
   uid: string;
   generation: number;
@@ -20,6 +22,7 @@ export type PaneCheckpoint = Readonly<{
   workload: (typeof workloadNames)[number];
   marker: string;
   witness: string;
+  column: number;
   row: number;
   cells: readonly RasterCellPosition[];
 }>;
@@ -167,6 +170,12 @@ function changedCellPositions(before: WitnessMatch, after: WitnessMatch): Raster
   return changed;
 }
 
+function introducedCells(after: WitnessMatch): RasterCellPosition[] {
+  return [...after.text].flatMap((glyph, offset) =>
+    glyph === ' ' ? [] : [{row: after.row, column: after.column + offset}]
+  );
+}
+
 function decodePixels({encoded}: EncodedPixelInput) {
   const pixels = Buffer.from(encoded, 'base64');
   return pixels.length > 0 && pixels.length % 4 === 0 ? pixels : null;
@@ -275,14 +284,16 @@ export function inspectPaneDelta(
   if (!marker) return incomplete({pane, workload, reason: `Expected ${workload} marker is missing`});
 
   const previousWitness = matchWitness(previousLines, witnessPattern);
-  if (!previousWitness) {
+  if (!previousWitness && pane !== 3) {
     return incomplete({pane, workload, reason: `No visible ${workload} content witness`, retryable: true});
   }
   const currentWitness = matchWitness(currentLines, witnessPattern);
   if (!currentWitness) {
     return incomplete({pane, workload, reason: `No visible ${workload} content witness`, retryable: true});
   }
-  const cells = changedCellPositions(previousWitness, currentWitness);
+  const cells = previousWitness
+    ? changedCellPositions(previousWitness, currentWitness)
+    : introducedCells(currentWitness);
   if (cells.length === 0) {
     return incomplete({pane, workload, reason: `No changing ${workload} marker cells`, retryable: true});
   }
@@ -294,6 +305,7 @@ export function inspectPaneDelta(
       workload,
       marker,
       witness: currentWitness.text,
+      column: currentWitness.column,
       row: currentWitness.row,
       cells
     }
@@ -312,64 +324,27 @@ function result({checkpoint, status, confirmedCells, reason}: PaneRasterResultIn
   };
 }
 
-/** Require each changing buffer cell to have matching visible captured pixels. */
-export function assessPaneRaster(checkpoint: PaneCheckpoint, evidence: readonly RasterCellPixels[]) {
-  if (checkpoint.cells.length === 0) {
-    return result({checkpoint, status: 'incomplete', confirmedCells: [], reason: 'No changed buffer cells to verify'});
-  }
-  const cells = new Map(evidence.map((cell) => [`${cell.pane}:${cell.row}:${cell.column}`, cell]));
-  const confirmedCells: RasterCellPosition[] = [];
-  for (const expected of checkpoint.cells) {
-    const measured = cells.get(`${checkpoint.pane}:${expected.row}:${expected.column}`);
-    if (!measured)
-      return result({
-        checkpoint,
-        status: 'incomplete',
-        confirmedCells,
-        reason: 'Missing raster measurement for a changed cell'
-      });
-    if (!hasVisibleRasterInk(measured.after)) {
-      return result({
-        checkpoint,
-        status: 'incomplete',
-        confirmedCells,
-        reason: 'Changed buffer cell is blank in the captured raster'
-      });
-    }
-    if (!hasMaterialRasterChange(measured.before, measured.after)) {
-      return result({
-        checkpoint,
-        status: 'incomplete',
-        confirmedCells,
-        reason: 'Captured raster did not change at a changed buffer cell'
-      });
-    }
-    confirmedCells.push(expected);
-  }
-  if (confirmedCells.length !== checkpoint.cells.length) {
-    return result({
-      checkpoint,
-      status: 'incomplete',
-      confirmedCells,
-      reason: 'Raster cells do not match the buffer checkpoint'
-    });
-  }
-  return result({checkpoint, status: 'verified', confirmedCells, reason: null});
-}
-
 /** Turn the existing dashboard glyph observation into the fourth pane result. */
 export function assessDashboardRaster(evidence: {
   presentationMs: number | null;
   expectedCells: readonly number[];
   visibleChangedCells: readonly number[];
+  matchedGlyphCells: readonly number[];
+  confirmedGlyphCells: readonly RasterCellPosition[];
 }) {
   const cells = evidence.expectedCells.map((column) => ({row: dashboardProgressRow, column}));
-  const confirmedCells = cells.filter((cell) => evidence.visibleChangedCells.includes(cell.column));
+  const confirmedCells = cells.filter(
+    (cell) =>
+      evidence.visibleChangedCells.includes(cell.column) &&
+      evidence.matchedGlyphCells.includes(cell.column) &&
+      evidence.confirmedGlyphCells.some((confirmed) => confirmed.row === cell.row && confirmed.column === cell.column)
+  );
   const checkpoint: PaneCheckpoint = {
     pane: 3,
     workload: workloadNames[3],
     marker: 'EffectRegistry Demo',
     witness: 'status progress glyphs',
+    column: 0,
     row: dashboardProgressRow,
     cells
   };
