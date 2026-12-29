@@ -6,7 +6,7 @@
  */
 import {listInstalledFonts} from './atlas-fonts';
 import {atlasEvidence} from './atlas-evidence';
-import {compareReference, runTrial, type Turnover} from './atlas-trial';
+import {compareReference, fallbackReferenceRenderer, runTrial, type Turnover} from './atlas-trial';
 import {parseProbeArguments, runProbe, filmstripLaunch} from './launch';
 
 async function main() {
@@ -22,8 +22,8 @@ async function main() {
   );
   if (options.renderer !== 'webgl') return;
   const observed = measured;
-  if (!observed) throw new Error('Missing fallback observations');
-  const renderer = options.revision === '6.0' ? 'dom' : 'canvas';
+  if (!observed?.fallback) throw new Error('Missing fallback observations');
+  const renderer = fallbackReferenceRenderer(options.revision, observed.fallback.initial.actual);
   const destination = `${options.destination}-fallback-reference`;
   await runProbe(
     {...options, renderer, destination},

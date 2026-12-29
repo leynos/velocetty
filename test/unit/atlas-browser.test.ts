@@ -10,9 +10,19 @@ import {observeAtlasEvents, stopObserving} from '../replay/atlas-observer';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {atlasWindow} from '../testUtils/atlas-window';
-import {compareReference, turnover} from '../replay/atlas-trial';
+import {compareReference, fallbackReferenceRenderer, turnover} from '../replay/atlas-trial';
 import {glyphCycle, glyphPage} from '../replay/glyphs';
 import {cropGlyphs, inactiveRenderer} from '../replay/atlas-queries';
+
+test('selects a reference for the measured fallback within each xterm generation', () => {
+  expect(fallbackReferenceRenderer('5.3', 'canvas')).toBe('canvas');
+  expect(fallbackReferenceRenderer('5.5', 'canvas')).toBe('canvas');
+  expect(fallbackReferenceRenderer('5.5', 'dom')).toBe('dom');
+  expect(fallbackReferenceRenderer('6.0', 'dom')).toBe('dom');
+  expect(() => fallbackReferenceRenderer('5.3', 'dom')).toThrow('must be canvas');
+  expect(() => fallbackReferenceRenderer('6.0', 'canvas')).toThrow('must be dom');
+  expect(() => fallbackReferenceRenderer('5.5', 'webgl')).toThrow('must be Canvas or DOM');
+});
 
 function cropApp(width: number, height: number) {
   const crops: Rectangle[] = [];
@@ -157,7 +167,7 @@ for (const renderer of ['webgl', 'dom', 'canvas'] as const) {
   });
 }
 
-test('turnover waits for pool handoff before each fallback and restores before measurement', async () => {
+test('turnover releases the slot before expecting reacquisition for a second fallback', async () => {
   const trial = atlasWindow();
   const result = await turnover(trial);
   expect(trial.events).toEqual([
@@ -168,6 +178,8 @@ test('turnover waits for pool handoff before each fallback and restores before m
     'capture',
     glyphPage(1),
     glyphPage(0),
+    'Control+Shift+W',
+    'Control+Shift+E',
     'reacquired',
     'yielded',
     'capture',

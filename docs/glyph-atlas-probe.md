@@ -7,15 +7,21 @@ the suffix `-fallback-reference`.
 
 ```bash
 xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/webgl" packaged "$APP" webgl 6.0
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/webgl-5-5" packaged "$APP" webgl 5.5
 xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/dom" packaged "$APP" dom 6.0 --stress
 ```
 
-Use the matching revision (`5.3`, `5.5` or `6.0`). Choose `canvas` for the
-earlier Canvas fallback. For a development build, replace `packaged "$APP"` with
-`"$ENTRY" "$ELECTRON"`. The short case runs two cycles and `--stress` runs
-ten. The launcher uses a disposable profile, a sleeping shell, a one-context
-pool and SwiftShader. Direct xterm writes isolate painting from pseudo-terminal
-delivery.
+Use the matching revision (`5.3`, `5.5` or `6.0`). The reference renderer must
+be Canvas for 5.3 and DOM for 6.0. For 5.5, the probe selects Canvas or DOM
+from the mounted fallback it observes after WebGL yields its slot. This covers
+both the #418 Canvas build and the #423 DOM fallback build without inferring
+their fallback from the xterm version. For a development build, replace
+`packaged "$APP"` with `"$ENTRY" "$ELECTRON"`. The short case runs two cycles
+and `--stress` runs ten. The launcher uses a disposable profile, a sleeping
+shell, a one-context pool and SwiftShader. Direct xterm writes isolate painting
+from pseudo-terminal delivery. Between fallback samples, the probe closes the
+split to release its context slot, lets the original pane reacquire WebGL, then
+opens a fresh split. A passive retry cannot evict the current slot owner.
 
 ## Font prerequisites
 

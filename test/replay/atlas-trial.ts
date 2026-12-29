@@ -4,18 +4,40 @@
  * stays under observation through the split, fallback and restoration.
  */
 import {rejectStale, verifyEnvironment, verifyFallback, verifyMemory, verifyState} from './atlas-checks';
-import {awaitFallback, establish, matchGrid, obscure, paint} from './atlas-commands';
+import {establish, matchGrid, obscure, paint} from './atlas-commands';
 import {observeAtlasEvents, stopObserving} from './atlas-observer';
 import type {AtlasEvidence} from './atlas-evidence';
 import {fontPorts, mountMeasureAndRemoveSamples, type ListFontFiles, type Environment} from './atlas-fonts';
-import {atlasReader, cropGlyphs, snapshot, readWorkingSets, type AtlasState, type AtlasReader} from './atlas-queries';
+import {
+  atlasReader,
+  cropGlyphs,
+  inactiveRenderer,
+  snapshot,
+  readWorkingSets,
+  type AtlasState,
+  type AtlasReader
+} from './atlas-queries';
 import {digest} from './digest';
 import {atlasSweep, expectedGlyphs, glyphCycle, glyphPage, verifyNaturalTurnover, verifyReturn} from './glyphs';
+import {waitForCondition} from '../e2e/terminal-restore-probe';
+import type {Renderer, Revision} from './filmstrip';
 import type {Probe} from './launch';
 import {openSplit} from './surfaces';
 
 type Trial = Readonly<{probe: Probe; reader: AtlasReader; evidence: AtlasEvidence}>;
 export type Turnover = Awaited<ReturnType<typeof runTrial>>;
+
+/** Example: a measured 5.5 DOM fallback selects a DOM reference even though Canvas remains supported. */
+export function fallbackReferenceRenderer(revision: Revision, actual: Renderer): Renderer {
+  const required = {'5.3': 'canvas', '5.5': undefined, '6.0': 'dom'}[revision];
+  if (required && actual !== required) {
+    throw new Error(`xterm.js ${revision} fallback must be ${required}, observed ${actual}`);
+  }
+  if (revision === '5.5' && actual === 'webgl') {
+    throw new Error('xterm.js 5.5 fallback must be Canvas or DOM, observed WebGL');
+  }
+  return actual;
+}
 
 /** Example: captureAndPersist(trial, 'fallback', true) persists the inactive pane before checks. */
 export async function captureAndPersist(
@@ -38,6 +60,18 @@ async function captureSplitAndPersist({probe, evidence, reader}: Trial, name: st
   await evidence.report(name, result);
   await evidence.png(`${name}-glyphs`, crop);
   return result;
+}
+
+type SplitState = Awaited<ReturnType<typeof captureSplitAndPersist>>;
+type RestoreSplit = () => Promise<void>;
+type FallbackCapture = Readonly<{initial: SplitState; returned: SplitState; restore: RestoreSplit}>;
+
+async function waitForFallback(page: Probe['page']) {
+  await waitForCondition(
+    async () => (await inactiveRenderer(page)) !== 'webgl',
+    20_000,
+    'Original did not enter fallback while capacity was occupied'
+  );
 }
 
 async function observe<T>(probe: Probe, evidence: AtlasEvidence, work: (trial: Trial) => Promise<T>) {
@@ -74,17 +108,21 @@ export async function compareReference(
   });
 }
 
-async function captureFallback(trial: Trial) {
+async function captureFallback(trial: Trial, restore: RestoreSplit): Promise<FallbackCapture> {
   const {page} = trial.probe;
-  await awaitFallback(page);
+  await waitForFallback(page);
   const initial = await captureSplitAndPersist(trial, 'fallback');
 
   await paint(page, glyphPage(1));
   await paint(page, glyphPage(0));
-  await awaitFallback(page);
+  // Passive retries cannot evict the visible split's owner. Close it so the
+  // original pane can reacquire before asking a fresh split to force fallback.
+  await restore();
+  const restoreAgain = await obscure(trial.probe);
+  await waitForFallback(page);
   const returned = await captureSplitAndPersist(trial, 'fallback-return');
 
-  return {initial, returned};
+  return {initial, returned, restore: restoreAgain};
 }
 
 /** Example: await turnover(trial) saves the restored frame before checking its renderer and pixels. */
@@ -92,8 +130,13 @@ export async function turnover(trial: Trial) {
   const {probe, evidence} = trial;
   const before = await captureAndPersist(trial, 'before-hide');
   verifyState(before, probe.actual);
-  const restore = await obscure(probe);
-  const fallback = probe.actual === 'webgl' ? await captureFallback(trial) : null;
+  let restore = await obscure(probe);
+  let fallback: Readonly<{initial: SplitState; returned: SplitState}> | null = null;
+  if (probe.actual === 'webgl') {
+    const captured = await captureFallback(trial, restore);
+    fallback = {initial: captured.initial, returned: captured.returned};
+    restore = captured.restore;
+  }
   await restore();
   const restored = await captureAndPersist(trial, 'before-repaint');
   const observed = {before, fallback, restored, artifact: probe.build.artifact.sha256};
