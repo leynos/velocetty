@@ -933,6 +933,14 @@
           "strikethrough": false
         }
       ]
+    },
+    {
+      "name": "device-string-open",
+      "rows": ["PRE"]
+    },
+    {
+      "name": "device-string-end",
+      "rows": ["PREPOST"]
     }
   ],
   "screens": {

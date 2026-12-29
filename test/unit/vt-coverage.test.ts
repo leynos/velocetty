@@ -43,3 +43,19 @@ test('replay verification catches a lost SGR attribute or colour', () => {
 
   expect(() => verifyFrames({'0': expected, '120': observation, '960': expected})).toThrow();
 });
+
+for (const rate of ['0', '120', '960'] as const) {
+  for (const [name, incorrect] of [
+    ['device-string-open', 'PRErEM1'],
+    ['device-string-end', 'PRErEM1POST'],
+    ['device-string-end', 'PRE']
+  ] as const) {
+    test(`verifyFrames rejects ${incorrect} at ${name} and rate ${rate}`, () => {
+      const observed = reports();
+      const frame = observed[rate].find((item) => item.name === name);
+      if (!frame) throw new Error('Missing device string checkpoint');
+      frame.rows[0] = incorrect;
+      expect(() => verifyFrames(observed)).toThrow();
+    });
+  }
+}

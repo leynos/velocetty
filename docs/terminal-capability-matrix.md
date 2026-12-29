@@ -27,17 +27,24 @@ reply after writing a small independent sequence unpaced, at 120 bytes per
 second and at 960 bytes per second. The harness saves all replies in
 `cursor.json` before comparing them with the pinned expectations.
 
-The pinned alternative to Kermit's `torture.vt` is the original twelve-frame
+The pinned alternative to Kermit's `torture.vt` is the original fourteen-frame
 arrow sequence in `test/replay/vt-frames.ts`. It avoids redistributing artwork
 with unclear licensing. At each rate the driver feeds the same bytes directly
 to the parser in batches of up to one sixtieth of a second. It compares the
 contents of all visible rows after every write callback that ends a frame. The
 checkpoints cover insertion, DEC graphics, erase, relative origin, scrolling
-within margins, line wrap, double width and both halves of double height. The
-final frame checks bold, italic, underline, inverse, strike and both RGB
-colours on one cell. The buffer exposes text and attributes but no
-double-height row flag. The harness saves `frames.json` before checking the
-result.
+within margins, line wrap, double width and both halves of double height. One
+frame checks bold, italic, underline, inverse, strike and both RGB colours on
+one cell. The buffer exposes text and attributes but no double-height row flag.
+The harness saves `frames.json` before checking the result.
+
+The last two frames check the device control string boundary used in
+`torture.vt`. The first writes `PRE`, opens the string with `ESC P`, sends
+`rEM1` and stops after the first byte of the string terminator. Only `PRE` may
+be visible. The next write completes the terminator with a backslash and adds
+`POST`. The row must read `PREPOST`. This tests payload suppression and
+resumption across writes. It does not test GIGI graphics or reproduce the
+original animation's artwork, timings or full sequence order.
 
 ## Live screen checkpoints
 
@@ -81,7 +88,7 @@ per build. Timing and timestamps are omitted.
 | Capability                                | 5.3    | 5.5    | 6.0   |
 | ----------------------------------------- | ------ | ------ | ----- |
 | Renderer with WebGL disabled              | Canvas | Canvas | DOM   |
-| Intermediate cell checks across all rates | 36/36  | 36/36  | 36/36 |
+| Intermediate cell checks across all rates | 42/42  | 42/42  | 42/42 |
 | DECRQCRA reply within one second          | None   | None   | None  |
 | Double-width line wraps after 40 columns  | No     | No     | No    |
 | Narrow width differences against wcwidth  | 5/12   | 0/12   | 0/12  |

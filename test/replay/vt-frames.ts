@@ -80,7 +80,10 @@ export const frames = [
     bytes: `\x1B[2J\x1B[H${blinkCombinations.map(({bytes}) => bytes).join('')}`,
     rows: ['ABCDEFGHIJKLMNOP'],
     cells: blinkCombinations.map(({cell}) => cell)
-  }
+  },
+  // Split ST across writes so that even the unpaced replay crosses a parser boundary.
+  {name: 'device-string-open', bytes: '\x1B[0m\x1B[2J\x1B[HPRE\x1BPrEM1\x1B', rows: ['PRE']},
+  {name: 'device-string-end', bytes: '\\POST', rows: ['PREPOST']}
 ];
 
 type BrowserCellPosition = Pick<ExpectedCell, 'row' | 'column'>;
