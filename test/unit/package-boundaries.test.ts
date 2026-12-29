@@ -1,6 +1,6 @@
 /** @file Check package rules, symbolic links, cycles and shared source identity. */
 import {spawnSync} from 'node:child_process';
-import {link, mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
+import {link, mkdtemp, mkdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -226,7 +226,7 @@ test(
       const result = runChecker(root);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Conflicting hard-link source extensions');
-      expect(result.stderr).toContain(diagnosticField(conflicting));
+      expect(result.stderr).toContain(diagnosticField(await realpath(conflicting)));
       if (process.platform !== 'win32') expect(result.stderr).not.toContain(conflicting);
     } finally {
       await rm(root, {recursive: true, force: true});
@@ -364,7 +364,11 @@ test(
       const result = runChecker(root);
       expect(result.status).toBe(1);
       const separator = process.platform === 'win32' ? String.raw`\\` : '/';
-      expect(result.stderr).toContain(['lib', 'command-dispatch', 'nested', 'file.ts: react'].join(separator));
+      const file = ['lib', 'command-dispatch', 'nested', 'file.ts'].join(separator);
+      expect(result.stderr.trim().split('\n')).toEqual([
+        'Package boundary violations found:',
+        `- [the dispatcher core must not import React] ${file}: react`
+      ]);
     } finally {
       await rm(root, {recursive: true, force: true});
     }
