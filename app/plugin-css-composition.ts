@@ -1,4 +1,9 @@
-/** @file Adapt the application snapshot to the shared IPC and remote query. */
+/**
+ * @file Adapt plug-in CSS snapshots for renderer delivery, IPC and remote queries.
+ * createPluginCssReaders wraps inspection and reportRuntimeDecorations from
+ * plugin-css-advice.ts. createRendererConfigCommand uses app/plugins.ts decoration
+ * for deliverRendererConfig in lib/utils/config.ts. createRemoteCssBinding shares the reader.
+ */
 import type {configOptions} from '@shared/types/config';
 import type {IpcCommands} from '@shared/types/common';
 import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';

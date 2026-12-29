@@ -1,4 +1,5 @@
-/** @file Verify warnings from the decoration delivered to each renderer profile. */
+/** @file Check profile-specific CSS delivery, warning replacement, observer failures,
+ * redacted metrics and subscription disposal across renderer reloads. */
 import {EventEmitter} from 'node:events';
 import {subscribeToConfig} from '../../lib/utils/config-subscription';
 import {deliverProfile, getElectronRemoteApi} from '../../lib/utils/remote-plugins';
