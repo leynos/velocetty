@@ -27,7 +27,7 @@ reply after writing a small independent sequence unpaced, at 120 bytes per
 second and at 960 bytes per second. The harness saves all replies in
 `cursor.json` before comparing them with the pinned expectations.
 
-The pinned alternative to Kermit's `torture.vt` is the original fourteen-frame
+The pinned alternative to Kermit's `torture.vt` is the original sixteen-frame
 arrow sequence in `test/replay/vt-frames.ts`. It avoids redistributing artwork
 with unclear licensing. At each rate the driver feeds the same bytes directly
 to the parser in batches of up to one sixtieth of a second. It compares the
@@ -38,13 +38,26 @@ frame checks bold, italic, underline, inverse, strike and both RGB colours on
 one cell. The buffer exposes text and attributes but no double-height row flag.
 The harness saves `frames.json` before checking the result.
 
-The last two frames check the device control string boundary used in
-`torture.vt`. The first writes `PRE`, opens the string with `ESC P`, sends
-`rEM1` and stops after the first byte of the string terminator. Only `PRE` may
-be visible. The next write completes the terminator with a backslash and adds
-`POST`. The row must read `PREPOST`. This tests payload suppression and
-resumption across writes. It does not test GIGI graphics or reproduce the
-original animation's artwork, timings or full sequence order.
+Frames 13 and 14 check the device control string boundary used in `torture.vt`.
+The first writes `PRE`, opens the string with `ESC P`, sends `rEM1` and stops
+after the first byte of the string terminator. Only `PRE` may be visible. The
+next write completes the terminator with a backslash and adds `POST`. The row
+must read `PREPOST`. This tests payload suppression and resumption across
+writes. It does not test GIGI graphics or reproduce the original animation's
+artwork, timings or full sequence order.
+
+The comparison used [the Kermit variant][kermit] of 3,190 bytes with SHA-256
+`3e602dfca3a9183c2d2b2d5010592e8e1449ccfb43325eff0ec040f2257f362d`. The
+original file is not redistributed. Frame 15 checks three BEL events through
+xterm's bell listener. It sends the VT100 load-LED (DECLL) controls for
+indicators 1 through 4, the combined list and reset. The controls must leave
+`LEFTRIGHT` contiguous, with no printed parameters. Frame 16 checks that text
+and DEC line drawing resume after the mode controls and shift-in. These parser
+checks cannot establish audible output, a visual bell, physical keyboard
+indicator changes or keypad behaviour. Check those manually where supported. No
+indicator state is exposed by the public terminal API.
+
+[kermit]: https://maistrelis.com/ascii-art/vt100-animations/files/kermit/torture.vt
 
 ## Live screen checkpoints
 
@@ -88,7 +101,7 @@ per build. Timing and timestamps are omitted.
 | Capability                                | 5.3    | 5.5    | 6.0   |
 | ----------------------------------------- | ------ | ------ | ----- |
 | Renderer with WebGL disabled              | Canvas | Canvas | DOM   |
-| Intermediate cell checks across all rates | 42/42  | 42/42  | 42/42 |
+| Intermediate cell checks across all rates | 48/48  | 48/48  | 48/48 |
 | DECRQCRA reply within one second          | None   | None   | None  |
 | Double-width line wraps after 40 columns  | No     | No     | No    |
 | Narrow width differences against wcwidth  | 5/12   | 0/12   | 0/12  |

@@ -19,7 +19,7 @@ test('only measured scoped revisions allow the colour boundary change', () => {
 });
 
 test('a lost erase changes the cells even if the cursor report is unchanged', () => {
-  const expected = frames.map(({name, rows, cells}) => (cells ? {name, rows, cells} : {name, rows}));
+  const expected = frames.map(({bytes: _bytes, ...observation}) => observation);
   const observations = {'0': expected, '120': structuredClone(expected), '960': expected};
   verifyFrames(observations);
   const erased = observations['120'].find(({name}) => name === 'erase');

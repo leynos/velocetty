@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {frames, verifyFrames} from '../replay/vt-frames';
 
 function reports() {
-  const expected = frames.map(({name, rows, cells}) => (cells ? {name, rows, cells} : {name, rows}));
+  const expected = frames.map(({bytes: _bytes, ...observation}) => observation);
   return structuredClone({'0': expected, '120': structuredClone(expected), '960': structuredClone(expected)});
 }
 
@@ -30,7 +30,7 @@ test('verifyFrames rejects each changed blink or emphasis combination', () => {
 });
 
 test('replay verification catches a lost SGR attribute or colour', () => {
-  const expected = frames.map(({name, rows, cells}) => (cells ? {name, rows, cells} : {name, rows}));
+  const expected = frames.map(({bytes: _bytes, ...observation}) => observation);
   const observation = structuredClone(expected);
   verifyFrames({'0': expected, '120': structuredClone(expected), '960': structuredClone(expected)});
 
@@ -58,4 +58,17 @@ for (const rate of ['0', '120', '960'] as const) {
       expect(() => verifyFrames(observed)).toThrow();
     });
   }
+}
+
+for (const rate of ['0', '120', '960'] as const) {
+  test(`indicator commands do not print text or swallow bells at rate ${rate}`, () => {
+    const observed = reports();
+    const frame = observed[rate].find((item) => item.name === 'bell-and-indicators');
+    if (!frame) throw new Error('Missing indicator checkpoint');
+    verifyFrames(observed);
+    Object.assign(frame, {bells: 2});
+    expect(() => verifyFrames(observed)).toThrow();
+    Object.assign(frame, {bells: 3, rows: ['LEFTqRIGHT']});
+    expect(() => verifyFrames(observed)).toThrow();
+  });
 }

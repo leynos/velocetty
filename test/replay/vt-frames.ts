@@ -83,7 +83,14 @@ export const frames = [
   },
   // Split ST across writes so that even the unpaced replay crosses a parser boundary.
   {name: 'device-string-open', bytes: '\x1B[0m\x1B[2J\x1B[HPRE\x1BPrEM1\x1B', rows: ['PRE']},
-  {name: 'device-string-end', bytes: '\\POST', rows: ['PREPOST']}
+  {name: 'device-string-end', bytes: '\\POST', rows: ['PREPOST']},
+  {
+    name: 'bell-and-indicators',
+    bytes: '\x1B[2J\x1B[HLEFT\x07\x1B[1q\x1B[2q\x1B[3q\x1B[4q\x07\x1B[1;2;3;4q\x1B[0q\x07RIGHT',
+    rows: ['LEFTRIGHT'],
+    bells: 3
+  },
+  {name: 'mode-boundaries', bytes: '\x1B[2J\x1B[H\x1B<\x1B>\x1B(0q\x0F\x1B(BEND', rows: ['─END']}
 ];
 
 type BrowserCellPosition = Pick<ExpectedCell, 'row' | 'column'>;
@@ -91,7 +98,7 @@ type CapturedFrame = {
   rows: (string | undefined)[];
   cells?: ExpectedCell[];
 };
-type CapturedObservation = {name: string} & CapturedFrame;
+type CapturedObservation = {name: string; bells?: number} & CapturedFrame;
 
 function readTerminalGeometry() {
   const {cols, rows} = globalThis.__baudProbe.term;
@@ -102,15 +109,24 @@ function readTerminalGeometry() {
 async function writeFrameAtPace({bytes, rate}: {bytes: string; rate: number}) {
   const {term} = globalThis.__baudProbe;
   const data = new TextEncoder().encode(bytes);
-  const start = performance.now();
-  const step = rate ? Math.ceil(rate / 60) : data.length;
-  for (let index = 0; index < data.length; index += step) {
-    const end = Math.min(index + step, data.length);
-    if (rate) {
-      const delay = start + (end * 1000) / rate - performance.now();
-      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+  let bells = 0;
+  const subscription = term.onBell(() => {
+    bells += 1;
+  });
+  try {
+    const start = performance.now();
+    const step = rate ? Math.ceil(rate / 60) : data.length;
+    for (let index = 0; index < data.length; index += step) {
+      const end = Math.min(index + step, data.length);
+      if (rate) {
+        const delay = start + (end * 1000) / rate - performance.now();
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      }
+      await new Promise<void>((resolve) => term.write(data.subarray(index, end), resolve));
     }
-    await new Promise<void>((resolve) => term.write(data.subarray(index, end), resolve));
+    return bells;
+  } finally {
+    subscription.dispose();
   }
 }
 
@@ -158,7 +174,7 @@ function resetTerminal() {
 
 /** Example: verifyFrames rejects an unchanged screen after erase even when the cursor stays still. */
 export function verifyFrames(observed: unknown) {
-  const expected = frames.map(({name, rows, cells}) => (cells ? {name, rows, cells} : {name, rows}));
+  const expected = frames.map(({bytes: _bytes, ...observation}) => observation);
   assert.deepEqual(observed, {'0': expected, '120': expected, '960': expected});
 }
 
@@ -170,11 +186,12 @@ export async function writeFramesAndCapture(page: Page) {
   try {
     for (const rate of [0, 120, 960]) {
       const observations: CapturedObservation[] = [];
-      for (const {name, bytes, cells} of frames) {
-        await page.evaluate(writeFrameAtPace, {bytes, rate});
+      for (const {name, bytes, cells, bells} of frames) {
+        const observedBells = await page.evaluate(writeFrameAtPace, {bytes, rate});
         const rows = await page.evaluate(captureTerminalRows);
         const positions = cells?.map(({row, column}) => ({row, column})) ?? [];
         const observation: CapturedObservation = {name, rows};
+        if (bells !== undefined || observedBells > 0) observation.bells = observedBells;
         if (positions.length > 0) observation.cells = await page.evaluate(captureTerminalCells, positions);
         observations.push(observation);
       }

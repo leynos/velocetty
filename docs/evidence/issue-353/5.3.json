@@ -941,6 +941,15 @@
     {
       "name": "device-string-end",
       "rows": ["PREPOST"]
+    },
+    {
+      "name": "bell-and-indicators",
+      "rows": ["LEFTRIGHT"],
+      "bells": 3
+    },
+    {
+      "name": "mode-boundaries",
+      "rows": ["\u2500END"]
     }
   ],
   "screens": {
