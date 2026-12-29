@@ -1,18 +1,25 @@
 /** @file Verify launch selection, argument boundaries and failures without opening the app. */
-import {mkdtempSync, mkdirSync, rmSync} from 'node:fs';
 import path from 'node:path';
-import {tmpdir} from 'node:os';
-import {main} from '../../cli/main';
 import {PassThrough} from 'node:stream';
 import type {SpawnOptions} from 'node:child_process';
-import fc from 'fast-check';
-import {expect, test} from 'bun:test';
 
-import {executeFile, launchApplication, macOpenArguments, type LaunchPorts} from '../../cli/launch';
+import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+
+import {currentCommandPromise, parseLaunchFlags} from '../../cli/commands';
+import {main} from '../../cli/main';
+import {executeFile, launchApplication, macOpenArguments, type LaunchInputs, type LaunchPorts} from '../../cli/launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const paths = ['/Users/a b', '/tmp/a,b', '/tmp/it\'s "quoted"', '/tmp/$name & notes'];
 const environment = {HYPER_CLI: '1'};
+
+const launchInputs = (overrides: Partial<LaunchInputs> = {}): LaunchInputs => ({
+  cwd: '/launch-root',
+  env: environment,
+  exists: () => true,
+  ...overrides
+});
 
 function childProcessDouble() {
   const stdout = new PassThrough();
@@ -46,7 +53,7 @@ test('ordinary macOS launch calls open with separate literal path arguments', as
   const calls: Array<{file: string; args: string[]; options: {env: NodeJS.ProcessEnv}}> = [];
   let spawnCalls = 0;
   const ports = launchPorts({
-    executeFile: async (file, args, options) => {
+    executeFile: async ({file, args, options}) => {
       calls.push({file, args, options});
       return {stdout: '', stderr: ''};
     },
@@ -66,11 +73,17 @@ test('ordinary macOS launch calls open with separate literal path arguments', as
 
 test('the production execFile adapter preserves shell metacharacters as child arguments', async () => {
   const source = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
-  const result = await executeFile(process.execPath, ['-e', source, ...paths], {env: process.env});
+  const result = await executeFile({
+    file: process.execPath,
+    args: ['-e', source, ...paths],
+    options: {env: process.env}
+  });
 
   expect(result.stdout).toBe(JSON.stringify(paths));
   expect(result.stderr).toBe('');
-  await expect(executeFile(process.execPath, ['-e', 'process.exit(17)'], {env: process.env})).rejects.toBeDefined();
+  await expect(
+    executeFile({file: process.execPath, args: ['-e', 'process.exit(17)'], options: {env: process.env}})
+  ).rejects.toBeDefined();
 });
 
 const expectLaunchRejection = (ports: LaunchPorts, isVerbose: boolean, failure: Error) =>
@@ -81,13 +94,17 @@ const generatedPathArrays = fc.array(fc.string(), {maxLength: 12});
 const assertGeneratedPathsArePreserved = async (generatedPaths: string[]) => {
   const calls: Array<{file: string; args: string[]; options: {env: NodeJS.ProcessEnv}}> = [];
   const ports = launchPorts({
-    executeFile: async (file, args, options) => {
+    executeFile: async ({file, args, options}) => {
       calls.push({file, args, options});
       return {stdout: '', stderr: ''};
     }
   });
 
-  expect(macOpenArguments('darwin', false, generatedPaths)).toEqual(['-b', 'co.zeit.hyper', ...generatedPaths]);
+  expect(macOpenArguments({platform: 'darwin', isVerbose: false, paths: generatedPaths})).toEqual([
+    '-b',
+    'co.zeit.hyper',
+    ...generatedPaths
+  ]);
   await launchApplication({platform: 'darwin', isVerbose: false, paths: generatedPaths, env: environment, ports});
   expect(calls).toEqual([
     {file: '/usr/bin/open', args: ['-b', 'co.zeit.hyper', ...generatedPaths], options: {env: environment}}
@@ -105,7 +122,7 @@ test('non-verbose non-macOS launch detaches, ignores stdio and unreferences the 
   const child = childProcessDouble();
   const spawned: Array<{command: string; args: string[]; options: SpawnOptions}> = [];
   const ports = launchPorts({
-    spawn: (command, args, options) => {
+    spawn: ({command, args, options}) => {
       spawned.push({command, args, options});
       return child.child;
     }
@@ -130,7 +147,7 @@ test('verbose macOS launch uses direct execution and streams both child outputs'
       execFileCalls++;
       return {stdout: '', stderr: ''};
     },
-    spawn: (command, args, options) => {
+    spawn: ({command, args, options}) => {
       spawned.push({command, args, options});
       return child.child;
     },
@@ -183,30 +200,128 @@ test('a non-zero verbose child exit is reported as a launch failure', async () =
 });
 
 test('Launch Services argument selection excludes verbose and other platform launches', () => {
-  expect(macOpenArguments('darwin', false, paths)).toEqual(['-b', 'co.zeit.hyper', ...paths]);
-  expect(macOpenArguments('darwin', false, [])).toEqual(['-b', 'co.zeit.hyper']);
-  expect(macOpenArguments('darwin', true, ['/a'])).toBeUndefined();
-  expect(macOpenArguments('linux', false, ['/a'])).toBeUndefined();
-  expect(macOpenArguments('win32', false, [])).toBeUndefined();
+  expect(macOpenArguments({platform: 'darwin', isVerbose: false, paths})).toEqual(['-b', 'co.zeit.hyper', ...paths]);
+  expect(macOpenArguments({platform: 'darwin', isVerbose: false, paths: []})).toEqual(['-b', 'co.zeit.hyper']);
+  expect(macOpenArguments({platform: 'darwin', isVerbose: true, paths: ['/a']})).toBeUndefined();
+  expect(macOpenArguments({platform: 'linux', isVerbose: false, paths: ['/a']})).toBeUndefined();
+  expect(macOpenArguments({platform: 'win32', isVerbose: false, paths: []})).toBeUndefined();
 });
 
 test('the CLI parser passes resolved literal directories to Launch Services', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'cli-launch-'));
-  try {
-    const directories = ['space here', 'a,b', "a'b", '$literal'].map((name) => path.join(root, name));
-    for (const directory of directories) mkdirSync(directory);
-    const calls: string[][] = [];
-    const ports = launchPorts({
-      executeFile: async (file, args) => {
-        calls.push([file, ...args]);
-        return {stdout: '', stderr: ''};
+  const cwd = '/synthetic/cli-root';
+  const names = ['space here', 'a,b', "a'b", '$literal'];
+  const directories = names.map((name) => path.resolve(cwd, name));
+  const checked: string[] = [];
+  const calls: string[][] = [];
+  const ports = launchPorts({
+    executeFile: async ({file, args}) => {
+      calls.push([file, ...args]);
+      return {stdout: '', stderr: ''};
+    }
+  });
+
+  await main({
+    argv: ['bun', 'hyper', ...names],
+    launchInputs: launchInputs({
+      cwd,
+      exists: (candidate) => {
+        checked.push(candidate);
+        return true;
       }
-    });
-    await main({argv: ['bun', 'hyper', ...directories], launcher: {platform: 'darwin', ports}});
-    expect(calls).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', ...directories]]);
-  } finally {
-    rmSync(root, {recursive: true, force: true});
-  }
+    }),
+    launcher: {platform: 'darwin', ports}
+  });
+
+  expect(checked).toEqual(directories);
+  expect(calls).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', ...directories]]);
+});
+
+test('launch path and environment come from the invocation ports', async () => {
+  const child = childProcessDouble();
+  const checked: string[] = [];
+  const received: SpawnOptions[] = [];
+  const launched = main({
+    argv: ['bun', 'hyper', '--verbose', 'nested'],
+    launchInputs: launchInputs({
+      cwd: '/injected/work',
+      env: {CUSTOM_VALUE: 'caller', ELECTRON_RUN_AS_NODE: '1'},
+      exists: (candidate) => {
+        checked.push(candidate);
+        return true;
+      }
+    }),
+    launcher: {
+      platform: 'linux',
+      ports: launchPorts({
+        spawn: ({options}) => {
+          received.push(options);
+          return child.child;
+        }
+      })
+    }
+  });
+  child.child.exit();
+  await launched;
+
+  expect(checked).toEqual(['/injected/work/nested']);
+  expect(received[0]?.env).toEqual({
+    CUSTOM_VALUE: 'caller',
+    HYPER_CLI: '1',
+    ELECTRON_NO_ATTACH_CONSOLE: '1',
+    ELECTRON_ENABLE_LOGGING: '1'
+  });
+});
+
+test('a missing launch path reports the injected absolute path', () => {
+  const checked: string[] = [];
+  const inputs = launchInputs({
+    cwd: '/injected/work',
+    exists: (candidate) => {
+      checked.push(candidate);
+      return false;
+    }
+  });
+  const ports = launchPorts();
+
+  expect(() =>
+    main({
+      argv: ['bun', 'hyper', 'missing'],
+      launchInputs: inputs,
+      launcher: {platform: 'darwin', ports}
+    })
+  ).toThrow('Error! Directory or file does not exist: /injected/work/missing');
+  expect(checked).toEqual(['/injected/work/missing']);
+});
+
+test('flag parsing leaves command state untouched and each main call resets it', async () => {
+  const priorCommand = main({
+    argv: ['bun', 'hyper', 'version'],
+    launchInputs: launchInputs(),
+    launcher: {platform: 'darwin', ports: launchPorts()}
+  });
+  const previousResult = currentCommandPromise();
+  expect(previousResult).toBeDefined();
+
+  expect(parseLaunchFlags(['bun', 'hyper', 'nested'])).toEqual({verbose: false, positional: ['nested']});
+  expect(currentCommandPromise()).toBe(previousResult);
+
+  const opened: string[][] = [];
+  const nextInvocation = main({
+    argv: ['bun', 'hyper', 'nested'],
+    launchInputs: launchInputs({cwd: '/second/invocation'}),
+    launcher: {
+      platform: 'darwin',
+      ports: launchPorts({
+        executeFile: async ({file, args}) => {
+          opened.push([file, ...args]);
+          return {stdout: '', stderr: ''};
+        }
+      })
+    }
+  });
+
+  await Promise.all([priorCommand, nextInvocation]);
+  expect(opened).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', '/second/invocation/nested']]);
 });
 
 test('the verbose CLI forwards both output streams and rejects a failing exit', async () => {
@@ -214,10 +329,14 @@ test('the verbose CLI forwards both output streams and rejects a failing exit', 
   const messages: string[] = [];
   const ports = launchPorts({
     spawn: () => child,
-    log: (text) => messages.push('out ' + text),
-    error: (text) => messages.push('err ' + text)
+    log: (text) => messages.push(`out ${text}`),
+    error: (text) => messages.push(`err ${text}`)
   });
-  const launched = main({argv: ['bun', 'hyper', '--verbose', '.'], launcher: {platform: 'darwin', ports}});
+  const launched = main({
+    argv: ['bun', 'hyper', '--verbose', '.'],
+    launchInputs: launchInputs(),
+    launcher: {platform: 'darwin', ports}
+  });
   stdout.write('ready');
   stderr.write('failure');
   child.exit(2);

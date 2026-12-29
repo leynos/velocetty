@@ -90,6 +90,23 @@ The `hyper` launcher on `PATH` is the plugin command-line interface, not the
 application: its `--help` lists CLI commands, and `-v` selects its verbose
 mode, so none of the three arguments reaches the report.
 
+For opening files or directories with the launcher, see
+[Launching Velocetty from the command line](#launching-velocetty-from-the-command-line).
+
+### Launching Velocetty from the command line
+
+On macOS, a normal `hyper` launch opens Velocetty through Launch Services with
+the `co.zeit.hyper` bundle identifier. Each file or directory argument is
+passed as its own path. Spaces and punctuation are supported, and multiple
+paths open together.
+
+With `-v`, the launcher runs the application directly and forwards its standard
+output and error to the terminal. If the application exits unsuccessfully, the
+launcher prints `Verbose launch exited ...` and exits with status 1.
+
+If a supplied path does not exist, the launcher prints
+`Error! Directory or file does not exist` and exits with status 1.
+
 ### Moving an existing configuration
 
 1. Quit Velocetty.

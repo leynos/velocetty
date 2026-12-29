@@ -6993,7 +6993,9 @@ ______________________________________________________________________
 
 - `cli/api.ts` - npm registry integration for plugin validation
 
-- `cli/main.ts` - npms.io search API integration, CLI command handlers
+- `cli/commands.ts` - npms.io search API integration, CLI command registration
+
+- `cli/main.ts` - per-invocation CLI orchestration and launch preparation
 
 - `typings/common.d.ts` - Typed IPC event definitions, MainEvents/RendererEvents
 
