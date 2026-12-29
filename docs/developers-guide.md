@@ -1243,6 +1243,30 @@ end-to-end terminal latency for #318.
 | Coloured ASCII | 77824 | 195.13 | 6.63       | 1179.25     |
 | Mixed Unicode  | 61440 | 498.96 | 149.07     | 1428.34     |
 
+For #357, Electron 45.2.1 in Node mode (Node 24.22.1) also ran the 447-byte
+rapid trace from issue #318 on Ibara WSL2. The table gives medians over eleven
+timed rounds of 20,000 counts after warm-up. A separate round sampled V8 heap
+allocations at a 256-byte interval, including collected objects.
+
+| Counter                | ns per call | MiB/s  | Sampled bytes per call | Samples |
+| ---------------------- | ----------: | -----: | ---------------------: | ------: |
+| Previous renderer loop | 1932.6      | 220.6  | 0.334                  | 8       |
+| Shared counter         | 92.4        | 4615.8 | 0.056                  | 4       |
+| Node Buffer            | 55.8        | 7639.6 | 0.046                  | 3       |
+
+The sample counts are too small to rank allocations. Throughput describes
+repeated counts of the same ASCII string. The independent transport oracle
+remains in the tests. Two live Xvfb and SwiftShader trials per mode at
+`b1387f80` matched text, cursor, grid, buffer, cells and image. Delivery to
+parser observation took 31.05–31.46 ms visible, 91.89–96.21 ms hidden,
+65.01–65.24 ms minimized and 630.92–631.32 ms over pool capacity. Concurrent
+builds limit the use of these observations for performance qualification.
+
+The offline #335 fixture at `90fb1224` also ran in Chromium and sandboxed
+Electron with the shared counter checking replay output lengths. Both hosts
+reported identical selection, grid, scrollback, cursor and final lines. The
+browser build required no Node polyfill.
+
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in
 `lib/utils/preattach-output-queue.ts`. After plugins run, the forwarding
