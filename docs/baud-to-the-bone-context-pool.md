@@ -105,9 +105,9 @@ selection in copies of the final state must each fail the corresponding check.
 | ------------------ | ---------: | ----------------: | -------------------------------------------------------------- |
 | `cap-minus-one`    | 1          | 1                 | First PTY has ordered records 1–3.                             |
 | `at-cap`           | 2          | 2                 | Both split panes retain their own records.                     |
+| `context-lost`     | 2          | 1                 | Lost owner falls back with one failure and a retry.            |
+| `reacquired`       | 2          | 2                 | Lost owner regains WebGL after cooldown.                       |
 | `over-cap`         | 3          | 2                 | First pane moves to Canvas or DOM.                             |
-| `context-lost`     | 3          | At most 2         | Lost owner falls back with one failure and a retry.            |
-| `reacquired`       | 3          | 2                 | Lost owner regains WebGL after cooldown.                       |
 | `tab-hidden`       | 4          | 1                 | Three split panes become ineligible.                           |
 | `tab-restored`     | 4          | 2                 | Three split panes become visible again.                        |
 | `tab-closed`       | 3          | 2                 | Original split UIDs retain their selections after tab closure. |
@@ -122,8 +122,10 @@ Every backend must retain three ordered records per pane and support selection.
 
 Before `final`, the WebGL replay waits up to five seconds for the third pane's
 next eligible retry. A temporary hook at the acquisition boundary lets the
-normal visibility and cooldown checks run first. On builds with retry intent,
-the hook forwards the passive retry and rejects any transfer of ownership. The
+normal visibility and cooldown checks run first. On builds that check capacity
+before acquisition, the probe observes `retryWebGLRenderer` directly. For that
+method and for an explicit retry intent, `recency.passive` records whether the
+retry attached an add-on or claimed a slot. Either outcome fails the test. The
 eviction check makes a separate explicit request. In that renderer turn, the
 probe releases and reinserts owner B, refreshes owner A through the mounted
 visibility method, then explicitly requests a slot for C. A was inserted
@@ -148,11 +150,12 @@ run must check at least one live owner. When no WebGL pool is observable on a
 fallback run, membership is `null`. An additional negative control injects a
 pending retry into a copy of a cleanup record and requires rejection.
 
-After the `final` checkpoint, a WebGL run also triggers context loss on the
-active split. Once the fallback has a pending retry, the probe closes that
-split through the keyboard. It retains the timer identifier and checks the same
-timer is pending at entry to `componentWillUnmount`. The probe marks the start
-and end of this synchronous call. It checks the Chromium trace for a matching
+After `final`, the probe focuses a visible WebGL owner and triggers context
+loss. The formerly active split may have lost its slot during the recency
+check. Once the fallback has a pending retry, the probe closes that split
+through the keyboard. It retains the timer identifier and checks the same timer
+is pending at entry to `componentWillUnmount`. The probe marks the start and
+end of this synchronous call. It checks the Chromium trace for a matching
 `TimerRemove` event on the same renderer thread between the marks. It leaves
 the application's timer functions unchanged. Both `pendingAtUnmount` and
 `cancelledAtUnmount` in `cleanup[].cancellation` must be true. A retry that
@@ -181,6 +184,12 @@ later showed two occupied slots. The probe allows five seconds for eligible
 panes to fill the available slots. It rejects excess slots and records the
 first sample at capacity. During simulated context loss it takes the fallback
 sample immediately to capture the cooldown.
+
+Simulate loss on the active second split before opening the third. At cap plus
+one, a waiting pane can claim the vacant slot during cooldown. A passive retry
+then waits for capacity and cannot evict the new owner. The earlier three-pane
+recovery check timed out on both 5.5 and 6.0 for that reason. The subsequent
+third split still tests eviction of the oldest owner.
 
 The mounted terminal records `lastFailureAt` using the renderer's wall clock in
 epoch milliseconds. Before triggering loss, the probe installs a temporary

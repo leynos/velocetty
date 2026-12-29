@@ -9,7 +9,12 @@ import type {Mounted, Pool} from './pool-mounted';
 
 type Owner = Pick<
   Mounted,
-  'props' | 'webglAddon' | 'ensureWebGLRenderer' | 'syncRendererForVisibility' | 'detachWebGLRenderer'
+  | 'props'
+  | 'retryWebGLRenderer'
+  | 'webglAddon'
+  | 'ensureWebGLRenderer'
+  | 'syncRendererForVisibility'
+  | 'detachWebGLRenderer'
 >;
 export type Recency = {
   refreshed: string;
@@ -31,8 +36,12 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
   if (!candidate) throw new Error('Expected a retry candidate');
   const retry = candidate;
   const acquire = retry.ensureWebGLRenderer;
+  const retryWhenAvailable = retry.retryWebGLRenderer;
+  const previousRetry = Object.getOwnPropertyDescriptor(retry, 'retryWebGLRenderer');
   const previous = Object.getOwnPropertyDescriptor(retry, 'ensureWebGLRenderer');
   function restore() {
+    if (previousRetry) Object.defineProperty(retry, 'retryWebGLRenderer', previousRetry);
+    else Reflect.deleteProperty(retry, 'retryWebGLRenderer');
     if (previous) Object.defineProperty(retry, 'ensureWebGLRenderer', previous);
     else Reflect.deleteProperty(retry, 'ensureWebGLRenderer');
   }
@@ -60,19 +69,24 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
   let timeout: ReturnType<typeof setTimeout>;
   const challenge = new Promise<Recency>((resolve, reject) => {
     timeout = setTimeout(() => reject(new Error('No eligible retry for recency pressure')), 5000);
-    retry.ensureWebGLRenderer = (pool, intent) => {
+    // Newer renderers wait for capacity before entering the acquisition method.
+    function observe(pool: Pool, attempt?: () => void) {
       try {
         restore();
         let passive: Recency['passive'];
-        if (intent === 'retry') {
-          acquire.call(retry, pool, intent);
+        if (attempt) {
+          attempt();
           passive = {attached: Boolean(retry.webglAddon), member: pool.has(retry.props.uid)};
         }
         resolve({...pressure(pool), passive});
       } catch (error) {
         reject(error);
       }
-    };
+    }
+    retry.ensureWebGLRenderer = (pool, intent) =>
+      observe(pool, intent === 'retry' ? () => acquire.call(retry, pool, intent) : undefined);
+    if (retryWhenAvailable)
+      retry.retryWebGLRenderer = (pool) => observe(pool, () => retryWhenAvailable.call(retry, pool));
     // A pane already waiting for capacity has no outstanding timer.
     retry.syncRendererForVisibility();
   });

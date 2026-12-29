@@ -24,6 +24,7 @@ import {
   observeTabClose,
   observePendingRetryClose,
   selectNewPane,
+  recoveryTarget,
   verifyCooldown,
   verifyReacquisition,
   verifyPressure,
@@ -88,8 +89,7 @@ type RecordState = (name: string, mounted?: PaneState[]) => Promise<PaneState[]>
 
 async function simulateLoss(page: Page, record: RecordState) {
   const state = await panes(page);
-  const target = state.find((pane) => pane.backend === 'webgl' && pane.visible && pane.hasContext);
-  if (!target) throw new Error('No live WebGL context available for loss simulation');
+  const target = recoveryTarget(state, cap);
   const isBackend = async (backend: string) => {
     const current = await panes(page);
     return current.some((pane) => pane.uid === target.uid && pane.backend === backend);
@@ -116,8 +116,8 @@ async function pressure(probe: Probe, record: RecordState, expected: Map<string,
     await record(name, mounted);
     // The evicted owner may have retried during the initial fit.
     verifyPressure(mounted, {cap, actual, fallback}, expected.keys().next().value);
+    if (actual === 'webgl' && name === 'at-cap') await simulateLoss(page, record);
   }
-  if (actual === 'webgl') await simulateLoss(page, record);
 }
 
 type ClosePane = (uid: string, remaining: number) => Promise<void>;
@@ -202,8 +202,12 @@ async function cycleFocus(page: Page, record: RecordState) {
 
 async function closePendingRetry(page: Page, cleanup: Cleanup[], record: RecordState) {
   const current = await panes(page);
-  const active = current.find((pane) => pane.active);
-  assert.ok(active, 'No active split to close');
+  // The recency challenge may evict the focused pane. Focus a live owner
+  // rather than waiting for a passive retry to displace one.
+  const index = current.findIndex((pane) => pane.visible && pane.hasContext);
+  assert.ok(index !== -1, 'No live WebGL split to close');
+  await focusPane(page, index);
+  const active = current[index];
   const matches = async (check: (pane: PaneState) => boolean) => {
     const mounted = await panes(page);
     return mounted.some((pane) => pane.uid === active.uid && pane.active && check(pane));

@@ -9,6 +9,7 @@ import type {Page} from 'playwright';
 export type Pool = {has: (uid: string) => boolean};
 export type Mounted = {
   componentWillUnmount(): void;
+  retryWebGLRenderer?(pool: Pool): void;
   ensureWebGLRenderer(pool: Pool, intent?: 'request' | 'retry'): void;
   syncRendererForVisibility(): void;
   detachWebGLRenderer(): void;

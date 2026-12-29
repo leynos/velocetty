@@ -92,6 +92,14 @@ export function verifyPool(states: PaneState[], policy: Policy, checkpoint: stri
   }
 }
 
+/** At cap two, lose the active second split before a waiting third split can take its slot. */
+export function recoveryTarget(states: readonly PaneState[], cap: number): PaneState {
+  assert.equal(states.length, cap, 'Recovery needs exactly one pane per slot');
+  const target = states.find((pane) => pane.active && pane.visible && pane.backend === 'webgl' && pane.hasContext);
+  assert.ok(target, 'No active WebGL context available for loss simulation');
+  return target;
+}
+
 /** Example: a simulated loss must enter fallback and schedule a 500 ms retry. */
 export function verifyCooldown(target: PaneState | undefined, fallback: string): asserts target is PaneState {
   assert.ok(target, 'Lost pane disappeared');

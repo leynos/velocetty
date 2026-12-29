@@ -379,3 +379,18 @@ test('the recency verdict rejects a passive retry that claimed a slot before the
   const result = await challengeRecency(mounted);
   expect(() => verifyRecency(result)).toThrow('Passive retry evicted an owner');
 });
+
+test('observe a capacity wait even when it never calls acquisition', async () => {
+  const {mounted, contender, pool} = environment();
+  let waits = 0;
+  const wait = () => {
+    waits++;
+  };
+  contender.retryWebGLRenderer = wait;
+  contender.syncRendererForVisibility = () => contender.retryWebGLRenderer?.(pool);
+  const result = await challengeRecency(mounted);
+  expect(result.passive).toEqual({attached: false, member: false});
+  expect(contender.retryWebGLRenderer).toBe(wait);
+  expect(waits).toBe(1);
+  verifyRecency(result);
+});

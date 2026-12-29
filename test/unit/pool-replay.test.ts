@@ -16,6 +16,7 @@ import {
   verifyPane,
   verifyCoveredPanes,
   verifyClosedPane,
+  recoveryTarget,
   verifyCooldown,
   verifyReacquisition,
   verifyPool,
@@ -370,4 +371,11 @@ test('pending retry closure settles both original survivors before checking thei
   await expect(capture([second, second])).rejects.toThrow('surviving pane UIDs');
   await expect(capture([second])).rejects.toThrow('surviving pane UIDs');
   await expect(capture([{...second, columns: 7}, pane(1)])).rejects.toThrow('geometry changed');
+});
+
+test('loss at capacity preserves the oldest owner and rejects competing waiters', () => {
+  const active = {...pane(2), active: true};
+  expect(recoveryTarget([pane(1), active], 2)).toBe(active);
+  expect(() => recoveryTarget([pane(1), active, pane(3, 'dom')], 2)).toThrow('one pane per slot');
+  expect(() => recoveryTarget([pane(1), pane(2)], 2)).toThrow('No active WebGL');
 });
