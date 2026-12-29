@@ -1,4 +1,8 @@
-/** @file Bridge xterm OSC progress events to bounded per-session renderer updates. */
+/**
+ * @file Bridge xterm reports to bounded per-session updates.
+ * lib/components/term.tsx mounts this adapter around xterm's loadAddon port.
+ * The progress handle keeps the subscription alive across pane remounts.
+ */
 import {ProgressAddon} from '@xterm/addon-progress';
 import type {IProgressState} from '@xterm/addon-progress';
 import type {ITerminalAddon, IDisposable, Terminal} from '@xterm/xterm';

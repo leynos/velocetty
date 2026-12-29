@@ -1,4 +1,8 @@
-/** @file Turn OSC 9;4 parser states into bounded, serializable reports. */
+/**
+ * @file Convert OSC 9;4 parser states to serializable reports.
+ * progress-state.ts re-exports this conversion for the progress adapter,
+ * which delivers bounded updates to the session that received the report.
+ */
 import type {ProgressReport} from '@shared/types/progress';
 
 /** A parser result keeps invalid input distinct from an explicit clear. */

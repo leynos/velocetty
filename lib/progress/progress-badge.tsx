@@ -1,4 +1,9 @@
-/** @file Render a text-first, accessible OSC progress indicator for a pane or tab. */
+/**
+ * @file Render accessible text for individual panes and tab summaries.
+ * term.tsx and tab.tsx render ProgressBadge. When the tab strip is hidden,
+ * header.tsx and tabs-component.tsx use SingleTabProgress to keep the
+ * summary visible.
+ */
 import {useEffect, useState} from 'react';
 import type {ProgressReport} from '@shared/types/progress';
 import {useTranslation} from '../hooks/use-translation';

@@ -1,4 +1,9 @@
-/** @file Normalize OSC progress states and summarize a tab's live panes. */
+/**
+ * @file Compare session reports and summarize live panes for a tab.
+ * lib/selectors/tab-strip.ts computes the summary. typings/hyper.d.ts uses
+ * TabProgress for the UI contract. This module also re-exports the parser
+ * conversion and update type defined in progress-normalize.ts.
+ */
 import type {ProgressReport} from '@shared/types/progress';
 
 export type {ProgressReport} from '@shared/types/progress';
