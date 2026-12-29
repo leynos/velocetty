@@ -202,6 +202,10 @@ Roadmap item `4.1.1` makes `lib/command-dispatch/` the renderer's only path
 from an invocation to a command handler. Follow these rules when adding or
 changing commands:
 
+- Pass commands contributed by a composition root through
+  `commandRegistrations`. The dispatcher registers them on the injected
+  `registry` before building its catalogue. Supply an isolated registry in
+  tests.
 - Register the command through `register` in `lib/command-registry.ts`, or
   through a plugin's `registerCommands`, with a stable identifier,
   `metadata.title`, `kind`, and the argument and result schemas it needs. The

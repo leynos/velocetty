@@ -220,10 +220,25 @@ the caller's local teardown.
 
 ## Composition
 
-`compose.ts` exports
-`composeRendererDispatcher({dispatch, emitHostCommand, getMousetrap, logger?,
-isDebugEnabled?})`.
-It returns `{dispatcher, keybindings, invokeCommand}`.
+`compose.ts` exports `composeRendererDispatcher`. Its argument has this shape:
+
+```typescript
+type RendererDispatcherDependencies = {
+  registry: RendererCommandRegistry
+  commandRegistrations: readonly RendererCommandRegistration[]
+  dispatch: HyperDispatch
+  emitHostCommand: (id: CommandId) => void
+  getMousetrap: () => MousetrapLike
+  logger?: DispatcherLogger
+  isDebugEnabled?: () => boolean
+  settingsSurface?: SettingsSurfaceController
+}
+```
+
+Production injects `rendererCommandRegistry` from `lib/command-registry.ts`.
+The composition registers each entry in `commandRegistrations` with that
+registry before building the catalogue. It returns
+`{dispatcher, keybindings, invokeCommand}`.
 
 The composition builds, in dependency order, the registry catalogue, the
 context-key enablement evaluator, the Redux execution gate, the renderer
