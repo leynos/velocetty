@@ -112,17 +112,26 @@ const createSessionSource = () => {
   };
 };
 
-const exerciseSplitPair = (
-  forceFlushBetweenHalves: boolean,
-  rendererTransport: RendererTransportFixture,
-  addSessionData: typeof import('../../lib/actions/sessions').addSessionData
-) => {
-  const actionSet = createBootstrapActions();
-  const actions = {
-    ...actionSet,
-    sessionActions: {...actionSet.sessionActions, addSessionData}
+const attachRecordingTerminal = (outputs: RecordingOutputRegistry) => {
+  const terminalWrites: string[] = [];
+  const terminal: OutputTerminal = {
+    rows: 24,
+    write(data, done) {
+      terminalWrites.push(data);
+      done();
+    },
+    refresh() {},
+    onRender() {
+      return {dispose() {}};
+    }
   };
+  // SAFETY: The presentation adapter only accesses style.opacity on this element.
+  outputs.ensureSession(uid).attach(terminal, {style: {opacity: ''}} as HTMLElement);
 
+  return terminalWrites;
+};
+
+const createOutputRoute = (rendererTransport: RendererTransportFixture) => {
   const acknowledgementCallbacks: Array<() => void> = [];
   const outputs = new RecordingOutputRegistry(
     () =>
@@ -144,6 +153,22 @@ const exerciseSplitPair = (
   );
   router.register({on: (event, listener) => rpcListeners.set(event, listener)});
 
+  return {outputs, acknowledgementCallbacks, acknowledgements, rejectedAcks, rpcListeners, router};
+};
+
+const exerciseSplitPair = (
+  forceFlushBetweenHalves: boolean,
+  rendererTransport: RendererTransportFixture,
+  addSessionData: typeof import('../../lib/actions/sessions').addSessionData
+) => {
+  const actionSet = createBootstrapActions();
+  const actions = {
+    ...actionSet,
+    sessionActions: {...actionSet.sessionActions, addSessionData}
+  };
+
+  const {outputs, acknowledgementCallbacks, acknowledgements, rejectedAcks, rpcListeners, router} =
+    createOutputRoute(rendererTransport);
   const reduxStore = createStore(
     (state = 0) => state,
     applyMiddleware(
@@ -169,21 +194,7 @@ const exerciseSplitPair = (
   };
   const dispose = registerTransportListeners({actions, plugins, store, transport: rendererTransport, outputs});
 
-  const terminalWrites: string[] = [];
-  const terminal: OutputTerminal = {
-    rows: 24,
-    write(data, done) {
-      terminalWrites.push(data);
-      done();
-    },
-    refresh() {},
-    onRender() {
-      return {dispose() {}};
-    }
-  };
-  // SAFETY: The presentation adapter only accesses style.opacity on this element.
-  outputs.ensureSession(uid).attach(terminal, {style: {opacity: ''}} as HTMLElement);
-
+  const terminalWrites = attachRecordingTerminal(outputs);
   const frames: string[] = [];
   const source = createSessionSource();
   const batcher = new DataBatcher(
