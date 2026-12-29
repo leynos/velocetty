@@ -1011,7 +1011,7 @@ ______________________________________________________________________
 | **Input Parameters**     | Shell path, shell arguments, environment variables, initial working directory, rows, columns                                  |
 | **Output/Response**      | Session UID, PTY PID, session metadata object                                                                                 |
 | **Performance Criteria** | Session ready within 500ms; first PTY created during app startup                                                              |
-| **Data Requirements**    | Session stored in Redux state with uid, title, shell, pid, cols, rows, profile, cwd                                           |
+| **Data Requirements**    | Session stored in Redux state with uid, title, shell, pid, cols, rows, profile, cwd, progress                                 |
 
 | Validation Category       | Rules                                                                                                        |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -1805,8 +1805,9 @@ through the `decorate*` hooks defined in the extension API.
 - **UI State** (`lib/reducers/ui.ts`): Window chrome, notifications, modals
 
 - **Sessions State** (`lib/reducers/sessions.ts`): Active terminal sessions,
-
-  profiles
+  profiles and per-session progress. `SESSION_SET_PROGRESS` updates the
+  `progress` field through `lib/progress/`. See the
+  [OSC 9;4 lifecycle](developers-guide.md#osc-94-progress-lifecycle).
 
 - **Term Groups State** (`lib/reducers/term-groups.ts`): Tab/split pane tree
 
@@ -1837,6 +1838,7 @@ flowchart TB
     
     subgraph Features["Feature Addons"]
         FitAddon["@xterm/addon-fit 0.11.0"]
+        ProgressAddon["@xterm/addon-progress 0.2.0"]
         SearchAddon["@xterm/addon-search 0.16.0"]
         WebLinksAddon["@xterm/addon-web-links 0.12.0"]
         ImageAddon["@xterm/addon-image 0.9.0"]
@@ -1891,6 +1893,7 @@ context falls back to DOM. The package migration retains Unicode 11.
 | `@xterm/addon-web-links` | 0.12.0  | Clickable URL detection and handling       |
 | `@xterm/addon-image`     | 0.9.0   | Terminal image protocol support            |
 | `@xterm/addon-ligatures` | 0.10.0  | Programming font ligature rendering        |
+| `@xterm/addon-progress`  | 0.2.0   | Application-reported OSC 9;4 progress      |
 | `@xterm/addon-unicode11` | 0.9.0   | Unicode 11 character width support         |
 
 The terminal switches between WebGL and built-in DOM rendering. Plug-ins must
@@ -1966,6 +1969,7 @@ Root Dependencies (package.json):
 ├── @xterm/addon-fit: ^0.11.0
 ├── @xterm/addon-image: ^0.9.0
 ├── @xterm/addon-ligatures: ^0.10.0
+├── @xterm/addon-progress: ^0.2.0
 ├── @xterm/addon-search: ^0.16.0
 ├── @xterm/addon-unicode11: ^0.9.0
 ├── @xterm/addon-web-links: ^0.12.0
@@ -4492,6 +4496,7 @@ flowchart TB
 - @xterm/addon-ligatures 0.10.0 (font ligature support)
 
 - @xterm/addon-unicode11 0.9.0 (Unicode support)
+- @xterm/addon-progress 0.2.0 (Application-reported progress)
 
 **Addon Loading Sequence**:
 
@@ -11543,6 +11548,7 @@ versions used in Velocetty:
 | @xterm/addon-web-links | 0.12.0  | Clickable URL detection         |
 | @xterm/addon-image     | 0.9.0   | Image display support           |
 | @xterm/addon-ligatures | 0.10.0  | Font ligature rendering         |
+| @xterm/addon-progress  | 0.2.0   | Application-reported progress   |
 | @xterm/addon-unicode11 | 0.9.0   | Unicode 11 support              |
 
 #### 9.1.3 WebGL context constraints
