@@ -11,7 +11,7 @@ import {copySync, existsSync, mkdirpSync, readFileSync, writeFileSync} from 'fs-
 import type {configValidationDiagnostic, rawConfig} from '@shared/types/config';
 import type {ConfigInspection} from './config-tree';
 import {replaceLegacyKeymaps} from './import-keybindings';
-import type {ConfigFallbackCause} from './import-report';
+import type {ConfigFallbackBasis, ConfigFallbackCause} from './import-report';
 import {parseRawConfig} from './import-sources-parse';
 import {parseKeybindingsText, toRawKeymaps} from './keybindings-codec';
 import type {UserKeymaps} from './keybindings-policy';
@@ -65,6 +65,8 @@ export type LoadedConfig = {
   appliedText?: string;
   /** Present only when the payload is a fallback, naming why it fell back. */
   failure?: ConfigFallbackCause;
+  /** Present only when the payload is a fallback, naming what stayed active. */
+  fallbackBasis?: ConfigFallbackBasis;
   usedFallback: boolean;
 };
 

@@ -51,6 +51,8 @@ export type ConfigImportResult = {
    * nothing, so it always returns an empty list.
    */
   readonly writtenFiles: readonly WrittenWatchedFile[];
+  /** Files whose pre-import identity cannot describe the payload now active. */
+  readonly unknownStampPaths?: readonly string[];
   /**
    * What the keybindings service decided, passed through unflattened so the
    * caller can report its `origin`, `basis`, and `cause` without re-deriving
@@ -138,7 +140,17 @@ const writtenStartupFiles = (
     (file): file is WrittenWatchedFile => file !== undefined
   );
 
-/** Maps a service outcome onto the report vocabulary. */
+/** Omit unknown fallback details so observers can distinguish absence from a known cause. */
+const describeImport = (loaded: LoadedSources, outcome: KeybindingsLoadOutcome): ConfigImportReport => {
+  const report: ConfigImportReport = {
+    config: loaded.usedFallback ? 'fallback' : 'applied',
+    keybindings: keybindingsStatus(outcome)
+  };
+  if (loaded.fallbackCause !== undefined) Object.assign(report, {configCause: loaded.fallbackCause});
+  if (loaded.fallbackBasis !== undefined) Object.assign(report, {fallbackBasis: loaded.fallbackBasis});
+  return report;
+};
+
 const keybindingsStatus = (outcome: KeybindingsLoadOutcome): ConfigImportReport['keybindings'] => {
   if (outcome.kind === 'applied') {
     return 'applied';
@@ -223,17 +235,21 @@ export const createConfigImportModule = (dependencies: ConfigImportDependencies)
     replaceLegacyKeymaps(loaded.userCfg, outcome.keymaps);
 
     const config = initConfig(loaded.userCfg, loaded.defaultCfg, notifyFn);
-    const report: ConfigImportReport = {
-      config: loaded.usedFallback ? 'fallback' : 'applied',
-      keybindings: keybindingsStatus(outcome)
-    };
-    // A fallback with no known cause still reports the fallback itself.
-    if (loaded.fallbackCause !== undefined) {
-      Object.assign(report, {configCause: loaded.fallbackCause});
-    }
+    const report = describeImport(loaded, outcome);
     // A reload writes nothing, so only a start-up import can have files to settle.
     const writtenFiles = phase === 'startup' ? writtenStartupFiles(loaded, outcome, dependencies.paths) : [];
-    return {config, keybindings: outcome, report, writtenFiles};
+    const unknownStampPaths =
+      phase === 'startup' && loaded.fallbackCause === 'too-large' ? [path.resolve(dependencies.paths.cfgPath)] : [];
+    const result: ConfigImportResult = {
+      config,
+      keybindings: outcome,
+      report,
+      writtenFiles
+    };
+    if (unknownStampPaths.length > 0) {
+      Object.assign(result, {unknownStampPaths});
+    }
+    return result;
   };
 
   return {_import, getDefaultConfig: sources.getDefaultConfig};

@@ -24,6 +24,9 @@ export type ConfigSourceKind = 'development' | 'velocetty' | 'hyper';
  */
 export type ConfigFallbackCause = 'parse' | 'read' | 'too-large';
 
+/** Which active payload a refused or invalid user config leaves in effect. */
+export type ConfigFallbackBasis = 'defaults' | 'last-known-good';
+
 /**
  * What a comparison of the file on disk with the writer's record concluded.
  *
@@ -38,6 +41,8 @@ export type ConfigImportReport = {
   readonly config: 'applied' | 'fallback';
   /** Present only for a fallback, and only when the cause is known. */
   readonly configCause?: ConfigFallbackCause;
+  /** Present only for a fallback, naming the payload that remains active. */
+  readonly fallbackBasis?: ConfigFallbackBasis;
   readonly keybindings: 'applied' | 'kept' | 'unchanged';
 };
 
@@ -56,7 +61,7 @@ export type ImportDecision = {
   /** Which tree supplied the active configuration file. */
   readonly configSource: ConfigSourceKind;
   /** What a fallback fell back to; absent unless the config fell back. */
-  readonly fallbackBasis?: 'defaults';
+  readonly fallbackBasis?: ConfigFallbackBasis;
   readonly keybindings: KeybindingsLoadOutcome;
   /** Whether the "Configuration updated" notice was shown. */
   readonly announced: boolean;

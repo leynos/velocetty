@@ -75,6 +75,18 @@ describe('runStartupImport', () => {
     expect(writtenFiles).toEqual(imported.writtenFiles);
   });
 
+  test('marks rejected startup file identities unknown before readiness', () => {
+    const imported = {...importedResult(), unknownStampPaths: ['/tmp/config.json5']};
+    const settled = new Map([['/tmp/config.json5', {kind: 'present' as const, mtimeMs: 1, size: 2}]]);
+    const outcome = runStartupImport({
+      ...createDependencies([], imported),
+      settleStamps: () => settled
+    });
+
+    expect(outcome.startupStamps.get('/tmp/config.json5')).toEqual({kind: 'unreadable'});
+    expect(settled.get('/tmp/config.json5')).toEqual({kind: 'present', mtimeMs: 1, size: 2});
+  });
+
   test('propagates a thrown import without settling the baseline', () => {
     const failure = new Error('import failed');
     const settleStamps = mock((_stamps: WatchedFileStamps, _writtenFiles: readonly WrittenWatchedFile[]) => SETTLED);

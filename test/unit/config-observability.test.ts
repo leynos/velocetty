@@ -176,17 +176,16 @@ describe('the import decision record', () => {
     });
   }
 
-  test('counts a config fallback and names the basis it fell back to', () => {
+  test('counts a config fallback and names the basis it retained', () => {
     const {recorder, sink} = harness();
 
     recorder.beginImport({phase: 'reload'});
     recorder.recordImport({
       announced: false,
       configSource: 'hyper',
-      fallbackBasis: 'defaults',
       outcome: applied('file'),
       phase: 'reload',
-      report: {config: 'fallback', keybindings: 'applied'}
+      report: {config: 'fallback', fallbackBasis: 'defaults', keybindings: 'applied'}
     });
 
     expect(sink.info[1]).toContain(
@@ -202,14 +201,42 @@ describe('the import decision record', () => {
     recorder.recordImport({
       announced: false,
       configSource: 'development',
-      fallbackBasis: 'defaults',
       outcome: applied('file'),
       phase: 'reload',
-      report: {config: 'fallback', configCause: 'parse', keybindings: 'applied'}
+      report: {config: 'fallback', configCause: 'parse', fallbackBasis: 'defaults', keybindings: 'applied'}
     });
 
     expect(sink.info[1]).toContain(
       'config=fallback cause=parse configSource=development fallbackBasis=defaults keybindings=applied origin=file'
+    );
+  });
+
+  test('reports startup defaults and retained reload basis from import reports', () => {
+    const {recorder, sink} = harness();
+
+    recorder.beginImport({phase: 'startup'});
+    recorder.recordImport({
+      announced: false,
+      configSource: 'velocetty',
+      outcome: applied('file'),
+      phase: 'startup',
+      report: {config: 'fallback', configCause: 'too-large', fallbackBasis: 'defaults', keybindings: 'applied'}
+    });
+
+    recorder.beginImport({phase: 'reload'});
+    recorder.recordImport({
+      announced: false,
+      configSource: 'velocetty',
+      outcome: applied('file'),
+      phase: 'reload',
+      report: {config: 'fallback', configCause: 'too-large', fallbackBasis: 'last-known-good', keybindings: 'applied'}
+    });
+
+    expect(sink.info[1]).toContain(
+      'config=fallback cause=too-large configSource=velocetty fallbackBasis=defaults keybindings=applied'
+    );
+    expect(sink.info[3]).toContain(
+      'phase=reload config=fallback cause=too-large configSource=velocetty fallbackBasis=last-known-good keybindings=applied'
     );
   });
 

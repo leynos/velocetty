@@ -88,11 +88,20 @@ const launchDevelopmentApp = async (
   return {app, page, waitForOutput};
 };
 
-/** Opens the Settings surface and returns its font-size control. */
-const openFontSizeControl = async (page: Page) => {
+/** Opens Settings and waits until the config's expected font size is hydrated. */
+const openFontSizeControl = async (page: Page, expectedInitialValue: string) => {
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,');
   const control = page.locator('#core-fontSize-control');
   await control.waitFor({state: 'visible', timeout: rendererReadyTimeoutMs});
+  // The Settings control mounts before the renderer's init IPC hydrates it.
+  await page.waitForFunction(
+    (expectedValue) => {
+      const fontSizeControl = document.querySelector<HTMLInputElement>('#core-fontSize-control');
+      return fontSizeControl?.value === expectedValue;
+    },
+    expectedInitialValue,
+    {timeout: rendererReadyTimeoutMs}
+  );
   return control;
 };
 
@@ -126,7 +135,7 @@ e2eTest(
     try {
       const launched = await launchDevelopmentApp(environment);
       app = launched.app;
-      const fontSize = await openFontSizeControl(launched.page);
+      const fontSize = await openFontSizeControl(launched.page, '12');
       const actualFontSize = await fontSize.inputValue();
       const fileAfterStartup = await fs.readFile(configPath);
       expect(actualFontSize).toBe('12');
@@ -155,7 +164,7 @@ e2eTest(
     try {
       const launched = await launchDevelopmentApp(environment);
       app = launched.app;
-      const fontSize = await openFontSizeControl(launched.page);
+      const fontSize = await openFontSizeControl(launched.page, '16');
       const acceptedFontSize = await fontSize.inputValue();
       expect(acceptedFontSize).toBe('16');
 

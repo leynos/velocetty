@@ -6,6 +6,7 @@ import {admitSourceBytes, nextReadLength, USER_FILE_MAX_BYTES, type UserFileKind
 /** The Node operations the bounded reader owns, injectable for short reads and faults. */
 export type BoundedReadFileSystem = Pick<typeof fs, 'openSync' | 'closeSync'> & {
   readonly readSync: (descriptor: number, buffer: Buffer) => number;
+  readonly allocateBuffer?: (byteLength: number) => Buffer;
 };
 
 /** A complete source or an explicit refusal; filesystem errors still throw. */
@@ -31,8 +32,9 @@ export const readBoundedUtf8 = (
   kind: UserFileKind,
   fileSystem: BoundedReadFileSystem = fs
 ): BoundedUtf8Read => {
+  const allocateBuffer = fileSystem.allocateBuffer ?? Buffer.allocUnsafe;
+  const source = allocateBuffer(USER_FILE_MAX_BYTES[kind] + 1);
   const descriptor = fileSystem.openSync(filePath, 'r');
-  const source = Buffer.allocUnsafe(USER_FILE_MAX_BYTES[kind] + 1);
   let bytes = 0;
   try {
     for (;;) {

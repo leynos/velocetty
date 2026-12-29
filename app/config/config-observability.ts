@@ -29,8 +29,6 @@ export type ImportRecord = {
   readonly report: ConfigImportReport;
   /** Which tree supplied the active configuration file. */
   readonly configSource: ConfigSourceKind;
-  /** What the config fell back to; present only for a fallback. */
-  readonly fallbackBasis?: 'defaults';
   /** The keybindings outcome, passed through so `origin`/`basis`/`cause` survive. */
   readonly outcome: KeybindingsLoadOutcome;
   /** Whether the "Configuration updated" notice was shown. */
@@ -109,7 +107,7 @@ export const createImportRecorder = (dependencies: {
     },
     counters: () => metrics.snapshot(),
     /** Counts the outcome and logs one decision line, including the reason when known. */
-    recordImport: ({phase, report, configSource, fallbackBasis, outcome, announced}) => {
+    recordImport: ({phase, report, configSource, outcome, announced}) => {
       if (report.config === 'fallback') {
         metrics.increment('fallbacks');
       }
@@ -125,8 +123,8 @@ export const createImportRecorder = (dependencies: {
       if (report.configCause !== undefined) {
         Object.assign(decision, {configCause: report.configCause});
       }
-      if (fallbackBasis !== undefined) {
-        Object.assign(decision, {fallbackBasis});
+      if (report.fallbackBasis !== undefined) {
+        Object.assign(decision, {fallbackBasis: report.fallbackBasis});
       }
       sink.info(
         `[config] import decision ${describeImportDecision(decision)} ${describeConfigCounters(metrics.snapshot())}`

@@ -76,9 +76,6 @@ export const runStartupSession = (dependencies: StartupSessionDependencies): Sta
     phase: 'startup',
     report
   };
-  if (report.config === 'fallback') {
-    Object.assign(record, {fallbackBasis: 'defaults' as const});
-  }
   recorder.recordImport(record);
   return {...outcome, record};
 };

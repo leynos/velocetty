@@ -198,9 +198,6 @@ export const createConfigWatchRuntime = (dependencies: ConfigWatchDependencies):
     });
     reportUnreadableSelfWrite(log, isUnreadable);
     const record: ImportRecord = {announced, configSource: configTree, outcome, phase: 'reload', report};
-    if (report.config === 'fallback') {
-      Object.assign(record, {fallbackBasis: 'defaults' as const});
-    }
     recorder.recordImport(record);
     if (announced) {
       notify('Configuration updated', 'Configuration reloaded!');

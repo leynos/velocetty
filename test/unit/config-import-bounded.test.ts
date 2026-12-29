@@ -21,6 +21,7 @@ test('oversized start-up keeps safe defaults and the existing bytes', async () =
 
     expect(result.report.config).toBe('fallback');
     expect(result.report.configCause).toBe('too-large');
+    expect(result.report.fallbackBasis).toBe('defaults');
     expect(readFileSync(harness.mockPaths.cfgPath, 'utf8')).toBe(oversized);
     expect(result.writtenFiles.some((file) => file.kind === 'config')).toBe(false);
   } finally {
@@ -42,8 +43,39 @@ test('oversized reload retains the accepted config and never acknowledges its by
     const refused = harness._import('reload');
 
     expect(refused.report.configCause).toBe('too-large');
+    expect(refused.report.fallbackBasis).toBe('last-known-good');
     expect(refused.config).toEqual(accepted.config);
     expect(refused.writtenFiles).toEqual([]);
+    expect(readFileSync(harness.mockPaths.cfgPath, 'utf8')).toBe(oversized);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('oversized reload after a parse failure preserves the active defaults', async () => {
+  const harness = await createConfigImportHarness();
+  try {
+    writeFileSync(harness.mockPaths.defaultCfg, sharedDefaultConfigFixture);
+    writeFileSync(harness.mockPaths.defaultPlatformKeyPath(), '{}');
+    writeFileSync(harness.mockPaths.schemaPath, '{}');
+    writeFileSync(harness.mockPaths.cfgPath, VALID_USER_CONFIG);
+    const accepted = harness._import('startup');
+
+    writeFileSync(harness.mockPaths.cfgPath, '{ invalid json5');
+    const parseFailure = harness._import('reload');
+    expect(parseFailure.report).toMatchObject({config: 'fallback', configCause: 'parse', fallbackBasis: 'defaults'});
+    expect(parseFailure.config).not.toEqual(accepted.config);
+
+    const oversized = ' '.repeat(USER_FILE_MAX_BYTES.config + 1);
+    writeFileSync(harness.mockPaths.cfgPath, oversized);
+    const refused = harness._import('reload');
+
+    expect(refused.report).toMatchObject({
+      config: 'fallback',
+      configCause: 'too-large',
+      fallbackBasis: 'defaults'
+    });
+    expect(refused.config).toEqual(parseFailure.config);
     expect(readFileSync(harness.mockPaths.cfgPath, 'utf8')).toBe(oversized);
   } finally {
     harness.cleanup();

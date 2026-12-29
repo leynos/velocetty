@@ -195,3 +195,22 @@ test('closes the opened handle after a read error', () => {
   expect(() => readBoundedUtf8(filePath, 'config', broken)).toThrow('read failed');
   expect(closed).toBe(true);
 });
+
+test('allocates the bounded buffer before opening a file', () => {
+  let openCalls = 0;
+  const allocationFailure = new Error('allocation failed');
+  const failingAllocator: BoundedReadFileSystem = {
+    openSync: () => {
+      openCalls += 1;
+      return 7;
+    },
+    closeSync: () => {},
+    readSync: () => 0,
+    allocateBuffer: () => {
+      throw allocationFailure;
+    }
+  };
+
+  expect(() => readBoundedUtf8('source.json5', 'config', failingAllocator)).toThrow(allocationFailure);
+  expect(openCalls).toBe(0);
+});
