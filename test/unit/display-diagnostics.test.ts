@@ -22,6 +22,7 @@ type WindowDouble = Readonly<{
   getBounds: () => Readonly<{x: number; y: number; width: number; height: number}>;
   webContents: Readonly<{
     once: (event: string, listener: () => void) => void;
+    removeListener: (event: string, listener: () => void) => void;
     getZoomFactor: () => number;
     executeJavaScript: (source: string) => Promise<number | string | null>;
   }>;
@@ -40,17 +41,23 @@ const loadObserver = async (ozonePlatform: string, dpr: () => Promise<number | s
   const evaluatedScripts: string[] = [];
   const boundsReads: Array<Readonly<{x: number; y: number; width: number; height: number}>> = [];
   const zoomReads: WindowDouble[] = [];
+  const webContentsListeners = new Map<string, () => void>();
+  const webContentsListenerRegistrations: string[] = [];
+  const webContentsListenerRemovals: string[] = [];
   let firstWindowListener: BrowserWindowCreatedListener | undefined;
-  let loadListener: (() => void) | undefined;
   let loadRegistrations = 0;
 
   const window: WindowDouble = {
     getBounds: () => ({x: 0, y: 0, width: 900, height: 600}),
     webContents: {
       once: (event, listener) => {
-        expect(event).toBe('did-finish-load');
-        loadRegistrations += 1;
-        loadListener = listener;
+        webContentsListenerRegistrations.push(event);
+        if (event === 'did-finish-load') loadRegistrations += 1;
+        webContentsListeners.set(event, listener);
+      },
+      removeListener: (event, listener) => {
+        webContentsListenerRemovals.push(event);
+        if (webContentsListeners.get(event) === listener) webContentsListeners.delete(event);
       },
       getZoomFactor: () => {
         zoomReads.push(window);
@@ -61,6 +68,14 @@ const loadObserver = async (ozonePlatform: string, dpr: () => Promise<number | s
         return dpr();
       }
     }
+  };
+  const watchWindow = (_window: WindowDouble, listeners: Readonly<{loaded: () => void; destroyed: () => void}>) => {
+    window.webContents.once('did-finish-load', listeners.loaded);
+    window.webContents.once('destroyed', listeners.destroyed);
+    return () => {
+      window.webContents.removeListener('did-finish-load', listeners.loaded);
+      window.webContents.removeListener('destroyed', listeners.destroyed);
+    };
   };
 
   const electronMock = () => ({
@@ -100,10 +115,17 @@ const loadObserver = async (ozonePlatform: string, dpr: () => Promise<number | s
       if (!firstWindowListener) throw new Error('First-window listener has not been registered.');
       firstWindowListener({}, candidate);
     },
-    loadListener: () => {
-      if (!loadListener) throw new Error('Load listener has not been registered.');
-      loadListener();
+    emitWebContentsEvent: (event: string) => {
+      const listener = webContentsListeners.get(event);
+      if (listener) {
+        webContentsListeners.delete(event);
+        listener();
+      }
     },
+    activeWebContentsListeners: () => [...webContentsListeners.keys()],
+    webContentsListenerRegistrations,
+    webContentsListenerRemovals,
+    watchWindow,
     loadRegistrations: () => loadRegistrations,
     log,
     observeFirstDisplay: diagnostics.observeFirstDisplay,
@@ -121,10 +143,11 @@ test('observeFirstDisplay samples the first loaded window once and evaluates the
 
   expect(observer.registrations).toEqual(['browser-window-created']);
   observer.invokeFirstWindow(observer.window);
+  expect(observer.webContentsListenerRegistrations).toEqual(['did-finish-load', 'destroyed']);
   expect(observer.loadRegistrations()).toBe(1);
   expect(observer.log).not.toHaveBeenCalled();
 
-  observer.loadListener();
+  observer.emitWebContentsEvent('did-finish-load');
   await flushMeasurement();
 
   expect(observer.queriedSwitches).toEqual(['ozone-platform']);
@@ -135,6 +158,10 @@ test('observeFirstDisplay samples the first loaded window once and evaluates the
     '[velocetty-display]',
     JSON.stringify({backend: 'wayland', scale: 1.5, zoom: 1.25, dpr: 2})
   );
+  expect(observer.activeWebContentsListeners()).toEqual([]);
+  observer.emitWebContentsEvent('destroyed');
+  await flushMeasurement();
+  expect(observer.log).toHaveBeenCalledTimes(1);
 });
 
 test('maps supported backends and defaults unset or unknown values to auto', async () => {
@@ -151,7 +178,10 @@ test('maps supported backends and defaults unset or unknown values to auto', asy
     const output: string[][] = [];
     const ports: DisplayDiagnosticPorts<object> = {
       onceFirstWindow: (listener) => listener({}),
-      onceLoaded: (_window, listener) => listener(),
+      watchWindow: (_window, listeners) => {
+        listeners.loaded();
+        return () => {};
+      },
       backend: () => source,
       scale: () => 1,
       zoom: () => 1,
@@ -173,7 +203,7 @@ test('logs only the fixed unavailable marker when renderer evaluation rejects', 
 
   observer.observeFirstDisplay();
   observer.invokeFirstWindow(observer.window);
-  observer.loadListener();
+  observer.emitWebContentsEvent('did-finish-load');
   await flushMeasurement();
 
   expect(observer.log.mock.calls).toEqual([['[velocetty-display] unavailable']]);
@@ -185,7 +215,7 @@ test('replaces non-numeric renderer results with null', async () => {
 
   observer.observeFirstDisplay();
   observer.invokeFirstWindow(observer.window);
-  observer.loadListener();
+  observer.emitWebContentsEvent('did-finish-load');
   await flushMeasurement();
 
   expect(observer.log).toHaveBeenCalledWith(
@@ -206,7 +236,7 @@ test('bounds non-finite DPR values to null before logging', async () => {
   const observer = await loadObserver('x11', () => Promise.resolve(Number.POSITIVE_INFINITY));
   observer.observeFirstDisplay();
   observer.invokeFirstWindow(observer.window);
-  observer.loadListener();
+  observer.emitWebContentsEvent('did-finish-load');
   await flushMeasurement();
 
   expect(observer.log).toHaveBeenCalledWith(
@@ -228,7 +258,10 @@ const createFailurePorts = (
   };
   const ports: DisplayDiagnosticPorts<object> = {
     onceFirstWindow: (listener) => listener(window),
-    onceLoaded: (_window, listener) => listener(),
+    watchWindow: (_window, listeners) => {
+      listeners.loaded();
+      return () => {};
+    },
     backend: () => 'wayland',
     scale: () => 1.5,
     zoom: () => 1.25,
@@ -240,7 +273,7 @@ const createFailurePorts = (
     scale: {scale: fail},
     zoom: {zoom: fail},
     'destroyed-window': {scale: fail},
-    'destroyed-before-load': {onceLoaded: fail}
+    'destroyed-before-load': {watchWindow: fail}
   };
 
   return {...ports, ...failureOverrides[failure]};
@@ -266,4 +299,48 @@ test('bounds synchronous first-loaded measurement failures to the unavailable ma
     expect(output).toEqual([['[velocetty-display] unavailable']]);
     expect(JSON.stringify(output)).not.toContain(privateValue);
   }
+});
+
+test('a window destroyed before did-finish-load reports unavailable and removes stale listeners', async () => {
+  const observer = await loadObserver('wayland', () => Promise.resolve(2));
+
+  observer.observeFirstDisplay();
+  observer.invokeFirstWindow(observer.window);
+  observer.emitWebContentsEvent('destroyed');
+  await flushMeasurement();
+
+  expect(observer.log.mock.calls).toEqual([['[velocetty-display] unavailable']]);
+  expect(observer.activeWebContentsListeners()).toEqual([]);
+  expect(observer.webContentsListenerRemovals).toEqual(['did-finish-load', 'destroyed']);
+
+  observer.emitWebContentsEvent('did-finish-load');
+  await flushMeasurement();
+
+  expect(observer.log).toHaveBeenCalledTimes(1);
+  expect(observer.evaluatedScripts).toEqual([]);
+});
+
+test('teardown during an asynchronous DPR read wins once over a late success', async () => {
+  const dprResolvers: Array<(value: number) => void> = [];
+  const dpr = new Promise<number>((resolve) => {
+    dprResolvers.push(resolve);
+  });
+  const observer = await loadObserver('wayland', () => dpr);
+
+  observer.observeFirstDisplay();
+  observer.invokeFirstWindow(observer.window);
+  observer.emitWebContentsEvent('did-finish-load');
+  observer.emitWebContentsEvent('destroyed');
+  await flushMeasurement();
+
+  expect(observer.log.mock.calls).toEqual([['[velocetty-display] unavailable']]);
+  expect(observer.activeWebContentsListeners()).toEqual([]);
+
+  const [resolveDpr] = dprResolvers;
+  expect(resolveDpr).toBeDefined();
+  resolveDpr(2);
+  await flushMeasurement();
+
+  expect(observer.log).toHaveBeenCalledTimes(1);
+  expect(observer.log.mock.calls).toEqual([['[velocetty-display] unavailable']]);
 });

@@ -12,16 +12,69 @@ The [upstream selection service][selection] explicitly clears the selection
 when the row count changes, referencing [xterm.js issue 5300][upstream].
 Velocetty wraps the synchronous fit or resize in
 [`resizeWithSelection`](../lib/utils/resize-selection.ts). Before the resize,
-it saves the selected cells and places a temporary xterm marker on the line.
-The guard restores the range only if the row count changed, the original
-selection vanished, and the same unwrapped line and cell range remain at the
-same position in the normal buffer. It checks the selected text after
-restoration and disposes of the marker even when fitting fails.
+it records the selected cells and places a temporary xterm marker on each
+physical row of every enclosing logical line in the normal buffer. Restoration
+requires a changed row count, the same active buffer and no remaining
+selection. When a block moves in scrollback, the guard follows its markers only
+if they remain contiguous and every row still matches. The guard checks the
+selected text after restoration and releases all markers, even if marker
+registration was incomplete or the fit failed.
 
-The guard leaves an existing selection alone. It skips ambiguous cases such as
-a buffer switch, a trimmed or moved line, a wrapped line, a multiline range or
-changed content. Both offsets and lengths are cell counts. The implementation
-uses xterm's public buffer, selection and marker APIs.
+A selection can span hard line breaks, including Windows line endings. The
+guard compares the selected text with the linear range and recalculates its
+cell span at the new width. Newline characters contribute no cells. Across a
+change in column count, unwrapped rows must retain their text and boundaries.
+At the same width, the guard can also restore part of a soft-wrapped line. It
+checks the unselected prefix and suffix rows of that line as well as the
+selected rows and every wrap boundary.
+
+The clipboard normalizes non-breaking spaces. The guard keeps the original cell
+text for comparison and lets xterm trim only empty padding on the last row. A
+populated trailing space is part of the record.
+
+When a simultaneous pane close widens the grid, a complete selected record can
+instead fit on one unwrapped row. In this case the first marker must remain in
+place, and the whole row and selected cells must match the original record. A
+partial record cannot use this exception. For example, in the #349 pool replay,
+`P12345-1` spans seven cells on the first row and one on the second. Opening
+another tab can shrink the pane from 15 rows to 13 while keeping its seven
+columns. The guard can then restore the original eight-cell selection.
+
+### Remaining selection limits for #456
+
+The public xterm marker contract in 5.3 and 6.0 covers the normal buffer. An
+alternate screen can redraw identical text in different cells without an anchor
+that establishes ownership. The guard therefore leaves alternate screens alone.
+It also skips a trimmed or incomplete chain, a partial wrap that reflows at a
+different width, and a range where a narrower rectangular selection could yield
+the same text. The public selection API does not expose the selection mode.
+Matching text alone cannot resolve those cases.
+
+The guard never replaces a surviving or new selection. If xterm clears an
+unverifiable selection, it stays cleared. These cases remain gaps in #456. The
+automated range tests exercise the public API through doubles. The packaged
+replay evidence below covers only the specific ranges it exercised.
+
+## Automated selection checks
+
+The Linux `e2e-deep-linux` job discovers
+`test/e2e-deep/resize-selection.e2e.ts` through `playwright.e2e.config.ts`. It
+grows a real Electron pane and checks that the row count increases. A one-shot
+resize listener reproduces the xterm.js 6 clearing behaviour on older packages.
+The test checks both text and range for a stable selection. A second case
+selects text that a narrower rectangle could also produce and checks that the
+selection stays cleared. The separate `HIDPI_SCALE_CYCLE` trial below is opt-in
+and does not run in that job.
+
+The local command below passed all four properties with 1,000 examples each and
+seed 456463. The generated cases cover horizontal spans, hard and soft line
+breaks, marker moves and losses, failed fits and ambiguous rectangles. The
+marker-loss property checks intact physical rows. The complete-record
+unwrapping exception has separate regression examples.
+
+```sh
+FAST_CHECK_NUM_RUNS=1000 bun test test/unit/resize-selection.property.test.ts
+```
 
 ## Run the existing replay driver
 
@@ -114,3 +167,17 @@ memory and frame samples include capture overhead.
 
 [selection]: https://github.com/xtermjs/xterm.js/blob/6.0.0/src/browser/services/SelectionService.ts#L156-L163
 [upstream]: https://github.com/xtermjs/xterm.js/issues/5300
+
+## Wrapped selection during pool turnover
+
+The #349 packaged Linux probe selected a complete numbered PTY record across
+two rows. On the xterm.js 6.0.0 migration build, the second tab reduced all
+three established panes from 15 rows to 13. All three selections disappeared on
+DOM and software WebGL. Preserving same-width wraps fixed this transition, but
+closing the tab and split together still lost the selection when a seven-column
+pane widened enough to contain the entire record on one row.
+
+The integration build with both checks passed all eight combinations of DOM or
+software WebGL, short or stress replay, and settled or rapid closure. This was
+a local integration of the selection guard with the migration build. The
+ordinary 5.3 package alone cannot qualify the xterm.js 6 behaviour.
