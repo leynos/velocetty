@@ -1,4 +1,5 @@
 /** @file Compare every recap cell with pinned offline text and colours. */
+import {strictEqual} from 'node:assert';
 import type {Frame} from './frames';
 import type {RecapState} from './measure';
 
@@ -29,18 +30,23 @@ function checkRow(row: Row, frame: Frame, y: number) {
 }
 
 function checkCursor(state: RecapState) {
-  if (state.baseY !== 0 || state.type !== 'alternate') throw new Error('Unexpected scroll or buffer');
-  if (state.cursorX !== 2 || state.cursorY !== 8) throw new Error('Unexpected cursor');
+  strictEqual(state.baseY, 0, 'Unexpected scroll offset');
+  strictEqual(state.type, 'alternate', 'Unexpected buffer');
+  strictEqual(state.cursorX, 2, 'Unexpected cursor column');
+  strictEqual(state.cursorY, 8, 'Unexpected cursor row');
 }
+
 function checkModes(state: RecapState, strict: boolean) {
-  if (state.wrapDuringPaint || !state.wrap) throw new Error('Unexpected wrapping mode');
-  if (state.synchronized !== strict || !state.released) throw new Error('Unexpected synchronized mode');
+  strictEqual(state.wrapDuringPaint, false, 'Unexpected wrapping during paint');
+  strictEqual(state.wrap, true, 'Unexpected wrapping after paint');
+  strictEqual(state.synchronized, strict, 'Unexpected synchronized mode during paint');
+  strictEqual(state.released, true, 'Unexpected synchronized mode after release');
 }
 
 /** Example: a changed colour in the last quadrant fails independently of the caption. */
 export function checkState(frame: Frame, state: RecapState, strict: boolean) {
   checkCursor(state);
   checkModes(state, strict);
-  if (state.rows.length !== frame.lines.length) throw new Error('Unexpected viewport height');
+  strictEqual(state.rows.length, frame.lines.length, 'Unexpected viewport height');
   state.rows.forEach((row, y) => checkRow(row, frame, y));
 }

@@ -3,13 +3,15 @@ import type {Rectangle} from 'electron';
 import {filmstripLaunch, parseProbeArguments, runProbe, type Probe} from '../launch';
 import {detectRenderer} from '../filmstrip-queries';
 import {requiresStrictComparison} from '../filmstrip';
-import {checkAtomic, classify, type Reference} from './delivery';
+import {classify, type Reference} from './delivery';
 import {rates, recap} from './frames';
 import fixture from './fixture.json';
-import {measure, probeWrapRestore} from './measure';
+import {measurementTools} from './measure';
+import {clearScreenAndCheckWrap} from './wrap-restore';
+import {captureReferences, capturePass, persistImages} from './capture';
 import {collect, openCapture, referenceImage, screenBounds} from './pictures';
 import {evidence} from './evidence';
-import {verify} from './verify';
+import {verify, verifyReferences} from './verify';
 
 const frames = recap();
 
@@ -35,60 +37,47 @@ async function seed({driver, probe}: Session) {
   await probe.page.waitForTimeout(150);
 }
 
-async function references({probe, driver, writer}: Session, rect: Rectangle) {
-  const pictures: Reference[] = [];
-  const save = async () => writer.saveImage(await referenceImage(probe, rect));
-  const send = (chunk: string) =>
-    driver.evaluate(({term}, data) => new Promise<void>((resolve) => term.write(data, resolve)), chunk);
-  for (const {index, cols, start, end} of frames) {
-    await driver.evaluate(({term}, width) => term.resize(width, term.rows), cols);
-    const before = await save();
-    await send(start);
-    const partial = await save();
-    await send(end);
-    const after = await save();
-    // Paint the same first chunk without synchronization, then restore the completed scene.
-    await send(start.replace('\x1B[?2026h', ''));
-    const control = await save();
-    await send(end.replace('\x1B[?2026l', ''));
-    pictures.push({index, before, partial, after, control});
-  }
-  await writer.report('references', {pictures});
-  for (const {before, partial, after, control} of pictures) {
-    checkAtomic(before, partial, after, requiresStrictComparison(probe.revision));
-    if (control === after || control === before) throw new Error('Indistinguishable split paint control');
-  }
-  return pictures;
+function recordReferences({probe, driver, writer}: Session, rect: Rectangle) {
+  return captureReferences(frames, {
+    resize: (cols) => driver.evaluate(({term}, width) => term.resize(width, term.rows), cols),
+    send: (chunk) =>
+      driver.evaluate(({term}, data) => new Promise<void>((resolve) => term.write(data, resolve)), chunk),
+    save: async () => writer.saveImage(await referenceImage(probe, rect)),
+    report: (pictures) => writer.report('references', {pictures})
+  });
 }
 
 async function captureRate({probe, driver}: Session, rect: Rectangle, rate: number) {
-  const session = await openCapture(probe, rect);
-  let measured;
-  let images;
+  const tools = await probe.page.evaluateHandle(measurementTools);
   try {
-    measured = await probe.page.evaluate(measure, {frames, rate, driver});
-    await probe.page.waitForTimeout(200);
+    const session = await openCapture(probe, rect);
+    return await capturePass({
+      measure: async () => {
+        const measured = await tools.evaluate((ops, input) => ops.measure(input), {frames, rate, driver});
+        await probe.page.waitForTimeout(200);
+        return measured;
+      },
+      collect: async () => {
+        try {
+          return await session.evaluate(collect);
+        } finally {
+          await session.dispose();
+        }
+      },
+      clearScreen: () => driver.evaluate(clearScreenAndCheckWrap)
+    });
   } finally {
-    try {
-      images = await session.evaluate(collect);
-    } finally {
-      await session.dispose();
-    }
+    await tools.dispose();
   }
-  return {measured, images};
 }
 
 type Pass = {rect: Rectangle; reference: Reference[]; rate: number; round: number};
 async function runRate(session: Session, {rect, reference, rate, round}: Pass) {
-  const {probe, driver, writer} = session;
+  const {probe, writer} = session;
   await seed(session);
-  const {measured, images} = await captureRate(session, rect, rate);
-  // captureRate awaits collect and disposes its handle before the screen is cleared.
-  const wrapped = await driver.evaluate(probeWrapRestore);
+  const {measured, images, wrapped} = await captureRate(session, rect, rate);
   const backend = await detectRenderer(probe.page);
-  const captured = await Promise.all(
-    images.map(async ({time, base64}) => ({time, hash: await writer.saveImage(base64)}))
-  );
+  const captured = await persistImages(images, writer.saveImage);
   const delivered = classify(
     reference,
     captured.map((frame) => frame.hash)
@@ -104,7 +93,8 @@ async function run(probe: Probe) {
   try {
     await seed(session);
     const rect = await screenBounds(probe);
-    const reference = await references(session, rect);
+    const reference = await recordReferences(session, rect);
+    verifyReferences(reference, requiresStrictComparison(probe.revision));
     const results = [];
     for (let round = 0; round < probe.rounds; round++) {
       for (const rate of rates) {

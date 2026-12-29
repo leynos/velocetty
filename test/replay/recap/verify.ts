@@ -1,5 +1,6 @@
 /** @file Apply renderer, presentation and cell checks after persisting the rate evidence. */
 import {requireRendererMatch, requiresStrictComparison, type Renderer, type Revision} from '../filmstrip';
+import {checkAtomic, type Reference} from './delivery';
 import {checkState} from './check';
 import type {RecapState} from './measure';
 import type {Frame} from './frames';
@@ -28,4 +29,12 @@ export function verify(
   if (!wrapped) throw new Error('Wrap not restored');
   verifyDelivery(delivered, fixture.length - 1, strict);
   for (const [index, frame] of fixture.entries()) checkState(frame, measured.states[index], strict);
+}
+
+/** Example: reject indistinguishable split-paint controls after all evidence is safe. */
+export function verifyReferences(pictures: readonly Reference[], strict: boolean) {
+  for (const {before, partial, after, control} of pictures) {
+    checkAtomic(before, partial, after, strict);
+    if (control === after || control === before) throw new Error('Indistinguishable split paint control');
+  }
 }

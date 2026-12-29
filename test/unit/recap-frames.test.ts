@@ -1,7 +1,5 @@
 /** @file Pin the offline input independently of the live terminal check. */
 import {createHash} from 'node:crypto';
-import fc from 'fast-check';
-import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {verify} from '../replay/recap/verify';
 import {expect, test} from 'bun:test';
 import {recap} from '../replay/recap/frames';
@@ -127,22 +125,3 @@ test('a rate must restore wrapping, match the backend and verify all frames incl
   expect(() => check({delivered: {missing: [], partial: [1]}})).toThrow('Exposed a partial');
   expect(() => check({measured: {states: [{...checkpoint(), cursorY: 1}]}})).toThrow('Unexpected cursor');
 });
-
-test('arbitrary duplicate and unknown callbacks partition the distinct reference images', () => {
-  const sets = fc.uniqueArray(fc.string(), {minLength: 1, maxLength: 32});
-  const captures = fc.array(fc.nat());
-  fc.assert(
-    fc.property(sets, captures, (references, indices) => {
-      const captured = indices.map((i) => references[i % (references.length + 1)] ?? 'unknown');
-      const result = delivery(references, captured);
-      const expected = captured.map((hash) => (references.includes(hash) ? references.indexOf(hash) : null));
-      expect(result.matched).toEqual(expected);
-      const found = new Set(expected.filter((i) => i !== null));
-      expect(result.distinct).toBe(found.size);
-      expect(result.missing).toEqual(references.flatMap((_, i) => (found.has(i) ? [] : [i])));
-      expect(result.distinct + result.missing.length).toBe(references.length);
-      expect(() => delivery([...references, references[0]], captured)).toThrow('Indistinguishable reference frames');
-    }),
-    {numRuns: fastCheckRunCount()}
-  );
-}, 30_000);

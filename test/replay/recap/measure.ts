@@ -33,90 +33,101 @@ export type Driver = {
 };
 type Run = {frames: Frame[]; rate: number; driver: Driver};
 
-/** Example: measure({frames, driver, rate:0}) submits one bounded sequence without a pacing timer. */
-export async function measure({frames, rate, driver}: Run) {
-  const {term, now, sleep, settle} = driver;
-  const renders: {stamp: string | null; time: number}[] = [];
-  const submitted: number[] = [];
-  const parsed: number[] = [];
-  const start = now();
-  const elapsed = () => now() - start;
-  const line = (y: number) => term.buffer.active.getLine(y);
-  const observer = term.onRender(() =>
-    renders.push({stamp: line(term.rows - 1)?.translateToString(true) ?? null, time: elapsed()})
-  );
+type Screen = Pick<TerminalPort, 'buffer' | 'cols' | 'rows' | 'modes'>;
+type Clock = Pick<Driver, 'now' | 'sleep'>;
 
-  function row(y: number) {
-    const source = line(y);
-    if (!source) throw new Error('Missing recap row');
-    const cells = Array.from({length: term.cols}, (_, x) => {
-      const cell = source.getCell(x);
-      if (!cell) throw new Error('Missing recap cell');
+/**
+ * Playwright serializes a single function, so bind the same small operations
+ * inside the renderer and in offline tests. For example, snapshot(term) needs
+ * only the read interface and never sees the submission or resize commands.
+ */
+export function measurementTools() {
+  const tools = {
+    row(term: Screen, y: number) {
+      const source = term.buffer.active.getLine(y);
+      if (!source) throw new Error('Missing recap row');
+      const cells = Array.from({length: term.cols}, (_, x) => {
+        const cell = source.getCell(x);
+        if (!cell) throw new Error('Missing recap cell');
+        return {
+          chars: cell.getChars(),
+          width: cell.getWidth(),
+          fg: cell.isFgRGB() ? cell.getFgColor() : null,
+          bg: cell.isBgRGB() ? cell.getBgColor() : null
+        };
+      });
+      return {cells, wrapped: source.isWrapped};
+    },
+
+    snapshot(term: Screen) {
+      const {baseY, cursorX, cursorY, type} = term.buffer.active;
       return {
-        chars: cell.getChars(),
-        width: cell.getWidth(),
-        fg: cell.isFgRGB() ? cell.getFgColor() : null,
-        bg: cell.isBgRGB() ? cell.getBgColor() : null
+        baseY,
+        cursorX,
+        cursorY,
+        type,
+        wrap: term.modes.wraparoundMode,
+        rows: Array.from({length: term.rows}, (_, y) => tools.row(term, y))
       };
-    });
-    return {cells, wrapped: source.isWrapped};
-  }
+    },
 
-  function snapshot() {
-    const {baseY, cursorX, cursorY, type} = term.buffer.active;
-    return {
-      baseY,
-      cursorX,
-      cursorY,
-      type,
-      wrap: term.modes.wraparoundMode,
-      rows: Array.from({length: term.rows}, (_, y) => row(y))
-    };
-  }
-
-  async function write(chunk: string) {
-    submitted.push(elapsed());
-    await new Promise<void>((resolve) => term.write(chunk, resolve));
-    parsed.push(elapsed());
-  }
-
-  function isSynchronized() {
-    const modes = term.modes;
-    return modes.synchronizedOutputMode === true;
-  }
-  async function submit(frame: Frame) {
-    if (rate > 0) {
-      const delay = (frame.index * 1000) / rate - elapsed();
+    async pace({now, sleep}: Clock, index: number, rate: number) {
+      if (rate === 0) return;
+      const delay = (index * 1000) / rate - now();
       if (delay > 0) await sleep(delay);
+    },
+
+    async write(term: Pick<TerminalPort, 'write'>, now: Driver['now'], chunk: string) {
+      const submitted = now();
+      await new Promise<void>((resolve) => term.write(chunk, resolve));
+      return {submitted, parsed: now()};
+    },
+
+    async submit(term: Pick<TerminalPort, 'write' | 'modes'>, now: Driver['now'], frame: Frame) {
+      const start = await tools.write(term, now, frame.start);
+      const wrapDuringPaint = term.modes.wraparoundMode;
+      const synchronized = term.modes.synchronizedOutputMode === true;
+      const end = await tools.write(term, now, frame.end);
+      const released = term.modes.synchronizedOutputMode !== true;
+      return {start, end, modes: {wrapDuringPaint, synchronized, released}};
+    },
+
+    observeRenders(term: Pick<TerminalPort, 'rows' | 'buffer' | 'onRender'>, now: Driver['now']) {
+      const renders: {stamp: string | null; time: number}[] = [];
+      const listener = term.onRender(() => {
+        const row = term.buffer.active.getLine(term.rows - 1);
+        renders.push({stamp: row?.translateToString(true) ?? null, time: now()});
+      });
+      return {renders, dispose: () => listener.dispose()};
+    },
+
+    async measure({frames, rate, driver}: Run) {
+      const {term, sleep, settle} = driver;
+      const origin = driver.now();
+      const now = () => driver.now() - origin;
+      const observer = tools.observeRenders(term, now);
+      const submitted: number[] = [];
+      const parsed: number[] = [];
+      const states = [];
+      try {
+        for (const frame of frames) {
+          if (rate > 0) await tools.pace({now, sleep}, frame.index, rate);
+          if (term.cols !== frame.cols) term.resize(frame.cols, frame.lines.length);
+          const {start, end, modes} = await tools.submit(term, now, frame);
+          submitted.push(start.submitted, end.submitted);
+          parsed.push(start.parsed, end.parsed);
+          states.push({...modes, ...tools.snapshot(term)});
+        }
+        await settle();
+        return {rate, submitted, parsed, renders: observer.renders, states};
+      } finally {
+        observer.dispose();
+      }
     }
-    if (term.cols !== frame.cols) term.resize(frame.cols, frame.lines.length);
-    await write(frame.start);
-    const wrapDuringPaint = term.modes.wraparoundMode;
-    const synchronized = isSynchronized();
-    await write(frame.end);
-    return {
-      wrapDuringPaint,
-      synchronized,
-      released: !isSynchronized(),
-      ...snapshot()
-    };
-  }
-
-  try {
-    const states = [];
-    for (const frame of frames) states.push(await submit(frame));
-    await settle();
-    return {rate, submitted, parsed, renders, states};
-  } finally {
-    observer.dispose();
-  }
+  };
+  return tools;
 }
 
+/** Example: measure({frames,driver,rate:0}) replays one sequence without a pacing timer. */
+export const {measure, snapshot, submit, observeRenders, pace} = measurementTools();
 export type RecapState = Awaited<ReturnType<typeof measure>>['states'][number];
-
-/** Clears the screen. Example: overflowing the last column must start a wrapped second row with '!'. */
-export async function probeWrapRestore({term}: Driver) {
-  await new Promise<void>((resolve) => term.write(`\x1B[2J\x1B[H${'x'.repeat(term.cols)}!`, resolve));
-  const row = term.buffer.active.getLine(1);
-  return row?.isWrapped === true && row.translateToString(true) === '!';
-}
