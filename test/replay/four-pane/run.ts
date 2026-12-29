@@ -21,7 +21,13 @@ import {
   capturePaneCrops,
   captureSelectedGlyphEvidence
 } from './observe';
-import {measureAndDispose, recoverOnFailure, recoverBeforeReporting, submitRecoveryMarker} from './recovery';
+import {
+  runWithTeardown,
+  measureAndDispose,
+  recoverOnFailure,
+  recoverBeforeReporting,
+  submitRecoveryMarker
+} from './recovery';
 import type {InteractionClock} from './interaction';
 import {allPanesReturnedToViewport} from './selected-glyph';
 import {sampleEvidence, type SampleEvidence} from './sample-evidence';
@@ -226,7 +232,8 @@ export async function runConfigured(config: FourPaneConfig, measure = soak, runn
     startedAt: clock.now(),
     clock
   };
-  try {
+  let appToClose: Awaited<ReturnType<typeof runner.launch>> | undefined;
+  await runWithTeardown(async () => {
     await theme(context, false);
     const mode = config.backend === 'gpu-off' ? '--disable-gpu' : '--use-angle=swiftshader';
     const app = await runner.launch({
@@ -234,50 +241,50 @@ export async function runConfigured(config: FourPaneConfig, measure = soak, runn
       args: ['--no-sandbox', '--ozone-platform=x11', mode],
       env: {...profile.env, SHELL: '/bin/bash', RUN_E2E: '1'}
     });
-    try {
-      const surface = {page: await app.firstWindow(), app};
-      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1880, 1400));
-      await measureAndDispose(
-        async () => {
-          try {
-            await run(surface, context);
-            if (config.seconds > 0) {
-              if (!config.baudDir) throw new Error('Set BAUD_DIR to the reviewed workload directory');
-              const result = await recoverOnFailure(
-                measure({
-                  ...surface,
-                  folder: config.folder,
-                  seconds: config.seconds,
-                  baudDir: config.baudDir,
-                  theme: (alternate) => theme(context, alternate),
-                  evidence: context.evidence,
-                  readLoadAverage: loadavg,
-                  logSample: runner.logSample,
-                  clock: context.clock
-                }),
-                () => recover(surface, context)
-              );
-              context.evidence.recordEvent(result);
-              await recoverBeforeReporting(result.incompleteSamples, () => recover(surface, context));
-            } else {
-              await recover(surface, context);
-            }
-            context.evidence.recordEvent({complete: true});
-          } catch (error) {
-            await recoverOnFailure(Promise.reject(error), () =>
-              recordRunFailure(() => samplePanes(surface.page), context.evidence)
+    appToClose = app;
+    const surface = {page: await app.firstWindow(), app};
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1880, 1400));
+    await measureAndDispose(
+      async () => {
+        try {
+          await run(surface, context);
+          if (config.seconds > 0) {
+            if (!config.baudDir) throw new Error('Set BAUD_DIR to the reviewed workload directory');
+            const result = await recoverOnFailure(
+              measure({
+                ...surface,
+                folder: config.folder,
+                seconds: config.seconds,
+                baudDir: config.baudDir,
+                theme: (alternate) => theme(context, alternate),
+                evidence: context.evidence,
+                readLoadAverage: loadavg,
+                logSample: runner.logSample,
+                clock: context.clock
+              }),
+              () => recover(surface, context)
             );
+            context.evidence.recordEvent(result);
+            await recoverBeforeReporting(result.incompleteSamples, () => recover(surface, context));
+          } else {
+            await recover(surface, context);
           }
-        },
-        () => disposePaneReaders(surface.page)
-      );
-    } finally {
-      await app.close();
-    }
-  } finally {
-    await profile.cleanup();
-    await context.evidence.writeEvents(config.binary, config.backend);
-  }
+          context.evidence.recordEvent({complete: true});
+        } catch (error) {
+          await recoverOnFailure(Promise.reject(error), () =>
+            recordRunFailure(() => samplePanes(surface.page), context.evidence)
+          );
+        }
+      },
+      () => disposePaneReaders(surface.page)
+    );
+  }, [
+    async () => {
+      await appToClose?.close();
+    },
+    () => profile.cleanup(),
+    () => context.evidence.writeEvents(config.binary, config.backend)
+  ]);
 }
 
 if (import.meta.main) await runConfigured(parseRunConfig(process.argv.slice(2), process.env));

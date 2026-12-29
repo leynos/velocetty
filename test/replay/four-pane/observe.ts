@@ -78,7 +78,7 @@ function configureReadersInPage(operation: 'install' | 'dispose') {
     Reflect.deleteProperty(globalThis, 'fourPaneRegistry');
     return;
   }
-  globalThis.fourPaneMount = (host: Element) => {
+  function mountedTerminal(host: Element) {
     const key = Object.getOwnPropertyNames(host).find((name) => name.startsWith('__reactFiber$'));
     if (!key) throw new Error('Terminal fibre missing');
     // SAFETY: Consult the private link only after discovering the React-owned key.
@@ -91,7 +91,8 @@ function configureReadersInPage(operation: 'install' | 'dispose') {
       node = node.return;
     }
     throw new Error('No mounted terminal');
-  };
+  }
+  globalThis.fourPaneMount = mountedTerminal;
   // The weak registry lives for one probe in this page and releases unmounted views.
   const generations = new WeakMap<Mounted, number>();
   let next = 0;

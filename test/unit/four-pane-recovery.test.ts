@@ -1,6 +1,7 @@
 /** @file Keep recovery marker submission and delayed failures observable. */
 import {expect, test} from 'bun:test';
 import {
+  runWithTeardown,
   measureAndDispose,
   recoverOnFailure,
   recoverBeforeReporting,
@@ -128,4 +129,26 @@ test('failed pane sampling records a diagnostic and preserves the measurement er
   );
   await expect(result).rejects.toBe(original);
   expect(events).toEqual([{failure: null, samplingError: 'page closed'}]);
+});
+
+test('run, close and profile failures still allow the event write and preserve all errors', async () => {
+  const errors = ['measure', 'close', 'profile', 'events'].map((name) => new Error(name));
+  const fail = (index: number) => async () => {
+    throw errors[index];
+  };
+  const result = await runWithTeardown(fail(0), [fail(1), fail(2), fail(3)]).catch((error: unknown) => error);
+  expect(result).toBeInstanceOf(AggregateError);
+  if (!(result instanceof AggregateError)) throw new Error('Missing teardown errors');
+  expect(result.cause).toBe(errors[0]);
+  expect(result.errors).toEqual(errors);
+});
+
+test('a single teardown failure retains its identity after a successful run', async () => {
+  const failure = new Error('close failed');
+  const result = runWithTeardown(async () => {}, [
+    async () => {
+      throw failure;
+    }
+  ]);
+  await expect(result).rejects.toBe(failure);
 });

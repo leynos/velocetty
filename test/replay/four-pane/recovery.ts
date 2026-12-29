@@ -22,6 +22,27 @@ export async function measureAndDispose<T>(measure: () => Promise<T>, dispose: (
   return result;
 }
 
+type Cleanup = () => Promise<void>;
+
+/**
+ * Run every teardown step in order, retaining the original failure first.
+ * Example: a failed application close still permits profile cleanup and event writing.
+ */
+export async function runWithTeardown(run: Cleanup, teardown: readonly Cleanup[]) {
+  const errors: unknown[] = [];
+  for (const step of [run, ...teardown]) {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, 'Four-pane run or teardown failed', {cause: errors[0]});
+  }
+}
+
 export type RecoveryActions = Readonly<{
   type: (text: string, options: Readonly<{delay: number}>) => Promise<void>;
   submit: () => Promise<void>;

@@ -1,5 +1,6 @@
 /** @file Exercise the four-pane Canvas glyph oracle against a mounted xterm. */
 import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 import type {ElectronApplication} from 'playwright';
@@ -64,35 +65,39 @@ function requireCellRaster(
   offset: number
 ) {
   const expected = expectedRasterSize(request, request.probe.column + offset);
-  if (cell.glyph !== marker[offset]) throw new Error('Glyph oracle returned the wrong marker cell');
-  if (cell.width !== expected.width) throw new Error('Glyph oracle returned the wrong cell width');
-  if (cell.height !== expected.height) throw new Error('Glyph oracle returned the wrong cell height');
+  assert.equal(cell.glyph, marker[offset], 'Glyph oracle returned the wrong marker cell');
+  assert.equal(cell.width, expected.width, 'Glyph oracle returned the wrong cell width');
+  assert.equal(cell.height, expected.height, 'Glyph oracle returned the wrong cell height');
 }
 
 function requirePaintedPixels(cell: Extract<GlyphReferenceResult, {valid: true}>['cells'][number]) {
   const pixels = Buffer.from(cell.expected, 'base64');
-  if (pixels.length !== cell.width * cell.height * 4) throw new Error('Glyph Canvas pixel dimensions are invalid');
-  if (!pixels.some((channel, index) => index % 4 === 3 && channel > 0)) {
-    throw new Error('Glyph Canvas reference contains no painted pixels');
-  }
+  assert.equal(pixels.length, cell.width * cell.height * 4, 'Glyph Canvas pixel dimensions are invalid');
+  assert.ok(
+    pixels.some((channel, index) => index % 4 === 3 && channel > 0),
+    'Glyph Canvas reference contains no painted pixels'
+  );
   return pixels;
 }
 
 function requireCompetingGlyphs(cell: Extract<GlyphReferenceResult, {valid: true}>['cells'][number], pixels: Buffer) {
   const expectedAlternatives = cell.glyph === 'P' ? ['R'] : ['P'];
-  if (cell.alternatives.length !== expectedAlternatives.length) {
-    throw new Error('Glyph oracle omitted a competing-glyph alternative');
-  }
+  assert.equal(
+    cell.alternatives.length,
+    expectedAlternatives.length,
+    'Glyph oracle omitted a competing-glyph alternative'
+  );
   for (const [index, alternative] of cell.alternatives.entries()) {
-    if (Buffer.from(alternative, 'base64').equals(pixels)) {
-      throw new Error(`Canvas reference for ${cell.glyph} matches its ${expectedAlternatives[index]} alternative`);
-    }
+    assert.ok(
+      !Buffer.from(alternative, 'base64').equals(pixels),
+      `Canvas reference for ${cell.glyph} matches its ${expectedAlternatives[index]} alternative`
+    );
   }
 }
 
 function requireValidReference(result: GlyphReferenceResult | undefined, request: GlyphCaptureRequest) {
-  if (!result?.valid) throw new Error('Glyph oracle did not return a valid reference');
-  if (result.cells.length !== marker.length) throw new Error('Glyph oracle returned the wrong cell count');
+  assert.ok(result?.valid, 'Glyph oracle did not return a valid reference');
+  assert.equal(result.cells.length, marker.length, 'Glyph oracle returned the wrong cell count');
   for (const [offset, cell] of result.cells.entries()) {
     requireCellRaster(cell, request, offset);
     requireCompetingGlyphs(cell, requirePaintedPixels(cell));
