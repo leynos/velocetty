@@ -29,6 +29,7 @@ export const USER_VALUES_SCHEMA = z.record(z.string(), z.json());
 export const DEFAULTS: JsonObject = {
   fontSize: 12,
   shell: '/bin/bash',
+  shellArgs: ['--login'],
   updateChannel: 'stable',
   colors: {black: '#000000'},
   css: ''

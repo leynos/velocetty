@@ -42,6 +42,7 @@ export const settingLabels: Readonly<Record<CoreSettingKey, string>> = {
   scrollback: 'Scrollback',
   selectionColor: 'Selection colour',
   shell: 'Shell',
+  shellArgs: 'Shell arguments',
   uiFontFamily: 'UI font family',
   updateChannel: 'Update channel',
   useConpty: 'Use ConPTY',
@@ -60,6 +61,7 @@ export const settingDescriptions: Partial<Record<CoreSettingKey, string>> = {
   padding: 'Space around the terminal text.',
   scrollback: 'How many lines of history the terminal keeps.',
   shell: 'The program started in a new terminal.',
+  shellArgs: 'Arguments for new terminals as a JSON array, for example ["bash", "-l"]. Use [] for no arguments.',
   updateChannel: 'Stable receives polished releases; canary is more frequent.',
   workingDirectory: 'The directory a new terminal starts in.',
   webGLRenderer: 'Use the GPU renderer; turn it off if rendering glitches.',
@@ -165,6 +167,7 @@ const errorDescribers: Readonly<Record<FieldErrorCode, ErrorDescriber>> = {
   'above-maximum': describeMaximum,
   'not-an-option': () => 'Choose a supported value',
   'not-a-colour': () => 'Enter a colour such as #1a2b3c',
+  'invalid-shell-arguments': () => 'Enter a JSON array of strings without NUL characters, for example ["bash", "-l"]',
   rejected: () => 'The config change was rejected',
   failed: () => 'The config file could not be written'
 };

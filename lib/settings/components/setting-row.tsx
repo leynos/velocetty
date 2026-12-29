@@ -85,6 +85,7 @@ const renderControl = (props: SettingRowProps, controlProps: FieldControlProps):
     case 'colour': {
       return <ColourField {...controlProps} />;
     }
+    case 'shell-arguments':
     case 'text': {
       return <TextField {...controlProps} />;
     }

@@ -193,7 +193,7 @@ const resizeWindowForSettings = async (window: Page, app: ElectronApplication): 
 /** Opens settings, verifies the terminal size survived, and reopens them. */
 const openSettingsAndVerifyTerminalSize = async (window: Page, sizeBefore: string): Promise<void> => {
   const preferencesShortcut = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
-  const settingsTab = window.locator('header li', {hasText: 'Settings'});
+  const settingsTab = window.locator('header li', {hasText: /^Settings$/});
   const searchInput = window.locator('input[type="search"]');
   // The key bindings register asynchronously at start-up, so press until the
   // search box actually holds focus; a visible tab alone is not proof that the

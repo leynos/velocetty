@@ -10,6 +10,7 @@
  * late answer for a superseded request cannot overwrite a newer draft.
  */
 
+import {isArgumentList} from './shell-arguments';
 import {coerceInput, formatValue, type CoercionFailure, type SettingValue} from './coerce';
 import {
   initialFieldState,
@@ -19,7 +20,7 @@ import {
   type FieldState
 } from '@shared/settings/field-state';
 import type {ControlDescriptor} from './panel-model';
-import {isBoolean, isNumber, isObject, isString} from '@shared/types/guards';
+import {isBoolean, isNumber, isString} from '@shared/types/guards';
 import type {SettingsSnapshot, SettingsWriteOutcome, SettingTarget} from '@shared/settings/protocol';
 
 import type {SettingsGateway} from './ports';
@@ -130,7 +131,10 @@ const outcomeEvent = (requestId: number, outcome: SettingsWriteOutcome): FieldEv
   }
 };
 
-const isScalarValue = (value: unknown): value is SettingValue => {
+const isSettingValue = (target: SettingTarget, value: unknown): value is SettingValue => {
+  if (target.key === 'shellArgs') {
+    return isArgumentList(value);
+  }
   if (isString(value)) {
     return true;
   }
@@ -142,13 +146,13 @@ const isScalarValue = (value: unknown): value is SettingValue => {
 
 const committedValueOf = (snapshot: SettingsSnapshot, target: SettingTarget): SettingValue | undefined => {
   const stored = snapshot.userValues[target.key];
-  if (isScalarValue(stored)) {
+  if (isSettingValue(target, stored)) {
     return stored;
   }
   // An unset key displays its effective default. File presence is tracked
   // separately, so the row can still say the value is not customised.
   const fallback = snapshot.defaultValues[target.key];
-  return isScalarValue(fallback) ? fallback : undefined;
+  return isSettingValue(target, fallback) ? fallback : undefined;
 };
 
 /**

@@ -31,8 +31,8 @@ The panel's vocabulary is renderer-only, so it lives in `lib/settings/`:
 
 - `panel-model.ts` — `SettingId` (branded), `ControlDescriptor`, `FieldLabel`,
   `PanelField`, `PanelSection`, `SettingsPanelModel`.
-- `core-catalogue.ts` — the 31 editable core keys with their categories and
-  controls, the 18 documented exclusions, and `buildCorePanelModel()`.
+- `core-catalogue.ts` — the editable core keys with their categories and
+  controls, the documented exclusions, and `buildCorePanelModel()`.
 - `coerce.ts` — `coerceInput(control, raw)` and `formatValue`.
 - `tab-contracts.ts` — `SETTINGS_TAB_UID`, the action types, and the settings
   tab's Redux state shape.
@@ -40,6 +40,15 @@ The panel's vocabulary is renderer-only, so it lives in `lib/settings/`:
 The main process still owns the write rule, so it cannot import these modules;
 the shared key vocabulary lives in `shared/src/settings/core-keys.ts` and the
 catalogue parity suite holds the two copies together.
+
+The Shell arguments field displays `shellArgs` as a JSON array of strings, for
+example `["bash", "-l"]`. A single text control preserves empty arguments,
+spaces, and quotes without applying a platform-specific command parser. The
+renderer rejects malformed JSON. Both the renderer and the main write policy
+reject non-string entries and embedded NUL characters. An explicit `[]` saves
+no arguments. Reset removes the key so the field displays the bundled default
+again. As with Shell, the field edits the base configuration and flags an
+override in the default profile.
 
 ## Domain ring
 

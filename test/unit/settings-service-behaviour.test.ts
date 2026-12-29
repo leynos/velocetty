@@ -62,7 +62,7 @@ describe('settings snapshot', () => {
 
     expect(snapshot.fileStatus).toEqual({kind: 'ok'});
     expect(snapshot.userValues).toEqual({fontSize: 14, profiles: [{name: 'default', config: {fontSize: 20}}]});
-    expect(Object.keys(snapshot.defaultValues).toSorted()).toEqual(['fontSize', 'shell', 'updateChannel']);
+    expect(Object.keys(snapshot.defaultValues).toSorted()).toEqual(['fontSize', 'shell', 'shellArgs', 'updateChannel']);
     expect(snapshot.profileOverriddenKeys).toEqual(['fontSize']);
     expect(snapshot.filePath).toBe(CONFIG_PATH);
     expect(snapshot.revision).toBe(0);

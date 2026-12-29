@@ -26,6 +26,7 @@ export type CoreSettingKey =
   | 'scrollback'
   | 'selectionColor'
   | 'shell'
+  | 'shellArgs'
   | 'uiFontFamily'
   | 'updateChannel'
   | 'useConpty'

@@ -249,13 +249,23 @@ labelled with the setting's name, for example **Reset Font size to default**.
 Resetting removes the explicit override from your config file, so the built-in
 default applies and any future change to that default reaches you.
 
+### Shell arguments
+
+In **Settings → Terminal**, set **Shell** to the executable and **Shell
+arguments** to a JSON list of strings. For example, use `wsl.exe` with
+`["bash", "-l"]` to start Bash as a login shell. An argument containing spaces
+belongs in a single string. Enter `[]` for no arguments.
+
+Press Enter to save, then open a new terminal. Existing shells keep their
+original arguments. Reset removes the override and restores the inherited list.
+A named profile can override these settings.
+
 ### Other settings, and the config file
 
 Some settings are not covered by the tab because they are structured values or
-free-form code: the colour palette, environment variables, shell arguments,
-custom CSS, profiles, and plugin namespaces. Edit those in `config.json5`
-directly. The **Open config file** button in the settings tab opens it in your
-editor.
+free-form code: the colour palette, environment variables, custom CSS,
+profiles, and plugin namespaces. Edit those in `config.json5` directly. The
+**Open config file** button in the settings tab opens it in your editor.
 
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.
