@@ -27,7 +27,7 @@ reply after writing a small independent sequence unpaced, at 120 bytes per
 second and at 960 bytes per second. The harness saves all replies in
 `cursor.json` before comparing them with the pinned expectations.
 
-The pinned alternative to Kermit's `torture.vt` is the original eleven-frame
+The pinned alternative to Kermit's `torture.vt` is the original twelve-frame
 arrow sequence in `test/replay/vt-frames.ts`. It avoids redistributing artwork
 with unclear licensing. At each rate the driver feeds the same bytes directly
 to the parser in batches of up to one sixtieth of a second. It compares the
@@ -81,7 +81,7 @@ per build. Timing and timestamps are omitted.
 | Capability                                | 5.3    | 5.5    | 6.0   |
 | ----------------------------------------- | ------ | ------ | ----- |
 | Renderer with WebGL disabled              | Canvas | Canvas | DOM   |
-| Intermediate cell checks across all rates | 33/33  | 33/33  | 33/33 |
+| Intermediate cell checks across all rates | 36/36  | 36/36  | 36/36 |
 | DECRQCRA reply within one second          | None   | None   | None  |
 | Double-width line wraps after 40 columns  | No     | No     | No    |
 | Narrow width differences against wcwidth  | 5/12   | 0/12   | 0/12  |
@@ -117,6 +117,16 @@ appearance. The styled difference has a short replay in a raw PTY.
 ```bash
 printf 'A\033[36m\330\200\033[0m\033[6n'
 ```
+
+The [sample manifest](../test/replay/width-samples.json) pins all 101
+measurements, including successful ones. Each row gives the category, input
+string, reference width, 5.3 advance and 5.5/6.0 advance. Every vertical delta
+must be zero. In the isolated Python process, `width-samples.py` observes the
+pinned ucs-detect comparison with a trace callback and restores the previous
+trace on exit. It fails if the comparison cannot be identified uniquely. The
+local `samples.json` records category, input, reference width, observed advance
+and vertical delta in measurement order. Replacing one passing flag with
+another of equal width fails the comparison.
 
 The separate `widths.json` records a bounded ucs-detect sample against wcwidth.
 U+0600 through U+0604 differed from the reference in 5.3 and agreed in 5.5. All

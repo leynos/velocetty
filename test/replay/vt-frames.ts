@@ -11,6 +11,7 @@ type ExpectedCell = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  blink: boolean;
   inverse: boolean;
   strikethrough: boolean;
 };
@@ -24,9 +25,38 @@ const attributeCombinationCell: ExpectedCell = {
   bold: true,
   italic: true,
   underline: true,
+  blink: false,
   inverse: true,
   strikethrough: true
 };
+
+const emphasisAttributes = [
+  {bit: 1, code: 1},
+  {bit: 2, code: 4},
+  {bit: 4, code: 5},
+  {bit: 8, code: 7}
+] as const;
+
+const blinkCombinations = Array.from({length: 16}, (_, mask) => {
+  const char = String.fromCodePoint(65 + mask);
+  const codes = emphasisAttributes.flatMap(({bit, code}) => ((mask & bit) === 0 ? [] : [code])).join(';');
+  return {
+    bytes: `\x1B[0m${codes ? `\x1B[${codes}m` : ''}${char}`,
+    cell: {
+      row: 0,
+      column: mask,
+      chars: char,
+      foreground: {mode: 'default' as const, color: -1},
+      background: {mode: 'default' as const, color: -1},
+      bold: (mask & 1) !== 0,
+      italic: false,
+      underline: (mask & 2) !== 0,
+      blink: (mask & 4) !== 0,
+      inverse: (mask & 8) !== 0,
+      strikethrough: false
+    } satisfies ExpectedCell
+  };
+});
 
 export const frames = [
   {name: 'start', bytes: '\x1BcA>B', rows: ['A>B']},
@@ -44,8 +74,83 @@ export const frames = [
     bytes: '\x1B[2J\x1B[H\x1B[1;3;4;7;9;38;2;17;34;51;48;2;8;9;10mV',
     rows: ['V'],
     cells: [attributeCombinationCell]
+  },
+  {
+    name: 'blink-combinations',
+    bytes: `\x1B[2J\x1B[H${blinkCombinations.map(({bytes}) => bytes).join('')}`,
+    rows: ['ABCDEFGHIJKLMNOP'],
+    cells: blinkCombinations.map(({cell}) => cell)
   }
 ];
+
+type BrowserCellPosition = Pick<ExpectedCell, 'row' | 'column'>;
+type CapturedFrame = {
+  rows: (string | undefined)[];
+  cells?: ExpectedCell[];
+};
+type CapturedObservation = {name: string} & CapturedFrame;
+
+function readTerminalGeometry() {
+  const {cols, rows} = globalThis.__baudProbe.term;
+  return {cols, rows};
+}
+
+async function writeFrameAtPace({bytes, rate}: {bytes: string; rate: number}) {
+  const {term} = globalThis.__baudProbe;
+  const data = new TextEncoder().encode(bytes);
+  const start = performance.now();
+  const step = rate ? Math.ceil(rate / 60) : data.length;
+  for (let index = 0; index < data.length; index += step) {
+    const end = Math.min(index + step, data.length);
+    if (rate) {
+      const delay = start + (end * 1000) / rate - performance.now();
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    }
+    await new Promise<void>((resolve) => term.write(data.subarray(index, end), resolve));
+  }
+}
+
+function captureTerminalRows(): (string | undefined)[] {
+  const {term} = globalThis.__baudProbe;
+  const buffer = term.buffer.active;
+  const rows = Array.from({length: term.rows}, (_, index) =>
+    buffer.getLine(buffer.baseY + index)?.translateToString(true)
+  );
+  while (rows.at(-1) === '') rows.pop();
+  return rows;
+}
+
+function captureTerminalCells(expectedCells: readonly BrowserCellPosition[]): ExpectedCell[] {
+  const {term} = globalThis.__baudProbe;
+  const buffer = term.buffer.active;
+  return expectedCells.map(({row, column}) => {
+    const cell = buffer.getLine(buffer.baseY + row)?.getCell(column);
+    if (!cell) throw new Error(`Missing cell at row ${row}, column ${column}`);
+    let foregroundMode: ExpectedCell['foreground']['mode'] = 'default';
+    if (cell.isFgPalette()) foregroundMode = 'palette';
+    if (cell.isFgRGB()) foregroundMode = 'rgb';
+    let backgroundMode: ExpectedCell['background']['mode'] = 'default';
+    if (cell.isBgPalette()) backgroundMode = 'palette';
+    if (cell.isBgRGB()) backgroundMode = 'rgb';
+    return {
+      row,
+      column,
+      chars: cell.getChars(),
+      foreground: {mode: foregroundMode, color: cell.getFgColor()},
+      background: {mode: backgroundMode, color: cell.getBgColor()},
+      bold: cell.isBold() !== 0,
+      italic: cell.isItalic() !== 0,
+      underline: cell.isUnderline() !== 0,
+      blink: cell.isBlink() !== 0,
+      inverse: cell.isInverse() !== 0,
+      strikethrough: cell.isStrikethrough() !== 0
+    };
+  });
+}
+
+function resetTerminal() {
+  globalThis.__baudProbe.term.reset();
+}
 
 /** Example: verifyFrames rejects an unchanged screen after erase even when the cursor stays still. */
 export function verifyFrames(observed: unknown) {
@@ -55,68 +160,24 @@ export function verifyFrames(observed: unknown) {
 
 /** Example: replayFrames(page) captures the active buffer after each acknowledged frame. */
 export async function replayFrames(page: Page) {
-  const geometry = await page.evaluate(() => {
-    const {cols, rows} = globalThis.__baudProbe.term;
-    return {cols, rows};
-  });
+  const geometry = await page.evaluate(readTerminalGeometry);
   assert.deepEqual(geometry, {cols: 80, rows: 24}, 'Expected 80 by 24');
-  return page.evaluate(async (sequence) => {
-    const {term} = globalThis.__baudProbe;
-    const write = (bytes: Uint8Array) => new Promise<void>((resolve) => term.write(bytes, resolve));
-    const capture = (expectedCells: readonly {row: number; column: number}[] = []) => {
-      const buffer = term.buffer.active;
-      const rows = Array.from({length: term.rows}, (_, index) =>
-        buffer.getLine(buffer.baseY + index)?.translateToString(true)
-      );
-      while (rows.at(-1) === '') rows.pop();
-      const cells = expectedCells.map(({row, column}) => {
-        const cell = buffer.getLine(buffer.baseY + row)?.getCell(column);
-        if (!cell) throw new Error(`Missing cell at row ${row}, column ${column}`);
-        const colorMode = (foreground: boolean) => {
-          if (foreground ? cell.isFgRGB() : cell.isBgRGB()) return 'rgb';
-          const palette = foreground ? cell.isFgPalette() : cell.isBgPalette();
-          return palette ? 'palette' : 'default';
-        };
-        return {
-          row,
-          column,
-          chars: cell.getChars(),
-          foreground: {
-            mode: colorMode(true),
-            color: cell.getFgColor()
-          },
-          background: {
-            mode: colorMode(false),
-            color: cell.getBgColor()
-          },
-          bold: cell.isBold() !== 0,
-          italic: cell.isItalic() !== 0,
-          underline: cell.isUnderline() !== 0,
-          inverse: cell.isInverse() !== 0,
-          strikethrough: cell.isStrikethrough() !== 0
-        };
-      });
-      return expectedCells.length > 0 ? {rows, cells} : {rows};
-    };
-    async function play(rate: number) {
-      const observations = [];
-      for (const {name, bytes, cells: expectedCells} of sequence) {
-        const data = new TextEncoder().encode(bytes);
-        const start = performance.now();
-        // Batch on a 60 Hz clock to avoid the browser's nested timer clamp.
-        const step = rate ? Math.ceil(rate / 60) : data.length;
-        for (let i = 0; i < data.length; i += step) {
-          const end = Math.min(i + step, data.length);
-          if (rate)
-            await new Promise((resolve) => setTimeout(resolve, start + (end * 1000) / rate - performance.now()));
-          await write(data.subarray(i, end));
-        }
-        observations.push({name, ...capture(expectedCells)});
+  const results: Record<string, CapturedObservation[]> = {};
+  try {
+    for (const rate of [0, 120, 960]) {
+      const observations: CapturedObservation[] = [];
+      for (const {name, bytes, cells} of frames) {
+        await page.evaluate(writeFrameAtPace, {bytes, rate});
+        const rows = await page.evaluate(captureTerminalRows);
+        const positions = cells?.map(({row, column}) => ({row, column})) ?? [];
+        const observation: CapturedObservation = {name, rows};
+        if (positions.length > 0) observation.cells = await page.evaluate(captureTerminalCells, positions);
+        observations.push(observation);
       }
-      return observations;
+      results[String(rate)] = observations;
     }
-    const results = {'0': await play(0), '120': await play(120), '960': await play(960)};
-    term.reset();
     return results;
-  }, frames);
+  } finally {
+    await page.evaluate(resetTerminal);
+  }
 }

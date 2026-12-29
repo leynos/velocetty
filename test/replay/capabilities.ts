@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {captureScreens, expectedScreens} from './pty-screens';
 import {replayFrames, verifyFrames} from './vt-frames';
 import {identifyBuild, digestArtifact} from './filmstrip-build-identity';
-import {generation, verifyCursor, verifyWidths} from './width-policy';
+import {generation, verifyCursor, verifySamples, verifyWidths} from './width-policy';
 import {installProbe} from './probe';
 import {copyFile, mkdir, symlink, writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -33,15 +33,16 @@ await profile.seedFile({
     localPlugins: []
   })
 });
-await symlink(path.resolve('target/width/bin/ucs-detect'), home('detect'));
+await symlink(path.resolve('target/width'), home('detect'));
 await copyFile('test/replay/cursor.py', home('cursor.py'));
+await copyFile('test/replay/width-samples.py', home('width-samples.py'));
 await writeFile(
   home('measure'),
   [
     'set -eu',
     'cd "$HOME"',
     'python3 cursor.py 2>cursor-error || { touch done; exit 1; }',
-    './detect --stream stdout --no-terminal-test --no-languages-test --limit-codepoints 12 --limit-category-time 15 --timeout-query 0.5 --save-json widths.json || echo "$?" > status',
+    './detect/bin/python width-samples.py 2>width-error --stream stdout --no-terminal-test --no-languages-test --limit-codepoints 12 --limit-category-time 15 --timeout-query 0.5 --save-json widths.json || echo "$?" > status',
     'touch done'
   ].join('\n')
 );
@@ -84,7 +85,15 @@ try {
   assert.deepEqual(screens, expectedScreens(expectedGeneration));
   await waitForCondition(() => Bun.file(home('done')).exists(), 180_000, 'Width probe failed');
 } finally {
-  for (const file of ['widths.json', 'cursor.json', 'checksum.json', 'status', 'cursor-error']) {
+  for (const file of [
+    'samples.json',
+    'widths.json',
+    'cursor.json',
+    'checksum.json',
+    'status',
+    'cursor-error',
+    'width-error'
+  ]) {
     if (await Bun.file(home(file)).exists()) await copyFile(home(file), path.join(destination, file));
   }
   await app.close();
@@ -93,3 +102,4 @@ try {
 if (await Bun.file(path.join(destination, 'status')).exists()) throw new Error('ucs-detect failed');
 verifyCursor(revision, await Bun.file(path.join(destination, 'cursor.json')).json());
 verifyWidths(revision, await Bun.file(path.join(destination, 'widths.json')).json());
+verifySamples(revision, await Bun.file(path.join(destination, 'samples.json')).json());

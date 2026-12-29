@@ -1,9 +1,10 @@
 /** @file Seed a cursor difference and ensure the exception stays revision-specific. */
+import samples from '../replay/width-samples.json';
 import {expect, test} from 'bun:test';
 import widths from '../replay/widths-5.3.json';
 import baseline from '../replay/cursor-5.3.json';
 import {frames, verifyFrames} from '../replay/vt-frames';
-import {verifyCursor, verifyWidths} from '../replay/width-policy';
+import {verifyCursor, verifySamples, verifyWidths} from '../replay/width-policy';
 
 test('only measured scoped revisions allow the colour boundary change', () => {
   const results = {'0': baseline, '120': baseline, '960': baseline};
@@ -62,4 +63,14 @@ test('live screens detect missing insertion, lost wrap and unexpected combining 
   ]);
   expect(expected['120-wrap'][1].wrapped).toBe(true);
   expect(expected['0-isolated']).not.toEqual(expectedScreens('5.5')['0-isolated']);
+});
+
+test('a different successful sample cannot hide behind the same totals', () => {
+  const observations = samples.map(([category, input, width, original]) => [category, input, width, original, 0]);
+  verifySamples('5.3', observations);
+  expect(() => verifySamples('5.5', observations)).toThrow();
+  const flag = observations.find(([category]) => category === 'ri');
+  if (!flag) throw new Error('Expected a regional indicator sample');
+  flag[1] = '🇬🇧';
+  expect(() => verifySamples('5.3', observations)).toThrow();
 });

@@ -1,4 +1,5 @@
 /** @file Compare observed DSR responses with the pinned Unicode 11 fixture. */
+import samples from './width-samples.json';
 import {z} from 'zod';
 import assert from 'node:assert/strict';
 import widths from './widths-5.3.json';
@@ -31,4 +32,17 @@ export function verifyWidths(revision: string, report: unknown) {
   for (const [category, measurements] of Object.entries(expected)) {
     assert.deepEqual(observed[category], measurements, `Unexpected width measurements in ${category}`);
   }
+}
+
+/** Example: changing a successful flag to another two-cell flag fails this comparison. */
+export function verifySamples(revision: string, observed: unknown) {
+  const runtime = generation.parse(revision);
+  const expected = samples.map(([category, input, width, original, scoped]) => [
+    category,
+    input,
+    width,
+    runtime === '5.3' ? original : scoped,
+    0
+  ]);
+  assert.deepEqual(observed, expected, 'Unexpected width sample, cursor advance or row change');
 }
