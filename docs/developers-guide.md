@@ -2175,6 +2175,13 @@ Start with `test/replay/context-pool.ts` for the scenario and
 `installProbe(page, {size: null, buffer: 'preserve'})` to keep real PTY records
 and the mounted geometry. Other probes still reset the buffer by default.
 
+- In `test/replay/launch.ts`, the optional `RunProbePorts.startupFailure`
+  callback receives a `StartupFailure`. This combines the original error with
+  the `StartupState` step and any available page, build and renderer details.
+  The adapter in `test/replay/pool-launch.ts` supplies `saveStartupFailure`. It
+  writes `failure.json` with `stage: "startup"` even when Electron fails before
+  opening a window.
+
 Review `test/replay/pool-mounted.ts` and `test/replay/pool-probe.ts` whenever
 the xterm.js version changes. The replay reads React fibre and xterm add-on
 internals. Keep that access in the replay adapter. Use `pool-driver.ts` to
@@ -2226,7 +2233,9 @@ recorded output.
 - `filmstrip-arguments.ts` validates the command line with
   `parseProbeArguments`. `launch.ts` consumes the resulting `ProbeArguments`
   shape and owns profile setup, Electron launch, renderer readiness, probe
-  installation and cleanup.
+  installation and cleanup. The
+  [WebGL context pool probe](#webgl-context-pool-probe) also uses its optional
+  `startupFailure` callback.
 - `filmstrip-build-identity.ts` defines the `ArtifactDigest` and
   `BuildIdentityReader` ports. `createBuildIdentityReader` wires the digest
   port; `identifyBuild` creates a build record, `requireMatchingRevision`
