@@ -57,3 +57,23 @@ flags a successful pair starting after the first sample, and `stableFromMs`
 gives its start time or null on failure. Only a stable result produces
 `restored.png` and proceeds to the reset checkpoint. A permanently blank, stale
 or unstable pane fails the run with the samples retained.
+
+## Observed return on Canvas
+
+On Linux Xvfb with xterm.js 5.3, one short Canvas run showed the
+[expected blue cells and true-colour control](evidence/indexed-palette/before.png)
+immediately before switching tabs. The
+[first capture on return](evidence/indexed-palette/blank.png) was entirely
+black at 414 × 246 pixels. That run stopped on the missing control. It did not
+measure how long the blank lasted or establish its cause.
+
+The [repeat run](evidence/indexed-palette/repeat.png) showed the expected
+colours without further input. The first matching pair began at 353 ms. The
+earlier observation predates the xterm.js migration and cannot establish a
+regression in 5.5 or 6.0.
+
+Across seven packaged configurations, all fourteen short and stress runs
+matched the expected cells and colours on the first return sample. Six needed
+another sample before the complete image was stable. The first frames of the
+matching pairs arrived between 122 and 398 ms after renderer detection. These
+are software-rendered observations on this host.
