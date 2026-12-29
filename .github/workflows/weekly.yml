@@ -166,6 +166,8 @@ jobs:
           esac
           python3 scripts/weekly/native.py "$WEEK" "$SYSTEM" "$CPU"
       - name: Check installation, upgrade, terminal and removal on the disposable runner
+        # Bound the whole trial even if a child process keeps a runner pipe open.
+        timeout-minutes: 15
         env:
           WEEKLY_INSTALL_TRIAL: 'true'
           WEEKLY_RUNNER_ENVIRONMENT: ${{ runner.environment }}

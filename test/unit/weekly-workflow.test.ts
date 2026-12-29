@@ -4,7 +4,9 @@ import {expect, test} from 'bun:test';
 import {z} from 'zod';
 
 const workflow = readFileSync(new URL('../../.github/workflows/weekly.yml', import.meta.url), 'utf8');
-const steps = z.array(z.object({name: z.string().optional(), run: z.string().optional()}));
+const steps = z.array(
+  z.object({name: z.string().optional(), 'timeout-minutes': z.number().optional(), run: z.string().optional()})
+);
 const needs = z.array(z.string());
 const writer = z.object({
   needs,
@@ -52,4 +54,10 @@ test('pruning requires a successful plan, explicit opt-in and either publication
       "(needs.publish.result == 'success' || inputs.cleanup == true)"
   );
   expect(retention.steps.at(-1)?.run).toBe('python3 scripts/weekly/retention.py "$WEEK"');
+});
+
+test('installer qualification fails within the runner deadline if the native process stalls', () => {
+  const trials = packageStep.steps.filter((step) => step.run?.includes('scripts/weekly/installer_trial.py "$WEEK"'));
+  expect(trials).toHaveLength(1);
+  expect(trials[0]?.['timeout-minutes']).toBe(15);
 });

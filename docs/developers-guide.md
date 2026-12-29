@@ -1838,21 +1838,23 @@ under `scripts/weekly/`.
   `bun test/e2e/weekly-smoke.ts /absolute/path/to/hyper` on a disposable
   machine with a display. Use `xvfb-run -a` before Bun on headless Linux.
 - `installer_trial.py` builds a record for each disposable installer trial.
-  Run installer trials only on disposable GitHub-hosted runners.
-  `runner_facts.py` translates the job environment into typed facts and
-  enforces the hosted-runner trial gate. `policy.py` checks package and digest
-  mappings. `artifacts.py` serializes the manifest and `release_api.py` parses
-  it, retaining the digest of the original content. `linux_installer.py`
-  exercises a Fedora RPM upgrade and removal and verifies a sandboxed terminal
-  on the hosted VM. `macos_installer.py` checks PKG receipts, signing status
-  and removal. `windows_installer.py` checks x86-64 MSI upgrade, removal and
-  Authenticode status. `stage_conpty.py` sets aside the other architecture's
-  ConPTY helpers before packaging. Windows Arm64 uses a portable ZIP smoke test
-  pending #470. `qualification.py` checks five installer records and one
-  portable record against the nine packages before the publication job can
-  start. It checks paths, receipt identities and JSON structure.
-  `qualification_policy.py` evaluates typed installer and portable evidence,
-  including observed version order, PTY and signing requirements.
+  Run installer trials only on disposable GitHub-hosted runners. The workflow
+  fails the trial after 15 minutes even if an installer or its descendants
+  outlive an individual command timeout. Check the last recorded trial stage
+  before retrying a stalled runner. `runner_facts.py` translates the job
+  environment into typed facts and enforces the hosted-runner trial gate.
+  `policy.py` checks package and digest mappings. `artifacts.py` serializes the
+  manifest and `release_api.py` parses it, retaining the digest of the original
+  content. `linux_installer.py` exercises a Fedora RPM upgrade and removal and
+  verifies a sandboxed terminal on the hosted VM. `macos_installer.py` checks
+  PKG receipts, signing status and removal. `windows_installer.py` checks
+  x86-64 MSI upgrade, removal and Authenticode status. `stage_conpty.py` sets
+  aside the other architecture's ConPTY helpers before packaging. Windows Arm64
+  uses a portable ZIP smoke test pending #470. `qualification.py` checks five
+  installer records and one portable record against the nine packages before
+  the publication job can start. It checks paths, receipt identities and JSON
+  structure. `qualification_policy.py` evaluates typed installer and portable
+  evidence, including observed version order, PTY and signing requirements.
 - `native_types.py` defines injected `ProcessRunner`, `PackageMetadataPorts`
   and `PackageArchitectureReader` ports. Its `NativeContext`, `NativePaths`,
   `Runner` and `InstallerMetadata` values pass inputs to the adapters.
