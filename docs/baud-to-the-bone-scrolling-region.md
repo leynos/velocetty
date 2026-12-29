@@ -16,14 +16,15 @@ guard rows. It alternates the `2;7` and `3;5` DECSTBM regions, toggles origin
 mode, and exercises IND, RI, IL, DL, explicit scroll-up and scroll-down. It
 writes a DEC special-graphics line, restores ASCII and the full region, then
 scrolls the full screen once. The last operation must move the former bottom
-guard into row seven and increase normal-buffer scrollback by one.
+guard into row seven and leave exactly one stored line, `TOP`, in normal-buffer
+scrollback.
 
 The input is pinned by SHA-256
 `335bc3ca0272e37010bd351d6289e2bd51fca95d4510d39a86f6b7460787312f`. The
 [oracle](../test/replay/scrolling-region/oracle.ts) derives the expected rows
 by moving array entries; it does not parse escape sequences or read xterm state
 to decide the answer. Named checkpoints pin every row, cursor position,
-scrollback count and both red bold digits. All cells are checked for colour
+scrollback contents and both red bold digits. We check visible cells for colour
 values, colour modes and styles, including the unstyled blanks. The unit tests
 check manually worked rows and deliberately change the stationary `OUT7` guard.
 A separate negative control changes a pixel on the bottom guard's last scanline
@@ -89,7 +90,9 @@ package versions. The runner reports `unclassified_mismatch` until triage.
 Repeat the same input, renderer and chunk schedule on the preceding revision.
 Record a shared failure as pre-existing and identify a regression only when the
 matching control passes. Keep unmatched renderer comparisons unclassified.
-Launch or measurement errors are infrastructure failures.
+Launch or measurement errors are infrastructure failures. If the harness cannot
+measure a captured picture, it saves the original PNG and records the known
+build and renderer in `failure.json`.
 
 ## Comparison on the pinned Linux host
 
@@ -125,6 +128,8 @@ Xvfb. This selects `--disable-gpu` and X11 instead of
 `--use-angle=swiftshader`; the report still checks the actual backend. The
 refactored runner passed all 13 Canvas checkpoints on 5.3 and 5.5 with this
 setting. The first committed #321 DOM run mounted before its initial text paint
-and produced an all-black setup picture. Allowing the renderer 1.5 seconds to
-settle after probe installation made both the exact-head short and 12-cycle DOM
-runs pass; the black setup is retained as an infrastructure failure.
+and produced an all-black setup picture. The harness now waits up to ten
+seconds for a PTY marker to appear in the terminal buffer and for at least four
+scanlines of ink in the screenshot. It resets the terminal and delivery log
+before submitting the fixture. A timeout retains the last available readiness
+picture for triage.

@@ -5,7 +5,7 @@
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {failureReport} from './evidence';
-import {runScrollingRegion} from './runner';
+import {runScrollingRegion} from './launch';
 
 const destination = process.argv[2];
 if (!destination) throw new Error('Pass a scratch evidence directory');

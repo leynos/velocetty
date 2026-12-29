@@ -1,6 +1,8 @@
 /** @file Persist the exact frame that was compared and retain the build identity for triage. */
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
+import {PictureError} from './pixels';
+import type {Cycle} from './verdict';
 
 export type BuildIdentity = Readonly<{
   buildRoot: string;
@@ -37,5 +39,25 @@ export async function writeEvidenceOrThrowMismatch(
 /** Example: a mismatch needs a control before it can be classified as a regression. */
 export function failureReport(error: unknown) {
   if (error instanceof ReplayMismatch) return {...error.build, status: 'unclassified_mismatch', error: String(error)};
+  if (error instanceof InfrastructureFailure)
+    return {...error.build, status: 'infrastructure_failure', error: String(error)};
   return {status: 'infrastructure_failure', error: String(error)};
+}
+
+class InfrastructureFailure extends Error {
+  constructor(
+    readonly build: BuildIdentity,
+    cause: unknown
+  ) {
+    super(String(cause), {cause});
+    this.name = 'InfrastructureFailure';
+  }
+}
+
+/** Example: keep the failing PNG even if its blank pixels prevent row measurement. */
+export async function writeCycle({captures, error}: Cycle, directory: string, build: BuildIdentity) {
+  for (const capture of captures) await writeEvidenceOrThrowMismatch(capture, directory, build);
+  if (error instanceof PictureError) await writeFile(path.join(directory, `${error.id}.png`), error.png);
+  if (error !== undefined) throw new InfrastructureFailure(build, error);
+  return captures.map((capture) => capture.checkpoint);
 }

@@ -4,14 +4,16 @@
  */
 import {compareFrame, geometry, type ExpectedFrame, type TraceStep} from './oracle';
 
-type Snapshot = Readonly<{
+export type Snapshot = Readonly<{
   lines: readonly {text: string; cells: readonly (readonly (string | number)[])[]}[];
   cursor: readonly number[];
   scrollback: number;
 }>;
 
 /** Example: scrollback of one skips the first stored line when locating the styled row. */
-export function observedFrame(state: Snapshot): Pick<ExpectedFrame, 'rows' | 'cursor' | 'scrollback' | 'redBoldRow'> {
+export function observedFrame(
+  state: Snapshot
+): Pick<ExpectedFrame, 'rows' | 'cursor' | 'scrollback' | 'redBoldRow' | 'storedRows'> {
   const visible = state.lines.slice(state.scrollback, state.scrollback + geometry.rows);
   const [column, row] = state.cursor;
   const redBoldRow = visible.findIndex(
@@ -21,6 +23,7 @@ export function observedFrame(state: Snapshot): Pick<ExpectedFrame, 'rows' | 'cu
     rows: visible.map((line) => line.text),
     cursor: [column, row],
     scrollback: state.scrollback,
+    storedRows: state.lines.slice(0, state.scrollback).map((line) => line.text),
     redBoldRow: redBoldRow === -1 ? null : redBoldRow
   };
 }

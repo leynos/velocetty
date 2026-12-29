@@ -1,4 +1,5 @@
 /** @file Measure terminal pixels and hash complete guard bands from a single frame. */
+import type {TraceStep} from './oracle';
 import {createHash} from 'node:crypto';
 import {geometry} from './oracle';
 
@@ -69,4 +70,33 @@ export function guardHashes({width, height, rgba}: Pixels, rows: readonly number
         .digest('hex')
     ])
   );
+}
+
+export class PictureError extends Error {
+  constructor(
+    readonly id: string,
+    readonly png: Buffer,
+    cause: unknown
+  ) {
+    super(`${id}: ${String(cause)}`, {cause});
+    this.name = 'PictureError';
+  }
+}
+
+/** Example: if blank pixels prevent measurement, the report can still retain the source image. */
+export async function measurePicture(
+  step: TraceStep,
+  png: Buffer,
+  decode: (png: Buffer) => Promise<Pixels>,
+  metrics?: VisualRows
+) {
+  try {
+    const pixels = await decode(png);
+    const measured = metrics ?? measureVisualRows(inkRows(pixels));
+    const guards = guardHashes(pixels, step.expected.guardRows, measured);
+    const picture = createHash('sha256').update(png).digest('hex');
+    return {png, visual: {picture, guards, metrics: measured}};
+  } catch (error) {
+    throw new PictureError(step.id, png, error);
+  }
 }

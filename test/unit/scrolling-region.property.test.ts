@@ -32,7 +32,7 @@ function visibleRows(term: Terminal) {
   return Array.from({length: geometry.rows}, (_, i) => buffer.getLine(buffer.baseY + i)?.translateToString(true) ?? '');
 }
 
-type Model = {rows: string[]; origin: boolean; scrollback: number; top: number; bottom: number};
+type Model = {rows: string[]; origin: boolean; storedRows: string[]; top: number; bottom: number};
 
 function advance(model: Model, action: Action) {
   const {top, bottom, rows} = model;
@@ -42,7 +42,7 @@ function advance(model: Model, action: Action) {
   }
   const row = action === 'index' ? bottom : top;
   const move = `${csi + (row + 1 - (model.origin ? top : 0))};1H`;
-  if (action === 'index' && top === 0) model.scrollback++;
+  if (action === 'index' && top === 0) model.storedRows.push(rows[0]);
   shiftRows(rows, top, bottom, ['index', 'up', 'delete'].includes(action));
   return {move, row};
 }
@@ -58,7 +58,7 @@ async function exercise(term: Terminal, {top, bottom}: {top: number; bottom: num
   const guardRows = rows.map((_, i) => i).filter((i) => i < top || i > bottom);
   const labels = rows.map((text, i) => `${csi + (i + 1)};1H${text}`).join('');
   await write(term, `${labels + csi + (top + 1)};${bottom + 1}r`);
-  const model = {origin: false, scrollback: 0, rows, top, bottom};
+  const model: Model = {origin: false, storedRows: [], rows, top, bottom};
   for (const action of sequence) {
     const before = visibleRows(term);
     const {move, row} = advance(model, action);
@@ -68,8 +68,22 @@ async function exercise(term: Terminal, {top, bottom}: {top: number; bottom: num
     for (const guard of guardRows) expect(actual[guard]).toBe(before[guard]);
     expect(
       compareFrame(
-        {id: action, rows, cursor: [0, row], scrollback: model.scrollback, guardRows, redBoldRow: null},
-        {rows: actual, cursor: [buffer.cursorX, buffer.cursorY], scrollback: buffer.baseY, redBoldRow: null}
+        {
+          id: action,
+          rows,
+          cursor: [0, row],
+          scrollback: model.storedRows.length,
+          storedRows: model.storedRows,
+          guardRows,
+          redBoldRow: null
+        },
+        {
+          rows: actual,
+          cursor: [buffer.cursorX, buffer.cursorY],
+          scrollback: buffer.baseY,
+          storedRows: Array.from({length: buffer.baseY}, (_, i) => buffer.getLine(i)?.translateToString(true) ?? ''),
+          redBoldRow: null
+        }
       )
     ).toEqual([]);
   }

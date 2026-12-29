@@ -2365,9 +2365,13 @@ for 12 cycles of segmented input with seed 9600.
 
 In `test/replay/scrolling-region/oracle.ts`, `buildScrollingRegionTrace` models
 row movement, `traceDigest` fingerprints input bytes, `stressChunks` splits
-writes and `compareFrame` checks the resulting state. The Electron driver in
-`runner.ts` delegates cell checks to `checkpoint.ts` and guard measurement to
-`pixels.ts`.
+writes and `compareFrame` checks the resulting state. The manual gate uses
+`launch.ts` to own Electron and its isolated profile. The driver in `runner.ts`
+sends bytes through `channel.ts` and waits up to ten seconds for the terminal
+to parse and paint the readiness marker. The cycle in `verdict.ts` uses
+`checkpoint.ts` for cell and scrollback comparisons and `pixels.ts` for guard
+measurements. The report and evidence modules save the captures, including an
+unmeasurable image and the known build identity on failure.
 
 ### Proofs
 

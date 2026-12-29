@@ -1,4 +1,5 @@
 /** @file Build a scrolling-region trace and derive row order without parsing VT bytes. */
+import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 
 const CSI = '\u001B[';
@@ -14,6 +15,7 @@ export type ExpectedFrame = Readonly<{
   rows: readonly string[];
   cursor: readonly [number, number];
   scrollback: number;
+  storedRows: readonly string[];
   redBoldRow: number | null;
   guardRows: readonly number[];
 }>;
@@ -43,14 +45,15 @@ function innerScreen(): string {
 export function buildScrollingRegionTrace(): readonly TraceStep[] {
   const rows = ['TOP', '02', '03', '04', '05', '06', '07', 'BOT'];
   const steps: TraceStep[] = [];
-  let scrollback = 0;
+  const storedRows: string[] = [];
   const record = (id: string, input: string, {cursor, guardRows, baseline = false}: Checkpoint) => {
     const redBoldRow = rows.indexOf('03');
     const expected: ExpectedFrame = {
       id,
       rows: [...rows],
       cursor,
-      scrollback,
+      scrollback: storedRows.length,
+      storedRows: [...storedRows],
       redBoldRow: redBoldRow === -1 ? null : redBoldRow,
       guardRows
     };
@@ -100,8 +103,8 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
     cursor: [0, 0],
     guardRows: [0, 7]
   });
+  storedRows.push(rows[0]);
   up(0, 7);
-  scrollback = 1;
   record('next-full-screen-scroll', `${position(8)}${ESC}D`, {cursor: [0, 7], guardRows: []});
   return steps;
 }
@@ -125,7 +128,7 @@ export function stressChunks(bytes: Uint8Array, cycle: number): readonly Uint8Ar
 /** Example: compareFrame(expectation, actual) rejects a stale guard row. */
 export function compareFrame(
   expected: ExpectedFrame,
-  actual: Pick<ExpectedFrame, 'rows' | 'cursor' | 'scrollback' | 'redBoldRow'>
+  actual: Pick<ExpectedFrame, 'rows' | 'cursor' | 'scrollback' | 'redBoldRow' | 'storedRows'>
 ): string[] {
   const mismatches: string[] = [];
   for (let row = 0; row < geometry.rows; row++) {
@@ -136,6 +139,7 @@ export function compareFrame(
     mismatches.push(`cursor: ${expected.cursor} != ${actual.cursor}`);
   if (expected.scrollback !== actual.scrollback)
     mismatches.push(`scrollback: ${expected.scrollback} != ${actual.scrollback}`);
+  if (!isDeepStrictEqual(expected.storedRows, actual.storedRows)) mismatches.push('stored scrollback rows differ');
   if (expected.redBoldRow !== actual.redBoldRow)
     mismatches.push(`red bold row: ${expected.redBoldRow} != ${actual.redBoldRow}`);
   return mismatches;

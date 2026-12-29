@@ -64,3 +64,11 @@ describe('scrolling-region oracle', () => {
     expect(compareFrame(expected, expected)).toEqual([]);
   });
 });
+
+test('the stored TOP guard must survive even with correct visible rows and scrollback count', () => {
+  const expected = frame('next-full-screen-scroll');
+  expect(expected.storedRows).toEqual(['TOP']);
+  for (const storedRows of [[], ['CORRUPT']]) {
+    expect(compareFrame(expected, {...expected, storedRows})).toContain('stored scrollback rows differ');
+  }
+});

@@ -3,8 +3,15 @@ import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {buildScrollingRegionTrace} from '../replay/scrolling-region/oracle';
+import {measurePicture} from '../replay/scrolling-region/pixels';
 import {changedGuards} from '../replay/scrolling-region/checkpoint';
-import {failureReport, ReplayMismatch, writeEvidenceOrThrowMismatch} from '../replay/scrolling-region/evidence';
+import {
+  failureReport,
+  writeCycle,
+  ReplayMismatch,
+  writeEvidenceOrThrowMismatch
+} from '../replay/scrolling-region/evidence';
 
 const build = {
   buildRoot: 'candidate',
@@ -38,4 +45,25 @@ test('an infrastructure error has no invented renderer identity', () => {
     status: 'infrastructure_failure',
     error: 'Error: launch failed'
   });
+});
+
+test('failed measurement preserves the captured PNG and build identity without claiming a regression', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'scrolling-blank-'));
+  try {
+    const error = await measurePicture(buildScrollingRegionTrace()[0], png, async () => ({
+      width: 1,
+      height: 1,
+      rgba: [0, 0, 0, 255]
+    })).catch((error: unknown) => error);
+    const failure = await writeCycle({captures: [], error}, dir, build).catch((error: unknown) => error);
+    expect(failureReport(failure)).toMatchObject({
+      ...build,
+      status: 'infrastructure_failure',
+      error: expect.stringContaining('Cannot measure four text rows')
+    });
+    expect(await readFile(path.join(dir, 'outer-setup.png'))).toEqual(png);
+    expect(await Bun.file(path.join(dir, 'mismatch.json')).exists()).toBe(false);
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
 });

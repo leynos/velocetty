@@ -29,7 +29,13 @@ const line = (colour: number, bold: number) => ({text: '03', cells: [['0', 1, co
 
 test('red bold detection uses the visible window and excludes red-only and bold-only cells', () => {
   const state = {cursor: [2, 1], scrollback: 1, lines: [line(1, 1), line(1, 0), line(0, 1), line(1, 1)]};
-  expect(observedFrame(state)).toEqual({cursor: [2, 1], scrollback: 1, rows: ['03', '03', '03'], redBoldRow: 2});
+  expect(observedFrame(state)).toEqual({
+    cursor: [2, 1],
+    scrollback: 1,
+    storedRows: ['03'],
+    rows: ['03', '03', '03'],
+    redBoldRow: 2
+  });
   expect(observedFrame({...state, lines: state.lines.slice(0, 3)}).redBoldRow).toBeNull();
 });
 

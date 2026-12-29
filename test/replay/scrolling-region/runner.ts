@@ -1,23 +1,17 @@
 /**
- * @file Replay the region oracle through a real Electron PTY across selected renderers.
- * The CLI owns run-level reports. Checkpoint comparisons remain independent of evidence writes.
+ * @file Drive the PTY and collect scrolling-region observations.
+ * Each cycle returns captures to the report writer, including any incomplete measurement.
  */
-import {type BuildIdentity, writeEvidenceOrThrowMismatch} from './evidence';
-import {guardHashes, scaledScreen, measureVisualRows, type VisualRows, inkRows} from './pixels';
-import {compareCheckpoint, observedFrame, attributeDifferences} from './checkpoint';
-import {createHash} from 'node:crypto';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
-import path from 'node:path';
-import {_electron} from 'playwright';
 import type {Page} from 'playwright';
-import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
-import {liveContexts} from '../contexts';
-import {installProbe, snapshot} from '../probe';
-import {buildScrollingRegionTrace, geometry, stressChunks, stressCycles, traceDigest} from './oracle';
-import type {TraceStep} from './oracle';
+import {withProbe} from '../probe-handle';
+import {snapshot} from '../probe';
+import type {PtyChannel} from './channel';
+import {buildScrollingRegionTrace, geometry, stressChunks, type TraceStep} from './oracle';
+import {inkRows, scaledScreen} from './pixels';
+import {replay} from './verdict';
+import {PictureError, measurePicture} from './pixels';
 
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const steps = buildScrollingRegionTrace();
 
 async function twoFrames(page: Page) {
@@ -26,62 +20,33 @@ async function twoFrames(page: Page) {
   );
 }
 
-async function prepare(page: Page, home: string) {
-  await waitForRendererReady(page, 45_000);
-  await page.locator('.xterm').first().click();
-  await page.keyboard.insertText(
-    'stty -echo -opost; while true; do if test -f "$HOME/go"; then cat "$HOME/block"; rm "$HOME/go"; fi; sleep 0.02; done'
-  );
-  await page.keyboard.press('Enter');
-  await writeFile(path.join(home, 'block'), 'REGION-PROBE');
-  await writeFile(path.join(home, 'go'), '');
-  await waitForCondition(
-    async () => !(await Bun.file(path.join(home, 'go')).exists()),
-    10_000,
-    'PTY handshake timed out'
-  );
-  await installProbe(page, geometry);
-  // Software Xvfb can mount the terminal before its first text paint.
-  await page.waitForTimeout(1500);
-}
-
 async function resetTerminal(page: Page) {
-  await page.evaluate(({columns, rows}) => {
-    const {term, writes, frames} = globalThis.__baudProbe;
-    term.resize(columns, rows);
-    if (term.cols !== columns || term.rows !== rows) throw new Error('Region probe requires a 12 by 8 grid');
+  const size = await withProbe(page, ({term, writes, frames}) => {
+    term.resize(12, 8);
     term.reset();
     writes.length = 0;
     frames.length = 0;
-  }, geometry);
+    return {columns: term.cols, rows: term.rows};
+  });
+  if (size.columns !== geometry.columns || size.rows !== geometry.rows)
+    throw new Error('Region probe requires a 12 by 8 grid');
   await twoFrames(page);
 }
 
-async function deliver(page: Page, home: string, bytes: Uint8Array, expectedLength: number) {
-  await writeFile(path.join(home, 'block'), bytes);
-  await writeFile(path.join(home, 'go'), '');
+async function deliver(page: Page, channel: PtyChannel, bytes: Uint8Array, expectedLength: number) {
+  await channel.send(bytes);
+  await waitForCondition(channel.acknowledged, 10_000, 'PTY acknowledgement missing');
   await waitForCondition(
-    async () => !(await Bun.file(path.join(home, 'go')).exists()),
-    10_000,
-    'PTY acknowledgement missing'
-  );
-  await waitForCondition(
-    () =>
-      page.evaluate((length) => {
-        const {writes} = globalThis.__baudProbe;
-        return (
-          writes.every((sample) => sample.lag >= 0) &&
-          new TextEncoder().encode(writes.map((sample) => sample.data).join('')).length >= length
-        );
-      }, expectedLength),
+    async () => {
+      const length = await withProbe(page, ({writes}) => {
+        if (writes.some((sample) => sample.lag < 0)) return -1;
+        return new TextEncoder().encode(writes.map((sample) => sample.data).join('')).length;
+      });
+      return length >= expectedLength;
+    },
     10_000,
     'Parser checkpoint timed out'
   );
-}
-
-async function rendererBackend(page: Page): Promise<'webgl' | 'canvas' | 'dom'> {
-  if ((await liveContexts(page)) > 0) return 'webgl';
-  return (await page.locator('.term_active .xterm-rows').count()) > 0 ? 'dom' : 'canvas';
 }
 
 async function captureScreen(page: Page) {
@@ -92,9 +57,8 @@ async function captureScreen(page: Page) {
   return page.screenshot({clip: scaledScreen(box, scale), scale: 'device'});
 }
 
-async function pictureEvidence(page: Page, step: TraceStep, metrics?: VisualRows) {
-  const png = await captureScreen(page);
-  const pixels = await page.evaluate(async (encoded) => {
+async function decode(page: Page, png: Buffer) {
+  return page.evaluate(async (encoded) => {
     const binary = atob(encoded);
     const bytes = Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0);
     const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
@@ -108,188 +72,62 @@ async function pictureEvidence(page: Page, step: TraceStep, metrics?: VisualRows
     const {data, width, height} = context.getImageData(0, 0, canvas.width, canvas.height);
     return {width, height, rgba: [...data]};
   }, png.toString('base64'));
-  const measured = metrics ?? measureVisualRows(inkRows(pixels));
-  const guards = guardHashes(pixels, step.expected.guardRows, measured);
-  return {png, visual: {picture: sha256(png), guards, metrics: measured}};
 }
 
-type DeliveryOptions = Readonly<{page: Page; home: string; step: TraceStep; cycle: number; prior: Buffer}>;
+/** Example: wait for the PTY marker to be parsed and visibly painted before resetting the grid. */
+export async function prepare(page: Page, channel: PtyChannel) {
+  await page.locator('.xterm').first().click();
+  await page.keyboard.insertText(
+    'stty -echo -opost; while true; do if test -f "$HOME/go"; then cat "$HOME/block"; rm "$HOME/go"; fi; sleep 0.02; done'
+  );
+  await page.keyboard.press('Enter');
+  await channel.send(Buffer.from('REGION-PROBE'));
+  await waitForCondition(channel.acknowledged, 10_000, 'PTY handshake timed out');
+  await resetTerminal(page);
+  const marker = Buffer.from('\x1B[?25l\x1B[2J\x1B[HREADY');
+  await deliver(page, channel, marker, marker.length);
+  let last: Buffer | undefined;
+  try {
+    await waitForCondition(
+      async () => {
+        const row = await withProbe(page, ({term}) =>
+          term.buffer.active.getLine(term.buffer.active.baseY)?.translateToString(true)
+        );
+        if (row !== 'READY') return false;
+        last = await captureScreen(page);
+        return inkRows(await decode(page, last)).filter(Boolean).length >= 4;
+      },
+      10_000,
+      'PTY marker did not paint'
+    );
+  } catch (error) {
+    if (last) throw new PictureError('readiness', last, error);
+    throw error;
+  }
+}
 
-async function deliverChunks({page, home, step, cycle, prior}: DeliveryOptions) {
+type DeliveryOptions = Readonly<{page: Page; channel: PtyChannel; step: TraceStep; cycle: number; prior: Buffer}>;
+
+async function deliverChunks({page, channel, step, cycle, prior}: DeliveryOptions) {
   let delivered = prior;
   const chunks = cycle < 0 ? [step.bytes] : stressChunks(step.bytes, cycle);
   for (const chunk of chunks) {
     delivered = Buffer.concat([delivered, Buffer.from(chunk)]);
-    await deliver(page, home, chunk, delivered.length);
+    await deliver(page, channel, chunk, delivered.length);
   }
   return delivered;
 }
 
-type CheckpointOptions = Readonly<{
-  page: Page;
-  step: TraceStep;
-  delivered: Buffer;
-  visualMetrics?: VisualRows;
-  guardBaseline: Record<number, string>;
-}>;
-
-async function captureCheckpoint(options: CheckpointOptions) {
-  const {page, step, delivered, visualMetrics, guardBaseline} = options;
-  await twoFrames(page);
-  const state = await snapshot(page);
-  const observedBytes = Buffer.from(state.writes.map((sample) => sample.data).join(''));
-  const actual = observedFrame(state);
-  const {png, visual} = await pictureEvidence(page, step, visualMetrics);
-  const differences = compareCheckpoint({
-    step,
-    actual,
-    columns: state.columns,
-    rows: state.rows,
-    observedBytes,
-    delivered,
-    guards: visual.guards,
-    guardBaseline
-  });
-  differences.push(...attributeDifferences(state, step.expected));
-  return {
-    checkpoint: {
-      id: step.id,
-      expected: step.expected,
-      actual,
-      geometry: [state.columns, state.rows],
-      firstCells: state.lines.slice(state.scrollback, state.scrollback + geometry.rows).map((line) => line.cells[0]),
-      delivered: sha256(delivered),
-      visual,
-      differences
-    },
-    png
-  };
-}
-
-type ReplayOptions = Readonly<{page: Page; home: string; cycle: number; evidenceDir: string; build: BuildIdentity}>;
-
-async function replay({page, home, cycle, evidenceDir, build}: ReplayOptions) {
+/** Example: a negative cycle number delivers the unsplit trace. */
+export async function runCycle(page: Page, channel: PtyChannel, cycle: number) {
   await resetTerminal(page);
   let delivered: Buffer = Buffer.alloc(0);
-  let guardBaseline: Record<number, string> = {};
-  let visualMetrics: VisualRows | undefined;
-  const checkpoints = [];
-  for (const step of steps) {
-    delivered = await deliverChunks({page, home, step, cycle, prior: delivered});
-    const capture = await captureCheckpoint({
-      page,
-      step,
-      delivered,
-      visualMetrics,
-      guardBaseline
-    });
-    await writeEvidenceOrThrowMismatch(capture, evidenceDir, build);
-    const {checkpoint} = capture;
-    const {visual} = checkpoint;
-    visualMetrics = visual.metrics;
-    if (step.baseline) guardBaseline = visual.guards;
-    checkpoints.push(checkpoint);
-  }
-  return checkpoints;
-}
-
-async function dependencyVersion(buildRoot: string, packagePath: string) {
-  const contents = await readFile(path.join(buildRoot, packagePath), 'utf8');
-  // SAFETY: These paths name installed package manifests, each of which has a version string.
-  const metadata = JSON.parse(contents) as {version: string};
-  return metadata.version;
-}
-
-async function xtermVersionPath(buildRoot: string) {
-  const versionPath = (await Bun.file(path.join(buildRoot, 'node_modules/@xterm/xterm/package.json')).exists())
-    ? 'node_modules/@xterm/xterm/package.json'
-    : 'node_modules/xterm/package.json';
-  return versionPath;
-}
-
-type RegionRun = Readonly<{
-  destination: string;
-  buildRoot: string;
-  requestedRenderer: 'webgl' | 'canvas' | 'dom';
-  isStress: boolean;
-  gpuFlags: readonly string[];
-}>;
-
-async function seedProfile(
-  profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>,
-  requestedRenderer: RegionRun['requestedRenderer']
-) {
-  await profile.seedFile({
-    configDir: profile.velocettyConfigDir,
-    fileName: 'config.json5',
-    contents: JSON.stringify({
-      config: {
-        shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc'],
-        fontFamily: 'DejaVu Sans Mono',
-        fontSize: 14,
-        cursorBlink: false,
-        webGLRenderer: requestedRenderer === 'webgl',
-        webGLRendererMaxContexts: 1
-      },
-      plugins: [],
-      localPlugins: []
-    })
+  return replay(steps, async (step, metrics) => {
+    delivered = await deliverChunks({page, channel, step, cycle, prior: delivered});
+    await twoFrames(page);
+    const state = await snapshot(page);
+    const png = await captureScreen(page);
+    const image = await measurePicture(step, png, (bytes) => decode(page, bytes), metrics);
+    return {state, delivered, ...image};
   });
-}
-
-/** Example: the CLI passes a fresh evidence directory and a prebuilt, read-only application root. */
-export async function runScrollingRegion({destination, buildRoot, requestedRenderer, isStress, gpuFlags}: RegionRun) {
-  const profile = await createIsolatedE2EEnvironment();
-  let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
-  try {
-    await seedProfile(profile, requestedRenderer);
-    app = await _electron.launch({
-      executablePath: path.join(buildRoot, 'node_modules/electron/dist/electron'),
-      cwd: buildRoot,
-      args: [
-        '--no-sandbox',
-        '--force-device-scale-factor=1',
-        ...gpuFlags,
-        path.join(buildRoot, 'dist/app/e2e-entry.mjs')
-      ],
-      env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'}
-    });
-    const page = await app.firstWindow();
-    await prepare(page, profile.tempHome);
-    const backend = await rendererBackend(page);
-    if (backend !== requestedRenderer) throw new Error(`Requested ${requestedRenderer}, actual backend ${backend}`);
-    const versionPath = await xtermVersionPath(buildRoot);
-    const build: BuildIdentity = {
-      buildRoot,
-      requestedRenderer,
-      backend,
-      xterm: await dependencyVersion(buildRoot, versionPath),
-      electron: await dependencyVersion(buildRoot, 'node_modules/electron/package.json')
-    };
-    const cycles = isStress ? stressCycles : 1;
-    const samples = [];
-    for (let cycle = 0; cycle < cycles; cycle++) {
-      const evidenceDir = path.join(destination, isStress ? `cycle-${String(cycle).padStart(2, '0')}` : 'short');
-      await mkdir(evidenceDir, {recursive: true});
-      samples.push(
-        await replay({
-          page,
-          home: profile.tempHome,
-          cycle: isStress ? cycle : -1,
-          evidenceDir,
-          build
-        })
-      );
-    }
-    return {
-      status: 'pass',
-      ...build,
-      trace: {sha256: traceDigest(steps), checkpoints: steps.map((step) => step.id), cycles},
-      samples
-    };
-  } finally {
-    await app?.close();
-    await profile.cleanup();
-  }
 }
