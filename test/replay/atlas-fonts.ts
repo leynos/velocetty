@@ -23,9 +23,12 @@ const pinnedFiles = new Map(
   })
 );
 
-type FontFile = Readonly<{postScriptName: string; file: string; sha256: string; charset: string}>;
+export type FontFile = Readonly<{postScriptName: string; file: string; sha256: string; charset: string}>;
 
-async function readFontFiles(): Promise<FontFile[]> {
+export type ListFontFiles = () => Promise<FontFile[]>;
+
+/** Example: listInstalledFonts() fingerprints the six pinned Linux faces without persisting paths. */
+export async function listInstalledFonts(): Promise<FontFile[]> {
   const listing = execFileSync('fc-list', ['-f', '%{postscriptname}\t%{file}\t%{charset}\n'], {
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024
@@ -67,12 +70,32 @@ export function verifyCoverage(files: readonly FontFile[], names: readonly strin
   }
 }
 
-/** Example: measureEnvironment(page) removes each styled sample before mounting the next. */
-export async function measureEnvironment(page: Page) {
-  const unicode = await page.evaluate(() => globalThis.__baudProbe.term.unicode.activeVersion);
-  const options = await readFontOptions(page);
-  const fonts = await mountMeasureAndRemoveFontSample(page, fontSample);
-  const bold = await mountMeasureAndRemoveFontSample(page, fontSample, 'bold');
-  const italic = await mountMeasureAndRemoveFontSample(page, fontSample, 'italic');
-  return {unicode, options, fonts, styledFonts: {bold, italic}, fontFiles: await readFontFiles()};
+/** Example: fontPorts(page, listInstalledFonts) keeps queries separate from temporary DOM commands. */
+export function fontPorts(page: Page, listFontFiles: ListFontFiles) {
+  return {
+    readOptions: () => readFontOptions(page),
+    readUnicode: () => page.evaluate(() => globalThis.__baudProbe.term.unicode.activeVersion),
+    mountAndRemove: (style: 'normal' | 'bold' | 'italic') => mountMeasureAndRemoveFontSample(page, fontSample, style),
+    listFontFiles
+  };
 }
+
+type FontPorts = ReturnType<typeof fontPorts>;
+
+async function readEnvironment(ports: FontPorts) {
+  const unicode = await ports.readUnicode();
+  const options = await ports.readOptions();
+  const fontFiles = await ports.listFontFiles();
+  return {unicode, options, fontFiles};
+}
+
+/** Example: mountMeasureAndRemoveSamples(ports) removes each style before mounting the next. */
+export async function mountMeasureAndRemoveSamples(ports: FontPorts) {
+  const environment = await readEnvironment(ports);
+  const fonts = await ports.mountAndRemove('normal');
+  const bold = await ports.mountAndRemove('bold');
+  const italic = await ports.mountAndRemove('italic');
+  return {...environment, fonts, styledFonts: {bold, italic}};
+}
+
+export type Environment = Awaited<ReturnType<typeof mountMeasureAndRemoveSamples>>;

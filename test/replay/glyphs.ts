@@ -88,7 +88,11 @@ export function atlasSweep() {
   return Array.from({length: 96}, (_, index) => glyphPage(pressurePages + 1 + index));
 }
 
-/** Example: allocating 32 new canvases alone cannot confirm removal of a page. */
-export function verifyNaturalTurnover(events: {removed: number; tracksRemoval: boolean}) {
-  if (events.tracksRemoval && events.removed === 0) throw new Error('No natural atlas removal observed');
+type RemovalCount = Readonly<{removed: number; tracksRemoval: boolean}>;
+
+/** Example: a count of three before and after pressure gives no evidence of new turnover. */
+export function verifyNaturalTurnover(initial: RemovalCount, current: RemovalCount) {
+  if (initial.tracksRemoval !== current.tracksRemoval) throw new Error('Atlas removal tracking changed');
+  if (initial.tracksRemoval && !(current.removed > initial.removed))
+    throw new Error('No natural atlas removal observed after the reference');
 }

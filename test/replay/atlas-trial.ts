@@ -4,9 +4,10 @@
  * stays under observation through the split, fallback and restoration.
  */
 import {rejectStale, verifyEnvironment, verifyFallback, verifyMemory, verifyState} from './atlas-checks';
-import {awaitFallback, establish, matchGrid, obscure, observeAtlasEvents, paint, stopObserving} from './atlas-commands';
+import {awaitFallback, establish, matchGrid, obscure, paint} from './atlas-commands';
+import {observeAtlasEvents, stopObserving} from './atlas-observer';
 import type {AtlasEvidence} from './atlas-evidence';
-import {measureEnvironment} from './atlas-fonts';
+import {fontPorts, mountMeasureAndRemoveSamples, type ListFontFiles} from './atlas-fonts';
 import {atlasReader, cropGlyphs, snapshot, readWorkingSets, type AtlasState, type AtlasReader} from './atlas-queries';
 import {digest} from './digest';
 import {atlasSweep, expectedGlyphs, glyphCycle, glyphPage, verifyNaturalTurnover, verifyReturn} from './glyphs';
@@ -16,15 +17,19 @@ import {openSplit} from './surfaces';
 type Trial = Readonly<{probe: Probe; reader: AtlasReader; evidence: AtlasEvidence}>;
 export type Turnover = Awaited<ReturnType<typeof runTrial>>;
 
-/** Example: record(trial, 'fallback', true) persists the inactive pane before checks. */
-export async function record({reader, evidence}: Pick<Trial, 'reader' | 'evidence'>, name: string, inactive = false) {
+/** Example: captureAndPersist(trial, 'fallback', true) persists the inactive pane before checks. */
+export async function captureAndPersist(
+  {reader, evidence}: Pick<Trial, 'reader' | 'evidence'>,
+  name: string,
+  inactive = false
+) {
   const {png, state} = await snapshot(reader, inactive);
   await evidence.report(name, state);
   await evidence.png(name, png);
   return state;
 }
 
-async function recordSplit({probe, evidence, reader}: Trial, name: string) {
+async function captureSplitAndPersist({probe, evidence, reader}: Trial, name: string) {
   const {png, state} = await snapshot(reader, true);
   await evidence.report(name, state);
   await evidence.png(name, png);
@@ -61,7 +66,7 @@ export async function compareReference(
     // measured dimensions and render the expected glyphs from the workload.
     await matchGrid(probe.page, fallback.initial);
     await paint(probe.page, glyphCycle().start);
-    const state = await recordSplit(trial, 'reference');
+    const state = await captureSplitAndPersist(trial, 'reference');
     await trialEvidence.report('turnover', {...observed, reference: {state, artifact}});
     verifyState(state, probe.actual, 0);
     verifyFallback(state, fallback.initial);
@@ -72,24 +77,24 @@ export async function compareReference(
 async function captureFallback(trial: Trial) {
   const {page} = trial.probe;
   await awaitFallback(page);
-  const initial = await recordSplit(trial, 'fallback');
+  const initial = await captureSplitAndPersist(trial, 'fallback');
 
   await paint(page, glyphPage(1));
   await paint(page, glyphPage(0));
   await awaitFallback(page);
-  const returned = await recordSplit(trial, 'fallback-return');
+  const returned = await captureSplitAndPersist(trial, 'fallback-return');
 
   return {initial, returned};
 }
 
 async function turnover(trial: Trial) {
   const {probe, evidence} = trial;
-  const before = await record(trial, 'before-hide');
+  const before = await captureAndPersist(trial, 'before-hide');
   verifyState(before, probe.actual);
   const restore = await obscure(probe);
   const fallback = probe.actual === 'webgl' ? await captureFallback(trial) : null;
   await restore();
-  const restored = await record(trial, 'before-repaint');
+  const restored = await captureAndPersist(trial, 'before-repaint');
   const observed = {before, fallback, restored, artifact: probe.build.artifact.sha256};
   await evidence.report('turnover', observed);
   verifyState(restored, probe.actual);
@@ -103,28 +108,28 @@ async function exerciseCycle(trial: Trial, initial: AtlasState, pressure: string
     evidence
   } = trial;
   for (const data of pressure) await paint(page, data);
-  if (cycle === 0) rejectStale(await record(trial, 'stale'), initial.hash);
+  if (cycle === 0) rejectStale(await captureAndPersist(trial, 'stale'), initial.hash);
   const forced = cycle % 2 === 1;
   if (forced) await page.evaluate(() => globalThis.__baudProbe.term.clearTextureAtlas());
   await paint(page, glyphPage(0));
-  const current = await record(trial, String(cycle));
+  const current = await captureAndPersist(trial, String(cycle));
   const memory = await readWorkingSets(app);
   await evidence.report(String(cycle), {actual, initial, current, memory, forced});
   verifyState(current, actual);
   verifyMemory(memory);
-  if (cycle === 0 && actual === 'webgl') verifyNaturalTurnover(current.events);
+  if (cycle === 0 && actual === 'webgl') verifyNaturalTurnover(initial.events, current.events);
   verifyReturn(initial.hash, current.hash);
 }
 
-async function runCycles(trial: Trial) {
+async function runCycles(trial: Trial, listFontFiles: ListFontFiles) {
   const {probe, evidence} = trial;
   const {page, actual, build} = probe;
-  const environment = await measureEnvironment(page);
+  const environment = await mountMeasureAndRemoveSamples(fontPorts(page, listFontFiles));
   const cycles = Math.max(2, probe.rounds);
   const {start, pressure, trace} = glyphCycle();
   await evidence.trace('cycle', trace);
   await paint(page, start);
-  const initial = await record(trial, 'initial');
+  const initial = await captureAndPersist(trial, 'initial');
   await evidence.report('initial', {
     build,
     actual,
@@ -144,11 +149,11 @@ async function runCycles(trial: Trial) {
   for (let cycle = 0; cycle < cycles; cycle++) await exerciseCycle(trial, initial, pressure, cycle);
 }
 
-/** Example: runTrial(probe,evidence) records the split dimensions for the independent launch. */
-export async function runTrial(probe: Probe, evidence: AtlasEvidence) {
+/** Example: runTrial(probe,evidence,listInstalledFonts) records the split dimensions for the independent launch. */
+export async function runTrial(probe: Probe, evidence: AtlasEvidence, listFontFiles: ListFontFiles) {
   await establish(probe);
   return observe(probe, evidence, async (trial) => {
-    await runCycles(trial);
+    await runCycles(trial, listFontFiles);
     return turnover(trial);
   });
 }

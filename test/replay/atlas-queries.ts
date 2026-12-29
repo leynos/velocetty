@@ -9,7 +9,7 @@ import {digest} from './digest';
 import {detectRenderer} from './filmstrip-queries';
 import {expectedGlyphs} from './glyphs';
 import type {Probe} from './launch';
-import type {AtlasObservation} from './atlas-commands';
+import type {AtlasObservation} from './atlas-observer';
 
 const inactivePane = '.term_fit:not(.term_active) > .term_wrapper';
 
@@ -20,7 +20,8 @@ export async function inactiveRenderer(page: Page) {
   return rows > 0 ? 'dom' : 'canvas';
 }
 
-function readState(page: Page, observation: AtlasObservation) {
+/** Example: readState(page, observer) reads the active buffer without issuing any terminal commands. */
+export function readState(page: Pick<Page, 'evaluate'>, observation: AtlasObservation) {
   return page.evaluate(
     ({lengths, observer}) => {
       const {term} = globalThis.__baudProbe;
@@ -71,12 +72,12 @@ export async function snapshot(reader: AtlasReader, inactive = false) {
 export type AtlasState = Awaited<ReturnType<typeof snapshot>>['state'];
 
 /** Example: readWorkingSets(app) samples process memory before any split or tab change. */
-export function readWorkingSets(app: Probe['app']) {
+export function readWorkingSets(app: Pick<Probe['app'], 'evaluate'>) {
   return app.evaluate(({app}) => app.getAppMetrics().map(({type, memory}) => [type, memory.workingSetSize] as const));
 }
 
 /** Example: cropGlyphs(app, png) keeps the left 60 cells and full height, including END. */
-export async function cropGlyphs(app: Probe['app'], png: Buffer, cols: number) {
+export async function cropGlyphs(app: Pick<Probe['app'], 'evaluate'>, png: Buffer, cols: number) {
   const image = await app.evaluate(
     ({nativeImage}, {bytes, columns}) => {
       const screen = nativeImage.createFromBuffer(Buffer.from(bytes, 'base64'));

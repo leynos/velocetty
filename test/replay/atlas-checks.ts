@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import type {AtlasState} from './atlas-queries';
-import {type measureEnvironment, verifyCoverage} from './atlas-fonts';
+import {type Environment, verifyCoverage} from './atlas-fonts';
 import {verifyGlyphs, verifyReturn, verifyFontSample} from './glyphs';
 
 /** Example: verifyState(initial, 'webgl') requires exactly one live context. */
@@ -24,8 +24,6 @@ export function verifyFallback(reference: SplitState, fallback: SplitState) {
   verifyReturn(reference.glyphHash, fallback.glyphHash);
 }
 
-type Environment = Awaited<ReturnType<typeof measureEnvironment>>;
-
 function checkStyle(sample: Environment['fonts'], mono: string, fontFiles: Environment['fontFiles']) {
   verifyFontSample(sample, mono);
   if (sample.some((font) => font.isCustomFont)) throw new Error('Unexpected web font');
@@ -36,13 +34,7 @@ function checkStyle(sample: Environment['fonts'], mono: string, fontFiles: Envir
 }
 
 /** Example: verifyEnvironment(environment) checks the selected faces for each style. */
-export function verifyEnvironment({
-  unicode,
-  options,
-  fonts,
-  styledFonts,
-  fontFiles
-}: Awaited<ReturnType<typeof measureEnvironment>>) {
+export function verifyEnvironment({unicode, options, fonts, styledFonts, fontFiles}: Environment) {
   checkStyle(fonts, 'DejaVuSansMono', fontFiles);
   checkStyle(styledFonts.bold, 'DejaVuSansMono-Bold', fontFiles);
   checkStyle(styledFonts.italic, 'DejaVuSansMono-Oblique', fontFiles);
@@ -58,10 +50,8 @@ export function rejectStale(stale: AtlasState, expected: string) {
 
 /** Example: verifyMemory([]) rejects an absent measurement instead of reporting zero. */
 export function verifyMemory(memory: readonly (readonly [string, number])[]) {
-  if (
-    memory.length === 0 ||
-    memory.some(([, size]) => !Number.isFinite(size) || size < 0) ||
-    !memory.some(([, size]) => size > 0)
-  )
-    throw new Error('Invalid process working sets');
+  const sizes = memory.map(([, size]) => size);
+  const valid = sizes.every((size) => Number.isFinite(size) && size >= 0);
+  const hasResidentPages = sizes.some((size) => size > 0);
+  if (!valid || !hasResidentPages) throw new Error('Invalid process working sets');
 }

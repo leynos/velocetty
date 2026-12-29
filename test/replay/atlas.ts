@@ -4,6 +4,7 @@
  * atlas-trial.ts drives establish and turnover. atlas-checks.ts supplies verifyState,
  * verifyEnvironment and rejectStale. See docs/glyph-atlas-probe.md for the matrix.
  */
+import {listInstalledFonts} from './atlas-fonts';
 import {atlasEvidence} from './atlas-evidence';
 import {compareReference, runTrial, type Turnover} from './atlas-trial';
 import {parseProbeArguments, runProbe, filmstripLaunch} from './launch';
@@ -15,7 +16,7 @@ async function main() {
   await runProbe(
     options,
     async (probe) => {
-      measured = await runTrial(probe, evidence);
+      measured = await runTrial(probe, evidence, listInstalledFonts);
     },
     filmstripLaunch
   );

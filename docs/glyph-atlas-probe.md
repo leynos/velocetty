@@ -55,7 +55,8 @@ Inspect `initial.png` for rasterization errors even when coverage passes.
   still match the reference. The same assertion used for the returning image
   must reject the captured stale image hash.
 - Even-numbered cycles starting at zero return without clearing the atlas.
-  On WebGL the first return requires canvas removal when that event is exposed.
+  When WebGL exposes removal events, the first return must show more removals
+  than the initial reference. A non-zero starting count alone cannot pass.
   Allocation alone cannot prove turnover. Removal may reflect a page merge and
   cannot identify an individual evicted glyph. Odd-numbered cycles explicitly
   clear the atlas before returning.
@@ -81,12 +82,54 @@ directories, including the trace, reference and failing captures. Repeat
 against the preceding package with matching fonts, backend and scale before
 attributing a regression to the migration.
 
-## Packaged observations
+## Discrepancies and replay evidence
 
-The first independent 6.0 DOM control fitted 103 columns and 23 rows, while the
-evicted pane had 104 columns and 23 rows. The crop hashes differed even though
-the text, cell widths and cursor matched. The probe rejected that comparison.
-It now sizes only the control pane to the observed grid.
+The [sanitized observations](evidence/issue-346/observations.json) include
+expected text, widths, cursor, input digests, archive identities, screenshot
+hashes and the browser error. The images contain only synthetic glyphs.
+
+### Interrupted 5.3 WebGL trial
+
+During concurrent trials, Playwright reported that the target page, context or
+browser had closed while painting the pressure sweep. Only the
+[initial frame](evidence/issue-346/webgl-53-initial.png) was saved. Neither
+return completed, so there is no screenshot at the instant of closure. The same
+package and inputs on a separate Xvfb display produced two returns identical to
+the saved frame. The cause remains unknown. These observations do not establish
+a migration regression.
+
+To replay the earlier workload, use the probe from commit `9ecebc87` and the
+5.3 package identified in the observations. The current workload rotates styles
+and therefore has different trace digests.
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/old" packaged "$APP" webgl 5.3
+```
+
+### Different 6.0 DOM grids
+
+The [first independent control](evidence/issue-346/dom-60-control-103.png)
+fitted 103 columns and 23 rows. The
+[evicted pane](evidence/issue-346/dom-60-fallback-104.png) had 104 columns and
+23 rows. The crop hashes differed even though the text, cell widths and cursor
+matched. The probe rejected that comparison. It now sizes only the control pane
+to the observed grid. At 104 columns the independent control matched the
+original fallback image byte for byte.
+
+To replay the failed comparison without Electron, run this command from the
+repository root. The same return check used by the live probe should throw
+`Returning page differs`.
+
+```sh
+bun -e '
+  import {digest} from "./test/replay/digest";
+  import {verifyReturn} from "./test/replay/glyphs";
+  const crop = async name => digest(await Bun.file("docs/evidence/issue-346/" + name + ".png").bytes());
+  verifyReturn(await crop("dom-60-control-103"), await crop("dom-60-fallback-104"));
+'
+```
+
+## Packaged observations
 
 At device pixel ratio 1.2 all 30 returning screenshots matched their initial
 images, with unchanged text, widths and cursor. All seven captured stale
@@ -96,22 +139,22 @@ screenshots matched before repainting. Each WebGL pane recovered its slot.
 With matching grids, all six fallback crops and their full screenshots matched
 the independent controls. Canvas used 104 columns and 22 rows on 5.3, then 104
 columns and 23 rows on 5.5. The 6.0 DOM comparison passed at 104 columns and 23
-rows. All three WebGL runs recorded 24 canvas removals before the first forced
-clear.
+rows. All three WebGL runs recorded zero removals at the initial capture and 24
+at the first return, before the first forced clear.
 
 | Version | Renderer | Cycles | First return added / removed | First / final working set (KiB) |
 | ------- | -------- | ------ | ---------------------------- | ------------------------------- |
-| 5.3     | Canvas   | 2      | 52 / unavailable             | 890,020 / 917,192               |
-| 5.3     | WebGL    | 2      | 55 / 24                      | 1,029,860 / 1,030,316           |
-| 5.5     | Canvas   | 2      | 40 / unavailable             | 879,328 / 875,272               |
-| 5.5     | WebGL    | 2      | 53 / 24                      | 1,028,488 / 1,021,040           |
-| 5.5     | DOM      | 2      | No atlas                     | 822,224 / 825,076               |
-| 6.0     | DOM      | 10     | No atlas                     | 816,404 / 826,668               |
-| 6.0     | WebGL    | 10     | 53 / 24                      | 1,042,868 / 1,069,912           |
+| 5.3     | Canvas   | 2      | 52 / unavailable             | 891,116 / 906,168               |
+| 5.3     | WebGL    | 2      | 55 / 24                      | 1,016,236 / 998,828             |
+| 5.5     | Canvas   | 2      | 40 / unavailable             | 872,220 / 888,480               |
+| 5.5     | WebGL    | 2      | 53 / 24                      | 1,017,980 / 996,324             |
+| 5.5     | DOM      | 2      | No atlas                     | 811,448 / 822,292               |
+| 6.0     | DOM      | 10     | No atlas                     | 814,680 / 824,168               |
+| 6.0     | WebGL    | 10     | 53 / 24                      | 1,021,480 / 1,079,752           |
 
-Across ten single-pane returns, 6.0 DOM increased by 10,264 KiB and WebGL by
-27,044 KiB. Both decreased on some intervening cycles. The WebGL maximum was
-1,069,912 KiB on the tenth return. The totals sum Electron process working sets
+Across ten single-pane returns, 6.0 DOM increased by 9,488 KiB and WebGL by
+58,272 KiB. Both decreased on some intervening cycles. The WebGL maximum was
+1,079,752 KiB on the tenth return. The totals sum Electron process working sets
 and can count shared pages more than once. They show growth over this interval.
 A longer run with allocation tracing would be needed to distinguish cache
 growth from a leak. These software-rendered measurements leave physical GPU
