@@ -1994,8 +1994,10 @@ tests set their own run counts and per-test timeouts.
 
 ### Runtime smoke harness
 
-Before changing xterm, prepare the locked Electron install, `xvfb-run` and a
-staged Linux application built for the pinned Electron ABI. Follow the
+Use the [scoped 5.5 add-on check](#scoped-55-add-ons) for the application. The
+standalone xterm.js 6 fixture is a separate manual check. Prepare the locked
+Electron install, `xvfb-run` and a staged Linux application built for the
+pinned Electron ABI. Follow the
 [xterm runtime smoke procedure](xterm-runtime-smoke.md) to install
 `@xterm/xterm@6.0.0` and `@xterm/addon-webgl@0.19.0` with `--ignore-scripts`
 inside `target/fixture` and build the bundle. Use a clean profile for each run.
@@ -2223,6 +2225,13 @@ was 216.7 ms. Keep this software-rendered observation separate from native GPU
 qualification.
 
 The harness in `test/replay/` uses these contracts.
+
+- `visible-references.ts` uses `composeBaseline` to pair the original 5.3 cell
+  signatures from `baseline.json` with 5.5 picture hashes. Only the alternate
+  screen has a second accepted picture for a hidden cursor. When a reviewed 5.5
+  screenshot changes, update `test/replay/pictures-5.5.json` and leave the 5.3
+  cell signatures unchanged. Run
+  `bun test test/unit/replay-visible-references.test.ts` to check the mapping.
 
 - `run.ts` supplies the fixture reader, disposable profile factory, clock,
   launcher and console observers at the command-line boundary. It also supplies
