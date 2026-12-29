@@ -683,14 +683,20 @@ allow only canonical HTTP and HTTPS destinations without control characters.
 The window denies every renderer popup. Diagnostics use fixed categories and
 omit destinations and error text.
 
+The renderer sends `open context menu` to the main window listener with
+`{selection, link?}` from `MainEvents`. For a link action the main process emits
+`invoke link command` with a `LinkMenuCommand` from `RendererEvents`. The
+renderer forwards the command to its dispatcher.
+
 The renderer captures a `LinkTarget` from `shared/src/types/links.ts`. The
 `anchorLinkTarget` adapter in `lib/utils/dom-link.ts` reads rendered text. The
 main process checks the payload with `externalLinkTarget` in
-`app/ui/external-link-target.ts`. Then `linkMenuItems` in
-`app/ui/link-context-menu.ts` binds actions to that captured target.
-`createLinkCommandHandlers` in `lib/commands/links.ts` accepts `{url: string}`
-for `link.open` and `link.copyUrl`, and `{text: string}` for `link.copyText`.
-Notifications retain these actions while Settings is active.
+`app/ui/external-link-target.ts`. It uses `externalWebUrl` to validate the
+destination before `webUrl` canonicalizes it for the browser handoff. The
+function `linkMenuItems` in `app/ui/link-context-menu.ts` binds actions to that
+captured target. `createLinkCommandHandlers` in `lib/commands/links.ts` accepts
+`{url: string}` for `link.open` and `link.copyUrl`, and `{text: string}` for
+`link.copyText`. Notifications retain these actions while Settings is active.
 
 Run
 `bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts`

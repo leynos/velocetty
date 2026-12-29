@@ -12,6 +12,7 @@ import {waitForCondition} from './terminal-restore-probe';
 const e2eTest = process.env.RUN_E2E === '1' ? test : test.skip;
 const destination = 'https://example.org/a%2Fb?q=One#L42';
 const label = 'Build log ✓';
+const anchorLabel = 'https://label.example.org/visible';
 const electronBinary: unknown = createRequire(import.meta.url)('electron');
 if (!isString(electronBinary)) throw new Error('Expected installed Electron binary');
 const launchArgs =
@@ -243,7 +244,7 @@ const showAnchorWithSettings = async (page: Page) => {
       anchor.style.cssText = 'position: fixed; top: 80px; left: 80px; z-index: 99999; background: white';
       document.body.append(anchor);
     },
-    {url: destination, text: label}
+    {url: destination, text: anchorLabel}
   );
   const preferences = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
   const search = page.locator('input[type="search"]');
@@ -290,7 +291,7 @@ const assertAnchorActions = async (
   });
   await anchor.click({button: 'right'});
   await waitForCondition(
-    async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === label,
+    async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === anchorLabel,
     5000,
     'Copy link text did not write the visible label'
   );
@@ -334,6 +335,11 @@ e2eTest(
       await assertAnchorActions(app, page, location, windows);
       await assertTerminalActions(app, page, windows);
       await assertPaneTargets(app, page);
+      const beforeKeyboard = await openedUrls(app);
+      await page.locator('#e2e-external-anchor').press('Enter');
+      await waitForOpenCount(app, beforeKeyboard.length + 1);
+      expect(await openedUrls(app)).toEqual([...beforeKeyboard, destination]);
+      expect(page.url()).toBe(location);
     } finally {
       await electron?.close();
       await environment.cleanup();
