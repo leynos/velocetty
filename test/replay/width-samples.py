@@ -1,4 +1,9 @@
-"""Record successful and failing widths at the pinned ucs-detect comparison."""
+"""Record each width comparison made by the pinned ucs-detect CLI.
+
+The measure script in capability-files.ts supplies the sample output path
+before the detector arguments. The trace records passing and failing inputs
+for width-policy.ts alongside the detector's own aggregate report.
+"""
 
 import inspect
 import json

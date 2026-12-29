@@ -1,4 +1,8 @@
-/** @file Seed a cursor difference and ensure the exception stays revision-specific. */
+/**
+ * @file Check the cursor and width fixtures against revision-specific changes.
+ * Synthetic mutations exercise width-policy.ts and the screen and animation comparators.
+ * The packaged measurement path runs separately in capabilities.e2e.test.ts.
+ */
 import {collectCheckpoints, expectedScreens, verifyScreens} from '../replay/pty-screens';
 import samples from '../replay/width-samples.json';
 import {expect, test} from 'bun:test';
@@ -110,7 +114,7 @@ test('a different successful sample cannot hide behind the same totals', () => {
   expect(() => verifySamples('5.3', observations)).toThrow();
 });
 
-test('every unstyled VS16 control starts at the same column', () => {
+test('the VS16 fixture pins plain controls and the comparator rejects cumulative advances', () => {
   const controls = samples.filter(([category]) => category === 'vs16n');
   expect(controls.map(([, input]) => input).join('')).toBe('#*0123456789');
   for (const control of controls) expect(control.slice(2)).toEqual([1, 1, 1]);

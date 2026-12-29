@@ -1,4 +1,8 @@
-/** @file Read the live PTY buffer between a cursor report and the next reset. */
+/**
+ * @file Read the mounted PTY grid between a cursor report and the next reset.
+ * capability-session.ts supplies the file handshake with cursor.py. An acknowledgement
+ * releases the next frame only after the current buffer has been read successfully.
+ */
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import baseline from './cursor-5.3.json';

@@ -35,7 +35,9 @@ test.skipIf(!enabled)(
         CAPABILITY_BINARY,
         CAPABILITY_REVISION
       ],
-      {env: {...process.env, WAYLAND_DISPLAY: ''}}
+      // Blessed suppresses cursor resets under inherited colour preferences.
+      // Only the width detector should clear them in the seeded measure script.
+      {env: {...process.env, WAYLAND_DISPLAY: '', NO_COLOR: '1', CLICOLOR: '0'}}
     );
     const read = (name: string) => Bun.file(path.join(CAPABILITY_OUTPUT, `${name}.json`)).json();
     expect(await read('runtime')).toMatchObject({revision: CAPABILITY_REVISION, unicode: '11'});

@@ -1,4 +1,8 @@
-/** @file Guard the original VT replay fixture's intermediate state coverage. */
+/**
+ * @file Check the intermediate state required by the animation in vt-frames.ts.
+ * Mutate captured rows, attributes and bell counts independently to ensure that
+ * verifyFrames rejects a missing effect even when the final screen matches.
+ */
 import {expect, test} from 'bun:test';
 import {frames, verifyFrames} from '../replay/vt-frames';
 

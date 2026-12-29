@@ -1,4 +1,8 @@
-/** @file Compare observed DSR responses with the pinned Unicode 11 fixture. */
+/**
+ * @file Compare Unicode 11 cursor and width measurements for each xterm generation.
+ * capability-session.ts checks cursor.py reports, the ucs-detect summary and the
+ * individual advances collected by width-samples.py against the pinned JSON fixtures.
+ */
 import samples from './width-samples.json';
 import {z} from 'zod';
 import assert from 'node:assert/strict';

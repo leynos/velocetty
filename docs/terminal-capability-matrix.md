@@ -149,12 +149,14 @@ local `samples.json` records category, input, reference width, observed advance
 and vertical delta in measurement order. Replacing one passing flag with
 another of equal width fails the comparison.
 
-The probe unsets `NO_COLOR` and `CLICOLOR` only for ucs-detect. With
-`NO_COLOR=1`, the Blessed library emitted no cursor movement for the reset.
-This produced cumulative plain-control advances from 1 to 12. Every plain
-control must advance one column independently. The combined VS16 category
-contains 12 sequences with VS16 and 12 plain controls. Only the 12 sequences
-differ from the reference after correction.
+The Linux end-to-end test launches the packaged application with `NO_COLOR=1`
+and `CLICOLOR=0`. The seeded script preserves those preferences for the cursor
+probe and unsets both only for ucs-detect. With `NO_COLOR=1`, the Blessed
+library emitted no cursor movement for the reset. This produced cumulative
+plain-control advances from 1 to 12. Every plain control must advance one
+column independently. The combined VS16 category contains 12 sequences with
+VS16 and 12 plain controls. Only the 12 sequences differ from the reference
+after correction.
 
 The separate `widths.json` records a bounded ucs-detect sample against wcwidth.
 U+0600 through U+0604 differed from the reference in 5.3 and agreed in 5.5. All

@@ -1,6 +1,14 @@
-/** @file Verify read-only grid observation and cleanup of failed live captures. */
+/**
+ * @file Exercise capability-session.ts with an in-memory terminal and report reader.
+ * These tests check the read-only grid query in pty-screens.ts, resize restoration
+ * after failed captures and the reports passed to width-policy.ts.
+ */
 import {expect, test} from 'bun:test';
 import {checkReports, pinGrid, runCapture} from '../replay/capability-session';
+import baseline from '../replay/cursor-5.3.json';
+import widths from '../replay/widths-5.3.json';
+import samples from '../replay/width-samples.json';
+import type {JsonValue} from '../replay/filmstrip';
 import {queryGrid} from '../replay/pty-screens';
 
 test('reading a grid leaves the terminal writer untouched', () => {
@@ -109,4 +117,27 @@ test('grid omits a blank single cell and keeps the wide glyph and its continuati
       ]
     }
   ]);
+});
+
+test('a successful 5.3 capture checks cursor, detector summary and individual samples in order', async () => {
+  const reads: string[] = [];
+  await checkReports('5.3', {
+    failed: async () => false,
+    read: async (file): Promise<JsonValue> => {
+      reads.push(file);
+      if (file === 'cursor.json') return {'0': baseline, '120': baseline, '960': baseline};
+      if (file === 'widths.json')
+        return {
+          width: 80,
+          height: 24,
+          ucs_detect_version: '2.3.13',
+          wcwidth_version: '0.9.6',
+          test_results: widths
+        };
+      if (file === 'samples.json')
+        return samples.map(([category, input, width, advance]) => [category, input, width, advance, 0]);
+      throw new Error(`Unexpected report ${file}`);
+    }
+  });
+  expect(reads).toEqual(['cursor.json', 'widths.json', 'samples.json']);
 });

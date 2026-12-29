@@ -1,4 +1,8 @@
-/** @file Check that a single changed observation invalidates the complete width report. */
+/**
+ * @file Generate single-field changes to the width-samples.json observations.
+ * The property checks verifySamples in width-policy.ts across all three revisions,
+ * including inputs that ucs-detect omits from its list of failures.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';

@@ -6,7 +6,7 @@ import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {z} from 'zod';
 import type {Probe} from '../replay/launch';
-import {createEvidence, type CapabilityPorts} from '../replay/capability-files';
+import {createEvidence, seedCapabilities, type CapabilityPorts} from '../replay/capability-files';
 import {capabilityWork, persistIdentity} from '../replay/capability-session';
 
 function memoryPorts() {
@@ -97,3 +97,50 @@ for (const unicode of ['10', '11']) {
     expect(events).toEqual(['settle', 'read']);
   });
 }
+
+test('the seeded script clears both colour preferences only for the width detector', async () => {
+  const {files, ports} = memoryPorts();
+  files.set('cursor.py', 'cursor');
+  files.set('width-samples.py', 'samples');
+  await seedCapabilities(
+    {
+      env: {NO_COLOR: '1', CLICOLOR: '0'},
+      tempHome: 'home',
+      velocettyConfigDir: 'config',
+      hyperConfigDir: 'legacy',
+      seedFile: async ({fileName}) => fileName,
+      cleanup: async () => {}
+    },
+    {width: 'width', cursor: 'cursor.py', samples: 'width-samples.py'},
+    {...ports, link: async () => {}}
+  );
+  const commands = files.get(path.join('home', 'measure'))?.split('\n');
+  if (!commands) throw new Error('Missing seeded measure script');
+  const isolated = commands.filter((line) => /NO_COLOR|CLICOLOR/.test(line));
+  expect(isolated).toHaveLength(1);
+  expect(isolated[0]).toStartWith('env -u NO_COLOR -u CLICOLOR ./detect/bin/python width-samples.py samples.json ');
+  expect(commands.find((line) => line.includes('cursor.py'))).toStartWith('python3 cursor.py ');
+});
+
+test('missing checkpoint and completion signals fail at their own deadlines', async () => {
+  const {files, ports} = memoryPorts();
+  const timeouts: number[] = [];
+  const evidence = createEvidence(
+    {home: 'home', destination: 'out'},
+    {
+      ...ports,
+      wait: async (ready, timeout, message) => {
+        timeouts.push(timeout);
+        if (!(await ready())) throw new Error(message);
+      }
+    }
+  );
+  files.set(path.join('home', '0-flag.ready'), '');
+  await expect(evidence.wait('120-flag')).rejects.toThrow('Missing checkpoint 120-flag');
+  await expect(evidence.complete()).rejects.toThrow('Width probe failed');
+  files.set(path.join('home', '120-flag.ready'), '');
+  files.set(path.join('home', 'done'), '');
+  await evidence.wait('120-flag');
+  await evidence.complete();
+  expect(timeouts).toEqual([15_000, 180_000, 15_000, 180_000]);
+});

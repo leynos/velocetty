@@ -1,4 +1,9 @@
-"""Measure a small fixed set of cursor reports from the connected PTY."""
+"""Measure cursor positions at three output rates on an 80 by 24 PTY.
+
+The measure script seeded by capability-files.ts runs this before ucs-detect.
+Each ready file holds a screen for pty-screens.ts until the driver acknowledges
+it. The driver retains cursor.json and checksum.json after the terminal resets.
+"""
 
 import json
 import os

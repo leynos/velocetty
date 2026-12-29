@@ -1,4 +1,8 @@
-/** @file Original 80 by 24 animation and intermediate cell checks for the cursor matrix. */
+/**
+ * @file Play the capability matrix's 80 by 24 animation through the mounted xterm writer.
+ * capability-session.ts saves these intermediate rows, cell attributes and bell counts
+ * before the separate PTY probe runs. verifyFrames compares every pacing mode.
+ */
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 
