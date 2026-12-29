@@ -65,5 +65,5 @@ def upload_set(root: Path, tag: str, sha: str) -> Upload:
     return Upload(
         tuple(files.values()),
         sums,
-        {name: "sha256:" + value for name, value in hashes.items()},
+        hashes,
     )

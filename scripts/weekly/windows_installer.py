@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from native import architecture
-from policy import architecture_for_label, hosted_runner_policy
+from policy import hosted_runner_policy
 from runner_facts import runner_facts
 
 EXECUTABLE_NAME = "Hyper.exe"
@@ -133,7 +133,11 @@ def _version(value: str) -> tuple[int, int, int, int]:
 
 
 def _metadata_architecture(template: str) -> str:
-    return architecture_for_label(template, "msi_summary")
+    label = template.strip().split(";", 1)[0].lower()
+    try:
+        return {"x64": "x86_64", "arm64": "aarch64"}[label]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported installer architecture: {template}") from exc
 
 
 def _require(condition: bool, message: str) -> None:

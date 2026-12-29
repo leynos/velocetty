@@ -10,7 +10,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from policy import ARCHES, FORMATS, Package, names
-from qualification import PortableEvidence, main, validate_qualification
+from qualification import main, validate_qualification
+from qualification_policy import PortableEvidence
 
 TAG = "weekly-2026-12-28"
 PREVIOUS_TAG = "weekly-2026-12-21"

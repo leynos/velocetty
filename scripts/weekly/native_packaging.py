@@ -4,13 +4,16 @@ import shutil
 from contextlib import contextmanager
 from pathlib import Path
 
+from native_architecture import canonical_architecture
 from native_types import (
     InstallerMetadata,
     NativeContext,
     PackageMetadataPorts,
     ProcessRunner,
 )
-from policy import architecture_labels, canonical_architecture, names, require
+from policy import names, require
+
+LINUX_BUILD_TREE = {"x86_64": "linux-unpacked", "aarch64": "linux-arm64-unpacked"}
 
 
 def run_command(process: ProcessRunner, *args: str | Path) -> None:
@@ -32,9 +35,7 @@ def command_output(process: ProcessRunner, *args: str | Path) -> str:
 def package(dest: Path, context: NativeContext):
     """Stage one installer or archive from the native build tree."""
     if dest.name.endswith(".tar.gz"):
-        build_tree = (
-            context.paths.dist / architecture_labels(context.arch).linux_build_tree
-        )
+        build_tree = context.paths.dist / LINUX_BUILD_TREE[context.arch]
         run_command(context.process, "tar", "-czf", dest, "-C", build_tree, ".")
     else:
         (source,) = context.paths.dist.glob("*" + dest.suffix)

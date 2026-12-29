@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from policy import complete, retention, verify_assets, verify_complete
 from publish import find
-from release_api import ReleaseReader, parse_manifest
+from release_api import ReleaseReader, parse_manifest, uploaded_digest
 from retention import run_cleanup, verified_releases
 from test_policy import TAG, release
 from test_publication import FakeReleases, checksum_content
@@ -24,9 +24,18 @@ class ReleaseEvidence(unittest.TestCase):
         record = "a" * 64 + "  package.rpm"
         first = parse_manifest(record)
         second = parse_manifest(record + "\n")
-        self.assertEqual(first.entries, {"package.rpm": "sha256:" + "a" * 64})
+        self.assertEqual(first.entries, {"package.rpm": "a" * 64})
         self.assertEqual(first.entries, second.entries)
         self.assertNotEqual(first.digest, second.digest)
+
+    def test_only_completed_sha256_uploads_supply_a_digest(self):
+        digest = "a" * 64
+        asset = {"state": "uploaded", "digest": "sha256:" + digest}
+        self.assertEqual(uploaded_digest(asset), digest)
+        for invalid in (None, digest, "sha512:" + digest):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(uploaded_digest({**asset, "digest": invalid}), "")
+        self.assertEqual(uploaded_digest({**asset, "state": "new"}), "")
 
     def setUp(self):
         self.api = FakeReleases([release(index) for index in range(8)])
@@ -70,7 +79,7 @@ class ReleaseEvidence(unittest.TestCase):
 
         changed = dict(legacy.assets)
         arm_msi = next(name for name in changed if name.endswith("windows-aarch64.msi"))
-        changed[arm_msi] = "sha256:" + "0" * 64
+        changed[arm_msi] = "0" * 64
         with self.assertRaisesRegex(ValueError, "SHA256SUMS differs"):
             verify_complete(
                 replace(legacy, assets=tuple(changed.items())),
@@ -91,7 +100,7 @@ class ReleaseEvidence(unittest.TestCase):
     def test_valid_manifest_with_wrong_upload_digest_blocks_every_removal(self):
         latest = self.api.items[0]
         assets = dict(latest.assets)
-        assets["SHA256SUMS"] = "sha256:" + "0" * 64
+        assets["SHA256SUMS"] = "0" * 64
         self.api.items[0] = replace(latest, assets=tuple(assets.items()))
         with self.assertRaisesRegex(ValueError, "SHA256SUMS asset digest mismatch"):
             verify_complete(

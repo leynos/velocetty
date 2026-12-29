@@ -1850,10 +1850,15 @@ under `scripts/weekly/`.
   ConPTY helpers before packaging. Windows Arm64 uses a portable ZIP smoke test
   pending #470. `qualification.py` checks five installer records and one
   portable record against the nine packages before the publication job can
-  start.
-- `artifacts.py` reads the six downloaded jobs and hashes the packages.
-  `policy.py` checks the receipts, builds the checksum manifest and selects
-  older complete weeklies from immutable release records.
+  start. It checks paths, receipt identities and JSON structure.
+  `qualification_policy.py` evaluates typed installer and portable evidence,
+  including upgrade, PTY and signing requirements.
+- `native_architecture.py` translates CPU aliases. Each packaging adapter
+  owns its build tree or installer labels.
+- `artifacts.py` reads the six downloaded jobs and writes the manifest.
+  `release_api.py` converts upload digests to bare hexadecimal values and
+  passes author, marker and pre-release facts to `policy.py`. The policy checks
+  receipts, verifies ownership and selects older complete weeklies.
 - `publish.py <tag>` validates the full matrix, finds or creates
   the managed draft, uploads the assets and checks remote digests before
   publishing. Draft preparation and upload are internal steps. The

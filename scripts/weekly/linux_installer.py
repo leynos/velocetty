@@ -17,7 +17,7 @@ from native import (
     installer_architectures,
     run_command,
 )
-from policy import architecture_labels, hosted_runner_policy, require
+from policy import hosted_runner_policy, require
 from runner_facts import runner_facts
 
 IMAGE = "quay.io/fedora/fedora:43"
@@ -75,7 +75,7 @@ def rpm_version(package: Path, arch: str, process: ProcessRunner) -> str:
 
 def _current_debian_package(dist: Path, arch: str) -> Path:
     """Select the unique current Debian side effect for the native build tree."""
-    label = architecture_labels(arch).debian_artifact
+    label = {"x86_64": "x64", "aarch64": "arm64"}[arch]
     candidates = tuple(dist.glob(f"Hyper-*-{label}.deb"))
     require(
         len(candidates) == 1

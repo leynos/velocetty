@@ -7,22 +7,21 @@ from datetime import date, timedelta
 from hashlib import sha256
 from itertools import combinations
 
+from native_architecture import ARCHITECTURE_ALIASES, canonical_architecture
 from policy import (
     ARCHES,
-    ARCHITECTURE_LABELS,
     FORMATS,
     Package,
+    ReleaseOwnership,
     RunnerFacts,
     WeeklyRelease,
-    architecture_for_label,
-    architecture_labels,
-    canonical_architecture,
     delivery,
     expected_packages,
     hosted_runner_policy,
     legacy_expected_packages,
     manifest,
     names,
+    owned,
     package_suffix,
     previous_tag,
     retention,
@@ -40,14 +39,19 @@ def release(index: int, legacy: bool = False) -> WeeklyRelease:
     day = date(2026, 12, 21) - timedelta(weeks=index)
     tag = f"weekly-{day}"
     package_names = legacy_expected_packages(tag) if legacy else expected_packages(tag)
-    packages = tuple((name, "sha256:" + HASH) for name in sorted(package_names))
+    packages = tuple((name, HASH) for name in sorted(package_names))
     sums = "".join(f"{HASH}  {name}\n" for name, _ in packages)
     assets = tuple(
-        sorted(
-            (*packages, ("SHA256SUMS", "sha256:" + sha256(sums.encode()).hexdigest()))
-        )
+        sorted((*packages, ("SHA256SUMS", sha256(sums.encode()).hexdigest())))
     )
-    return WeeklyRelease(index, tag, SHA, True, True, assets)
+    return WeeklyRelease(
+        index,
+        tag,
+        SHA,
+        True,
+        ReleaseOwnership("github-actions[bot]", True, True),
+        assets,
+    )
 
 
 def matrix():
@@ -107,14 +111,23 @@ class Policy(unittest.TestCase):
         self.assertEqual(previous_tag("weekly-2027-01-04"), "weekly-2026-12-28")
 
     def test_architecture_aliases_and_platform_labels_have_one_mapping(self):
-        for arch, labels in ARCHITECTURE_LABELS.items():
-            self.assertEqual(architecture_labels(arch), labels)
-            for alias in labels.aliases:
+        for arch, aliases in ARCHITECTURE_ALIASES.items():
+            for alias in aliases:
                 with self.subTest(alias=alias):
                     self.assertEqual(canonical_architecture(alias), arch)
-            self.assertEqual(
-                architecture_for_label(labels.msi_summary, "msi_summary"), arch
-            )
+
+    def test_each_ownership_fact_is_required(self):
+        item = release(0)
+        self.assertTrue(owned(item))
+        for change in [
+            {"author": "manual"},
+            {"marker_present": False},
+            {"prerelease": False},
+        ]:
+            with self.subTest(change=change):
+                self.assertFalse(
+                    owned(replace(item, ownership=replace(item.ownership, **change)))
+                )
 
     def test_matrix(self):
         packages = matrix()
@@ -217,7 +230,7 @@ class Policy(unittest.TestCase):
                 for i, change in enumerate(
                     (
                         {"published": False},
-                        {"ownership_confirmed": False},
+                        {"ownership": ReleaseOwnership("manual", True, True)},
                         {"tag": TAG + "-manual"},
                         {"assets": ()},
                     )

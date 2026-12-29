@@ -12,63 +12,6 @@ HOST_SYSTEMS = {"linux": "Linux", "macos": "Darwin", "windows": "Windows"}
 RUNNER_SYSTEMS = {"linux": "Linux", "macos": "macOS", "windows": "Windows"}
 
 
-@dataclass(frozen=True)
-class ArchitectureLabels:
-    aliases: frozenset[str]
-    runner: frozenset[str]
-    linux_build_tree: str
-    debian_artifact: str
-    snapshot_cache: str
-    msi_summary: str
-    conpty_directory: str
-
-
-ARCHITECTURE_LABELS = {
-    "x86_64": ArchitectureLabels(
-        frozenset({"x86_64", "amd64", "x64", "intel64"}),
-        frozenset({"amd64", "x86_64"}),
-        "linux-unpacked",
-        "x64",
-        "x64",
-        "x64",
-        "win10-x64",
-    ),
-    "aarch64": ArchitectureLabels(
-        frozenset({"aarch64", "arm64"}),
-        frozenset({"arm64", "aarch64"}),
-        "linux-arm64-unpacked",
-        "arm64",
-        "arm64",
-        "arm64",
-        "win10-arm64",
-    ),
-}
-
-
-def architecture_labels(arch: str) -> ArchitectureLabels:
-    """Return the shared external labels for one weekly CPU architecture."""
-    require(arch in ARCHES, "Unsupported architecture")
-    return ARCHITECTURE_LABELS[arch]
-
-
-def canonical_architecture(value: str) -> str:
-    """Map installer-specific labels to the weekly CPU names."""
-    label = value.strip().split(";", 1)[0].lower()
-    for arch, labels in ARCHITECTURE_LABELS.items():
-        if label in labels.aliases:
-            return arch
-    raise ValueError(f"Unsupported installer architecture: {value}")
-
-
-def architecture_for_label(value: str, field: str) -> str:
-    """Resolve a label from one exact package metadata field."""
-    label = value.strip().split(";", 1)[0].lower()
-    for arch, labels in ARCHITECTURE_LABELS.items():
-        if getattr(labels, field) == label:
-            return arch
-    raise ValueError(f"Unsupported installer architecture: {value}")
-
-
 def require(condition, message: str) -> None:
     """Reject incomplete release evidence even under optimized Python."""
     if not condition:
@@ -216,6 +159,15 @@ def manifest(
 
 
 @dataclass(frozen=True)
+class ReleaseOwnership:
+    """Evidence needed to distinguish automation from a manual weekly release."""
+
+    author: str
+    marker_present: bool
+    prerelease: bool
+
+
+@dataclass(frozen=True)
 class WeeklyRelease:
     """Immutable publication state. Preserve duplicate names and incomplete uploads."""
 
@@ -223,12 +175,17 @@ class WeeklyRelease:
     tag: str
     commit: str
     published: bool
-    ownership_confirmed: bool
+    ownership: ReleaseOwnership
     assets: tuple[tuple[str, str], ...]
 
 
 def owned(release: WeeklyRelease) -> bool:
-    return release.ownership_confirmed
+    facts = release.ownership
+    return (
+        facts.author == "github-actions[bot]"
+        and facts.marker_present
+        and facts.prerelease
+    )
 
 
 def managed(release: WeeklyRelease) -> bool:
@@ -273,9 +230,7 @@ def complete(release: WeeklyRelease) -> bool:
     current = expected_packages(release.tag) | {"SHA256SUMS"}
     legacy = legacy_expected_packages(release.tag) | {"SHA256SUMS"}
     valid = {
-        name
-        for name, digest in release.assets
-        if re.fullmatch("sha256:[0-9a-f]{64}", digest)
+        name for name, digest in release.assets if re.fullmatch("[0-9a-f]{64}", digest)
     }
     return len(release.assets) == len(valid) and valid in (current, legacy)
 

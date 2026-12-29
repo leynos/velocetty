@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import publish
 from artifacts import digest, upload_set
-from policy import verify_assets
+from policy import owned, verify_assets
 from release_api import MARKER, Github, parse_manifest, release_record
 from retention import run_cleanup as cleanup
 from test_policy import SHA, TAG, matrix, release
@@ -35,9 +35,7 @@ def downloads(root: Path):
 
 def checksum_content(item) -> str:
     return "".join(
-        f"{digest.removeprefix('sha256:')}  {name}\n"
-        for name, digest in item.assets
-        if name != "SHA256SUMS"
+        f"{digest}  {name}\n" for name, digest in item.assets if name != "SHA256SUMS"
     )
 
 
@@ -71,7 +69,7 @@ class FakeReleases:
 
     def upload(self, tag, files):
         self.changes.append(("upload", tag))
-        assets = tuple(sorted((file.name, "sha256:" + digest(file)) for file in files))
+        assets = tuple(sorted((file.name, digest(file)) for file in files))
         self.items[0] = replace(self.items[0], assets=assets)
         self.manifests[self.items[0].identity] = next(
             file.read_text(encoding="utf-8")
@@ -223,7 +221,7 @@ class Publication(unittest.TestCase):
         for invalid in (
             [draft, draft],
             [replace(draft, commit="b" * 40)],
-            [replace(draft, ownership_confirmed=False)],
+            [replace(draft, ownership=replace(draft.ownership, marker_present=False))],
         ):
             api.items = invalid
             with self.assertRaisesRegex(ValueError, TAG):
@@ -300,9 +298,7 @@ class Publication(unittest.TestCase):
             ("prerelease", False),
         ):
             with self.subTest(field=field):
-                self.assertFalse(
-                    release_record({**payload, field: value}).ownership_confirmed
-                )
+                self.assertFalse(owned(release_record({**payload, field: value})))
 
 
 class Retention(unittest.TestCase):
@@ -342,7 +338,7 @@ class Retention(unittest.TestCase):
         old = release(6)
         name = next(name for name, _ in old.assets if name != "SHA256SUMS")
         changed = tuple(
-            (asset_name, "sha256:" + "b" * 64 if asset_name == name else digest)
+            (asset_name, "b" * 64 if asset_name == name else digest)
             for asset_name, digest in old.assets
         )
         self.api.items[-1] = replace(old, assets=changed)

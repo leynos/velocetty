@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from artifacts import digest
+from native_architecture import RUNNER_MACHINES, canonical_architecture
 from native_binary import architecture
 from native_packaging import (
     command_output,
@@ -28,8 +29,6 @@ from native_types import (
 )
 from policy import (
     Package,
-    architecture_labels,
-    canonical_architecture,
     require,
 )
 
@@ -85,9 +84,7 @@ def stage(
 ) -> Path:
     """Compose native packaging, smoke and receipt persistence in order."""
     machine = context.identity.machine.lower()
-    require(
-        machine in architecture_labels(context.arch).runner, "Expected native runner"
-    )
+    require(machine in RUNNER_MACHINES.get(context.arch, ()), "Expected native runner")
     packages = stage_packages(tag, context)
     receipts = smoke_staged(packages, context, pkg_reader)
     return write_receipt(receipts, context)

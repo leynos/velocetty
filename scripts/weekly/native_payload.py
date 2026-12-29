@@ -6,7 +6,7 @@ from pathlib import Path
 from artifacts import digest
 from native_binary import architecture, has_native_header
 from native_types import InstallerMetadata, NativeContext
-from policy import architecture_labels, require
+from policy import require
 
 
 def require_file(path: Path, permission: int) -> None:
@@ -67,7 +67,7 @@ def require_linux_sandbox(root: Path) -> Path:
 
 def verify_snapshots(binary: Path, context: "NativeContext") -> None:
     """Compare both packaged blobs with this native job's intended inputs."""
-    target = architecture_labels(context.arch).snapshot_cache
+    target = {"x86_64": "x64", "aarch64": "arm64"}[context.arch]
     source = context.paths.cache / target
     folder = binary.parent
     context_name = "v8_context_snapshot.bin"

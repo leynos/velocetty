@@ -12,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
-from policy import ChecksumManifest, WeeklyRelease, require, week
+from policy import ChecksumManifest, ReleaseOwnership, WeeklyRelease, require, week
 
 
 def parse_manifest(content: str) -> ChecksumManifest:
@@ -23,10 +23,8 @@ def parse_manifest(content: str) -> ChecksumManifest:
         require(match is not None, "Invalid SHA256SUMS")
         digest, name = match.groups()
         require(name not in entries, f"Duplicate SHA256SUMS entry: {name}")
-        entries[name] = "sha256:" + digest
-    return ChecksumManifest(
-        entries, "sha256:" + sha256(content.encode("utf-8")).hexdigest()
-    )
+        entries[name] = digest
+    return ChecksumManifest(entries, sha256(content.encode("utf-8")).hexdigest())
 
 
 MARKER = "<!-- velocetty:weekly:v1 -->"
@@ -109,28 +107,36 @@ class ReleaseApi(ReleaseReader, Protocol):
     def delete(self, tag: str) -> None: ...
 
 
+def uploaded_digest(asset: dict) -> str:
+    """Reject unfinished uploads and digests without GitHub's algorithm prefix."""
+    digest = asset.get("digest")
+    if asset["state"] != "uploaded" or not isinstance(digest, str):
+        return ""
+    return digest.removeprefix("sha256:") if digest.startswith("sha256:") else ""
+
+
 def release_record(row: dict) -> WeeklyRelease:
     """Keep stable release identity and each individual upload, including failed ones."""
     assets = tuple(
         sorted(
             (
                 item["name"],
-                (item.get("digest") or "") if item["state"] == "uploaded" else "",
+                uploaded_digest(item),
             )
             for item in row["assets"]
         )
     )
-    ownership_confirmed = (
-        row["prerelease"] is True
-        and (row.get("author") or {}).get("login") == "github-actions[bot]"
-        and (row.get("body") or "").startswith(MARKER + "\n")
+    ownership = ReleaseOwnership(
+        (row.get("author") or {}).get("login") or "",
+        (row.get("body") or "").startswith(MARKER + "\n"),
+        row["prerelease"] is True,
     )
     return WeeklyRelease(
         row["id"],
         row["tag_name"],
         row["target_commitish"],
         row["draft"] is False,
-        ownership_confirmed,
+        ownership,
         assets,
     )
 

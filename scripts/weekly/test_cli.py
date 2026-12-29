@@ -54,7 +54,7 @@ def payload(index):
         "author": {"login": "github-actions[bot]"},
         "body": MARKER + "\nnotes",
         "assets": [
-            {"name": name, "state": "uploaded", "digest": digest}
+            {"name": name, "state": "uploaded", "digest": "sha256:" + digest}
             for name, digest in item.assets
         ],
     }
