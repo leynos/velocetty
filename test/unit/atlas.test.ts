@@ -15,9 +15,10 @@ import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {verifyEnvironment, verifyFallback, verifyState, verifyMemory, rejectStale} from '../replay/atlas-checks';
 import {mountMeasureAndRemoveSamples} from '../replay/atlas-fonts';
 import {captureAndPersist} from '../replay/atlas-capture';
-import {readState, snapshot, type AtlasReader} from '../replay/atlas-queries';
+import {readState, readWorkingSets, snapshot, type AtlasReader} from '../replay/atlas-queries';
 import {expectedGlyphs} from '../replay/glyphs';
 import {atlasEnvironmentFixture, atlasFixture, atlasFontSample} from '../testUtils/atlas-test-fixtures';
+import type {Probe} from '../replay/launch';
 
 test('measurement writes nothing and persistence retains failing evidence', async () => {
   const trial = atlasFixture();
@@ -194,6 +195,7 @@ test('hexadecimal singletons and inclusive ranges cover exactly the expected cod
 
 function instrumentedPage() {
   const events: string[] = [];
+  const commands: string[] = [];
   const page = z
     .custom<Pick<Page, 'evaluate'>>((value) => z.object({evaluate: z.function()}).safeParse(value).success)
     .parse({
@@ -216,9 +218,11 @@ function instrumentedPage() {
       }
     },
     write: (payload: string, done: () => void) => {
-      events.push(`write ${payload}`);
+      commands.push(`write ${payload}`);
       done();
-    }
+    },
+    clearTextureAtlas: () => commands.push('clear'),
+    resize: (cols: number, rows: number) => commands.push(`resize ${cols} ${rows}`)
   };
   const frames: Array<() => void> = [];
   const frame = (done: () => void) => {
@@ -231,11 +235,11 @@ function instrumentedPage() {
     next();
   };
   const restore = installAtlasGlobals(term, {devicePixelRatio: 1.2, requestAnimationFrame: frame});
-  return {page, events, restore, advance};
+  return {page, events, commands, restore, advance};
 }
 
 test('reading the mounted buffer issues a single query with no writes or frame requests', async () => {
-  const {page, events, restore} = instrumentedPage();
+  const {page, events, commands, restore} = instrumentedPage();
   try {
     const observation = z
       .custom<AtlasObservation>(
@@ -249,23 +253,66 @@ test('reading the mounted buffer issues a single query with no writes or frame r
     const state = await readState(page, observation);
     expect(state).toMatchObject(expectedGlyphs);
     expect(events).toEqual(['evaluate']);
+    expect(commands).toEqual([]);
+  } finally {
+    restore();
+  }
+});
+
+test('atlas snapshot, state, and working-set queries issue no commands or evidence writes', async () => {
+  const fixture = atlasFixture();
+  await snapshot(fixture.reader);
+
+  const {page, events, commands, restore} = instrumentedPage();
+  const app = z
+    .custom<Pick<Probe['app'], 'evaluate'>>((value) => z.object({evaluate: z.function()}).safeParse(value).success)
+    .parse({
+      evaluate: async <Output>(
+        operation: (argument: {
+          app: {getAppMetrics: () => {type: string; memory: {workingSetSize: number}}[]};
+        }) => Output
+      ) => {
+        events.push('working-sets');
+        return operation({app: {getAppMetrics: () => [{type: 'Browser', memory: {workingSetSize: 42}}]}});
+      }
+    });
+  const observation = z
+    .custom<AtlasObservation>(
+      (value) => z.object({evaluate: z.function(), dispose: z.function()}).safeParse(value).success
+    )
+    .parse({
+      evaluate: async <Output>(operation: (state: {events: object}) => Output) =>
+        operation({events: {changed: 0, added: 0, removed: 0, tracksRemoval: false, observable: false}}),
+      dispose: async () => {}
+    });
+  try {
+    const state = await readState(page, observation);
+    const workingSets = await readWorkingSets(app);
+    expect(state).toMatchObject(expectedGlyphs);
+    expect(workingSets).toEqual([['Browser', 42]]);
+    expect(events).toEqual(['evaluate', 'working-sets']);
+    expect(commands).toEqual([]);
+    expect(fixture.files.size).toBe(0);
   } finally {
     restore();
   }
 });
 
 test('one paint sends one payload and waits for two animation frames', async () => {
-  const {page, events, restore, advance} = instrumentedPage();
+  const {page, events, commands, restore, advance} = instrumentedPage();
   try {
     const pending = paint(page, 'synthetic').then(() => events.push('settled'));
     await setImmediate();
-    expect(events).toEqual(['evaluate', 'write synthetic', 'frame']);
+    expect(events).toEqual(['evaluate', 'frame']);
+    expect(commands).toEqual(['write synthetic']);
     advance();
     await setImmediate();
-    expect(events).toEqual(['evaluate', 'write synthetic', 'frame', 'frame']);
+    expect(events).toEqual(['evaluate', 'frame', 'frame']);
+    expect(commands).toEqual(['write synthetic']);
     advance();
     await pending;
-    expect(events).toEqual(['evaluate', 'write synthetic', 'frame', 'frame', 'settled']);
+    expect(events).toEqual(['evaluate', 'frame', 'frame', 'settled']);
+    expect(commands).toEqual(['write synthetic']);
   } finally {
     restore();
   }

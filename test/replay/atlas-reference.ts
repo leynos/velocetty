@@ -11,30 +11,50 @@ import {glyphCycle} from './glyphs';
 import {openSplit} from './surfaces';
 import {observe, type TrialProbe, type Turnover} from './atlas-trial';
 
-type ReferenceOptions = Readonly<{trialEvidence: AtlasEvidence; digestCrop?: CropDigest}>;
+export type ReferencePorts = Readonly<{
+  prepareWindowForMeasurement: typeof prepareWindowForMeasurement;
+  observe: typeof observe;
+  openSplit: typeof openSplit;
+  matchGrid: typeof matchGrid;
+  paint: typeof paint;
+  captureSplitAndPersist: typeof captureSplitAndPersist;
+}>;
+type ReferenceOptions = Readonly<{
+  trialEvidence: AtlasEvidence;
+  digestCrop?: CropDigest;
+  ports?: ReferencePorts;
+}>;
 
 const defaultCropDigest: CropDigest = (crop) => digest(crop);
+export const defaultReferencePorts: ReferencePorts = {
+  prepareWindowForMeasurement,
+  observe,
+  openSplit,
+  matchGrid,
+  paint,
+  captureSplitAndPersist
+};
 
 /** Example: compareReference checks an independent WebGL-disabled split against both fallback captures. */
 export async function compareReference(
   probe: TrialProbe,
   evidence: AtlasEvidence,
   observed: Turnover,
-  {trialEvidence, digestCrop = defaultCropDigest}: ReferenceOptions
+  {trialEvidence, digestCrop = defaultCropDigest, ports = defaultReferencePorts}: ReferenceOptions
 ) {
   const {fallback, artifact} = observed;
   if (!fallback || artifact !== probe.build.artifact.sha256) throw new Error('Missing matching fallback trial');
-  await prepareWindowForMeasurement(probe, false);
-  await observe(
+  await ports.prepareWindowForMeasurement(probe, false);
+  await ports.observe(
     probe,
     evidence,
     async (trial) => {
       await evidence.report('build', probe.build);
-      await openSplit(probe.page);
+      await ports.openSplit(probe.page);
       // A fresh DOM pane may fit a different grid, so transfer measured dimensions.
-      await matchGrid(probe.page, fallback.initial);
-      await paint(probe.page, glyphCycle().start);
-      const state = await captureSplitAndPersist({...trial, app: probe.app, digestCrop}, 'reference');
+      await ports.matchGrid(probe.page, fallback.initial);
+      await ports.paint(probe.page, glyphCycle().start);
+      const state = await ports.captureSplitAndPersist({...trial, app: probe.app, digestCrop}, 'reference');
       await trialEvidence.report('comparison', {...observed, reference: {state, artifact}});
       verifyState(state, probe.actual, 0);
       verifyFallback(state, fallback.initial);

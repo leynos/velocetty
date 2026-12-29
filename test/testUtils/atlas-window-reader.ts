@@ -1,9 +1,9 @@
 /**
  * @file Script mounted atlas reads and restoration state for unit tests.
- * The reader records observations while atlas-window-page.ts controls pane transitions.
+ * The reader records observations while the injected pane and renderer fakes control transitions.
  */
 import type {AtlasReader} from '../replay/atlas-queries';
-import type {AtlasWindowOptions, AtlasWindowReference} from './atlas-window-types';
+import type {AtlasWindowOptions, AtlasWindowReference, AtlasWindowState} from './atlas-window-types';
 
 export function atlasWindowReader(
   events: unknown[],
@@ -11,10 +11,10 @@ export function atlasWindowReader(
   reference: AtlasWindowReference
 ): AtlasReader {
   let returned = false;
-  let active: Required<NonNullable<AtlasWindowOptions['restored']>> = {
+  let active: AtlasWindowState = {
     image: 'original',
-    renderer: 'webgl',
-    contexts: 1
+    renderer: options.control ? 'canvas' : 'webgl',
+    contexts: Number(!options.control)
   };
   return {
     state: async () => reference,

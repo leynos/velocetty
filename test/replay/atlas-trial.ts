@@ -5,11 +5,13 @@
  */
 import {rejectStale, verifyEnvironment, verifyMemory, verifyState} from './atlas-checks';
 import {
+  clearAtlas,
   driveFallbackTurnover,
   obscure,
   paint,
   prepareWindowForMeasurement,
-  waitForRendererFallback
+  waitForRendererFallback,
+  type WaitForAtlasCondition
 } from './atlas-commands';
 import {subscribeAtlasEvents, stopObserving} from './atlas-observer';
 import type {AtlasEvidence} from './atlas-evidence';
@@ -19,23 +21,66 @@ import {atlasReader, readWorkingSets, type AtlasState} from './atlas-queries';
 import {digest} from './digest';
 import {atlasSweep, expectedGlyphs, glyphCycle, glyphPage, verifyNaturalTurnover, verifyReturn} from './glyphs';
 import type {Probe} from './launch';
+import {waitForCondition} from '../testUtils/wait-for-condition';
 
 export type TrialProbe = Pick<Probe, 'page' | 'app' | 'actual' | 'build'>;
-type Trial = Readonly<{
+export type AtlasTrialContext = Readonly<{
   probe: TrialProbe;
   reader: ReturnType<typeof atlasReader>;
   evidence: AtlasEvidence;
   digestCrop: CropDigest;
 }>;
-export type Turnover = Awaited<ReturnType<typeof runTrial>>;
-export type TurnoverPorts = Readonly<{obscure: typeof obscure}>;
+export type Turnover = Readonly<{
+  before: AtlasState;
+  fallback: Readonly<{initial: SplitState; returned: SplitState}> | null;
+  restored: AtlasState;
+  artifact: string;
+}>;
+export type TurnoverPorts = Readonly<{
+  captureAndPersist: typeof captureAndPersist;
+  captureSplitAndPersist: typeof captureSplitAndPersist;
+  obscure: typeof obscure;
+  paint: typeof paint;
+  waitForRendererFallback: typeof waitForRendererFallback;
+  driveFallbackTurnover: typeof driveFallbackTurnover;
+  waitForCondition: WaitForAtlasCondition;
+  reportTurnover: (evidence: AtlasEvidence, measurements: Turnover) => Promise<void>;
+}>;
+export type CyclePorts = Readonly<{
+  captureAndPersist: typeof captureAndPersist;
+  readWorkingSets: typeof readWorkingSets;
+  paint: typeof paint;
+  clearAtlas: typeof clearAtlas;
+  report: (evidence: AtlasEvidence, name: string, data: unknown) => Promise<void>;
+  trace: (evidence: AtlasEvidence, name: string, bytes: Buffer) => Promise<void>;
+}>;
 
 const defaultCropDigest: CropDigest = (crop) => digest(crop);
+
+export const defaultTurnoverPorts: TurnoverPorts = {
+  captureAndPersist,
+  captureSplitAndPersist,
+  obscure,
+  paint,
+  waitForRendererFallback,
+  driveFallbackTurnover,
+  waitForCondition,
+  reportTurnover: (evidence, measurements) => evidence.report('turnover', measurements)
+};
+
+export const defaultCyclePorts: CyclePorts = {
+  captureAndPersist,
+  readWorkingSets,
+  paint,
+  clearAtlas,
+  report: (evidence, name, data) => evidence.report(name, data),
+  trace: (evidence, name, bytes) => evidence.trace(name, bytes)
+};
 
 export async function observe<T>(
   probe: TrialProbe,
   evidence: AtlasEvidence,
-  work: (trial: Trial) => Promise<T>,
+  work: (trial: AtlasTrialContext) => Promise<T>,
   digest: CropDigest = defaultCropDigest
 ) {
   const observer = await subscribeAtlasEvents(probe.page, probe.actual);
@@ -46,26 +91,43 @@ export async function observe<T>(
   }
 }
 
-/** Example: await turnover(trial) saves the restored frame before checking its renderer and pixels. */
-export async function turnover(trial: Trial, ports?: TurnoverPorts) {
-  const {probe, evidence} = trial;
-  const before = await captureAndPersist(trial, 'before-hide');
-  verifyState(before, probe.actual);
-  let restore = await (ports ?? {obscure}).obscure(probe);
+/** Example: sequenceTurnover(trial, ports) drives a hide/restore cycle and returns its captures. */
+export async function sequenceTurnover(trial: AtlasTrialContext, ports: TurnoverPorts): Promise<Turnover> {
+  const {probe} = trial;
+  const before = await ports.captureAndPersist(trial, 'before-hide');
+  let restore = await ports.obscure(probe, ports.waitForCondition);
   let fallback: Readonly<{initial: SplitState; returned: SplitState}> | null = null;
   if (probe.actual === 'webgl') {
-    await waitForRendererFallback(probe.page);
-    const initial = await captureSplitAndPersist({...trial, app: probe.app}, 'fallback');
-    restore = await driveFallbackTurnover(probe, restore);
-    const returned = await captureSplitAndPersist({...trial, app: probe.app}, 'fallback-return');
+    await ports.waitForRendererFallback(probe.page, ports.waitForCondition);
+    const captureContext = {...trial, app: probe.app};
+    const initial = await ports.captureSplitAndPersist(captureContext, 'fallback');
+    restore = await ports.driveFallbackTurnover(probe, restore, {
+      paint: ports.paint,
+      obscure: ports.obscure,
+      waitForRendererFallback: ports.waitForRendererFallback,
+      waitForCondition: ports.waitForCondition
+    });
+    const returned = await ports.captureSplitAndPersist(captureContext, 'fallback-return');
     fallback = {initial, returned};
   }
   await restore();
-  const restored = await captureAndPersist(trial, 'before-repaint');
-  const observed = {before, fallback, restored, artifact: probe.build.artifact.sha256};
-  await evidence.report('turnover', observed);
-  verifyState(restored, probe.actual);
+  const restored = await ports.captureAndPersist(trial, 'before-repaint');
+  return {before, fallback, restored, artifact: probe.build.artifact.sha256};
+}
+
+/** Example: verifyTurnover(measurements, 'webgl') checks the saved original and returned frames. */
+export function verifyTurnover(measurements: Turnover, actual: string) {
+  const {before, restored} = measurements;
+  verifyState(before, actual);
+  verifyState(restored, actual);
   verifyReturn(before.hash, restored.hash);
+}
+
+/** Example: turnover(trial, ports) persists and verifies the completed sequence. */
+export async function turnover(trial: AtlasTrialContext, ports: TurnoverPorts): Promise<Turnover> {
+  const observed = await sequenceTurnover(trial, ports);
+  await ports.reportTurnover(trial.evidence, observed);
+  verifyTurnover(observed, trial.probe.actual);
   return observed;
 }
 
@@ -77,31 +139,52 @@ function naturalTurnoverCapability(cycle: number, actual: string, tracksRemoval:
   return tracksRemoval ? 'removal-event' : 'atlas-change-only';
 }
 
-async function drivePaintCommands(
-  trial: Trial,
-  pressure: string[],
-  forced: boolean,
-  captureStale: () => Promise<AtlasState> | undefined
-) {
+async function drivePaintCommands({
+  trial,
+  ports,
+  pressure,
+  forced,
+  captureStale
+}: Readonly<{
+  trial: AtlasTrialContext;
+  ports: Pick<CyclePorts, 'paint' | 'clearAtlas'>;
+  pressure: string[];
+  forced: boolean;
+  captureStale: () => Promise<AtlasState> | undefined;
+}>) {
   const {page} = trial.probe;
-  for (const data of pressure) await paint(page, data);
+  for (const data of pressure) await ports.paint(page, data);
   const stale = await captureStale();
-  if (forced) await page.evaluate(() => globalThis.__baudProbe.term.clearTextureAtlas());
-  await paint(page, glyphPage(0));
+  if (forced) await ports.clearAtlas(page);
+  await ports.paint(page, glyphPage(0));
   return stale;
 }
 
-async function captureCycleMeasurements(
-  trial: Trial,
-  initial: AtlasState,
-  cycle: number,
-  forced: boolean
-): Promise<CycleCapture> {
+async function captureAndReportCycle({
+  trial,
+  ports,
+  initial,
+  cycle,
+  forced
+}: Readonly<{
+  trial: AtlasTrialContext;
+  ports: Pick<CyclePorts, 'captureAndPersist' | 'readWorkingSets' | 'report'>;
+  initial: AtlasState;
+  cycle: number;
+  forced: boolean;
+}>): Promise<CycleCapture> {
   const {probe, evidence} = trial;
-  const current = await captureAndPersist(trial, String(cycle));
-  const memory = await readWorkingSets(probe.app);
+  const current = await ports.captureAndPersist(trial, String(cycle));
+  const memory = await ports.readWorkingSets(probe.app);
   const naturalTurnover = naturalTurnoverCapability(cycle, probe.actual, initial.events.tracksRemoval);
-  await evidence.report(String(cycle), {actual: probe.actual, initial, current, memory, forced, naturalTurnover});
+  await ports.report(evidence, String(cycle), {
+    actual: probe.actual,
+    initial,
+    current,
+    memory,
+    forced,
+    naturalTurnover
+  });
   return {current, memory};
 }
 
@@ -122,16 +205,16 @@ function verifyCycleMeasurements({initial, capture, stale, cycle, actual}: Cycle
   verifyReturn(initial.hash, current.hash);
 }
 
-/** Example: runCycles(trial, environment, rounds) checks natural turnover before forced clears. */
-export async function runCycles(trial: Trial, environment: Environment, rounds: number) {
+/** Example: runCycles(trial, environment, rounds, ports) checks turnover before forced clears. */
+export async function runCycles(trial: AtlasTrialContext, environment: Environment, rounds: number, ports: CyclePorts) {
   const {probe, evidence} = trial;
   verifyEnvironment(environment);
   const cycles = Math.max(2, rounds);
   const {start, pressure, trace} = glyphCycle();
-  await evidence.trace('cycle', trace);
-  await paint(probe.page, start);
-  const initial = await captureAndPersist(trial, 'initial');
-  await evidence.report('initial', {
+  await ports.trace(evidence, 'cycle', trace);
+  await ports.paint(probe.page, start);
+  const initial = await ports.captureAndPersist(trial, 'initial');
+  await ports.report(evidence, 'initial', {
     build: probe.build,
     actual: probe.actual,
     ...environment,
@@ -143,15 +226,19 @@ export async function runCycles(trial: Trial, environment: Environment, rounds: 
   verifyState(initial, probe.actual);
   if (probe.actual === 'webgl') {
     const sweep = atlasSweep();
-    await evidence.trace('pressure', Buffer.from(sweep.join('')));
-    for (const data of sweep) await paint(probe.page, data);
+    await ports.trace(evidence, 'pressure', Buffer.from(sweep.join('')));
+    for (const data of sweep) await ports.paint(probe.page, data);
   }
   for (let cycle = 0; cycle < cycles; cycle++) {
     const forced = cycle % 2 === 1;
-    const stale = await drivePaintCommands(trial, pressure, forced, () =>
-      cycle === 0 ? captureAndPersist(trial, 'stale') : undefined
-    );
-    const capture = await captureCycleMeasurements(trial, initial, cycle, forced);
+    const stale = await drivePaintCommands({
+      trial,
+      ports,
+      pressure,
+      forced,
+      captureStale: () => (cycle === 0 ? ports.captureAndPersist(trial, 'stale') : undefined)
+    });
+    const capture = await captureAndReportCycle({trial, ports, initial, cycle, forced});
     verifyCycleMeasurements({initial, capture, stale, cycle, actual: probe.actual});
   }
 }
@@ -169,8 +256,8 @@ export async function runTrial(
     evidence,
     async (trial) => {
       const environment = await mountMeasureAndRemoveSamples(fontPorts(probe.page, listFontFiles));
-      await runCycles(trial, environment, probe.rounds);
-      return turnover(trial);
+      await runCycles(trial, environment, probe.rounds, defaultCyclePorts);
+      return turnover(trial, defaultTurnoverPorts);
     },
     digest
   );

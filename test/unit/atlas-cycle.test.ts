@@ -5,7 +5,6 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {z} from 'zod';
-import {installAtlasGlobals} from '../testUtils/atlas-globals';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {atlasEnvironmentFixture, atlasFixture} from '../testUtils/atlas-test-fixtures';
 import {driveFallbackTurnover} from '../replay/atlas-commands';
@@ -13,7 +12,7 @@ import {digest} from '../replay/digest';
 import {snapshot, type AtlasReader} from '../replay/atlas-queries';
 import type {Probe} from '../replay/launch';
 import {compareReference} from '../replay/atlas-reference';
-import {runCycles, turnover} from '../replay/atlas-trial';
+import {defaultCyclePorts, defaultTurnoverPorts, runCycles, turnover, type CyclePorts} from '../replay/atlas-trial';
 import {atlasSweep, glyphCycle, glyphPage} from '../replay/glyphs';
 
 type CycleFixtureOptions = Readonly<{
@@ -70,17 +69,20 @@ function cycleFixture({
     },
     image: async () => Buffer.from(images[activeCapture] ?? returned)
   };
-  return {probe, reader, evidence, files, calls, digestCrop: (crop: Buffer) => digest(crop)};
+  const cyclePorts: CyclePorts = {
+    ...defaultCyclePorts,
+    paint: async (_page, data) => {
+      calls.push(data);
+    },
+    clearAtlas: async () => {
+      calls.push('clear');
+    }
+  };
+  return {probe, reader, evidence, files, calls, digestCrop: (crop: Buffer) => digest(crop), cyclePorts};
 }
 
 async function exerciseAtlas(trial: ReturnType<typeof cycleFixture>, environment = atlasEnvironmentFixture()) {
-  const term = {clearTextureAtlas: () => trial.calls.push('clear')};
-  const restore = installAtlasGlobals(term);
-  try {
-    await runCycles(trial, environment, trial.probe.rounds);
-  } finally {
-    restore();
-  }
+  await runCycles(trial, environment, trial.probe.rounds, trial.cyclePorts);
 }
 
 test('natural pressure precedes returns and only odd cycles clear the atlas', async () => {
@@ -129,11 +131,13 @@ for (const [fault, reason] of [
   });
 }
 
-test('turnover rejects an invalid renderer at its before capture', async () => {
+test('turnover verifies the before frame after preserving the complete sequence', async () => {
   const trial = cycleFixture({fault: 'renderer', faultCapture: 0, actual: 'canvas', images: ['original']});
-  await expect(turnover(trial, {obscure: async () => async () => {}})).rejects.toThrow('Renderer changed');
+  await expect(turnover(trial, {...defaultTurnoverPorts, obscure: async () => async () => {}})).rejects.toThrow(
+    'Renderer changed'
+  );
   expect(trial.files.has('before-hide.json')).toBe(true);
-  expect(trial.files.has('before-repaint.json')).toBe(false);
+  expect(trial.files.has('before-repaint.json')).toBe(true);
 });
 
 test('fallback turnover drives paint, restore, obscure and wait through injected controls', async () => {
@@ -154,7 +158,8 @@ test('fallback turnover drives paint, restore, obscure and wait through injected
     },
     waitForRendererFallback: async () => {
       events.push('wait-for-fallback');
-    }
+    },
+    waitForCondition: defaultTurnoverPorts.waitForCondition
   });
   await returned();
   expect(events).toEqual([

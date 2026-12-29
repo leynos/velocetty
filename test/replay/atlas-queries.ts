@@ -9,15 +9,25 @@ import {digest} from './digest';
 import {detectRenderer} from './filmstrip-queries';
 import {expectedGlyphs} from './glyphs';
 import type {Probe} from './launch';
+import {atlasSelectors} from './atlas-selectors';
 import {readAtlasEventSnapshot, type AtlasObservation} from './atlas-observer';
 
-const inactivePane = '.term_fit:not(.term_active) > .term_wrapper';
+export type InactiveRendererPorts = Readonly<{
+  liveContexts: () => Promise<number>;
+  hasDomRows: () => Promise<boolean>;
+}>;
 
 /** Example: observe the original pane's fallback after the second split takes WebGL. */
-export async function inactiveRenderer(page: Page) {
-  if (await liveContexts(page, 'inactive')) return 'webgl';
-  const rows = await page.locator(`${inactivePane} .xterm-rows`).count();
-  return rows > 0 ? 'dom' : 'canvas';
+export async function inactiveRenderer({liveContexts: readLiveContexts, hasDomRows}: InactiveRendererPorts) {
+  if (await readLiveContexts()) return 'webgl';
+  return (await hasDomRows()) ? 'dom' : 'canvas';
+}
+
+export function inactiveRendererPorts(page: Page): InactiveRendererPorts {
+  return {
+    liveContexts: () => liveContexts(page, 'inactive'),
+    hasDomRows: async () => (await page.locator(atlasSelectors.inactiveRows).count()) > 0
+  };
 }
 
 /** Example: readState(page, observer) reads the active buffer without issuing any terminal commands. */
@@ -51,10 +61,10 @@ export function atlasReader(page: Page, observation: AtlasObservation) {
     state: () => readState(page, observation),
     image: (inactive: boolean) =>
       page
-        .locator(inactive ? inactivePane : '.term_active .term_wrapper')
+        .locator(inactive ? atlasSelectors.inactivePane : '.term_active .term_wrapper')
         .locator('.xterm-screen')
         .screenshot(),
-    renderer: (inactive: boolean) => (inactive ? inactiveRenderer(page) : detectRenderer(page)),
+    renderer: (inactive: boolean) => (inactive ? inactiveRenderer(inactiveRendererPorts(page)) : detectRenderer(page)),
     contexts: () => liveContexts(page)
   };
 }

@@ -258,14 +258,14 @@ test('generated crops retain full height and clamp sixty rounded cells to the sc
 
 for (const renderer of ['webgl', 'dom', 'canvas'] as const) {
   test(`classify inactive ${renderer} independently of the active pane`, async () => {
-    const {probe} = atlasWindow({renderer});
-    expect(await inactiveRenderer(probe.page)).toBe(renderer);
+    const trial = atlasWindow({renderer});
+    expect(await inactiveRenderer(trial.inactiveRendererPorts)).toBe(renderer);
   });
 }
 
 test('turnover releases the slot before expecting reacquisition for a second fallback', async () => {
   const trial = atlasWindow();
-  const result = await turnover(trial);
+  const result = await turnover(trial, trial.turnoverPorts);
   expect(trial.events).toEqual([
     'before',
     'Control+Shift+E',
@@ -292,7 +292,7 @@ for (const [fault, restored, message] of [
 ] as const) {
   test(`turnover saves before rejecting invalid restored ${fault}`, async () => {
     const trial = atlasWindow({restored});
-    await expect(turnover(trial)).rejects.toThrow(message);
+    await expect(turnover(trial, trial.turnoverPorts)).rejects.toThrow(message);
     expect(trial.reports.has('before-repaint')).toBe(true);
     expect(trial.reports.get('turnover')).toMatchObject({restored: trial.reports.get('before-repaint')});
   });
@@ -300,12 +300,15 @@ for (const [fault, restored, message] of [
 
 test('compareReference transfers the initial dimensions to the control and verifies both captures', async () => {
   const trial = atlasWindow();
-  const observed = await turnover(trial);
-  const {probe, evidence, events, reports} = atlasWindow({control: true, renderer: 'canvas'});
-  await compareReference(probe, evidence, observed, {trialEvidence: trial.evidence});
-  expect(events).toEqual(['Control+Shift+E', {cols: 104, rows: 22}, glyphCycle().start, 'yielded']);
+  const observed = await turnover(trial, trial.turnoverPorts);
+  const control = atlasWindow({control: true, renderer: 'canvas'});
+  await compareReference(control.probe, control.evidence, observed, {
+    trialEvidence: trial.evidence,
+    ports: control.referencePorts
+  });
+  expect(control.events).toEqual(['Control+Shift+E', {cols: 104, rows: 22}, glyphCycle().start, 'capture']);
   expect(trial.reports.get('comparison')).toMatchObject({
-    reference: {state: reports.get('reference'), artifact: 'matching'}
+    reference: {state: control.reports.get('reference'), artifact: 'matching'}
   });
 });
 
@@ -316,14 +319,19 @@ for (const name of ['initial', 'returned'] as const) {
   ] as const) {
     test(`compareReference rejects changed ${name} ${fault}`, async () => {
       const trial = atlasWindow();
-      const observed = await turnover(trial);
+      const observed = await turnover(trial, trial.turnoverPorts);
       if (!observed.fallback) throw new Error('Missing fallback observation');
       const fallback = {...observed.fallback, [name]: {...observed.fallback[name], ...patch}};
-      const {probe, evidence, events} = atlasWindow({control: true, renderer: 'canvas'});
+      const control = atlasWindow({control: true, renderer: 'canvas'});
       await expect(
-        compareReference(probe, evidence, {...observed, fallback}, {trialEvidence: trial.evidence})
+        compareReference(
+          control.probe,
+          control.evidence,
+          {...observed, fallback},
+          {trialEvidence: trial.evidence, ports: control.referencePorts}
+        )
       ).rejects.toThrow(message);
-      expect(events[1]).toEqual({cols: 104, rows: fallback.initial.rows});
+      expect(control.events[1]).toEqual({cols: 104, rows: fallback.initial.rows});
     });
   }
 }
@@ -332,7 +340,7 @@ test('different crop bytes survive identical full-frame inputs and fail comparis
   const digestControl = process.env.ATLAS_CONTROL;
   const digestCrop = digestControl ? atlasControlDigest(digestControl) : undefined;
   const trial = atlasWindow({crops: ['first', 'second'], digestCrop: digestCrop ?? ((crop) => digest(crop))});
-  const observed = await turnover(trial);
+  const observed = await turnover(trial, trial.turnoverPorts);
   if (!observed.fallback) throw new Error('Expected two fallback captures');
   const {initial, returned} = observed.fallback;
   expect(initial.hash).toEqual(returned.hash);
@@ -340,7 +348,10 @@ test('different crop bytes survive identical full-frame inputs and fail comparis
   expect(returned.glyphHash).toBe(digest(Buffer.from('second')));
   const control = atlasWindow({control: true, renderer: 'canvas', crops: ['first']});
   await expect(
-    compareReference(control.probe, control.evidence, observed, {trialEvidence: trial.evidence})
+    compareReference(control.probe, control.evidence, observed, {
+      trialEvidence: trial.evidence,
+      ports: control.referencePorts
+    })
   ).rejects.toThrow('Returning page differs');
   expect(trial.reports.get('turnover')).toEqual(observed);
 });
