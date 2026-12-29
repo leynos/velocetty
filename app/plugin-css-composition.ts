@@ -120,8 +120,8 @@ type ConfigObserver = (observation: RendererConfigPreparation) => void;
 type PreparedConfig = Readonly<{config: configOptions; observation: RendererConfigPreparation}>;
 
 /**
- * Bind the main-process observer once. The renderer receives only its own
- * configuration. Intermediate CSS from individual decorators stays local.
+ * The caller must pass the requesting window’s profile. This command does
+ * not verify caller identity. Intermediate CSS stays in the main process.
  * Example: bindRendererConfigObserver(report) before deliverRendererConfig('default').
  */
 export function createRendererConfigCommand(

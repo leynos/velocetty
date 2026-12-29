@@ -298,7 +298,7 @@ test('delivery and inspection sequences preserve the latest profile result and n
   );
 });
 
-test('renderer preparation binds once and reports the same decoration it returns', () => {
+test('renderer preparation binds once and uses the caller-supplied profile for each delivery', () => {
   const base = makeParsedConfig({}).config;
   const config = {...base, css: '.tab_tab{}'};
   const observations: RendererConfigPreparation[] = [];
@@ -317,7 +317,8 @@ test('renderer preparation binds once and reports the same decoration it returns
   expect(() => bindRendererConfigObserver(() => {})).toThrow('Renderer config observer already bound');
   const delivered = deliverRendererConfig('default');
   expect(delivered).toBe(config);
-  expect(observations).toEqual([{profile: 'default', base, decorations}]);
+  expect(deliverRendererConfig('work')).toBe(config);
+  expect(observations).toEqual(['default', 'work'].map((profile) => ({profile, base, decorations})));
 });
 
 const remoteStub = () => null;
