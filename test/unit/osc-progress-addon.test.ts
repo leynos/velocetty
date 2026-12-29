@@ -24,6 +24,12 @@ test('parses OSC 9;4, transfers ownership on remount and cancels disposal', asyn
     await write(term, '\x1B]9;4;1;35\x07');
     await settle();
     expect(first).toEqual([{kind: 'normal', value: 35}]);
+    await write(term, '\x1B]9;4;;35\x07');
+    await settle();
+    expect(first).toEqual([{kind: 'normal', value: 35}]);
+    await write(term, '\x1B]9;4;1;\x07');
+    await settle();
+    expect(first).toHaveLength(1);
     handle = attachProgress(term, (report) => second.push(report), undefined, handle);
     await write(term, '\x1B]9;4;2;0\x07');
     await settle();

@@ -26,7 +26,7 @@ test('shows a percentage and multi-pane summary in accessible text', () => {
     })
   );
   expect(markup).toContain('<output');
-  expect(markup).toContain('35%</output>');
+  expect(markup).toContain('35% (2/3)</output>');
   expect(markup).toContain('aria-label="Progress: 35%; 2 of 3 panes reporting"');
 });
 
@@ -63,6 +63,6 @@ test('the tab passes the split-pane summary into its accessible output', () => {
       progress: {kind: 'normal', value: 35, paneCount: 2, reportedCount: 1}
     })
   );
-  expect(markup).toContain('35%</output>');
+  expect(markup).toContain('35% (1/2)</output>');
   expect(markup).toContain('aria-label="Progress: 35%; 1 of 2 panes reporting"');
 });

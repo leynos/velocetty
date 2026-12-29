@@ -22,33 +22,30 @@ const progressShell = String.raw`
 
 async function report(page: Page, state: string) {
   await page.locator('.term_active .xterm').click();
-  await page.keyboard.insertText(state);
+  await expect(page.locator('.term_active .xterm-helper-textarea')).toBeFocused();
+  await page.keyboard.type(state, {delay: 30});
   await page.keyboard.press('Enter');
 }
 
 async function checkBadge(badge: Locator, value: number, summary = '') {
   await expect(badge).toBeInViewport();
-  await expect(badge).toHaveText(`${value}%`);
+  const count = summary.match(/(\d+) of (\d+)/);
+  const suffix = count ? ` (${count[1]}/${count[2]})` : '';
+  await expect(badge).toHaveText(`${value}%${suffix}`);
   await expect(badge).toHaveAttribute('aria-label', `Progress: ${value}%${summary}`);
 }
 
 async function checkProgress(page: Page) {
   await waitForRendererReady(page, 15_000);
   await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PROGRESS_READY');
-  // The single-tab header omits the tab strip. Keep a blank tab alongside the test tab.
-  await page.locator('.term_active .xterm').click();
-  await page.keyboard.press('Control+Shift+T');
-  await expect(page.locator('nav li')).toHaveCount(2);
-  await expect(page.locator('.term_wrapper')).toHaveCount(2);
-
-  const tab = page.locator('nav li output');
+  const tab = page.locator('header output');
   const panes = page.locator('.term_fit > output');
   await report(page, '1;35');
-  await checkBadge(tab, 35);
+  await expect(tab).toHaveCount(0);
   await checkBadge(panes, 35);
 
   await page.keyboard.press('Control+Shift+D');
-  await expect(page.locator('.term_wrapper')).toHaveCount(3);
+  await expect(page.locator('.term_wrapper')).toHaveCount(2);
   await checkBadge(tab, 35, '; 1 of 2 panes reporting');
   await report(page, '1;20');
   await expect(panes).toHaveCount(2);
@@ -56,7 +53,16 @@ async function checkProgress(page: Page) {
   await checkBadge(page.locator('.term_active > output'), 20);
   await checkBadge(tab, 20, '; 2 of 2 panes reporting');
 
+  await page.keyboard.press('Control+Shift+T');
+  await expect(page.locator('nav li')).toHaveCount(2);
+  await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PROGRESS_READY');
+  await checkBadge(tab, 20, '; 2 of 2 panes reporting');
+  await tab.click();
+  await expect(panes.filter({hasText: '20%'})).toBeInViewport();
+  await page.locator('.term_fit:has(> output)').filter({hasText: '20%'}).locator('.xterm').click();
+  await expect(page.locator('.term_active > output')).toHaveText('20%');
   await report(page, '0');
+  await expect(page.locator('.term_active > span[aria-live="polite"]')).toHaveText('Progress cleared');
   await expect(panes).toHaveCount(1);
   await checkBadge(panes, 35);
   await checkBadge(tab, 35, '; 1 of 2 panes reporting');

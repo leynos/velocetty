@@ -1,4 +1,5 @@
 /** @file Render a text-first, accessible OSC progress indicator for a pane or tab. */
+import {useEffect, useState} from 'react';
 import type {ProgressReport} from '@shared/types/progress';
 import {useTranslation} from '../hooks/use-translation';
 import type {TabProgress} from './progress-state';
@@ -9,10 +10,26 @@ type Props = Readonly<{
   placement: 'tab' | 'pane';
 }>;
 
+function useClearAnnouncement(progress: Props['progress']) {
+  const t = useTranslation();
+  const [hasReported, setHasReported] = useState(false);
+  useEffect(() => {
+    if (progress) setHasReported(true);
+  }, [progress]);
+  // Keep the same live node mounted when the visual badge disappears.
+  const announcement = (
+    <span aria-live="polite" aria-atomic="true" className={styles.announcement}>
+      {hasReported && !progress ? t('progressCleared') : ''}
+    </span>
+  );
+  return announcement;
+}
+
 /** Example: <ProgressBadge progress={{kind: 'normal', value: 35}} placement="pane" /> shows 35%. */
 export function ProgressBadge({progress, placement}: Props) {
   const t = useTranslation();
-  if (!progress) return null;
+  const announcement = useClearAnnouncement(progress);
+  if (!progress) return <>{announcement}</>;
   const shortLabels = {
     normal: '',
     error: t('progressErrorShort'),
@@ -28,19 +45,29 @@ export function ProgressBadge({progress, placement}: Props) {
   const visible = progress.kind === 'normal' ? `${progress.value}%` : shortLabels[progress.kind];
   const status =
     progress.kind === 'normal' ? `${statusLabels.normal}: ${progress.value}%` : statusLabels[progress.kind];
-  const label =
-    'paneCount' in progress && progress.paneCount > 1
-      ? `${status}; ${progress.reportedCount} of ${progress.paneCount} ${t('progressPanes')}`
-      : status;
+  const multiple = 'paneCount' in progress && progress.paneCount > 1;
+  const label = multiple
+    ? `${status}; ${progress.reportedCount} of ${progress.paneCount} ${t('progressPanes')}`
+    : status;
   return (
-    <output
-      aria-label={label}
-      aria-live="polite"
-      className={`${styles.badge} ${placement === 'pane' ? styles.pane : styles.tab}`}
-      data-state={progress.kind}
-      title={label}
-    >
-      {visible}
-    </output>
+    <>
+      {announcement}
+      <output
+        aria-label={label}
+        aria-live="polite"
+        className={`${styles.badge} ${placement === 'pane' ? styles.pane : styles.tab}`}
+        data-state={progress.kind}
+        title={label}
+      >
+        {visible}
+        {multiple ? ` (${progress.reportedCount}/${progress.paneCount})` : ''}
+      </output>
+    </>
   );
+}
+
+/** Example: show the lone split tab's summary beside its window title. */
+export function SingleTabProgress({tabs}: {tabs: readonly {progress?: TabProgress | null}[]}) {
+  const report = tabs.length === 1 ? tabs[0]?.progress : null;
+  return <ProgressBadge placement="tab" progress={report && report.paneCount > 1 ? report : null} />;
 }

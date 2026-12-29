@@ -1495,7 +1495,9 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
-The 6.0 renderer bundles the scoped terminal family together. The 5.5
+The 6.0 renderer bundles the scoped terminal family together. Include
+`@xterm/addon-progress` in the `package.json` dependencies and exclude it from
+`rendererExternalRequireMap` alongside the other scoped add-ons. The 5.5
 checkpoint mapped those packages through `rendererExternalRequireMap` and
 included them in the snapshot lists. Keep both mechanisms free of terminal
 packages on 6.0. The snapshot generator cannot parse the new distribution. Run

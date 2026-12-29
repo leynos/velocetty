@@ -1,4 +1,5 @@
 /** @file Renders the header UI with window controls, hamburger menu, and Tabs composition. */
+import {SingleTabProgress} from '../progress/progress-badge';
 import type React from 'react';
 import {forwardRef, useState} from 'react';
 
@@ -151,7 +152,10 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
               </svg>
             </button>
           )}
-          <span className={styles.headerAppTitle}>{title}</span>
+          <span className={styles.headerAppTitle}>
+            {title}
+            <SingleTabProgress tabs={props.tabs} />
+          </span>
           {winCtrls && (
             <div className={`${styles.headerWindowControls} ${left ? styles.headerWindowControlsLeft : ''}`}>
               {orderedWindowControlButtons.map((button) => (

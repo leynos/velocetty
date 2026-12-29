@@ -334,7 +334,10 @@ the reporting pane and its tab: a percentage, Error, Busy, or Paused. A clear
 sequence removes the label. The label does not depend on colour. When several
 panes share a tab, an error takes priority over paused, indeterminate, and
 normal reports; otherwise the tab shows the lowest normal percentage and the
-number of panes reporting. A closed session removes its report.
+number of panes reporting. For example, `35% (1/2)` means that one of the two
+panes reported progress. A single split tab shows its summary beside the window
+title. Clearing a report updates a live region for assistive technology. A
+closed session removes its report.
 
 For example, run these commands in a shell to show 35% and then clear it:
 

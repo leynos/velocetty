@@ -1,3 +1,8 @@
+/**
+ * @file Maintain terminal session state through creation, updates and exit.
+ * The default export applies withProgressReducer to the base reducer before
+ * decorateSessionsReducer exposes the resulting session state to plug-ins.
+ */
 import Immutable from 'seamless-immutable';
 
 import {

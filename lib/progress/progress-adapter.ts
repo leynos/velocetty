@@ -21,8 +21,28 @@ export type ProgressDependencies = Readonly<{
   createAddon(): ProgressAddonPort;
   scheduler: ProgressScheduler;
 }>;
+/** Reject missing fields before the add-on converts empty strings to zero. */
+class CheckedProgressAddon extends ProgressAddon {
+  private validation?: IDisposable;
+
+  override activate(terminal: Terminal) {
+    super.activate(terminal);
+    // xterm consults handlers in reverse order. Let the add-on parse valid
+    // reports and leave other OSC 9 protocols to their registered handlers.
+    this.validation = terminal.parser.registerOscHandler(
+      9,
+      (data) => data.startsWith('4;') && !/^4;(?:1;[0-9]+|[0234](?:;[0-9]*)?)$/.test(data)
+    );
+  }
+
+  override dispose() {
+    this.validation?.dispose();
+    super.dispose();
+  }
+}
+
 const browserDependencies: ProgressDependencies = {
-  createAddon: () => new ProgressAddon(),
+  createAddon: () => new CheckedProgressAddon(),
   scheduler: browserScheduler
 };
 
@@ -90,8 +110,10 @@ export function attachProgress(
   const addon = deps.createAddon();
   const delivery = new ProgressDelivery(publish, deps.scheduler);
   term.loadAddon(addon);
-  const listener = addon.onChange((state) => delivery.accept(state));
   let isDisposed = false;
+  const listener = addon.onChange((state) => {
+    if (!isDisposed) delivery.accept(state);
+  });
   return {
     term,
     addon,
