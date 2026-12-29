@@ -48,6 +48,10 @@ build identity, shell input, expected records and observed pane states. Keep
 failed captures and repeat on the matching earlier revision before attributing
 any discrepancy to the migration.
 
+A successful report records three `negativeControls` results. The verifier must
+reject a missing PTY record, lost selection and a pending retry after closure.
+The recorder refuses to write a success report without these results.
+
 Once the output directory exists, startup failures write `failure.json` with
 `stage: "startup"`, the failing `step`, requested revision and renderer, the
 original error and any completed identity checks. A profile, launch or first

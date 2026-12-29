@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import type {JSHandle, Page} from 'playwright';
 import {traceClose, removedDuringUnmount, watchUnmount} from './pool-retry';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
+import {withDescriptorPatcher} from './pool-descriptor-patch';
 
 /** For example, retain the old WebGL canvas even if unmount nulls the add-on. */
 export function retainClosing(mounted: Mounted[], {uid, pools}: {uid: string; pools: (Pool | null)[]}) {
@@ -78,18 +79,24 @@ async function closeAndInspectRetainedPane({page, mounted, close, pending, inspe
 
   const uid = await inspect.evaluate((state) => state.uid);
   const pane = await mounted.evaluateHandle((items, paneUid) => items.find((item) => item.props.uid === paneUid), uid);
-  const watcher = await pane.evaluateHandle(watchUnmount);
   try {
-    const events = await traceClose(page, close);
-    const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.evidence);
-    const cancellation = {pendingAtUnmount, cancelledAtUnmount: removedDuringUnmount(events, timer)};
-    return {...(await inspect.evaluate(inspectReleased)), cancellation};
+    return await withDescriptorPatcher(page, async (patch) => {
+      const watcher = await pane.evaluateHandle(watchUnmount, {patch});
+      try {
+        const events = await traceClose(page, close);
+        const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.evidence);
+        const cancellation = {pendingAtUnmount, cancelledAtUnmount: removedDuringUnmount(events, timer)};
+        return {...(await inspect.evaluate(inspectReleased)), cancellation};
+      } finally {
+        try {
+          await watcher.evaluate((state) => state.stop());
+        } finally {
+          await watcher.dispose();
+        }
+      }
+    });
   } finally {
-    await watcher
-      .evaluate((state) => state.stop())
-      .finally(async () => {
-        await Promise.all([watcher.dispose(), pane.dispose()]);
-      });
+    await pane.dispose();
   }
 }
 

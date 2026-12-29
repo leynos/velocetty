@@ -5,7 +5,7 @@
  * owns evidence writes. This module combines the completed observations with
  * the explicit launch options so report data cannot depend on ambient globals.
  */
-import type {Checkpoint} from './pool-recorder';
+import type {PoolReport} from './pool-evidence';
 import type {Probe} from './launch';
 import type {PoolOptions} from './pool-options';
 import type {Driver} from './pool-driver';
@@ -13,11 +13,10 @@ import type {Recency} from './pool-recency';
 import type {Cleanup} from './pool-cleanup';
 import type {ExpectedPane} from './pool-checks';
 
-export type PoolRunState = {
+export type PoolRunState = PoolReport & {
   cleanup: Cleanup[];
   driver?: Driver;
   recency?: Recency;
-  checkpoints: Checkpoint[];
   expected: Map<string, ExpectedPane>;
 };
 
@@ -39,6 +38,7 @@ export function poolReport(probe: Probe, state: PoolRunState, options: PoolOptio
     rounds,
     renderer,
     expected: [...expected.values()],
+    negativeControls: state.negativeControls,
     checkpoints
   };
 }

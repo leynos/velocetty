@@ -65,7 +65,11 @@ export async function observeFailure(read: Source['read']): Promise<Observation>
 
 /** For example, a failed check still preserves its JSON if the renderer can no longer take screenshots. */
 export async function saveOutcome(writer: PoolWriter, report: PoolReport, failure?: Observation & {error: unknown}) {
-  if (!failure) return writer.json('report.json', {...report, negativeCaught: true});
+  if (!failure) {
+    const {negativeControls} = report;
+    if (!negativeControls) throw new Error('Missing negative controls');
+    return writer.json('report.json', {...report, negativeControls});
+  }
   let failureScreenshotError: string | undefined;
   try {
     await writer.screenshot('failure.png');

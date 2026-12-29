@@ -6,6 +6,7 @@
  */
 import type {JSHandle, Page} from 'playwright';
 import {installPoolCapture, type RendererRequestPorts} from './pool-instrumentation';
+import {withDescriptorPatcher} from './pool-descriptor-patch';
 import {
   readMounted,
   withMounted,
@@ -63,19 +64,18 @@ export async function synchronizeOwnerAndReadPoolHandle(page: Page): Promise<JSH
   try {
     const ownerUid = await mounted.evaluate((items) => items.find((item) => item.webglAddon)?.props.uid ?? null);
     if (!ownerUid) return await mounted.evaluateHandle((): (Pool | null)[] => [null]);
-    const instrumentation = await mounted.evaluateHandle<ReturnType<typeof installPoolCapture>, string>(
-      installPoolCapture,
-      ownerUid
-    );
-    try {
-      return await mounted.evaluateHandle(synchronizeOwnerAndReadPool, instrumentation);
-    } finally {
+    return await withDescriptorPatcher(page, async (patch) => {
+      const instrumentation = await mounted.evaluateHandle(installPoolCapture, {uid: ownerUid, patch});
       try {
-        await instrumentation.evaluate((state) => state.stop());
+        return await mounted.evaluateHandle(synchronizeOwnerAndReadPool, instrumentation);
       } finally {
-        await instrumentation.dispose();
+        try {
+          await instrumentation.evaluate((state) => state.stop());
+        } finally {
+          await instrumentation.dispose();
+        }
       }
-    }
+    });
   } finally {
     await mounted.dispose();
   }

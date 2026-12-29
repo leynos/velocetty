@@ -9,6 +9,10 @@ import {expect, test} from 'bun:test';
 import {environment} from '../testUtils/pool-environment';
 import {watchAcquisition} from '../replay/pool-acquisition';
 import {installPassiveRetry, verifyPassiveRetry, type PassiveRetryCommand} from '../replay/pool-passive-retry';
+import {createDescriptorPatcher} from '../replay/pool-descriptor-patch';
+
+const patchPort = () => ({patch: createDescriptorPatcher()});
+const passiveRetry = () => installPassiveRetry(patchPort());
 
 test('the passive retry command synchronizes before its outcome is read', () => {
   const {contender, pool} = environment();
@@ -23,14 +27,14 @@ test('the passive retry command synchronizes before its outcome is read', () => 
     syncCalls += 1;
     contender.retryWebGLRenderer?.(pool);
   };
-  const passiveRetry = installPassiveRetry();
+  const retry = passiveRetry();
 
-  const command = passiveRetry.trigger(contender, pool);
+  const command = retry.trigger(contender, pool);
   expect(command).toMatchObject({attempted: true, rendererMayMutate: true, reason: 'observed'});
   expect(syncCalls).toBe(1);
   expect(retryCalls).toBe(1);
 
-  const observation = passiveRetry.read(command);
+  const observation = retry.read(command);
   expect(observation).toEqual({
     supported: true,
     attempted: true,
@@ -69,7 +73,7 @@ test('the passive observation is read-only', () => {
     pool
   };
 
-  expect(installPassiveRetry().read(command)).toEqual({
+  expect(passiveRetry().read(command)).toEqual({
     supported: true,
     attempted: false,
     attached: false,
@@ -87,7 +91,7 @@ test('the acquisition observer forwards retry and request intents separately', (
     intents.push(intent);
     if (intent === 'request') acquire.call(contender, slots);
   };
-  const acquisition = watchAcquisition(mounted, 'C');
+  const acquisition = watchAcquisition(mounted, {uid: 'C', ...patchPort()});
 
   try {
     contender.ensureWebGLRenderer(pool, 'retry');
@@ -110,9 +114,9 @@ test('the passive verifier catches a retry routed through an explicit request', 
   contender.webglRetryState = {pending: true};
   contender.retryWebGLRenderer = (slots) => contender.ensureWebGLRenderer(slots, 'request');
   contender.syncRendererForVisibility = () => contender.retryWebGLRenderer?.(pool);
-  const passiveRetry = installPassiveRetry();
+  const retry = passiveRetry();
 
-  const passive = passiveRetry.read(passiveRetry.trigger(contender, pool));
+  const passive = retry.read(retry.trigger(contender, pool));
   expect(passive).toMatchObject({attempted: true, attached: true, member: true});
   expect(() => verifyPassiveRetry(passive)).toThrow('Passive retry claimed a slot');
 });
@@ -126,16 +130,16 @@ test('unsupported and idle retry policies do not synchronize visibility', () => 
   contender.retryWebGLRenderer = () => {
     throw new Error('Unexpected retry call');
   };
-  const passiveRetry = installPassiveRetry();
+  const retry = passiveRetry();
 
   contender.webglRetryState = undefined;
-  expect(passiveRetry.read(passiveRetry.trigger(contender, pool))).toMatchObject({
+  expect(retry.read(retry.trigger(contender, pool))).toMatchObject({
     supported: false,
     attempted: false,
     reason: 'retry-policy-unavailable'
   });
   contender.webglRetryState = {pending: false};
-  expect(passiveRetry.read(passiveRetry.trigger(contender, pool))).toMatchObject({
+  expect(retry.read(retry.trigger(contender, pool))).toMatchObject({
     supported: true,
     attempted: false,
     reason: 'no-pending-retry'
@@ -149,6 +153,6 @@ test('a no-op sync is not evidence of a passive retry and restores the retry met
   contender.retryWebGLRenderer = retry;
   contender.syncRendererForVisibility = () => {};
 
-  expect(() => installPassiveRetry().trigger(contender, pool)).toThrow('Visibility sync did not invoke retry');
+  expect(() => passiveRetry().trigger(contender, pool)).toThrow('Visibility sync did not invoke retry');
   expect(contender.retryWebGLRenderer).toBe(retry);
 });

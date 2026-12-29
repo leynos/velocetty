@@ -6,6 +6,7 @@
  * ordinary pane observations remain read-only in `pool-probe.ts`.
  */
 import type {Mounted, Pool} from './pool-mounted';
+import type {DescriptorPatcher} from './pool-descriptor-patch';
 
 export type RendererRequestPorts = {
   synchronizeOwnerAndReadPool: (owner: Mounted) => Pool | null;
@@ -18,27 +19,25 @@ export type PoolCapture = ReturnType<typeof installPoolCapture>;
 type PoolCaptureState = {pool: Pool | null};
 
 /** Example: capture the pool from visible owner A before challenging its LRU order. */
-export function installPoolCapture(mounted: Mounted[], uid: string) {
+export function installPoolCapture(mounted: Mounted[], {uid, patch}: {uid: string; patch: DescriptorPatcher}) {
   const target = mounted.find((candidate) => candidate.props.uid === uid);
   if (!target) throw new Error('Missing pane for pool capture');
   const pane = target;
 
   const state: PoolCaptureState = {pool: null};
-  const descriptor = Object.getOwnPropertyDescriptor(pane, 'ensureWebGLRenderer');
   const ensure = pane.ensureWebGLRenderer;
   let active = true;
 
-  pane.ensureWebGLRenderer = (pool) => {
+  const restore = patch(pane, 'ensureWebGLRenderer', (pool) => {
     state.pool = pool;
-  };
+  });
 
   // Restore path: pool-commands.ts invokes stop() from its nested finally.
   // Coverage: pool-lifecycle.test.ts checks restoration after a sync failure.
   function stop() {
     if (!active) return;
     active = false;
-    if (descriptor) Object.defineProperty(pane, 'ensureWebGLRenderer', descriptor);
-    else Reflect.deleteProperty(pane, 'ensureWebGLRenderer');
+    restore();
   }
 
   const ports: RendererRequestPorts = {

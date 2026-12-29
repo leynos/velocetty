@@ -6,6 +6,7 @@
  */
 import type {Page} from 'playwright';
 import type {Mounted} from './pool-mounted';
+import type {DescriptorPatcher} from './pool-descriptor-patch';
 
 type Event = {name?: string; pid?: number; tid?: number; args?: {data?: {timerId?: number}}};
 
@@ -50,16 +51,15 @@ export async function traceClose(page: Page, close: () => Promise<void>) {
 }
 
 /** For example, mark the synchronous unmount so a subsequent timer removal cannot satisfy the check. */
-export function watchUnmount(pane: Mounted) {
+export function watchUnmount(pane: Mounted, {patch}: {patch: DescriptorPatcher}) {
   const timer = pane.webglRetryTimer;
   if (timer === null) {
     throw new Error('No pending retry before close');
   }
-  const descriptor = Object.getOwnPropertyDescriptor(pane, 'componentWillUnmount');
   const unmount = pane.componentWillUnmount;
   let pendingAtUnmount = false;
   let active = true;
-  pane.componentWillUnmount = function () {
+  const restore = patch(pane, 'componentWillUnmount', function (this: Mounted) {
     pendingAtUnmount = pane.webglRetryTimer === timer;
     performance.mark('pool-unmount-start');
     try {
@@ -67,15 +67,14 @@ export function watchUnmount(pane: Mounted) {
     } finally {
       performance.mark('pool-unmount-end');
     }
-  };
+  });
 
   // Restore path: closeAndInspectRetainedPane calls watcher.stop() in finally.
   // Coverage: pool-lifecycle.test.ts checks the unmount watcher restoration.
   function stop() {
     if (!active) return;
     active = false;
-    if (descriptor) Object.defineProperty(pane, 'componentWillUnmount', descriptor);
-    else Reflect.deleteProperty(pane, 'componentWillUnmount');
+    restore();
   }
 
   return {

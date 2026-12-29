@@ -11,23 +11,25 @@ import type {Probe} from './launch';
 import type {PoolRunState} from './pool-report';
 import type {PaneState} from './pool-probe';
 
-type RecordState = (name: string, mounted?: PaneState[]) => Promise<PaneState[]>;
-
 type FinalCheckpointRequest = {
-  record: RecordState;
+  final: readonly PaneState[];
   state: PoolRunState;
   actual: Probe['actual'];
 };
 
 /** Example: check the final pane and keep negative controls sensitive to lost evidence. */
-export async function verifyFinalCheckpoint({record, state, actual}: FinalCheckpointRequest) {
-  const [first] = await record('final');
+export function verifyFinalCheckpoint({final, state, actual}: FinalCheckpointRequest) {
+  const [first] = final;
   assert.ok(first, 'Missing final pane');
   const owner: ExpectedPane | undefined = state.expected.get(first.uid);
   assert.ok(owner, 'Unknown final pane');
+  verifyPane(first, owner);
+  assert.ok(state.cleanup[0], 'Missing cleanup evidence');
+  verifyCleanup(state.cleanup[0], actual === 'webgl');
   assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
   assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
   assert.throws(() => verifyCleanup({...state.cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
+  return {missingRecord: 'rejected', lostSelection: 'rejected', pendingRetry: 'rejected'} as const;
 }
 
 /** Example: reject a WebGL run that never inspected an attached owner before closure. */

@@ -5,10 +5,18 @@ import {
   eligibleRecencyParticipants,
   forceRecencyChallenge,
   performRecencyChallenge,
+  runRecencyChallenge,
   verifyRecency
 } from '../replay/pool-recency';
 import {installPoolCapture, type RendererRequestPorts} from '../replay/pool-instrumentation';
 import {installPassiveRetry} from '../replay/pool-passive-retry';
+import {createDescriptorPatcher} from '../replay/pool-descriptor-patch';
+import {readMounted} from '../replay/pool-mounted';
+import type {Page} from 'playwright';
+import type {waitForCondition} from '../testUtils/wait-for-condition';
+
+const patchPort = () => ({patch: createDescriptorPatcher()});
+const passiveRetry = () => installPassiveRetry(patchPort());
 
 function recencyPorts(pool: ReturnType<typeof environment>['pool'], calls: string[] = []): RendererRequestPorts {
   return {
@@ -37,7 +45,7 @@ for (const fifo of [false, true]) {
     const calls: string[] = [];
     const result = forceRecencyChallenge(mounted, {
       instrumentation: {uid: 'B', ports: recencyPorts(pool, calls)},
-      passiveRetry: installPassiveRetry()
+      passiveRetry: passiveRetry()
     });
     if (!result) throw new Error('Missing eligible retry');
     expect(result).toMatchObject({refreshed: 'A', newest: 'B', contender: 'C'});
@@ -71,7 +79,7 @@ test('read-only eligibility can be polled before one recency command executes', 
   const result = performRecencyChallenge(mounted, {
     participants,
     instrumentation: {uid: 'B', ports: recencyPorts(pool, calls)},
-    passiveRetry: installPassiveRetry()
+    passiveRetry: passiveRetry()
   });
 
   if (!result) throw new Error('Eligible recency challenge did not execute');
@@ -120,7 +128,7 @@ test('a cooldown-blocked passive retry is reported as skipped, not attempted', (
 
   const result = forceRecencyChallenge(mounted, {
     instrumentation: {uid: 'B', ports: recencyPorts(pool)},
-    passiveRetry: installPassiveRetry()
+    passiveRetry: passiveRetry()
   });
 
   if (!result) throw new Error('Visible panes should remain structurally eligible during cooldown');
@@ -141,8 +149,8 @@ test('the recency challenge respects visibility without passively retrying the c
     syncCalls.push('retry');
     if (this.canUseWebGLRenderer()) this.ensureWebGLRenderer(pool);
   };
-  const instrumentation = installPoolCapture(mounted, 'B');
-  const challenge = {instrumentation, passiveRetry: installPassiveRetry()};
+  const instrumentation = installPoolCapture(mounted, {uid: 'B', ...patchPort()});
+  const challenge = {instrumentation, passiveRetry: passiveRetry()};
 
   try {
     expect(eligibleRecencyParticipants(mounted)).toBeUndefined();
@@ -194,20 +202,20 @@ test('a stale owner selection leaves all panes untouched until capture is reboun
   const {mounted, pool} = environment();
   const calls: string[] = [];
   const ports = recencyPorts(pool, calls);
-  const passiveRetry = installPassiveRetry();
+  const retry = passiveRetry();
   const participants = eligibleRecencyParticipants(mounted);
   if (!participants) throw new Error('Expected eligible owners before stale capture check');
   expect(
     performRecencyChallenge(mounted, {
       participants,
       instrumentation: {uid: 'A', ports},
-      passiveRetry
+      passiveRetry: retry
     })
   ).toBeUndefined();
   expect(calls).toEqual([]);
-  expect(forceRecencyChallenge(mounted, {instrumentation: {uid: 'A', ports}, passiveRetry})).toBeUndefined();
+  expect(forceRecencyChallenge(mounted, {instrumentation: {uid: 'A', ports}, passiveRetry: retry})).toBeUndefined();
   expect(calls).toEqual([]);
-  const result = forceRecencyChallenge(mounted, {instrumentation: {uid: 'B', ports}, passiveRetry});
+  const result = forceRecencyChallenge(mounted, {instrumentation: {uid: 'B', ports}, passiveRetry: retry});
   if (!result) throw new Error('Fresh owner was not challenged');
   verifyRecency(result);
 });
@@ -229,8 +237,54 @@ test('a missing pool after owner synchronization fails without another command',
           }
         }
       },
-      passiveRetry: installPassiveRetry()
+      passiveRetry: passiveRetry()
     });
   expect(probe).toThrow('Pool capture failed');
   expect(calls).toEqual(['capture']);
+});
+
+test('the recency deadline uses its injected clock', async () => {
+  let now = 100;
+  let mountedDisposed = false;
+  let patchDisposed = false;
+  let retryDisposed = false;
+  const mounted = {
+    evaluate: async () => {},
+    dispose: async () => {
+      mountedDisposed = true;
+    }
+  };
+  // SAFETY: This path uses only evaluateHandle to obtain these three fake handles.
+  const page = {
+    evaluateHandle: async (callback: unknown) => {
+      if (callback === readMounted) return mounted;
+      if (callback === createDescriptorPatcher) {
+        return {
+          dispose: async () => {
+            patchDisposed = true;
+          }
+        };
+      }
+      return {
+        dispose: async () => {
+          retryDisposed = true;
+        }
+      };
+    }
+  } as Page;
+  const waited: number[] = [];
+  const wait: typeof waitForCondition = async (_condition, timeout) => {
+    waited.push(timeout);
+    now += timeout;
+  };
+
+  await expect(runRecencyChallenge(page, 50, wait, () => now)).rejects.toThrow(
+    'No current recency owners remained before the challenge command'
+  );
+
+  expect(waited).toEqual([50]);
+  expect(now).toBe(150);
+  expect(mountedDisposed).toBe(true);
+  expect(patchDisposed).toBe(true);
+  expect(retryDisposed).toBe(true);
 });

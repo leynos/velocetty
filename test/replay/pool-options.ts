@@ -5,6 +5,7 @@
  * Keep argument validation and GPU/fallback rules together, separate from the
  * profile object that is written into the isolated Velocetty configuration.
  */
+import {defaultPtyTimeouts} from './pty-options';
 import {parseProbeArguments} from './launch';
 
 export const shellCommand = String.raw`for n in 1 2 3; do printf "P%s-%s\n" "$$" "$n"; done; exec sleep 900`;
@@ -18,6 +19,7 @@ const gpuFlags = [
 ];
 
 export const poolTimeouts = {
+  fitDebounceMs: defaultPtyTimeouts.fitDebounceMs,
   conditionMs: 5000,
   paneOutputMs: 10_000,
   recencyChallengeMs: 5000

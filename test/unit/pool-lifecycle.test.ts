@@ -16,6 +16,9 @@ import type {PoolWriter} from '../replay/pool-evidence';
 import {poolArgs, poolOptions} from '../replay/pool-options';
 import {installPoolCapture, type RendererRequestPorts} from '../replay/pool-instrumentation';
 import {observeFailure, saveOutcome} from '../replay/pool-recorder';
+import {createDescriptorPatcher} from '../replay/pool-descriptor-patch';
+
+const patchPort = () => ({patch: createDescriptorPatcher()});
 
 test('the owner sync-and-read command delegates to its injected pool port', () => {
   const {mounted, pool} = environment();
@@ -37,7 +40,7 @@ test('the owner sync-and-read command delegates to its injected pool port', () =
 test('a failed owner sync-and-read command restores the capture method', () => {
   const {mounted, contender} = environment();
   const original = contender.ensureWebGLRenderer;
-  const instrumentation = installPoolCapture(mounted, 'C');
+  const instrumentation = installPoolCapture(mounted, {uid: 'C', ...patchPort()});
   contender.syncRendererForVisibility = () => {
     throw new Error('retry setup failed');
   };
@@ -60,7 +63,7 @@ test('a retained pane exposes each leak after disappearing from the mounted list
       throw new Error('unexpected fallback');
     }
   });
-  const instrumentation = installPoolCapture(mounted, 'A');
+  const instrumentation = installPoolCapture(mounted, {uid: 'A', ...patchPort()});
   try {
     const observed = synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports: instrumentation.ports});
     expect(observed[0]).toBe(pool);
@@ -102,7 +105,7 @@ test('retained-resource inspection never synchronizes renderer visibility', () =
 test('an exception in visibility synchronization restores the renderer method', () => {
   const {mounted, first} = environment();
   const previous = first.ensureWebGLRenderer;
-  const instrumentation = installPoolCapture(mounted, 'A');
+  const instrumentation = installPoolCapture(mounted, {uid: 'A', ...patchPort()});
   first.syncRendererForVisibility = () => {
     throw new Error('visibility');
   };
@@ -126,7 +129,12 @@ test('hardware mode keeps WebGL mandatory while removing the forced software dri
   const args = ['out', 'packaged', 'hyper'];
   const options = poolOptions([...args, 'webgl', '6.0', '--hardware-gpu']);
   expect(options.hardwareGPU).toBe(true);
-  expect(options.timeouts).toEqual({conditionMs: 5000, paneOutputMs: 10_000, recencyChallengeMs: 5000});
+  expect(options.timeouts).toEqual({
+    fitDebounceMs: 500,
+    conditionMs: 5000,
+    paneOutputMs: 10_000,
+    recencyChallengeMs: 5000
+  });
   expect(
     poolArgs(['--no-sandbox', '--use-angle=swiftshader', 'entry'], options.disableGPU, options.hardwareGPU)
   ).toEqual(['--no-sandbox', 'entry']);
@@ -197,7 +205,7 @@ test('refuse to synchronize a hidden owner before it can detach or schedule work
   first.syncRendererForVisibility = () => {
     throw new Error('Unsafe sync');
   };
-  const instrumentation = installPoolCapture(mounted, 'A');
+  const instrumentation = installPoolCapture(mounted, {uid: 'A', ...patchPort()});
   try {
     expect(() => synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports: instrumentation.ports})).toThrow('hidden');
   } finally {
@@ -218,7 +226,7 @@ test('retain the first successful attachment time even when later observations m
     now += 100;
   };
   const before = first.ensureWebGLRenderer;
-  const watch = watchAcquisition(mounted, 'A', () => now);
+  const watch = watchAcquisition(mounted, {uid: 'A', ...patchPort(), now: () => now});
   first.syncRendererForVisibility();
   expect(watch.read()).toBeNull();
   first.detachWebGLRenderer();
@@ -248,7 +256,7 @@ for (const caseName of ['cleared', 'expired', 'forgotten']) {
     contender.componentWillUnmount = unmount;
     const originalUnmount = contender.componentWillUnmount;
     const retained = retainClosing(mounted, {uid: 'C', pools: [pool]});
-    const watch = watchUnmount(retained.pane);
+    const watch = watchUnmount(retained.pane, patchPort());
     try {
       if (caseName === 'expired') contender.webglRetryTimer = null;
       contender.componentWillUnmount();
@@ -297,7 +305,7 @@ test('a failed initialization does not count as an acquired slot', () => {
   const {mounted, contender} = environment();
   contender.webglLastFailureAt = 1000;
   contender.ensureWebGLRenderer = () => {};
-  const watch = watchAcquisition(mounted, 'C', () => 1499);
+  const watch = watchAcquisition(mounted, {uid: 'C', ...patchPort(), now: () => 1499});
   try {
     contender.syncRendererForVisibility();
     expect(watch.read()).toBeNull();

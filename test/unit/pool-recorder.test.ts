@@ -4,6 +4,9 @@
  * pool-recorder.ts. Check that pool-checks.ts rejects invalid ownership and that
  * a secondary write failure cannot conceal the original scenario error.
  */
+import {settleLayout} from '../replay/pool-input';
+import {poolTimeouts} from '../replay/pool-options';
+import {verifyFinalCheckpoint} from '../replay/pool-verification';
 import {expect, spyOn, test} from 'bun:test';
 import type {Page} from 'playwright';
 import {expectedPane, verifyCheckpoint} from '../replay/pool-checks';
@@ -36,6 +39,8 @@ const fallback: PaneState = {
   retryPending: false
 };
 const live: PaneState = {...fallback, backend: 'webgl', hasContext: true};
+
+const negativeControls = {missingRecord: 'rejected', lostSelection: 'rejected', pendingRetry: 'rejected'} as const;
 
 test('panes reads the injected renderer clock, records and selection without writing', async () => {
   const events: string[] = [];
@@ -144,11 +149,28 @@ test('the scenario validates pinned owners and routes all evidence through its w
   expect(() => verifyCheckpoint(checkpoint, policy, new Map())).toThrow('Unknown pane UID');
   const dropped = {...checkpoint, panes: [{...live, selection: ''}]};
   expect(() => verifyCheckpoint(dropped, policy, expected)).toThrow('Lost selection');
-  await saveOutcome(writer, {checkpoints: [checkpoint]});
+  const cleanup = [
+    {
+      uid: 'closed',
+      owned: false,
+      hadRetry: false,
+      hadContext: false,
+      retainedSlot: false,
+      retainedAddon: false,
+      retryPending: false,
+      canvasAttached: false,
+      contextLost: null
+    }
+  ];
+  const state = {expected, cleanup, checkpoints: [checkpoint]};
+  const controls = verifyFinalCheckpoint({state, final: checkpoint.panes, actual: 'webgl'});
+  expect(controls).toEqual(negativeControls);
+  await expect(saveOutcome(writer, {checkpoints: [checkpoint]})).rejects.toThrow('Missing negative controls');
+  await saveOutcome(writer, {checkpoints: [checkpoint], negativeControls: controls});
   await saveOutcome(writer, {checkpoints: [dropped]}, {observed: dropped.panes, error: new Error('lost')});
   expect(writes).toEqual([
     'final.png',
-    ['report.json', {checkpoints: [checkpoint], negativeCaught: true}],
+    ['report.json', {checkpoints: [checkpoint], negativeControls}],
     'failure.png',
     ['failure.json', {checkpoints: [dropped], observed: dropped.panes, error: 'Error: lost'}]
   ]);
@@ -206,7 +228,7 @@ test('a successful scenario still fails if its report cannot be saved', async ()
       writer,
       run: async () => {},
       read: async () => [live],
-      report: () => ({checkpoints: []})
+      report: () => ({checkpoints: [], negativeControls})
     })
   ).rejects.toBe(primary);
   expect(writes).toEqual(['report.json', 'failure.png', 'failure.json']);
@@ -239,4 +261,11 @@ test('a failed failure-screenshot is recorded without hiding the primary error',
       }
     ]
   ]);
+});
+
+test('layout waits for the fit delay supplied by the scenario', async () => {
+  const observed: number[] = [];
+  const page = pageDouble({evaluate: async (_operation: unknown, delay: number) => observed.push(delay)});
+  await settleLayout(page, {...poolTimeouts, fitDebounceMs: 321, wait: noWait});
+  expect(observed).toEqual([321]);
 });

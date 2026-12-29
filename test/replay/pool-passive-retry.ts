@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import type {Mounted, Pool} from './pool-mounted';
+import type {DescriptorPatcher} from './pool-descriptor-patch';
 
 type PassiveRetryReason =
   | 'observed'
@@ -38,7 +39,7 @@ type RetrySupport = {
 };
 
 /** Example: install once, trigger the pending retry, then read its outcome. */
-export function installPassiveRetry() {
+export function installPassiveRetry({patch}: {patch: DescriptorPatcher}) {
   const reasons = {
     observed: 'observed',
     noPendingRetry: 'no-pending-retry',
@@ -55,20 +56,18 @@ export function installPassiveRetry() {
   }
 
   function runVisibilityRetry(contender: Mounted, retry: RetrySupport['retry']) {
-    const descriptor = Object.getOwnPropertyDescriptor(contender, 'retryWebGLRenderer');
     const observation = {invoked: false};
-    contender.retryWebGLRenderer = function (slots) {
+    const restore = patch(contender, 'retryWebGLRenderer', function (this: Mounted, slots) {
       observation.invoked = true;
       return retry.call(this, slots);
-    };
+    });
     // Restore path: this finally reinstates the descriptor or removes the wrapper.
     // Coverage: pool-retry-intent.test.ts checks the no-op-sync failure path.
     try {
       contender.syncRendererForVisibility();
       if (!observation.invoked) throw new Error(visibilitySyncFailure);
     } finally {
-      if (descriptor) Object.defineProperty(contender, 'retryWebGLRenderer', descriptor);
-      else Reflect.deleteProperty(contender, 'retryWebGLRenderer');
+      restore();
     }
   }
 

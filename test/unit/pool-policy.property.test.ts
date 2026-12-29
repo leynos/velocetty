@@ -16,6 +16,9 @@ import {removedDuringUnmount, watchUnmount} from '../replay/pool-retry';
 import type {Mounted} from '../replay/pool-mounted';
 import type {RendererRequestPorts} from '../replay/pool-instrumentation';
 import {installPassiveRetry} from '../replay/pool-passive-retry';
+import {createDescriptorPatcher} from '../replay/pool-descriptor-patch';
+
+const patchPort = () => ({patch: createDescriptorPatcher()});
 
 const propertyOptions = {numRuns: fastCheckRunCount(), seed: 349_401};
 type Operation = 'retry' | 'request' | 'release-A' | 'release-B';
@@ -144,7 +147,7 @@ function verifyRecencyOrder(uids: string[]) {
   const calls: string[] = [];
   const result = forceRecencyChallenge(mounted, {
     instrumentation: {uid: mounted.filter((pane) => pane.webglAddon)[1].props.uid, ports: requestPorts(pool, calls)},
-    passiveRetry: installPassiveRetry()
+    passiveRetry: installPassiveRetry(patchPort())
   });
   if (!result) throw new Error('Missing eligible retry');
   verifyRecency(result);
@@ -262,7 +265,7 @@ function verifyRetryClose(fixture: RetryHistoryFixture, postUnmountRetries: numb
   const {mounted, pool, pane, survivor, ports, activeTimers, trace, loseContext} = fixture;
   loseContext();
   const retained = retainClosing(mounted, {uid: pane.props.uid, pools: [pool]});
-  const watcher = watchUnmount(pane);
+  const watcher = watchUnmount(pane, patchPort());
   try {
     pane.componentWillUnmount();
     const timer = watcher.evidence.timer;

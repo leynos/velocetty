@@ -8,9 +8,11 @@
  */
 import assert from 'node:assert/strict';
 import type {JSHandle, Page} from 'playwright';
+import {clock} from '../../lib/utils/clock';
 import {readMounted, type Mounted} from './pool-mounted';
 import {installPoolCapture, type RendererRequestPorts} from './pool-instrumentation';
 import {installPassiveRetry, verifyPassiveRetry, type PassiveRetry} from './pool-passive-retry';
+import {withDescriptorPatcher, type DescriptorPatcher} from './pool-descriptor-patch';
 import type {waitForCondition} from '../testUtils/wait-for-condition';
 
 export type Recency = {
@@ -107,12 +109,10 @@ export function forceRecencyChallenge(mounted: Mounted[], challenge: Instrumente
 async function tryRecencyChallenge(
   mounted: JSHandle<Mounted[]>,
   passiveRetry: JSHandle<ReturnType<typeof installPassiveRetry>>,
+  patch: JSHandle<DescriptorPatcher>,
   participants: RecencyParticipants
 ) {
-  const instrumentation = await mounted.evaluateHandle<ReturnType<typeof installPoolCapture>, string>(
-    installPoolCapture,
-    participants.newer
-  );
+  const instrumentation = await mounted.evaluateHandle(installPoolCapture, {uid: participants.newer, patch});
   try {
     return await mounted.evaluate(performRecencyChallenge, {
       participants,
@@ -120,36 +120,46 @@ async function tryRecencyChallenge(
       passiveRetry
     });
   } finally {
-    await instrumentation.evaluate((capture) => capture.stop());
-    await instrumentation.dispose();
+    try {
+      await instrumentation.evaluate((capture) => capture.stop());
+    } finally {
+      await instrumentation.dispose();
+    }
   }
 }
 
 /** Example: poll read-only eligibility, then execute one challenge with a fresh owner capture. */
-export async function runRecencyChallenge(page: Page, timeoutMs: number, wait: typeof waitForCondition) {
+export async function runRecencyChallenge(
+  page: Page,
+  timeoutMs: number,
+  wait: typeof waitForCondition,
+  now: () => number = clock.now
+) {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const passiveRetry = await page.evaluateHandle(installPassiveRetry);
-    try {
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        let participants: RecencyParticipants | undefined;
-        await wait(
-          async () => {
-            participants = await mounted.evaluate(eligibleRecencyParticipants);
-            return Boolean(participants);
-          },
-          deadline - Date.now(),
-          'No eligible recency challenge for pool pressure'
-        );
-        if (!participants) continue;
-        const result = await tryRecencyChallenge(mounted, passiveRetry, participants);
-        if (result) return result;
+    return await withDescriptorPatcher(page, async (patch) => {
+      const passiveRetry = await page.evaluateHandle(installPassiveRetry, {patch});
+      try {
+        const deadline = now() + timeoutMs;
+        while (now() < deadline) {
+          let participants: RecencyParticipants | undefined;
+          await wait(
+            async () => {
+              participants = await mounted.evaluate(eligibleRecencyParticipants);
+              return Boolean(participants);
+            },
+            deadline - now(),
+            'No eligible recency challenge for pool pressure'
+          );
+          if (!participants) continue;
+          const result = await tryRecencyChallenge(mounted, passiveRetry, patch, participants);
+          if (result) return result;
+        }
+        assert.fail('No current recency owners remained before the challenge command');
+      } finally {
+        await passiveRetry.dispose();
       }
-      assert.fail('No current recency owners remained before the challenge command');
-    } finally {
-      await passiveRetry.dispose();
-    }
+    });
   } finally {
     await mounted.dispose();
   }

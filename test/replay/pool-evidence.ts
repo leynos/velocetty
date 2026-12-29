@@ -11,10 +11,12 @@ import type {Page} from 'playwright';
 import type {Checkpoint} from './pool-recorder';
 import type {PaneState} from './pool-probe';
 
-export type PoolReport = {checkpoints: Checkpoint[]};
+import type {verifyFinalCheckpoint} from './pool-verification';
+
+export type PoolReport = {checkpoints: Checkpoint[]; negativeControls?: ReturnType<typeof verifyFinalCheckpoint>};
 export type Observation = {observed: PaneState[]} | {observed: null; observationError: string};
 type FailureOutcome = Observation & {error: string; failureScreenshotError?: string};
-type Outcome = PoolReport & ({negativeCaught: true} | FailureOutcome);
+type Outcome = PoolReport & (Required<PoolReport> | FailureOutcome);
 
 export type PoolWriter = {
   screenshot: (picture: string) => Promise<void>;

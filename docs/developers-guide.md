@@ -2187,12 +2187,14 @@ parses the arguments and wires the scenario to the launch, recorder and writer
 ports. `test/replay/pool-checks.ts` owns checkpoint assertions.
 `test/replay/pool-verification.ts` checks the final checkpoint, cleanup
 evidence and live-owner requirement with negative controls. `pool-scenario.ts`
-orders these checks. In the same directory, `pool-options.ts` validates
-arguments and renderer/GPU policy, `pool-profile.ts` turns those options into
-an isolated terminal profile, and `pool-launch.ts` adapts the shared launcher.
-It uses `installProbe(page, {size: null, buffer: 'preserve'})` to keep real PTY
-records and the mounted geometry. Other probes still reset the buffer by
-default.
+records the final screenshot before calling the verifier. In the same directory,
+`pool-input.ts` drives focus, selection and layout using the supplied fit
+delay. `pool-pending-close.ts` closes a pane with a pending retry and checks
+the surviving panes. The module `pool-options.ts` validates arguments and
+renderer/GPU policy, `pool-profile.ts` turns those options into an isolated
+terminal profile, and `pool-launch.ts` adapts the shared launcher. It uses
+`installProbe(page, {size: null, buffer: 'preserve'})` to keep real PTY records
+and the mounted geometry. Other probes still reset the buffer by default.
 
 - In `test/replay/launch.ts`, the optional `RunProbePorts.startupFailure`
   callback receives a `StartupFailure`. This combines the original error with
