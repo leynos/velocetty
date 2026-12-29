@@ -16,7 +16,7 @@ const writer = z.object({
 });
 const target = z.object({system: z.string(), cpu: z.string()});
 const matrix = z.object({include: z.array(target)});
-const packageJob = z.object({strategy: z.object({matrix}), steps});
+const packageJob = z.object({'timeout-minutes': z.number().optional(), strategy: z.object({matrix}), steps});
 const schema = z.object({
   jobs: z.object({package: packageJob, publish: writer, retention: writer, verify: z.object({needs})})
 });
@@ -56,8 +56,9 @@ test('pruning requires a successful plan, explicit opt-in and either publication
   expect(retention.steps.at(-1)?.run).toBe('python3 scripts/weekly/retention.py "$WEEK"');
 });
 
-test('installer qualification fails within the runner deadline if the native process stalls', () => {
+test('installer qualification has separate step and package job deadlines', () => {
   const trials = packageStep.steps.filter((step) => step.run?.includes('scripts/weekly/installer_trial.py "$WEEK"'));
+  expect(packageStep['timeout-minutes']).toBe(35);
   expect(trials).toHaveLength(1);
   expect(trials[0]?.['timeout-minutes']).toBe(15);
 });

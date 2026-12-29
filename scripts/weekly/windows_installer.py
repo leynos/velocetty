@@ -16,6 +16,9 @@ from native import architecture
 from runner_facts import hosted_runner_policy, runner_facts
 
 EXECUTABLE_NAME = "Hyper.exe"
+# Neither native process returns data over stdio. Keep a grandchild from
+# holding the Actions log pipe open after the trial has already finished.
+TRIAL_STREAMS = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
 INSTALL_TIMEOUT = 600
 POWERSHELL_TIMEOUT = 60
 Runner = Callable[..., subprocess.CompletedProcess[str]]
@@ -275,6 +278,7 @@ def _msiexec(runner: Runner, mode: str, value: Path | str, log: Path) -> None:
         ["msiexec.exe", mode, str(value), "/qn", "/norestart", "/Le!", str(log)],
         check=True,
         timeout=INSTALL_TIMEOUT,
+        **TRIAL_STREAMS,
     )
 
 
@@ -319,6 +323,7 @@ def _run_upgrade(
             ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
             check=True,
             timeout=INSTALL_TIMEOUT,
+            **TRIAL_STREAMS,
         )
         return upgraded_from, version, executable
     finally:

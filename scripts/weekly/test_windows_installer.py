@@ -220,6 +220,19 @@ class WindowsInstallerQualification(unittest.TestCase):
             RunnerOptions(self.previous, self.current, self.root, **options)
         )
 
+    def test_native_trial_children_do_not_inherit_runner_pipes(self):
+        runner = self.runner()
+        self.qualify(runner)
+        children = [
+            options
+            for command, options in runner.calls
+            if command[0] in {"msiexec.exe", "bun"}
+        ]
+        self.assertEqual(len(children), 4)
+        for options in children:
+            for stream in ("stdin", "stdout", "stderr"):
+                self.assertEqual(options.get(stream), subprocess.DEVNULL)
+
     def test_qualifies_upgrade_smoke_and_removal_with_unsigned_disclosure(self):
         runner = self.runner()
 
