@@ -88,6 +88,16 @@ for (const fifo of [false, true]) {
   });
 }
 
+test('a failed recency setup restores the contender method', async () => {
+  const {mounted, contender} = environment();
+  const original = contender.ensureWebGLRenderer;
+  contender.syncRendererForVisibility = () => {
+    throw new Error('retry setup failed');
+  };
+  await expect(challengeRecency(mounted)).rejects.toThrow('retry setup failed');
+  expect(contender.ensureWebGLRenderer).toBe(original);
+});
+
 test('a retained pane exposes each leak after disappearing from the mounted list', () => {
   const {mounted, first, pool} = environment();
   const previous = first.ensureWebGLRenderer;

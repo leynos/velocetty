@@ -56,14 +56,10 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
       attached: attached.map((pane) => pane.props.uid)
     };
   }
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      restore();
-      reject(new Error('No eligible retry for recency pressure'));
-    }, 5000);
+  let timeout: ReturnType<typeof setTimeout>;
+  const challenge = new Promise<Recency>((resolve, reject) => {
+    timeout = setTimeout(() => reject(new Error('No eligible retry for recency pressure')), 5000);
     retry.ensureWebGLRenderer = (pool, intent) => {
-      clearTimeout(timeout);
-      restore();
       try {
         if (intent === 'retry') {
           acquire.call(retry, pool, intent);
@@ -75,13 +71,11 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
       }
     };
     // A pane already waiting for capacity has no outstanding timer.
-    try {
-      retry.syncRendererForVisibility();
-    } catch (error) {
-      clearTimeout(timeout);
-      restore();
-      reject(error);
-    }
+    retry.syncRendererForVisibility();
+  });
+  return challenge.finally(() => {
+    clearTimeout(timeout);
+    restore();
   });
 }
 
