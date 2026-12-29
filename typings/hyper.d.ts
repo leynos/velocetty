@@ -425,6 +425,7 @@ export type TermProps = {
   searchAddon: SearchAddon | null;
   selectionColor: string;
   term: Terminal | null;
+  progressHandle?: import('../lib/progress/progress-adapter').ProgressHandle | null;
   uid: string;
   uiFontFamily: string;
   webGLRenderer: boolean;

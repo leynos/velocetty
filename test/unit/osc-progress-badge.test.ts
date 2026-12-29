@@ -3,6 +3,7 @@ import {afterAll, beforeAll, expect, test} from 'bun:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {ProgressBadge} from '../../lib/progress/progress-badge';
+import Tab from '../../lib/components/tab';
 import type {ProgressReport} from '../../shared/src/types/progress';
 
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -38,6 +39,30 @@ test('distinguishes paused, error and unknown progress without colour', () => {
   for (const [progress, label] of cases) {
     const markup = renderToStaticMarkup(createElement(ProgressBadge, {progress, placement: 'pane'}));
     expect(markup).toContain(`>${label}</output>`);
-    expect(markup).toContain('aria-label=');
+    const status = {
+      normal: '',
+      error: 'Progress error',
+      paused: 'Progress paused',
+      indeterminate: 'Working, progress unknown'
+    }[progress.kind];
+    expect(markup).toContain(`aria-label="${status}"`);
   }
+});
+
+test('the tab passes the split-pane summary into its accessible output', () => {
+  const markup = renderToStaticMarkup(
+    createElement(Tab, {
+      borderColor: '#000',
+      hasActivity: false,
+      isActive: true,
+      isFirst: true,
+      isLast: true,
+      onClose: () => {},
+      onSelect: () => {},
+      text: 'Shell',
+      progress: {kind: 'normal', value: 35, paneCount: 2, reportedCount: 1}
+    })
+  );
+  expect(markup).toContain('35%</output>');
+  expect(markup).toContain('aria-label="Progress: 35%; 1 of 2 panes reporting"');
 });

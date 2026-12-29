@@ -85,6 +85,7 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
       isSettingsSurfaceActive: this.props.isSettingsSurfaceActive,
       isTermActive: uid === this.props.activeSession,
       term: termRef ? termRef.term : null,
+      progressHandle: termRef ? termRef.progressHandle : null,
       fitAddon: termRef ? termRef.fitAddon : null,
       searchAddon: termRef ? termRef.searchAddon : null,
       scrollback: this.props.scrollback,

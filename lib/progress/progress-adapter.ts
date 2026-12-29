@@ -1,21 +1,41 @@
 /** @file Bridge xterm OSC progress events to bounded per-session renderer updates. */
 import {ProgressAddon} from '@xterm/addon-progress';
 import type {IProgressState} from '@xterm/addon-progress';
-import type {IDisposable, Terminal} from '@xterm/xterm';
+import type {ITerminalAddon, IDisposable, Terminal} from '@xterm/xterm';
 import {normalizeProgress} from './progress-state';
 import type {ProgressReport} from './progress-state';
 
 type Publish = (report: ProgressReport | null) => void;
-type Timer = ReturnType<typeof globalThis.setTimeout>;
+type Timer = ReturnType<typeof globalThis.setTimeout> | number;
+export type ProgressTerminal = Pick<Terminal, 'loadAddon'>;
+export type ProgressScheduler = Readonly<{
+  schedule(callback: () => void, delayMs: number): Timer;
+  cancel(timer: Timer): void;
+}>;
+const browserScheduler: ProgressScheduler = {
+  schedule: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+  cancel: (timer) => globalThis.clearTimeout(timer)
+};
+export type ProgressAddonPort = ITerminalAddon & Pick<ProgressAddon, 'onChange'>;
+export type ProgressDependencies = Readonly<{
+  createAddon(): ProgressAddonPort;
+  scheduler: ProgressScheduler;
+}>;
+const browserDependencies: ProgressDependencies = {
+  createAddon: () => new ProgressAddon(),
+  scheduler: browserScheduler
+};
 
 /** Batches rapid OSC updates while retaining the latest explicit clear. */
 export class ProgressDelivery {
   private pending: ProgressReport | null | undefined;
   private timer: Timer | null = null;
   private publish: Publish;
+  private readonly scheduler: ProgressScheduler;
 
-  constructor(publish: Publish) {
+  constructor(publish: Publish, scheduler: ProgressScheduler = browserScheduler) {
     this.publish = publish;
+    this.scheduler = scheduler;
   }
 
   setPublisher(publish: Publish) {
@@ -27,11 +47,11 @@ export class ProgressDelivery {
     if (update.kind === 'ignore') return;
     this.pending = update.kind === 'clear' ? null : update.report;
     if (this.timer !== null) return;
-    this.timer = globalThis.setTimeout(() => this.flush(), 50);
+    this.timer = this.scheduler.schedule(() => this.flush(), 50);
   }
 
   flush() {
-    if (this.timer !== null) globalThis.clearTimeout(this.timer);
+    if (this.timer !== null) this.scheduler.cancel(this.timer);
     this.timer = null;
     if (this.pending === undefined) return;
     const report = this.pending;
@@ -40,35 +60,50 @@ export class ProgressDelivery {
   }
 
   dispose() {
-    if (this.timer !== null) globalThis.clearTimeout(this.timer);
+    if (this.timer !== null) this.scheduler.cancel(this.timer);
     this.timer = null;
     this.pending = undefined;
   }
 }
 
-type Registration = {addon: ProgressAddon; listener: IDisposable; delivery: ProgressDelivery};
-const registrations = new WeakMap<Terminal, Registration>();
+export type ProgressHandle = Readonly<{
+  term: ProgressTerminal;
+  addon: ProgressAddonPort;
+  listener: IDisposable;
+  delivery: ProgressDelivery;
+  setPublisher(publish: Publish): void;
+  dispose(): void;
+}>;
 
-/** Example: attachProgress(term, publish) keeps reporting through a tab remount. */
-export function attachProgress(term: Terminal, publish: Publish): void {
-  const existing = registrations.get(term);
-  if (existing) {
-    existing.delivery.setPublisher(publish);
-    return;
+/** Example: attachProgress(term, publish, deps, prior) transfers a remounted pane. */
+export function attachProgress(
+  term: ProgressTerminal,
+  publish: Publish,
+  deps: ProgressDependencies = browserDependencies,
+  prior?: ProgressHandle
+): ProgressHandle {
+  if (prior) {
+    if (prior.term !== term) throw new Error('Progress handle belongs to another terminal');
+    prior.setPublisher(publish);
+    return prior;
   }
-  const addon = new ProgressAddon();
-  const delivery = new ProgressDelivery(publish);
+  const addon = deps.createAddon();
+  const delivery = new ProgressDelivery(publish, deps.scheduler);
   term.loadAddon(addon);
   const listener = addon.onChange((state) => delivery.accept(state));
-  registrations.set(term, {addon, listener, delivery});
-}
-
-/** Example: disposeProgress(term) cancels pending UI updates before disposal. */
-export function disposeProgress(term: Terminal): void {
-  const registration = registrations.get(term);
-  if (!registration) return;
-  registration.delivery.dispose();
-  registration.listener.dispose();
-  registration.addon.dispose();
-  registrations.delete(term);
+  let isDisposed = false;
+  return {
+    term,
+    addon,
+    listener,
+    delivery,
+    setPublisher: (next) => delivery.setPublisher(next),
+    dispose() {
+      if (isDisposed) return;
+      isDisposed = true;
+      delivery.dispose();
+      listener.dispose();
+      addon.dispose();
+    }
+  };
 }

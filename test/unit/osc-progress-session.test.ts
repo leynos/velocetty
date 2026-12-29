@@ -15,6 +15,7 @@ registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transpo
 test('a split tab summarizes live sessions and drops a disposed pane', async () => {
   const {default: rootReducer} = await import('../../lib/reducers');
   const {addSession, setSessionProgress} = await import('../../lib/actions/sessions');
+  const {createProgressDispatcher} = await import('../../lib/progress/progress-dispatch');
   const store = createStore(rootReducer, applyMiddleware(thunk));
   const first = asSessionId('first');
   const second = asSessionId('second');
@@ -30,7 +31,10 @@ test('a split tab summarizes live sessions and drops a disposed pane', async () 
     })
   );
   expect(selectTabStrip(store.getState())).toHaveLength(1);
-  store.dispatch(setSessionProgress(first, {kind: 'normal', value: 80}));
+  createProgressDispatcher(store.dispatch)({
+    uid: first,
+    report: {kind: 'normal', value: 80}
+  });
   store.dispatch(setSessionProgress(second, {kind: 'normal', value: 35}));
   expect(selectTabStrip(store.getState())[0]?.progress).toEqual({
     kind: 'normal',
@@ -56,4 +60,8 @@ test('a split tab summarizes live sessions and drops a disposed pane', async () 
     paneCount: 1,
     reportedCount: 1
   });
+  const state = store.getState();
+  const before = structuredClone(state);
+  selectTabStrip(state);
+  expect(state).toEqual(before);
 });

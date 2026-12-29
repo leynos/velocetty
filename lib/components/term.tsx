@@ -5,7 +5,7 @@
  * ligatures and image handling share the same terminal instance.
  */
 import {cursorFrame} from './cursor-frame';
-import {attachProgress} from '../progress/progress-adapter';
+import {attachProgress, type ProgressHandle} from '../progress/progress-adapter';
 import {ProgressBadge} from '../progress/progress-badge';
 import * as electron from 'electron';
 import React from 'react';
@@ -231,6 +231,7 @@ export default class Term extends React.PureComponent<
   static contextType = CommandDispatcherContext;
   declare context: React.ContextType<typeof CommandDispatcherContext>;
   term!: Terminal;
+  progressHandle: ProgressHandle | null = null;
   resizeObserver?: ResizeObserver;
   resizeTimeout?: NodeJS.Timeout;
   visibilityFrame: number | null;
@@ -457,7 +458,12 @@ export default class Term extends React.PureComponent<
     );
     this.setBellSound(this.props.bell, this.props.bellSound);
     this.initializeTerminal();
-    attachProgress(this.term, (report) => this.props.onProgress({uid: this.props.uid, report}));
+    this.progressHandle = attachProgress(
+      this.term,
+      (report) => this.props.onProgress({uid: this.props.uid, report}),
+      undefined,
+      this.props.progressHandle ?? undefined
+    );
     this.setupTerminalEventListeners();
     this.setupWindowEventListeners();
     this.finalizeTerminalMount();
