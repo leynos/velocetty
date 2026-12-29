@@ -1284,17 +1284,40 @@ callbacks, reliable cancellation flags and decoded lengths supplied by the
 adapter. Tests cover the decoder and scheduler. The model counts terminal
 drains, which may flush a preceding batch before publishing the final tail.
 
-The main backpressure diagnostics and renderer restore metrics share
-`shared/src/telemetry-policy.ts`. Non-finite observations become zero. Finite
-timings retain fractions up to the safe integer ceiling. Counts saturate there.
-Transport offsets still require exact addition. Renderer timestamp queues and
-clocks remain outside the generated policy.
+The common policy has one TypeScript owner in `shared/src/metric-range.ts` and
+`shared/src/telemetry-policy.ts`. The generated `app/utils/` copies provide the
+CommonJS main-process build boundary and have a freshness check. The production
+consumers are `BackpressureMetrics` in `app/runtime/output-diagnostics.ts`,
+`RestoreMetrics` and `RestoreLogger` in `lib/utils/restore-metrics.ts` and
+`lib/utils/restore-logger.ts`, plus the PTY batcher and renderer timing reports
+that consume the shared thresholds. The adapters still own clocks, timestamp
+windows, queues, event names and IPC. Transport offsets still require exact
+addition through the separate `shared/src/offset-policy.ts`; metric saturation
+must not be reused for them.
+
+Non-finite observations become zero. Finite timings retain fractions up to the
+safe integer ceiling. Counts saturate there.
+`test/unit/runtime-telemetry-main-parity.test.ts` compares each generated event
+trace with an independent numeric model, including consumer states seeded near
+the saturation boundary. The packaged terminal-restore E2E checks the compiled
+main and renderer summaries against their emitted event trace. It covers normal
+packaged observations; the fractional, non-finite and near-ceiling cases are
+exercised against the source consumers by the property tests.
 
 Run `dafny verify shared/src/metric-range.dfy` for integer bounds,
 monotonicity, idempotence and counter saturation. The adapter property tests
-exercise fractional and non-finite values. The synthetic frame benchmark passed
-with 1200 frames, 1200 input samples and 12.3 ms p95 latency. Changing the
-interval to 17 ms failed the independent renderer threshold test.
+exercise fractional and non-finite values. The Dafny model covers integers in
+the safe range; it does not model IEEE-754 finite doubles or prove the
+`Number.isFinite` wrapper. The JavaScript property tests are executable
+evidence for fractional values and special numbers, not a formal proof of that
+correspondence. Keep this finite-double boundary open in the #356 verification
+tracker.
+
+The synthetic frame benchmark passed with 1200 frames, 1200 input samples and
+12.3 ms p95 latency. Changing the interval to 17 ms failed the independent
+renderer threshold test. This synthetic workload does not substitute for the
+pinned runtime baseline and TUI workloads in #318 and #340; no such workload
+comparison is claimed by this telemetry change.
 
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed
