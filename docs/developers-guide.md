@@ -1277,6 +1277,29 @@ selected `A-79` and returned final lines `A-79` and `B-79xyz`. Chromium fitted
 fitted 85 columns and 27 rows with 53 scrollback rows and cursor row 26. The
 browser build required no Node polyfill.
 
+Repeat the instrumented check on Linux with #335 checked out at `fcb0909e` and
+Playwright Chromium installed. Set `CHROMIUM_BIN` to use a local binary. The
+runner copies the fixture into a fresh build directory and checks each complete
+UTF-8 frame before xterm receives it. The fixture sends complete frames. The
+separate PTY integration test checks split surrogate pairs.
+
+```bash
+xvfb-run -a bun test/browser-byte-count.ts ../issue-335-browser-terminal-fixture
+```
+
+The [compressed JSON reports](evidence/issue-357/replay.json.gz) include the
+rapid trials above and the 147-byte synthetic-v1 trace from #340. Use
+`gzip -dc docs/evidence/issue-357/replay.json.gz | jq keys` to list the runs.
+The #318 driver at `f0dedce1` exercised the #357 package on Ibara WSL2 with
+Xvfb and SwiftShader. The production sources at `2ea6c66c` match `b1387f80`.
+All four visible checkpoints and the ten-minute soak passed. The soak recorded
+567 iterations without a delayed checkpoint. Hidden, minimized and over-pool
+recovery matched both cells and pictures. The over-pool run reproduced the
+baseline telemetry discrepancy after three evictions. One context remained
+mounted, but the main process counted two. See
+[#349](https://github.com/leynos/velocetty/issues/349) for pool cleanup. These
+software runs do not qualify physical GPU performance.
+
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in
 `lib/utils/preattach-output-queue.ts`. After plugins run, the forwarding
