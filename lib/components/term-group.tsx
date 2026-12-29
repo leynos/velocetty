@@ -143,21 +143,16 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
       <OutputRegistryContext.Consumer>
         {(outputs) => (
           <ClipboardServicesContext.Consumer>
-            {(clipboardServices) => {
-              if (!clipboardServices) {
-                throw new Error('Expected renderer clipboard services for each terminal pane.');
-              }
-              return (
-                <Term
-                  ref_={this.onTermRef}
-                  key={uid}
-                  {...props}
-                  clipboardServices={clipboardServices}
-                  output={outputs?.outputs.lookup(uid)}
-                  outputVisibilityController={outputs?.controller}
-                />
-              );
-            }}
+            {(clipboardServices) => (
+              <Term
+                ref_={this.onTermRef}
+                key={uid}
+                {...props}
+                clipboardServices={clipboardServices}
+                output={outputs?.outputs.lookup(uid)}
+                outputVisibilityController={outputs?.controller}
+              />
+            )}
           </ClipboardServicesContext.Consumer>
         )}
       </OutputRegistryContext.Consumer>

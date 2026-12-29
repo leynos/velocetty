@@ -1,18 +1,7 @@
 /** @file Translate OSC 52 wire requests into domain clipboard operations. */
-import type {ClipboardPolicyPort} from './osc52-types';
+import type {ClipboardDiagnostic, ClipboardPolicyPort, ClipboardProtocolFailure} from './osc52-types';
 
-/** A protocol-specific failure that never includes request contents. */
-export type ClipboardProtocolFailure =
-  | 'malformed-request'
-  | 'unsupported-selector'
-  | 'request-too-large'
-  | 'empty-payload'
-  | 'encoded-payload-too-large'
-  | 'invalid-base64'
-  | 'non-canonical-base64'
-  | 'decoded-payload-too-large'
-  | 'invalid-utf8'
-  | 'text-too-large';
+export type {ClipboardProtocolFailure} from './osc52-types';
 
 /** A successful protocol value or one protocol-specific rejection. */
 export type ClipboardProtocolResult<Value> =
@@ -27,7 +16,7 @@ export type ClipboardProtocolOperation =
 /** Ports needed to adapt OSC 52 input and replies around domain policy. */
 export type Osc52ProtocolHandlerPorts = Readonly<{
   policy: ClipboardPolicyPort;
-  report: (reason: ClipboardProtocolFailure) => void;
+  report: (reason: ClipboardDiagnostic) => void;
   reply: (data: string) => void;
 }>;
 
@@ -107,19 +96,21 @@ export function createOsc52ProtocolHandler({policy, report, reply}: Osc52Protoco
     }
 
     if (operation.value.kind === 'write') {
-      await policy.write(operation.value.text);
+      report(await policy.write(operation.value.text));
       return true;
     }
 
     const {selector} = operation.value;
-    await policy.replyWithApprovedClipboardText((text) => {
+    let replyFailure: ClipboardProtocolFailure | undefined;
+    const outcome = await policy.replyWithApprovedClipboardText((text) => {
       const response = encodeReply(selector, text);
       if (!response.ok) {
-        report(response.reason);
+        replyFailure = response.reason;
         return;
       }
       reply(response.value);
     });
+    report(replyFailure ?? outcome);
     return true;
   };
 }

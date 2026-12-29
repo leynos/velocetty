@@ -3,12 +3,8 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
 import {createWindowClipboardConsentLimiter, paneClipboard} from '../../lib/utils/osc52';
-import {
-  createOsc52ProtocolHandler,
-  encodeReply,
-  parseRequest,
-  type ClipboardProtocolFailure
-} from '../../lib/utils/osc52-protocol';
+import {createOsc52ProtocolHandler, encodeReply, parseRequest} from '../../lib/utils/osc52-protocol';
+import type {ClipboardDiagnostic} from '../../lib/utils/osc52-types';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const maxBytes = 65_536;
@@ -68,14 +64,17 @@ test('write protocol failures retain their exact boundary reasons', () => {
 });
 
 test('clipboard reads reply at the byte limit and report without replying above it', async () => {
-  const reports: ClipboardProtocolFailure[] = [];
+  const reports: ClipboardDiagnostic[] = [];
   const replies: string[] = [];
   let readText = `${'\u0800'.repeat(21_845)}a`;
   expect(new TextEncoder().encode(readText).byteLength).toBe(maxBytes);
   const handle = createOsc52ProtocolHandler({
     policy: {
-      replyWithApprovedClipboardText: async (reply) => reply(readText),
-      write: async () => {}
+      replyWithApprovedClipboardText: async (reply) => {
+        reply(readText);
+        return 'granted';
+      },
+      write: async () => 'granted'
     },
     report: (reason) => reports.push(reason),
     reply: (data) => replies.push(data)
@@ -89,11 +88,12 @@ test('clipboard reads reply at the byte limit and report without replying above 
   const atLimitBytes = atob(atLimitPayload);
   expect(atLimitBytes).toHaveLength(maxBytes);
   expect(new TextDecoder().decode(Uint8Array.from(atLimitBytes, (byte) => byte.codePointAt(0) ?? 0))).toBe(readText);
-  expect(reports).toEqual([]);
+  expect(reports).toEqual(['granted']);
 
   readText += 'a';
   expect(new TextEncoder().encode(readText).byteLength).toBe(maxBytes + 1);
   replies.length = 0;
+  reports.length = 0;
   await handle('c;?');
   expect(replies).toEqual([]);
   expect(reports).toEqual(['text-too-large']);
@@ -104,7 +104,7 @@ const askMode = async () => 'ask' as const;
 test('oversized clipboard reads report a protocol failure without sending a reply', async () => {
   await fc.assert(
     fc.asyncProperty(fc.integer({min: maxBytes / 4 + 1, max: maxBytes / 4 + 64}), async (emojiCount) => {
-      const reports: ClipboardProtocolFailure[] = [];
+      const reports: ClipboardDiagnostic[] = [];
       const replies: string[] = [];
       const policy = paneClipboard(
         {

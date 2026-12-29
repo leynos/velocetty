@@ -14,7 +14,7 @@ type Osc52Term = {
     isTermActive: boolean;
     isActiveRootGroup: boolean;
     isSettingsSurfaceActive: boolean;
-    clipboardServices: {
+    clipboardServices: null | {
       limiter: ReturnType<typeof createWindowClipboardConsentLimiter>;
       report: (reason: ClipboardDiagnostic) => void;
     };
@@ -161,28 +161,73 @@ test('Term unmount aborts pending consent before clipboard read or pane reply', 
     }
   }));
 
-test('Term sends the OSC 52 reply only to the requesting pane UID', () =>
+test('Term consumes OSC 52 without clipboard access when no provider is mounted', () =>
   withTermTestHarness(async ({createTermInstance, transportMock}) => {
-    configureAskClipboard(transportMock);
-    const mounted = mountOsc52Term(createTermInstance<Osc52Term>(requestingPaneUid), requestingPaneUid);
+    const term = createTermInstance<Osc52Term>(requestingPaneUid);
+    term.props.clipboardServices = null;
+    const mounted = mountOsc52Term(term, requestingPaneUid);
     try {
-      const pending = mounted.handler()(clipboardReadRequest);
-      const dialog = await waitForDialogOrHandler(pending);
-      const approve = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(
-        (button) => button.textContent === 'Send once'
-      );
-      if (!approve) throw new Error('Missing synthetic clipboard consent action');
-      approve.click();
-      await pending;
-
-      expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([
-        [dataEvent, {uid: requestingPaneUid, data: `\x1B]52;c;${btoa(syntheticClipboardText)}\x1B\\`}]
-      ]);
-      expect(transportMock.invoke).toHaveBeenCalledWith(clipboardReadChannel);
+      for (const request of [clipboardReadRequest, 'c;YQ==']) {
+        expect(await mounted.handler()(request)).toBe(true);
+      }
+      expect(transportMock.invoke).not.toHaveBeenCalled();
+      expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([]);
     } finally {
       mounted.unmount();
     }
   }));
+
+for (const override of [{isTermActive: false}, {isActiveRootGroup: false}, {isSettingsSurfaceActive: true}]) {
+  for (const [mode, request] of [
+    ['ask', clipboardReadRequest],
+    ['write', 'c;YQ==']
+  ] as const) {
+    test(`Term blocks ${mode} when ${JSON.stringify(override)}`, () =>
+      withTermTestHarness(async ({createTermInstance, transportMock}) => {
+        transportMock.invoke.mockImplementation(async (channel: string) =>
+          channel === clipboardModeChannel ? mode : syntheticClipboardText
+        );
+        const term = createTermInstance<Osc52Term>(requestingPaneUid);
+        const mounted = mountOsc52Term(term, requestingPaneUid);
+        try {
+          Object.assign(term.props, override);
+          await mounted.handler()(request);
+          expect(document.querySelector('dialog[data-osc52]')).toBeNull();
+          const channels = transportMock.invoke.mock.calls.map(([channel]) => channel);
+          expect(channels).not.toContain(clipboardReadChannel);
+          expect(channels).not.toContain('clipboard.writeText');
+          expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([]);
+        } finally {
+          mounted.unmount();
+        }
+      }));
+  }
+}
+
+for (const selector of ['c', '']) {
+  test(`Term preserves selector '${selector}' and replies only to the requesting pane UID`, () =>
+    withTermTestHarness(async ({createTermInstance, transportMock}) => {
+      configureAskClipboard(transportMock);
+      const mounted = mountOsc52Term(createTermInstance<Osc52Term>(requestingPaneUid), requestingPaneUid);
+      try {
+        const pending = mounted.handler()(`${selector};?`);
+        const dialog = await waitForDialogOrHandler(pending);
+        const approve = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(
+          (button) => button.textContent === 'Send once'
+        );
+        if (!approve) throw new Error('Missing synthetic clipboard consent action');
+        approve.click();
+        await pending;
+
+        expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([
+          [dataEvent, {uid: requestingPaneUid, data: `\x1B]52;${selector};${btoa(syntheticClipboardText)}\x1B\\`}]
+        ]);
+        expect(transportMock.invoke).toHaveBeenCalledWith(clipboardReadChannel);
+      } finally {
+        mounted.unmount();
+      }
+    }));
+}
 
 test('two Term instances share one injected window consent budget', () =>
   withTermTestHarness(async ({createTermInstance, transportMock}) => {

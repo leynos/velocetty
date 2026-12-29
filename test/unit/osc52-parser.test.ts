@@ -3,7 +3,9 @@ import type {Terminal} from '@xterm/xterm';
 import {expect, test} from 'bun:test';
 
 import {createWindowClipboardConsentLimiter, paneClipboard, type ClipboardMode} from '../../lib/utils/osc52';
-import {createOsc52ProtocolHandler, encodeReply, type ClipboardProtocolFailure} from '../../lib/utils/osc52-protocol';
+import {createOsc52ProtocolHandler, encodeReply} from '../../lib/utils/osc52-protocol';
+import {createTermClipboardHandler} from '../../lib/utils/term-clipboard-handler';
+import type {ClipboardDiagnostic} from '../../lib/utils/osc52-types';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
 test('frames a semantic clipboard read only at the protocol boundary', () => {
@@ -13,7 +15,7 @@ test('frames a semantic clipboard read only at the protocol boundary', () => {
 type ParserHarness = Readonly<{
   writes: string[];
   replies: string[];
-  reports: ClipboardProtocolFailure[];
+  reports: ClipboardDiagnostic[];
   readCount: () => number;
   confirmCount: () => number;
   writeOsc: (request: string) => Promise<void>;
@@ -36,7 +38,7 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
   const terminal: Terminal = new XtermTerminal({cols: 20, rows: 2, allowProposedApi: true});
   const writes: string[] = [];
   const replies: string[] = [];
-  const reports: ClipboardProtocolFailure[] = [];
+  const reports: ClipboardDiagnostic[] = [];
   let reads = 0;
   let confirmations = 0;
   const readMode = async () => mode();
@@ -156,6 +158,31 @@ test('malformed and unsupported requests stop at the protocol boundary', async (
     expect(harness.reports).toEqual(['unsupported-selector', 'empty-payload', 'non-canonical-base64']);
   } finally {
     harness.cleanup();
+  }
+});
+
+test('a throwing diagnostic sink cannot interrupt a composed clipboard handler', async () => {
+  const handler = createTermClipboardHandler({
+    uid: 'session',
+    limiter: createWindowClipboardConsentLimiter(),
+    isActive: () => true,
+    getContainer: () => null,
+    transport: {
+      getMode: async () => 'off',
+      readText: async () => 'unused',
+      writeText: async () => {},
+      sendReply: () => {}
+    },
+    timer: {now: () => 0, schedule: () => () => {}},
+    report: () => {
+      throw new Error('diagnostic sink failed');
+    }
+  });
+
+  try {
+    await expect(handler.handler('c;?')).resolves.toBe(true);
+  } finally {
+    handler.disposable.dispose();
   }
 });
 

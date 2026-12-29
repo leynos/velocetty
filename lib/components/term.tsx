@@ -385,17 +385,13 @@ export default class Term extends React.PureComponent<
     );
   }
 
-  private setupTerminalEventListeners() {
+  private setupClipboardHandler() {
     const {props} = this;
-
-    this.disposableListeners.push(this.term.onTitleChange(props.onTitle));
-
-    this.term.textarea?.addEventListener('focus', props.onActive);
-    this.disposableListeners.push({
-      dispose: () => this.term.textarea?.removeEventListener('focus', this.props.onActive)
-    });
-
-    this.setupDataHandler();
+    if (!props.clipboardServices) {
+      // An unprovided pane must consume both operations without falling through.
+      this.disposableListeners.push(this.term.parser.registerOscHandler(52, () => true));
+      return;
+    }
     const isActive = () =>
       this.props.isTermActive && this.props.isActiveRootGroup && !this.props.isSettingsSurfaceActive;
     const clipboard = createTermClipboardHandler({
@@ -420,6 +416,20 @@ export default class Term extends React.PureComponent<
       }
     });
     this.disposableListeners.push(clipboard.disposable, this.term.parser.registerOscHandler(52, clipboard.handler));
+  }
+
+  private setupTerminalEventListeners() {
+    const {props} = this;
+
+    this.disposableListeners.push(this.term.onTitleChange(props.onTitle));
+
+    this.term.textarea?.addEventListener('focus', props.onActive);
+    this.disposableListeners.push({
+      dispose: () => this.term.textarea?.removeEventListener('focus', this.props.onActive)
+    });
+
+    this.setupDataHandler();
+    this.setupClipboardHandler();
 
     this.term.onBell(() => {
       this.ringBell();

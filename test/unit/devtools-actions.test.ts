@@ -13,3 +13,33 @@ test('no part of a remote write enters either output action history', () => {
   }
   expect(includeDevToolsAction({}, {type: 'SESSION_RESIZE'})).toBe(true);
 });
+
+test('the live reducer alone receives original data and replay cannot recover it', async () => {
+  const {privateHistory} = await import('../../lib/store/devtools-actions');
+  const {applyMiddleware, legacy_createStore: createStore} = await import('redux');
+  const recorded: unknown[] = [];
+  const replay: Array<() => void> = [];
+  const retained: unknown[] = [];
+  const store = createStore(
+    (state = 0, action) => {
+      if (action.type === SESSION_PTY_DATA) retained.push(action);
+      return state;
+    },
+    privateHistory(
+      applyMiddleware(() => (next) => (action) => {
+        recorded.push(action);
+        replay.push(() => {
+          next(action);
+        });
+        return next(action);
+      })
+    )
+  );
+  const original = {type: SESSION_PTY_DATA, uid: 'pane', now: 1, data: 'synthetic'};
+  const projection = {type: SESSION_PTY_DATA, uid: 'pane', now: 1};
+  expect(store.dispatch(original)).toBe(original);
+  expect(recorded).toEqual([projection]);
+  expect(retained[0]).toBe(original);
+  replay[0]?.();
+  expect(retained[1]).toEqual(projection);
+});

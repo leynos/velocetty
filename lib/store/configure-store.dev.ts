@@ -17,7 +17,7 @@ import rootReducer from '../reducers/index';
 import effects from '../utils/effects';
 import * as plugins from '../utils/plugins';
 
-import {includeDevToolsAction, stripOutputForHistory} from './devtools-actions';
+import {includeDevToolsAction, privateHistory} from './devtools-actions';
 import {trackPluginOutputGroups} from './plugin-output-metadata';
 import {createWriteMiddleware, type OutputWiring} from './write-middleware';
 
@@ -27,10 +27,10 @@ const configureStoreForDevelopment = (wiring: OutputWiring, instrument = devTool
     thunk,
     trackPluginOutputGroups(plugins.middleware, wiring),
     writeMiddleware,
-    effects,
-    stripOutputForHistory
+    effects
   );
-  const enhancer: typeof middleware = (next) => middleware(instrument({predicate: includeDevToolsAction})(next));
+  const enhancer: typeof middleware = (next) =>
+    middleware(privateHistory(instrument({predicate: includeDevToolsAction}))(next));
 
   return createStore(rootReducer, undefined, enhancer);
 };

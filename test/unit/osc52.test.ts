@@ -16,17 +16,15 @@ function fixture(
 ) {
   const replies: string[] = [];
   const writes: string[] = [];
-  const diagnostics: ClipboardDiagnostic[] = [];
+  const outcomes: ClipboardDiagnostic[] = [];
   let reads = 0;
   let now = 0;
   const readMode = async () => mode;
-  const report = (reason: ClipboardDiagnostic) => diagnostics.push(reason);
   const pane = paneClipboard(
     {
       mode: readMode,
       now: () => now,
       confirmRead: confirm,
-      report,
       read: async () => {
         reads++;
         return 'synthetic text';
@@ -34,7 +32,6 @@ function fixture(
     },
     {
       mode: readMode,
-      report,
       write: async (text) => {
         writes.push(text);
       }
@@ -43,11 +40,20 @@ function fixture(
   );
   return {
     ...pane,
-    diagnostics,
+    diagnostics: outcomes,
     replies,
     writes,
     reads: () => reads,
-    replyWithApprovedClipboardText: () => pane.replyWithApprovedClipboardText((text) => replies.push(text)),
+    write: async (text: string) => {
+      const outcome = await pane.write(text);
+      outcomes.push(outcome);
+      return outcome;
+    },
+    replyWithApprovedClipboardText: async () => {
+      const outcome = await pane.replyWithApprovedClipboardText((text) => replies.push(text));
+      outcomes.push(outcome);
+      return outcome;
+    },
     advance: () => {
       now += 10_000;
     }
@@ -62,6 +68,7 @@ test('disabled and write-only terminals never return clipboard data', async () =
     expect(pane.writes).toEqual(mode === 'write' ? ['synthetic write'] : []);
     expect(pane.reads()).toBe(0);
     expect(pane.replies).toEqual([]);
+    expect(pane.diagnostics).toEqual([mode === 'write' ? 'granted' : 'mode-denied', 'mode-denied']);
   }
 });
 
@@ -69,7 +76,7 @@ test('an approved query returns plain text only through its supplied reply port'
   const pane = fixture('ask');
   await pane.replyWithApprovedClipboardText();
   expect(pane.replies).toEqual(['synthetic text']);
-  expect(pane.diagnostics).toContain('granted');
+  expect(pane.diagnostics).toEqual(['granted']);
 });
 
 test('only the requesting pane receives an approved reply and prompts are rate limited', async () => {
@@ -86,6 +93,7 @@ test('only the requesting pane receives an approved reply and prompts are rate l
   );
   await Promise.all([first.replyWithApprovedClipboardText(), second.replyWithApprovedClipboardText()]);
   expect(first.replies).toEqual(['synthetic text']);
+  expect(first.diagnostics).toEqual(['granted']);
   expect(prompts).toBe(0);
   expect(second.replies).toEqual([]);
   expect(second.diagnostics).toContain('prompt-rate-limited');
@@ -96,7 +104,8 @@ test('only the requesting pane receives an approved reply and prompts are rate l
   expect(second.reads()).toBe(0);
 });
 
-test('pane disposal cancels pending consent before reading', async () => {
+test('pane disposal cancels the read and starts the shared cooldown', async () => {
+  const limiter = createWindowClipboardConsentLimiter();
   const started = Promise.withResolvers<void>();
   const pane = fixture(
     'ask',
@@ -104,7 +113,8 @@ test('pane disposal cancels pending consent before reading', async () => {
       new Promise((resolve) => {
         signal.addEventListener('abort', () => resolve(true));
         started.resolve();
-      })
+      }),
+    limiter
   );
   const pending = pane.replyWithApprovedClipboardText();
   await started.promise;
@@ -112,6 +122,15 @@ test('pane disposal cancels pending consent before reading', async () => {
   await pending;
   expect(pane.reads()).toBe(0);
   expect(pane.replies).toEqual([]);
+  expect(pane.diagnostics).toEqual(['pane-disposed']);
+
+  const sibling = fixture('ask', async () => true, limiter);
+  await sibling.replyWithApprovedClipboardText();
+  expect(sibling.diagnostics).toContain('prompt-rate-limited');
+  expect(sibling.reads()).toBe(0);
+  sibling.advance();
+  await sibling.replyWithApprovedClipboardText();
+  expect(sibling.replies).toEqual(['synthetic text']);
 });
 
 test('the cooldown starts after consent closes, including slow decisions', async () => {
@@ -129,9 +148,11 @@ test('the cooldown starts after consent closes, including slow decisions', async
   decision.resolve(false);
   await pending;
   await pane.replyWithApprovedClipboardText();
+  expect(pane.diagnostics).toEqual(['prompt-refused', 'prompt-rate-limited']);
   expect(prompts).toBe(1);
   pane.advance();
   await pane.replyWithApprovedClipboardText();
+  expect(pane.diagnostics).toEqual(['prompt-refused', 'prompt-rate-limited', 'prompt-refused']);
   expect(prompts).toBe(2);
 });
 
@@ -169,17 +190,15 @@ for (const action of ['revoke', 'dispose'] as const) {
 }
 
 test('inactive queries do not consume the window budget and failures contain no clipboard text', async () => {
-  const diagnostics: ClipboardDiagnostic[] = [];
+  const outcomes: ClipboardDiagnostic[] = [];
   let active = false;
   let prompts = 0;
   let replies = 0;
-  const report = (reason: ClipboardDiagnostic) => diagnostics.push(reason);
   const pane = paneClipboard(
     {
       mode: askMode,
       isActive: () => active,
       now: () => 0,
-      report,
       confirmRead: async () => {
         prompts++;
         return true;
@@ -191,21 +210,24 @@ test('inactive queries do not consume the window budget and failures contain no 
     {
       mode: askMode,
       isActive: () => active,
-      report,
       write: async () => {}
     },
     createWindowClipboardConsentLimiter()
   );
-  await pane.replyWithApprovedClipboardText(() => {
-    replies++;
-  });
+  outcomes.push(
+    await pane.replyWithApprovedClipboardText(() => {
+      replies++;
+    })
+  );
   expect(prompts).toBe(0);
   active = true;
-  await pane.replyWithApprovedClipboardText(() => {
-    replies++;
-  });
+  outcomes.push(
+    await pane.replyWithApprovedClipboardText(() => {
+      replies++;
+    })
+  );
   expect(prompts).toBe(1);
-  expect(diagnostics).toEqual(['pane-inactive', 'granted', 'port-failure']);
+  expect(outcomes).toEqual(['pane-inactive', 'port-failure']);
   expect(replies).toBe(0);
 });
 

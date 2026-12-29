@@ -32,3 +32,20 @@ mode lookup failure per category. Its `Clipboard IPC` debug entries sample the
 first and every hundredth mode lookup, text read and text write. Each entry
 shows the operation, count and elapsed milliseconds. These diagnostics omit
 clipboard contents, URLs, pane identities, sessions and profile names.
+
+## Renderer diagnostics and history
+
+A renderer owns one consent limiter across its panes. Closing a pane cancels
+its pending prompt and preserves the window's cooldown. A pane mounted without
+a clipboard provider consumes OSC 52 requests without reading or writing. The
+protocol reports one outcome after encoding the reply. A diagnostic failure
+cannot change that outcome.
+
+The development store gives the live reducer the original terminal action.
+Before sending an action to Redux DevTools, the history adapter removes output
+and effect callbacks. Its temporary association with the original action ends
+when synchronous dispatch returns. Replaying history exposes only metadata.
+
+The main process and renderer share the `Osc52Mode` type and validate incoming
+values independently. The packaged main process cannot resolve renderer runtime
+aliases, so both IPC boundaries reject unknown values locally.

@@ -4,7 +4,7 @@ import type {Osc52Mode} from '@shared/types/clipboard';
 
 import {createClipboardPresenter} from './osc52-prompt';
 import {OSC52_PROMPT_TIMEOUT_MS, paneClipboard, type ClipboardConsentLimiter} from './osc52';
-import type {ClipboardDiagnostic} from './osc52-diagnostics';
+import type {ClipboardDiagnostic} from './osc52-types';
 import {createOsc52ProtocolHandler} from './osc52-protocol';
 
 /** Renderer transport capabilities used by one pane's OSC 52 handler. */
@@ -49,27 +49,30 @@ export function createTermClipboardHandler(ports: TermClipboardHandlerPorts): Te
   const uid = asSessionId(ports.uid);
   const mode = () => ports.transport.getMode(uid);
   const confirmRead = createClipboardPresenter(ports.timer, OSC52_PROMPT_TIMEOUT_MS);
-  const report = ports.report;
   const policy = paneClipboard(
     {
       mode,
       now: ports.timer.now,
       isActive: ports.isActive,
-      report,
       confirmRead: (signal) => confirmRead({container: ports.getContainer(), isActive: ports.isActive}, signal),
       read: ports.transport.readText
     },
     {
       mode,
       isActive: ports.isActive,
-      report,
       write: ports.transport.writeText
     },
     ports.limiter
   );
   const handler = createOsc52ProtocolHandler({
     policy,
-    report,
+    report: (reason) => {
+      try {
+        ports.report(reason);
+      } catch {
+        // A diagnostic sink must not change a terminal operation's result.
+      }
+    },
     reply: (data) => ports.transport.sendReply(uid, data)
   });
 
