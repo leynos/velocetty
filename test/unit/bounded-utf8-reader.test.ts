@@ -31,8 +31,8 @@ test('short reads match Node decoding for arbitrary source bytes', () => {
       const shortReads: BoundedReadFileSystem = {
         openSync: fs.openSync,
         closeSync: fs.closeSync,
-        readSync: (descriptor, buffer, offset, length, position) => {
-          const read = fs.readSync(descriptor, buffer, offset, Math.min(length, cut), position);
+        readSync: (descriptor, buffer) => {
+          const read = fs.readSync(descriptor, buffer.subarray(0, cut));
           consumed += read;
           return read;
         }
@@ -62,8 +62,8 @@ test('accepts the exact ceiling and reads only one byte beyond it', () => {
   const counting: BoundedReadFileSystem = {
     openSync: fs.openSync,
     closeSync: fs.closeSync,
-    readSync: (descriptor, buffer, offset, length, position) => {
-      const read = fs.readSync(descriptor, buffer, offset, length, position);
+    readSync: (descriptor, buffer) => {
+      const read = fs.readSync(descriptor, buffer);
       consumed += read;
       return read;
     }
@@ -82,8 +82,8 @@ test('refuses a file that grows past the ceiling during reading', () => {
   const growing: BoundedReadFileSystem = {
     openSync: fs.openSync,
     closeSync: fs.closeSync,
-    readSync: (descriptor, buffer, offset, length, position) => {
-      const read = fs.readSync(descriptor, buffer, offset, Math.min(length, 17), position);
+    readSync: (descriptor, buffer) => {
+      const read = fs.readSync(descriptor, buffer.subarray(0, 17));
       consumed += read;
       if (!hasGrown) {
         fs.appendFileSync(filePath, 'b');
