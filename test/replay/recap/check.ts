@@ -4,9 +4,15 @@ import type {RecapState} from './measure';
 
 type Row = RecapState['rows'][number];
 
+function packed(rgb: number[]) {
+  return rgb[0] * 65_536 + rgb[1] * 256 + rgb[2];
+}
+
 function expectedColour(frame: Frame, x: number, y: number) {
   if (x >= frame.lines[y].length) return {fg: null, bg: null};
-  return {fg: frame.ink * 65_536 + 99 * 256 + 71, bg: 3 * 65_536 + 10 * 256 + 24};
+  const band = y < 6 ? '▘▝▗▖'.indexOf(frame.lines[y].charAt(x)) : 0;
+  const {fg, bg} = frame.colours[band];
+  return {fg: packed(fg), bg: packed(bg)};
 }
 
 function checkCell(frame: Frame, cell: Row['cells'][number], x: number, y: number) {
@@ -24,7 +30,7 @@ function checkRow(row: Row, frame: Frame, y: number) {
 
 function checkCursor(state: RecapState) {
   if (state.baseY !== 0 || state.type !== 'alternate') throw new Error('Unexpected scroll or buffer');
-  if (state.cursorX !== 2 || state.cursorY !== 3) throw new Error('Unexpected cursor');
+  if (state.cursorX !== 2 || state.cursorY !== 8) throw new Error('Unexpected cursor');
 }
 function checkModes(state: RecapState, strict: boolean) {
   if (state.wrapDuringPaint || !state.wrap) throw new Error('Unexpected wrapping mode');
@@ -35,6 +41,6 @@ function checkModes(state: RecapState, strict: boolean) {
 export function checkState(frame: Frame, state: RecapState, strict: boolean) {
   checkCursor(state);
   checkModes(state, strict);
-  if (state.rows.length !== 4) throw new Error('Unexpected viewport height');
+  if (state.rows.length !== frame.lines.length) throw new Error('Unexpected viewport height');
   state.rows.forEach((row, y) => checkRow(row, frame, y));
 }

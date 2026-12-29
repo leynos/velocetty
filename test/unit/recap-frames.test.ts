@@ -1,19 +1,25 @@
 /** @file Pin the offline input independently of the live terminal check. */
 import {createHash} from 'node:crypto';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {verify} from '../replay/recap/verify';
 import {expect, test} from 'bun:test';
 import {recap} from '../replay/recap/frames';
 import {checkState} from '../replay/recap/check';
-import {checkAtomic, delivery} from '../replay/recap/delivery';
+import {checkAtomic, delivery, classify} from '../replay/recap/delivery';
 import fixture from '../replay/recap/fixture.json';
 
 test('synthetic recap brackets, resize and expected narrow caption', () => {
   const frames = recap();
   const bytes = frames.map((frame) => frame.start + frame.end).join('');
   expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-    '5abbda989d55b4f34d53f0b055cbf651d27da50b1683db0b5a71c57ef0205aa8'
+    'aa6125ac83043b6e0ba7f473955154c8bde85980851b3df759cf7095459e9a71'
   );
-  expect(frames[8].lines).toEqual(['▘▝▗▖▘▝▗▖▘▝', '08 12 revi', 'ews', '08']);
-  expect(frames[23].lines.slice(1)).toEqual(['23 03 releases', '', '23']);
+  expect(frames[0].cols).toBe(28);
+  expect(frames[0].lines).toHaveLength(9);
+  expect(frames[0].lines.slice(0, 6).every((line) => line.length === 28)).toBe(true);
+  expect(frames[8].lines.slice(5)).toEqual(['▝▗▖▘▝▗▖▘▝▗', '08 12 revi', 'ews', '08']);
+  expect(frames[23].lines.slice(6)).toEqual(['23 03 releases', '', '23']);
   expect(bytes.split('\x1B[?2026h')).toHaveLength(25);
   expect(bytes.split('\x1B[?7h\x1B[?2026l')).toHaveLength(25);
 });
@@ -40,21 +46,25 @@ test('an intermediate clear is evidence on earlier controls and fails on xterm 6
 
 function checkpoint() {
   const frame = fixture[8];
-  const rows = frame.lines.map((text) => ({
+  const rows = frame.lines.map((text, y) => ({
     wrapped: false,
-    cells: Array.from({length: frame.cols}, (_, x) => ({
-      chars: text.charAt(x),
-      width: 1,
-      fg: x < text.length ? 0x88_63_47 : null,
-      bg: x < text.length ? 199_192 : null
-    }))
+    cells: Array.from({length: frame.cols}, (_, x) => {
+      const band = y < 6 ? (x + y) % 4 : 0;
+      const painted = x < text.length;
+      return {
+        chars: text.charAt(x),
+        width: 1,
+        fg: painted ? 0x88_63_47 + band * (30 * 256 + 12) : null,
+        bg: painted ? 0x03_12_18 + band * (12 * 65_536 + 20) : null
+      };
+    })
   }));
   return {
     rows,
     type: 'alternate',
     baseY: 0,
     cursorX: 2,
-    cursorY: 3,
+    cursorY: 8,
     wrap: true,
     wrapDuringPaint: false,
     synchronized: true,
@@ -62,26 +72,77 @@ function checkpoint() {
   } as const;
 }
 
-test('reject a stale colour outside the first cell and a changed caption', () => {
+test('reject a stale colour in the last quadrant and a changed caption', () => {
   const state = checkpoint();
   checkState(fixture[8], state, true);
-  state.rows[0].cells[9].bg = null;
+  state.rows[5].cells[9].bg = null;
   expect(() => checkState(fixture[8], state, true)).toThrow('RGB');
   const stale = checkpoint();
-  stale.rows[2].cells[0].chars = '?';
+  stale.rows[7].cells[0].chars = '?';
   expect(() => checkState(fixture[8], stale, true)).toThrow('Glyph');
 });
 
-for (const change of [
-  {cursorX: 0},
-  {cursorY: 2},
-  {baseY: 1},
-  {wrap: false},
-  {wrapDuringPaint: true},
-  {released: false},
-  {synchronized: false}
-]) {
+for (const [change, message] of [
+  [{cursorX: 0}, 'Unexpected cursor'],
+  [{cursorY: 2}, 'Unexpected cursor'],
+  [{baseY: 1}, 'Unexpected scroll'],
+  [{wrap: false}, 'Unexpected wrapping'],
+  [{wrapDuringPaint: true}, 'Unexpected wrapping'],
+  [{released: false}, 'Unexpected synchronized'],
+  [{synchronized: false}, 'Unexpected synchronized']
+] as const) {
   test(`reject changed state ${JSON.stringify(change)}`, () => {
-    expect(() => checkState(fixture[8], {...checkpoint(), ...change}, true)).toThrow();
+    expect(() => checkState(fixture[8], {...checkpoint(), ...change}, true)).toThrow(message);
   });
 }
+
+test('earlier controls must leave the unsupported mode off', () => {
+  checkState(fixture[8], {...checkpoint(), synchronized: false}, false);
+  expect(() => checkState(fixture[8], checkpoint(), false)).toThrow('Unexpected synchronized');
+});
+
+test('distinguish an exposed control from a resize, a full image and an unknown image', () => {
+  const reference = [{before: 'resize', after: 'complete', partial: 'resize', control: 'paint', index: 0}];
+  const result = classify(reference, ['resize', 'complete', 'paint', 'other', 'paint']);
+  expect(result.transition).toEqual([0]);
+  expect(result.partial).toEqual([2, 4]);
+  expect(result.unresolved).toEqual([3]);
+  expect(result.matched).toEqual([null, 0, null, null, null]);
+});
+
+test('a rate must restore wrapping, match the backend and verify all frames including the final image', () => {
+  const probe = {actual: 'webgl', revision: '6.0'} as const;
+  const result = {
+    backend: 'webgl' as const,
+    delivered: {missing: [], partial: []},
+    wrapped: true,
+    measured: {states: [checkpoint()]}
+  };
+  const check = (changes: Partial<Parameters<typeof verify>[1]>) =>
+    verify(probe, {...result, ...changes}, [fixture[8]]);
+  check({});
+  expect(() => check({wrapped: false})).toThrow('Wrap not restored');
+  expect(() => check({backend: 'dom'})).toThrow('Renderer changed');
+  expect(() => check({delivered: {missing: [0], partial: []}})).toThrow('Final frame missing');
+  expect(() => check({delivered: {missing: [], partial: [1]}})).toThrow('Exposed a partial');
+  expect(() => check({measured: {states: [{...checkpoint(), cursorY: 1}]}})).toThrow('Unexpected cursor');
+});
+
+test('arbitrary duplicate and unknown callbacks partition the distinct reference images', () => {
+  const sets = fc.uniqueArray(fc.string(), {minLength: 1, maxLength: 32});
+  const captures = fc.array(fc.nat());
+  fc.assert(
+    fc.property(sets, captures, (references, indices) => {
+      const captured = indices.map((i) => references[i % (references.length + 1)] ?? 'unknown');
+      const result = delivery(references, captured);
+      const expected = captured.map((hash) => (references.includes(hash) ? references.indexOf(hash) : null));
+      expect(result.matched).toEqual(expected);
+      const found = new Set(expected.filter((i) => i !== null));
+      expect(result.distinct).toBe(found.size);
+      expect(result.missing).toEqual(references.flatMap((_, i) => (found.has(i) ? [] : [i])));
+      expect(result.distinct + result.missing.length).toBe(references.length);
+      expect(() => delivery([...references, references[0]], captured)).toThrow('Indistinguishable reference frames');
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+}, 30_000);

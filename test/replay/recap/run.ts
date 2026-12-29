@@ -1,104 +1,131 @@
-/** @file Replay a bounded recap on a verified Electron build, separately sampling atomicity and delivery. */
-import {writeFile} from 'node:fs/promises';
-import path from 'node:path';
+/** @file Replay a bounded recap on a verified Electron build, separating atomicity and delivery. */
 import type {Rectangle} from 'electron';
 import {filmstripLaunch, parseProbeArguments, runProbe, type Probe} from '../launch';
 import {detectRenderer} from '../filmstrip-queries';
-import {requireRendererMatch, requiresStrictComparison} from '../filmstrip';
-import {checkState} from './check';
-import {checkAtomic, delivery} from './delivery';
-import type {JsonObject} from '../filmstrip';
+import {requiresStrictComparison} from '../filmstrip';
+import {checkAtomic, classify, type Reference} from './delivery';
 import {rates, recap} from './frames';
 import fixture from './fixture.json';
-import {measure, verifyWrap} from './measure';
-import {collect, sample, screenBounds, subscribe} from './pictures';
+import {measure, probeWrapRestore} from './measure';
+import {collect, openCapture, referenceImage, screenBounds} from './pictures';
+import {evidence} from './evidence';
+import {verify} from './verify';
 
 const frames = recap();
 
-async function seed({page}: Probe) {
-  await page.evaluate(async () => {
-    const {term} = globalThis.__baudProbe;
-    term.reset();
-    term.resize(18, 4);
-    await new Promise<void>((resolve) => term.write('\x1B[?1049h\x1B[?25l', resolve));
-  });
-  await page.waitForTimeout(150);
+function pageDriver({page}: Probe) {
+  return page.evaluateHandle(() => ({
+    term: globalThis.__baudProbe.term,
+    now: () => performance.now(),
+    sleep: (delay: number) => new Promise<void>((resolve) => setTimeout(resolve, delay)),
+    settle: () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  }));
 }
+type Session = {probe: Probe; driver: Awaited<ReturnType<typeof pageDriver>>; writer: ReturnType<typeof evidence>};
 
-async function send({page}: Probe, chunk: string) {
-  await page.evaluate(
-    (data) => new Promise<void>((resolve) => globalThis.__baudProbe.term.write(data, resolve)),
-    chunk
+async function seed({driver, probe}: Session) {
+  await driver.evaluate(
+    async ({term}, {columns, rows}) => {
+      term.reset();
+      term.resize(columns, rows);
+      await new Promise<void>((resolve) => term.write('\x1B[?1049h\x1B[?25l', resolve));
+    },
+    {columns: frames[0].cols, rows: frames[0].lines.length}
   );
+  await probe.page.waitForTimeout(150);
 }
 
-async function report({destination, build, actual}: Probe, name: string, result: JsonObject) {
-  await writeFile(path.join(destination, `${name}.json`), JSON.stringify({build, actual, ...result}, null, 2));
-}
-
-async function references(probe: Probe, rect: Rectangle) {
-  const pictures = [];
-  for (const frame of frames) {
-    await probe.page.evaluate((cols) => globalThis.__baudProbe.term.resize(cols, 4), frame.cols);
-    const before = await sample(probe, rect);
-    await send(probe, frame.start);
-    const partial = await sample(probe, rect);
-    await send(probe, frame.end);
-    const after = await sample(probe, rect);
-    pictures.push({index: frame.index, before, partial, after});
+async function references({probe, driver, writer}: Session, rect: Rectangle) {
+  const pictures: Reference[] = [];
+  const save = async () => writer.saveImage(await referenceImage(probe, rect));
+  const send = (chunk: string) =>
+    driver.evaluate(({term}, data) => new Promise<void>((resolve) => term.write(data, resolve)), chunk);
+  for (const {index, cols, start, end} of frames) {
+    await driver.evaluate(({term}, width) => term.resize(width, term.rows), cols);
+    const before = await save();
+    await send(start);
+    const partial = await save();
+    await send(end);
+    const after = await save();
+    // Paint the same first chunk without synchronization, then restore the completed scene.
+    await send(start.replace('\x1B[?2026h', ''));
+    const control = await save();
+    await send(end.replace('\x1B[?2026l', ''));
+    pictures.push({index, before, partial, after, control});
   }
-  await report(probe, 'references', {pictures});
-  for (const {before, partial, after} of pictures) {
+  await writer.report('references', {pictures});
+  for (const {before, partial, after, control} of pictures) {
     checkAtomic(before, partial, after, requiresStrictComparison(probe.revision));
+    if (control === after || control === before) throw new Error('Indistinguishable split paint control');
   }
-  return pictures.map((picture) => picture.after);
+  return pictures;
 }
 
-type Pass = {rect: Rectangle; reference: string[]; rate: number; round: number};
-async function runRate(probe: Probe, {rect, reference, rate, round}: Pass) {
-  const {page, actual} = probe;
-  await seed(probe);
-  await subscribe(probe, rect);
-  let captured;
+async function captureRate({probe, driver}: Session, rect: Rectangle, rate: number) {
+  const session = await openCapture(probe, rect);
   let measured;
+  let images;
   try {
-    measured = await page.evaluate(measure, {frames, rate});
-    await page.waitForTimeout(200);
+    measured = await probe.page.evaluate(measure, {frames, rate, driver});
+    await probe.page.waitForTimeout(200);
   } finally {
-    captured = await collect(probe);
+    try {
+      images = await session.evaluate(collect);
+    } finally {
+      await session.dispose();
+    }
   }
-  const delivered = delivery(
+  return {measured, images};
+}
+
+type Pass = {rect: Rectangle; reference: Reference[]; rate: number; round: number};
+async function runRate(session: Session, {rect, reference, rate, round}: Pass) {
+  const {probe, driver, writer} = session;
+  await seed(session);
+  const {measured, images} = await captureRate(session, rect, rate);
+  // captureRate awaits collect and disposes its handle before the screen is cleared.
+  const wrapped = await driver.evaluate(probeWrapRestore);
+  const backend = await detectRenderer(probe.page);
+  const captured = await Promise.all(
+    images.map(async ({time, base64}) => ({time, hash: await writer.saveImage(base64)}))
+  );
+  const delivered = classify(
     reference,
     captured.map((frame) => frame.hash)
   );
-  const wrapped = await page.evaluate(verifyWrap);
-  const backend = await detectRenderer(page);
-  await report(probe, `${round}-${rate}`, {...measured, captured, delivered, wrapped, backend});
-  console.log(actual, rate, measured.submitted.length, measured.parsed.length, delivered.distinct);
-  return {measured, delivered, wrapped, backend};
-}
-
-function verify(
-  {actual, revision}: Probe,
-  {measured, delivered, wrapped, backend}: Awaited<ReturnType<typeof runRate>>
-) {
-  requireRendererMatch(actual, backend);
-  if (!wrapped) throw new Error('Wrap not restored');
-  if (delivered.missing.includes(frames.length - 1)) throw new Error('Final frame missing from delivery');
-  for (const [index, frame] of fixture.entries()) {
-    checkState(frame, measured.states[index], requiresStrictComparison(revision));
-  }
+  const result = {measured, delivered, wrapped, backend};
+  await writer.report(`${round}-${rate}`, {...measured, captured, delivered, wrapped, backend});
+  return result;
 }
 
 async function run(probe: Probe) {
-  await seed(probe);
-  const rect = await screenBounds(probe);
-  const reference = await references(probe, rect);
-  const results = [];
-  for (let round = 0; round < probe.rounds; round++) {
-    for (const rate of rates) results.push(await runRate(probe, {rect, reference, rate, round}));
+  const driver = await pageDriver(probe);
+  const session = {probe, driver, writer: evidence(probe)};
+  try {
+    await seed(session);
+    const rect = await screenBounds(probe);
+    const reference = await references(session, rect);
+    const results = [];
+    for (let round = 0; round < probe.rounds; round++) {
+      for (const rate of rates) {
+        const result = await runRate(session, {rect, reference, rate, round});
+        results.push(result);
+        const {measured, delivered} = result;
+        console.log(
+          probe.actual,
+          rate,
+          measured.submitted.length,
+          measured.parsed.length,
+          delivered.distinct,
+          delivered.partial.length,
+          delivered.unresolved.length
+        );
+      }
+    }
+    for (const result of results) verify(probe, result, fixture);
+  } finally {
+    await driver.dispose();
   }
-  for (const result of results) verify(probe, result);
 }
 
 await runProbe(parseProbeArguments(process.argv.slice(2)), run, filmstripLaunch);

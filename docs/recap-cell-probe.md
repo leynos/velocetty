@@ -14,14 +14,28 @@ Render time affects pacing measurements only.
 ## Run the offline workload
 
 The [offline fixture](../test/replay/recap/fixture.json) contains 24 frames.
-Each records its two input chunks, viewport width, four expected lines and
-foreground red channel. The green and blue channels are 99 and 71. All painted
-cells use background RGB (3, 10, 24). The unit test checks the generated frames
-against the entire fixture and pins SHA-256
-`5abbda989d55b4f34d53f0b055cbf651d27da50b1683db0b5a71c57ef0205aa8` over the
-concatenated UTF-8 input. The synthetic generator replaces the upstream player
-and media decoder. It directly writes quadrant cells and captions to the
-mounted terminal with a quiet shell.
+Each records two input chunks, a viewport width, nine expected lines and four
+foreground/background RGB pairs. The pairs correspond to ▘, ▝, ▗ and ▖ in that
+order. Captions and the time stamp use the first pair. The unit test checks the
+generated frames against the entire fixture and pins SHA-256
+`aa6125ac83043b6e0ba7f473955154c8bde85980851b3df759cf7095459e9a71` over the
+concatenated UTF-8 input.
+
+The opening and closing scenes fit the pinned player's 28 × 9 minimum. The
+middle scene deliberately forces the cell path at 10 × 9, below that limit. The
+generator clears the entire display on every frame and paints six rows of
+quadrants with an explicit foreground and background change per cell. It uses a
+rotating synthetic palette and absolute row positions. It omits the media
+decoder, image quantization, adaptive layout and incremental drawing.
+
+The quiet shell keeps the mounted terminal available. This replay calls
+`term.write` directly. Its timings exclude the synthetic PTY driver in
+[#342](https://github.com/leynos/velocetty/issues/342), IPC and application
+output acknowledgements. Every recap update ends normally. For the separate
+[#350](https://github.com/leynos/velocetty/issues/350) recovery checks, see the
+[abandoned update results](https://github.com/leynos/velocetty/blob/8f73e15bdb2c3a824f688b3fa5aacdd8c96161ac/docs/abandoned-update.md#packaged-linux-observations)
+in [PR #404](https://github.com/leynos/velocetty/pull/404). They cover delayed
+and withheld terminators, hidden and restored terminals and process exit.
 
 Follow the [filmstrip setup](synchronized-filmstrip.md). From the worktree
 root, set `APP` to the absolute path of a packaged executable and `OUT` to a
@@ -30,23 +44,23 @@ loaded application, records the artefact digest and verifies both the xterm
 generation and the active renderer.
 
 ```bash
-bun test --isolate test/unit/recap-frames.test.ts
+bun test --isolate test/unit/recap*.test.ts
 unset WAYLAND_DISPLAY
 xvfb-run -a bun test/replay/recap/run.ts "$OUT" packaged "$APP" webgl 6.0
 ```
 
-Repeat with DOM on 6.0 and Canvas and WebGL on 5.3 and 5.5, using the matching
-build and fresh output for each run. Supply renderer names in lower case. Each
-invocation runs at 15, 30 and 60 frames per second and once without a pacing
-timer. Append `--stress` for ten rounds of those four passes.
+Repeat with DOM on 6.0, Canvas and WebGL on 5.3, and Canvas, DOM and WebGL on
+5.5. Use matching builds and fresh output for each run. Supply renderer names
+in lower case. Each invocation runs at 15, 30 and 60 frames per second and once
+without a pacing timer. Append `--stress` for ten rounds of those four passes.
 
 ## Read the evidence
 
 The probe enters the alternate screen, hides the cursor and disables wrapping
-during the paint. The middle eight frames narrow from 18 columns to ten,
-splitting the review caption. The final eight return to 18 columns. Each
+during the paint. The middle eight frames narrow from 28 columns to ten,
+splitting the review caption. The final eight return to 28 columns. Each
 completed frame must match the fixture's cell contents, widths, RGB values, row
-boundaries and cursor at column three of row four. The probe checks the buffer
+boundaries and cursor at column three of row nine. The probe checks the buffer
 and scroll offset, and writes past the last column after each pass to verify
 that wrapping works again.
 
@@ -54,19 +68,25 @@ A separate untimed pass saves `references.json` and terminal pictures before,
 inside and after each DEC 2026 update. On xterm 6.0, the intermediate picture
 must equal the previous picture and the final one must change. On earlier
 versions, the intermediate picture records the behaviour of the control. The
-wide crop stays fixed during the narrow scene. Each PNG filename is its hash.
+wide crop stays fixed during the narrow scene. Each PNG filename is its hash. A
+second paint without the brackets produces a `control` image for each
+interrupted frame. This must differ from both the start and completed images.
 
-The per-rate report, such as `0-30.json`, separates three observations:
+Each per-rate report, such as `0-30.json`, separates three observations.
 
 - `submitted` and `parsed` record the time of each write and parser callback.
   Each scheduled frame has two writes.
 - `renders` records xterm render notifications and the parser stamp at that
   instant. Notifications may repeat or combine multiple writes.
-- `captured` records Electron frame subscription callbacks. `delivered` matches
-  the captured images to the 24 completed references. Repeated matches count
-  once towards `distinct`, and an unmatched capture has a null index. Inspect
-  the corresponding images before attributing an unmatched sample to a partial
-  update. The last frame must be delivered at every rate.
+- `captured` records Electron frame subscription callbacks. `delivered.matched`
+  gives the completed reference index or null for each callback. Repeated
+  matches count once towards `distinct`. Every rate must deliver the last frame.
+
+For null matches, `transition`, `partial` and `unresolved` contain zero-based
+indices into `captured`. A transition matches a pre-update image, including the
+scene after resize. A partial matches an unbracketed split control and fails
+the 6.0 check. Inspect each unresolved PNG for other visible artefacts before
+drawing conclusions about atomic presentation.
 
 The subscription and parser clocks each start at their own observation point.
 Frame capture adds overhead. Results describe sampled Electron output and
@@ -77,17 +97,32 @@ classifying a regression.
 ## Packaged observations
 
 On Linux Xvfb with software rendering, all seven configurations delivered 48
-parser callbacks for 48 submissions at each rate. The table counts distinct
-matching Electron images out of 24 expected scenes. Each cell is one run on a
-shared host. These counts do not measure physical display refreshes or
-establish a performance ranking.
+parser callbacks for 48 submissions at each rate. The four rate columns count
+distinct completed images out of 24 per pass. The last column counts all
+callbacks matching a split control across the four passes. These single runs on
+a shared host cannot establish a performance ranking.
 
-| xterm.js | Renderer | 15 fps | 30 fps | 60 fps | Unpaced |
-| -------- | -------- | -----: | -----: | -----: | ------: |
-| 5.3      | Canvas   | 12     | 22     | 11     | 4       |
-| 5.3      | WebGL    | 22     | 23     | 12     | 5       |
-| 5.5      | Canvas   | 22     | 22     | 11     | 4       |
-| 5.5      | DOM      | 3      | 3      | 13     | 3       |
-| 5.5      | WebGL    | 4      | 17     | 11     | 4       |
-| 6.0      | DOM      | 22     | 24     | 3      | 3       |
-| 6.0      | WebGL    | 22     | 24     | 13     | 3       |
+| xterm.js | Renderer | 15 fps | 30 fps | 60 fps | Unpaced | Split matches |
+| -------- | -------- | -----: | -----: | -----: | ------: | ------------: |
+| 5.3      | Canvas   | 3      | 22     | 11     | 4       | 23            |
+| 5.3      | WebGL    | 22     | 4      | 3      | 3       | 30            |
+| 5.5      | Canvas   | 22     | 6      | 2      | 4       | 29            |
+| 5.5      | DOM      | 21     | 23     | 11     | 5       | 7             |
+| 5.5      | WebGL    | 21     | 22     | 11     | 5       | 3             |
+| 6.0      | DOM      | 22     | 24     | 11     | 4       | 0             |
+| 6.0      | WebGL    | 23     | 24     | 11     | 3       | 0             |
+
+In the untimed pass, both 6.0 renderers held the previous image for all 24
+updates. Every 5.x configuration changed its image during all 24 updates. The
+[capture index](evidence/issue-352/observations.json) records the build
+digests, rate counts, control matches and manual inspection of every unresolved
+callback. A rate of zero denotes the unpaced pass.
+
+All 32 unresolved callbacks came from WebGL. Of these, 27 showed blank crops at
+startup or around a resize. Five initial callbacks showed coloured backgrounds
+without foreground glyphs. These are visibly incomplete images. They occurred
+on 5.3, 5.5 and 6.0, including 6.0 at 15 and 30 fps. The captures alone cannot
+identify the cause or establish a migration regression. In particular, the 6.0
+[background-only image](evidence/issue-352/background-only-833ee9eb.png)
+differs from both the [split paint](evidence/issue-352/6.0-webgl-split.png) and
+the [completed frame](evidence/issue-352/6.0-webgl-completed.png).

@@ -2207,10 +2207,13 @@ include the capture intervals and hashes used to verify the archived images.
 The [synthetic recap probe](recap-cell-probe.md) reuses this launcher. In
 `test/replay/recap/`, `frames.ts` generates the offline fixture's split writes.
 `measure.ts` samples parser state and `check.ts` validates the cells.
-`pictures.ts` captures Electron frames independently. `delivery.ts` compares
-their hashes and checks atomic updates. `run.ts` runs all four rates and writes
-evidence. Run `bun test --isolate test/unit/recap-frames.test.ts` for the
-fixture and negative controls without Electron.
+`pictures.ts` captures Electron frames independently. `delivery.ts` classifies
+hashes against completed, pre-update and unbracketed control images. Inspect
+unresolved captures manually. `run.ts` drives all four rates using direct
+terminal writes, saves reports and images through `evidence.ts`, then calls
+`verify.ts` to check each pass. Run
+`bun test --isolate test/unit/recap*.test.ts` for the fixture, capture
+boundaries and negative controls without Electron.
 
 ### End-to-end (E2E) tests (layered strategy)
 
