@@ -24,6 +24,26 @@ test('credit belongs to the receiving session and cannot be returned twice', () 
   expect(received).toHaveLength(4);
 });
 
+test('replay output respects available credit and resumes after credit returns', () => {
+  const host = replayHost();
+  const outputs: Uint8Array[] = [];
+  host.subscribe((event) => {
+    if (event.type === 'data') outputs.push(event.bytes);
+  });
+  host.send({type: 'open', session: 'A', size: {cols: 80, rows: 24}});
+  const openingOutput = outputs.at(0);
+  if (!openingOutput) throw new Error('opening the replay session did not emit its rows');
+
+  expect(() => host.send({type: 'input', session: 'A', bytes: new Uint8Array(65_536)})).toThrow(
+    'Outside replay credit'
+  );
+  expect(outputs).toEqual([openingOutput]);
+
+  host.send({type: 'credit', session: 'A', bytes: openingOutput.length});
+  host.send({type: 'input', session: 'A', bytes: new Uint8Array([65])});
+  expect(outputs.map(({length}) => length)).toEqual([openingOutput.length, 1]);
+});
+
 test('dimensions are positive safe integers at open and resize', () => {
   for (const invalid of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
     for (const size of [

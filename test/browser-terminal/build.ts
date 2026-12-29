@@ -1,4 +1,10 @@
-/** @file Run with bun test/browser-terminal/build.ts for a static offline fixture. */
+/**
+ * @file Builds the static browser terminal fixture in target/browser-terminal-v1.
+ *
+ * `check.ts` loads this output in Chromium, and `electron.mjs` loads the same
+ * files in an isolated Electron window. Set `XTERM_SCOPED_ROOT` to resolve the
+ * optional scoped xterm packages from another installed worktree.
+ */
 import {scopedPackages} from './scoped';
 const scopedRoot = process.env.XTERM_SCOPED_ROOT;
 export const outdir = 'target/browser-terminal-v1';

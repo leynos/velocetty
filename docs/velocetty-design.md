@@ -193,6 +193,11 @@ keymaps/menus.[^techspec]
 - Transport: typed RPC over Electron IPC (`app/rpc.ts`,
   `lib/utils/rpc.ts`).[^techspec]
 
+- Browser terminal fixture: `BrowserTerminalHost` in
+  `lib/transport/browser-terminal.ts` is a browser-safe host port used by the
+  offline fixture. It is separate from the production Electron RPC path and
+  does not establish a remote-browser runtime.
+
 - Config: file-based JSON with schema validation and hot reload
   (`app/config/`).[^techspec]
 

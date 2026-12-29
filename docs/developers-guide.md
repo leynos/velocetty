@@ -159,6 +159,21 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
 - Track progress against `lib/TRANSPORT_MIGRATION_MAP.md` and keep all
   transport-facing command and bootstrap-path follow-ups visible before any PR.
 
+### Browser terminal fixture
+
+The browser-safe `BrowserTerminalHost`, `TerminalRequest` and `HostEvent` types
+are exported through `lib/transport`. Browser bundles use this contract without
+importing Node, Electron, privileged plug-in or Tauri modules. The offline
+fixture's replay host demonstrates the contract; it is not wired into the
+production Electron entry point.
+
+Build the static fixture with `bun test/browser-terminal/build.ts`. It writes
+`target/browser-terminal-v1`, which the browser check and isolated Electron
+launcher both load. Set `XTERM_SCOPED_ROOT` to resolve scoped xterm packages
+from another installed worktree; leave it unset for the pinned legacy build.
+The fixture setup and manual browser comparison are in the
+[browser terminal fixture guide](browser-terminal-fixture.md).
+
 Package-local build checks are available via:
 
 - `bun run build:shared`
