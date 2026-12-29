@@ -120,20 +120,27 @@ Every backend must retain three ordered records per pane and support selection.
 
 ### Distinguish recency from insertion order
 
-Before `final`, the WebGL replay waits up to five seconds for the third pane's
-next eligible retry. A temporary receiver lets the visibility and cooldown
-checks run without replacing either live method. On builds that check capacity
-before acquisition, the probe observes `retryWebGLRenderer` directly. For that
-method and for an explicit retry intent, `recency.passive` records whether the
-retry attached an add-on or claimed a slot. Either outcome fails the test. The
-eviction check makes a separate explicit request. In that renderer turn, the
-probe releases and reinserts owner B, refreshes owner A through the mounted
-visibility method, then explicitly requests a slot for C. A was inserted
-earlier and refreshed later. First-in, first-out eviction would discard A. The
+Before `final`, the WebGL replay waits up to five seconds for three eligible
+participants. It captures the shared pool through an attached owner, then
+checks whether the waiting pane exposes a pending retry policy. When the retry
+state and method are available and the pool is full, it calls the public
+visibility synchronization method once before applying explicit recency
+pressure. `recency.passive` records whether that observation was supported and
+attempted, why it was skipped when applicable, and whether it attached a
+renderer or claimed a slot. An observed retry that acquires at full capacity
+fails the replay. Builds without the retry coordinator, and builds with no
+pending retry, record those outcomes without assuming that they wait passively.
+
+The eviction check then makes a separate explicit request. In that renderer
+turn, the probe releases and reinserts owner B, refreshes owner A through the
+mounted visibility method, then requests a slot for C. A was inserted earlier
+and refreshed later. First-in, first-out eviction would discard A. The
 `recency` evidence must instead show A and C in both the pool and the attached
 renderers. The probe selects the three participants and applies pressure in one
-renderer turn so a scheduled retry cannot invalidate the observation. A unit
-test runs the same challenge with a deliberately incorrect eviction policy.
+renderer turn so a scheduled retry cannot invalidate the observation. Unit
+tests cover the passive retry, the optional retry/request intent, and a request
+routed through the passive path as a negative control. Another unit test runs
+the recency challenge with a deliberately incorrect eviction policy.
 
 ### Check closed resources
 

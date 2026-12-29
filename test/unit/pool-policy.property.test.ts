@@ -14,7 +14,7 @@ import {forceRecencyChallenge, verifyRecency} from '../replay/pool-recency';
 import {inspectReleased, retainClosing, verifyPendingClose} from '../replay/pool-cleanup';
 import {removedDuringUnmount, watchUnmount} from '../replay/pool-retry';
 import type {Mounted} from '../replay/pool-mounted';
-import type {RendererRequestPorts} from '../replay/pool-instrumentation';
+import {installPaneInstrumentation, type RendererRequestPorts} from '../replay/pool-instrumentation';
 
 const propertyOptions = {numRuns: fastCheckRunCount(), seed: 349_401};
 type Operation = 'retry' | 'request' | 'release-A' | 'release-B';
@@ -31,12 +31,12 @@ function requestPorts(pool: ReturnType<typeof environment>['pool'], calls: strin
   return {
     requestRetry(owner) {
       calls.push(`retry:${owner.props.uid}`);
-      if (!owner.webglAddon && pool.size < pool.maxContexts) owner.ensureWebGLRenderer(pool);
+      if (!owner.webglAddon && pool.size < pool.maxContexts) owner.ensureWebGLRenderer(pool, 'retry');
       return pool;
     },
     requestAcquisition(owner, slots) {
       calls.push(`request:${owner.props.uid}`);
-      owner.ensureWebGLRenderer(slots);
+      owner.ensureWebGLRenderer(slots, 'request');
     },
     detach(owner) {
       calls.push(`detach:${owner.props.uid}`);
@@ -56,6 +56,35 @@ function assertPoolMatchesAttachments(mounted: Mounted[], pool: ReturnType<typeo
   return state;
 }
 
+function applyRetry(
+  contender: Mounted,
+  mounted: Mounted[],
+  before: Snapshot,
+  pool: ReturnType<typeof environment>['pool'],
+  ports: RendererRequestPorts
+) {
+  ports.requestRetry(contender);
+  if (before.members.length === pool.maxContexts && !before.members.includes('C')) {
+    expect(assertPoolMatchesAttachments(mounted, pool)).toEqual(before);
+  }
+}
+
+function applyRequest(contender: Mounted, pool: ReturnType<typeof environment>['pool'], ports: RendererRequestPorts) {
+  ports.requestAcquisition(contender, pool);
+  expect(pool.has('C')).toBe(true);
+}
+
+function applyRelease(
+  operation: Extract<Operation, 'release-A' | 'release-B'>,
+  mounted: Mounted[],
+  ports: RendererRequestPorts
+) {
+  const uid = operation === 'release-A' ? 'A' : 'B';
+  const owner = mounted.find((pane) => pane.props.uid === uid);
+  if (!owner) throw new Error('Missing releasable owner');
+  ports.detach(owner);
+}
+
 function applyGeneratedOperation(
   operation: Operation,
   mounted: Mounted[],
@@ -65,19 +94,20 @@ function applyGeneratedOperation(
   const contender = mounted.find((pane) => pane.props.uid === 'C');
   if (!contender) throw new Error('Missing retry candidate');
   const before = assertPoolMatchesAttachments(mounted, pool);
-  if (operation === 'retry') {
-    ports.requestRetry(contender);
-    if (before.members.length === pool.maxContexts && !before.members.includes('C')) {
-      expect(assertPoolMatchesAttachments(mounted, pool)).toEqual(before);
+  switch (operation) {
+    case 'retry': {
+      applyRetry(contender, mounted, before, pool, ports);
+      break;
     }
-  } else if (operation === 'request') {
-    ports.requestAcquisition(contender, pool);
-    expect(pool.has('C')).toBe(true);
-  } else {
-    const uid = operation === 'release-A' ? 'A' : 'B';
-    const owner = mounted.find((pane) => pane.props.uid === uid);
-    if (!owner) throw new Error('Missing releasable owner');
-    ports.detach(owner);
+    case 'request': {
+      applyRequest(contender, pool, ports);
+      break;
+    }
+    case 'release-A':
+    case 'release-B': {
+      applyRelease(operation, mounted, ports);
+      break;
+    }
   }
   assertPoolMatchesAttachments(mounted, pool);
 }
@@ -101,19 +131,28 @@ function verifyRecencyOrder(uids: string[]) {
   });
   if (mounted.length !== uids.length) throw new Error('Generated an unknown pane');
   const calls: string[] = [];
-  const result = forceRecencyChallenge(mounted, {ports: requestPorts(pool, calls), read: () => ({pool})});
-  if (!result) throw new Error('Missing eligible retry');
-  verifyRecency(result);
-  expect(result.members).toContain(result.refreshed);
-  expect(result.members).toContain(result.contender);
-  expect(result.members).not.toContain(result.newest);
-  expect(calls).toEqual([
-    `synchronize:${result.newest}`,
-    `detach:${result.newest}`,
-    `request:${result.newest}`,
-    `synchronize:${result.refreshed}`,
-    `request:${result.contender}`
-  ]);
+  const observer = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
+  try {
+    const result = forceRecencyChallenge(mounted, {
+      ports: requestPorts(pool, calls),
+      read: () => ({pool}),
+      observePassiveRetry: observer.observePassiveRetry
+    });
+    if (!result) throw new Error('Missing eligible retry');
+    verifyRecency(result);
+    expect(result.members).toContain(result.refreshed);
+    expect(result.members).toContain(result.contender);
+    expect(result.members).not.toContain(result.newest);
+    expect(calls).toEqual([
+      `synchronize:${result.newest}`,
+      `detach:${result.newest}`,
+      `request:${result.newest}`,
+      `synchronize:${result.refreshed}`,
+      `request:${result.contender}`
+    ]);
+  } finally {
+    observer.stop();
+  }
 }
 
 type RetryStep = {kind: 'context-loss'} | {kind: 'cooldown-expiry'; elapsed: number} | {kind: 'retry'};
@@ -156,12 +195,12 @@ function retryHistoryFixture(uid: string): RetryHistoryFixture {
       if (timer === null || now < owner.webglLastFailureAt + owner.webglCooldownMs) return null;
       activeTimers.delete(timer);
       owner.webglRetryTimer = null;
-      owner.ensureWebGLRenderer(pool);
+      owner.ensureWebGLRenderer(pool, 'retry');
       owner.webglFailureCount = 0;
       return pool;
     },
     requestAcquisition(owner, slots) {
-      owner.ensureWebGLRenderer(slots);
+      owner.ensureWebGLRenderer(slots, 'request');
     },
     detach: (owner) => owner.detachWebGLRenderer(),
     synchronize: (owner) => owner.syncRendererForVisibility()

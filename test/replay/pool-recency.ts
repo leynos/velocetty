@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
-import {installPaneInstrumentation, type PaneInstrumentationOptions} from './pool-instrumentation';
+import {installPaneInstrumentation, type PaneInstrumentationOptions, type PassiveRetry} from './pool-instrumentation';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 
 export type Recency = {
@@ -18,11 +18,12 @@ export type Recency = {
   contender: string;
   released: boolean;
   reinserted: boolean;
+  passive: PassiveRetry;
   members: string[];
   attached: string[];
 };
 
-type InstrumentedPorts = Pick<ReturnType<typeof installPaneInstrumentation>, 'ports'> & {
+type InstrumentedPorts = Pick<ReturnType<typeof installPaneInstrumentation>, 'ports' | 'observePassiveRetry'> & {
   read: () => {pool: Pool | null};
 };
 
@@ -57,6 +58,8 @@ export function forceRecencyChallenge(mounted: Mounted[], instrumented: Instrume
   const pool = capturePool(newer);
   if (!pool) return;
 
+  const passive = instrumented.observePassiveRetry(contender, pool);
+
   injected.detach(newer);
   const released = !pool.has(newer.props.uid);
   injected.requestAcquisition(newer, pool);
@@ -69,9 +72,20 @@ export function forceRecencyChallenge(mounted: Mounted[], instrumented: Instrume
     contender: contender.props.uid,
     released,
     reinserted,
+    passive,
     members: ownerIds((pane) => pool.has(pane.props.uid)),
     attached: ownerIds((pane) => Boolean(pane.webglAddon))
   };
+}
+
+/** Example: an observed passive retry must not own an attached renderer or slot. */
+export function verifyPassiveRetry(passive: PassiveRetry) {
+  if (!passive.attempted) return;
+  assert.deepEqual(
+    {attached: passive.attached, member: passive.member},
+    {attached: false, member: false},
+    'Passive retry claimed a slot while capacity was full'
+  );
 }
 
 function poolCaptureUid(mounted: Mounted[]) {
@@ -111,6 +125,7 @@ export async function runRecencyChallenge(page: Page, timeoutMs: number) {
 
 /** For example, FIFO would drop the refreshed owner and leave the newest insertion in the pool. */
 export function verifyRecency(result: Recency) {
+  verifyPassiveRetry(result.passive);
   assert.ok(result.released, 'Could not release newer owner');
   assert.ok(result.reinserted, 'Could not reinsert newer owner');
   const expected = [result.refreshed, result.contender].toSorted();

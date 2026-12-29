@@ -20,6 +20,14 @@ export type PaneInstrumentationState = {
   pendingAtUnmount: boolean;
 };
 
+export type PassiveRetry = Readonly<{
+  supported: boolean;
+  attempted: boolean;
+  attached: boolean;
+  member: boolean;
+  reason: 'observed' | 'no-pending-retry' | 'pool-not-full' | 'retry-policy-unavailable';
+}>;
+
 export type RendererRequestPorts = {
   requestRetry: (owner: Mounted) => Pool | null;
   requestAcquisition: (owner: Mounted, pool: Pool) => void;
@@ -49,11 +57,11 @@ export function installPaneInstrumentation(mounted: Mounted[], options: PaneInst
   }
   if (request.kind === 'acquisition') {
     const ensure = target.ensureWebGLRenderer;
-    target.ensureWebGLRenderer = function (pool) {
+    target.ensureWebGLRenderer = function (pool, intent) {
       const detached = !target.webglAddon;
       const failedAt = target.webglLastFailureAt;
       const acquiredAt = now();
-      ensure.call(this, pool);
+      ensure.call(this, pool, intent);
       if (detached && target.webglAddon) state.acquisition ??= {uid: target.props.uid, failedAt, acquiredAt};
     };
   }
@@ -80,6 +88,29 @@ export function installPaneInstrumentation(mounted: Mounted[], options: PaneInst
     else Reflect.deleteProperty(target, method);
   }
 
+  // Playwright serializes this installer into the page, so keep the callback
+  // self-contained instead of closing over the module-level unit-test helper.
+  function observePassiveRetry(contender: Mounted, pool: Pool): PassiveRetry {
+    if (!active) throw new Error('Cannot observe a retry after instrumentation is stopped');
+    const attached = Boolean(contender.webglAddon);
+    const member = pool.has(contender.props.uid);
+    const state = contender.webglRetryState;
+    const supported = Boolean(contender.retryWebGLRenderer && state);
+    if (!supported || !state)
+      return {supported: false, attempted: false, attached, member, reason: 'retry-policy-unavailable'};
+    if (!state.pending) return {supported, attempted: false, attached, member, reason: 'no-pending-retry'};
+    if (pool.size < pool.maxContexts) return {supported, attempted: false, attached, member, reason: 'pool-not-full'};
+
+    contender.syncRendererForVisibility();
+    return {
+      supported,
+      attempted: true,
+      attached: Boolean(contender.webglAddon),
+      member: pool.has(contender.props.uid),
+      reason: 'observed'
+    };
+  }
+
   const ports: RendererRequestPorts = {
     requestRetry(owner) {
       if (request.kind !== 'capture-pool' || owner.props.uid !== target.props.uid)
@@ -89,12 +120,12 @@ export function installPaneInstrumentation(mounted: Mounted[], options: PaneInst
       return state.pool;
     },
     requestAcquisition: (owner, pool) => {
-      if (request.kind === 'capture-pool' && owner.props.uid === target.props.uid) ensure.call(owner, pool);
-      else owner.ensureWebGLRenderer(pool);
+      if (request.kind === 'capture-pool' && owner.props.uid === target.props.uid) ensure.call(owner, pool, 'request');
+      else owner.ensureWebGLRenderer(pool, 'request');
     },
     detach: (owner) => owner.detachWebGLRenderer(),
     synchronize: (owner) => owner.syncRendererForVisibility()
   };
 
-  return {uid: target.props.uid, ports, read: () => ({...state}), stop: restore};
+  return {uid: target.props.uid, ports, read: () => ({...state}), observePassiveRetry, stop: restore};
 }

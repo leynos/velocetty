@@ -6,10 +6,11 @@
  */
 import type {Page} from 'playwright';
 
-export type Pool = {has: (uid: string) => boolean};
+export type Pool = {has: (uid: string) => boolean; maxContexts: number; size: number};
 export type Mounted = {
   componentWillUnmount(): void;
-  ensureWebGLRenderer(pool: Pool): void;
+  ensureWebGLRenderer(pool: Pool, intent?: 'request' | 'retry'): void;
+  retryWebGLRenderer?(pool: Pool): void;
   syncRendererForVisibility(): void;
   detachWebGLRenderer(): void;
   props: {uid: string; webGLRendererMaxContexts: number};
@@ -33,6 +34,7 @@ export type Mounted = {
   webglLastFailureAt: number;
   webglCooldownMs: number;
   webglRetryTimer: number | null;
+  webglRetryState?: {pending: boolean};
   isPaneVisible: () => boolean;
   canUseWebGLRenderer: () => boolean;
 };

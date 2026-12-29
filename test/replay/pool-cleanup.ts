@@ -65,6 +65,14 @@ type RetainedCloseRequest = {
   pending: boolean;
   inspect: JSHandle<ReturnType<typeof retainClosing>>;
 };
+type InspectRetainedPaneRequest = {
+  page: Page;
+  mounted: JSHandle<Mounted[]>;
+  uid: string;
+  close: () => Promise<void>;
+  pending: boolean;
+  pools: JSHandle<(Pool | null)[]>;
+};
 
 /** Example: a timer that fires between keyboard input and unmount cannot pass as cancelled. */
 export function verifyPendingClose(state: Cleanup) {
@@ -130,16 +138,20 @@ export async function closeAndInspectPane(
   try {
     const pools = await capturePoolHandle(mounted);
     try {
-      const inspect = await mounted.evaluateHandle(retainClosing, {uid, pools});
-      try {
-        return await closeAndInspectRetainedPane({page, mounted, close, pending, inspect});
-      } finally {
-        await inspect.dispose();
-      }
+      return await inspectRetainedPane({page, mounted, uid, close, pending, pools});
     } finally {
       await pools.dispose();
     }
   } finally {
     await mounted.dispose();
+  }
+}
+
+async function inspectRetainedPane({page, mounted, uid, close, pending, pools}: InspectRetainedPaneRequest) {
+  const inspect = await mounted.evaluateHandle(retainClosing, {uid, pools});
+  try {
+    return await closeAndInspectRetainedPane({page, mounted, close, pending, inspect});
+  } finally {
+    await inspect.dispose();
   }
 }
