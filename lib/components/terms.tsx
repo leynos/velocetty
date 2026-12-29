@@ -73,17 +73,6 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     this.terms[uid] = term;
   }
 
-  componentDidMount() {
-    globalThis.addEventListener('contextmenu', () => {
-      const selection = globalThis.getSelection()?.toString() ?? '';
-      const activeTerm = this.getActiveTerm();
-      if (!activeTerm) {
-        return;
-      }
-      this.props.onContextMenu(activeTerm.props.uid, selection);
-    });
-  }
-
   componentDidUpdate(prevProps: TermsProps) {
     for (const uid in prevProps.sessions) {
       if (!this.props.sessions[uid]) {

@@ -40,6 +40,7 @@ import updater from '../updater';
 import {setRendererType, unsetRendererType} from '../utils/renderer-utils';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
+import {readPaneMenu} from './pane-menu';
 import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
@@ -59,14 +60,16 @@ function registerLinkHandlers(
     }
   );
   rpc.on('open external', ({url}) => links.openExternal({url}));
-  rpc.on('open context menu', ({selection, link}) => {
+  rpc.on('open context menu', (request) => {
+    const {selection} = request;
+    const link = 'link' in request ? request.link : undefined;
+    const {sendTo} = readPaneMenu(request, (move) => rpc.emit('move pane', move));
     const capturedLink = externalLinkTarget(link);
     if (link != null && !capturedLink) console.warn('terminal-link', 'invalid-target');
-    Menu.buildFromTemplate(
-      contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
-        rpc.emit('invoke link command', command)
-      )
-    ).popup({window});
+    const items = contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
+      rpc.emit('invoke link command', command)
+    );
+    Menu.buildFromTemplate(capturedLink ? items : [...sendTo, ...items]).popup({window});
   });
   return links;
 }

@@ -15,7 +15,9 @@
 
 **Preferences…**, `Ctrl+,`, and `Cmd+,` now open a **Settings** tab in the
 window. They no longer open `config.json5` in your external editor. The
-terminal keeps running, and opening the tab does not resize or restart it.
+terminal keeps running, and opening the tab does not resize or restart it. With
+more than one window, Preferences opens Settings in the window that invoked the
+command. Reopening Preferences focuses the existing Settings tab.
 
 ## Returning to a terminal
 

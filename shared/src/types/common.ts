@@ -91,6 +91,12 @@ export type RendererRuntimeMetrics = {
   updatedAtMs: number;
 };
 
+export type PaneMove = {uid: string; source: string; target: string};
+export type PaneMenu = Pick<PaneMove, 'uid' | 'source'> & {
+  selection: string;
+  destinations: {target: string; number: number; title: string}[];
+};
+
 /** Events emitted from the renderer and consumed by the privileged process. */
 export type MainEvents = {
   close: never;
@@ -107,7 +113,7 @@ export type MainEvents = {
   maximize: never;
   minimize: never;
   new: sessionExtraOptions;
-  'open context menu': {selection: string; link?: LinkTarget};
+  'open context menu': PaneMenu | {selection: string; link?: LinkTarget};
   'open external': {url: string};
   'open hamburger menu': {x: number; y: number};
   'quit and install': never;
@@ -124,6 +130,7 @@ export type RendererEvents = {
   'add notification': {text: string; url: string | null; dismissable: boolean};
   'update available': {releaseNotes: string; releaseName: string; releaseUrl: string; canInstall: boolean};
   'open file': {path: string};
+  'move pane': PaneMove;
   'move jump req': number | 'last';
   'reset fontSize req': never;
   'move left req': never;

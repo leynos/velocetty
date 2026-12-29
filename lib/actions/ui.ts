@@ -31,6 +31,7 @@ import {
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
 import type {TerminalMenuArgs} from '@shared/types/links';
 import {isExecutable} from '../utils/file';
+import {paneMenu} from '../utils/pane-transfer';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -50,7 +51,7 @@ export function openContextMenu(uid: string, ...[selection, link]: TerminalMenuA
         const state = getState();
         const show = Boolean(link) || !state.ui.quickEdit;
         if (show) {
-          transport.emit('open context menu', {selection, ...(link && {link})});
+          transport.emit('open context menu', link ? {selection, link} : paneMenu(state, uid, selection));
         }
       }
     });

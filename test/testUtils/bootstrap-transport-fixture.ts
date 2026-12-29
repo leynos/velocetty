@@ -254,6 +254,7 @@ const sessionActions = {
 };
 
 const termGroupActions = {
+  movePane: thunk('movePane', () => ({type: TERM_GROUP_REQUEST})),
   requestTermGroup: thunk('requestTermGroup', () => ({type: TERM_GROUP_REQUEST})),
   // Both splits dispatch `SESSION_REQUEST`; the direction lives in the effect,
   // so the test distinguishes them by which creator the handler chose.

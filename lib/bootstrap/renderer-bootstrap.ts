@@ -68,7 +68,12 @@ type BootstrapActionModules = {
   >;
   termGroupActions: Pick<
     typeof import('../actions/term-groups'),
-    'requestTermGroup' | 'requestHorizontalSplit' | 'requestVerticalSplit' | 'exitActiveTermGroup' | 'ptyExitTermGroup'
+    | 'movePane'
+    | 'requestTermGroup'
+    | 'requestHorizontalSplit'
+    | 'requestVerticalSplit'
+    | 'exitActiveTermGroup'
+    | 'ptyExitTermGroup'
   >;
   uiActions: Pick<
     typeof import('../actions/ui'),
@@ -161,6 +166,7 @@ const rendererEventSchemas: RendererEventSchemaMap = {
     canInstall: z.boolean()
   }),
   'open file': z.object({path: z.string()}),
+  'move pane': z.object({uid: z.string().min(1), source: z.string().min(1), target: z.string().min(1)}),
   'move jump req': z.union([z.number(), z.literal('last')]),
   'split request horizontal': splitRequestParamsSchema,
   'split request vertical': splitRequestParamsSchema,
@@ -297,6 +303,7 @@ const registerRendererTransportEventHandlers = (
         : actions.termGroupActions.exitActiveTermGroup()
     );
   });
+  registerTerminalRequest('move pane', (move) => store.dispatch(actions.termGroupActions.movePane(move)));
   register('settings open req', ({keepThroughInitialSession}) => {
     store.dispatch(actions.settingsTabActions.openSettingsTab({keepThroughInitialSession}));
   });

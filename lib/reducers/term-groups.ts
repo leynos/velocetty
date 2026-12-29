@@ -4,11 +4,20 @@ import {v4 as uuidv4} from 'uuid';
 
 import {SESSION_ADD, SESSION_SET_ACTIVE} from '@shared/constants/sessions';
 import type {SessionAddAction} from '@shared/constants/sessions';
-import {TERM_GROUP_EXIT, TERM_GROUP_RESIZE, TERM_GROUP_REORDER} from '@shared/constants/term-groups';
+import type {PaneMove} from '@shared/types/common';
+import {resolvePaneMove} from '../utils/pane-transfer';
+import {
+  TERM_GROUP_MOVE_PANE,
+  TERM_GROUP_EXIT,
+  TERM_GROUP_RESIZE,
+  TERM_GROUP_REORDER
+} from '@shared/constants/term-groups';
 import type {ITermGroup, ITermState, ITermGroups, ITermGroupReducer, Mutable} from '../../typings/hyper';
 import {moveTabUid} from '@shared/tabs/reorder';
 import {decorateTermGroupsReducer} from '../utils/plugins';
 import findBySession, {getTermGroup} from '../utils/term-groups';
+
+type Split = {uid: string; activeUid: string | null; splitDirection: SessionAddAction['splitDirection'] | undefined};
 
 const MIN_SIZE = 0.05;
 const initialState: ITermState = Immutable<Mutable<ITermState>>({
@@ -77,7 +86,7 @@ const removalRebalance = (oldSizes: ImmutableType<number[]>, index: number) => {
  * the current root group when it does not, so a split with no explicit target
  * still lands on the pane the user is looking at.
  */
-const resolveSplitTarget = (state: ITermState, action: SessionAddAction): ITermGroup => {
+const resolveSplitTarget = (state: ITermState, action: Split): ITermGroup => {
   const activeRootGroup = state.activeRootGroup;
   const splitTargetUid =
     action.activeUid ?? (activeRootGroup === null ? null : (state.activeSessions[activeRootGroup] ?? null));
@@ -134,7 +143,7 @@ const splitExistingSession = (
   );
 };
 
-const splitGroup = (state: ITermState, action: SessionAddAction) => {
+const splitGroup = (state: ITermState, action: Split) => {
   const {splitDirection, uid} = action;
   const activeGroup = resolveSplitTarget(state, action);
   const parentGroup = resolveParentGroup(state, activeGroup, splitDirection);
@@ -238,6 +247,42 @@ const removeGroup = (state: ITermState, uid: string) => {
     .set('activeSessions', state.activeSessions.without(uid));
 };
 
+// Keep the source tab ID and its position when the last split collapses.
+// A nested survivor can itself contain splits, so reparent its direct children.
+const collapseSource = (state: ITermState, parent: ITermGroup, leaf: ITermGroup) => {
+  const sibling = getTermGroup(state.termGroups, parent.children.find((id) => id !== leaf.uid)!);
+  let groups = state.termGroups.without(leaf.uid, sibling.uid).set(
+    parent.uid,
+    sibling.merge({
+      uid: parent.uid,
+      parentUid: parent.parentUid
+    })
+  );
+  for (const child of sibling.children) {
+    groups = groups.setIn([child, 'parentUid'], parent.uid);
+  }
+  return state.set('termGroups', groups);
+};
+
+const detachPane = (state: ITermState, leaf: ITermGroup, source: string) => {
+  if (!leaf.parentUid) return removeGroup(state, leaf.uid);
+  const parent = getTermGroup(state.termGroups, leaf.parentUid);
+  const detached = parent.children.length === 2 ? collapseSource(state, parent, leaf) : removeGroup(state, leaf.uid);
+  if (state.activeSessions[source] !== leaf.sessionUid) return detached;
+  let survivor = getTermGroup(detached.termGroups, source);
+  while (survivor.children.length > 0) survivor = getTermGroup(detached.termGroups, survivor.children[0]);
+  return detached.setIn(['activeSessions', source], survivor.sessionUid);
+};
+
+const movePane = (state: ITermState, move: PaneMove) => {
+  const activeUid = resolvePaneMove(state, move);
+  const leaf = findBySession(state, move.uid);
+  if (!activeUid || !leaf) return state;
+  const detached = detachPane(state, leaf, move.source);
+  const moved = splitGroup(detached, {uid: move.uid, activeUid, splitDirection: 'VERTICAL'});
+  return setActiveGroup(moved, move);
+};
+
 const resizeGroup = (state: ITermState, uid: string, sizes: number[]) => {
   // Make sure none of the sizes fall below MIN_SIZE:
   if (sizes.some((size) => size < MIN_SIZE)) {
@@ -285,6 +330,9 @@ const reducer: ITermGroupReducer = (state = initialState, action) => {
     }
     case TERM_GROUP_RESIZE: {
       return resizeGroup(state, action.uid, action.sizes);
+    }
+    case TERM_GROUP_MOVE_PANE: {
+      return movePane(state, action);
     }
     case TERM_GROUP_REORDER: {
       return reorderRootGroups(state, action.sourceUid, action.targetUid, action.position);

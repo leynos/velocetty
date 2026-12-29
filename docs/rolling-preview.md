@@ -37,6 +37,8 @@ Compare each with the last preview's recorded revisions before integrating.
 - Use #460, #461, #463, #464 and #465 for scaling, Wayland and layout.
 - Include #376 and #425 for external link actions.
 - Use #416 and #429 for the bundled rail and reordering.
+- Include the fixes for #497 and #498 and the pane transfer from #499.
+  Preserve link actions when composing the terminal context menu.
 - Include #479 for private state recovery and #492 and #493 for shell arguments
   and the Windows settings path. Include the Preferences editor from
   `issue-491-shell-arguments-settings` on top of #492.
