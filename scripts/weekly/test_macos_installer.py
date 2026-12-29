@@ -103,7 +103,12 @@ class MacInstallerTests(unittest.TestCase):
 
     def test_unsigned_is_distinct_from_unverifiable(self) -> None:
         result = subprocess.CompletedProcess([], 1, "Status: no signature")
-        process = lambda *_args, **_kwargs: result
+
+        def process(
+            *_args: object, **_kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            return result
+
         self.assertEqual(
             mac.signature(Path("test.pkg"), process, {})["state"], "unsigned"
         )

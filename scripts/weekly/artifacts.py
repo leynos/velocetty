@@ -9,7 +9,29 @@ from policy import Package, manifest, require
 
 
 def digest(path: Path) -> str:
-    """Stream a nonempty regular package after rejecting symbolic links."""
+    """Return a SHA256 digest after validating one package file.
+
+    Parameters
+    ----------
+    path : Path
+        Regular, nonempty package file to hash.
+
+    Returns
+    -------
+    str
+        Lowercase hexadecimal SHA256 digest.
+
+    Raises
+    ------
+    ValueError
+        The path is a symbolic link, is not a regular file or is empty.
+    OSError
+        The file cannot be read.
+
+    Examples
+    --------
+    ``digest(Path("Velocetty.zip"))`` returns the file's SHA256 digest.
+    """
     require(not path.is_symlink() and path.is_file(), f"Unexpected artifact: {path}")
     require(path.stat().st_size, f"Empty package: {path}")
     with path.open("rb") as stream:
@@ -18,7 +40,17 @@ def digest(path: Path) -> str:
 
 @dataclass(frozen=True)
 class Upload:
-    """Write the manifest only after local evidence passes validation."""
+    """Bundle validated upload inputs without copying package files.
+
+    Attributes
+    ----------
+    files : tuple[Path, ...]
+        Package files selected for upload.
+    sums : bytes
+        Exact UTF-8 contents of the ``SHA256SUMS`` manifest.
+    expected : dict[str, str]
+        Expected SHA256 digests keyed by asset name, including the manifest.
+    """
 
     files: tuple[Path, ...]
     sums: bytes
@@ -26,14 +58,59 @@ class Upload:
 
 
 def read_receipt(item: Path) -> list[Package]:
-    """Reject an empty job receipt before collecting the matrix."""
+    """Read a nonempty package receipt produced by one matrix job.
+
+    Parameters
+    ----------
+    item : Path
+        JSON receipt path to read.
+
+    Returns
+    -------
+    list[Package]
+        Package records in receipt order.
+
+    Raises
+    ------
+    OSError
+        The receipt cannot be read.
+    ValueError, TypeError
+        The JSON is invalid, empty, or does not contain valid package records.
+
+    Examples
+    --------
+    ``read_receipt(Path("receipt.json"))`` returns the job's package records.
+    """
     records = json.loads(item.read_text(encoding="utf-8"))
     require(isinstance(records, list) and records, f"Invalid receipt: {item}")
     return [Package(**record) for record in records]
 
 
-def collect_packages(root: Path):
-    """Reject links, unexpected nesting and collisions across downloaded jobs."""
+def collect_packages(root: Path) -> tuple[dict[str, Path], list[Package]]:
+    """Collect package files and receipts from downloaded job directories.
+
+    Parameters
+    ----------
+    root : Path
+        Directory containing one directory per downloaded job artifact.
+
+    Returns
+    -------
+    tuple[dict[str, Path], list[Package]]
+        Package paths keyed by filename and all receipt records.
+
+    Raises
+    ------
+    OSError
+        The artifact tree cannot be read.
+    ValueError
+        A symbolic link, unexpected entry or duplicate package is found, or
+        a receipt is invalid.
+
+    Examples
+    --------
+    ``collect_packages(Path("artifacts"))`` returns paths and receipt records.
+    """
     files = {}
     receipts = []
     for folder in sorted(root.iterdir()):
@@ -54,7 +131,37 @@ def collect_packages(root: Path):
 
 
 def upload_set(root: Path, tag: str, sha: str) -> Upload:
-    """Calculate digests and the manifest without staging a second package copy."""
+    """Build the upload manifest from packages and job receipts.
+
+    Parameters
+    ----------
+    root : Path
+        Directory containing downloaded packages and job receipts.
+    tag : str
+        Weekly release tag that the receipt set must match.
+    sha : str
+        Forty-character commit associated with the build.
+
+    Returns
+    -------
+    Upload
+        Package paths, manifest bytes and expected asset digests.
+
+    Raises
+    ------
+    OSError
+        A package or receipt cannot be read.
+    ValueError, TypeError
+        The artifact set, receipts or manifest do not pass policy validation.
+
+    Notes
+    -----
+    Package files are read for hashing but are not copied or modified.
+
+    Examples
+    --------
+    ``upload_set(Path("artifacts"), tag, sha)`` prepares the matching release.
+    """
     files, receipts = collect_packages(root)
     hashes = {name: digest(path) for name, path in files.items()}
     entries = manifest(receipts, hashes, tag, sha)

@@ -1,6 +1,5 @@
 """Reconfirm weekly ownership, evidence and tag targets before each removal."""
 
-import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from policy import (
     verify_complete,
     week,
 )
-from release_api import Github, ReleaseApi, ReleaseReader
+from release_ports import ReleaseApi, ReleaseReader
 from reporting import report
 
 
@@ -26,7 +25,25 @@ class VerifiedReleases:
 
 
 def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
-    """Cleanup-only dispatch must independently confirm the selected published week."""
+    """Cleanup-only dispatch must independently confirm the selected published week.
+
+    Parameters
+    ----------
+    api : ReleaseReader
+        Release service for this operation.
+    tag : str
+        Exact weekly tag.
+
+    Returns
+    -------
+    VerifiedReleases
+        Published week and verified retention candidates.
+
+    Raises
+    ------
+    ValueError
+        The publication, manifests or tags cannot be verified.
+    """
     releases = tuple(api.releases())
     matches = [r for r in releases if r.tag == tag]
     require(
@@ -43,11 +60,27 @@ def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
 
 def remove(
     api: ReleaseApi, old: WeeklyRelease, latest: str, notify: Callable[[str], None]
-):
+) -> None:
     """Recheck eligibility to reduce stale-snapshot risk.
 
     The weekly-publication concurrency group serializes workflow runs.
     A re-read cannot prevent a concurrent external edit.
+
+    Parameters
+    ----------
+    api : ReleaseApi
+        Release service for this operation.
+    old : WeeklyRelease
+        Previously verified deletion candidate.
+    latest : str
+        Newest week authorized for this cleanup.
+    notify : Callable[[str], None]
+        Receives the audit message when configured.
+
+    Raises
+    ------
+    ValueError
+        Eligibility changed or the deleted tag remains.
     """
     releases = verified_releases(api, latest).releases
     matches = [r for r in releases if r.tag == old.tag]
@@ -62,6 +95,20 @@ def remove(
 
 
 def preservation_reason(release: WeeklyRelease, latest: str) -> str:
+    """Explain why a release remains outside the deletion set.
+
+    Parameters
+    ----------
+    release : WeeklyRelease
+        Release snapshot under consideration.
+    latest : str
+        Newest week authorized for this cleanup.
+
+    Returns
+    -------
+    str
+        Reason to preserve the release.
+    """
     if not managed(release):
         return "skipped (unmanaged or draft)"
     if not complete(release):
@@ -74,7 +121,27 @@ def preservation_reason(release: WeeklyRelease, latest: str) -> str:
 def cleanup(
     api: ReleaseApi, snapshot: VerifiedReleases, notify: Callable[[str], None]
 ) -> list[str]:
-    """Emit decisions before writes so interrupted runs leave an audit trail."""
+    """Emit decisions before writes so interrupted runs leave an audit trail.
+
+    Parameters
+    ----------
+    api : ReleaseApi
+        Release service for this operation.
+    snapshot : VerifiedReleases
+        Verified release set for the retention decision.
+    notify : Callable[[str], None]
+        Receives the audit message when configured.
+
+    Returns
+    -------
+    list[str]
+        Decisions in notification order.
+
+    Raises
+    ------
+    ValueError
+        A candidate changed before deletion.
+    """
     decisions = []
 
     def record(message: str) -> None:
@@ -91,14 +158,34 @@ def cleanup(
     return decisions
 
 
-def run_cleanup(api: ReleaseApi, tag: str, summary: Path | None = None):
-    """Connect the read-only preflight and removal command to the CLI reporter."""
+def run_cleanup(api: ReleaseApi, tag: str, summary: Path | None = None) -> list[str]:
+    """Connect the read-only preflight and removal command to the CLI reporter.
+
+    Parameters
+    ----------
+    api : ReleaseApi
+        Release service for this operation.
+    tag : str
+        Exact weekly tag.
+    summary : Path | None
+        Optional job summary path.
+
+    Returns
+    -------
+    list[str]
+        Audit messages emitted during cleanup.
+
+    Raises
+    ------
+    ValueError
+        The selected week or its release evidence is invalid.
+    """
     week(tag)
     snapshot = verified_releases(api, tag)
     return cleanup(api, snapshot, lambda message: report(message, summary))
 
 
 if __name__ == "__main__":
-    (selected,) = sys.argv[1:]
-    output = os.environ.get("GITHUB_STEP_SUMMARY")
-    run_cleanup(Github(), selected, Path(output) if output else None)
+    from release_cli import prune_week
+
+    prune_week(sys.argv[1:])

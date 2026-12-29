@@ -56,13 +56,13 @@ class ConPTYStaging(unittest.TestCase):
             original,
         )
 
-    def test_x64_package_keeps_x64_helpers_and_moves_arm64_helpers(self):
+    def test_x64_package_keeps_x64_helpers_and_moves_arm64_helpers(self) -> None:
         self.assert_staged_architecture("x64", "win10-x64", "win10-arm64")
 
-    def test_arm64_package_keeps_arm64_helpers_and_moves_x64_helpers(self):
+    def test_arm64_package_keeps_arm64_helpers_and_moves_x64_helpers(self) -> None:
         self.assert_staged_architecture("arm64", "win10-arm64", "win10-x64")
 
-    def test_wrong_foreign_architecture_fails_before_moving_either_folder(self):
+    def test_wrong_foreign_architecture_fails_before_moving_either_folder(self) -> None:
         foreign = self.conpty_root / "win10-arm64"
         (foreign / "OpenConsole.exe").write_bytes(pe_image(0x8664))
 
@@ -73,7 +73,7 @@ class ConPTYStaging(unittest.TestCase):
         self.assertTrue(foreign.is_dir())
         self.assertFalse((self.root / "target/conpty-excluded").exists())
 
-    def test_missing_required_helper_fails_before_moving_foreign_folder(self):
+    def test_missing_required_helper_fails_before_moving_foreign_folder(self) -> None:
         (self.conpty_root / "win10-x64" / "conpty.dll").unlink()
 
         with self.assertRaisesRegex(ValueError, "Unexpected ConPTY helper files"):
@@ -82,7 +82,7 @@ class ConPTYStaging(unittest.TestCase):
         self.assertTrue((self.conpty_root / "win10-arm64").is_dir())
         self.assertFalse((self.root / "target/conpty-excluded").exists())
 
-    def test_existing_quarantine_destination_fails_without_overwriting_it(self):
+    def test_existing_quarantine_destination_fails_without_overwriting_it(self) -> None:
         destination = (
             self.root / "target/conpty-excluded" / self.version / "win10-arm64"
         )
@@ -96,7 +96,7 @@ class ConPTYStaging(unittest.TestCase):
         self.assertEqual(marker.read_text(), "existing data")
         self.assertTrue((self.conpty_root / "win10-arm64").is_dir())
 
-    def test_unknown_architecture_fails_without_touching_package_tree(self):
+    def test_unknown_architecture_fails_without_touching_package_tree(self) -> None:
         with self.assertRaisesRegex(ValueError, "Unsupported Windows architecture"):
             stage_conpty.stage_conpty("x86", self.root)
 

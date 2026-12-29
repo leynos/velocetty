@@ -7,16 +7,35 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
 from hashlib import sha256
+from itertools import chain
 from pathlib import Path
-from typing import Protocol
+from tempfile import TemporaryDirectory
 
-from policy import ChecksumManifest, ReleaseOwnership, WeeklyRelease, require, week
+from artifacts import Upload
+from policy import ChecksumManifest, ReleaseOwnership, WeeklyRelease, require
+from release_ports import (
+    MARKER,
+    MissingTagError,
+    ReleasePayloadError,
+    TagLookupUnavailable,
+)
 
 
 def parse_manifest(content: str) -> ChecksumManifest:
-    """Parse exact two-space SHA256SUMS records and bind the original bytes."""
+    """Parse strict checksum records. Example: ``parse_manifest(text)``.
+
+    Parameters
+    ----------
+    content : str
+        UTF-8 manifest text.
+    Returns
+    -------
+    ChecksumManifest
+    Raises
+    ------
+    ValueError
+    """
     entries = {}
     for line in content.splitlines():
         match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
@@ -27,42 +46,22 @@ def parse_manifest(content: str) -> ChecksumManifest:
     return ChecksumManifest(entries, sha256(content.encode("utf-8")).hexdigest())
 
 
-MARKER = "<!-- velocetty:weekly:v1 -->"
-
-
-@dataclass(frozen=True)
-class Build:
-    """The initiating workflow run determines every asset and link."""
-
-    repository: str
-    server: str
-    run: str
-    sha: str
-
-
-def release_notes(tag: str, build: Build) -> str:
-    """Identify the build and explain the default stable updater."""
-    repo = f"{build.server}/{build.repository}"
-    return (
-        f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
-        f"[Commit]({repo}/commit/{build.sha}) · [Build and PTY checks]({repo}/actions/runs/{build.run})\n\n"
-        "Select your OS and CPU. Extract the portable archive or use the native installer. "
-        "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
-        f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
-        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
-    )
-
-
-class MissingTagError(ValueError):
-    """A successful GitHub ref listing omitted the exact weekly tag."""
-
-
-class TagLookupUnavailable(RuntimeError):
-    """The tag target could not be determined from a trustworthy response."""
-
-
 def validated_ref(row: dict, prefix: str) -> tuple[str, str]:
-    """Reject malformed rows before inferring that an exact tag is absent."""
+    """Validate one matching-ref row. Example: ``validated_ref(row, prefix)``.
+
+    Parameters
+    ----------
+    row : dict
+        GitHub reference record.
+    prefix : str
+        Required reference prefix.
+    Returns
+    -------
+    tuple[str, str]
+    Raises
+    ------
+    KeyError, TypeError, ValueError
+    """
     ref = row["ref"]
     if not isinstance(ref, str) or not ref.startswith(prefix):
         raise ValueError("Unexpected tag ref")
@@ -73,7 +72,21 @@ def validated_ref(row: dict, prefix: str) -> tuple[str, str]:
 
 
 def exact_tag_target(raw: str, tag: str) -> str | None:
-    """Ignore longer prefix matches, e.g. weekly-2026-12-21-backup."""
+    """Find an exact tag in complete refs JSON. Example: ``exact_tag_target(raw, tag)``.
+
+    Parameters
+    ----------
+    raw : str
+        JSON matching-ref response.
+    tag : str
+        Exact tag name without the ref prefix.
+    Returns
+    -------
+    str | None
+    Raises
+    ------
+    ValueError, TypeError, KeyError
+    """
     rows = json.loads(raw)
     if not isinstance(rows, list):
         raise TypeError("Expected a list of matching refs")
@@ -86,36 +99,27 @@ def exact_tag_target(raw: str, tag: str) -> str | None:
     return target
 
 
-class ReleaseReader(Protocol):
-    """Inspect releases, manifests and tags without publication privileges."""
-
-    def releases(self) -> list[WeeklyRelease]: ...
-    def checksum_manifest(self, identity: int) -> ChecksumManifest: ...
-    def tag_exists(self, tag: str) -> bool: ...
-    def target(self, tag: str) -> str:
-        """Raise MissingTagError for confirmed absence or TagLookupUnavailable for uncertainty."""
-        ...
-
-
-class ReleaseApi(ReleaseReader, Protocol):
-    """Operations raise subprocess.SubprocessError on CLI failure. Never retry writes implicitly."""
-
-    def create_draft(self, tag: str, sha: str, notes: str) -> None: ...
-    def upload(self, tag: str, files: tuple[Path, ...]) -> None: ...
-    def publish(self, tag: str) -> None: ...
-    def restore_draft(self, identity: int) -> None: ...
-    def delete(self, tag: str) -> None: ...
-
-
 def uploaded_digest(asset: dict) -> str:
-    """Reject unfinished uploads and digests without GitHub's algorithm prefix."""
+    """Return SHA256 only for a completed upload. Example: ``uploaded_digest(asset)``.
+
+    Parameters
+    ----------
+    asset : dict
+        GitHub release asset.
+    Returns
+    -------
+    str
+    Raises
+    ------
+    KeyError
+    """
     digest = asset.get("digest")
     if asset["state"] != "uploaded" or not isinstance(digest, str):
         return ""
     return digest.removeprefix("sha256:") if digest.startswith("sha256:") else ""
 
 
-def release_record(row: dict) -> WeeklyRelease:
+def _parse_record(row: dict) -> WeeklyRelease:
     """Keep stable release identity and each individual upload, including failed ones."""
     assets = tuple(
         sorted(
@@ -141,24 +145,98 @@ def release_record(row: dict) -> WeeklyRelease:
     )
 
 
+def release_record(row: dict) -> WeeklyRelease:
+    """Validate and translate one release payload. Example: ``release_record(row)``.
+
+    Parameters
+    ----------
+    row : dict
+        GitHub release payload.
+    Returns
+    -------
+    WeeklyRelease
+    Raises
+    ------
+    ReleasePayloadError
+    """
+    try:
+        return _parse_record(row)
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ReleasePayloadError("Invalid release record") from error
+
+
 def run_cli(*args: str) -> str:
-    """Bound a single GitHub operation and propagate non-zero exits."""
+    """Run one GitHub CLI command. Example: ``run_cli("api", endpoint)``.
+
+    Parameters
+    ----------
+    *args : str
+        Arguments passed after ``gh``.
+    Returns
+    -------
+    str
+    Raises
+    ------
+    subprocess.SubprocessError, OSError
+    """
     return subprocess.check_output(["gh", *args], text=True, timeout=1200)
 
 
 class Github:
-    """The publication workflow supplies the real runner. Adapter tests inject a recorder."""
+    """Call GitHub CLI through a runner, e.g. ``Github(fake_run)``.
+
+    Parameters
+    ----------
+    run : Callable[..., str]
+        Text-output runner; defaults to :func:`run_cli`.
+    Raises
+    ------
+    subprocess.SubprocessError, OSError
+    Notes
+    -----
+    Workflow concurrency serializes publish/retention runs; tag reads do not
+    reserve refs against external writers.
+    """
 
     def __init__(self, run: Callable[..., str] = run_cli) -> None:
+        """Initialize with the documented runner, e.g. ``Github(fake_run)``."""
         self.run = run
 
     def releases(self) -> list[WeeklyRelease]:
+        """List and validate all release pages. Example: ``api.releases()``.
+        Returns
+        -------
+        list[WeeklyRelease]
+        Raises
+        ------
+        ReleasePayloadError
+        """
         raw = self.run(
             "api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"
         )
-        return [release_record(row) for page in json.loads(raw) for row in page]
+        try:
+            pages = json.loads(raw)
+        except ValueError as error:
+            raise ReleasePayloadError("Invalid release listing") from error
+        if not isinstance(pages, list) or not all(
+            isinstance(page, list) for page in pages
+        ):
+            raise ReleasePayloadError("Invalid release pages")
+        return [release_record(row) for row in chain.from_iterable(pages)]
 
     def checksum_manifest(self, identity: int) -> ChecksumManifest:
+        """Read one uploaded checksum asset. Example: ``api.checksum_manifest(id)``.
+
+        Parameters
+        ----------
+        identity : int
+        Returns
+        -------
+        ChecksumManifest
+        Raises
+        ------
+        ValueError, KeyError, TypeError
+        """
         assets = json.loads(
             self.run(
                 "api",
@@ -183,7 +261,6 @@ class Github:
         return parse_manifest(content)
 
     def _lookup_tag(self, tag: str) -> str | None:
-        """Only a complete response can establish absence. CLI errors are ambiguous."""
         try:
             raw = self.run("api", "repos/{owner}/{repo}/git/matching-refs/tags/" + tag)
             return exact_tag_target(raw, tag)
@@ -199,15 +276,49 @@ class Github:
             ) from error
 
     def tag_exists(self, tag: str) -> bool:
+        """Check for an exact weekly tag. Example: ``api.tag_exists(tag)``.
+
+        Parameters
+        ----------
+        tag : str
+        Returns
+        -------
+        bool
+        Raises
+        ------
+        TagLookupUnavailable
+        """
         return self._lookup_tag(tag) is not None
 
     def target(self, tag: str) -> str:
+        """Return the exact tag target. Example: ``api.target(tag)``.
+
+        Parameters
+        ----------
+        tag : str
+        Returns
+        -------
+        str
+        Raises
+        ------
+        MissingTagError
+        TagLookupUnavailable
+        """
         sha = self._lookup_tag(tag)
         if sha is None:
             raise MissingTagError(f"Missing weekly tag: {tag}")
         return sha
 
     def create_draft(self, tag: str, sha: str, notes: str) -> None:
+        """Create a draft prerelease. Example: ``api.create_draft(tag, sha, notes)``.
+
+        Parameters
+        ----------
+        tag, sha : str
+            Weekly tag and target commit.
+        notes : str
+            Release notes.
+        """
         self.run(
             "release",
             "create",
@@ -223,15 +334,50 @@ class Github:
             notes,
         )
 
-    def upload(self, tag: str, files: tuple[Path, ...]) -> None:
-        self.run("release", "upload", tag, *map(str, files), "--clobber")
+    def upload(self, tag: str, upload: Upload) -> None:
+        """Upload packages and checksum manifest. Example: ``api.upload(tag, bundle)``.
+
+        Parameters
+        ----------
+        tag : str
+            Release tag.
+        upload : Upload
+            Package paths and exact checksum bytes.
+        Notes
+        -----
+        A temporary manifest is removed when the upload attempt ends.
+        """
+        with TemporaryDirectory() as folder:
+            sums = Path(folder) / "SHA256SUMS"
+            sums.write_bytes(upload.sums)
+            self.run(
+                "release",
+                "upload",
+                tag,
+                *map(str, upload.files),
+                str(sums),
+                "--clobber",
+            )
 
     def publish(self, tag: str) -> None:
+        """Publish a prerelease without making it latest. Example: ``api.publish(tag)``.
+
+        Parameters
+        ----------
+        tag : str
+        """
         self.run(
             "release", "edit", tag, "--draft=false", "--prerelease", "--latest=false"
         )
 
     def restore_draft(self, identity: int) -> None:
+        """Restore a release to draft state. Example: ``api.restore_draft(id)``.
+
+        Parameters
+        ----------
+        identity : int
+            GitHub release ID.
+        """
         self.run(
             "api",
             "--method",
@@ -242,4 +388,13 @@ class Github:
         )
 
     def delete(self, tag: str) -> None:
+        """Delete a release and matching Git tag. Example: ``api.delete(tag)``.
+
+        Parameters
+        ----------
+        tag : str
+        Notes
+        -----
+        The caller verifies ownership and retention eligibility first.
+        """
         self.run("release", "delete", tag, "--yes", "--cleanup-tag")

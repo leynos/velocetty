@@ -2,10 +2,11 @@
 
 import json
 from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
 
 import publish
-from artifacts import digest
+from artifacts import Upload, digest
 from policy import ChecksumManifest, WeeklyRelease
 from release_api import parse_manifest
 from test_policy import SHA, matrix, release
@@ -181,15 +182,15 @@ class FakeReleases:
         self.items.append(item)
         self.manifests[item.identity] = ""
 
-    def upload(self, tag: str, files: tuple[Path, ...]) -> None:
+    def upload(self, tag: str, upload: Upload) -> None:
         """Record an upload and replace the first snapshot's assets from files.
 
         Parameters
         ----------
         tag : str
             Release tag recorded for the upload operation.
-        files : tuple[Path, ...]
-            Package files and the ``SHA256SUMS`` file to digest.
+        upload : Upload
+            Package paths and the original manifest bytes.
 
         Returns
         -------
@@ -199,19 +200,14 @@ class FakeReleases:
         ------
         OSError
             If an asset file cannot be read.
-        StopIteration
-            If ``files`` contains no ``SHA256SUMS`` file.
         IndexError
             If the fake service has no release snapshot to update.
         """
         self.changes.append(("upload", tag))
-        assets = tuple(sorted((file.name, digest(file)) for file in files))
-        self.items[0] = replace(self.items[0], assets=assets)
-        self.manifests[self.items[0].identity] = next(
-            file.read_text(encoding="utf-8")
-            for file in files
-            if file.name == "SHA256SUMS"
-        )
+        entries = [(file.name, digest(file)) for file in upload.files]
+        entries.append(("SHA256SUMS", sha256(upload.sums).hexdigest()))
+        self.items[0] = replace(self.items[0], assets=tuple(sorted(entries)))
+        self.manifests[self.items[0].identity] = upload.sums.decode("utf-8")
 
     def publish(self, tag: str) -> None:
         """Record publication and mark the first snapshot as published.

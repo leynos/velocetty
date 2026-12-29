@@ -1,6 +1,8 @@
 """Check an extracted weekly package and run its platform-specific PTY smoke test."""
 
 import tempfile
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 from native_packaging import extract_package, installer_architectures, run_command
@@ -45,6 +47,7 @@ def smoke(
     package: Path,
     context: "NativeContext",
     pkg_reader: PackageArchitectureReader | None = None,
+    workspace: Callable[[], AbstractContextManager[str]] = tempfile.TemporaryDirectory,
 ) -> None:
     """Verify an extracted package and run its applicable native smoke test.
 
@@ -54,6 +57,8 @@ def smoke(
         Installer or portable archive to extract and qualify.
     context : NativeContext
         Target platform, architecture, paths and checked process adapter.
+    workspace : Callable
+        Creates a disposable extraction directory for this package.
     pkg_reader : PackageArchitectureReader | None, default=None
         Optional macOS package reader for declared architecture metadata.
 
@@ -81,7 +86,7 @@ def smoke(
 
     """
     with (
-        tempfile.TemporaryDirectory() as folder,
+        workspace() as folder,
         extract_package(package, Path(folder), context.process) as root,
     ):
         metadata = installer_architectures(

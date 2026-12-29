@@ -4,6 +4,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from weekly_targets import require
 from windows_inspection import (
     HostContext,
     MsiMetadata,
@@ -11,7 +12,6 @@ from windows_inspection import (
     Runner,
     inspect_packages,
     installed_product,
-    require,
     verify_installed,
 )
 from windows_inspection import version as parse_version
@@ -114,6 +114,21 @@ def qualify(
     -------
     dict
         Installation, upgrade, terminal, removal and signature evidence.
+
+    Notes
+    -----
+    Inspection requires a disposable GitHub-hosted Windows runner. The trial
+    installs the earlier MSI and upgrades it in place. Cleanup attempts to
+    remove registered products even after a failed upgrade or terminal check.
+
+    Raises
+    ------
+    ValueError
+        Runner, package, installation or removal evidence is invalid.
+    subprocess.SubprocessError
+        A native command fails or exceeds its time limit.
+    OSError
+        A package, diagnostic file or native executable is unavailable.
     """
     host.report("MSI trial: inspect packages", None)
     packages, signature = inspect_packages(previous, current, arch, host)

@@ -14,6 +14,7 @@ from native import architecture
 from reporting import report
 from runner_facts import hosted_runner_policy, runner_facts
 from trial_io import LogDirectory, Reporter, create_msi_logs
+from weekly_targets import require
 
 EXECUTABLE_NAME = "Hyper.exe"
 POWERSHELL_TIMEOUT = 15
@@ -155,25 +156,6 @@ def _metadata_architecture(template: str) -> str:
         return {"x64": "x86_64", "arm64": "aarch64"}[label]
     except KeyError as exc:
         raise ValueError(f"Unsupported installer architecture: {template}") from exc
-
-
-def require(condition: bool, message: str) -> None:
-    """Reject invalid MSI evidence before proceeding.
-
-    Parameters
-    ----------
-    condition : bool
-        Invariant that must hold to continue.
-    message : str
-        Diagnostic for a failed invariant.
-
-    Raises
-    ------
-    ValueError
-        The requested invariant failed.
-    """
-    if not condition:
-        raise ValueError(message)
 
 
 def _verify_package_pair(

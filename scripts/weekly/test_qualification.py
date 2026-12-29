@@ -42,22 +42,23 @@ class Qualification(unittest.TestCase):
             for arch in ARCHES:
                 target_root = self.package_root / f"{platform}-{arch}"
                 target_root.mkdir()
-                package_records = []
+                package_records: list[Package] = []
                 for name in sorted(names(TAG, platform, arch)):
                     package_path = target_root / name
                     package_path.write_bytes(f"{platform}-{arch}-{name}".encode())
                     checksum = sha256(package_path.read_bytes()).hexdigest()
                     package_records.append(
-                        asdict(Package(name, platform, arch, COMMIT, checksum, True))
+                        Package(name, platform, arch, COMMIT, checksum, True)
                     )
                 receipt_name = f"{platform}-{arch}.json"
                 (target_root / receipt_name).write_text(
-                    json.dumps(package_records), encoding="utf-8"
+                    json.dumps([asdict(package) for package in package_records]),
+                    encoding="utf-8",
                 )
                 installer = next(
                     item
                     for item in package_records
-                    if item["name"].endswith(self._extension(platform, arch))
+                    if item.name.endswith(self._extension(platform, arch))
                 )
                 record = self._fixture_record(platform, arch, installer)
                 records[receipt_name] = record
@@ -66,9 +67,9 @@ class Qualification(unittest.TestCase):
 
     @staticmethod
     def _fixture_record(
-        platform: str, arch: str, installer: dict[str, str]
+        platform: str, arch: str, installer: Package
     ) -> dict[str, object]:
-        package = {"name": installer["name"], "sha256": installer["checksum"]}
+        package = {"name": installer.name, "sha256": installer.checksum}
         common = {
             "tag": TAG,
             "commit": COMMIT,
@@ -220,6 +221,9 @@ class Qualification(unittest.TestCase):
 
     def test_wrong_target_commit_or_package_metadata_fails(self) -> None:
         filename = "windows-x86_64.json"
+        installer = self.records[filename]["installer"]
+        if not isinstance(installer, dict):
+            self.fail("Expected an installer receipt")
         for changes, message in (
             ({"tag": "weekly-2026-12-21"}, "Wrong weekly tag"),
             ({"commit": "b" * 40}, "Wrong commit"),
@@ -231,7 +235,7 @@ class Qualification(unittest.TestCase):
             (
                 {
                     "installer": {
-                        **self.records[filename]["installer"],
+                        **installer,
                         "sha256": "0" * 64,
                     }
                 },

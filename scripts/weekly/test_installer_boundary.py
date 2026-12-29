@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Never
 
 from artifacts import digest
 from installer_trial import (
@@ -59,9 +60,7 @@ class InstallerBoundaryTests(unittest.TestCase):
             windows_host = {**HOSTED, "RUNNER_OS": "Windows"}
             smoke_calls = []
 
-            def process(
-                command: list[str | Path], **options: object
-            ) -> subprocess.CompletedProcess[str]:
+            def process(command: list[str | Path], **options: object) -> Never:
                 raise AssertionError(
                     f"Portable smoke should not run process command {command}"
                 )

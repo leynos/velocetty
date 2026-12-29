@@ -1883,7 +1883,7 @@ under `scripts/weekly/`.
   property dumps are disabled.
 - `native_architecture.py` translates CPU aliases. Each packaging adapter
   owns its build tree or installer labels.
-- `artifacts.py` reads the six downloaded jobs and writes the manifest.
+- `artifacts.py` reads the six downloaded jobs and builds the manifest bytes.
   `release_api.py` converts upload digests to bare hexadecimal values and
   passes automation, marker and pre-release facts to `policy.py`. The policy
   checks receipts, verifies ownership and selects older complete weeklies.
@@ -1893,8 +1893,13 @@ under `scripts/weekly/`.
 - `publish.py <tag>` validates the full matrix, finds or creates
   the managed draft, uploads the assets and checks remote digests before
   publishing. Draft preparation and upload are internal steps. The
-  `release_api.py` adapter owns GitHub CLI operations, release notes and the
-  conversion from GitHub metadata to weekly ownership evidence.
+  `release_cli.py` entry point binds the workflow environment and passes
+  verified paths and manifest bytes to the command. `release_ports.py` defines
+  the release service contracts, tag errors and release notes. The
+  `release_api.py` adapter stages the checksum file only during upload, runs
+  the GitHub CLI and translates malformed rows to `ReleasePayloadError`. Tag
+  checks are silent. The command reports observed transitions using
+  `publication_events.py`, including any confirmed return to draft state.
 - `retention.py <tag>` verifies the release snapshot and rechecks eligibility,
   ownership and tag targets before each deletion. Only the workflow should
   invoke these commands. Their preflight checks reduce stale reads. The

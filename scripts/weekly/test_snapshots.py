@@ -3,12 +3,13 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Never
 
 from native import NativeContext, NativePaths, Runner, verify_snapshots
 
 
 class Snapshots(unittest.TestCase):
-    def test_rejects_missing_or_replaced_blobs_on_every_target(self):
+    def test_rejects_missing_or_replaced_blobs_on_every_target(self) -> None:
         for system in ("linux", "macos", "windows"):
             for cpu in ("x86_64", "aarch64"):
                 with (
@@ -17,7 +18,7 @@ class Snapshots(unittest.TestCase):
                 ):
                     self.check_target(system, cpu, Path(root))
 
-    def check_target(self, system, cpu, root: Path):
+    def check_target(self, system: str, cpu: str, root: Path) -> None:
         binary = root / "payload/Hyper"
         arch = {"aarch64": "arm64", "x86_64": "x64"}[cpu]
         expected = root / "cache" / arch
@@ -55,7 +56,9 @@ class Snapshots(unittest.TestCase):
                     binary, native_context, expected / name, folder / name
                 )
 
-    def check_invalid_blob(self, binary, context, source, installed):
+    def check_invalid_blob(
+        self, binary: Path, context: NativeContext, source: Path, installed: Path
+    ) -> None:
         original = source.read_bytes()
         installed.write_bytes(b"other runtime")
         with self.assertRaisesRegex(ValueError, "snapshot"):
@@ -71,5 +74,5 @@ class Snapshots(unittest.TestCase):
             path.write_bytes(original)
 
 
-def never_process(*args, **kwargs):
+def never_process(*args: object, **kwargs: object) -> Never:
     raise AssertionError(f"Snapshot verification executed a process: {args}")

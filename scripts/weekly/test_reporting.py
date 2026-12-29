@@ -10,7 +10,7 @@ from reporting import report
 
 
 class Reporting(unittest.TestCase):
-    def test_report_mirrors_status_to_stderr_and_optional_summary(self):
+    def test_report_mirrors_status_to_stderr_and_optional_summary(self) -> None:
         with TemporaryDirectory() as folder:
             summary = Path(folder) / "summary.md"
             output = io.StringIO()
@@ -21,7 +21,7 @@ class Reporting(unittest.TestCase):
                 summary.read_text(encoding="utf-8"), "    weekly published\n"
             )
 
-    def test_report_writes_stderr_when_summary_is_absent(self):
+    def test_report_writes_stderr_when_summary_is_absent(self) -> None:
         output = io.StringIO()
         with redirect_stderr(output):
             report("weekly retained", None)

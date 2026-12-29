@@ -114,7 +114,7 @@ def hosted_environment(runner_os: str) -> dict[str, str]:
 class Policy(unittest.TestCase):
     """Specification tests for weekly target, ownership and retention helpers."""
 
-    def test_shared_runner_gate_rejects_the_same_environment_mutations(self):
+    def test_shared_runner_gate_rejects_the_same_environment_mutations(self) -> None:
         targets = (
             ("linux", "Linux", "Linux", 1000),
             ("windows", "Windows", "Windows", None),
@@ -138,7 +138,7 @@ class Policy(unittest.TestCase):
                 "linux", runner_facts(hosted_environment("Linux"), "Linux", 0)
             )
 
-    def test_shared_delivery_suffix_and_previous_week_policies(self):
+    def test_shared_delivery_suffix_and_previous_week_policies(self) -> None:
         self.assertEqual(delivery("windows", "aarch64"), "portable")
         self.assertEqual(delivery("windows", "x86_64"), "installer")
         self.assertEqual(package_suffix("windows", "aarch64"), ".zip")
@@ -147,13 +147,13 @@ class Policy(unittest.TestCase):
         self.assertEqual(package_suffix("macos", "x86_64"), ".pkg")
         self.assertEqual(previous_tag("weekly-2027-01-04"), "weekly-2026-12-28")
 
-    def test_architecture_aliases_and_platform_labels_have_one_mapping(self):
+    def test_architecture_aliases_and_platform_labels_have_one_mapping(self) -> None:
         for arch, aliases in ARCHITECTURE_ALIASES.items():
             for alias in aliases:
                 with self.subTest(alias=alias):
                     self.assertEqual(canonical_architecture(alias), arch)
 
-    def test_each_ownership_fact_is_required(self):
+    def test_each_ownership_fact_is_required(self) -> None:
         item = release(0)
         self.assertTrue(owned(item))
         for change in [
@@ -166,7 +166,7 @@ class Policy(unittest.TestCase):
                     owned(replace(item, ownership=replace(item.ownership, **change)))
                 )
 
-    def test_matrix(self):
+    def test_matrix(self) -> None:
         packages = matrix()
         first, *rest = packages
         hashes = {item.name: HASH for item in packages}
@@ -184,7 +184,7 @@ class Policy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, first.name):
             manifest(packages, hashes, TAG, SHA)
 
-    def test_current_matrix_keeps_arm64_zip_and_omits_deferred_msi(self):
+    def test_current_matrix_keeps_arm64_zip_and_omits_deferred_msi(self) -> None:
         current = expected_packages(TAG)
         self.assertIn(f"Velocetty-{TAG}-windows-aarch64.zip", current)
         self.assertNotIn(f"Velocetty-{TAG}-windows-aarch64.msi", current)
@@ -203,7 +203,7 @@ class Policy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, stale_msi.name):
             manifest([*packages, stale_msi], hashes, TAG, SHA)
 
-    def test_every_proper_subset_is_rejected(self):
+    def test_every_proper_subset_is_rejected(self) -> None:
         packages = matrix()
         hashes = {item.name: HASH for item in packages}
         for size in range(len(packages)):
@@ -211,7 +211,7 @@ class Policy(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     manifest(list(subset), hashes, TAG, SHA)
 
-    def test_every_duplicate_and_field_mutation_is_rejected(self):
+    def test_every_duplicate_and_field_mutation_is_rejected(self) -> None:
         packages = matrix()
         hashes = {item.name: HASH for item in packages}
         for item in packages:
@@ -229,13 +229,13 @@ class Policy(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, item.name):
                 manifest([*packages, item], hashes, TAG, SHA)
 
-    def test_missing_file_with_null_receipt_hash_is_rejected(self):
+    def test_missing_file_with_null_receipt_hash_is_rejected(self) -> None:
         first, *rest = matrix()
         hashes = {item.name: HASH for item in rest}
         with self.assertRaisesRegex(ValueError, first.name):
             manifest([replace(first, checksum=None), *rest], hashes, TAG, SHA)
 
-    def test_week_requires_exact_monday(self):
+    def test_week_requires_exact_monday(self) -> None:
         for index in range(730):
             day = date(2024, 1, 1) + timedelta(days=index)
             tag = f"weekly-{day}"
@@ -274,7 +274,7 @@ class Policy(unittest.TestCase):
             order = order[cut:]
         return pages
 
-    def test_retention(self):
+    def test_retention(self) -> None:
         rng = random.Random(339)
         for size in (0, 5, 6, 7, 9, *range(32)):
             items = [release(index) for index in range(size)]
@@ -302,12 +302,12 @@ class Policy(unittest.TestCase):
                     retention([*survivors, *survivors], TAG), survivors[6:]
                 )
 
-    def test_incomplete_week_does_not_displace_a_complete_one(self):
+    def test_incomplete_week_does_not_displace_a_complete_one(self) -> None:
         items = [release(i) for i in range(7)]
         items[2] = replace(items[2], assets=())
         self.assertEqual(retention(items, TAG), [])
 
-    def test_incomplete_newer_week_blocks_cleanup_from_older_retry(self):
+    def test_incomplete_newer_week_blocks_cleanup_from_older_retry(self) -> None:
         items = [release(i) for i in range(8)]
         items[0] = replace(items[0], assets=())
         self.assertEqual(retention(items, items[1].tag), [])

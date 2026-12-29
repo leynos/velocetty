@@ -10,10 +10,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import publish
-from artifacts import upload_set
+from artifacts import Upload, upload_set
 from policy import WeeklyRelease, owned, verify_assets
 from release_api import MARKER, Github, parse_manifest, release_record
 from release_fixtures import BUILD, CONTEXT, FakeReleases, checksum_content, downloads
+from reporting import report
 from retention import run_cleanup as cleanup
 from test_policy import SHA, TAG, release
 
@@ -24,7 +25,7 @@ class Publication(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             downloads(root)
-            publish.publish(api, root, TAG, CONTEXT)
+            publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             self.assertEqual(
                 api.changes, [("draft", TAG), ("upload", TAG), ("publish", TAG)]
             )
@@ -38,7 +39,7 @@ class Publication(unittest.TestCase):
                 dict(api.items[0].assets),
             )
             api.changes.clear()
-            publish.publish(api, root, TAG, CONTEXT)
+            publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             self.assertEqual(api.changes, [])
 
     def test_replaced_tag_blocks_draft_and_published_retry(self) -> None:
@@ -46,18 +47,18 @@ class Publication(unittest.TestCase):
             root = Path(folder)
             downloads(root)
             api = FakeReleases([])
-            publish.publish(api, root, TAG, CONTEXT)
+            publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             api.moved.add(TAG)
             api.changes.clear()
             with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
-                publish.publish(api, root, TAG, CONTEXT)
+                publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             self.assertEqual(api.changes, [])
             api.items[0] = replace(api.items[0], published=False)
             self.enterContext(
                 patch.object(api, "tag_exists", lambda tag: tag in api.moved)
             )
             with self.assertRaisesRegex(ValueError, "Moved weekly tag"):
-                publish.publish(api, root, TAG, CONTEXT)
+                publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             self.assertEqual(api.changes, [])
 
     def test_tag_moved_during_publication_returns_only_that_release_to_draft(
@@ -81,10 +82,10 @@ class Publication(unittest.TestCase):
             ):
                 publish.publish(
                     api,
-                    Path(folder),
+                    upload_set(Path(folder), TAG, SHA),
                     TAG,
                     publish.PublicationContext(
-                        BUILD, lambda message: publish.report(message, summary)
+                        BUILD, lambda message: report(message, summary)
                     ),
                 )
             summary_lines = summary.read_text().splitlines()
@@ -117,7 +118,7 @@ class Publication(unittest.TestCase):
         with TemporaryDirectory() as folder:
             downloads(Path(folder))
             with self.assertRaisesRegex(ValueError, "Release changed"):
-                publish.publish(api, Path(folder), TAG, CONTEXT)
+                publish.publish(api, upload_set(Path(folder), TAG, SHA), TAG, CONTEXT)
         self.assertTrue(api.items[0].published)
         self.assertEqual(
             [event for event, _ in api.changes], ["draft", "upload", "publish"]
@@ -132,17 +133,17 @@ class Publication(unittest.TestCase):
             extra = job / "extra.rpm"
             extra.write_text("extra")
             with self.assertRaisesRegex(ValueError, "extra.rpm"):
-                publish.publish(api, root, TAG, CONTEXT)
+                publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             extra.unlink()
             extra.symlink_to(job / "receipt.json")
             with self.assertRaisesRegex(ValueError, "extra.rpm"):
-                publish.publish(api, root, TAG, CONTEXT)
+                publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
             self.assertEqual(api.changes, [])
 
     def test_find_and_draft_retries_do_not_mutate(self) -> None:
         draft = replace(release(0), published=False)
         api = FakeReleases([draft])
-        self.assertEqual(publish.ensure_draft(api, TAG, CONTEXT), draft)
+        self.assertEqual(publish.ensure_draft(api, TAG, CONTEXT), (draft, False))
         for invalid in (
             [draft, draft],
             [replace(draft, commit="b" * 40)],
@@ -184,7 +185,7 @@ class Publication(unittest.TestCase):
     def test_bad_remote_digest_blocks_edit(self) -> None:
         api = FakeReleases([replace(release(0), published=False)])
 
-        def corrupt(tag: str, files: tuple[Path, ...]) -> None:
+        def corrupt(tag: str, files: Upload) -> None:
             FakeReleases.upload(api, tag, files)
             first, *rest = api.items[0].assets
             api.items[0] = replace(api.items[0], assets=((first[0], "bad"), *rest))
@@ -194,7 +195,7 @@ class Publication(unittest.TestCase):
             root = Path(folder)
             downloads(root)
             with self.assertRaisesRegex(ValueError, "SHA256SUMS"):
-                publish.publish(api, root, TAG, CONTEXT)
+                publish.publish(api, upload_set(root, TAG, SHA), TAG, CONTEXT)
         self.assertEqual(api.changes, [("upload", TAG)])
 
     def test_asset_diagnostics_name_each_difference(self) -> None:

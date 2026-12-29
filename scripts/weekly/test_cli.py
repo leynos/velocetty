@@ -1,4 +1,4 @@
-"""Run the real weekly cleanup CLI against a file-backed, offline GitHub substitute."""
+"""Run the real weekly release CLIs against a file-backed, offline GitHub substitute."""
 
 import json
 import os
@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from release_api import MARKER
+from artifacts import upload_set
+from release_fixtures import downloads
+from release_ports import MARKER
 from test_policy import SHA, TAG, release
 
 # Keep PATH restricted to the fixture. No installed executable or credentials
@@ -43,7 +45,7 @@ else:
 """
 
 
-def payload(index):
+def payload(index: int) -> dict[str, object]:
     item = release(index)
     return {
         "id": index,
@@ -62,7 +64,41 @@ def payload(index):
 
 @unittest.skipUnless(os.name == "posix", "Requires a POSIX executable fixture")
 class OfflineCli(unittest.TestCase):
-    def test_seventh_build_removes_oldest_only_and_retry_preserves_six(self):
+    def test_published_retry_checks_actual_package_bytes_without_writes(self) -> None:
+        entry = Path(__file__).resolve().with_name("publish.py")
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            gh = root / "gh"
+            gh.write_text(f"#!{sys.executable}\n" + FAKE)
+            gh.chmod(0o700)
+            artifacts = root / "artifacts"
+            downloads(artifacts)
+            upload = upload_set(artifacts, TAG, SHA)
+            item = payload(0)
+            item["assets"] = [
+                {"name": name, "state": "uploaded", "digest": "sha256:" + digest}
+                for name, digest in upload.expected.items()
+            ]
+            source = root / "releases.json"
+            source.write_text(json.dumps([item]))
+            result = subprocess.run(
+                [sys.executable, str(entry), TAG],
+                cwd=root,
+                env={
+                    "PATH": folder,
+                    "GITHUB_REPOSITORY": "example/repo",
+                    "GITHUB_SHA": SHA,
+                    "GITHUB_SERVER_URL": "https://example.invalid",
+                    "GITHUB_RUN_ID": "123",
+                },
+                capture_output=True,
+                check=False,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            self.assertEqual(json.loads(source.read_text()), [item])
+
+    def test_seventh_build_removes_oldest_only_and_retry_preserves_six(self) -> None:
         entry = Path(__file__).resolve().with_name("retention.py")
         with TemporaryDirectory() as folder:
             root = Path(folder)
