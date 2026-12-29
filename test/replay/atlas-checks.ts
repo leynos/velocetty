@@ -49,7 +49,7 @@ export function rejectStale(stale: AtlasState, expected: string) {
   assert.throws(() => verifyReturn(expected, stale.hash), /Returning page differs/);
 }
 
-/** Example: verifyMemory([]) rejects an absent measurement instead of reporting zero. */
+/** Example: verifyMemory([]) rejects absent samples; recorded values are not tested for growth. */
 export function verifyMemory(memory: readonly (readonly [string, number])[]) {
   const sizes = memory.map(([, size]) => size);
   const valid = sizes.every((size) => Number.isFinite(size) && size >= 0);

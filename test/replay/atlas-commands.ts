@@ -4,14 +4,17 @@
  * memory queries to atlas-queries.ts.
  */
 import type {Page} from 'playwright';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
+import {waitForCondition} from '../testUtils/wait-for-condition';
 import {detectRenderer} from './filmstrip-queries';
+import {inactiveRenderer} from './atlas-queries';
 import type {Probe} from './launch';
 import {waitForFit} from './pty-fit';
 import {defaultPtyTimeouts} from './pty-options';
 import {hide} from './surfaces';
+import {glyphPage} from './glyphs';
 
 type WindowProbe = Pick<Probe, 'page' | 'app' | 'actual'>;
+export type RestoreSplit = () => Promise<void>;
 
 /** Example: paint(page, glyphPage(0)) allows two animation frames for the return. */
 export async function paint(page: Pick<Page, 'evaluate'>, data: string) {
@@ -22,8 +25,8 @@ export async function paint(page: Pick<Page, 'evaluate'>, data: string) {
   }, data);
 }
 
-/** Example: establish(probe) warms up the fallback tab bar before measuring it. */
-export async function establish({page, app, actual}: WindowProbe, warmTab = actual !== 'webgl') {
+/** Example: prepareWindowForMeasurement(probe) resizes the window and warms the tab bar. */
+export async function prepareWindowForMeasurement({page, app, actual}: WindowProbe, warmTab = actual !== 'webgl') {
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1100, 1050));
   await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
   if (warmTab) {
@@ -34,7 +37,7 @@ export async function establish({page, app, actual}: WindowProbe, warmTab = actu
 }
 
 /** Example: obscure(probe) returns the command to restore the pane before a fresh paint. */
-export async function obscure({page, app, actual}: WindowProbe) {
+export async function obscure({page, app, actual}: WindowProbe): Promise<RestoreSplit> {
   const restore = await hide(page, app, actual === 'webgl' ? 'over-pool' : 'hidden');
   return async () => {
     await restore();
@@ -47,6 +50,36 @@ export async function obscure({page, app, actual}: WindowProbe) {
       );
     }
   };
+}
+
+/** Example: waitForRendererFallback(page) resolves after the inactive pane stops using WebGL. */
+export async function waitForRendererFallback(page: Page) {
+  await waitForCondition(
+    async () => (await inactiveRenderer(page)) !== 'webgl',
+    20_000,
+    'Original did not enter fallback while capacity was occupied'
+  );
+}
+
+export type FallbackTurnoverPorts = Readonly<{
+  paint: typeof paint;
+  obscure: typeof obscure;
+  waitForRendererFallback: typeof waitForRendererFallback;
+}>;
+
+/** Example: driveFallbackTurnover(probe, restore) paints, restores, and reopens the split. */
+export async function driveFallbackTurnover(
+  probe: WindowProbe,
+  restore: RestoreSplit,
+  ports?: FallbackTurnoverPorts
+): Promise<RestoreSplit> {
+  const commands = ports ?? {paint, obscure, waitForRendererFallback};
+  await commands.paint(probe.page, glyphPage(1));
+  await commands.paint(probe.page, glyphPage(0));
+  await restore();
+  const restoreAgain = await commands.obscure(probe);
+  await commands.waitForRendererFallback(probe.page);
+  return restoreAgain;
 }
 
 /** Example: matchGrid(page, {cols:104,rows:23}) sizes only the independent control. */

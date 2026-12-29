@@ -19,7 +19,8 @@ import {digest} from '../replay/digest';
 import {atlasControlDigest} from '../testUtils/atlas-digest-controls';
 import {atlasWindow} from '../testUtils/atlas-window';
 import {fallbackReferenceRenderer} from '../replay/atlas-fallback';
-import {compareReference, turnover} from '../replay/atlas-trial';
+import {turnover} from '../replay/atlas-trial';
+import {compareReference} from '../replay/atlas-reference';
 import {glyphCycle, glyphPage} from '../replay/glyphs';
 import {cropGlyphs, inactiveRenderer} from '../replay/atlas-queries';
 

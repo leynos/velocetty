@@ -5,7 +5,6 @@
 import {installAtlasGlobals} from '../testUtils/atlas-globals';
 import {verifyCoverage} from '../replay/atlas-coverage';
 import {expect, test} from 'bun:test';
-import path from 'node:path';
 import {setImmediate} from 'node:timers/promises';
 import fc from 'fast-check';
 import type {Page} from 'playwright';
@@ -14,41 +13,14 @@ import {paint} from '../replay/atlas-commands';
 import type {AtlasObservation} from '../replay/atlas-observer';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {verifyEnvironment, verifyFallback, verifyState, verifyMemory, rejectStale} from '../replay/atlas-checks';
-import {atlasEvidence} from '../replay/atlas-evidence';
-import {digest} from '../replay/digest';
-import {mountMeasureAndRemoveSamples, type Environment} from '../replay/atlas-fonts';
+import {mountMeasureAndRemoveSamples} from '../replay/atlas-fonts';
+import {captureAndPersist} from '../replay/atlas-capture';
 import {readState, snapshot, type AtlasReader} from '../replay/atlas-queries';
-import type {Probe} from '../replay/launch';
-import {captureAndPersist, runCycles, compareReference} from '../replay/atlas-trial';
-import {expectedGlyphs, atlasSweep, glyphCycle, glyphPage} from '../replay/glyphs';
-
-function fixture() {
-  const files = new Map<string, Buffer | string>();
-  const evidence = atlasEvidence('reports', {
-    binary: async (name, bytes) => {
-      files.set(path.basename(name), bytes);
-    },
-    text: async (name, content) => {
-      files.set(path.basename(name), content);
-    }
-  });
-  const reader: AtlasReader = {
-    state: async () => ({
-      ...expectedGlyphs,
-      cols: 104,
-      rows: 22,
-      scale: 1.2,
-      events: {changed: 0, added: 0, removed: 0, tracksRemoval: false, observable: false}
-    }),
-    image: async (inactive) => Buffer.from(inactive ? 'split' : 'original'),
-    renderer: async (inactive) => (inactive ? 'canvas' : 'webgl'),
-    contexts: async () => 1
-  };
-  return {files, evidence, reader};
-}
+import {expectedGlyphs} from '../replay/glyphs';
+import {atlasEnvironmentFixture, atlasFixture, atlasFontSample} from '../testUtils/atlas-test-fixtures';
 
 test('measurement writes nothing and persistence retains failing evidence', async () => {
-  const trial = fixture();
+  const trial = atlasFixture();
   const {png, state} = await snapshot(trial.reader, true);
   expect(trial.files.size).toBe(0);
   const observed = await captureAndPersist(trial, 'fallback', true);
@@ -60,8 +32,49 @@ test('measurement writes nothing and persistence retains failing evidence', asyn
   expect(trial.files.get('cycle.ansi')).toEqual(Buffer.from('trace'));
 });
 
+test('capture persistence reads and saves observations without issuing pane commands', async () => {
+  const {reader: source} = atlasFixture();
+  const calls: string[] = [];
+  const reader: AtlasReader = {
+    state: async () => {
+      calls.push('read-state');
+      return source.state();
+    },
+    image: async (inactive) => {
+      calls.push(`read-image:${inactive}`);
+      return source.image(inactive);
+    },
+    renderer: async (inactive) => {
+      calls.push(`read-renderer:${inactive}`);
+      return source.renderer(inactive);
+    },
+    contexts: async () => {
+      calls.push('read-contexts');
+      return source.contexts();
+    }
+  };
+  const evidence = {
+    report: async (name: string) => {
+      calls.push(`report:${name}`);
+    },
+    png: async (name: string) => {
+      calls.push(`png:${name}`);
+    },
+    trace: async () => {}
+  };
+  await captureAndPersist({reader, evidence}, 'capture');
+  expect(calls).toEqual([
+    'read-state',
+    'read-image:false',
+    'read-renderer:false',
+    'read-contexts',
+    'report:capture',
+    'png:capture'
+  ]);
+});
+
 test('the independent fallback image rejects repeatable corruption and changed geometry', async () => {
-  const {state} = await snapshot(fixture().reader, true);
+  const {state} = await snapshot(atlasFixture().reader, true);
   const reference = {...state, contexts: 0, glyphHash: 'expected'};
   const fallback = {...state, glyphHash: 'expected'};
   verifyFallback(reference, fallback);
@@ -100,7 +113,7 @@ test('coverage rejects missing code points, changed file identities and ambiguou
 });
 
 test('the default context count follows the actual renderer', async () => {
-  const {state} = await snapshot(fixture().reader);
+  const {state} = await snapshot(atlasFixture().reader);
   verifyState(state, 'webgl');
   expect(() => verifyState({...state, contexts: 0}, 'webgl')).toThrow('context');
   for (const actual of ['dom', 'canvas'] as const) {
@@ -109,42 +122,8 @@ test('the default context count follows the actual renderer', async () => {
   }
 });
 
-function sample(mono: string) {
-  return Object.entries({[mono]: 141, DejaVuSans: 512, DroidSansFallback: 17, NotoColorEmoji: 17}).map(
-    ([postScriptName, glyphCount]) => ({
-      postScriptName,
-      familyName: postScriptName,
-      glyphCount,
-      isCustomFont: false
-    })
-  );
-}
-
-function environment(): Environment {
-  const hashes = {
-    DejaVuSans: 'e2e84beccf0484f65e2cd66103936483f231896da30e1733c5dba6fb0a6f332d',
-    DejaVuSansMono: '0b6b3306b2a686194c2a540550aea59ccd6ebf80d33717f91571e4210d5293fd',
-    'DejaVuSansMono-Bold': '87db641e89f8281a3df50f99eb95dbdf7698cc27d92e9bcce46c603a3c52f7d9',
-    'DejaVuSansMono-Oblique': '6b9637a83ccf19296c81b0e9a1c38b42d5b0f19f17f50e7bed2df9b43a805e43',
-    DroidSansFallback: '2392015530438bafc48edfc4aee6d9de2387f627a6134d8ab3dfcc99d21c8240',
-    NotoColorEmoji: 'b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c'
-  };
-  return {
-    unicode: '11',
-    options: {fontFamily: 'DejaVu Sans Mono', fontSize: 14},
-    fonts: sample('DejaVuSansMono'),
-    styledFonts: {bold: sample('DejaVuSansMono-Bold'), italic: sample('DejaVuSansMono-Oblique')},
-    fontFiles: Object.entries(hashes).map(([postScriptName, sha256]) => ({
-      postScriptName,
-      sha256,
-      file: 'test.ttf',
-      charset: '0-10ffff'
-    }))
-  };
-}
-
 test('the environment command uses injected files and mounts each style once in order', async () => {
-  const source = environment();
+  const source = atlasEnvironmentFixture();
   const calls: string[] = [];
   const measured = await mountMeasureAndRemoveSamples({
     readUnicode: async () => source.unicode,
@@ -164,7 +143,7 @@ test('the environment command uses injected files and mounts each style once in 
 });
 
 test('reject changed Unicode, custom fonts and unpinned terminal font options', () => {
-  const source = environment();
+  const source = atlasEnvironmentFixture();
   expect(() => verifyEnvironment({...source, unicode: '6'})).toThrow('Unicode');
   for (const override of [{fontSize: 13}, {fontFamily: 'sans-serif'}]) {
     expect(() => verifyEnvironment({...source, options: {...source.options, ...override}})).toThrow('font request');
@@ -175,7 +154,7 @@ test('reject changed Unicode, custom fonts and unpinned terminal font options', 
 
 for (const style of ['bold', 'italic'] as const) {
   test(`reject incorrect ${style} face, absent files and digest changes`, () => {
-    const source = environment();
+    const source = atlasEnvironmentFixture();
     const name = source.styledFonts[style][0].postScriptName;
     const missing = source.fontFiles.filter((file) => file.postScriptName !== name);
     const changed = source.fontFiles.map((file) =>
@@ -183,7 +162,7 @@ for (const style of ['bold', 'italic'] as const) {
     );
     for (const fontFiles of [missing, changed])
       expect(() => verifyEnvironment({...source, fontFiles})).toThrow('font file');
-    source.styledFonts[style] = sample('DejaVuSansMono');
+    source.styledFonts[style] = atlasFontSample('DejaVuSansMono');
     expect(() => verifyEnvironment(source)).toThrow('font coverage');
   });
 }
@@ -199,7 +178,7 @@ test('hexadecimal singletons and inclusive ranges cover exactly the expected cod
       const charset = ranges
         .map(({start, end}) => (start === end ? start.toString(16) : `${start.toString(16)}-${end.toString(16)}`))
         .join(' ');
-      const file = {...environment().fontFiles[0], charset};
+      const file = {...atlasEnvironmentFixture().fontFiles[0], charset};
       const names = [file.postScriptName];
       const boundaries = ranges.flatMap(({start, end}) => [start, end]);
       for (const points of [boundaries, [...boundaries, ...extra], [1_114_111]]) {
@@ -291,106 +270,3 @@ test('one paint sends one payload and waits for two animation frames', async () 
     restore();
   }
 });
-
-function cycleFixture(removed = 4, returned = 'original', fault = '') {
-  const {reader: source, evidence, files} = fixture();
-  const calls: string[] = [];
-  let index = 0;
-  const invalid = (kind: string) => index === 4 && fault === kind;
-  const probe = z
-    .custom<Probe>(
-      (value) =>
-        z.object({page: z.object({evaluate: z.function()}), app: z.object({evaluate: z.function()})}).safeParse(value)
-          .success
-    )
-    .parse({
-      page: {
-        evaluate: async (operation: () => void, data?: string) => {
-          if (data === undefined) operation();
-          else calls.push(data);
-        }
-      },
-      app: {evaluate: async () => [['Browser', invalid('memory') ? -1 : 50]]},
-      rounds: 4,
-      actual: 'webgl',
-      build: {artifact: {sha256: 'reference'}}
-    });
-  const reader: AtlasReader = {
-    ...source,
-    renderer: async () => (invalid('renderer') ? 'dom' : 'webgl'),
-    contexts: async () => (invalid('contexts') ? 0 : 1),
-    state: async () => {
-      const state = await source.state();
-      return {
-        ...state,
-        events: {...state.events, observable: true, tracksRemoval: true, removed: index === 0 ? 3 : removed}
-      };
-    },
-    image: async () => {
-      const images = ['original', 'stale'];
-      return Buffer.from(images.at(index++) ?? returned);
-    }
-  };
-  return {probe, reader, evidence, files, calls, digestCrop: (crop: Buffer) => digest(crop)};
-}
-
-async function exerciseAtlas(trial: ReturnType<typeof cycleFixture>) {
-  const term = {clearTextureAtlas: () => trial.calls.push('clear')};
-  const restore = installAtlasGlobals(term);
-  try {
-    await runCycles(trial, environment(), trial.probe.rounds);
-  } finally {
-    restore();
-  }
-}
-
-test('natural pressure precedes returns and only odd cycles clear the atlas', async () => {
-  const {start, pressure} = glyphCycle();
-  const natural = [...pressure, glyphPage(0)];
-  const forced = [...pressure, 'clear', glyphPage(0)];
-  await fc.assert(
-    fc.asyncProperty(fc.integer({min: 0, max: 12}), async (rounds) => {
-      const trial = cycleFixture();
-      await exerciseAtlas({...trial, probe: {...trial.probe, rounds}});
-      const cycles = Array.from({length: Math.max(2, rounds)}, (_, n) => (n % 2 ? forced : natural));
-      expect(trial.calls).toEqual([start, ...atlasSweep(), ...cycles.flat()]);
-    }),
-    {numRuns: fastCheckRunCount(), seed: 346_427}
-  );
-}, 30_000);
-
-test('reject a changed return image after preserving the observed frame', async () => {
-  const trial = cycleFixture(4, 'changed');
-  await expect(exerciseAtlas(trial)).rejects.toThrow('Returning page differs');
-  expect(trial.files.get('0.png')).toEqual(Buffer.from('changed'));
-});
-
-for (const count of [2, 3]) {
-  test(`reject non-increasing removal count from 3 to ${count} after the reference`, async () => {
-    await expect(exerciseAtlas(cycleFixture(count))).rejects.toThrow('No natural atlas removal');
-  });
-}
-
-test('a fallback from a different artifact fails before the comparison launch is used', async () => {
-  const {probe, evidence, reader} = cycleFixture();
-  const {state} = await snapshot(reader);
-  const initial = {...state, glyphHash: 'matching'};
-  const observation = {before: state, restored: state, fallback: {initial, returned: initial}, artifact: 'other'};
-  await expect(compareReference(probe, evidence, observation, {trialEvidence: evidence})).rejects.toThrow(
-    'Missing matching fallback trial'
-  );
-});
-
-// Image four is the first forced return, after the initial, stale and natural captures.
-for (const [fault, reason] of [
-  ['renderer', 'Renderer changed'],
-  ['contexts', 'Wrong context count'],
-  ['memory', 'Invalid process working sets']
-]) {
-  test(`runCycles rejects invalid ${fault} after persisting the forced cycle`, async () => {
-    const trial = cycleFixture(4, 'original', fault);
-    await expect(exerciseAtlas(trial)).rejects.toThrow(reason);
-    expect(trial.files.get('1.json')).toContain('"forced":true');
-    expect(trial.files.has('2.png')).toBe(false);
-  });
-}

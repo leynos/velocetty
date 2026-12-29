@@ -3,79 +3,36 @@
  * atlas.ts supplies the application and evidence adapter. The original pane
  * stays under observation through the split, fallback and restoration.
  */
-import {rejectStale, verifyEnvironment, verifyFallback, verifyMemory, verifyState} from './atlas-checks';
-import {establish, matchGrid, obscure, paint} from './atlas-commands';
+import {rejectStale, verifyEnvironment, verifyMemory, verifyState} from './atlas-checks';
+import {
+  driveFallbackTurnover,
+  obscure,
+  paint,
+  prepareWindowForMeasurement,
+  waitForRendererFallback
+} from './atlas-commands';
 import {subscribeAtlasEvents, stopObserving} from './atlas-observer';
 import type {AtlasEvidence} from './atlas-evidence';
+import {captureAndPersist, captureSplitAndPersist, type CropDigest, type SplitState} from './atlas-capture';
 import {fontPorts, mountMeasureAndRemoveSamples, type ListFontFiles, type Environment} from './atlas-fonts';
-import {
-  atlasReader,
-  cropGlyphs,
-  inactiveRenderer,
-  snapshot,
-  readWorkingSets,
-  type AtlasState,
-  type AtlasReader
-} from './atlas-queries';
+import {atlasReader, readWorkingSets, type AtlasState} from './atlas-queries';
 import {digest} from './digest';
 import {atlasSweep, expectedGlyphs, glyphCycle, glyphPage, verifyNaturalTurnover, verifyReturn} from './glyphs';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
 import type {Probe} from './launch';
-import {openSplit} from './surfaces';
 
-type TrialProbe = Pick<Probe, 'page' | 'app' | 'actual' | 'build'>;
-export type CropDigest = (crop: Buffer, frame: Buffer) => string;
+export type TrialProbe = Pick<Probe, 'page' | 'app' | 'actual' | 'build'>;
 type Trial = Readonly<{
   probe: TrialProbe;
-  reader: AtlasReader;
+  reader: ReturnType<typeof atlasReader>;
   evidence: AtlasEvidence;
   digestCrop: CropDigest;
 }>;
-type ReferenceOptions = Readonly<{trialEvidence: AtlasEvidence; digestCrop?: CropDigest}>;
 export type Turnover = Awaited<ReturnType<typeof runTrial>>;
+export type TurnoverPorts = Readonly<{obscure: typeof obscure}>;
 
 const defaultCropDigest: CropDigest = (crop) => digest(crop);
 
-/** Example: captureAndPersist(trial, 'fallback', true) persists the inactive pane before checks. */
-export async function captureAndPersist(
-  {reader, evidence}: Pick<Trial, 'reader' | 'evidence'>,
-  name: string,
-  inactive = false
-) {
-  const {png, state} = await snapshot(reader, inactive);
-  await evidence.report(name, state);
-  await evidence.png(name, png);
-  return state;
-}
-
-type SplitCapture = Pick<Trial, 'evidence' | 'reader' | 'digestCrop'> & {
-  app: Pick<Probe['app'], 'evaluate'>;
-};
-
-async function captureSplitAndPersist({app, evidence, reader, digestCrop}: SplitCapture, name: string) {
-  const {png, state} = await snapshot(reader, true);
-  await evidence.report(`${name}-raw`, state);
-  await evidence.png(name, png);
-  const crop = await cropGlyphs(app, png, state.cols);
-  const result = {...state, glyphHash: digestCrop(crop, png)};
-  await evidence.report(name, result);
-  await evidence.png(`${name}-glyphs`, crop);
-  return result;
-}
-
-type SplitState = Awaited<ReturnType<typeof captureSplitAndPersist>>;
-type RestoreSplit = () => Promise<void>;
-type FallbackCapture = Readonly<{initial: SplitState; returned: SplitState; restore: RestoreSplit}>;
-
-async function waitForFallback(page: Probe['page']) {
-  await waitForCondition(
-    async () => (await inactiveRenderer(page)) !== 'webgl',
-    20_000,
-    'Original did not enter fallback while capacity was occupied'
-  );
-}
-
-async function observe<T>(
+export async function observe<T>(
   probe: TrialProbe,
   evidence: AtlasEvidence,
   work: (trial: Trial) => Promise<T>,
@@ -89,64 +46,19 @@ async function observe<T>(
   }
 }
 
-/** Example: compareReference launches checks against an independent WebGL-disabled split. */
-export async function compareReference(
-  probe: TrialProbe,
-  evidence: AtlasEvidence,
-  observed: Turnover,
-  {trialEvidence, digestCrop: digest = defaultCropDigest}: ReferenceOptions
-) {
-  const {fallback, artifact} = observed;
-  if (!fallback || artifact !== probe.build.artifact.sha256) throw new Error('Missing matching fallback trial');
-  await establish(probe, false);
-  await observe(
-    probe,
-    evidence,
-    async (trial) => {
-      await evidence.report('build', probe.build);
-      await openSplit(probe.page);
-      // Fitting a fresh DOM pane can yield a different grid. Transfer only the
-      // measured dimensions and render the expected glyphs from the workload.
-      await matchGrid(probe.page, fallback.initial);
-      await paint(probe.page, glyphCycle().start);
-      const state = await captureSplitAndPersist({...trial, app: probe.app, digestCrop: digest}, 'reference');
-      await trialEvidence.report('comparison', {...observed, reference: {state, artifact}});
-      verifyState(state, probe.actual, 0);
-      verifyFallback(state, fallback.initial);
-      verifyFallback(state, fallback.returned);
-    },
-    digest
-  );
-}
-
-async function captureFallback(trial: Trial, restore: RestoreSplit): Promise<FallbackCapture> {
-  const {probe} = trial;
-  await waitForFallback(probe.page);
-  const initial = await captureSplitAndPersist({...trial, app: probe.app}, 'fallback');
-
-  await paint(probe.page, glyphPage(1));
-  await paint(probe.page, glyphPage(0));
-  // Passive retries cannot evict the visible split's owner. Close it so the
-  // original pane can reacquire before asking a fresh split to force fallback.
-  await restore();
-  const restoreAgain = await obscure(probe);
-  await waitForFallback(probe.page);
-  const returned = await captureSplitAndPersist({...trial, app: probe.app}, 'fallback-return');
-
-  return {initial, returned, restore: restoreAgain};
-}
-
 /** Example: await turnover(trial) saves the restored frame before checking its renderer and pixels. */
-export async function turnover(trial: Trial) {
+export async function turnover(trial: Trial, ports?: TurnoverPorts) {
   const {probe, evidence} = trial;
   const before = await captureAndPersist(trial, 'before-hide');
   verifyState(before, probe.actual);
-  let restore = await obscure(probe);
+  let restore = await (ports ?? {obscure}).obscure(probe);
   let fallback: Readonly<{initial: SplitState; returned: SplitState}> | null = null;
   if (probe.actual === 'webgl') {
-    const captured = await captureFallback(trial, restore);
-    fallback = {initial: captured.initial, returned: captured.returned};
-    restore = captured.restore;
+    await waitForRendererFallback(probe.page);
+    const initial = await captureSplitAndPersist({...trial, app: probe.app}, 'fallback');
+    restore = await driveFallbackTurnover(probe, restore);
+    const returned = await captureSplitAndPersist({...trial, app: probe.app}, 'fallback-return');
+    fallback = {initial, returned};
   }
   await restore();
   const restored = await captureAndPersist(trial, 'before-repaint');
@@ -213,6 +125,7 @@ function verifyCycleMeasurements({initial, capture, stale, cycle, actual}: Cycle
 /** Example: runCycles(trial, environment, rounds) checks natural turnover before forced clears. */
 export async function runCycles(trial: Trial, environment: Environment, rounds: number) {
   const {probe, evidence} = trial;
+  verifyEnvironment(environment);
   const cycles = Math.max(2, rounds);
   const {start, pressure, trace} = glyphCycle();
   await evidence.trace('cycle', trace);
@@ -228,7 +141,6 @@ export async function runCycles(trial: Trial, environment: Environment, rounds: 
     initial
   });
   verifyState(initial, probe.actual);
-  verifyEnvironment(environment);
   if (probe.actual === 'webgl') {
     const sweep = atlasSweep();
     await evidence.trace('pressure', Buffer.from(sweep.join('')));
@@ -251,7 +163,7 @@ export async function runTrial(
   listFontFiles: ListFontFiles,
   digest: CropDigest = defaultCropDigest
 ) {
-  await establish(probe);
+  await prepareWindowForMeasurement(probe);
   return observe(
     probe,
     evidence,

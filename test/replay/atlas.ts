@@ -1,13 +1,14 @@
 /**
  * @file Measure atlas turnover in the mounted terminal. launch.ts runs each probe,
  * glyphs.ts supplies the workload and verifiers, and browser-fonts.ts mounts the sample.
- * atlas-trial.ts drives establish and turnover. atlas-checks.ts supplies verifyState,
- * verifyEnvironment and rejectStale. See docs/glyph-atlas-probe.md for the matrix.
+ * atlas-trial.ts drives measurement and turnover; atlas-reference.ts checks the
+ * independent renderer. atlas-checks.ts supplies validation. See the probe guide.
  */
 import {listInstalledFonts} from './atlas-fonts';
 import {atlasEvidence} from './atlas-evidence';
 import {fallbackReferenceRenderer} from './atlas-fallback';
-import {compareReference, runTrial, type Turnover} from './atlas-trial';
+import {compareReference} from './atlas-reference';
+import {runTrial, type Turnover} from './atlas-trial';
 import {parseProbeArguments, runProbe, filmstripLaunch} from './launch';
 
 async function main() {

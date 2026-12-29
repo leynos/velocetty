@@ -15,7 +15,8 @@ import {
   waitForRendererReady,
   withTimeout
 } from './electron-e2e-helpers';
-import {capture, waitForCondition} from './terminal-restore-probe';
+import {capture} from './terminal-restore-probe';
+import {waitForCondition} from '../testUtils/wait-for-condition';
 
 const shouldRun = process.env.RUN_E2E === '1' && process.platform !== 'win32';
 const restoreTest = shouldRun ? test : test.skip;

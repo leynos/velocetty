@@ -20,13 +20,17 @@ export type AtlasEventSnapshot = Readonly<{
   tracksRemoval: boolean;
   observable: boolean;
 }>;
+type MutableAtlasEventSnapshot = {-readonly [Key in keyof AtlasEventSnapshot]: AtlasEventSnapshot[Key]};
 
 type FailureCode = 'missing-webgl-addon' | 'missing-atlas-change-event';
 type SubscriptionState = {
-  events: AtlasEventSnapshot;
+  events: MutableAtlasEventSnapshot;
   subscriptions: Dispose[];
   failure: FailureCode | null;
+  terminal: BrowserTerminal;
+  addon?: Atlas;
 };
+type BrowserTerminal = {_addonManager?: {_addons?: readonly {instance: unknown}[]}};
 
 const failureMessages: Record<FailureCode, string> = {
   'missing-webgl-addon': 'The WebGL terminal does not expose its atlas add-on',
@@ -41,75 +45,88 @@ export class AtlasObserverError extends Error {
   }
 }
 
+function makeSubscriptionState(): SubscriptionState {
+  const {term} = globalThis.__baudProbe;
+  // SAFETY: The probe installs an xterm instance before this callback runs;
+  // its add-on manager and candidate list are optional and checked below.
+  return {
+    events: {changed: 0, added: 0, removed: 0, tracksRemoval: false, observable: false},
+    subscriptions: [],
+    failure: null,
+    terminal: term as BrowserTerminal
+  };
+}
+
+function findWebglAddon(state: SubscriptionState): FailureCode | null {
+  // SAFETY: This adapter reads only the add-on manager's candidate list; event
+  // members are checked before the candidate is retained or invoked.
+  const addons = state.terminal._addonManager?._addons;
+  if (!addons) {
+    state.failure = 'missing-webgl-addon';
+    return state.failure;
+  }
+  for (const {instance} of addons) {
+    // SAFETY: xterm stores add-on objects here; only event members are read
+    // before the candidate is used to subscribe.
+    const addon = (instance ?? {}) as Atlas;
+    const hasAtlasEvent = [
+      addon.onChangeTextureAtlas,
+      addon.onAddTextureAtlasCanvas,
+      addon.onRemoveTextureAtlasCanvas
+    ].some(Boolean);
+    if (hasAtlasEvent) {
+      state.addon = addon;
+      break;
+    }
+  }
+  if (!state.addon) state.failure = 'missing-webgl-addon';
+  return state.failure;
+}
+
+function attachAtlasListeners(state: SubscriptionState): FailureCode | null {
+  if (state.failure) return state.failure;
+  const addon = state.addon;
+  if (!addon) return null;
+  const onChange = addon.onChangeTextureAtlas;
+  if (!onChange) {
+    state.failure = 'missing-atlas-change-event';
+    return state.failure;
+  }
+
+  const onRemove = addon.onRemoveTextureAtlasCanvas;
+  state.events.observable = true;
+  state.events.tracksRemoval = Boolean(onRemove);
+  state.subscriptions.push(
+    onChange(() => {
+      state.events.changed += 1;
+    })
+  );
+  if (addon.onAddTextureAtlasCanvas) {
+    state.subscriptions.push(
+      addon.onAddTextureAtlasCanvas(() => {
+        state.events.added += 1;
+      })
+    );
+  }
+  if (onRemove) {
+    state.subscriptions.push(
+      onRemove(() => {
+        state.events.removed += 1;
+      })
+    );
+  }
+  return null;
+}
+
+function disposeSubscriptions(state: SubscriptionState) {
+  for (const subscription of state.subscriptions) subscription.dispose();
+}
+
 /** Example: subscribeAtlasEvents(page, 'dom') returns zero counters without requiring WebGL. */
 export async function subscribeAtlasEvents(page: Pick<Page, 'evaluateHandle'>, renderer: string) {
-  const handle = await page.evaluateHandle((actual): SubscriptionState => {
-    const {term} = globalThis.__baudProbe;
-    const empty: AtlasEventSnapshot = {
-      changed: 0,
-      added: 0,
-      removed: 0,
-      tracksRemoval: false,
-      observable: false
-    };
-    type Candidate = typeof term & {
-      _addonManager?: {_addons?: readonly {instance: unknown}[]};
-    };
-    function emptyState(): SubscriptionState {
-      return {events: {...empty}, subscriptions: [], failure: null};
-    }
-    function failedState(failure: FailureCode): SubscriptionState {
-      return {...emptyState(), failure};
-    }
-    function readWebglAtlasAddon(terminal: typeof term): Atlas | undefined {
-      // SAFETY: The mounted terminal owns an xterm add-on manager; this adapter
-      // isolates its private list and handles a missing manager or list below.
-      const view = terminal as Candidate;
-      return view._addonManager?._addons?.map(({instance}) => instance).find((instance) => hasAtlasEvents(instance));
-    }
-    function hasAtlasEvents(instance: unknown): instance is Atlas {
-      if (!instance) return false;
-      // SAFETY: xterm stores add-on objects here; only event members are read
-      // before the candidate is used to subscribe.
-      const candidate = instance as Atlas;
-      return Boolean(
-        candidate.onChangeTextureAtlas || candidate.onAddTextureAtlasCanvas || candidate.onRemoveTextureAtlasCanvas
-      );
-    }
-    function subscribeToAtlasEvents(addon: Atlas): SubscriptionState {
-      const onChange = addon.onChangeTextureAtlas;
-      if (!onChange) return failedState('missing-atlas-change-event');
-
-      const onRemove = addon.onRemoveTextureAtlasCanvas;
-      const events = {changed: 0, added: 0, removed: 0, tracksRemoval: Boolean(onRemove), observable: true};
-      const subscriptions = [
-        onChange(() => {
-          events.changed += 1;
-        })
-      ];
-      if (addon.onAddTextureAtlasCanvas) {
-        subscriptions.push(
-          addon.onAddTextureAtlasCanvas(() => {
-            events.added += 1;
-          })
-        );
-      }
-      if (onRemove) {
-        subscriptions.push(
-          onRemove(() => {
-            events.removed += 1;
-          })
-        );
-      }
-      return {events, subscriptions, failure: null};
-    }
-
-    if (actual !== 'webgl') return emptyState();
-    const addon = readWebglAtlasAddon(term);
-    return addon ? subscribeToAtlasEvents(addon) : failedState('missing-webgl-addon');
-  }, renderer);
-
-  const failure = await handle.evaluate(({failure: observedFailure}) => observedFailure);
+  const handle = await page.evaluateHandle(makeSubscriptionState);
+  if (renderer === 'webgl') await handle.evaluate(findWebglAddon);
+  const failure = await handle.evaluate(attachAtlasListeners);
   if (failure) {
     await handle.dispose();
     throw new AtlasObserverError(failure);
@@ -127,9 +144,7 @@ export function readAtlasEventSnapshot(handle: AtlasObservation) {
 /** Example: stopObserving(handle) releases listeners and the browser-side object. */
 export async function stopObserving(handle: AtlasObservation) {
   try {
-    await handle.evaluate(({subscriptions}) => {
-      for (const subscription of subscriptions) subscription.dispose();
-    });
+    await handle.evaluate(disposeSubscriptions);
   } finally {
     await handle.dispose();
   }

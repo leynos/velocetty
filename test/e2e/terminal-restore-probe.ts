@@ -10,6 +10,9 @@ import {
   type MountedPane,
   type RestoreCapture
 } from '../testUtils/terminal-observer';
+import {isTerminalActive} from '../testUtils/terminal-active';
+
+export {waitForCondition} from '../testUtils/wait-for-condition';
 
 /** Call this shared observer directly when a restore-specific stall is not needed. */
 export {installTerminalObserver} from '../testUtils/terminal-observer';
@@ -87,10 +90,7 @@ export const capture = {
     const {stalled} = await readState(page);
     return stalled;
   },
-  isActive: async (page: Page) => {
-    const {active} = await readState(page);
-    return active;
-  },
+  isActive: isTerminalActive,
   release: (page: Page) =>
     page.evaluate(() => {
       const release = globalThis.__velocettyRestoreCapture?.release;
@@ -109,12 +109,3 @@ export const capture = {
   latestCounter: (page: Page) => page.evaluate(() => globalThis.__velocettyRestoreCapture?.readCounter() ?? -1),
   hasLine: (page: Page, expected: 'RESTORE-END' | 'KEY-OK') => page.evaluate(hasSentinel, expected)
 } satisfies RestoreProbe;
-
-export const waitForCondition = async (condition: () => Promise<boolean>, timeout: number, message: string) => {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(message);
-};

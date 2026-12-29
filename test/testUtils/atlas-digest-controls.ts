@@ -1,6 +1,6 @@
 /** @file Supply deliberately incorrect digests to prove the atlas test detects stale or miscropped evidence. */
 import {digest} from '../replay/digest';
-import type {CropDigest} from '../replay/atlas-trial';
+import type {CropDigest} from '../replay/atlas-capture';
 
 /** Example: atlasControlDigest('stale') reuses the first crop digest to exercise the guard. */
 export function atlasControlDigest(control: string): CropDigest {

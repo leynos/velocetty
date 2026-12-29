@@ -4,7 +4,7 @@
  * and terminal preparation independent of Playwright's concrete wait helpers.
  */
 import {waitForRendererReady} from '../e2e/electron-e2e-helpers';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
+import {waitForCondition} from '../testUtils/wait-for-condition';
 import {createPtyCommands} from './pty';
 
 /** Example: replayPtyCommands.prepare(page, home, null, io) uses the current E2E waits. */
