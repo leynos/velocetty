@@ -297,9 +297,11 @@ test('one paint sends one payload and waits for two animation frames', async () 
   }
 });
 
-function cycleFixture(removed = 4, returned = 'original') {
+function cycleFixture(removed = 4, returned = 'original', fault = '') {
   const {reader: source, evidence, files} = fixture();
   const calls: string[] = [];
+  let index = 0;
+  const invalid = (kind: string) => index === 4 && fault === kind;
   const probe = z
     .custom<Probe>(
       (value) =>
@@ -313,14 +315,15 @@ function cycleFixture(removed = 4, returned = 'original') {
           else calls.push(data);
         }
       },
-      app: {evaluate: async () => [['Browser', 50]]},
+      app: {evaluate: async () => [['Browser', invalid('memory') ? -1 : 50]]},
       rounds: 4,
       actual: 'webgl',
       build: {artifact: {sha256: 'reference'}}
     });
-  let index = 0;
   const reader: AtlasReader = {
     ...source,
+    renderer: async () => (invalid('renderer') ? 'dom' : 'webgl'),
+    contexts: async () => (invalid('contexts') ? 0 : 1),
     state: async () => {
       const state = await source.state();
       return {...state, events: {...state.events, tracksRemoval: true, removed: index === 0 ? 3 : removed}};
@@ -375,3 +378,17 @@ test('a fallback from a different artifact fails before the comparison launch is
     'Missing matching fallback trial'
   );
 });
+
+// Image four is the first forced return, after the initial, stale and natural captures.
+for (const [fault, reason] of [
+  ['renderer', 'Renderer changed'],
+  ['contexts', 'Wrong context count'],
+  ['memory', 'Invalid process working sets']
+]) {
+  test(`runCycles rejects invalid ${fault} after persisting the forced cycle`, async () => {
+    const trial = cycleFixture(4, 'original', fault);
+    await expect(exerciseAtlas(trial)).rejects.toThrow(reason);
+    expect(trial.files.get('1.json')).toContain('"forced":true');
+    expect(trial.files.has('2.png')).toBe(false);
+  });
+}

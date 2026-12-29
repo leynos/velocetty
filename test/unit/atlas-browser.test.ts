@@ -7,7 +7,12 @@ import type {Rectangle} from 'electron';
 import type {Page, ElectronApplication} from 'playwright';
 import {z} from 'zod';
 import {observeAtlasEvents, stopObserving} from '../replay/atlas-observer';
-import {cropGlyphs} from '../replay/atlas-queries';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {atlasWindow} from '../testUtils/atlas-window';
+import {compareReference, turnover} from '../replay/atlas-trial';
+import {glyphCycle, glyphPage} from '../replay/glyphs';
+import {cropGlyphs, inactiveRenderer} from '../replay/atlas-queries';
 
 function cropApp(width: number, height: number) {
   const crops: Rectangle[] = [];
@@ -120,3 +125,95 @@ test('observe distinct atlas counters and dispose all three subscriptions and th
     else Reflect.deleteProperty(globalThis, '__baudProbe');
   }
 });
+
+test('generated crops retain full height and clamp sixty rounded cells to the screen', async () => {
+  const inputs = fc.record({
+    height: fc.integer({min: 1, max: 8192}),
+    cell: fc.integer({min: 2, max: 48}),
+    fraction: fc.integer({min: 0, max: 99}),
+    narrow: fc.integer({min: 1, max: 39}),
+    wide: fc.integer({min: 100, max: 400})
+  });
+  await fc.assert(
+    fc.asyncProperty(inputs, async ({height, cell, fraction, narrow, wide}) => {
+      for (const columns of [narrow, wide]) {
+        const width = cell * columns + Math.floor((columns * fraction) / 100);
+        const {app, crops} = cropApp(width, height);
+        await cropGlyphs(app, Buffer.from('screen'), columns);
+        const rounded = cell + Number((width - cell * columns) * 2 >= columns);
+        expect(crops).toEqual([{x: 0, y: 0, width: Math.min(width, 60 * rounded), height}]);
+        expect(crops[0].width).toBeLessThanOrEqual(width);
+        expect(crops[0].width === width).toBe(columns === narrow);
+      }
+    }),
+    {seed: 34_623, numRuns: fastCheckRunCount()}
+  );
+});
+
+for (const renderer of ['webgl', 'dom', 'canvas'] as const) {
+  test(`classify inactive ${renderer} independently of the active pane`, async () => {
+    const {probe} = atlasWindow({renderer});
+    expect(await inactiveRenderer(probe.page)).toBe(renderer);
+  });
+}
+
+test('turnover waits for pool handoff before each fallback and restores before measurement', async () => {
+  const trial = atlasWindow();
+  const result = await turnover(trial);
+  expect(trial.events).toEqual([
+    'before',
+    'Control+Shift+E',
+    'reacquired',
+    'yielded',
+    'capture',
+    glyphPage(1),
+    glyphPage(0),
+    'reacquired',
+    'yielded',
+    'capture',
+    'Control+Shift+W',
+    'restored'
+  ]);
+  expect(trial.reports.get('turnover')).toEqual(result);
+});
+
+for (const [fault, restored, message] of [
+  ['pixels', {image: 'corrupt'}, 'Returning page differs'],
+  ['renderer', {renderer: 'dom'}, 'Renderer changed'],
+  ['contexts', {contexts: 0}, 'Wrong context count']
+] as const) {
+  test(`turnover saves before rejecting invalid restored ${fault}`, async () => {
+    const trial = atlasWindow({restored});
+    await expect(turnover(trial)).rejects.toThrow(message);
+    expect(trial.reports.has('before-repaint')).toBe(true);
+    expect(trial.reports.get('turnover')).toMatchObject({restored: trial.reports.get('before-repaint')});
+  });
+}
+
+test('compareReference transfers the initial dimensions to the control and verifies both captures', async () => {
+  const trial = atlasWindow();
+  const observed = await turnover(trial);
+  const {probe, evidence, events, reports} = atlasWindow({control: true, renderer: 'canvas'});
+  await compareReference(probe, evidence, observed, trial.evidence);
+  expect(events).toEqual(['Control+Shift+E', {cols: 104, rows: 22}, glyphCycle().start, 'yielded']);
+  expect(trial.reports.get('turnover')).toMatchObject({
+    reference: {state: reports.get('reference'), artifact: 'matching'}
+  });
+});
+
+for (const name of ['initial', 'returned'] as const) {
+  for (const [fault, patch, message] of [
+    ['glyph hash', {glyphHash: 'corrupt'}, 'Returning page differs'],
+    ['geometry', {rows: 23}, 'Fallback geometry changed']
+  ] as const) {
+    test(`compareReference rejects changed ${name} ${fault}`, async () => {
+      const trial = atlasWindow();
+      const observed = await turnover(trial);
+      if (!observed.fallback) throw new Error('Missing fallback observation');
+      const fallback = {...observed.fallback, [name]: {...observed.fallback[name], ...patch}};
+      const {probe, evidence, events} = atlasWindow({control: true, renderer: 'canvas'});
+      await expect(compareReference(probe, evidence, {...observed, fallback}, trial.evidence)).rejects.toThrow(message);
+      expect(events[1]).toEqual({cols: 104, rows: fallback.initial.rows});
+    });
+  }
+}

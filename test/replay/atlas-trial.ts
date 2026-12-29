@@ -87,7 +87,8 @@ async function captureFallback(trial: Trial) {
   return {initial, returned};
 }
 
-async function turnover(trial: Trial) {
+/** Example: await turnover(trial) saves the restored frame before checking its renderer and pixels. */
+export async function turnover(trial: Trial) {
   const {probe, evidence} = trial;
   const before = await captureAndPersist(trial, 'before-hide');
   verifyState(before, probe.actual);
