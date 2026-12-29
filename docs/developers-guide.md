@@ -342,8 +342,9 @@ When touching keybinding storage:
   memory for this session. After publication through a symlink, the store
   checks that the configured path still points to the created file. Temporary
   siblings carry their publisher PID, so startup cleanup leaves files owned by
-  a running publisher alone. These races are tracked in
-  [#270](https://github.com/leynos/velocetty/issues/270).
+  a running local publisher alone. The probe sees only the local PID namespace.
+  Cleanup across hosts or PID namespaces remains open. These races are tracked
+  in [#270](https://github.com/leynos/velocetty/issues/270).
 - Keep `keybindings.json5` JSON5-compatible, including comments and trailing
   commas.
 - Preserve the last known good in-memory keybindings if `keybindings.json5`
@@ -807,6 +808,12 @@ Six further modules sit behind that root, each with one responsibility:
   most once per process.
 - `app/config/keybindings-store-reporting.ts` turns the keybindings store's
   bounded results into spans, warnings, and the write-failure counter.
+- `app/config/keybindings-temporary-owner.ts` identifies the publisher PID
+  with `createTemporaryOwnerResolver`. The store uses
+  `createStaleTemporaryPredicate` to preserve files on uncertain probes. Tests
+  inject the liveness check through `FileKeybindingsStoreOptions` using
+  `isProcessRunning`. The `linkSync` method on `KeybindingsFileSystem`
+  publishes the completed file for `createIfAbsent`.
 - `app/config/keybindings-rename-retry.ts` holds the retry policy for renaming
   a temporary keybindings file into place, for the platforms that briefly
   refuse the rename.

@@ -143,3 +143,8 @@ Commit `fa2c5cb8` implements
 publishes a complete seed with an atomic create-if-absent operation. When
 another process creates the file after the initial read, Velocetty keeps the
 new file and applies its contents.
+
+The default publisher liveness probe sees only the local PID namespace. It
+cannot establish liveness across hosts or namespaces that share a configuration
+directory. That cleanup case remains open under
+[#270](https://github.com/leynos/velocetty/issues/270).
