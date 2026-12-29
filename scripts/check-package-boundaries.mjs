@@ -3,6 +3,7 @@
 import {lstatSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import {cacheLinkedSources} from './boundary-source-cache.ts';
 
 const rootDir = process.cwd();
 const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
@@ -225,7 +226,7 @@ const handleCallExpressionNode = (node, imports) => {
   pushSpecifierIfPresent(imports, dynamicImportSpecifier);
 };
 
-const readImports = (filePath) => {
+const readImports = cacheLinkedSources((filePath) => {
   const source = readFileSync(filePath, 'utf8');
   const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
   const imports = [];
@@ -240,7 +241,7 @@ const readImports = (filePath) => {
   visit(sourceFile);
 
   return imports;
-};
+});
 
 // A configured root can itself cross a link, for example when frontend
 // points elsewhere and the layer starts at frontend/src.
