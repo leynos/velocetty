@@ -49,7 +49,14 @@ observation separately from text reflow.
 
 The short run saves a screenshot for each of its 20 checkpoints. Stress mode
 checks 173 checkpoints and saves screenshots on failure. The file name records
-the zero-based cycle, phase and checkpoint.
+the zero-based cycle, phase and checkpoint. A count mismatch prevents a pass
+and records the expected and observed totals in `report.json`. The stress run
+includes 90 fresh checkpoints, 72 retained checkpoints on the final cycle and
+11 divider and release checkpoints.
+
+Run `bun test test/unit/reflow-*.test.ts` to check the order, widths and
+cumulative write counts without Electron. The generated cell tests check both
+absent and incorrectly sized continuations at varying columns.
 
 `report.json` records the build, input digest, observed renderer and terminal
 state. Compare each sample with the named expectations under

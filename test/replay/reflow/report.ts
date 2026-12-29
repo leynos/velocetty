@@ -34,7 +34,18 @@ export function createReport(evidence: Evidence, identity: Identity) {
   };
   return {
     persist,
-    pass: (beforeDrag: unknown) => evidence.report({...identity, status: 'pass', beforeDrag, notifications, samples}),
+    pass: async (beforeDrag: unknown) => {
+      // Count independently of the runner's widths. Each fresh cycle includes a
+      // return, retained cycles skip it, and the two drags add three release checks.
+      const expected = 9 * identity.cycles + 8 * (identity.cycles - 1) + 11;
+      const data = {...identity, beforeDrag, notifications, samples};
+      if (samples.length !== expected) {
+        const error = `Expected ${expected} checkpoints, recorded ${samples.length}`;
+        await evidence.report({...data, status: 'mismatch', error});
+        throw new Error(error);
+      }
+      await evidence.report({...data, status: 'pass'});
+    },
     splitterFailed: async (error: unknown) => {
       await evidence.report({...identity, status: 'splitter-failed', error: String(error), notifications, samples});
       await evidence.image('splitter-failed.png').catch(() => {});

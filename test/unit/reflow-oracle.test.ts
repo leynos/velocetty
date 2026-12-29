@@ -13,6 +13,7 @@ import {
   stressChunks,
   stressCycles
 } from '../replay/reflow/oracle';
+import {cellDifferences} from '../replay/reflow/compare-cells';
 import {compareReflow} from '../replay/reflow/compare';
 import {boundFit} from '../replay/reflow/fit';
 import type {Frame} from '../replay/reflow/oracle';
@@ -203,5 +204,26 @@ test('chunking preserves arbitrary byte arrays and bounds the initial cut', () =
       if (bytes.length > 0) expect(chunks[0].length).toBeLessThanOrEqual(3);
     }),
     {numRuns: fastCheckRunCount(), seed: 349}
+  );
+});
+
+test('wide cells require a zero-width continuation at every column', () => {
+  fc.assert(
+    fc.property(
+      fc.integer({min: 0, max: 79}),
+      fc.constantFrom('界', '複', '合'),
+      fc.integer({min: 1, max: 2}),
+      (column, glyph, wrongWidth) => {
+        const prefix = Array.from({length: column}, () => cell('x', 1));
+        const row = [...prefix, cell(glyph, 2)];
+        const text = 'x'.repeat(column) + glyph;
+        const differences = (cells: typeof row) => cellDifferences('primary-original', [{text, wrapped: false, cells}]);
+        const fault = [`wide continuation after ${glyph} at column ${column}`];
+        expect(differences([...row, cell('', 0)])).toEqual([]);
+        expect(differences(row)).toEqual(fault);
+        expect(differences([...row, cell('', wrongWidth)])).toEqual(fault);
+      }
+    ),
+    {numRuns: fastCheckRunCount(), seed: 350}
   );
 });

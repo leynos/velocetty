@@ -20,7 +20,7 @@ const identity = {
 } as const;
 const step: Step = {phase: 'fresh', id: 'primary-original', cycle: 0, expectedWrites: 1};
 
-function recording() {
+function recording(cycles: number = identity.cycles) {
   const images: string[] = [];
   const reports: {status: Status}[] = [];
   const evidence: Evidence = {
@@ -32,7 +32,7 @@ function recording() {
       reports.push(structuredClone(data));
     }
   };
-  return {images, reports, evidence, report: createReport(evidence, identity)};
+  return {images, reports, evidence, report: createReport(evidence, {...identity, cycles})};
 }
 
 function readers(log: string): Readers {
@@ -66,16 +66,27 @@ for (const actual of ['canvas', 'webgl'] as const) {
   });
 }
 
-test('a stress pass retains the successful checkpoint without a screenshot', async () => {
-  const {report, images, reports} = recording();
-  const observed = await observe(readers('6 9\n6 12\n'));
-  const differences = verdict(step, observed, identity.actual);
-  expect(differences).toEqual([]);
-  await report.persist(step, observed, differences);
-  await report.pass({});
-  expect(reports.map((r) => r.status)).toEqual(['running', 'pass']);
-  expect(images).toEqual([]);
-});
+for (const [cycles, count] of [
+  [1, 20],
+  [10, 173]
+] as const) {
+  test(`only a complete ${count}-checkpoint report can pass`, async () => {
+    const observed = await observe(readers('6 9\n6 12\n'));
+    const {report, images, reports} = recording(cycles);
+    const differences = verdict(step, observed, identity.actual);
+    expect(differences).toEqual([]);
+    for (let n = 1; n < count; n++) await report.persist(step, observed, differences);
+    expect(reports[0]).toMatchObject({status: 'running', samples: [step]});
+    const error = `Expected ${count} checkpoints, recorded ${count - 1}`;
+    await expect(report.pass({})).rejects.toThrow(error);
+    expect(reports.at(-1)).toMatchObject({status: 'mismatch', error});
+    expect(reports.some(({status}) => status === 'pass')).toBe(false);
+    await report.persist(step, observed, []);
+    await report.pass({});
+    expect(reports.at(-1)).toMatchObject({status: 'pass'});
+    expect(images).toHaveLength(cycles === 1 ? 20 : 0);
+  });
+}
 
 test('a changed selection saves a mismatch and screenshot during stress', async () => {
   const {report, images, reports} = recording();

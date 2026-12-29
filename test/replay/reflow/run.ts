@@ -44,15 +44,24 @@ async function traceBuffer(sequence: Sequence, buffer: 'primary' | 'alternate', 
   }
 }
 
-async function freshCycle(page: Page, record: RecordStep, cycle: number, cycles: number) {
+type FreshPorts = {
+  reset: () => Promise<void>;
+  selectPrefix: () => Promise<void>;
+  resize: (columns: number) => Promise<void>;
+  write: (bytes: Uint8Array, schedule: number) => Promise<number>;
+  record: RecordStep;
+};
+
+async function freshCycle(ports: FreshPorts, cycle: number, cycles: number) {
+  const {record} = ports;
   const schedule = cycles > 1 ? cycle : -1;
   const retained = cycle === cycles - 1 ? cycles : 1;
-  await resetBuffer(page);
-  const primary = await writeBytes(page, primaryBytes, schedule);
-  await selectPrefix(page);
+  await ports.reset();
+  const primary = await ports.write(primaryBytes, schedule);
+  await ports.selectPrefix();
   const sequence: Sequence = {
     measure: async (columns, stage): Promise<undefined> => {
-      if (stage !== 'original') await resize(page, columns);
+      if (stage !== 'original') await ports.resize(columns);
     },
     record,
     cycle,
@@ -60,10 +69,17 @@ async function freshCycle(page: Page, record: RecordStep, cycle: number, cycles:
     phase: 'fresh'
   };
   await traceBuffer(sequence, 'primary', retained);
-  const alternate = primary + (await writeBytes(page, alternateBytes, schedule));
+  const alternate = primary + (await ports.write(alternateBytes, schedule));
   await traceBuffer({...sequence, expectedWrites: alternate}, 'alternate', retained);
-  const expectedWrites = alternate + (await writeBytes(page, returnBytes, schedule));
+  const expectedWrites = alternate + (await ports.write(returnBytes, schedule));
   await record({phase: 'fresh', id: 'primary-returned', cycle, expectedWrites});
+  return expectedWrites;
+}
+
+/** Example: freshCycles(ports, 10) retains both buffers on the last cycle and returns its write count. */
+export async function freshCycles(ports: FreshPorts, cycles: number) {
+  let expectedWrites = 0;
+  for (let cycle = 0; cycle < cycles; cycle++) expectedWrites = await freshCycle(ports, cycle, cycles);
   return expectedWrites;
 }
 
@@ -148,8 +164,16 @@ export async function runReflow(probe: Probe, {readers, evidence, webGLRendererM
     await report.persist(step, sample, differences);
     if (mismatch) throw new Error(`${step.id}: ${differences.join('; ')}`);
   };
-  let expectedWrites = 0;
-  for (let cycle = 0; cycle < cycles; cycle++) expectedWrites = await freshCycle(page, record, cycle, cycles);
+  const expectedWrites = await freshCycles(
+    {
+      record,
+      reset: () => resetBuffer(page),
+      selectPrefix: () => selectPrefix(page),
+      resize: (columns) => resize(page, columns),
+      write: (bytes, schedule) => writeBytes(page, bytes, schedule)
+    },
+    cycles
+  );
   const before = await runSplitter(page, record, expectedWrites).catch(async (error: unknown) => {
     if (!mismatch) await report.splitterFailed(error);
     throw error;
