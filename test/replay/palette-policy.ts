@@ -14,7 +14,8 @@ export type Reading = Omit<Frame, 'pixels'> & {
   captureCompletedAtMs: number;
 };
 
-export type PaletteCapture = {reading: Reading; picture: Buffer};
+export type RawCapture = Readonly<{reading: Omit<Reading, 'pixels'>; picture: Buffer}>;
+export type JournalledCapture = Readonly<{reading: Reading; journalled: RawCapture}>;
 
 export const image =
   '\x1B[?25l\x1B[2J\x1B[H\x1B[48;5;42m \x1B[1m \x1B[0;7;38;5;42m \x1B[0m \x1B[48;2;16;32;48m \x1B[0m';
@@ -41,25 +42,35 @@ function compareRestore(expected: Frame, reading: Reading) {
 }
 
 export type RestoreSample = Reading & {comparison: ReturnType<typeof compareRestore>};
+export type RecordedRestoration = {
+  deadlineMs: number;
+  firstFrameCurrent: boolean;
+  delayed: boolean;
+  stable: boolean;
+  stableFromMs: number | null;
+  samples: RestoreSample[];
+};
 
 /**
- * Observe the returning pane without sending more input. For example, a blank
+ * Record each classified sample from the returning pane without sending more input. For example, a blank
  * frame followed by two identical blue frames is delayed and then stable.
  */
-export async function observePaletteRestore(
-  read: (id: string) => Promise<PaletteCapture>,
+export async function recordPaletteRestore(
+  captureAndJournal: (id: string) => Promise<JournalledCapture>,
   expected: Frame,
   {startedAtMs, persist}: {startedAtMs: number; persist: (sample: RestoreSample, picture: Buffer) => Promise<void>}
-) {
+): Promise<RecordedRestoration> {
   const samples: RestoreSample[] = [];
   const capture = async () => {
-    const {reading, picture} = await read(samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`);
+    const {reading, journalled} = await captureAndJournal(
+      samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`
+    );
     const sample = {
       ...reading,
       captureCompletedAtMs: reading.captureCompletedAtMs - startedAtMs,
       comparison: compareRestore(expected, reading)
     } as const;
-    await persist(sample, picture);
+    await persist(sample, journalled.picture);
     samples.push(sample);
     return sample;
   };
@@ -75,7 +86,7 @@ export async function observePaletteRestore(
 }
 
 /** Example: a permanently blank or stale pane cannot reach the reset checkpoint. */
-export function requireStableRestore(observation: Awaited<ReturnType<typeof observePaletteRestore>>) {
+export function requireStableRestore(observation: RecordedRestoration) {
   const last = observation.samples.at(-1);
   assert.ok(last, 'Missing restored palette frame');
   const frame = requireControl(last);

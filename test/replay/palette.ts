@@ -2,22 +2,20 @@
  * @file Bind the mounted terminals and evidence directory to the indexed palette replay.
  * The browser read path returns pixels and PNG bytes to the filmstrip-based restoration poll.
  */
-import {copyFile, writeFile} from 'node:fs/promises';
-import path from 'node:path';
-
 import {liveContexts} from './contexts';
 import {activeTerminalHandle} from '../testUtils/terminal-observer';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {detectRenderer} from './filmstrip-queries';
 import {digest} from './digest';
-import type {TextFileWriter} from './filmstrip-persistence';
+import {evidencePorts, paletteReport, type PaletteWriter} from './palette-evidence';
+import {switchAndRecordSibling, type PaletteTimer} from './palette-switch';
 import type {Probe} from './launch';
 import {hide} from './surfaces';
 
-import {image, observePaletteRestore, paletteInput, standaloneReplay, sampleGrid} from './palette-policy';
-import {replayPalette, checkpoint, type PalettePorts} from './palette-replay';
+import {image, recordPaletteRestore, sampleGrid, type RawCapture, type JournalledCapture} from './palette-policy';
+import {replayPalette, paintAndRecordCheckpoint, type PalettePorts} from './palette-replay';
 type TerminalHandle = Awaited<ReturnType<typeof activeTerminalHandle>>;
-type Session = Pick<Probe, 'page' | 'app' | 'destination'> & {term: TerminalHandle; now: () => number};
+type Session = Pick<Probe, 'page' | 'app'> &
+  Pick<PaletteTimer, 'now'> & {term: TerminalHandle; saveRaw: (raw: RawCapture) => Promise<void>};
 
 async function paint(handle: TerminalHandle, data: string) {
   return handle.evaluate(async (mounted, text) => {
@@ -65,23 +63,20 @@ async function readPalette(reader: PaletteReader, id: string) {
   return {picture, reading: {id, cells, hash: digest(picture), captureCompletedAtMs}};
 }
 
-type RawCapture = Awaited<ReturnType<typeof readPalette>>;
-
-/** Example: capturePalette(reader, 'bel', save) journals the cells and PNG before decoding. */
-export async function capturePalette(reader: PaletteReader, id: string, save: (raw: RawCapture) => Promise<void>) {
+/** Example: captureAndJournalPalette(reader, 'bel', save) journals the cells and PNG before decoding. */
+export async function captureAndJournalPalette(
+  reader: PaletteReader,
+  id: string,
+  save: (raw: RawCapture) => Promise<void>
+): Promise<JournalledCapture> {
   const raw = await readPalette(reader, id);
   await save(raw);
   const {width, height, bitmap} = await reader.decode(raw.picture);
   const pixels = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
-  return {picture: raw.picture, reading: {...raw.reading, pixels}};
+  return {journalled: raw, reading: {...raw.reading, pixels}};
 }
 
-async function saveRaw(destination: string, {picture, reading}: RawCapture) {
-  await writeFile(path.join(destination, `${reading.id}.png`), picture);
-  await writeFile(path.join(destination, `${reading.id}.json`), JSON.stringify({...reading, pendingDecode: true}));
-}
-
-function terminalPorts({term, page, app, now, destination}: Session) {
+function terminalPorts({term, page, app, now, saveRaw}: Session) {
   const reader: PaletteReader = {
     cells: () => readCells(term),
     screenshot: () => page.locator('.term_active .xterm-screen').first().screenshot(),
@@ -94,17 +89,7 @@ function terminalPorts({term, page, app, now, destination}: Session) {
   };
   return {
     paint: (data: string) => paint(term, data),
-    capture: (id: string) => capturePalette(reader, id, (raw) => saveRaw(destination, raw))
-  };
-}
-
-function evidencePorts(destination: string) {
-  const persist: PalettePorts['persist'] = async (sample) => {
-    await writeFile(path.join(destination, `${sample.id}.json`), JSON.stringify(sample));
-  };
-  return {
-    persist,
-    saveRestored: (id: string) => copyFile(path.join(destination, `${id}.png`), path.join(destination, 'restored.png'))
+    captureAndJournal: (id: string) => captureAndJournalPalette(reader, id, saveRaw)
   };
 }
 
@@ -113,68 +98,45 @@ async function otherPane(session: Session, persist: PalettePorts['persist']) {
   try {
     if (await term.evaluate((active, original) => active === original, session.term))
       throw new Error('Expected another pane');
-    return await checkpoint({...terminalPorts({...session, term}), persist}, 'other', image);
+    const {frame} = await paintAndRecordCheckpoint({...terminalPorts({...session, term}), persist}, 'other', image);
+    return frame;
   } finally {
     await term.dispose();
   }
 }
 
-/** Example: runPalette(probe, clock) records both terminators on the measured renderer. */
-export async function runPalette(probe: Probe, now: () => number) {
+/** Example: runPalette(probe, effects) records both terminators on the measured renderer. */
+export async function runPalette(probe: Probe, {writer, timer}: {writer: PaletteWriter; timer: PaletteTimer}) {
+  const evidence = evidencePorts(probe.destination, writer);
   const term = await activeTerminalHandle(probe.page);
   try {
-    await replay(probe, {page: probe.page, app: probe.app, destination: probe.destination, term, now});
+    const {page, app, actual, rounds, build, destination} = probe;
+    const session = {page, app, term, now: timer.now, saveRaw: evidence.saveRaw};
+    const passes = rounds === 1 ? 1 : rounds * 2;
+    const sha256 = await evidence.writeInputs(passes);
+    const contexts = await liveContexts(page);
+    await replayPalette(
+      {
+        ...terminalPorts(session),
+        persist: evidence.persist,
+        saveRestored: evidence.saveRestored,
+        recordRestore: recordPaletteRestore,
+        now: timer.now,
+        sibling: () =>
+          switchAndRecordSibling(
+            {
+              ...timer,
+              hide: (mode) => hide(page, app, mode),
+              renderer: () => detectRenderer(page),
+              recordOther: () => otherPane(session, evidence.persist)
+            },
+            actual
+          ),
+        report: paletteReport(destination, {build, actual, sha256, contexts}, writer.write)
+      },
+      passes
+    );
   } finally {
     await term.dispose();
   }
-}
-
-async function sibling(session: Session, actual: Probe['actual'], persist: PalettePorts['persist']) {
-  const {page, app} = session;
-  const restore = await hide(page, app, actual === 'webgl' ? 'over-pool' : 'hidden');
-  if (actual === 'webgl') {
-    await waitForCondition(
-      async () => (await detectRenderer(page)) === 'webgl',
-      15_000,
-      'New split did not take WebGL'
-    );
-  }
-  const other = await otherPane(session, persist);
-  return {
-    other,
-    restore: async () => {
-      await restore();
-      await waitForCondition(async () => (await detectRenderer(page)) === actual, 20_000, 'Renderer did not return');
-    }
-  };
-}
-
-/** Example: a failed second poll still produces palette.json with its interrupted restoration. */
-export function paletteReport(
-  destination: string,
-  metadata: Pick<Probe, 'actual' | 'build'> & {sha256: string; contexts: number},
-  write: TextFileWriter = writeFile
-): PalettePorts['report'] {
-  return (samples) => write(path.join(destination, 'palette.json'), JSON.stringify({...metadata, ...samples}));
-}
-
-async function replay({actual, rounds, build, destination}: Probe, session: Session) {
-  const passes = rounds === 1 ? 1 : rounds * 2;
-  const input = paletteInput(passes);
-  await writeFile(path.join(destination, 'palette.ansi'), input);
-  await writeFile(path.join(destination, 'standalone.ansi'), standaloneReplay(passes));
-  const contexts = await liveContexts(session.page);
-  const sha256 = digest(Buffer.from(input));
-  const evidence = evidencePorts(destination);
-  await replayPalette(
-    {
-      ...terminalPorts(session),
-      ...evidence,
-      observe: observePaletteRestore,
-      now: session.now,
-      sibling: () => sibling(session, actual, evidence.persist),
-      report: paletteReport(destination, {build, actual, sha256, contexts})
-    },
-    passes
-  );
 }

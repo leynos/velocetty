@@ -2243,7 +2243,12 @@ actual renderers. Software WebGL uses SwiftShader.
   `sampleGrid` reads five cell centres. `verifyReference` checks the initial
   cells and controls. `verifyPalette` checks each changed colour independently
   of the saved cell indices.
-- `observePaletteRestore` records successive images without recovery writes.
+- `test/replay/palette-replay.ts` drives `replayPalette` through injected
+  `PalettePorts` for terminal writes, timed captures, pane switching and
+  evidence storage. Each checkpoint uses `paintAndRecordCheckpoint` to paint
+  the input, journal the raw capture before decoding and save the reading. The
+  restore poll sends no terminal input.
+- `recordPaletteRestore` records successive images without recovery writes.
   `requireStableRestore` rejects a missing or unstable final pair. Inspect
   `palette.json` and checkpoint images for pane isolation and return timing.
 
@@ -2309,6 +2314,11 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/indexed-palette.e2e.test.ts` on Linux with `RUN_E2E=1` and
+  Xvfb. The short and stress replays exercise Canvas and WebGL with packaged
+  xterm.js 5.3. The executable defaults to `dist/linux-unpacked/hyper`. Set
+  `PALETTE_EXECUTABLE` to override it. See the
+  [indexed palette procedure](indexed-palette-probe.md).
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
   at `node_modules/electron/dist/electron`, Xvfb, DejaVu Sans Mono and

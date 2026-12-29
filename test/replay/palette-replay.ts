@@ -14,47 +14,48 @@ import {
   type Frame,
   type Reading,
   type RestoreSample,
-  type PaletteCapture,
-  type observePaletteRestore
+  type JournalledCapture,
+  type RecordedRestoration,
+  type recordPaletteRestore
 } from './palette-policy';
 
-type Restoration = Awaited<ReturnType<typeof observePaletteRestore>>;
 type Evidence = {
   reference?: Frame;
   results: {red: Frame; blue: Frame}[];
   checkpoints: Record<string, Frame>;
-  restoration: Restoration | {interrupted: true; samples: RestoreSample[]};
+  restoration: RecordedRestoration | {interrupted: true; samples: RestoreSample[]};
 };
 
 export type PalettePorts = {
   now: () => number;
   paint: (data: string) => Promise<void>;
-  capture: (id: string) => Promise<PaletteCapture>;
+  captureAndJournal: (id: string) => Promise<JournalledCapture>;
   persist: (sample: Reading | RestoreSample, picture: Buffer) => Promise<void>;
   sibling: () => Promise<{other: Frame; restore: () => Promise<void>}>;
-  observe: typeof observePaletteRestore;
+  recordRestore: typeof recordPaletteRestore;
   saveRestored: (id: string) => Promise<void>;
   report: (evidence: Evidence) => Promise<void>;
 };
 
-/** Example: checkpoint(ports,'bel',frames[0]) saves the red reading before checking its control. */
-export async function checkpoint(
-  {paint, capture, persist}: Pick<PalettePorts, 'paint' | 'capture' | 'persist'>,
+/** Example: paintAndRecordCheckpoint(ports,'bel',frames[0]) saves the red reading before checking its control. */
+export async function paintAndRecordCheckpoint(
+  {paint, captureAndJournal, persist}: Pick<PalettePorts, 'paint' | 'captureAndJournal' | 'persist'>,
   id: string,
   text: string
 ) {
   await paint(text);
-  const {reading, picture} = await capture(id);
-  return retainSample(reading, (sample) => persist(sample, picture));
+  const {reading, journalled} = await captureAndJournal(id);
+  const frame = await retainSample(reading, (sample) => persist(sample, journalled.picture));
+  return {recordedId: reading.id, frame};
 }
 
 async function animate(ports: PalettePorts, evidence: Evidence, passes: number) {
-  const reference = await checkpoint(ports, 'reference', image);
+  const {frame: reference} = await paintAndRecordCheckpoint(ports, 'reference', image);
   evidence.reference = reference;
   verifyReference(reference);
   for (let pass = 0; pass < passes; pass++) {
-    const red = await checkpoint(ports, 'bel', frames[0]);
-    const blue = await checkpoint(ports, 'st', frames[1]);
+    const {frame: red} = await paintAndRecordCheckpoint(ports, 'bel', frames[0]);
+    const {frame: blue} = await paintAndRecordCheckpoint(ports, 'st', frames[1]);
     evidence.results.push({red, blue});
     verifyPalette(reference, red, [204, 34, 51]);
     verifyPalette(reference, blue, [34, 85, 204]);
@@ -71,7 +72,7 @@ async function checkReturn(ports: PalettePorts, evidence: Evidence, reference: F
   const expected = evidence.results.at(-1)?.blue;
   assert.ok(expected, 'Missing ST palette checkpoint');
   const retained = evidence.restoration.samples;
-  const observation = await ports.observe(ports.capture, expected, {
+  const observation = await ports.recordRestore(ports.captureAndJournal, expected, {
     startedAtMs: ports.now(),
     persist: async (sample, picture) => {
       retained.push(sample);
@@ -85,7 +86,7 @@ async function checkReturn(ports: PalettePorts, evidence: Evidence, reference: F
   await ports.saveRestored(last.id);
   evidence.checkpoints.restored = restored;
   verifyPalette(reference, restored, [34, 85, 204]);
-  const final = await checkpoint(ports, 'reset', reset);
+  const {frame: final} = await paintAndRecordCheckpoint(ports, 'reset', reset);
   evidence.checkpoints.reset = final;
   assert.deepEqual(final, reference);
 }

@@ -6,16 +6,19 @@ import {expect, test, mock} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import path from 'node:path';
-import {capturePalette, paletteReport} from '../replay/palette';
+import {captureAndJournalPalette} from '../replay/palette';
+import {paletteReport} from '../replay/palette-evidence';
 import {replayPalette, type PalettePorts} from '../replay/palette-replay';
 import {digest} from '../replay/digest';
 import {
-  observePaletteRestore,
+  recordPaletteRestore,
   reset,
   frames,
   image,
   type Frame,
   type RestoreSample,
+  type Reading,
+  type RawCapture,
   requireStableRestore,
   paletteInput,
   standaloneReplay,
@@ -112,14 +115,19 @@ const current = {...blue, hash: 'blue'};
 const blank = {...blue, hash: 'blank', pixels: null};
 const stale = {...blue, hash: 'green', pixels: [[0, 215, 135]]};
 
+function journalled(reading: Reading) {
+  const {pixels, ...raw} = reading;
+  return {reading: {...raw, pixels}, journalled: {reading: raw, picture: Buffer.from(raw.hash)}};
+}
+
 async function restoration(...frames: (typeof current | typeof blank)[]) {
   let index = 0;
   const start = 1234;
-  return observePaletteRestore(
+  return recordPaletteRestore(
     async (id) => {
       const frame = frames.at(index++);
       if (!frame) throw new Error('Unexpected extra capture');
-      return {reading: {...frame, id, captureCompletedAtMs: start + index * 250}, picture: Buffer.from(frame.hash)};
+      return journalled({...frame, id, captureCompletedAtMs: start + index * 250});
     },
     blue,
     {startedAtMs: start, persist: async () => {}}
@@ -193,10 +201,10 @@ test('interruption of the second capture leaves a classified first sample', asyn
   const saved: unknown[] = [];
   const first = {...blank, id: 'restored-first', captureCompletedAtMs: 1040};
   await expect(
-    observePaletteRestore(
+    recordPaletteRestore(
       async (id) => {
         if (id !== first.id) throw new Error('capture interrupted');
-        return {reading: first, picture: Buffer.from(first.hash)};
+        return journalled(first);
       },
       blue,
       {
@@ -224,25 +232,43 @@ for (const height of [3, 5]) {
   });
 }
 
-test('restoration reads leave classification untouched and each poll saves one PNG with its classified sample', async () => {
+test('each restore poll journals its raw capture before writing the classified sample', async () => {
   const picture = Buffer.from('synthetic PNG');
   const expected = referenceFrame();
-  const persist = mock(async (_sample: RestoreSample, _picture: Buffer) => {});
+  const effects: string[] = [];
+  const save = mock(async (raw: RawCapture) => {
+    effects.push(`raw ${raw.reading.id}`);
+  });
+  const persist = mock(async (sample: RestoreSample, _picture: Buffer) => {
+    effects.push(`classified ${sample.id}`);
+  });
   const reader = {
     cells: async () => expected.cells,
     screenshot: async () => picture,
     decode: async () => ({width: 5, height: 1, bitmap: sampleRow(expected.pixels).toString('base64')}),
-    now: () => 1400,
-    persist
+    now: () => 1400
   };
-  const read = (id: string) => capturePalette(reader, id, async () => {});
-  const first = await read('restored-first');
-  expect(persist).not.toHaveBeenCalled();
-  expect(first.picture).toBe(picture);
-  expect(first.reading.hash).toBe(digest(picture));
-  const observed = await observePaletteRestore(read, expected, {startedAtMs: 1000, persist});
-  expect(observed.samples.map((sample) => sample.id)).toEqual(['restored-first', 'restored-2']);
-  expect(persist.mock.calls).toEqual(observed.samples.map((sample) => [sample, picture]));
+  const capture = (id: string) => captureAndJournalPalette(reader, id, save);
+  const recorded = await recordPaletteRestore(capture, expected, {startedAtMs: 1000, persist});
+  const ids = ['restored-first', 'restored-2'];
+  expect(effects).toEqual([
+    'raw restored-first',
+    'classified restored-first',
+    'raw restored-2',
+    'classified restored-2'
+  ]);
+  expect(save.mock.calls).toEqual(
+    ids.map((id) => [
+      {picture, reading: {id, cells: expected.cells, hash: digest(picture), captureCompletedAtMs: 1400}}
+    ])
+  );
+  expect(persist.mock.calls).toEqual(
+    ids.map((id) => [
+      {id, ...expected, hash: digest(picture), captureCompletedAtMs: 400, comparison: 'current'},
+      picture
+    ])
+  );
+  expect(recorded.samples).toEqual(persist.mock.calls.map(([sample]) => sample));
 });
 
 function replayFixture() {
@@ -260,10 +286,10 @@ function replayFixture() {
     paint: async (text) => {
       writes.push(text);
     },
-    capture: async (id) => {
+    captureAndJournal: async (id) => {
       const frame = queue.shift();
       if (!frame) throw new Error('Unexpected read');
-      return {reading: {...frame, id, captureCompletedAtMs: 1100, hash: 'png'}, picture: Buffer.from('png')};
+      return journalled({...frame, id, captureCompletedAtMs: 1100, hash: 'png'});
     },
     sibling: async () => ({
       other: reference,
@@ -280,7 +306,7 @@ function replayFixture() {
     report: async (report) => {
       reports.push(structuredClone(report));
     },
-    observe: observePaletteRestore
+    recordRestore: recordPaletteRestore
   };
   return {ports, writes, saved, queue, red, reports, lastBlue};
 }
@@ -288,9 +314,9 @@ function replayFixture() {
 test('the final ST checkpoint drives restoration before the reset and cleanup writes', async () => {
   const {ports, writes, saved, reports, lastBlue} = replayFixture();
   let source: Frame | undefined;
-  ports.observe = (read, expected, options) => {
+  ports.recordRestore = (read, expected, options) => {
     source = expected;
-    return observePaletteRestore(read, expected, options);
+    return recordPaletteRestore(read, expected, options);
   };
   await replayPalette(ports, 2);
   expect(source?.pixels).toBe(lastBlue.pixels);
@@ -301,8 +327,8 @@ test('the final ST checkpoint drives restoration before the reset and cleanup wr
 
 test('a stable observation still requires blue before a reset can be captured', async () => {
   const {ports, red, saved, reports} = replayFixture();
-  ports.observe = async (read, expected, options) => {
-    const observation = await observePaletteRestore(read, expected, options);
+  ports.recordRestore = async (read, expected, options) => {
+    const observation = await recordPaletteRestore(read, expected, options);
     for (const sample of observation.samples) sample.pixels = red.pixels;
     return observation;
   };
@@ -355,7 +381,7 @@ test('a failed decoder leaves the original PNG and cells available before classi
       throw new Error('decoder interrupted');
     }
   };
-  await expect(capturePalette(reader, 'restored-first', save)).rejects.toThrow('decoder interrupted');
+  await expect(captureAndJournalPalette(reader, 'restored-first', save)).rejects.toThrow('decoder interrupted');
   expect(save).toHaveBeenCalledWith({
     picture,
     reading: {id: 'restored-first', cells, hash: digest(picture), captureCompletedAtMs: 1200}
