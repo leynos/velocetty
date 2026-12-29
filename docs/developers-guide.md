@@ -2236,6 +2236,8 @@ can inject both the browser and the reader.
 
 - `atlas-commands.ts` sizes the window, paints glyphs and switches panes.
 - `atlas-queries.ts` exposes read-only measurements through `atlasReader`.
+- `atlas-selectors.ts` defines the inactive pane and DOM row selectors that
+  `atlas-queries.ts` uses to identify the fallback renderer.
 - `atlas-checks.ts` provides `verifyState`, `verifyEnvironment` and
   `rejectStale` for the trial's assertions.
 - `atlas-observer.ts` manages counters and disposes of subscriptions.
