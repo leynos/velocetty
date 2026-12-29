@@ -1,6 +1,8 @@
 /** @file Bounded echo host for the browser fixture. No shell or backend required. */
 import type {BrowserTerminalHost, HostEvent, TerminalRequest} from '../../lib/transport';
 
+import {checkSize} from './replay-size';
+
 const encoder = new TextEncoder();
 const windowBytes = 65_536;
 
@@ -28,6 +30,7 @@ export function replayHost(): BrowserTerminalHost {
   }
   function send(request: TerminalRequest) {
     const {session} = request;
+    checkSize(request);
     if (request.type === 'open') return open(session);
     const balance = sessions.get(session);
     if (balance === undefined) throw new Error('Unknown session');

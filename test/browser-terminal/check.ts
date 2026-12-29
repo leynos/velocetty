@@ -1,10 +1,11 @@
-/** @file Run under Xvfb after building the fixture. Both hosts must produce identical reports. */
+/** @file Run under Xvfb after building the fixture. Compare text across hosts and report their individual layout metrics. */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {_electron, chromium} from 'playwright';
 import type {Page} from 'playwright';
-import type {Terminal} from 'xterm';
+// Both fixture versions expose this subset of the public terminal surface.
+type Terminal = Pick<import('xterm').Terminal, 'getSelection' | 'select' | 'cols' | 'rows' | 'buffer'>;
 
 declare global {
   var fixtureTerminals: Map<string, Terminal>;

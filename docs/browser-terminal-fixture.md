@@ -20,14 +20,15 @@ compiled assets in the worktree. The normal Electron entry is unchanged.
 
 Import the BrowserTerminalHost type through lib/transport. Subscribe before
 opening a session. Each open carries a fresh session identifier and positive
-column and row counts. A resize replaces those dimensions. Replay is
-independent of dimensions and lets xterm reflow the existing rows. Input and
-output are ordered byte arrays per session. Send credit only after the xterm
-write callback and only for the delivered length. Each of two sessions starts
-with 65,536 bytes of output credit. Reject excess credit, unknown sessions and
-writes beyond available credit. Close releases the session. Exit ends input and
-includes a process status. A future network adapter must validate the wire
-format and never resend uncertain input.
+column and row counts. Open and resize reject fractional, zero, negative or
+unsafe sizes. Replay is independent of dimensions and lets xterm reflow the
+existing rows. Input and output are ordered byte arrays per session. Send
+credit only after the xterm write callback and only for the delivered length.
+Each of two sessions starts with 65,536 bytes of output credit. Reject excess
+credit, unknown sessions and writes beyond available credit. Close releases the
+session. Exit ends input, includes a process status and causes the surface to
+unsubscribe and send close exactly once. A future network adapter must validate
+the wire format and never resend uncertain input.
 
 ## Replay and limitations
 
@@ -43,6 +44,43 @@ styles, xterm stylesheet and fit add-on. It honours the command interception
 flag but has no shortcut manager, plugins, telemetry or shell. The default
 opaque theme selects Canvas with WebGL disabled. The fixture can use WebGL when
 enabled and supported. It omits the production pool, recovery policy and
-transparent themes. The xterm imports in the entry and check must move together
-at the scoped dependency checkpoint. Servo qualification remains with
-leynos/tauri-runtime-servo#44.
+transparent themes. It uses the default xterm cursor and palette apart from
+foreground and background. It omits the production Unicode 11 and image
+add-ons. Character widths and image output therefore remain outside the
+comparison.
+
+## Scoped comparison
+
+Set `XTERM_SCOPED_ROOT` to a separate installed worktree from #434. This
+selects its scoped xterm, fit and WebGL packages at build time. Leave the
+variable unset for the legacy build. Rebuild before each comparison.
+
+```bash
+XTERM_SCOPED_ROOT=../issue-321-xterm-six bun test/browser-terminal/build.ts
+timeout 150 xvfb-run -a bun test/browser-terminal/check.ts
+```
+
+The scoped build uses the built-in DOM fallback from #320. It does not load the
+retired Canvas add-on. Both configurations use the same browser entry, replay,
+input handler and host contract.
+
+## P-1 trace record
+
+The reference fixture was `90fb1224be0982212b832d97fcbaf8d5aa0dc611`. The
+scoped comparison used dependencies from
+`eff7f5cbf917ff0109b2f72ef238dc5fb6951a27` with xterm 6.0.0, Fit 0.11.0 and
+WebGL 0.19.0. On Ibara WSL2 under Xvfb, Chrome for Testing 145.0.7632.6 and
+Electron 45.2.1 produced the following initial measurements. The final lines
+after input and resize were `A-79` and `B-79xyz` in all four runs.
+
+| Host     | Renderer   | Columns | Rows | Scrollback | Cursor row |
+| -------- | ---------- | ------: | ---: | ---------: | ---------: |
+| Chromium | 5.3 Canvas | 108     | 35   | 45         | 34         |
+| Electron | 5.3 Canvas | 85      | 27   | 53         | 26         |
+| Chromium | 6.0 DOM    | 105     | 35   | 45         | 34         |
+| Electron | 6.0 DOM    | 82      | 27   | 53         | 26         |
+
+P-1 checks two sessions, selection, input and reflow without a PTY. Keep the
+[#318](https://github.com/leynos/velocetty/issues/318) 447-byte rapid redraw
+trace separate. It measures synchronized output on the packaged PTY path.
+Neither comparison qualifies Servo, tracked in leynos/tauri-runtime-servo#44.

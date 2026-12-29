@@ -2,13 +2,14 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Terminal} from 'xterm';
-import {CanvasAddon} from 'xterm-addon-canvas';
+import {selectFallback} from './fallback';
 import {FitAddon} from 'xterm-addon-fit';
 import {WebglAddon} from 'xterm-addon-webgl';
 import 'xterm/css/xterm.css';
 import {config} from '../../app/config/config-default.json';
 import * as styles from '../../lib/components/term.module.css';
 import type {BrowserTerminalHost} from '../../lib/transport';
+import {connectSession} from './session';
 import {replayHost} from './replay';
 
 const terminals = new Map<string, Terminal>();
@@ -18,8 +19,7 @@ function selectRenderer(term: Terminal, element: HTMLElement) {
     term.loadAddon(new WebglAddon());
     element.dataset.renderer = 'WebGL';
   } else {
-    term.loadAddon(new CanvasAddon());
-    element.dataset.renderer = 'Canvas';
+    element.dataset.renderer = selectFallback(term);
   }
 }
 
@@ -40,36 +40,31 @@ function mount(element: HTMLElement, session: string, port: BrowserTerminalHost)
   term.attachCustomKeyEventHandler((event: KeyboardEvent & {catched?: boolean}) => !event.catched);
   fit.fit();
   terminals.set(session, term);
-  let active = true;
-  const unsubscribe = port.subscribe((event) => {
-    if (event.session !== session) return;
-    if (event.type === 'exit') {
-      active = false;
-      term.options.disableStdin = true;
-      return;
+  const connection = connectSession(
+    port,
+    session,
+    {cols: term.cols, rows: term.rows},
+    {
+      write: (bytes, done) => term.write(bytes, done),
+      disableInput: () => {
+        term.options.disableStdin = true;
+      }
     }
-    term.write(event.bytes, () => {
-      if (active) port.send({type: 'credit', session, bytes: event.bytes.length});
-    });
-  });
-  port.send({type: 'open', session, size: {cols: term.cols, rows: term.rows}});
-  term.onData((text) => {
-    if (active) port.send({type: 'input', session, bytes: new TextEncoder().encode(text)});
-  });
-  term.onResize((size) => {
-    if (active) port.send({type: 'resize', session, size});
-  });
+  );
+  term.onData(connection.input);
+  term.onResize(connection.resize);
   const observer = new ResizeObserver(() => {
     if (element.clientWidth) fit.fit();
   });
   observer.observe(element);
   return () => {
     observer.disconnect();
-    unsubscribe();
-    if (active) port.send({type: 'close', session});
-    active = false;
-    terminals.delete(session);
-    term.dispose();
+    try {
+      connection.close();
+    } finally {
+      terminals.delete(session);
+      term.dispose();
+    }
   };
 }
 
