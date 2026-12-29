@@ -72,6 +72,40 @@ export type CommandDependencies = Readonly<{
   readonly isHamburgerMenuEnabled: () => boolean;
 }>;
 
+// Keep launch-result reporting beside the Preferences command it serves.
+const createSettingsCommandHandlers = ({
+  openConfig,
+  openSettingsWindow
+}: Pick<CommandDependencies, 'openConfig' | 'openSettingsWindow'>): Pick<
+  CommandTable,
+  'window:openConfigFile' | 'window:preferences'
+> => ({
+  'window:preferences': (focusedWindow) => {
+    if (focusedWindow) {
+      // The window already has a terminal, so the user is choosing to leave
+      // it: the tab may be taken back by the next new session.
+      focusedWindow.rpc.emit('settings open req', {keepThroughInitialSession: false});
+      return;
+    }
+    openSettingsWindow();
+  },
+  'window:openConfigFile': Object.assign(
+    (requester?: BrowserWindow) => {
+      const report = (opened: boolean) => {
+        if (!requester || requester.isDestroyed()) return;
+        requester.rpc.emit('config editor result', {opened});
+      };
+      void Promise.resolve()
+        .then(openConfig)
+        .then(report, () => {
+          console.error('open-config-editor', {reason: 'launch-rejected'});
+          report(false);
+        });
+    },
+    {target: 'requester' as const}
+  )
+});
+
 /**
  * Builds the command table over the dependencies the caller supplies.
  *
@@ -119,30 +153,7 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
     'pane:close': (focusedWindow) => {
       focusedWindow?.rpc.emit('termgroup close req');
     },
-    'window:preferences': (focusedWindow) => {
-      if (focusedWindow) {
-        // The window already has a terminal, so the user is choosing to leave
-        // it: the tab may be taken back by the next new session.
-        focusedWindow.rpc.emit('settings open req', {keepThroughInitialSession: false});
-        return;
-      }
-      openSettingsWindow();
-    },
-    'window:openConfigFile': Object.assign(
-      (requester?: BrowserWindow) => {
-        const report = (opened: boolean) => {
-          if (!requester || requester.isDestroyed()) return;
-          requester.rpc.emit('config editor result', {opened});
-        };
-        void Promise.resolve()
-          .then(openConfig)
-          .then(report, () => {
-            console.error('open-config-editor', {reason: 'launch-rejected'});
-            report(false);
-          });
-      },
-      {target: 'requester' as const}
-    ),
+    ...createSettingsCommandHandlers({openConfig, openSettingsWindow}),
     'editor:clearBuffer': (focusedWindow) => {
       focusedWindow?.rpc.emit('session clear req');
     },

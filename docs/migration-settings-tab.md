@@ -49,7 +49,9 @@ For troubleshooting, see
 Use the **Open config file** button in the settings tab, or open the file
 yourself. Settings the tab does not cover — the colour palette, environment
 variables, shell arguments, custom CSS, profiles, and plugin namespaces — are
-edited in the file as before. See
+edited in the file as before. If no JSON5 editor is associated on Windows,
+Velocetty opens the file in system Notepad. Check Settings for a dismissible
+result showing whether the editor started. For full instructions, see
 [Other settings, and the config file](users-guide.md#other-settings-and-the-config-file).
 
 ## Rolling back
