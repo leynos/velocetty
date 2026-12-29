@@ -94,7 +94,19 @@ export const frames = [
     rows: ['LEFTRIGHT'],
     bells: 3
   },
-  {name: 'mode-boundaries', bytes: '\x1B[2J\x1B[H\x1B<\x1B>\x1B(0q\x0F\x1B(BEND', rows: ['─END']}
+  {name: 'mode-boundaries', bytes: '\x1B[2J\x1B[H\x1B<\x1B>\x1B(0q\x0F\x1B(BEND', rows: ['─END']},
+  // The marker after each CUU must keep its column and land on the requested row.
+  {name: 'cursor-up-default', bytes: '\x1B[2J\x1B[4;3HX\x1B[AY', rows: ['', '', '   Y', '  X']},
+  {name: 'cursor-up-explicit', bytes: '\x1B[2J\x1B[4;3HX\x1B[2AY', rows: ['', '   Y', '', '  X']},
+  {
+    name: 'erase-below-seed',
+    bytes: '\x1B[2J\x1B[HABOVE\x1B[2;1HKEEPold\x1B[3;1HBELOW',
+    rows: ['ABOVE', 'KEEPold', 'BELOW']
+  },
+  // A trailing marker checks that default ED erased from the cursor without moving it.
+  {name: 'erase-below', bytes: '\x1B[2;5H\x1B[J!', rows: ['ABOVE', 'KEEP!']},
+  {name: 'standalone-terminator', bytes: '\x1B[2J\x1B[HIN\x1B\\OUT', rows: ['INOUT']},
+  {name: 'device-string-zero', bytes: '\x1B[2J\x1B[HA\x1BPrEM0\x1B\\B', rows: ['AB']}
 ];
 
 type BrowserCellPosition = Pick<ExpectedCell, 'row' | 'column'>;

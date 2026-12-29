@@ -27,35 +27,83 @@ reply after writing a small independent sequence unpaced, at 120 bytes per
 second and at 960 bytes per second. The harness saves all replies in
 `cursor.json` before comparing them with the pinned expectations.
 
-The pinned alternative to Kermit's `torture.vt` is the original sixteen-frame
-arrow sequence in `test/replay/vt-frames.ts`. It avoids redistributing artwork
-with unclear licensing. At each rate the driver feeds the same bytes directly
-to the parser in batches of up to one sixtieth of a second. It compares the
-contents of all visible rows after every write callback that ends a frame. The
-checkpoints cover insertion, DEC graphics, erase, relative origin, scrolling
-within margins, line wrap, double width and both halves of double height. One
-frame checks bold, italic, underline, inverse, strike and both RGB colours on
-one cell. The buffer exposes text and attributes but no double-height row flag.
-The harness saves `frames.json` before checking the result.
+## Comparing the synthetic frames with the Kermit stream
 
-Frames 13 and 14 check the device control string boundary used in `torture.vt`.
-The first writes `PRE`, opens the string with `ESC P`, sends `rEM1` and stops
-after the first byte of the string terminator. Only `PRE` may be visible. The
-next write completes the terminator with a backslash and adds `POST`. The row
-must read `PREPOST`. This tests payload suppression and resumption across
-writes. It does not test GIGI graphics or reproduce the original animation's
-artwork, timings or full sequence order.
+The 22 original frames in `test/replay/vt-frames.ts` exercise all 20 control
+families found in [the pinned Kermit variant of `torture.vt`][kermit]. This is
+a comparison of control coverage. The fixture has different content, timing,
+sequence order and repetition counts. It cannot establish how xterm would
+render the complete original animation.
 
-The comparison used [the Kermit variant][kermit] of 3,190 bytes with SHA-256
-`3e602dfca3a9183c2d2b2d5010592e8e1449ccfb43325eff0ec040f2257f362d`. The
-original file is not redistributed. Frame 15 checks three BEL events through
-xterm's bell listener. It sends the VT100 load-LED (DECLL) controls for
-indicators 1 through 4, the combined list and reset. The controls must leave
-`LEFTRIGHT` contiguous, with no printed parameters. Frame 16 checks that text
-and DEC line drawing resume after the mode controls and shift-in. These parser
-checks cannot establish audible output, a visual bell, physical keyboard
-indicator changes or keypad behaviour. Check those manually where supported. No
-indicator state is exposed by the public terminal API.
+The comparison used the following byte streams.
+
+- Kermit has 3,190 bytes with SHA-256
+  `3e602dfca3a9183c2d2b2d5010592e8e1449ccfb43325eff0ec040f2257f362d`. The
+  original file is not redistributed.
+- Concatenating the exported `frames[].bytes` in order gives 597 bytes with
+  SHA-256 `3e3d12e9e883a736fc66ab4376313db18d1cc6c9632ffc985a762f732a795faf`.
+
+Scan each stream once, ignoring printable text. Count each C0 control
+individually, except when ESC introduces a sequence. Group escape sequences by
+intermediate and final bytes. For control sequence introducer (CSI) sequences,
+retain the private prefix and final byte, grouping numeric parameters together.
+Count a device control string (DCS) through its string terminator (ST) as one
+event, even across frame boundaries. Count a standalone ST separately.
+
+This gives 317 events in Kermit and 102 in the fixture. The fixture has five
+additional control families, listed in the last row. Counts in grouped rows
+follow the order of the controls in the first column.
+
+| Control                   | Kermit        | Fixture       | What the fixture checks or requests                                                           |
+| ------------------------- | ------------: | ------------: | --------------------------------------------------------------------------------------------- |
+| LF                        | 60            | 1             | Check the line feed inside the scroll region.                                                 |
+| BEL                       | 3             | 3             | Count three events with the bell listener.                                                    |
+| SI                        | 1             | 1             | Check text after shift-in, without inspecting shift state.                                    |
+| CUU, CUF                  | 5, 118        | 2, 1          | Check upward and forward cursor movement through the resulting rows.                          |
+| CUP                       | 5             | 18            | Check home, explicit positions and relative origin.                                           |
+| ED                        | 2             | 14            | Check erase from the cursor and use whole-screen clears between cases.                        |
+| DECSTBM                   | 2             | 2             | Check that scrolling preserves the row outside the margins.                                   |
+| DECSET                    | 1             | 2             | Request smooth scrolling and check the resulting rows. The fixture also sets relative origin. |
+| SGR                       | 63            | 33            | Inspect all 16 emphasis states on separate cells.                                             |
+| DECLL                     | 28            | 6             | Send the same six parameter forms and check that no text leaks.                               |
+| DECDHL top, bottom        | 4, 4          | 1, 1          | Check that both text rows survive.                                                            |
+| DECDWL                    | 6             | 1             | Check the retained text across the nominal half-width boundary.                               |
+| G0 graphics, ASCII        | 4, 4          | 2, 2          | Check DEC line drawing and a return to ordinary text.                                         |
+| ANSI mode, numeric keypad | 1, 1          | 1, 1          | Check subsequent text, without sending keypad events.                                         |
+| DCS through ST            | 4             | 2             | Check suppression and resumption, including a split terminator.                               |
+| Standalone ST             | 1             | 1             | Check contiguous text around a terminator outside a string.                                   |
+| CR, DECRST, ICH, EL, RIS  | 0, 0, 0, 0, 0 | 2, 2, 1, 1, 1 | Additional fixture controls for positioning, mode reset, editing and setup.                   |
+
+At 80 columns by 24 rows, the driver sends each frame to the mounted parser
+unpaced and at 120 and 960 bytes per second. Paced writes use batches of up to
+one sixtieth of a second. After the last write callback for each frame, the
+driver reads the visible rows and any specified cell attributes. It saves
+`frames.json` before comparing the results.
+
+- Frames 1–10 check insertion, line drawing, erasure, origin, scrolling, wrap
+  and text under double-size controls. The buffer exposes no double-height row
+  flag. Check glyph shape, double-size rendering and smooth scrolling manually.
+- Frames 11–12 inspect colour and attribute combinations. Tracking SGR resets
+  and changes to bold, underline, blink and inverse gives all 16 states in both
+  streams. The fixture checks each combination on a separate cell. It also
+  checks italic, strike and RGB colours. Attribute flags cannot establish
+  visible blink timing.
+- Frames 13–14 split the ST between writes. Only `PRE` may appear before the
+  terminator completes, then the row must read `PREPOST`. Frame 22 checks
+  suppression of the other DCS form. Kermit has two instances each of `rEM1` and
+  `rEM0`, the fixture one each. Neither check verifies graphics execution
+  inside the string.
+- Frame 15 counts three bell events and requires contiguous text around the
+  load-LED controls for indicators 1 through 4, their combined list and reset.
+  Frame 16 checks line drawing and ordinary text around the mode controls.
+  Check audible and visual bells, physical indicators and keypad behaviour
+  manually.
+- Frames 17–18 check cursor-up with both an omitted and an explicit distance,
+  preserving the column. Kermit uses three default and two explicit requests.
+  Frames 19–20 check that default ED preserves the preceding row and the
+  current row's prefix. Both Kermit erases use this default. The fixture uses
+  it once and clears the entire screen 13 times. Frame 21 checks that a
+  standalone ST leaves the surrounding text contiguous.
 
 [kermit]: https://maistrelis.com/ascii-art/vt100-animations/files/kermit/torture.vt
 

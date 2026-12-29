@@ -5,6 +5,8 @@
  */
 import {expect, test} from 'bun:test';
 import {frames, verifyFrames} from '../replay/vt-frames';
+import {setupHappyDom} from '../testUtils/happy-dom';
+import type {Terminal} from 'xterm';
 
 function reports() {
   const expected = frames.map(({bytes: _bytes, ...observation}) => observation);
@@ -76,3 +78,90 @@ for (const rate of ['0', '120', '960'] as const) {
     expect(() => verifyFrames(observed)).toThrow();
   });
 }
+
+// Pin silent controls as well as output. In particular, omitting a standalone
+// ST would otherwise leave exactly the same visible text in the parser.
+const boundaryChecks = [
+  {
+    name: 'cursor-up-default',
+    control: '\x1B[A',
+    rows: ['', '', '   Y', '  X'],
+    cursor: [4, 2],
+    wrong: ['', '', '', '  XY']
+  },
+  {
+    name: 'cursor-up-explicit',
+    control: '\x1B[2A',
+    rows: ['', '   Y', '', '  X'],
+    cursor: [4, 1],
+    wrong: ['', '', '   Y', '  X']
+  },
+  {
+    name: 'erase-below-seed',
+    control: 'KEEPold',
+    rows: ['ABOVE', 'KEEPold', 'BELOW'],
+    cursor: [5, 2],
+    wrong: ['ABOVE', 'KEEPold']
+  },
+  {
+    name: 'erase-below',
+    control: '\x1B[J',
+    rows: ['ABOVE', 'KEEP!'],
+    cursor: [5, 1],
+    wrong: ['ABOVE', 'KEEP!ld', 'BELOW']
+  },
+  {name: 'standalone-terminator', control: 'IN\x1B\\OUT', rows: ['INOUT'], cursor: [5, 0], wrong: [String.raw`IN\OUT`]},
+  {name: 'device-string-zero', control: '\x1BPrEM0\x1B\\', rows: ['AB'], cursor: [2, 0], wrong: ['ArEM0B']}
+];
+
+test('the synthetic control probes follow the original sixteen checkpoints and exercise each required form', () => {
+  expect(frames.slice(16).map((frame) => frame.name)).toEqual(boundaryChecks.map((check) => check.name));
+  for (const [index, check] of boundaryChecks.entries()) {
+    const frame = frames[16 + index];
+    expect(frame.bytes).toContain(check.control);
+    expect(frame.rows).toEqual(check.rows);
+  }
+});
+
+for (const {name, wrong} of boundaryChecks) {
+  test(`verifyFrames rejects an incorrect ${name} result at every pace`, () => {
+    for (const rate of ['0', '120', '960'] as const) {
+      const observed = reports();
+      const frame = observed[rate].find((item) => item.name === name);
+      if (!frame) throw new Error(`Missing checkpoint ${name}`);
+      frame.rows = wrong;
+      expect(() => verifyFrames(observed)).toThrow();
+    }
+  });
+}
+
+async function checkParser(term: Terminal) {
+  for (const frame of frames) {
+    await new Promise<void>((resolve) => term.write(new TextEncoder().encode(frame.bytes), resolve));
+    const buffer = term.buffer.active;
+    const rows = Array.from({length: 24}, (_, y) => buffer.getLine(buffer.baseY + y)?.translateToString(true));
+    while (rows.at(-1) === '') rows.pop();
+    expect(rows).toEqual(frame.rows);
+    const check = boundaryChecks.find((item) => item.name === frame.name);
+    if (check) expect([buffer.cursorX, buffer.cursorY]).toEqual(check.cursor);
+  }
+}
+
+test('xterm parses every synthetic row and retains the expected cursor after each boundary probe', async () => {
+  const cleanup = await setupHappyDom();
+  const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
+  try {
+    const {Terminal} = await import('xterm');
+    const term = new Terminal({cols: 80, rows: 24, allowProposedApi: true});
+    try {
+      await checkParser(term);
+    } finally {
+      term.dispose();
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+    cleanup();
+  }
+});
