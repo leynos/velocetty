@@ -9,7 +9,7 @@ import type {Terminal} from 'xterm';
 import {CanvasAddon} from 'xterm-addon-canvas';
 
 /** Example: selectFallback(term) installs Canvas and returns the renderer label. */
-export function selectFallback(term: Terminal) {
+export function selectFallback(term: Pick<Terminal, 'loadAddon'>) {
   term.loadAddon(new CanvasAddon());
   return 'Canvas';
 }

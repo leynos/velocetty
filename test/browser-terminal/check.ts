@@ -15,11 +15,8 @@ async function assertRendererSelection(page: Page) {
   const renderers = await page
     .locator('section[aria-label] > [data-renderer]')
     .evaluateAll((elements) => elements.map((element) => element.getAttribute('data-renderer')));
-  assert.equal(renderers.length, 2);
-  assert.ok(
-    renderers.every((renderer) => renderer === 'Canvas' || renderer === 'DOM' || renderer === 'WebGL'),
-    `Unexpected terminal renderer: ${renderers.join(', ')}`
-  );
+  const expectedRenderer = process.env.XTERM_SCOPED_ROOT ? 'DOM' : 'Canvas';
+  assert.deepEqual(renderers, [expectedRenderer, expectedRenderer]);
   return renderers;
 }
 
