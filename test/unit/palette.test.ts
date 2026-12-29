@@ -6,7 +6,7 @@ import {expect, test, mock} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import path from 'node:path';
-import {readPalette, paletteReport} from '../replay/palette';
+import {capturePalette, paletteReport} from '../replay/palette';
 import {replayPalette, type PalettePorts} from '../replay/palette-replay';
 import {digest} from '../replay/digest';
 import {
@@ -224,7 +224,7 @@ for (const height of [3, 5]) {
   });
 }
 
-test('restoration reads leave persistence untouched and each poll saves one PNG with its classified sample', async () => {
+test('restoration reads leave classification untouched and each poll saves one PNG with its classified sample', async () => {
   const picture = Buffer.from('synthetic PNG');
   const expected = referenceFrame();
   const persist = mock(async (_sample: RestoreSample, _picture: Buffer) => {});
@@ -235,7 +235,7 @@ test('restoration reads leave persistence untouched and each poll saves one PNG 
     now: () => 1400,
     persist
   };
-  const read = (id: string) => readPalette(reader, id);
+  const read = (id: string) => capturePalette(reader, id, async () => {});
   const first = await read('restored-first');
   expect(persist).not.toHaveBeenCalled();
   expect(first.picture).toBe(picture);
@@ -260,7 +260,7 @@ function replayFixture() {
     paint: async (text) => {
       writes.push(text);
     },
-    read: async (id) => {
+    capture: async (id) => {
       const frame = queue.shift();
       if (!frame) throw new Error('Unexpected read');
       return {reading: {...frame, id, captureCompletedAtMs: 1100, hash: 'png'}, picture: Buffer.from('png')};
@@ -339,5 +339,25 @@ test('a failed restore poll still resets the terminal and saves the interrupted 
   expect(report.restoration).toMatchObject({
     interrupted: true,
     samples: [{id: 'restored-first', comparison: 'current'}]
+  });
+});
+
+test('a failed decoder leaves the original PNG and cells available before classification', async () => {
+  const picture = Buffer.from('undecodable');
+  const {cells} = referenceFrame();
+  const save = mock(async () => {});
+  const reader = {
+    cells: async () => cells,
+    screenshot: async () => picture,
+    now: () => 1200,
+    decode: async () => {
+      expect(save).toHaveBeenCalledTimes(1);
+      throw new Error('decoder interrupted');
+    }
+  };
+  await expect(capturePalette(reader, 'restored-first', save)).rejects.toThrow('decoder interrupted');
+  expect(save).toHaveBeenCalledWith({
+    picture,
+    reading: {id: 'restored-first', cells, hash: digest(picture), captureCompletedAtMs: 1200}
   });
 });

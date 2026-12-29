@@ -63,12 +63,14 @@ colours and redraws on Xvfb. Physical GPU behaviour remains unqualified.
 
 The renderer can return before its pane has painted. After the renderer check,
 the probe saves `restored-first.png` and every subsequent read without sending
-terminal input. The `restoration.samples` entries in `palette.json` give the
-screenshot name, hash, cells, pixels and capture completion time in
-milliseconds from the start of observation. Missing true colour yields null
-pixels and a `missing-control` comparison. Changed cells and changed colours
-have distinct comparisons. All other checkpoints still require the control
-immediately.
+terminal input. Before decoding, the driver saves the PNG and a JSON record
+with the cells, hash, time and `pendingDecode` set to true. A completed reading
+replaces this provisional record. The `restoration.samples` entries in
+`palette.json` give the screenshot name, hash, cells, pixels and capture
+completion time in milliseconds from the start of observation. Missing true
+colour yields null pixels and a `missing-control` comparison. Changed cells and
+changed colours have distinct comparisons. All other checkpoints still require
+the control immediately.
 
 Two consecutive identical screenshots must match the verified ST cells and
 colours. As in the synchronized filmstrip, the first of that pair must arrive

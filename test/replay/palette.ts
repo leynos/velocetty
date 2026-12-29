@@ -17,7 +17,7 @@ import {hide} from './surfaces';
 import {image, observePaletteRestore, paletteInput, standaloneReplay, sampleGrid} from './palette-policy';
 import {replayPalette, checkpoint, type PalettePorts} from './palette-replay';
 type TerminalHandle = Awaited<ReturnType<typeof activeTerminalHandle>>;
-type Session = Pick<Probe, 'page' | 'app'> & {term: TerminalHandle; now: () => number};
+type Session = Pick<Probe, 'page' | 'app' | 'destination'> & {term: TerminalHandle; now: () => number};
 
 async function paint(handle: TerminalHandle, data: string) {
   return handle.evaluate(async (mounted, text) => {
@@ -58,17 +58,30 @@ type PaletteReader = {
   now: () => number;
 };
 
-/** Example: readPalette(reader,'restored-first') returns a PNG and reading without writing either. */
-export async function readPalette(reader: PaletteReader, id: string) {
+async function readPalette(reader: PaletteReader, id: string) {
   const cells = await reader.cells();
   const picture = await reader.screenshot();
   const captureCompletedAtMs = reader.now();
-  const {width, height, bitmap} = await reader.decode(picture);
-  const pixels = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
-  return {picture, reading: {id, cells, pixels, hash: digest(picture), captureCompletedAtMs}};
+  return {picture, reading: {id, cells, hash: digest(picture), captureCompletedAtMs}};
 }
 
-function terminalPorts({term, page, app, now}: Session) {
+type RawCapture = Awaited<ReturnType<typeof readPalette>>;
+
+/** Example: capturePalette(reader, 'bel', save) journals the cells and PNG before decoding. */
+export async function capturePalette(reader: PaletteReader, id: string, save: (raw: RawCapture) => Promise<void>) {
+  const raw = await readPalette(reader, id);
+  await save(raw);
+  const {width, height, bitmap} = await reader.decode(raw.picture);
+  const pixels = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
+  return {picture: raw.picture, reading: {...raw.reading, pixels}};
+}
+
+async function saveRaw(destination: string, {picture, reading}: RawCapture) {
+  await writeFile(path.join(destination, `${reading.id}.png`), picture);
+  await writeFile(path.join(destination, `${reading.id}.json`), JSON.stringify({...reading, pendingDecode: true}));
+}
+
+function terminalPorts({term, page, app, now, destination}: Session) {
   const reader: PaletteReader = {
     cells: () => readCells(term),
     screenshot: () => page.locator('.term_active .xterm-screen').first().screenshot(),
@@ -79,12 +92,14 @@ function terminalPorts({term, page, app, now}: Session) {
         return {...decoded.getSize(), bitmap: decoded.toBitmap().toString('base64')};
       }, picture.toString('base64'))
   };
-  return {paint: (data: string) => paint(term, data), read: (id: string) => readPalette(reader, id)};
+  return {
+    paint: (data: string) => paint(term, data),
+    capture: (id: string) => capturePalette(reader, id, (raw) => saveRaw(destination, raw))
+  };
 }
 
 function evidencePorts(destination: string) {
-  const persist: PalettePorts['persist'] = async (sample, picture) => {
-    await writeFile(path.join(destination, `${sample.id}.png`), picture);
+  const persist: PalettePorts['persist'] = async (sample) => {
     await writeFile(path.join(destination, `${sample.id}.json`), JSON.stringify(sample));
   };
   return {
@@ -108,7 +123,7 @@ async function otherPane(session: Session, persist: PalettePorts['persist']) {
 export async function runPalette(probe: Probe, now: () => number) {
   const term = await activeTerminalHandle(probe.page);
   try {
-    await replay(probe, {page: probe.page, app: probe.app, term, now});
+    await replay(probe, {page: probe.page, app: probe.app, destination: probe.destination, term, now});
   } finally {
     await term.dispose();
   }

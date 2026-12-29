@@ -29,7 +29,7 @@ type Evidence = {
 export type PalettePorts = {
   now: () => number;
   paint: (data: string) => Promise<void>;
-  read: (id: string) => Promise<PaletteCapture>;
+  capture: (id: string) => Promise<PaletteCapture>;
   persist: (sample: Reading | RestoreSample, picture: Buffer) => Promise<void>;
   sibling: () => Promise<{other: Frame; restore: () => Promise<void>}>;
   observe: typeof observePaletteRestore;
@@ -39,12 +39,12 @@ export type PalettePorts = {
 
 /** Example: checkpoint(ports,'bel',frames[0]) saves the red reading before checking its control. */
 export async function checkpoint(
-  {paint, read, persist}: Pick<PalettePorts, 'paint' | 'read' | 'persist'>,
+  {paint, capture, persist}: Pick<PalettePorts, 'paint' | 'capture' | 'persist'>,
   id: string,
   text: string
 ) {
   await paint(text);
-  const {reading, picture} = await read(id);
+  const {reading, picture} = await capture(id);
   return retainSample(reading, (sample) => persist(sample, picture));
 }
 
@@ -71,7 +71,7 @@ async function checkReturn(ports: PalettePorts, evidence: Evidence, reference: F
   const expected = evidence.results.at(-1)?.blue;
   assert.ok(expected, 'Missing ST palette checkpoint');
   const retained = evidence.restoration.samples;
-  const observation = await ports.observe(ports.read, expected, {
+  const observation = await ports.observe(ports.capture, expected, {
     startedAtMs: ports.now(),
     persist: async (sample, picture) => {
       retained.push(sample);
