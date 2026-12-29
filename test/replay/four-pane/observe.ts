@@ -14,14 +14,8 @@ import {
 } from './captures';
 import {createHash} from 'node:crypto';
 import {insetCaptureArea} from './geometry';
-import {workloadNames} from './continuity';
-import {
-  assessSelectedGlyphs,
-  missingGlyphEvidence,
-  selectGlyphProbe,
-  type GlyphState,
-  type SelectedGlyphEvidence
-} from './selected-glyph';
+import {failedSelections, scorePaneMarkers, selectPaneMarkers} from './pane-markers';
+import type {GlyphState, SelectedGlyphEvidence} from './selected-glyph';
 
 declare global {
   var fourPaneMount: (host: Element) => {view: Mounted; term: Terminal};
@@ -172,26 +166,9 @@ export async function captureSelectedGlyphFrames(
   requestedMarkers?: readonly (string | undefined)[]
 ): Promise<{frames: PaneFrame[]; evidence: SelectedGlyphEvidence[]}> {
   let frames: PaneFrame[] = [];
-  const selections = [0, 1, 2, 3].map((pane) => {
-    const state = states.at(pane);
-    return state
-      ? selectGlyphProbe({state, pane, requested: requestedMarkers?.at(pane)})
-      : {
-          status: 'incomplete' as const,
-          pane,
-          workload: workloadNames[pane] ?? workloadNames[0],
-          reason: 'Pane state is missing'
-        };
-  });
-  const probes = selections.flatMap((selection) => (selection.status === 'ready' ? [selection.probe] : []));
-  if (probes.length === 0) {
-    const evidence = selections.map((selection) =>
-      selection.status === 'ready'
-        ? missingGlyphEvidence({pane: selection.probe.pane, reason: 'No selected glyph capture was available'})
-        : missingGlyphEvidence({pane: selection.pane, reason: selection.reason})
-    );
-    return {evidence, frames};
-  }
+  const {selections, probes} = selectPaneMarkers(states, requestedMarkers);
+  if (probes.length === 0)
+    return {frames, evidence: failedSelections(selections, 'No selected glyph capture was available')};
 
   try {
     const [areas, zoom] = await Promise.all([
@@ -220,46 +197,10 @@ export async function captureSelectedGlyphFrames(
       probes,
       references
     );
-    const evidence = selections.map((selection) => {
-      if (selection.status === 'incomplete') {
-        return missingGlyphEvidence({pane: selection.pane, reason: selection.reason});
-      }
-      const captured = results.find(({pane}) => pane === selection.probe.pane);
-      if (!captured?.valid) {
-        const failed = missingGlyphEvidence({
-          pane: selection.probe.pane,
-          reason: captured?.reason ?? 'Selected glyph pixels are missing'
-        });
-        return {
-          ...failed,
-          uid: selection.probe.uid,
-          generation: selection.probe.generation,
-          marker: selection.probe.marker,
-          frameSha256: captured?.frameSha256 ?? null
-        };
-      }
-      return assessSelectedGlyphs({
-        probe: selection.probe,
-        captures: captured.cells,
-        frameSha256: captured.frameSha256
-      });
-    });
-    return {evidence, frames};
+    return {frames, evidence: scorePaneMarkers(selections, results)};
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    const evidence = selections.map((selection) => {
-      if (selection.status === 'incomplete') {
-        return missingGlyphEvidence({pane: selection.pane, reason: selection.reason});
-      }
-      const failed = missingGlyphEvidence({pane: selection.probe.pane, reason: error.message});
-      return {
-        ...failed,
-        uid: selection.probe.uid,
-        generation: selection.probe.generation,
-        marker: selection.probe.marker
-      };
-    });
-    return {evidence, frames};
+    return {frames, evidence: failedSelections(selections, error.message)};
   }
 }
 

@@ -69,6 +69,14 @@ async function mark(page: Page, index: number, context: RunContext) {
   );
 }
 
+function checkedMarkers(state: Awaited<ReturnType<typeof samplePanes>>) {
+  return state.map((pane, index) => {
+    const marker = `PANE-${index}-OK`;
+    if (!pane.lines.includes(marker)) throw new Error(`Lost sentinel: ${index}`);
+    return marker;
+  });
+}
+
 async function checkpoint(
   surface: Surface,
   label: string,
@@ -81,10 +89,7 @@ async function checkpoint(
   const contexts = await liveContexts(page);
   const hashes = await captureEvidence(surface, context.config.folder, label);
   requirePanes(state, contexts);
-  for (const [index, pane] of state.entries()) {
-    if (!pane.lines.includes(`PANE-${index}-OK`)) throw new Error(`Lost sentinel: ${index}`);
-  }
-  const markers = state.map((_pane, index) => `PANE-${index}-OK`);
+  const markers = checkedMarkers(state);
   let glyphs = await captureSelectedGlyphEvidence(surface, state, markers);
   if (baseline) {
     glyphs = glyphs.map((evidence) => requireGlyphIdentity({evidence, baseline: baseline.at(evidence.pane)}));
