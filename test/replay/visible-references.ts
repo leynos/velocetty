@@ -8,7 +8,11 @@ import pictures from './pictures-5.5.json';
 
 type Frame = Readonly<{id: string; picture: string; hiddenCursorPicture?: string}>;
 
-/** Example: composeBaseline(pictures) pairs each 5.3 cell hash with the matching 5.5 cursor images. */
+/**
+ * Pair each 5.3 cell hash with its 5.5 cursor images.
+ * Example: composeBaseline(pictures) preserves the original frame order.
+ * @throws {Error} When a frame from the cell baseline has no matching picture.
+ */
 export function composeBaseline(frames: readonly Frame[], label = '5.5') {
   return original.map(({id, signature}) => {
     const current = frames.find((frame) => frame.id === id);
@@ -19,5 +23,6 @@ export function composeBaseline(frames: readonly Frame[], label = '5.5') {
   });
 }
 
+/** Eager composition makes a missing bundled picture fail when this module is imported. */
 export const baseline = composeBaseline(pictures);
 export {default as fixture} from './fixtures/synthetic-v1/manifest.json';

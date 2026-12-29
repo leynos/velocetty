@@ -34,16 +34,39 @@ function findTerminal(wrapper: Element) {
   }
   throw new Error('Missing terminal');
 }
-function fit({term, fitAddon, ligaturesAddon}: Mounted) {
+/** xterm 5.5 exposes no public loaded-add-on list; keep that private dependency here. */
+function inspectRegisteredAddons({term, ligaturesAddon}: Mounted) {
   const addons = term._addonManager._addons.map(({instance}) => instance);
-  if (!ligaturesAddon || !addons.includes(ligaturesAddon)) throw new Error('Missing ligature registration');
-  fitAddon.fit();
-  if (term.unicode.activeVersion !== '11' || term.cols < 20) throw new Error('Unicode or fit mismatch');
+  const image = addons.find(
+    (addon): addon is {storageUsage: number} => typeof addon === 'object' && addon !== null && 'storageUsage' in addon
+  );
+  return {
+    hasLigatureRegistration: !!ligaturesAddon && addons.includes(ligaturesAddon),
+    imageStorage: image?.storageUsage
+  };
 }
-async function search({term, searchAddon}: Mounted) {
+
+function fitTerminalAndObserve({term, fitAddon}: Mounted) {
+  fitAddon.fit();
+  return {unicodeVersion: term.unicode.activeVersion, cols: term.cols};
+}
+
+function assertFittedTerminal(
+  {unicodeVersion, cols}: ReturnType<typeof fitTerminalAndObserve>,
+  {hasLigatureRegistration}: ReturnType<typeof inspectRegisteredAddons>
+) {
+  if (!hasLigatureRegistration) throw new Error('Missing ligature registration');
+  if (unicodeVersion !== '11' || cols < 20) throw new Error('Unicode or fit mismatch');
+}
+
+async function writeLinkAndSelectExample({term, searchAddon}: Mounted) {
   await new Promise<void>((resolve) => term.write('\x1Bchttps://example.org\r\nplain text =>', resolve));
-  if (!searchAddon.findNext('example') || term.getSelection() !== 'example') throw new Error('Search mismatch');
-  return {cols: term.cols, rows: term.rows};
+  const isFound = searchAddon.findNext('example');
+  return {isFound, selection: term.getSelection(), cols: term.cols, rows: term.rows};
+}
+
+function assertSearchSelection({isFound, selection}: Awaited<ReturnType<typeof writeLinkAndSelectExample>>) {
+  if (!isFound || selection !== 'example') throw new Error('Search mismatch');
 }
 
 async function checkLinks(page: Page, {cols, rows}: {cols: number; rows: number}) {
@@ -58,16 +81,14 @@ async function checkLinks(page: Page, {cols, rows}: {cols: number; rows: number}
   await screen.hover({position: {x, y: height * 1.5}});
   await pointer.waitFor({state: 'detached', timeout: 5000});
 }
-async function imageUsage({term}: Mounted) {
-  const addons = term._addonManager._addons.map(({instance}) => instance);
-  const image = addons.find(
-    (addon): addon is {storageUsage: number} => typeof addon === 'object' && addon !== null && 'storageUsage' in addon
-  );
-  if (!image) throw new Error('Missing image handler');
-  const before = image.storageUsage;
+async function writeSixelAndObserveGeometry({term}: Mounted) {
   await new Promise<void>((resolve) => term.write('\x1BPq#0;2;100;0;0#0!10~\x1B\\', resolve));
-  if (!(image.storageUsage > before)) throw new Error('Sixel not retained');
-  return {cols: term.cols, rows: term.rows, storage: image.storageUsage};
+  return {cols: term.cols, rows: term.rows};
+}
+
+function assertSixelStorage({before, storage}: {before: number | undefined; storage: number | undefined}) {
+  if (before === undefined || storage === undefined) throw new Error('Missing image handler');
+  if (!(storage > before)) throw new Error('Sixel not retained');
 }
 async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) {
   await profile.seedFile({
@@ -89,11 +110,21 @@ async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvi
     await waitForRendererReady(page, 45_000);
     await waitForFit(page, 500);
     const mounted = await page.locator('.term_wrapper').first().evaluateHandle(findTerminal);
-    await mounted.evaluate(fit);
+    const fitted = await mounted.evaluate(fitTerminalAndObserve);
+    const registered = await mounted.evaluate(inspectRegisteredAddons);
+    assertFittedTerminal(fitted, registered);
     await page.locator('.xterm-text-layer').first().waitFor({state: 'visible'});
-    const geometry = await mounted.evaluate(search);
+    const search = await mounted.evaluate(writeLinkAndSelectExample);
+    assertSearchSelection(search);
+    const geometry = {cols: search.cols, rows: search.rows};
     await checkLinks(page, geometry);
-    console.log(await mounted.evaluate(imageUsage));
+    const beforeAddons = await mounted.evaluate(inspectRegisteredAddons);
+    const before = beforeAddons.imageStorage;
+    const sixel = await mounted.evaluate(writeSixelAndObserveGeometry);
+    const afterAddons = await mounted.evaluate(inspectRegisteredAddons);
+    const storage = afterAddons.imageStorage;
+    assertSixelStorage({before, storage});
+    console.log({...sixel, storage});
   } finally {
     await app.close();
   }
