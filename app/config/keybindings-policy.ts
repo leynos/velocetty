@@ -14,10 +14,12 @@
  * whose own enumerable values are strings or arrays of strings: two keymaps
  * are equal exactly when they have the same command ids matched to equal
  * shortcuts, independent of insertion order or object identity. The codec
- * admits that shape. After proving the abstract model, make prove executes
- * the generated decisions on concrete keymaps and compares TypeScript
- * results by value. The encoding and inputs outside this finite corpus
- * remain assumptions. See bin/check-keymap-model.ts.
+ * admits that shape. After proving the abstract model, `make prove` executes
+ * the generated decisions on production-parser output and a seeded batch of
+ * generated keymaps and replay histories. The check snapshots inputs before
+ * each policy call and compares TypeScript results by value. The encoding and
+ * inputs outside this finite corpus remain assumptions. See
+ * `bin/check-keymap-model.ts`.
  */
 
 /** User keybindings, opaque to the proof. */

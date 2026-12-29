@@ -1,7 +1,7 @@
-/** @file Keymap arbitraries shared by the KB-COD codec and coverage suites. */
+/** @file Shared keymap and replay-history arbitraries for codec and policy checks. */
 import fc from 'fast-check';
 
-import type {UserKeymaps} from '../../app/config/keybindings-policy';
+import type {KeybindingsObservation, UserKeymaps} from '../../app/config/keybindings-policy';
 
 /**
  * The seed every keybindings property suite reports.
@@ -54,6 +54,17 @@ export const bindingArb = fc.oneof(
 export const keymapsArb: fc.Arbitrary<UserKeymaps> = fc
   .dictionary(commandIdArb, bindingArb, {noNullPrototype: true, maxKeys: 5})
   .map((entries) => Object.fromEntries(Object.entries(entries)));
+
+/** Any replay observation, including a valid keymap generated afresh. */
+export const observationArb: fc.Arbitrary<KeybindingsObservation> = fc.oneof(
+  keymapsArb.map((keymaps): KeybindingsObservation => ({keymaps, kind: 'valid'})),
+  fc.constant<KeybindingsObservation>({kind: 'missing'}),
+  fc.constant<KeybindingsObservation>({kind: 'invalid'}),
+  fc.constant<KeybindingsObservation>({kind: 'unreadable'})
+);
+
+/** A replay history long enough to outrun the exhaustive policy table. */
+export const replayHistoryArb: fc.Arbitrary<KeybindingsObservation[]> = fc.array(observationArb, {maxLength: 12});
 
 /** A valid document with a random internal corruption. */
 export const corruptedValidDocArb = fc.tuple(keymapsArb, fc.nat({max: 4})).map(([keymaps, strategy]) => {

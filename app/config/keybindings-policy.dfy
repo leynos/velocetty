@@ -21,9 +21,13 @@
 // every empty map is that same value; `emptyUserKeymaps()` is therefore one
 // value, not a new one per call. After verification, make prove runs
 // bin/check-keymap-model.ts against the generated functions instantiated
-// with a concrete map and distinct scalar and sequence constructors. The
-// corpus passes through the production codec schema. The representation
-// mapping and coverage beyond those examples remain trusted.
+// with a concrete map and distinct scalar and sequence constructors. Its
+// smoke examples and seeded fast-check batch pass through the production text
+// parser, including an own `__proto__` command id. It snapshots replay inputs
+// before calling TypeScript and checks each generated transition and seed
+// decision by value. The `emptyUserKeymaps` axiom and opaque `UserKeymaps(==)`
+// assumption are tested only on this finite corpus; the UTF-16 encoding and
+// representation mapping beyond these examples remain trusted.
 // ---------------------------------------------------------------------------
 
 datatype Option<T> = None | Some(value: T)
