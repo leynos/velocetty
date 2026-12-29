@@ -1,4 +1,9 @@
-/** @file Verifies the real CLI entry point preserves macOS launch arguments. */
+/**
+ * @file Verifies the real CLI entry point preserves macOS launch arguments.
+ *
+ * This is the only end-to-end launch check. It skips non-Darwin platforms
+ * because those platforms do not use the Launch Services argument path.
+ */
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';

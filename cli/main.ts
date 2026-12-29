@@ -2,7 +2,7 @@
 // This is a CLI tool, using console is OK
 /* eslint no-console: 0 */
 import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {statSync} from 'node:fs';
 
 import {ExpectedFailureError} from './errors';
 import got from 'got';
@@ -10,10 +10,21 @@ import open from 'open';
 import {version} from '../app/package.json';
 import * as plugins from './api';
 import {commandOutput} from './command-output';
-import {dispatchCommand, type CommandPorts} from './plugin-command';
+import {dispatchCommand, type CommandPorts, type CommandResult} from './plugin-command';
 import {searchPlugins} from './plugin-search';
 import {parseLaunchFlags} from './commands';
-import {executeFile, launchApplication, prepareLaunchRequest, type LaunchInputs, type LaunchPorts} from './launch';
+import {executeFile, launchApplication, type LaunchPorts} from './launch';
+
+import {prepareLaunchRequest, type LaunchInputs} from './launch-policy';
+
+/** Distinguish missing launch paths from paths that cannot be inspected. */
+const inspectLaunchPath: LaunchInputs['inspect'] = (candidate) => {
+  try {
+    return statSync(candidate, {throwIfNoEntry: false}) ? 'present' : 'absent';
+  } catch {
+    return 'inaccessible';
+  }
+};
 
 const commandPorts: CommandPorts = {
   plugins,
@@ -36,12 +47,17 @@ type Invocation = Readonly<{
 }>;
 
 /** Run one invocation. Example: main({argv, launchInputs, launcher}) opens its paths. */
-export const main = ({argv, launchInputs, launcher, commands = commandPorts}: Invocation): Promise<void> => {
+export const main = async ({
+  argv,
+  launchInputs,
+  launcher,
+  commands = commandPorts
+}: Invocation): Promise<CommandResult | undefined> => {
   const {flags, command} = parseLaunchFlags(argv);
   if (command) return dispatchCommand(command, commands);
 
   const request = prepareLaunchRequest(flags, launchInputs);
-  return launchApplication({...launcher, ...request, isVerbose: flags.verbose});
+  await launchApplication({...launcher, ...request, isVerbose: flags.verbose});
 };
 
 /** Print an invocation failure and give the process a failing exit status. */
@@ -66,7 +82,7 @@ export const run = (): void => {
     launchInputs: {
       cwd: process.cwd(),
       env: process.env,
-      exists: existsSync
+      inspect: inspectLaunchPath
     },
     launcher: {
       platform: process.platform,
@@ -81,7 +97,11 @@ export const run = (): void => {
   };
 
   try {
-    main(invocation).then(() => {
+    main(invocation).then((result) => {
+      if (result === 'failure') {
+        process.exitCode = 1;
+        return;
+      }
       process.exitCode ??= 0;
     }, reportFailure);
   } catch (error) {

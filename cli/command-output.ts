@@ -28,10 +28,8 @@ export const commandOutput = {
   noResults: (query: string) => {
     console.error(chalk.red(`Your search '${query}' did not match any plugins`));
     console.error(`${chalk.red('Try')} ${chalk.green('hyper ls-remote')}`);
-    process.exitCode = 1;
   },
   failSearch: (error: unknown) => {
     console.error(chalk.red(String(error)));
-    process.exitCode = 1;
   }
 };

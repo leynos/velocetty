@@ -20,6 +20,8 @@ export type CommandPorts = Readonly<{
   };
 }>;
 
+export type CommandResult = 'success' | 'failure';
+
 /**
  * Rejects a blank plugin name before it reaches npm or the filesystem.
  *
@@ -63,32 +65,36 @@ export const checkConfig = (plugins: Pick<Plugins, 'exists' | 'configPath' | 'co
   );
 };
 
-async function showRemote(query: string | undefined, {search, output}: CommandPorts) {
+async function showRemote(query: string | undefined, {search, output}: CommandPorts): Promise<CommandResult> {
   const spinner = output.searching();
   try {
     const entries = await search(query);
     if (query !== undefined && entries.length === 0) {
       spinner.fail();
       output.noResults(query);
-      return;
+      return 'failure';
     }
     spinner.succeed();
     output.showResults(entries);
+    return 'success';
   } catch (error) {
     spinner.fail();
     output.failSearch(error);
+    return 'failure';
   }
 }
 
 /** Example: dispatchCommand({name: 'list', argument: ''}, ports) prints installed plugins. */
-export async function dispatchCommand({name, argument}: Selection, ports: CommandPorts): Promise<void> {
+export async function dispatchCommand({name, argument}: Selection, ports: CommandPorts): Promise<CommandResult> {
   const {plugins, output} = ports;
   switch (name) {
     case 'version': {
-      return output.print(ports.version);
+      output.print(ports.version);
+      return 'success';
     }
     case 'docs': {
-      return ports.openDocs(assertPluginName(argument));
+      await ports.openDocs(assertPluginName(argument));
+      return 'success';
     }
     case 'search': {
       return showRemote(argument.toLowerCase(), ports);
@@ -98,7 +104,8 @@ export async function dispatchCommand({name, argument}: Selection, ports: Comman
     }
     case 'list': {
       checkConfig(plugins);
-      return showInstalled(ports);
+      showInstalled(ports);
+      return 'success';
     }
     case 'install':
     case 'uninstall': {
@@ -106,18 +113,25 @@ export async function dispatchCommand({name, argument}: Selection, ports: Comman
       return changePlugin(name, assertPluginName(argument), ports);
     }
   }
+  return 'failure';
 }
 
 function showInstalled({plugins, output}: CommandPorts) {
   output.print(plugins.list() || chalk.red('No plugins installed yet.'));
 }
 
-async function changePlugin(name: 'install' | 'uninstall', plugin: string, {plugins, output}: CommandPorts) {
+async function changePlugin(
+  name: 'install' | 'uninstall',
+  plugin: string,
+  {plugins, output}: CommandPorts
+): Promise<CommandResult> {
   const specifier = plugins.pluginSpecifier(plugin);
   try {
     await plugins[name](specifier);
     output.print(chalk.green(`${plugin} ${name}ed successfully!`));
+    return 'success';
   } catch (error) {
     output.failed(error);
+    return 'failure';
   }
 }

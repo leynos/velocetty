@@ -688,26 +688,25 @@ presentation and documentation services to `cli/plugin-command.ts`. The search
 adapter validates responses before the output adapter formats them.
 
 The `Invocation` passed to `main` carries `LaunchInputs` (`cwd`, `env`, and an
-`exists` function) and a launcher with a platform and `LaunchPorts`. `run()` is
-the process boundary that supplies `process.argv`, `process.cwd()`,
-`process.env`, and `existsSync`. Tests provide synthetic paths and fake
-environment and existence ports, so path resolution does not consult the host.
+`inspect` function) and a launcher with a platform and `LaunchPorts`. `run()`
+is the process boundary that supplies `process.argv`, `process.cwd()`,
+`process.env`, and a filesystem adapter. The adapter distinguishes present,
+absent and inaccessible paths. Tests supply synthetic inspection results.
 
 ### macOS launcher
 
-`cli/launch.ts` exports `prepareLaunchRequest`, `launchApplication`,
-`macOpenArguments`, `LaunchInputs` and `LaunchPorts`. It builds resolved paths
-and the application environment from the invocation ports. For ordinary macOS
-launches, the `executeFile` adapter uses `execFile` to run `/usr/bin/open` with
-`-b co.zeit.hyper` and one argument per resolved path. The process ports
-receive request objects with an executable, argument array and options, so no
-shell interprets the paths. Verbose launches and launches on other platforms
-use the injected `spawn` port. Verbose mode forwards both output streams.
-`test/unit/cli-launch.test.ts` supplies launch inputs and process ports to test
-these choices and runs the production adapter with a controlled child. The
-tests use fake path existence instead of creating test directories. They cannot
-verify native Launch Services delivery because CI does not register the
-packaged app as the handler for its bundle identifier.
+`cli/launch-policy.ts` resolves paths and builds the application environment
+from the invocation ports. `cli/launch.ts` executes that request. For ordinary
+macOS launches, the `executeFile` adapter uses `execFile` to run
+`/usr/bin/open` with `-b co.zeit.hyper` and one argument per resolved path. The
+process ports receive request objects with an executable, argument array and
+options, so no shell interprets the paths. Verbose launches and launches on
+other platforms use the injected `spawn` port. Verbose mode forwards both
+output streams. `test/unit/cli-launch.test.ts` supplies launch inputs and
+process ports to test these choices and runs the production adapter with a
+controlled child. The tests use fake path existence instead of creating test
+directories. They cannot verify native Launch Services delivery because CI does
+not register the packaged app as the handler for its bundle identifier.
 
 ### Plugin loading
 

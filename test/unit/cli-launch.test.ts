@@ -7,8 +7,9 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
 import {parseLaunchFlags} from '../../cli/commands';
+import {macOpenArguments, type LaunchInputs} from '../../cli/launch-policy';
 import {main} from '../../cli/main';
-import {executeFile, launchApplication, macOpenArguments, type LaunchInputs, type LaunchPorts} from '../../cli/launch';
+import {executeFile, launchApplication, type LaunchPorts} from '../../cli/launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const paths = ['/Users/a b', '/tmp/a,b', '/tmp/it\'s "quoted"', '/tmp/$name & notes'];
@@ -17,7 +18,7 @@ const environment = {HYPER_CLI: '1'};
 const launchInputs = (overrides: Partial<LaunchInputs> = {}): LaunchInputs => ({
   cwd: '/launch-root',
   env: environment,
-  exists: () => true,
+  inspect: () => 'present',
   ...overrides
 });
 
@@ -224,9 +225,9 @@ test('the CLI parser passes resolved literal directories to Launch Services', as
     argv: ['bun', 'hyper', ...names],
     launchInputs: launchInputs({
       cwd,
-      exists: (candidate) => {
+      inspect: (candidate) => {
         checked.push(candidate);
-        return true;
+        return 'present';
       }
     }),
     launcher: {platform: 'darwin', ports}
@@ -245,9 +246,9 @@ test('launch path and environment come from the invocation ports', async () => {
     launchInputs: launchInputs({
       cwd: '/injected/work',
       env: {CUSTOM_VALUE: 'caller', ELECTRON_RUN_AS_NODE: '1'},
-      exists: (candidate) => {
+      inspect: (candidate) => {
         checked.push(candidate);
-        return true;
+        return 'present';
       }
     }),
     launcher: {
@@ -272,24 +273,24 @@ test('launch path and environment come from the invocation ports', async () => {
   });
 });
 
-test('a missing launch path reports the injected absolute path', () => {
+test('a missing launch path reports the injected absolute path', async () => {
   const checked: string[] = [];
   const inputs = launchInputs({
     cwd: '/injected/work',
-    exists: (candidate) => {
+    inspect: (candidate) => {
       checked.push(candidate);
-      return false;
+      return 'absent';
     }
   });
   const ports = launchPorts();
 
-  expect(() =>
+  await expect(
     main({
       argv: ['bun', 'hyper', 'missing'],
       launchInputs: inputs,
       launcher: {platform: 'darwin', ports}
     })
-  ).toThrow('Error! Directory or file does not exist: ' + path.resolve('/injected/work', 'missing'));
+  ).rejects.toThrow('Error! Directory or file does not exist: ' + path.resolve('/injected/work', 'missing'));
   expect(checked).toEqual([path.resolve('/injected/work', 'missing')]);
 });
 
@@ -339,4 +340,14 @@ test('the verbose CLI forwards both output streams and rejects a failing exit', 
   child.exit(2);
   await expect(launched).rejects.toThrow();
   expect(messages).toEqual(['out ready', 'err failure']);
+});
+
+test('an inaccessible launch path is distinguished from a missing file', async () => {
+  await expect(
+    main({
+      argv: ['bun', 'hyper', 'unreadable'],
+      launchInputs: launchInputs({inspect: () => 'inaccessible'}),
+      launcher: {platform: 'darwin', ports: launchPorts()}
+    })
+  ).rejects.toThrow('Directory or file could not be read: ' + path.resolve('/launch-root', 'unreadable'));
 });
