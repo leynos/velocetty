@@ -2154,6 +2154,27 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+### Live terminal capabilities
+
+The [terminal capability matrix](terminal-capability-matrix.md) describes the
+pinned Python environment in `target/width` and the expected differences across
+xterm.js revisions. The Linux workflow runs the packaged application under
+Xvfb. To repeat that check after preparing the environment, set
+`CAPABILITY_OUTPUT` to a fresh absolute scratch path and `CAPABILITY_BINARY` to
+the absolute path of the unpacked executable. Choose the installed major and
+minor revision.
+
+```bash
+export RUN_E2E=1 RUN_CAPABILITIES=1 CAPABILITY_REVISION=5.3
+bun test test/e2e/capabilities.e2e.test.ts
+```
+
+The driver in `test/replay/capabilities.ts` uses the filmstrip launcher.
+`capability-files.ts` seeds the profile and retains evidence.
+`capability-session.ts` checks the live renderer, VT frames, PTY screens and
+widths. The unit tests exercise the comparison rules and acknowledgement order
+without launching Electron.
+
 ### Synchronized update probe
 
 `test/replay/synchronized.ts` records parser checkpoints and screenshots for

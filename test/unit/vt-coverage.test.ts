@@ -1,6 +1,6 @@
 /** @file Guard the original VT replay fixture's intermediate state coverage. */
 import {expect, test} from 'bun:test';
-import {frames, verifyFrames} from './vt-frames';
+import {frames, verifyFrames} from '../replay/vt-frames';
 
 test('the original fixture checks both double-height halves', () => {
   expect(frames.find(({name}) => name === 'double-height-top')).toMatchObject({

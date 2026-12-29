@@ -1,11 +1,10 @@
 /** @file Read the live PTY buffer between a cursor report and the next reset. */
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
 import baseline from './cursor-5.3.json';
 
-async function readScreen(page: Page) {
+/** Example: readScreen(page) queries the mounted grid without advancing the PTY. */
+export async function readScreen(page: Page) {
   const result = await page.evaluate(() => {
     const {buffer, cols, rows} = globalThis.__baudProbe.term;
     function readRow(y: number) {
@@ -27,18 +26,29 @@ async function readScreen(page: Page) {
   return result.visible;
 }
 
-/** Example: captureScreens(page, home) records the erase before the next PTY write. */
-export async function captureScreens(page: Page, home: (file: string) => string) {
+export type CheckpointPorts = {
+  wait: (key: string) => Promise<void>;
+  read: () => ReturnType<typeof readScreen>;
+  acknowledge: (key: string) => Promise<void>;
+};
+
+/** Example: hold the erase frame until the driver has read all visible cells. */
+export async function collectCheckpoints(ports: CheckpointPorts) {
   const screens: Record<string, Awaited<ReturnType<typeof readScreen>>> = {};
   for (const rate of [0, 120, 960]) {
     for (const name of Object.keys(baseline)) {
       const key = `${rate}-${name}`;
-      await waitForCondition(() => Bun.file(home(`${key}.ready`)).exists(), 15_000, `Missing checkpoint ${key}`);
-      screens[key] = await readScreen(page);
-      await writeFile(home(`${key}.ack`), '');
+      await ports.wait(key);
+      screens[key] = await ports.read();
+      await ports.acknowledge(key);
     }
   }
   return screens;
+}
+
+/** Example: reject a wrong cell even when its cursor report is correct. */
+export function verifyScreens(revision: string, screens: unknown) {
+  assert.deepEqual(screens, expectedScreens(revision));
 }
 
 type Cell = [number, string, number];

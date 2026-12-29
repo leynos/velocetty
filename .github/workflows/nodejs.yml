@@ -213,6 +213,24 @@ jobs:
           ELECTRON_ENABLE_LOGGING: '1'
           ELECTRON_ENABLE_STACK_DUMPING: '1'
           SHELL: /bin/bash
+      - name: Check packaged terminal capabilities under Xvfb
+        if: runner.os == 'Linux'
+        env:
+          RUN_E2E: '1'
+          RUN_CAPABILITIES: '1'
+          CAPABILITY_OUTPUT: ${{ runner.temp }}/terminal-capabilities
+        run: |
+          python3 -m venv target/width
+          target/width/bin/python -m pip install ucs-detect==2.3.13 wcwidth==0.9.6
+          export CAPABILITY_BINARY="$PWD/dist/linux-unpacked/hyper"
+          export CAPABILITY_REVISION
+          CAPABILITY_REVISION=$(bun -e '
+            const deps = (await Bun.file("package.json").json()).dependencies;
+            const name = deps["@xterm/xterm"] ? "@xterm/xterm" : "xterm";
+            const pkg = await Bun.file("node_modules/" + name + "/package.json").json();
+            console.log(pkg.version.split(".").slice(0, 2).join("."));
+          ')
+          bun test test/e2e/capabilities.e2e.test.ts
       - name: Debug Linux Electron bundle
         if: failure() && runner.os == 'Linux'
         run: |

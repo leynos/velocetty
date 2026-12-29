@@ -1,4 +1,5 @@
 /** @file Seed a cursor difference and ensure the exception stays revision-specific. */
+import {collectCheckpoints, expectedScreens, verifyScreens} from '../replay/pty-screens';
 import samples from '../replay/width-samples.json';
 import {expect, test} from 'bun:test';
 import widths from '../replay/widths-5.3.json';
@@ -51,18 +52,52 @@ test('width checks reject incomplete samples and unexpected narrow discrepancies
   expect(() => verifyWidths('6.0', {...report, test_results: {}})).toThrow();
 });
 
-import {expectedScreens} from '../replay/pty-screens';
+test('the comparison rejects missing insertion, lost wrap and unexpected combining cells', () => {
+  const observed = expectedScreens('5.3');
+  verifyScreens('5.3', observed);
+  for (const [key, rows] of Object.entries({
+    '960-insert': [],
+    '120-wrap': observed['120-wrap'].map((row) => ({...row, wrapped: false})),
+    '0-isolated': expectedScreens('5.5')['0-isolated']
+  })) {
+    expect(() => verifyScreens('5.3', {...observed, [key]: rows})).toThrow();
+  }
+});
 
-test('live screens detect missing insertion, lost wrap and unexpected combining cells', () => {
-  const expected = expectedScreens('5.3');
-  expect(expected['960-insert'][0].cells).toEqual([
-    [0, 'a', 1],
-    [1, 'b', 1],
-    [4, 'C', 1],
-    [5, 'D', 1]
-  ]);
-  expect(expected['120-wrap'][1].wrapped).toBe(true);
-  expect(expected['0-isolated']).not.toEqual(expectedScreens('5.5')['0-isolated']);
+test('every checkpoint holds the terminal until the screen is read', async () => {
+  const events: string[] = [];
+  const screens = await collectCheckpoints({
+    wait: async (key) => {
+      events.push(`wait ${key}`);
+    },
+    read: async () => {
+      events.push('read');
+      return [];
+    },
+    acknowledge: async (key) => {
+      events.push(`ack ${key}`);
+    }
+  });
+  const keys = [0, 120, 960].flatMap((rate) => Object.keys(baseline).map((name) => `${rate}-${name}`));
+  expect(keys).toHaveLength(60);
+  expect(Object.keys(screens)).toEqual(keys);
+  expect(events).toEqual(keys.flatMap((key) => [`wait ${key}`, 'read', `ack ${key}`]));
+});
+
+test('a failed read leaves the checkpoint unacknowledged', async () => {
+  const acknowledgements: string[] = [];
+  await expect(
+    collectCheckpoints({
+      wait: async () => {},
+      read: async () => {
+        throw new Error('lost grid');
+      },
+      acknowledge: async (key) => {
+        acknowledgements.push(key);
+      }
+    })
+  ).rejects.toThrow('lost grid');
+  expect(acknowledgements).toEqual([]);
 });
 
 test('a different successful sample cannot hide behind the same totals', () => {

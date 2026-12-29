@@ -21,7 +21,7 @@ def comparison_line() -> int:
     return matches[0]
 
 
-def run() -> int | None:
+def record_samples(output: Path) -> int | None:
     """Run the original CLI and retain only the measured Unicode samples."""
     checkpoint = comparison_line()
     samples = []
@@ -44,8 +44,8 @@ def run() -> int | None:
         return main()
     finally:
         sys.settrace(previous)
-        Path("samples.json").write_text(json.dumps(samples), encoding="utf-8")
+        output.write_text(json.dumps(samples), encoding="utf-8")
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    sys.exit(record_samples(Path(sys.argv.pop(1))))
