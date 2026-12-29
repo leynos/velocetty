@@ -7,9 +7,9 @@ from unittest.mock import Mock
 from policy import complete, retention, verify_assets, verify_complete
 from publish import find
 from release_api import ReleaseReader, parse_manifest, uploaded_digest
+from release_fixtures import FakeReleases, checksum_content
 from retention import run_cleanup, verified_releases
 from test_policy import TAG, release
-from test_publication import FakeReleases, checksum_content
 
 
 class ReleaseEvidence(unittest.TestCase):

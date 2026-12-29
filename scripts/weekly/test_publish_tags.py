@@ -17,8 +17,8 @@ from release_api import (
     ReleaseReader,
     TagLookupUnavailable,
 )
+from release_fixtures import BUILD, CONTEXT, FakeReleases, downloads
 from test_policy import SHA, TAG, release
-from test_publication import BUILD, CONTEXT, FakeReleases, downloads
 
 
 class PublicationTags(unittest.TestCase):
