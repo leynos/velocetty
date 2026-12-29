@@ -221,7 +221,8 @@ const openSettingsAndVerifyTerminalSize = async (window: Page, sizeBefore: strin
   await searchInput.click();
 
   // Opening settings never resized the running terminal.
-  await window.locator('header li').first().click();
+  // The tab also owns a close button. Target the label that selects the session.
+  await window.locator('header li').first().locator('span[title]').click();
   const sizeAfterVisit = await readTerminalSize(window);
   expect(sizeAfterVisit).toBe(sizeBefore);
   // The settings layer stays mounted but inactive, and `inert` must keep its

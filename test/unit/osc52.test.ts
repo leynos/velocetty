@@ -295,8 +295,35 @@ for (const action of ['dispose', 'deactivate'] as const) {
   }
 }
 
-test('policy results exclude wire protocol failures', () => {
-  // @ts-expect-error Selector syntax belongs only to the protocol adapter.
-  const protocolOnly = 'unsupported-selector' satisfies ClipboardPolicyOutcome;
-  expect(protocolOnly).toBe('unsupported-selector');
+test('an unknown runtime mode denies both operations before any side effect', async () => {
+  let prompts = 0;
+  // SAFETY: Only this fixture bypasses the type to exercise validation of an unknown runtime value.
+  const pane = fixture('always' as ClipboardMode, async () => {
+    prompts++;
+    return true;
+  });
+  expect(await pane.write('synthetic')).toBe('mode-denied');
+  expect(await pane.replyWithApprovedClipboardText()).toBe('mode-denied');
+  expect(pane.writes).toEqual([]);
+  expect(pane.reads()).toBe(0);
+  expect(pane.replies).toEqual([]);
+  expect(prompts).toBe(0);
+});
+
+test('an inactive pane leaves the shared prompt cooldown untouched', async () => {
+  const limit = createWindowClipboardConsentLimiter();
+  const signal = new AbortController().signal;
+  let prompts = 0;
+  const ports = {
+    now: () => 0,
+    isActive: () => false,
+    confirmRead: async () => {
+      prompts++;
+      return true;
+    }
+  };
+  expect(await limit(ports, signal)).toEqual({ok: false, reason: 'pane-inactive'});
+  expect(prompts).toBe(0);
+  expect(await limit({...ports, isActive: () => true}, signal)).toEqual({ok: true, value: true});
+  expect(prompts).toBe(1);
 });
