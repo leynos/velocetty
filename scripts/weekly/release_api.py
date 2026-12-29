@@ -1,168 +1,55 @@
-"""Translate GitHub CLI results into immutable records for the weekly workflow.
-
-Only this adapter knows the release payload shape and command syntax.
-"""
+"""Translate weekly release operations into GitHub CLI commands."""
 
 import json
-import re
 import subprocess
 from collections.abc import Callable
-from hashlib import sha256
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from artifacts import Upload
-from policy import ChecksumManifest, ReleaseOwnership, WeeklyRelease, require
+from artifacts import collect_packages, digest
+from policy import ChecksumManifest, WeeklyRelease, require, week
+from release_payload import exact_tag_target, parse_manifest, release_record
 from release_ports import (
     MARKER,
+    Build,
     MissingTagError,
     ReleasePayloadError,
+    ReleaseTransportError,
     TagLookupUnavailable,
+    Upload,
 )
 
 
-def parse_manifest(content: str) -> ChecksumManifest:
-    """Parse strict checksum records. Example: ``parse_manifest(text)``.
+def release_notes(tag: str, build: Build) -> str:
+    """Describe the weekly build and link its verification material.
 
     Parameters
     ----------
-    content : str
-        UTF-8 manifest text.
-    Returns
-    -------
-    ChecksumManifest
-    Raises
-    ------
-    ValueError
-    """
-    entries = {}
-    for line in content.splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
-        require(match is not None, "Invalid SHA256SUMS")
-        digest, name = match.groups()
-        require(name not in entries, f"Duplicate SHA256SUMS entry: {name}")
-        entries[name] = digest
-    return ChecksumManifest(entries, sha256(content.encode("utf-8")).hexdigest())
-
-
-def validated_ref(row: dict, prefix: str) -> tuple[str, str]:
-    """Validate one matching-ref row. Example: ``validated_ref(row, prefix)``.
-
-    Parameters
-    ----------
-    row : dict
-        GitHub reference record.
-    prefix : str
-        Required reference prefix.
-    Returns
-    -------
-    tuple[str, str]
-    Raises
-    ------
-    KeyError, TypeError, ValueError
-    """
-    ref = row["ref"]
-    if not isinstance(ref, str) or not ref.startswith(prefix):
-        raise ValueError("Unexpected tag ref")
-    sha = row["object"]["sha"]
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise ValueError("Invalid tag target")
-    return ref, sha
-
-
-def exact_tag_target(raw: str, tag: str) -> str | None:
-    """Find an exact tag in complete refs JSON. Example: ``exact_tag_target(raw, tag)``.
-
-    Parameters
-    ----------
-    raw : str
-        JSON matching-ref response.
     tag : str
-        Exact tag name without the ref prefix.
-    Returns
-    -------
-    str | None
-    Raises
-    ------
-    ValueError, TypeError, KeyError
-    """
-    rows = json.loads(raw)
-    if not isinstance(rows, list):
-        raise TypeError("Expected a list of matching refs")
-    exact = f"refs/tags/{tag}"
-    refs = (validated_ref(row, exact) for row in rows)
-    matches = [sha for ref, sha in refs if ref == exact]
-    if not matches:
-        return None
-    (target,) = matches
-    return target
-
-
-def uploaded_digest(asset: dict) -> str:
-    """Return SHA256 only for a completed upload. Example: ``uploaded_digest(asset)``.
-
-    Parameters
-    ----------
-    asset : dict
-        GitHub release asset.
+        Weekly release tag.
+    build : Build
+        Repository, workflow run and commit identity.
     Returns
     -------
     str
+        Markdown release notes with links to the build and install guide.
     Raises
     ------
-    KeyError
+    ValueError
+        The tag does not identify a valid week.
+
+    Example: ``release_notes(tag, build)`` creates the draft notes.
     """
-    digest = asset.get("digest")
-    if asset["state"] != "uploaded" or not isinstance(digest, str):
-        return ""
-    return digest.removeprefix("sha256:") if digest.startswith("sha256:") else ""
-
-
-def _parse_record(row: dict) -> WeeklyRelease:
-    """Keep stable release identity and each individual upload, including failed ones."""
-    assets = tuple(
-        sorted(
-            (
-                item["name"],
-                uploaded_digest(item),
-            )
-            for item in row["assets"]
-        )
+    repo = f"{build.server}/{build.repository}"
+    return (
+        f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
+        f"[Commit]({repo}/commit/{build.sha}) · [Build and PTY checks]({repo}/actions/runs/{build.run})\n\n"
+        "Select your OS and CPU. Extract the portable archive or use the native installer. "
+        "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
+        f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
+        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
     )
-    ownership = ReleaseOwnership(
-        (row.get("author") or {}).get("login") == "github-actions[bot]",
-        (row.get("body") or "").startswith(MARKER + "\n"),
-        row["prerelease"] is True,
-    )
-    return WeeklyRelease(
-        row["id"],
-        row["tag_name"],
-        row["target_commitish"],
-        row["draft"] is False,
-        ownership,
-        assets,
-    )
-
-
-def release_record(row: dict) -> WeeklyRelease:
-    """Validate and translate one release payload. Example: ``release_record(row)``.
-
-    Parameters
-    ----------
-    row : dict
-        GitHub release payload.
-    Returns
-    -------
-    WeeklyRelease
-    Raises
-    ------
-    ReleasePayloadError
-    """
-    try:
-        return _parse_record(row)
-    except (AttributeError, KeyError, TypeError, ValueError) as error:
-        raise ReleasePayloadError("Invalid release record") from error
 
 
 def run_cli(*args: str) -> str:
@@ -188,19 +75,42 @@ class Github:
     Parameters
     ----------
     run : Callable[..., str]
-        Text-output runner; defaults to :func:`run_cli`.
-    Raises
-    ------
-    subprocess.SubprocessError, OSError
+        Text-output runner, defaulting to run_cli.
+    root : Path | None
+        Directory of validated job downloads, required only for upload.
     Notes
     -----
     Workflow concurrency serializes publish/retention runs; tag reads do not
     reserve refs against external writers.
     """
 
-    def __init__(self, run: Callable[..., str] = run_cli) -> None:
+    def __init__(
+        self, run: Callable[..., str] = run_cli, *, root: Path | None = None
+    ) -> None:
         """Initialize with the documented runner, e.g. ``Github(fake_run)``."""
-        self.run = run
+        self._run = run
+        self.root = root
+
+    def run(self, *args: str) -> str:
+        """Translate transport failures. Example: ``api.run("api", endpoint)``.
+
+        Parameters
+        ----------
+        *args : str
+            Command arguments.
+        Returns
+        -------
+        str
+            Command output.
+        Raises
+        ------
+        ReleaseTransportError
+            The command could not start or complete.
+        """
+        try:
+            return self._run(*args)
+        except (subprocess.SubprocessError, OSError) as error:
+            raise ReleaseTransportError("Release request failed") from error
 
     def releases(self) -> list[WeeklyRelease]:
         """List and validate all release pages. Example: ``api.releases()``.
@@ -209,6 +119,8 @@ class Github:
         list[WeeklyRelease]
         Raises
         ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
         ReleasePayloadError
         """
         raw = self.run(
@@ -235,6 +147,8 @@ class Github:
         ChecksumManifest
         Raises
         ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
         ValueError, KeyError, TypeError
         """
         assets = json.loads(
@@ -265,8 +179,7 @@ class Github:
             raw = self.run("api", "repos/{owner}/{repo}/git/matching-refs/tags/" + tag)
             return exact_tag_target(raw, tag)
         except (
-            subprocess.SubprocessError,
-            OSError,
+            ReleaseTransportError,
             ValueError,
             KeyError,
             TypeError,
@@ -309,15 +222,19 @@ class Github:
             raise MissingTagError(f"Missing weekly tag: {tag}")
         return sha
 
-    def create_draft(self, tag: str, sha: str, notes: str) -> None:
-        """Create a draft prerelease. Example: ``api.create_draft(tag, sha, notes)``.
+    def create_draft(self, tag: str, build: Build) -> None:
+        """Create a draft prerelease. Example: ``api.create_draft(tag, build)``.
 
         Parameters
         ----------
-        tag, sha : str
-            Weekly tag and target commit.
-        notes : str
-            Release notes.
+        tag : str
+            Weekly tag.
+        build : Build
+            Commit and workflow identity.
+        Raises
+        ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
         """
         self.run(
             "release",
@@ -327,11 +244,11 @@ class Github:
             "--prerelease",
             "--latest=false",
             "--target",
-            sha,
+            build.sha,
             "--title",
             f"Velocetty {tag}",
             "--notes",
-            notes,
+            release_notes(tag, build),
         )
 
     def upload(self, tag: str, upload: Upload) -> None:
@@ -346,18 +263,38 @@ class Github:
         Notes
         -----
         A temporary manifest is removed when the upload attempt ends.
+        Raises
+        ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
+        ValueError, KeyError
+            A package changed or is missing from the prepared release.
         """
-        with TemporaryDirectory() as folder:
-            sums = Path(folder) / "SHA256SUMS"
-            sums.write_bytes(upload.sums)
-            self.run(
-                "release",
-                "upload",
-                tag,
-                *map(str, upload.files),
-                str(sums),
-                "--clobber",
+        if self.root is None:
+            raise ValueError("Missing upload directory")
+        try:
+            paths, _ = collect_packages(self.root)
+            require(
+                set(paths) == set(upload.names), "Package names changed before upload"
             )
+            for name, path in paths.items():
+                require(
+                    digest(path) == upload.expected[name],
+                    "Package changed before upload",
+                )
+            with TemporaryDirectory() as folder:
+                sums = Path(folder) / "SHA256SUMS"
+                sums.write_bytes(upload.sums)
+                self.run(
+                    "release",
+                    "upload",
+                    tag,
+                    *(str(paths[name]) for name in upload.names),
+                    str(sums),
+                    "--clobber",
+                )
+        except OSError as error:
+            raise ReleaseTransportError("Could not stage release packages") from error
 
     def publish(self, tag: str) -> None:
         """Publish a prerelease without making it latest. Example: ``api.publish(tag)``.
@@ -365,6 +302,11 @@ class Github:
         Parameters
         ----------
         tag : str
+            Weekly release tag.
+        Raises
+        ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
         """
         self.run(
             "release", "edit", tag, "--draft=false", "--prerelease", "--latest=false"
@@ -377,6 +319,10 @@ class Github:
         ----------
         identity : int
             GitHub release ID.
+        Raises
+        ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
         """
         self.run(
             "api",
@@ -393,8 +339,13 @@ class Github:
         Parameters
         ----------
         tag : str
+            Managed weekly tag.
         Notes
         -----
         The caller verifies ownership and retention eligibility first.
+        Raises
+        ------
+        ReleaseTransportError
+            The GitHub request or local staging operation failed.
         """
         self.run("release", "delete", tag, "--yes", "--cleanup-tag")

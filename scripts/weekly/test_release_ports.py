@@ -1,15 +1,19 @@
 """Exercise the weekly commands without a checkout, subprocess or network."""
 
+import subprocess
+import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
-from artifacts import Upload
+from artifacts import digest
 from publish import PublicationContext, check_tag_if_present, publish
-from release_api import Github, release_record
+from release_api import Github
 from release_fixtures import BUILD, checksum_content
-from release_ports import ReleaseApi, ReleasePayloadError
+from release_payload import release_record
+from release_ports import ReleaseApi, ReleasePayloadError, ReleaseTransportError, Upload
 from test_policy import SHA, TAG, release
 
 
@@ -56,16 +60,50 @@ class ReleasePorts(unittest.TestCase):
         )
 
     def test_adapter_stages_exact_bytes_only_for_the_upload(self) -> None:
+        root = Path(self.enterContext(TemporaryDirectory()))
+        package = root / "linux" / "package.zip"
+        package.parent.mkdir()
+        package.write_bytes(b"synthetic")
         manifest = b"test bytes\n"
         staged: list[Path] = []
 
         def run(*args: str) -> str:
-            self.assertEqual(args[:4], ("release", "upload", TAG, "package.zip"))
+            self.assertEqual(args[:4], ("release", "upload", TAG, str(package)))
             path = Path(args[4])
             self.assertEqual(path.name, "SHA256SUMS")
             self.assertEqual(path.read_bytes(), manifest)
             staged.append(path)
             return ""
 
-        Github(run).upload(TAG, Upload((Path("package.zip"),), manifest, {}))
+        upload = Upload((package.name,), manifest, {package.name: digest(package)})
+        api = Github(run, root=root)
+        api.upload(TAG, upload)
+        package.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Package changed"):
+            api.upload(TAG, upload)
+        self.assertEqual(len(staged), 1)
         self.assertFalse(staged[0].exists())
+
+    def test_transport_errors_have_a_domain_boundary(self) -> None:
+        for error in [OSError("cannot start"), subprocess.CalledProcessError(1, "gh")]:
+            with self.subTest(error=error):
+                api = Github(Mock(side_effect=error))
+                with self.assertRaises(ReleaseTransportError) as raised:
+                    api.releases()
+                self.assertIs(raised.exception.__cause__, error)
+
+    def test_domain_imports_do_not_load_adapters(self) -> None:
+        command = """
+import sys
+import release_ports, policy, release_records, weekly_targets, publication_events
+
+forbidden = {"artifacts", "release_api", "subprocess", "reporting"}
+loaded = sorted(forbidden.intersection(sys.modules))
+if loaded:
+    raise SystemExit(f"Unexpected adapter imports: {loaded}")
+"""
+        subprocess.run(
+            [sys.executable, "-S", "-c", command],
+            cwd=Path(__file__).parent,
+            check=True,
+        )

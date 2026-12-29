@@ -155,7 +155,7 @@ def _cli_context(target: TrialTarget) -> TrialContext:
         TrialAdapters,
         TrialContext,
         TrialPaths,
-        _platform_trials,
+        platform_trials,
     )
     from native import NativePaths
 
@@ -174,7 +174,7 @@ def _cli_context(target: TrialTarget) -> TrialContext:
         ),
     )
     adapters = TrialAdapters(
-        _platform_trials(PlatformTrialContext(target, host, runtime, root)),
+        platform_trials(PlatformTrialContext(target, host, runtime, root)),
         native.smoke,
     )
     return TrialContext(target, host, runtime, paths, adapters)
@@ -234,3 +234,7 @@ def main(
     require(context.target == target, "Qualification target differs from CLI arguments")
     receipt, evidence = run_qualification(context)
     write_receipt(receipt, evidence)
+
+
+if __name__ == "__main__":
+    main()

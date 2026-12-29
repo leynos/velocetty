@@ -6,9 +6,10 @@ from hashlib import sha256
 from pathlib import Path
 
 import publish
-from artifacts import Upload, digest
+from artifacts import digest
 from policy import ChecksumManifest, WeeklyRelease
-from release_api import parse_manifest
+from release_payload import parse_manifest
+from release_ports import Build, Upload
 from test_policy import SHA, matrix, release
 
 BUILD = publish.Build("example/repo", "https://example.invalid", "123", SHA)
@@ -161,17 +162,15 @@ class FakeReleases:
         """
         return False
 
-    def create_draft(self, tag: str, sha: str, notes: str) -> None:
+    def create_draft(self, tag: str, build: Build) -> None:
         """Record a draft request and append the standard empty fixture release.
 
         Parameters
         ----------
         tag : str
             Requested release tag, recorded in ``changes``.
-        sha : str
-            Requested commit; fixture contents use the shared ``SHA`` value.
-        notes : str
-            Draft notes accepted by the publication interface.
+        build : Build
+            Requested build identity.
 
         Returns
         -------
@@ -204,7 +203,7 @@ class FakeReleases:
             If the fake service has no release snapshot to update.
         """
         self.changes.append(("upload", tag))
-        entries = [(file.name, digest(file)) for file in upload.files]
+        entries = [(name, upload.expected[name]) for name in upload.names]
         entries.append(("SHA256SUMS", sha256(upload.sums).hexdigest()))
         self.items[0] = replace(self.items[0], assets=tuple(sorted(entries)))
         self.manifests[self.items[0].identity] = upload.sums.decode("utf-8")

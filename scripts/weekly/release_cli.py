@@ -48,7 +48,7 @@ def publish_week(arguments: list[str]) -> None:
     summary = _summary()
     upload = upload_set(Path("artifacts"), selected, build.sha)
     publish(
-        Github(),
+        Github(root=Path("artifacts")),
         upload,
         selected,
         PublicationContext(build, lambda message: report(message, summary)),
@@ -76,4 +76,5 @@ def prune_week(arguments: list[str]) -> None:
     Example: ``prune_week(["week-2026-12-28"])``.
     """
     (selected,) = arguments
-    run_cleanup(Github(), selected, _summary())
+    summary = _summary()
+    run_cleanup(Github(), selected, lambda message: report(message, summary))

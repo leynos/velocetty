@@ -14,8 +14,10 @@ from qualification import (
     TargetEvidence,
     installed_version_order,
     main,
+    parse_target_evidence,
     validate_qualification,
 )
+from qualification_io import load_qualification_inputs
 from qualification_policy import PortableEvidence
 
 TAG = "weekly-2026-12-28"
@@ -33,6 +35,7 @@ class Qualification(unittest.TestCase):
         self.package_root = self.root / "packages"
         self.evidence_root = self.root / "evidence"
         self.evidence_root.mkdir()
+        self.package_hashes: dict[str, str] = {}
         self.records = self._write_packages_and_evidence()
 
     def _write_packages_and_evidence(self) -> dict[str, dict[str, object]]:
@@ -47,6 +50,7 @@ class Qualification(unittest.TestCase):
                     package_path = target_root / name
                     package_path.write_bytes(f"{platform}-{arch}-{name}".encode())
                     checksum = sha256(package_path.read_bytes()).hexdigest()
+                    self.package_hashes[name] = checksum
                     package_records.append(
                         Package(name, platform, arch, COMMIT, checksum, True)
                     )
@@ -113,8 +117,22 @@ class Qualification(unittest.TestCase):
         (self.evidence_root / name).write_text(json.dumps(record), encoding="utf-8")
 
     def _validate(self) -> tuple[TargetEvidence, ...]:
-        return validate_qualification(
+        package_hashes, records = load_qualification_inputs(
             TAG, COMMIT, self.package_root, self.evidence_root
+        )
+        return validate_qualification(TAG, COMMIT, package_hashes, records)
+
+    def test_domain_validator_accepts_parsed_records_and_package_hashes(self) -> None:
+        records = tuple(
+            parse_target_evidence(filename, data, TAG, COMMIT)
+            for filename, data in sorted(self.records.items())
+        )
+        qualified = validate_qualification(TAG, COMMIT, self.package_hashes, records)
+
+        self.assertEqual(len(qualified), 6)
+        self.assertEqual(
+            {(record.platform, record.arch) for record in qualified},
+            {(platform, arch) for platform in FORMATS for arch in ARCHES},
         )
 
     @staticmethod

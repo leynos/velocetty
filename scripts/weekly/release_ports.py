@@ -3,8 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from artifacts import Upload
-from policy import ChecksumManifest, WeeklyRelease, week
+from policy import ChecksumManifest, WeeklyRelease
 
 MARKER = "<!-- velocetty:weekly:v1 -->"
 
@@ -33,35 +32,27 @@ class Build:
     sha: str
 
 
-def release_notes(tag: str, build: Build) -> str:
-    """Describe the weekly build and link its verification material.
+@dataclass(frozen=True)
+class Upload:
+    """Bundle validated upload inputs without copying package files.
 
-    Parameters
+    Attributes
     ----------
-    tag : str
-        Weekly release tag.
-    build : Build
-        Repository, workflow run and commit identity.
-    Returns
-    -------
-    str
-        Markdown release notes with links to the build and install guide.
-    Raises
-    ------
-    ValueError
-        The tag does not identify a valid week.
-
-    Example: ``release_notes(tag, build)`` creates the draft notes.
+    files : tuple[str, ...]
+        Package names selected for upload.
+    sums : bytes
+        Exact UTF-8 contents of the ``SHA256SUMS`` manifest.
+    expected : dict[str, str]
+        Expected SHA256 digests keyed by asset name, including the manifest.
     """
-    repo = f"{build.server}/{build.repository}"
-    return (
-        f"{MARKER}\nExperimental unsigned weekly for {week(tag)}. "
-        f"[Commit]({repo}/commit/{build.sha}) · [Build and PTY checks]({repo}/actions/runs/{build.run})\n\n"
-        "Select your OS and CPU. Extract the portable archive or use the native installer. "
-        "Check the selected SHA256SUMS line against sha256sum or Get-FileHash before installation. "
-        f"[Installation instructions]({repo}/blob/{build.sha}/docs/weekly-packages.md). "
-        "Automatic updates default to the stable channel. Download subsequent weeklies manually."
-    )
+
+    names: tuple[str, ...]
+    sums: bytes
+    expected: dict[str, str]
+
+
+class ReleaseTransportError(RuntimeError):
+    """The release adapter could not complete a transport operation."""
 
 
 class MissingTagError(ValueError):
@@ -95,6 +86,8 @@ class ReleaseReader(Protocol):
             Parsed release records.
         Raises
         ------
+        ReleaseTransportError
+            The release service could not be reached.
         ReleasePayloadError
             The response is malformed.
 
@@ -115,6 +108,8 @@ class ReleaseReader(Protocol):
             Parsed entries bound to the original manifest bytes.
         Raises
         ------
+        ReleaseTransportError
+            The release service could not be reached.
         ValueError, KeyError, TypeError
             The asset is missing, duplicated or malformed.
 
@@ -170,21 +165,21 @@ class ReleaseApi(ReleaseReader, Protocol):
 
     Raises
     ------
-    subprocess.SubprocessError, OSError
-        A GitHub CLI request fails or cannot start.
+    ReleaseTransportError
+        A request fails or cannot start.
     """
 
-    def create_draft(self, tag: str, sha: str, notes: str) -> None:
+    def create_draft(self, tag: str, build: Build) -> None:
         """Create a draft prerelease for the supplied tag and commit.
 
         Parameters
         ----------
-        tag, sha : str
-            Weekly tag and target commit.
-        notes : str
-            Release notes.
+        tag : str
+            Weekly tag.
+        build : Build
+            Commit and workflow identity.
 
-        Example: ``api.create_draft(tag, sha, notes)`` stages the release.
+        Example: ``api.create_draft(tag, build)`` stages the release.
         """
         ...
 
@@ -196,7 +191,7 @@ class ReleaseApi(ReleaseReader, Protocol):
         tag : str
             Release tag receiving the assets.
         upload : Upload
-            Package paths and exact manifest bytes.
+            Package names and exact manifest bytes.
 
         Example: ``api.upload(tag, bundle)`` uploads the prepared assets.
         """

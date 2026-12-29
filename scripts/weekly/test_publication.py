@@ -10,10 +10,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import publish
-from artifacts import Upload, upload_set
+from artifacts import upload_set
 from policy import WeeklyRelease, owned, verify_assets
-from release_api import MARKER, Github, parse_manifest, release_record
+from release_api import Github
 from release_fixtures import BUILD, CONTEXT, FakeReleases, checksum_content, downloads
+from release_payload import parse_manifest, release_record
+from release_ports import MARKER, Upload
 from reporting import report
 from retention import run_cleanup as cleanup
 from test_policy import SHA, TAG, release
@@ -255,19 +257,19 @@ class Retention(unittest.TestCase):
     def test_partial_publication_never_prunes(self) -> None:
         self.api.items[0] = replace(release(0), assets=())
         with self.assertRaisesRegex(ValueError, TAG):
-            cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.changes, [])
 
     def test_changed_tag_cannot_be_removed(self) -> None:
         self.api.moved.add(release(6).tag)
         with self.assertRaisesRegex(ValueError, release(6).tag):
-            cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.changes, [])
 
     def test_moved_latest_tag_cannot_trigger_retention(self) -> None:
         self.api.moved.add(TAG)
         with self.assertRaisesRegex(ValueError, TAG):
-            cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.changes, [])
 
     def test_competing_retry_does_not_delete_replaced_release(self) -> None:
@@ -280,7 +282,7 @@ class Retention(unittest.TestCase):
             )
         )
         with self.assertRaisesRegex(ValueError, "Candidate changed.*" + release(6).tag):
-            cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.changes, [])
 
     def test_changed_package_digest_not_in_sums_blocks_retention(self) -> None:
@@ -294,7 +296,7 @@ class Retention(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, "SHA256SUMS differs from remote assets"
         ):
-            cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.changes, [])
 
     def test_orphan_requires_recovery_from_the_verified_record(self) -> None:
@@ -303,11 +305,11 @@ class Retention(unittest.TestCase):
             patch.object(self.api, "tag_exists", lambda tag: tag == old.tag)
         )
         with self.assertRaisesRegex(ValueError, "orphaned weekly tag"):
-            cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertIn(
             f"{old.tag}: deleting release {old.identity} at {SHA}", self.log.getvalue()
         )
-        cleanup(self.api, TAG)
+        cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.changes, [("remove", old.tag)])
 
     def test_cleanup_can_resume(self) -> None:
@@ -316,9 +318,9 @@ class Retention(unittest.TestCase):
         self.api.manifests[interrupted.identity] = checksum_content(interrupted)
         self.api.interrupt = True
         with self.assertRaises(TimeoutError):
-            cleanup(self.api, TAG)
-        cleanup(self.api, TAG)
-        cleanup(self.api, TAG)
+            cleanup(self.api, TAG, lambda message: report(message, None))
+        cleanup(self.api, TAG, lambda message: report(message, None))
+        cleanup(self.api, TAG, lambda message: report(message, None))
         self.assertEqual(self.api.items, [release(i) for i in range(6)])
         self.assertEqual(self.api.changes, [("remove", release(i).tag) for i in (6, 7)])
 
@@ -326,7 +328,7 @@ class Retention(unittest.TestCase):
         self.api.items.append(replace(release(8), published=False))
         with TemporaryDirectory() as folder:
             summary = Path(folder) / "summary"
-            cleanup(self.api, TAG, summary)
+            cleanup(self.api, TAG, lambda message: report(message, summary))
             for output in (summary.read_text(), self.log.getvalue()):
                 self.assertIn(TAG + ": kept", output)
                 self.assertIn(release(6).tag + ": removed", output)

@@ -123,6 +123,8 @@ def qualify(
 
     Raises
     ------
+    RuntimeError
+        A related MSI is already installed on the disposable runner.
     ValueError
         Runner, package, installation or removal evidence is invalid.
     subprocess.SubprocessError

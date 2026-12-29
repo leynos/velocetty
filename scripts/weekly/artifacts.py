@@ -1,11 +1,11 @@
 """Hash native job outputs and read receipts for publish.py without changing downloaded files."""
 
 import json
-from dataclasses import dataclass
 from hashlib import file_digest, sha256
 from pathlib import Path
 
 from policy import Package, manifest, require
+from release_ports import Upload
 
 
 def digest(path: Path) -> str:
@@ -36,25 +36,6 @@ def digest(path: Path) -> str:
     require(path.stat().st_size, f"Empty package: {path}")
     with path.open("rb") as stream:
         return file_digest(stream, "sha256").hexdigest()
-
-
-@dataclass(frozen=True)
-class Upload:
-    """Bundle validated upload inputs without copying package files.
-
-    Attributes
-    ----------
-    files : tuple[Path, ...]
-        Package files selected for upload.
-    sums : bytes
-        Exact UTF-8 contents of the ``SHA256SUMS`` manifest.
-    expected : dict[str, str]
-        Expected SHA256 digests keyed by asset name, including the manifest.
-    """
-
-    files: tuple[Path, ...]
-    sums: bytes
-    expected: dict[str, str]
 
 
 def read_receipt(item: Path) -> list[Package]:
@@ -170,7 +151,7 @@ def upload_set(root: Path, tag: str, sha: str) -> Upload:
     ).encode()
     hashes["SHA256SUMS"] = sha256(sums).hexdigest()
     return Upload(
-        tuple(files.values()),
+        tuple(files),
         sums,
         hashes,
     )

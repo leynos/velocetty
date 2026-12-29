@@ -2273,6 +2273,17 @@ The PRD calls out instrumentation early.[^prd] Minimum:
 
 
 
+### Weekly release boundaries
+
+The weekly package policy evaluates typed records without accessing a runner or
+GitHub. Native process adapters build and inspect packages. The GitHub adapter
+resolves package names and checks digests again before upload. Publication
+requires a complete, qualified matrix. Retention independently verifies
+ownership, completeness and tag targets before each deletion. Both operations
+remain disabled pending release trials. See the
+[weekly package tooling](developers-guide.md#weekly-package-tooling) and
+[ADR 014](adrs/adr-0014-weekly-publication.md).
+
 ## Implementation plan
 
 

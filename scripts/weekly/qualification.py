@@ -1,21 +1,18 @@
-"""Validate offline native installer and portable package evidence.
+"""Validate parsed native installer and portable package evidence.
 
 Example::
 
     python3 scripts/weekly/qualification.py weekly-2026-12-28 <commit> artifacts qualification-evidence
 
-The validator confirms six target records and ties each tested package to the
-upload receipts. Windows ARM64 records portable extraction and smoke evidence
-without claiming installer lifecycle qualification.
+The validator confirms six parsed target records and ties each tested package
+to the upload digests. Windows ARM64 records portable extraction and smoke
+evidence without claiming installer lifecycle qualification.
 """
 
-import json
 import re
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 
-from artifacts import Upload, upload_set
 from policy import ARCHES, FORMATS, require, week
 from qualification_policy import (
     InstallerEvidence,
@@ -52,15 +49,6 @@ PORTABLE_RECEIPT_KEYS = COMMON_RECEIPT_KEYS | {
 }
 
 
-def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """Reject duplicate object keys before JSON can overwrite earlier values."""
-    result = {}
-    for key, value in pairs:
-        require(key not in result, f"Duplicate JSON key: {key}")
-        result[key] = value
-    return result
-
-
 def _object(value: object, keys: set[str], label: str) -> dict[str, object]:
     """Require one object with exactly the declared fields."""
     if type(value) is not dict:
@@ -85,19 +73,6 @@ def _boolean(value: object, label: str) -> bool:
     """Keep failed observations intact and reject non-boolean JSON values."""
     if type(value) is not bool:
         raise ValueError(f"Qualification failed: {label} expected a boolean")
-    return value
-
-
-def _json_object(path: Path, label: str) -> dict[str, object]:
-    """Read a unique-key JSON object and preserve its source on errors."""
-    try:
-        value = json.loads(
-            path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object
-        )
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ValueError(f"Invalid {label}: {path.name}") from error
-    if type(value) is not dict:
-        raise ValueError(f"Invalid {label}: expected an object")
     return value
 
 
@@ -131,20 +106,19 @@ class TargetReceipt:
     delivery: str
 
 
-def _parse_target_header(path: Path, tag: str, commit: str) -> TargetReceipt:
-    """Parse and validate a receipt's identity before delivery-specific fields."""
-    data = _json_object(path, "qualification receipt")
-    receipt_tag = _string(data.get("tag"), f"{path.name} tag")
-    receipt_commit = _string(data.get("commit"), f"{path.name} commit")
-    platform = _string(data.get("platform"), f"{path.name} platform")
-    arch = _string(data.get("arch"), f"{path.name} arch")
-    receipt_delivery = _string(data.get("delivery"), f"{path.name} delivery")
-    require(receipt_tag == tag, f"Wrong weekly tag: {path.name}")
-    require(receipt_commit == commit, f"Wrong commit: {path.name}")
-    require(platform in FORMATS and arch in ARCHES, f"Unsupported target: {path.name}")
-    require(
-        path.name == f"{platform}-{arch}.json", f"Wrong target filename: {path.name}"
-    )
+def _parse_target_header(
+    filename: str, data: dict[str, object], tag: str, commit: str
+) -> TargetReceipt:
+    """Parse a record's identity before its delivery-specific fields."""
+    receipt_tag = _string(data.get("tag"), f"{filename} tag")
+    receipt_commit = _string(data.get("commit"), f"{filename} commit")
+    platform = _string(data.get("platform"), f"{filename} platform")
+    arch = _string(data.get("arch"), f"{filename} arch")
+    receipt_delivery = _string(data.get("delivery"), f"{filename} delivery")
+    require(receipt_tag == tag, f"Wrong weekly tag: {filename}")
+    require(receipt_commit == commit, f"Wrong commit: {filename}")
+    require(platform in FORMATS and arch in ARCHES, f"Unsupported target: {filename}")
+    require(filename == f"{platform}-{arch}.json", f"Wrong target filename: {filename}")
     return TargetReceipt(data, platform, arch, receipt_delivery)
 
 
@@ -245,85 +219,52 @@ def _parse_observations(receipt: TargetReceipt, label: str) -> TargetEvidence:
     )
 
 
-def _read_target(
-    path: Path,
+def parse_target_evidence(
+    filename: str,
+    data: dict[str, object],
     tag: str,
     commit: str,
-    package_hashes: dict[str, str],
 ) -> TargetEvidence:
-    """Validate one installer or portable record against the uploaded package."""
-    receipt = _parse_target_header(path, tag, commit)
-    record = _parse_observations(receipt, path.name)
-    name = (
-        record.package_name
-        if isinstance(record, PortableEvidence)
-        else record.installer_name
-    )
-    validate_target(tag, record, package_hashes.get(name))
-    return record
+    """Parse one already-loaded receipt into a typed target observation.
 
+    Example: `parse_target_evidence(name, data, tag, sha)` returns typed
+    installer or portable evidence bound to that target, tag and commit.
 
-def _validated_upload_set(package_root: Path, tag: str, commit: str) -> Upload:
-    """Validate weekly package identity before reading qualification evidence.
+    Parameters
+    ----------
+    filename : str
+        Receipt filename supplied by the file-reading adapter.
+    data : dict[str, object]
+        Parsed unique-key JSON object from that receipt.
+    tag : str
+        Monday release identifier shared by all targets.
+    commit : str
+        Full source revision shared by all target jobs.
 
-    Example: `_validated_upload_set(root, tag, sha)` returns the upload set or
-    raises before evidence from another package revision can be accepted.
+    Returns
+    -------
+    TargetEvidence
+        The validated, typed lifecycle observations from the receipt.
+
+    Raises
+    ------
+    ValueError
+        Receipt identity or delivery-specific fields are invalid.
     """
-    week(tag)
-    require(re.fullmatch(r"[0-9a-f]{40}", commit), "Invalid commit")
-    require(
-        not package_root.is_symlink() and package_root.is_dir(),
-        "Invalid package artifact directory",
-    )
-    return upload_set(package_root, tag, commit)
-
-
-def _has_exact_evidence_files(
-    paths: tuple[Path, ...], expected_names: set[str]
-) -> bool:
-    """Check the receipt set is complete, regular, and free of symbolic links.
-
-    Example: six expected regular files return `True`; missing or extra files
-    return `False`.
-    """
-    return (
-        len(paths) == len(expected_names)
-        and all(not path.is_symlink() and path.is_file() for path in paths)
-        and {path.name for path in paths} == expected_names
-    )
-
-
-def _qualification_paths(evidence_root: Path) -> tuple[Path, ...]:
-    """Require exactly the six regular target receipts in the evidence folder.
-
-    Example: `_qualification_paths(folder)` returns six sorted receipt paths
-    or raises when a receipt is missing, extra, or a symbolic link.
-    """
-    require(
-        not evidence_root.is_symlink() and evidence_root.is_dir(),
-        "Invalid qualification directory",
-    )
-    expected_names = {
-        f"{platform}-{arch}.json" for platform in FORMATS for arch in ARCHES
-    }
-    paths = tuple(evidence_root.iterdir())
-    require(
-        _has_exact_evidence_files(paths, expected_names),
-        "Qualification evidence must contain exactly six target files",
-    )
-    return tuple(sorted(paths))
+    receipt = _parse_target_header(filename, data, tag, commit)
+    return _parse_observations(receipt, filename)
 
 
 def validate_qualification(
     tag: str,
     commit: str,
-    package_root: Path,
-    evidence_root: Path,
+    package_hashes: dict[str, str],
+    records: tuple[TargetEvidence, ...],
 ) -> tuple[TargetEvidence, ...]:
-    """Validate all six target records and their exact uploaded package digests.
+    """Validate parsed target records and their exact uploaded package digests.
 
-    Example: `validate_qualification(tag, sha, artifacts, evidence)` returns six
-    target records or raises `ValueError` before publication can use the evidence.
+    Example: `validate_qualification(tag, sha, hashes, records)` returns six
+    target records or raises before publication can use the evidence.
 
     Parameters
     ----------
@@ -331,10 +272,10 @@ def validate_qualification(
         Monday release identifier, for example weekly-2026-12-28.
     commit : str
         Full source revision shared by all target jobs.
-    package_root : Path
-        Directory containing downloaded package artefacts.
-    evidence_root : Path
-        Directory containing the six qualification records.
+    package_hashes : dict[str, str]
+        Package names and SHA-256 digests from the validated upload set.
+    records : tuple[TargetEvidence, ...]
+        Typed observations parsed from the six target receipts.
 
     Returns
     -------
@@ -346,13 +287,28 @@ def validate_qualification(
     ValueError
         A receipt, digest or target lifecycle fails validation.
     """
-    uploaded = _validated_upload_set(package_root, tag, commit)
-    paths = _qualification_paths(evidence_root)
-    return tuple(_read_target(path, tag, commit, uploaded.expected) for path in paths)
+    week(tag)
+    require(re.fullmatch(r"[0-9a-f]{40}", commit), "Invalid commit")
+    expected_targets = {(platform, arch) for platform in FORMATS for arch in ARCHES}
+    actual_targets = {(record.platform, record.arch) for record in records}
+    require(
+        len(records) == len(expected_targets) and actual_targets == expected_targets,
+        "Qualification evidence must contain exactly six target files",
+    )
+    for record in records:
+        package_name = (
+            record.package_name
+            if isinstance(record, PortableEvidence)
+            else record.installer_name
+        )
+        validate_target(tag, record, package_hashes.get(package_name))
+    return tuple(sorted(records, key=lambda record: f"{record.platform}-{record.arch}"))
 
 
 def main(arguments: list[str]) -> None:
     """Validate the weekly package and evidence directories from the CLI.
+
+    Example: `main([tag, sha, "artifacts", "evidence"])` prints the count.
 
     Parameters
     ----------
@@ -371,9 +327,14 @@ def main(arguments: list[str]) -> None:
             "usage: qualification.py <tag> <commit> <package-artifact-root> <evidence-dir>"
         )
     tag, commit, package_root, evidence_root = arguments
-    records = validate_qualification(
+    from pathlib import Path
+
+    from qualification_io import load_qualification_inputs
+
+    package_hashes, parsed_records = load_qualification_inputs(
         tag, commit, Path(package_root), Path(evidence_root)
     )
+    records = validate_qualification(tag, commit, package_hashes, parsed_records)
     print(f"Validated {len(records)} package qualification targets for {tag}")
 
 

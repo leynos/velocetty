@@ -5,7 +5,6 @@ The workflow runs cleanup separately. Only the CLI reads GitHub environment valu
 
 import sys
 
-from artifacts import Upload
 from policy import (
     WeeklyRelease,
     managed,
@@ -26,7 +25,7 @@ from release_ports import (
     ReleaseApi,
     ReleaseReader,
     TagLookupUnavailable,
-    release_notes,
+    Upload,
 )
 
 
@@ -95,6 +94,8 @@ def find(api: ReleaseReader, tag: str) -> WeeklyRelease | None:
     ------
     ValueError
         Several releases share the tag.
+    ReleaseTransportError
+        A release request failed or could not be completed.
     """
     matches = [r for r in api.releases() if r.tag == tag]
     require(len(matches) <= 1, f"Multiple releases share the tag: {tag}")
@@ -122,7 +123,7 @@ def create_draft(api: ReleaseApi, tag: str, build: Build) -> None:
         A tag already exists.
     """
     require(not api.tag_exists(tag), f"Tag already exists: {tag}")
-    api.create_draft(tag, build.sha, release_notes(tag, build))
+    api.create_draft(tag, build)
 
 
 def ensure_draft(

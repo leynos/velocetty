@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 from policy import complete, retention, verify_assets, verify_complete
 from publish import find
-from release_api import parse_manifest, uploaded_digest
 from release_fixtures import FakeReleases, checksum_content
+from release_payload import parse_manifest, uploaded_digest
 from release_ports import ReleaseReader
 from retention import run_cleanup, verified_releases
 from test_policy import TAG, release
@@ -57,7 +57,7 @@ class ReleaseEvidence(unittest.TestCase):
         protected = release(3)
         self.api.moved.add(protected.tag)
         with self.assertRaisesRegex(ValueError, protected.tag):
-            run_cleanup(self.api, TAG)
+            run_cleanup(self.api, TAG, lambda _message: None)
         self.assertEqual(self.api.changes, [])
 
     def test_exact_ten_asset_release_remains_verifiable(self) -> None:
@@ -108,5 +108,5 @@ class ReleaseEvidence(unittest.TestCase):
                 self.api.items[0], self.api.checksum_manifest(latest.identity)
             )
         with self.assertRaisesRegex(ValueError, "SHA256SUMS asset digest mismatch"):
-            run_cleanup(self.api, TAG)
+            run_cleanup(self.api, TAG, lambda _message: None)
         self.assertEqual(self.api.changes, [])

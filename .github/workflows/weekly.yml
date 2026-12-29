@@ -123,7 +123,7 @@ jobs:
             npm_config_arch="$ARCH" bun run v8-snapshot:arch
           fi
       - name: Calculate consecutive installer versions
-        run: python3 scripts/weekly/installer_trial.py versions "$WEEK" >> "$GITHUB_ENV"
+        run: python3 scripts/weekly/trial_cli.py versions "$WEEK" >> "$GITHUB_ENV"
       - name: Build two consecutive target packages from this revision
         run: |
           set -eu
@@ -173,7 +173,7 @@ jobs:
         env:
           WEEKLY_INSTALL_TRIAL: 'true'
           WEEKLY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: python3 scripts/weekly/installer_trial.py "$WEEK" "$SYSTEM" "$CPU"
+        run: python3 scripts/weekly/trial_cli.py "$WEEK" "$SYSTEM" "$CPU"
       - name: Retain failed MSI and terminal trial diagnostics
         if: failure() && matrix.system == 'windows' && matrix.cpu == 'x86_64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

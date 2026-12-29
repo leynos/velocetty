@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import NamedTuple, TypeVar
 
 import native
-import trial_cli as _trial_cli
 from artifacts import digest
 from native import NativeContext, NativePaths, ProcessRunner, Runner
 from policy import (
@@ -17,11 +16,6 @@ from policy import (
     require,
 )
 from runner_facts import hosted_runner_policy, runner_facts
-
-main = _trial_cli.main
-print_versions = _trial_cli.print_versions
-run_qualification = _trial_cli.run_qualification
-write_receipt = _trial_cli.write_receipt
 
 PlatformTrial = Callable[[Path, Path, str], dict[str, object]]
 PortableSmoke = Callable[[Path, NativeContext], None]
@@ -315,8 +309,30 @@ def qualify(context: TrialContext) -> dict[str, object]:
     )
 
 
-def _platform_trials(context: PlatformTrialContext) -> Mapping[str, PlatformTrial]:
-    """Build platform adapters once at the CLI composition boundary."""
+def platform_trials(context: PlatformTrialContext) -> Mapping[str, PlatformTrial]:
+    """Build platform adapters once at the CLI composition boundary.
+
+    Parameters
+    ----------
+    context : PlatformTrialContext
+        Target, host identity, process runner and package root.
+
+    Returns
+    -------
+    Mapping[str, PlatformTrial]
+        The one adapter registered for the selected platform.
+
+    Raises
+    ------
+    ValueError
+        If the selected platform is unsupported or lacks a user identity.
+
+    Examples
+    --------
+    >>> adapters = platform_trials(context)
+    >>> context.target.system in adapters
+    True
+    """
     adapters = {
         "linux": _unix_trial,
         "macos": _unix_trial,
@@ -370,7 +386,3 @@ def _windows_trial(context: PlatformTrialContext) -> PlatformTrial:
         context.host.host_system, context.host.environment, context.runtime.process
     )
     return _bind_trial(qualify, host)
-
-
-if __name__ == "__main__":
-    main()

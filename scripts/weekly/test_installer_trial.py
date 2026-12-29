@@ -7,15 +7,12 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import linux_installer as linux
-from policy import desktop_version, previous_tag
-from runner_facts import hosted_runner_policy, runner_facts
 
 HOSTED = {
     "GITHUB_ACTIONS": "true",
@@ -32,63 +29,21 @@ TAG = "weekly-2026-12-28"
 CPU = "x86_64"
 
 
-class TrialTests(unittest.TestCase):
-    """Tie the verified upload to the exact installer exercised in the job."""
-
-    def test_monday_rollover(self) -> None:
-        new = "weekly-2027-01-04"
-        self.assertEqual(previous_tag(new), TAG)
-        self.assertEqual(desktop_version(TAG), "26.12.28")
-        with self.assertRaises(ValueError):
-            desktop_version("weekly-2026-12-29")
-
-    def test_every_supported_monday_has_a_distinct_desktop_version(self) -> None:
-        first = date(2000, 1, 3)
-        last = date(2099, 12, 28)
-        week = timedelta(weeks=1)
-        versions = set()
-        monday = first
-        while monday <= last:
-            version = desktop_version(f"weekly-{monday}")
-            self.assertNotIn(version, versions, monday)
-            versions.add(version)
-            year, month, day = map(int, version.split("."))
-            self.assertEqual(date(2000 + year, month, day), monday)
-            monday += week
-        self.assertEqual(len(versions), 5218)
-        for outside in (first - week, last + week):
-            with (
-                self.subTest(outside=outside),
-                self.assertRaisesRegex(
-                    ValueError, "Outside the weekly installer version range"
-                ),
-            ):
-                desktop_version(f"weekly-{outside}")
-
-    def test_workstation_is_not_a_trial_host(self) -> None:
-        hosted_runner_policy("linux", runner_facts(HOSTED, "Linux", 1000))
-        for key in (
-            "GITHUB_ACTIONS",
-            "WEEKLY_RUNNER_ENVIRONMENT",
-            "RUNNER_OS",
-            "WEEKLY_INSTALL_TRIAL",
-        ):
-            with self.subTest(key=key), self.assertRaises(ValueError):
-                hosted_runner_policy(
-                    "linux", runner_facts({**HOSTED, key: ""}, "Linux", 1000)
-                )
-        with self.assertRaises(ValueError):
-            hosted_runner_policy("macos", runner_facts(HOSTED, "Linux", 501))
-
-
 class FakeLinuxTrial:
     """Route installer commands through disposable filesystem fixtures."""
 
-    def __init__(self, source_tree: Path, install_root: Path) -> None:
+    def __init__(
+        self, source_tree: Path, install_root: Path, mismatch: str | None = None
+    ) -> None:
         self.source_tree = source_tree
         self.install_root = install_root
+        self.mismatch = mismatch
         self.installed = False
         self.calls = []
+
+    def _mutate(self, tree_name: str, root: Path) -> None:
+        if tree_name == self.mismatch:
+            (root / "resources/app.bin").write_bytes(b"mismatched package tree")
 
     def process(
         self, command: list[str | Path], **options: object
@@ -151,7 +106,9 @@ class FakeLinuxTrial:
         if command[:2] == ["docker", "inspect"]:
             return subprocess.CompletedProcess(command, 0, stdout="0")
         if command[:3] == ["docker", "cp", "trial:/upgraded"]:
-            shutil.copytree(self.source_tree, Path(command[3]), symlinks=True)
+            destination = Path(command[3])
+            shutil.copytree(self.source_tree, destination, symlinks=True)
+            self._mutate("rpm", destination)
         return None
 
     def _install_command(
@@ -161,6 +118,7 @@ class FakeLinuxTrial:
             if not Path(command[-1]).is_absolute():
                 raise AssertionError("APT needs an absolute local package path")
             shutil.copytree(self.source_tree, self.install_root, symlinks=True)
+            self._mutate("debian", self.install_root)
             self.installed = True
         elif command[:4] == ["sudo", "apt-get", "purge", "--yes"]:
             shutil.rmtree(self.install_root)
@@ -169,13 +127,14 @@ class FakeLinuxTrial:
             return None
         return subprocess.CompletedProcess(command, 0)
 
-    @staticmethod
     def _archive_command(
-        command: list[str | Path],
+        self, command: list[str | Path]
     ) -> subprocess.CompletedProcess[str] | None:
         if command[:2] == ["tar", "-xzf"]:
+            destination = Path(command[4])
             with tarfile.open(command[2]) as archive:
-                archive.extractall(command[4], filter="data")
+                archive.extractall(destination, filter="data")
+            self._mutate("portable", destination)
         else:
             return None
         return subprocess.CompletedProcess(command, 0)
@@ -276,6 +235,22 @@ class LinuxTransactionTests(unittest.TestCase):
             (right / "current").symlink_to("missing")
             with self.assertRaisesRegex(ValueError, "symlink differs"):
                 linux.compare_trees(left, right)
+            (right / "current").unlink()
+            (right / "current").symlink_to("resources/app.bin")
+            portable, installed = left, right
+            for tree in (portable, installed):
+                sandbox = tree / "chrome-sandbox"
+                sandbox.write_bytes(b"sandbox")
+                sandbox.chmod(0o755)
+            (installed / "chrome-sandbox").chmod(0o4755)
+            linux.compare_trees(portable, installed, allow_installed_sandbox_mode=True)
+            with self.assertRaisesRegex(ValueError, "file mode differs"):
+                linux.compare_trees(portable, installed)
+            (installed / "resources/app.bin").chmod(0o644)
+            with self.assertRaisesRegex(ValueError, "file mode differs"):
+                linux.compare_trees(
+                    portable, installed, allow_installed_sandbox_mode=True
+                )
 
     def test_local_and_root_processes_are_rejected_before_any_runner_call(self) -> None:
         calls = []
@@ -285,7 +260,7 @@ class LinuxTransactionTests(unittest.TestCase):
             os.lstat,
             linux.HostContext("Linux", 1000, {}),
         )
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Requires GitHub Actions"):
             linux.qualify(
                 Path("old.rpm"),
                 Path("new.rpm"),
@@ -374,6 +349,34 @@ class LinuxTransactionTests(unittest.TestCase):
                     command[0] == "sudo" and "bun" in command
                     for command, _ in trial.calls
                 )
+            )
+            self.assertFalse(trial.installed)
+            self.assertFalse(install_root.exists())
+            for mismatch in ("rpm", "debian", "portable"):
+                self._assert_tree_mismatch_fails(
+                    mismatch, (source_tree, install_root, dist, old_rpm, current_rpm)
+                )
+
+    def _assert_tree_mismatch_fails(
+        self, mismatch: str, paths: tuple[Path, Path, Path, Path, Path]
+    ) -> None:
+        source_tree, install_root, dist, old_rpm, current_rpm = paths
+        with self.subTest(mismatch=mismatch):
+            trial = FakeLinuxTrial(source_tree, install_root, mismatch)
+            ports = linux.LinuxTrialPorts(
+                trial.process,
+                linux.LinuxPaths(dist, install_root),
+                trial.sandbox_stat,
+                linux.HostContext("Linux", 1000, HOSTED),
+            )
+            with self.assertRaisesRegex(ValueError, "file bytes differ"):
+                linux.qualify(old_rpm, current_rpm, CPU, ports=ports)
+            self.assertFalse(
+                any(command[0] == "xvfb-run" for command, _ in trial.calls)
+            )
+            self.assertIn(
+                ("sudo", "apt-get", "purge", "--yes", "hyper"),
+                [command for command, _ in trial.calls],
             )
             self.assertFalse(trial.installed)
             self.assertFalse(install_root.exists())

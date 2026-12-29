@@ -3,7 +3,6 @@
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 from policy import (
     WeeklyRelease,
@@ -14,12 +13,22 @@ from policy import (
     verify_complete,
     week,
 )
+from publication_events import Reporter
 from release_ports import ReleaseApi, ReleaseReader
-from reporting import report
 
 
 @dataclass(frozen=True)
 class VerifiedReleases:
+    """A checked retention snapshot, e.g. ``verified_releases(api, tag)``.
+
+    Attributes
+    ----------
+    tag : str
+        Selected, published week.
+    releases : tuple[WeeklyRelease, ...]
+        Releases whose identity and completeness were checked.
+    """
+
     tag: str
     releases: tuple[WeeklyRelease, ...]
 
@@ -43,6 +52,8 @@ def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
     ------
     ValueError
         The publication, manifests or tags cannot be verified.
+    ReleaseTransportError, TagLookupUnavailable
+        A release request failed or could not be completed.
     """
     releases = tuple(api.releases())
     matches = [r for r in releases if r.tag == tag]
@@ -158,7 +169,7 @@ def cleanup(
     return decisions
 
 
-def run_cleanup(api: ReleaseApi, tag: str, summary: Path | None = None) -> list[str]:
+def run_cleanup(api: ReleaseApi, tag: str, notify: Reporter) -> list[str]:
     """Connect the read-only preflight and removal command to the CLI reporter.
 
     Parameters
@@ -167,8 +178,8 @@ def run_cleanup(api: ReleaseApi, tag: str, summary: Path | None = None) -> list[
         Release service for this operation.
     tag : str
         Exact weekly tag.
-    summary : Path | None
-        Optional job summary path.
+    notify : Reporter
+        Receives the audit messages.
 
     Returns
     -------
@@ -182,7 +193,7 @@ def run_cleanup(api: ReleaseApi, tag: str, summary: Path | None = None) -> list[
     """
     week(tag)
     snapshot = verified_releases(api, tag)
-    return cleanup(api, snapshot, lambda message: report(message, summary))
+    return cleanup(api, snapshot, notify)
 
 
 if __name__ == "__main__":

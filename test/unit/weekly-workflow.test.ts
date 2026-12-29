@@ -57,7 +57,7 @@ test('pruning requires a successful plan, explicit opt-in and either publication
 });
 
 test('installer qualification has separate step and package job deadlines', () => {
-  const trials = packageStep.steps.filter((step) => step.run?.includes('scripts/weekly/installer_trial.py "$WEEK"'));
+  const trials = packageStep.steps.filter((step) => step.run?.includes('scripts/weekly/trial_cli.py "$WEEK"'));
   expect(packageStep['timeout-minutes']).toBe(35);
   expect(trials).toHaveLength(1);
   expect(trials[0]?.['timeout-minutes']).toBe(15);
