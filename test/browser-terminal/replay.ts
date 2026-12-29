@@ -10,26 +10,34 @@ const windowBytes = 65_536;
 export function replayHost(): BrowserTerminalHost {
   // Keep the source, credit ledger and event dispatch in one closure so each
   // synchronous request updates session state before its listeners run.
-  const sessions = new Map<string, number>();
+  type Generation = {available: number};
+  const sessions = new Map<string, Generation>();
   const listeners = new Set<(event: HostEvent) => void>();
   function output(session: string, bytes: Uint8Array) {
-    const available = sessions.get(session);
+    const current = sessions.get(session);
     if (bytes.length === 0) return;
-    if (available === undefined || bytes.length > available) throw new Error('Outside replay credit');
-    sessions.set(session, available - bytes.length);
+    if (!current || bytes.length > current.available) throw new Error('Outside replay credit');
+    current.available -= bytes.length;
     for (const receive of listeners) receive({type: 'data', session, bytes});
   }
   function open(session: string) {
     if (sessions.has(session) || sessions.size >= 2) throw new Error('Invalid replay session');
-    sessions.set(session, windowBytes);
-    const rows = Array.from({length: 80}, (_, i) => session + '-' + i);
-    output(session, encoder.encode(rows.join('\r\n')));
+    const generation = {available: windowBytes};
+    sessions.set(session, generation);
+    try {
+      const rows = Array.from({length: 80}, (_, i) => session + '-' + i);
+      output(session, encoder.encode(rows.join('\r\n')));
+    } catch (error) {
+      // A listener may have closed and reopened the same ID before throwing.
+      if (sessions.get(session) === generation) sessions.delete(session);
+      throw error;
+    }
   }
-  function credit(session: string, balance: number, bytes: number) {
-    const next = balance + bytes;
+  function credit(current: Generation, bytes: number) {
+    const next = current.available + bytes;
     if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new Error('Invalid credit');
     if (next > windowBytes) throw new Error('Excess credit');
-    sessions.set(session, next);
+    current.available = next;
   }
   function send(request: TerminalRequest) {
     const {session} = request;
@@ -38,7 +46,7 @@ export function replayHost(): BrowserTerminalHost {
     const balance = sessions.get(session);
     if (balance === undefined) throw new Error('Unknown session');
     if (request.type === 'input') return output(session, request.bytes);
-    if (request.type === 'credit') return credit(session, balance, request.bytes);
+    if (request.type === 'credit') return credit(balance, request.bytes);
     if (request.type === 'resize') return;
     sessions.delete(session);
     for (const receive of listeners) receive({type: 'exit', session, code: 0});

@@ -199,3 +199,38 @@ test('synchronous exit during open disables input and closes in delivery order',
   connection.close();
   expect(requests).toHaveLength(2);
 });
+
+test('a throwing initial write releases only the failed replay generation', () => {
+  const host = replayHost();
+  const size = {cols: 80, rows: 24};
+  const failure = new Error('initial paint failed');
+  const surface = {
+    disableInput() {},
+    write() {
+      throw failure;
+    }
+  };
+  expect(() => connectSession(host, 'A', size, surface)).toThrow(failure);
+  const retry = connectSession(host, 'A', size, {
+    disableInput() {},
+    write(_bytes, done) {
+      done();
+    }
+  });
+  expect(() => connectSession(host, 'A', size, surface)).toThrow('Invalid replay session');
+  retry.input('still open');
+  retry.close();
+});
+
+test('an initial listener failure preserves a replacement opened synchronously', () => {
+  const host = replayHost();
+  const open = {type: 'open', session: 'A', size: {cols: 80, rows: 24}} as const;
+  const unsubscribe = host.subscribe(() => {
+    unsubscribe();
+    host.send({type: 'close', session: 'A'});
+    host.send(open);
+    throw new Error('old listener failed');
+  });
+  expect(() => host.send(open)).toThrow('old listener failed');
+  host.send({type: 'close', session: 'A'});
+});
