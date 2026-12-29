@@ -690,7 +690,12 @@ exercise without Electron or a real clock.
 ### OSC 52 remote clipboard
 
 `lib/index.tsx` creates one prompt limiter and diagnostic sink for the renderer
-window. `ClipboardServicesContext` supplies them to every pane.
+window. It calls `createWindowClipboardConsentLimiter` in
+`lib/utils/osc52-limiter.ts` and uses `createClipboardDiagnostics` and
+`createClipboardDiagnosticLogger` from `lib/utils/osc52-diagnostics.ts`.
+`ClipboardServicesContext` supplies them to every pane. The main process uses
+`createSessionOsc52ModeHandler` and `resolveSessionOsc52Mode` in
+`app/utils/session-osc52-mode.ts` to look up the originating session's mode.
 `createTermClipboardHandler` composes the pane's purpose-shaped read-and-reply
 and write ports, prompt presenter, and OSC 52 protocol adapter from explicit
 UID, activity, container, transport, timer, limiter, and diagnostic inputs. It
@@ -712,11 +717,13 @@ mode changes. In development, `includeDevToolsAction` in
 `lib/store/devtools-actions.ts` filters both `SESSION_ADD_DATA` and
 `SESSION_PTY_DATA` from the DevTools display. A display filter alone cannot
 protect history exports. After plug-in middleware and terminal delivery,
-`stripOutputForHistory` passes only action types and the PTY activity fields to
-instrumentation and development reducers. Output fragments and effect closures
-stay out of the recorded actions. Plug-ins that need terminal bytes should
-consume them in middleware. Diagnostics receive fixed reasons only. Keep text
-and exception data private.
+`privateHistory` in the same module gives only the recorder the `historyAction`
+projection of terminal output, retaining action types and PTY activity fields.
+The live reducer receives the original action. During replay, reducers see the
+recorded projection. Output fragments and effect closures stay out of the
+recorded actions. Plug-ins that need terminal bytes should consume them in
+middleware. Diagnostics receive fixed reasons only. Keep text and exception
+data private.
 
 See the
 [design boundary for OSC 52](velocetty-design.md#osc-52-remote-clipboard) for
