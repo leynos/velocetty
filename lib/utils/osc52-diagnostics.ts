@@ -6,14 +6,22 @@ import type {ClipboardProtocolFailure} from './osc52-protocol';
 export type ClipboardDiagnostic = ClipboardFailure | ClipboardProtocolFailure | 'granted';
 
 /** Fixed process-local outcome counters with no user-provided labels. */
-export type ClipboardOutcome = 'granted' | 'refused' | 'rate-limited' | 'mode-denied' | 'port-failure';
+export type ClipboardOutcome =
+  | 'granted'
+  | 'refused'
+  | 'rate-limited'
+  | 'mode-denied'
+  | 'port-failure'
+  | ClipboardProtocolFailure
+  | 'pane-inactive'
+  | 'pane-disposed';
 
-/** A stable snapshot of the five clipboard outcome counters. */
+/** A stable snapshot of the clipboard outcome counters. */
 export type ClipboardOutcomeCounts = Readonly<Record<ClipboardOutcome, number>>;
 
 const maxCount = Number.MAX_SAFE_INTEGER;
 
-function outcomeFor(reason: ClipboardDiagnostic): ClipboardOutcome | undefined {
+function outcomeFor(reason: ClipboardDiagnostic): ClipboardOutcome {
   switch (reason) {
     case 'granted': {
       return 'granted';
@@ -31,7 +39,7 @@ function outcomeFor(reason: ClipboardDiagnostic): ClipboardOutcome | undefined {
       return 'port-failure';
     }
     default: {
-      return undefined;
+      return reason;
     }
   }
 }
@@ -61,21 +69,39 @@ export function createClipboardDiagnostics(
     'mode-denied': 0,
     'port-failure': 0,
     'rate-limited': 0,
+    'pane-inactive': 0,
+    'pane-disposed': 0,
+    'malformed-request': 0,
+    'unsupported-selector': 0,
+    'request-too-large': 0,
+    'empty-payload': 0,
+    'encoded-payload-too-large': 0,
+    'invalid-base64': 0,
+    'non-canonical-base64': 0,
+    'decoded-payload-too-large': 0,
+    'invalid-utf8': 0,
+    'text-too-large': 0,
     refused: 0
   };
-  const seen = new Set<ClipboardDiagnostic>();
 
   return {
     report: (reason) => {
       const outcome = outcomeFor(reason);
-      if (outcome !== undefined) counts[outcome] = Math.min(maxCount, counts[outcome] + 1);
-
-      const count = outcome === undefined ? 1 : counts[outcome];
-      const firstFailure = reason !== 'granted' && reason !== 'mode-denied' && !seen.has(reason);
+      const count = Math.min(maxCount, counts[outcome] + 1);
+      counts[outcome] = count;
+      const firstFailure = reason !== 'granted' && reason !== 'mode-denied' && count === 1;
       if (!firstFailure && count % 100 !== 0) return;
-      seen.add(reason);
       log(reason, count);
     },
     snapshot: () => ({...counts})
   };
+}
+
+/** Example: pass console.warn to record bounded renderer summaries with fixed labels only. */
+export function createClipboardDiagnosticLogger(warn: (...values: unknown[]) => void) {
+  const diagnostics = createClipboardDiagnostics((reason, count) => {
+    warn('OSC 52', reason, count);
+    if (count % 100 === 0) warn('OSC 52 totals', diagnostics.snapshot());
+  });
+  return diagnostics;
 }

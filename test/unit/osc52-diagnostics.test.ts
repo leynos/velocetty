@@ -1,8 +1,8 @@
 /** @file Verify the fixed-size OSC 52 counters and bounded report cadence. */
 import {expect, test} from 'bun:test';
-import {createClipboardDiagnostics} from '../../lib/utils/osc52-diagnostics';
+import {createClipboardDiagnostics, createClipboardDiagnosticLogger} from '../../lib/utils/osc52-diagnostics';
 
-test('counts the five fixed outcomes and limits repeated diagnostic lines', () => {
+test('counts the policy outcomes and limits repeated diagnostic lines', () => {
   const lines: Array<{count: number; reason: string}> = [];
   const diagnostics = createClipboardDiagnostics((reason, count) => lines.push({count, reason}));
 
@@ -13,7 +13,7 @@ test('counts the five fixed outcomes and limits repeated diagnostic lines', () =
   diagnostics.report('mode-denied');
   diagnostics.report('port-failure');
 
-  expect(diagnostics.snapshot()).toEqual({
+  expect(diagnostics.snapshot()).toMatchObject({
     granted: 1,
     refused: 2,
     'rate-limited': 1,
@@ -41,7 +41,19 @@ test('emits aggregate counts every hundred events without logging default denial
     {reason: 'prompt-refused', count: 100},
     {reason: 'granted', count: 100}
   ]);
-  expect(Object.keys(diagnostics.snapshot()).toSorted()).toEqual(
-    ['granted', 'mode-denied', 'port-failure', 'rate-limited', 'refused'].toSorted()
-  );
+  expect(Object.keys(diagnostics.snapshot())).toHaveLength(17);
+});
+
+test('repeated protocol failures produce fixed counts and periodic renderer totals', () => {
+  const lines: unknown[][] = [];
+  const diagnostics = createClipboardDiagnosticLogger((...line) => lines.push(line));
+  for (let i = 0; i < 200; i++) diagnostics.report('invalid-base64');
+  expect(diagnostics.snapshot()['invalid-base64']).toBe(200);
+  expect(lines).toEqual([
+    ['OSC 52', 'invalid-base64', 1],
+    ['OSC 52', 'invalid-base64', 100],
+    ['OSC 52 totals', expect.objectContaining({'invalid-base64': 100})],
+    ['OSC 52', 'invalid-base64', 200],
+    ['OSC 52 totals', expect.objectContaining({'invalid-base64': 200})]
+  ]);
 });

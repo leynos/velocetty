@@ -10,19 +10,17 @@ function pane() {
   return {container, isActive: () => true};
 }
 
-test('a second pane cannot cover a pending clipboard decision after the rate limit expires', async () => {
+test('consent is presented in its requesting pane and closes when the pane is cancelled', async () => {
   const cleanup = await setupHappyDom();
   const confirmClipboardRead = createClipboardPresenter({schedule: () => () => {}}, OSC52_PROMPT_TIMEOUT_MS);
   const lifetime = new AbortController();
   try {
     const source = pane();
-    const first = confirmClipboardRead(source, lifetime.signal);
-    const second = confirmClipboardRead(pane(), lifetime.signal);
+    const pending = confirmClipboardRead(source, lifetime.signal);
     expect(document.querySelectorAll('dialog')).toHaveLength(1);
     expect(source.container.querySelector('dialog')).toBe(document.querySelector('dialog'));
-    expect(await second).toBe(false);
     lifetime.abort();
-    expect(await first).toBe(false);
+    expect(await pending).toBe(false);
     expect(document.querySelector('dialog')).toBeNull();
   } finally {
     lifetime.abort();

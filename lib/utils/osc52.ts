@@ -30,17 +30,25 @@ export type ClipboardReadPort = Readonly<{read: () => Promise<string>}>;
 /** Writes plain text from the terminal to the host clipboard. */
 export type ClipboardWritePort = Readonly<{write: (text: string) => Promise<void>}>;
 
-/** All policy collaborators, combined only at the pane composition boundary. */
-export type ClipboardPorts = ClipboardModePort &
+/** Ports used only by the explicit consent, read, and pane-reply operation. */
+export type ClipboardReadReplyPorts = ClipboardModePort &
   ClipboardConsentPort &
   ClipboardClockPort &
   ClipboardActivityPort &
   ClipboardReporterPort &
-  ClipboardReadPort &
+  ClipboardReadPort;
+
+/** Ports used only by the terminal-to-host clipboard write operation. */
+export type ClipboardWritePorts = ClipboardModePort &
+  ClipboardActivityPort &
+  ClipboardReporterPort &
   ClipboardWritePort;
 
 type PromptLimiterPorts = ClipboardConsentPort & ClipboardClockPort & ClipboardActivityPort & ClipboardReporterPort;
-type PromptLimiter = (ports: PromptLimiterPorts, signal: AbortSignal) => Promise<ClipboardResult<boolean>>;
+export type ClipboardConsentLimiter = (
+  ports: PromptLimiterPorts,
+  signal: AbortSignal
+) => Promise<ClipboardResult<boolean>>;
 type CooldownState = {nextAllowedAt: number; isPending: boolean};
 type GateResult = ClipboardResult<void>;
 type PromptDecision = Readonly<{accepted: boolean; consentFailed: boolean; clockFailed: boolean}>;
@@ -191,7 +199,7 @@ async function runPromptLimiter(
 }
 
 /** Creates the single window-wide consent budget shared by its terminal panes. */
-export function createWindowClipboardConsentLimiter(): PromptLimiter {
+export function createWindowClipboardConsentLimiter(): ClipboardConsentLimiter {
   const state: CooldownState = {nextAllowedAt: Number.NEGATIVE_INFINITY, isPending: false};
   return (ports, signal) => runPromptLimiter(state, ports, signal);
 }
@@ -212,15 +220,10 @@ function canContinueQuery(
   return mode.value === 'ask' ? allowed() : denied('mode-denied');
 }
 
-async function query(
-  ports: ClipboardModePort &
-    ClipboardConsentPort &
-    ClipboardClockPort &
-    ClipboardActivityPort &
-    ClipboardReporterPort &
-    ClipboardReadPort,
+async function replyWithApprovedClipboardText(
+  ports: ClipboardReadReplyPorts,
   signal: AbortSignal,
-  allowPrompt: PromptLimiter,
+  allowPrompt: ClipboardConsentLimiter,
   reply: ClipboardReadReplyPort
 ): Promise<void> {
   const eligible = canUsePane(ports, signal);
@@ -259,11 +262,7 @@ async function query(
   }
 }
 
-async function writeClipboard(
-  ports: ClipboardModePort & ClipboardActivityPort & ClipboardReporterPort & ClipboardWritePort,
-  signal: AbortSignal,
-  text: string
-): Promise<void> {
+async function writeClipboard(ports: ClipboardWritePorts, signal: AbortSignal, text: string): Promise<void> {
   const activity = canUsePane(ports, signal);
   if (!activity.ok) {
     reportClipboardOutcome(ports, activity.reason);
@@ -292,14 +291,19 @@ async function writeClipboard(
   }
 }
 
-/** Registers semantic clipboard operations and aborts pending consent on disposal. */
-export function paneClipboard(ports: ClipboardPorts, allowPrompt: PromptLimiter) {
+/** Registers purpose-shaped clipboard operations and aborts consent on disposal. */
+export function paneClipboard(
+  readReplyPorts: ClipboardReadReplyPorts,
+  writePorts: ClipboardWritePorts,
+  allowPrompt: ClipboardConsentLimiter
+) {
   const lifetime = new AbortController();
   const {signal} = lifetime;
 
   return {
-    query: (reply: ClipboardReadReplyPort) => query(ports, signal, allowPrompt, reply),
-    write: (text: string) => writeClipboard(ports, signal, text),
+    replyWithApprovedClipboardText: (reply: ClipboardReadReplyPort) =>
+      replyWithApprovedClipboardText(readReplyPorts, signal, allowPrompt, reply),
+    write: (text: string) => writeClipboard(writePorts, signal, text),
     dispose: () => lifetime.abort()
   };
 }

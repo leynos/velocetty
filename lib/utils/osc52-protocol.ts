@@ -112,7 +112,7 @@ export function createOsc52ProtocolHandler({policy, report, reply}: Osc52Protoco
     }
 
     const {selector} = operation.value;
-    await policy.query((text) => {
+    await policy.replyWithApprovedClipboardText((text) => {
       const response = encodeReply(selector, text);
       if (!response.ok) {
         report(response.reason);

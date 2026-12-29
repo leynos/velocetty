@@ -689,25 +689,34 @@ exercise without Electron or a real clock.
 
 ### OSC 52 remote clipboard
 
-`lib/components/term.tsx` registers one handler per mounted terminal and
-disposes it with the pane. Inject the same `promptLimiter()` and presenter into
-panes in one window. Pass the originating session ID to the mode query and the
-reply transport. Never route a reply through the currently selected session or
-the Redux action log.
+`lib/index.tsx` creates one prompt limiter and diagnostic sink for the renderer
+window. `ClipboardServicesContext` supplies them to every pane.
+`createTermClipboardHandler` composes the pane's purpose-shaped read-and-reply
+and write ports, prompt presenter, and OSC 52 protocol adapter from explicit
+UID, activity, container, transport, timer, limiter, and diagnostic inputs. It
+returns the parser handler and a disposable; `Term` only registers them and
+disposes them with the pane. The limiter owns both the pending-prompt lock and
+the cooldown. The presenter owns only the dialog lifetime.
+
+The policy names clipboard disclosure as `replyWithApprovedClipboardText(...)`.
+Pass the originating session ID to the mode lookup and reply transport. Never
+route a reply through the currently selected session or the Redux action log.
 
 `shared/src/types/clipboard.ts` defines the typed IPC commands.
 `lib/utils/osc52-protocol.ts` validates bounded base64 and UTF-8.
 `lib/utils/osc52.ts` checks the live mode and pane lifetime across asynchronous
-operations. `lib/utils/osc52-prompt.ts` accepts a cancellable timer. Use fake
-ports and a manual clock to check overlap, expiry, disposal and mode changes.
-In development, `includeDevToolsAction` in `lib/store/devtools-actions.ts`
-filters both `SESSION_ADD_DATA` and `SESSION_PTY_DATA` from the DevTools
-display. A display filter alone cannot protect history exports. After plug-in
-middleware and terminal delivery, `stripOutputForHistory` passes only action
-types and the PTY activity fields to instrumentation and development reducers.
-Output fragments and effect closures stay out of the recorded actions. Plug-ins
-that need terminal bytes should consume them in middleware. Diagnostics receive
-fixed reasons only. Keep text and exception data private.
+operations. Its read-and-reply and write port groups give each operation only
+the capabilities it needs. `lib/utils/osc52-prompt.ts` accepts a cancellable
+timer. Use fake ports and a manual clock to check overlap, expiry, disposal and
+mode changes. In development, `includeDevToolsAction` in
+`lib/store/devtools-actions.ts` filters both `SESSION_ADD_DATA` and
+`SESSION_PTY_DATA` from the DevTools display. A display filter alone cannot
+protect history exports. After plug-in middleware and terminal delivery,
+`stripOutputForHistory` passes only action types and the PTY activity fields to
+instrumentation and development reducers. Output fragments and effect closures
+stay out of the recorded actions. Plug-ins that need terminal bytes should
+consume them in middleware. Diagnostics receive fixed reasons only. Keep text
+and exception data private.
 
 See the
 [design boundary for OSC 52](velocetty-design.md#osc-52-remote-clipboard) for

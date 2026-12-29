@@ -28,6 +28,10 @@ clipboard adapter.
   and is denied if that pane is no longer active when the decision completes.
 - A single prompt may be open in a window. A ten-second cooldown starts after
   the prompt closes, including a declined or expired decision.
+- The renderer composition root creates the window-wide consent limiter and
+  diagnostic sink. `ClipboardServicesContext` injects them into all panes. The
+  limiter alone owns pending-prompt and cooldown state; the presenter owns only
+  the requesting pane's dialog lifetime.
 - Clipboard protocol handling accepts only the `c` or empty selector and
   limits decoded UTF-8 text to 64 KiB. Malformed, oversized, and non-canonical
   payloads are rejected.
@@ -35,10 +39,14 @@ clipboard adapter.
   session's existing profile. Any unresolved lookup fails closed to `off`.
 - Each response is sent through the originating pane's transport UID. It does
   not follow the selected session.
-- The renderer policy uses narrow mode, consent, clipboard, activity,
-  diagnostic, and reply ports and accepts semantic reads and writes over plain
-  text. OSC selectors, base64 conversion, reply framing, and protocol rejection
-  stay in the protocol adapter.
+- `createTermClipboardHandler` composes each pane's policy and parser handler
+  from explicit identity, activity, container, transport, timer, limiter, and
+  diagnostic inputs. It returns the xterm handler and its pane-owned disposable;
+  `Term` only registers and disposes them.
+- The renderer policy separates the purpose-shaped ports for
+  `replyWithApprovedClipboardText` and writes plain text through a separate
+  write operation. OSC selectors, base64 conversion, reply framing, and
+  protocol rejection stay in the protocol adapter.
 - Diagnostics use fixed reason codes and bounded counters. They exclude
   clipboard text, session identifiers, profile names, and exception messages.
 

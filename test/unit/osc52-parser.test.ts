@@ -39,9 +39,10 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
   const reports: ClipboardProtocolFailure[] = [];
   let reads = 0;
   let confirmations = 0;
+  const readMode = async () => mode();
   const policy = paneClipboard(
     {
-      mode: async () => mode(),
+      mode: readMode,
       confirmRead: (signal) => {
         confirmations++;
         return confirmRead(signal);
@@ -50,10 +51,13 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
         reads++;
         return readText;
       },
+      now: () => 0
+    },
+    {
+      mode: readMode,
       write: async (text) => {
         writes.push(text);
-      },
-      now: () => 0
+      }
     },
     createWindowClipboardConsentLimiter()
   );

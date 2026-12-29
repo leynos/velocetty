@@ -29,7 +29,7 @@ const shell = String.raw`
   done
 `;
 
-type Decision = 'off' | 'write' | 'approve' | 'refuse' | 'close';
+type Decision = 'mixed' | 'off' | 'write' | 'approve' | 'refuse' | 'close';
 
 async function syntheticClipboard(app: ElectronApplication) {
   return app.evaluateHandle(({ipcMain}) => {
@@ -53,12 +53,18 @@ async function exercise(app: ElectronApplication, decision: Decision) {
   const calls = await syntheticClipboard(app);
   try {
     await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PANE_READY');
-    await page.keyboard.press('Control+Shift+D');
+    await page.keyboard.press(decision === 'mixed' ? 'Control+Shift+Y' : 'Control+Shift+D');
     await expect(page.locator('.term_wrapper')).toHaveCount(2);
     await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PANE_READY');
     await page.locator('.term_active .xterm').click();
     await page.keyboard.type('x');
-    if (decision !== 'off' && decision !== 'write') await decide(page, decision);
+    if (decision === 'mixed') {
+      await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PARSED');
+      await expect.poll(() => calls.jsonValue()).toEqual(['a']);
+      await page.locator('.term_fit:not(.term_active) > .term_wrapper .xterm').click();
+      await expect.poll(() => readActiveTerminalBuffer(page)).not.toContain('PARSED');
+      await page.keyboard.type('x');
+    } else if (decision !== 'off' && decision !== 'write') await decide(page, decision);
     if (decision !== 'close') await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PARSED');
     await expect(page.locator('dialog[data-osc52]')).toHaveCount(0);
     if (decision === 'approve') {
@@ -75,7 +81,7 @@ async function exercise(app: ElectronApplication, decision: Decision) {
       await page.keyboard.type('z');
       await expect.poll(() => readActiveTerminalBuffer(page)).toContain('OTHER_PANE_CLEAN');
     }
-    const expected = {off: [], write: ['a'], approve: ['a', 'read'], refuse: ['a'], close: ['a']};
+    const expected = {mixed: ['a'], off: [], write: ['a'], approve: ['a', 'read'], refuse: ['a'], close: ['a']};
     expect(await calls.jsonValue()).toEqual(expected[decision]);
   } finally {
     await calls.dispose();
@@ -94,17 +100,34 @@ async function decide(page: Page, decision: 'approve' | 'refuse' | 'close') {
   await dialog.getByRole('button', {name: decision === 'approve' ? 'Send once' : 'Deny'}).click();
 }
 
-for (const decision of ['off', 'write', 'approve', 'refuse', 'close'] as const) {
+for (const decision of ['mixed', 'off', 'write', 'approve', 'refuse', 'close'] as const) {
   test(`OSC 52 pane decision: ${decision}`, async () => {
     test.skip(process.platform !== 'linux', 'Uses Bash and Linux shortcuts');
     const profile = await createIsolatedE2EEnvironment();
     try {
-      const osc52 = decision === 'off' || decision === 'write' ? decision : 'ask';
+      const osc52 = {mixed: 'off', off: 'off', write: 'write', approve: 'ask', refuse: 'ask', close: 'ask'}[decision];
+      const mixed =
+        decision === 'mixed'
+          ? {
+              defaultProfile: 'restricted',
+              profiles: [
+                {name: 'restricted', config: {osc52: 'off'}},
+                {name: 'writer', config: {osc52: 'write'}}
+              ]
+            }
+          : {};
       await profile.seedFile({
         configDir: profile.velocettyConfigDir,
         fileName: 'config.json5',
         contents: JSON.stringify({
-          config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc', '-c', shell], webGLRenderer: false, osc52},
+          config: {
+            shell: '/bin/bash',
+            shellArgs: ['--noprofile', '--norc', '-c', shell],
+            webGLRenderer: false,
+            osc52,
+            ...mixed
+          },
+          keymaps: decision === 'mixed' ? {'pane:splitRight:writer': 'ctrl+shift+y'} : {},
           plugins: [],
           localPlugins: []
         })

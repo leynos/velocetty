@@ -170,12 +170,16 @@ test('the bundled default keeps a profile without an override off through IPC an
   setConfiguration();
 
   const writes: string[] = [];
+  const readMode = async () => invoke(senderOne, 'default-session');
   const policy = paneClipboard(
     {
-      mode: async () => invoke(senderOne, 'default-session'),
+      mode: readMode,
       confirmRead: async () => true,
       now: () => 0,
-      read: async () => 'synthetic clipboard text',
+      read: async () => 'synthetic clipboard text'
+    },
+    {
+      mode: readMode,
       write: async (text) => {
         writes.push(text);
       }
@@ -194,6 +198,41 @@ test('the bundled default keeps a profile without an override off through IPC an
   } finally {
     policy.dispose();
   }
+});
+
+test('successful clipboard mode lookup reports only the mode and has no clipboard effects', () => {
+  profileNames = ['prompted'];
+  modes.set('prompted', 'ask');
+  windowsBySender.set(senderOne, {sessions: new Map([['prompted-session', {profile: 'prompted'}]])});
+  setConfiguration();
+
+  const reads: string[] = [];
+  const writes: string[] = [];
+  const clipboard = getElectronMock().clipboard;
+  if (!clipboard) throw new Error('Expected an Electron clipboard mock.');
+  const originalReadText = clipboard.readText;
+  const originalWriteText = clipboard.writeText;
+  Object.assign(clipboard, {
+    readText: () => {
+      reads.push('read');
+      return 'synthetic clipboard text';
+    },
+    writeText: (text: string) => writes.push(text)
+  });
+  const warnings: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...values: unknown[]) => warnings.push(values);
+  try {
+    expect(invoke(senderOne, 'prompted-session')).toBe('ask');
+  } finally {
+    console.warn = originalWarn;
+    clipboard.readText = originalReadText;
+    clipboard.writeText = originalWriteText;
+  }
+
+  expect(warnings).toEqual([]);
+  expect(reads).toEqual([]);
+  expect(writes).toEqual([]);
 });
 
 test('logs only a fixed category and error class when plug-in configuration throws', () => {
@@ -218,7 +257,7 @@ test('logs only a fixed category and error class when plug-in configuration thro
     console.warn = originalWarn;
   }
 
-  expect(warnings).toEqual([['clipboard.getSessionOsc52Mode', 'plugin-config-failed', 'Error']]);
+  expect(warnings).toEqual([['clipboard.getSessionOsc52Mode', 'plugin-config-failed', 1, 'Error']]);
   const diagnostic = JSON.stringify(warnings);
   expect(diagnostic).not.toContain('private-session-id');
   expect(diagnostic).not.toContain('private-profile');

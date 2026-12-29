@@ -5,8 +5,9 @@ import fc from 'fast-check';
 import {
   createWindowClipboardConsentLimiter,
   paneClipboard,
+  type ClipboardReadReplyPorts,
   type ClipboardMode,
-  type ClipboardPorts
+  type ClipboardWritePorts
 } from '../../lib/utils/osc52';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -21,13 +22,20 @@ const boundedText = fc.oneof(
 );
 const timestampSequence = fc.array(fc.integer({min: -1_000_000, max: 1_000_000}), {minLength: 1, maxLength: 80});
 
-function basicPorts(overrides: Partial<ClipboardPorts> = {}): ClipboardPorts {
+function basicReadReplyPorts(overrides: Partial<ClipboardReadReplyPorts> = {}): ClipboardReadReplyPorts {
   return {
     mode: async () => 'off',
     confirmRead: async () => false,
     read: async () => 'synthetic clipboard text',
-    write: async () => {},
     now: () => 0,
+    ...overrides
+  };
+}
+
+function basicWritePorts(overrides: Partial<ClipboardWritePorts> = {}): ClipboardWritePorts {
+  return {
+    mode: async () => 'off',
+    write: async () => {},
     ...overrides
   };
 }
@@ -39,11 +47,13 @@ test('approved queries and writes carry arbitrary bounded Unicode as plain text'
       const replies: string[] = [];
       const writes: string[] = [];
       const source = paneClipboard(
-        basicPorts({mode: async () => 'ask', confirmRead: async () => true, read: async () => text}),
+        basicReadReplyPorts({mode: async () => 'ask', confirmRead: async () => true, read: async () => text}),
+        basicWritePorts(),
         createWindowClipboardConsentLimiter()
       );
       const destination = paneClipboard(
-        basicPorts({
+        basicReadReplyPorts(),
+        basicWritePorts({
           mode: async () => 'write',
           write: async (value) => {
             writes.push(value);
@@ -52,7 +62,7 @@ test('approved queries and writes carry arbitrary bounded Unicode as plain text'
         createWindowClipboardConsentLimiter()
       );
       try {
-        await source.query((value) => replies.push(value));
+        await source.replyWithApprovedClipboardText((value) => replies.push(value));
         expect(replies).toEqual([text]);
         await destination.write(replies[0] ?? '');
         expect(writes).toEqual([text]);
@@ -71,7 +81,7 @@ test('arbitrary timestamp sequences never grant prompts within ten seconds of ea
       let now = 0;
       const promptedAt: number[] = [];
       const limiter = createWindowClipboardConsentLimiter();
-      const ports = basicPorts({
+      const ports = basicReadReplyPorts({
         now: () => now,
         confirmRead: async () => {
           promptedAt.push(now);
@@ -102,13 +112,16 @@ test('arbitrary mode and disposal sequences cannot act after pane disposal', asy
       let disposed = false;
       const effects: Array<{kind: 'read' | 'write' | 'reply'; disposed: boolean}> = [];
       const pane = paneClipboard(
-        basicPorts({
+        basicReadReplyPorts({
           mode: async () => mode,
           confirmRead: async () => true,
           read: async () => {
             effects.push({kind: 'read', disposed});
             return 'synthetic clipboard text';
-          },
+          }
+        }),
+        basicWritePorts({
+          mode: async () => mode,
           write: async () => {
             effects.push({kind: 'write', disposed});
           }
@@ -126,7 +139,7 @@ test('arbitrary mode and disposal sequences cannot act after pane disposal', asy
           mode = 'off';
         },
         query: async () => {
-          await pane.query(() => effects.push({kind: 'reply', disposed}));
+          await pane.replyWithApprovedClipboardText(() => effects.push({kind: 'reply', disposed}));
         },
         'write-text': async () => {
           await pane.write('synthetic text');
@@ -159,7 +172,7 @@ test('an approved query rechecks live mode and pane lifetime before reading or r
       const reads: string[] = [];
       const replies: string[] = [];
       const pane = paneClipboard(
-        basicPorts({
+        basicReadReplyPorts({
           mode: async () => mode,
           confirmRead: () => {
             promptStarted.resolve();
@@ -170,10 +183,11 @@ test('an approved query rechecks live mode and pane lifetime before reading or r
             return 'synthetic clipboard text';
           }
         }),
+        basicWritePorts({mode: async () => mode}),
         createWindowClipboardConsentLimiter()
       );
       try {
-        const pending = pane.query((value) => replies.push(value));
+        const pending = pane.replyWithApprovedClipboardText((value) => replies.push(value));
         await promptStarted.promise;
         mode = modeAfterConsent;
         if (dispose) pane.dispose();

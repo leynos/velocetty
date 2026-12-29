@@ -25,6 +25,6 @@ export type ClipboardReadReplyPort = (text: string) => void;
 
 /** Semantic operations exposed by the policy to the OSC 52 adapter. */
 export type ClipboardPolicyPort = Readonly<{
-  query: (reply: ClipboardReadReplyPort) => Promise<void>;
+  replyWithApprovedClipboardText: (reply: ClipboardReadReplyPort) => Promise<void>;
   write: (text: string) => Promise<void>;
 }>;

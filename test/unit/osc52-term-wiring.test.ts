@@ -1,7 +1,9 @@
 /** @file Guard Term-owned OSC 52 lifetime and reply routing wiring. */
 import {expect, test} from 'bun:test';
 
-import {withTermTestHarness} from '../testUtils/term-harness';
+import type {ClipboardDiagnostic} from '../../lib/utils/osc52-diagnostics';
+import {createWindowClipboardConsentLimiter} from '../../lib/utils/osc52';
+import {withTermTestHarness, type TermTestHarness} from '../testUtils/term-harness';
 
 type Disposable = Readonly<{dispose: () => void}>;
 type OscHandler = (data: string) => Promise<boolean>;
@@ -12,6 +14,10 @@ type Osc52Term = {
     isTermActive: boolean;
     isActiveRootGroup: boolean;
     isSettingsSurfaceActive: boolean;
+    clipboardServices: {
+      limiter: ReturnType<typeof createWindowClipboardConsentLimiter>;
+      report: (reason: ClipboardDiagnostic) => void;
+    };
     onTitle: (title: string) => void;
     onActive: () => void;
     onData: (data: string) => void;
@@ -39,13 +45,24 @@ type Osc52Term = {
 type MountedOsc52Term = Readonly<{term: Osc52Term; handler: () => OscHandler; unmount: () => void}>;
 
 const noopDisposable = (): Disposable => ({dispose: () => {}});
+const clipboardModeChannel = 'clipboard.getSessionOsc52Mode';
+const clipboardReadChannel = 'clipboard.readText';
+const syntheticClipboardText = 'synthetic clipboard text';
+const clipboardReadRequest = 'c;?';
+const requestingPaneUid = 'requesting-pane';
+const firstPaneUid = 'first-pane';
+const secondPaneUid = 'second-pane';
+const dataEvent = 'data';
 
-function mountOsc52Term(term: Osc52Term, uid: string): MountedOsc52Term {
+type PaneUid = typeof requestingPaneUid | typeof firstPaneUid | typeof secondPaneUid;
+
+function mountOsc52Term(term: Osc52Term, uid: PaneUid): MountedOsc52Term {
   const wrapper = document.createElement('div');
   document.body.append(wrapper);
   let handler: OscHandler | undefined;
   term.props = {
     uid,
+    clipboardServices: term.props.clipboardServices,
     isTermActive: true,
     isActiveRootGroup: true,
     isSettingsSurfaceActive: false,
@@ -89,6 +106,12 @@ function mountOsc52Term(term: Osc52Term, uid: string): MountedOsc52Term {
   };
 }
 
+function configureAskClipboard(transportMock: TermTestHarness['transportMock']) {
+  transportMock.invoke.mockImplementation(async (channel: string) =>
+    channel === clipboardModeChannel ? 'ask' : syntheticClipboardText
+  );
+}
+
 function waitForDialogOrHandler(handlerPromise: Promise<boolean>): Promise<HTMLDialogElement> {
   const existing = document.querySelector<HTMLDialogElement>('dialog[data-osc52]');
   if (existing) return Promise.resolve(existing);
@@ -121,20 +144,18 @@ function waitForDialogOrHandler(handlerPromise: Promise<boolean>): Promise<HTMLD
 
 test('Term unmount aborts pending consent before clipboard read or pane reply', () =>
   withTermTestHarness(async ({createTermInstance, transportMock}) => {
-    transportMock.invoke.mockImplementation(async (channel: string) =>
-      channel === 'clipboard.getSessionOsc52Mode' ? 'ask' : 'synthetic clipboard text'
-    );
-    const mounted = mountOsc52Term(createTermInstance<Osc52Term>('requesting-pane'), 'requesting-pane');
+    configureAskClipboard(transportMock);
+    const mounted = mountOsc52Term(createTermInstance<Osc52Term>(requestingPaneUid), requestingPaneUid);
     try {
-      const pending = mounted.handler()('c;?');
+      const pending = mounted.handler()(clipboardReadRequest);
       await waitForDialogOrHandler(pending);
 
       mounted.unmount();
       await pending;
 
       expect(document.querySelector('dialog[data-osc52]')).toBeNull();
-      expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
-      expect(transportMock.emit.mock.calls.filter(([event]) => event === 'data')).toEqual([]);
+      expect(transportMock.invoke).not.toHaveBeenCalledWith(clipboardReadChannel);
+      expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([]);
     } finally {
       mounted.unmount();
     }
@@ -142,12 +163,10 @@ test('Term unmount aborts pending consent before clipboard read or pane reply', 
 
 test('Term sends the OSC 52 reply only to the requesting pane UID', () =>
   withTermTestHarness(async ({createTermInstance, transportMock}) => {
-    transportMock.invoke.mockImplementation(async (channel: string) =>
-      channel === 'clipboard.getSessionOsc52Mode' ? 'ask' : 'synthetic clipboard text'
-    );
-    const mounted = mountOsc52Term(createTermInstance<Osc52Term>('requesting-pane'), 'requesting-pane');
+    configureAskClipboard(transportMock);
+    const mounted = mountOsc52Term(createTermInstance<Osc52Term>(requestingPaneUid), requestingPaneUid);
     try {
-      const pending = mounted.handler()('c;?');
+      const pending = mounted.handler()(clipboardReadRequest);
       const dialog = await waitForDialogOrHandler(pending);
       const approve = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(
         (button) => button.textContent === 'Send once'
@@ -156,11 +175,47 @@ test('Term sends the OSC 52 reply only to the requesting pane UID', () =>
       approve.click();
       await pending;
 
-      expect(transportMock.emit.mock.calls.filter(([event]) => event === 'data')).toEqual([
-        ['data', {uid: 'requesting-pane', data: '\x1B]52;c;c3ludGhldGljIGNsaXBib2FyZCB0ZXh0\x1B\\'}]
+      expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([
+        [dataEvent, {uid: requestingPaneUid, data: `\x1B]52;c;${btoa(syntheticClipboardText)}\x1B\\`}]
       ]);
-      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readText');
+      expect(transportMock.invoke).toHaveBeenCalledWith(clipboardReadChannel);
     } finally {
       mounted.unmount();
+    }
+  }));
+
+test('two Term instances share one injected window consent budget', () =>
+  withTermTestHarness(async ({createTermInstance, transportMock}) => {
+    configureAskClipboard(transportMock);
+    const diagnostics: string[] = [];
+    const clipboardServices = {
+      limiter: createWindowClipboardConsentLimiter(),
+      report: (reason: ClipboardDiagnostic) => diagnostics.push(reason)
+    };
+    const first = mountOsc52Term(createTermInstance<Osc52Term>(firstPaneUid, clipboardServices), firstPaneUid);
+    const second = mountOsc52Term(createTermInstance<Osc52Term>(secondPaneUid, clipboardServices), secondPaneUid);
+    try {
+      const firstPending = first.handler()(clipboardReadRequest);
+      const dialog = await waitForDialogOrHandler(firstPending);
+      const secondPending = second.handler()(clipboardReadRequest);
+      await secondPending;
+
+      expect(document.querySelectorAll('dialog[data-osc52]')).toHaveLength(1);
+      expect(diagnostics).toContain('prompt-rate-limited');
+      expect(transportMock.invoke).not.toHaveBeenCalledWith(clipboardReadChannel);
+
+      const approve = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent === 'Send once'
+      );
+      if (!approve) throw new Error('Missing synthetic clipboard consent action');
+      approve.click();
+      await firstPending;
+
+      expect(transportMock.emit.mock.calls.filter(([event]) => event === dataEvent)).toEqual([
+        [dataEvent, {uid: firstPaneUid, data: `\x1B]52;c;${btoa(syntheticClipboardText)}\x1B\\`}]
+      ]);
+    } finally {
+      first.unmount();
+      second.unmount();
     }
   }));

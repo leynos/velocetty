@@ -1,6 +1,7 @@
 /** @file Renders terminal groups and split panes for sessions. */
 import React from 'react';
 import {OutputRegistryContext} from './output-registry-context';
+import {ClipboardServicesContext} from './clipboard-services-context';
 
 import {connect} from 'react-redux';
 
@@ -141,13 +142,23 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
     return (
       <OutputRegistryContext.Consumer>
         {(outputs) => (
-          <Term
-            ref_={this.onTermRef}
-            key={uid}
-            {...props}
-            output={outputs?.outputs.lookup(uid)}
-            outputVisibilityController={outputs?.controller}
-          />
+          <ClipboardServicesContext.Consumer>
+            {(clipboardServices) => {
+              if (!clipboardServices) {
+                throw new Error('Expected renderer clipboard services for each terminal pane.');
+              }
+              return (
+                <Term
+                  ref_={this.onTermRef}
+                  key={uid}
+                  {...props}
+                  clipboardServices={clipboardServices}
+                  output={outputs?.outputs.lookup(uid)}
+                  outputVisibilityController={outputs?.controller}
+                />
+              );
+            }}
+          </ClipboardServicesContext.Consumer>
         )}
       </OutputRegistryContext.Consumer>
     );

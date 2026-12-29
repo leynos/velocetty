@@ -44,6 +44,63 @@ test('arbitrary write payloads cross the protocol boundary only as canonical bou
   );
 });
 
+test('write requests accept exactly 65,536 decoded bytes and reject the next byte', () => {
+  const atLimit = 'a'.repeat(maxBytes);
+  const overLimit = 'a'.repeat(maxBytes + 1);
+  const accepted = parseRequest(`c;${btoa(atLimit)}`);
+  const rejected = parseRequest(`c;${btoa(overLimit)}`);
+
+  expect(accepted).toEqual({ok: true, value: {kind: 'write', text: atLimit}});
+  expect(rejected).toEqual({ok: false, reason: 'decoded-payload-too-large'});
+});
+
+test('write protocol failures retain their exact boundary reasons', () => {
+  expect(parseRequest(`c;${'A'.repeat(maxEncoded + 1)}`)).toEqual({
+    ok: false,
+    reason: 'request-too-large'
+  });
+  expect(parseRequest(`;${'A'.repeat(maxEncoded + 1)}`)).toEqual({
+    ok: false,
+    reason: 'encoded-payload-too-large'
+  });
+  expect(parseRequest('c;/w==')).toEqual({ok: false, reason: 'invalid-utf8'});
+  expect(parseRequest('c;Zh==')).toEqual({ok: false, reason: 'non-canonical-base64'});
+});
+
+test('clipboard reads reply at the byte limit and report without replying above it', async () => {
+  const reports: ClipboardProtocolFailure[] = [];
+  const replies: string[] = [];
+  let readText = `${'\u0800'.repeat(21_845)}a`;
+  expect(new TextEncoder().encode(readText).byteLength).toBe(maxBytes);
+  const handle = createOsc52ProtocolHandler({
+    policy: {
+      replyWithApprovedClipboardText: async (reply) => reply(readText),
+      write: async () => {}
+    },
+    report: (reason) => reports.push(reason),
+    reply: (data) => replies.push(data)
+  });
+
+  await handle('c;?');
+  expect(replies).toHaveLength(1);
+  expect(replies[0]).toStartWith('\x1B]52;c;');
+  expect(replies[0]).toEndWith('\x1B\\');
+  const atLimitPayload = replies[0].slice('\x1B]52;c;'.length, -'\x1B\\'.length);
+  const atLimitBytes = atob(atLimitPayload);
+  expect(atLimitBytes).toHaveLength(maxBytes);
+  expect(new TextDecoder().decode(Uint8Array.from(atLimitBytes, (byte) => byte.codePointAt(0) ?? 0))).toBe(readText);
+  expect(reports).toEqual([]);
+
+  readText += 'a';
+  expect(new TextEncoder().encode(readText).byteLength).toBe(maxBytes + 1);
+  replies.length = 0;
+  await handle('c;?');
+  expect(replies).toEqual([]);
+  expect(reports).toEqual(['text-too-large']);
+});
+
+const askMode = async () => 'ask' as const;
+
 test('oversized clipboard reads report a protocol failure without sending a reply', async () => {
   await fc.assert(
     fc.asyncProperty(fc.integer({min: maxBytes / 4 + 1, max: maxBytes / 4 + 64}), async (emojiCount) => {
@@ -51,10 +108,13 @@ test('oversized clipboard reads report a protocol failure without sending a repl
       const replies: string[] = [];
       const policy = paneClipboard(
         {
-          mode: async () => 'ask',
+          mode: askMode,
           now: () => 0,
           confirmRead: async () => true,
-          read: async () => '😀'.repeat(emojiCount),
+          read: async () => '😀'.repeat(emojiCount)
+        },
+        {
+          mode: askMode,
           write: async () => {}
         },
         createWindowClipboardConsentLimiter()

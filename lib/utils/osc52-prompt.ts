@@ -15,17 +15,11 @@ type PromptTimer = Readonly<{schedule: (deny: () => void, delay: number) => () =
  * decision through the supplied timer without owning the timeout policy.
  */
 export function createClipboardPresenter(timer: PromptTimer, expiryMs: number) {
-  let pending = false;
   return async (source: RequestingPane, signal: AbortSignal) => {
     const {container} = source;
     if (!container || !canAsk(source)) return false;
-    if (pending || signal.aborted) return false;
-    pending = true;
-    try {
-      return await presentDecision(container, source, signal, {clock: timer, expiryMs});
-    } finally {
-      pending = false;
-    }
+    if (signal.aborted) return false;
+    return presentDecision(container, source, signal, {clock: timer, expiryMs});
   };
 }
 

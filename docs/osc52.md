@@ -22,3 +22,13 @@ Set the option to `"off"` in the session profile to revoke access. The next
 request uses the current setting after configuration reload. An unavailable
 profile disables remote clipboard access. Ordinary keyboard copy and paste work
 independently.
+
+## Diagnostics
+
+The renderer logs the first unexpected failure and every hundredth occurrence
+of each outcome. Look for `OSC 52 totals` in the renderer console for counts
+since the window opened. The main process logs the first and every hundredth
+mode lookup failure per category. Its `Clipboard IPC` debug entries sample the
+first and every hundredth mode lookup, text read and text write. Each entry
+shows the operation, count and elapsed milliseconds. These diagnostics omit
+clipboard contents, URLs, pane identities, sessions and profile names.
