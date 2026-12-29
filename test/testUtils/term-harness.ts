@@ -60,7 +60,11 @@ const registerTermModuleMocks = (transportMock: TransportMock) => {
   registerModuleMock('xterm-addon-ligatures', () => ({LigaturesAddon: class {}}));
   registerModuleMock('xterm-addon-search', () => ({SearchAddon: class {}}));
   registerModuleMock('xterm-addon-unicode11', () => ({Unicode11Addon: class {}}));
-  registerModuleMock('xterm-addon-web-links', () => ({WebLinksAddon: class {}}));
+  registerModuleMock('xterm-addon-web-links', () => ({
+    WebLinksAddon: class {
+      constructor(readonly activate?: (event: MouseEvent, url: string) => void) {}
+    }
+  }));
   registerModuleMock('xterm-addon-webgl', () => ({
     WebglAddon: class {
       onContextLoss() {}
