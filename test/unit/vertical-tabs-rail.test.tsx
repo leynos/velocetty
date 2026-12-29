@@ -3,7 +3,7 @@ import React, {act} from 'react';
 import {flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 
-import {afterEach, beforeEach, expect, mock, test} from 'bun:test';
+import {afterEach, beforeEach, expect, mock, spyOn, test} from 'bun:test';
 
 import type {ITab, TabsProps} from '../../typings/hyper';
 import {setupHappyDom} from '../testUtils/happy-dom';
@@ -214,6 +214,20 @@ test('keeps long Unicode titles and duplicate labels distinct by uid under overf
     if (!first) throw new Error('First tab control missing');
     await dispatch(first, new globalThis.window.MouseEvent('click', {bubbles: true}));
     expect(onChange).toHaveBeenCalledWith('root-0');
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a pending scroll is never used as cleanup on tab switch or rail removal', async () => {
+  const scroll = spyOn(globalThis.window.Element.prototype, 'scrollIntoView').mockImplementation(() =>
+    Promise.resolve()
+  );
+  const view = await mount([tab('a', 'First', true), tab('b', 'Second')]);
+  try {
+    await view.render([tab('a', 'First'), tab('b', 'Second', true)]);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(scroll).toHaveBeenLastCalledWith({block: 'nearest'});
   } finally {
     await view.unmount();
   }

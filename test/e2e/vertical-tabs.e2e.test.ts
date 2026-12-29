@@ -135,9 +135,16 @@ const runPackagedSmoke = async () => {
   try {
     let launched = await launch(environment);
     app = launched.app;
+    const failures: string[] = [];
+    launched.page.on('console', (message) => {
+      if (/destroy is not a function|useEffect must not return|Plugins decorating/.test(message.text())) {
+        failures.push(message.text());
+      }
+    });
     await exerciseTabsAndOverflow(launched.page);
     await exerciseSettings(launched.page);
     await exerciseLiveToggle(launched.page, configPath);
+    expect(failures).toEqual([]);
     await app.close();
     app = null;
     launched = await launch(environment);

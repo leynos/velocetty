@@ -17,6 +17,7 @@ import type {IpcMainWithCommands} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
+import {createPrivateStore} from './config/private-store';
 import {describeError} from './utils/error-code';
 import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
@@ -34,7 +35,7 @@ import {
 import mapKeys from './utils/map-keys';
 
 // local storage
-const cache = new Config();
+const cache = createPrivateStore((options) => new Config(options));
 const pluginRequire = createRequire(path.resolve(app.getAppPath(), 'plugins.js'));
 
 type ModuleLoader = (request: string, parent?: NodeJS.Module | null, isMain?: boolean) => ReturnType<NodeJS.Require>;
