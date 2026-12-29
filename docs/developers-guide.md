@@ -2236,8 +2236,11 @@ can inject both the browser and the reader.
 
 - `atlas-commands.ts` sizes the window, paints glyphs and switches panes.
 - `atlas-queries.ts` exposes read-only measurements through `atlasReader`.
-- `atlas-selectors.ts` defines the inactive pane and DOM row selectors that
-  `atlas-queries.ts` uses to identify the fallback renderer.
+- `atlas-selectors.ts` exports `atlasSelectors`, the single browser boundary
+  for inactive-pane selectors. It keeps the pane and DOM row queries together
+  so fallback detection uses the same pane in both cases.
+- `atlas-trial.ts` exports `runTrial` to coordinate the experiment and
+  `turnover` to run and verify a split, eviction and return.
 - `atlas-checks.ts` provides `verifyState`, `verifyEnvironment` and
   `rejectStale` for the trial's assertions.
 - `atlas-observer.ts` manages counters and disposes of subscriptions.
@@ -2266,11 +2269,12 @@ control. `atlas-window.ts` scripts the original and reference windows for tests.
 `atlas-globals.ts` installs a fake mounted probe for unit tests and restores
 the original property descriptors. `terminal-observer.ts` locates the mounted
 terminal for observation. `terminal-active.ts` reads its active state and
-`wait-for-condition.ts` bounds polling. `atlas-window-types.ts` describes the
-window fixtures. `atlas-window-ports.ts` supplies terminal, pane and renderer
-doubles, while `atlas-window-reader.ts` returns scripted measurements.
-`atlas-test-fixtures.ts` supplies reference states and in-memory evidence.
-`atlas-digest-controls.ts` checks whether digest mutations are detected.
+`wait-for-condition.ts` bounds polling. `atlas-window-types.ts` defines shared
+window options and grid types. `atlas-window-ports.ts` supplies terminal, pane
+and renderer doubles, while `atlas-window-reader.ts` returns scripted
+measurements. `atlas-test-fixtures.ts` supplies reference states and in-memory
+evidence. `atlas-digest-controls.ts` checks constant, whole-frame and stale
+digest mutations.
 
 In `browser-fonts.ts`, `mountMeasureAndRemoveFontSample(page, text?, style?)`
 passes the workload through `FontOptions.text` in `font-sample.ts`. The
