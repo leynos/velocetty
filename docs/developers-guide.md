@@ -343,8 +343,9 @@ When touching keybinding storage:
   checks that the configured path still points to the created file. Temporary
   siblings carry their publisher PID, so startup cleanup leaves files owned by
   a running local publisher alone. The probe sees only the local PID namespace.
-  Cleanup across hosts or PID namespaces remains open. These races are tracked
-  in [#270](https://github.com/leynos/velocetty/issues/270).
+  Keep all writers in that namespace. Shared-directory cleanup across hosts or
+  namespaces is tracked in
+  [#475](https://github.com/leynos/velocetty/issues/475).
 - Keep `keybindings.json5` JSON5-compatible, including comments and trailing
   commas.
 - Preserve the last known good in-memory keybindings if `keybindings.json5`

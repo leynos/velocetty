@@ -108,10 +108,12 @@ there is no direct-overwrite fallback.
 
 The store delegates to three collaborators. Startup cleanup uses
 `keybindings-temporary-owner.ts` to identify inactive publishers in the local
-PID namespace. Uncertain probe results preserve the file.
-`keybindings-rename-retry.ts` retries a rename only for `EPERM`, `EACCES`, and
-`EBUSY`, up to five attempts about 40 ms apart, reports each refusal with a
-bounded category, and rethrows once the retries are exhausted.
+PID namespace. Uncertain probe results preserve the file. Concurrent writers
+must share that namespace until
+[#475](https://github.com/leynos/velocetty/issues/475) addresses cross-host
+cleanup. `keybindings-rename-retry.ts` retries a rename only for `EPERM`,
+`EACCES`, and `EBUSY`, up to five attempts about 40 ms apart, reports each
+refusal with a bounded category, and rethrows once the retries are exhausted.
 `keybindings-store-reporting.ts` wraps the adapter to emit the read and write
 spans, count every failed write, and log one bounded warning per failure route;
 `peek()` stays a plain read, so export adds no telemetry.
