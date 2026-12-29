@@ -107,3 +107,18 @@ test('unsupported and idle retry policies are recorded without visibility synchr
     instrumentation.stop();
   }
 });
+
+test('a no-op sync is not evidence of a passive retry and restores the observer', () => {
+  const {mounted, contender, pool} = environment();
+  contender.webglRetryState = {pending: true};
+  const retry = () => contender.ensureWebGLRenderer(pool, 'retry');
+  contender.retryWebGLRenderer = retry;
+  contender.syncRendererForVisibility = () => {};
+  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
+  try {
+    expect(() => instrumentation.observePassiveRetry(contender, pool)).toThrow('Visibility sync did not invoke retry');
+    expect(contender.retryWebGLRenderer).toBe(retry);
+  } finally {
+    instrumentation.stop();
+  }
+});

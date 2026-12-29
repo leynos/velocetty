@@ -146,16 +146,17 @@ the recency challenge with a deliberately incorrect eviction policy.
 
 For both tab and split closure the probe retains browser handles to the closing
 component, its WebGL context and the shared pool when observable.
-`runVisibilityAndCapturePool` invokes the visibility policy with a temporary
-receiver that records the pool without acquiring a slot. It refuses hidden and
-cooling owners because synchronizing them could detach a renderer or schedule
-another retry. Other eligibility failures can still switch to fallback and fail
-the inspection. After unmount it examines these references independently of the
-surviving DOM nodes. The `cleanup` samples must show no pool entry, attached
-renderer, parented WebGL canvas or pending retry. A WebGL run must check at
-least one live owner. When no WebGL pool is observable on a fallback run,
-membership is `null`. An additional negative control injects a pending retry
-into a copy of a cleanup record and requires rejection.
+`synchronizeOwnerAndCapturePool` refuses a hidden owner. Synchronizing a
+visible owner during cooldown can detach its renderer and fail the capture. The
+passive probe temporarily observes `retryWebGLRenderer` and requires a call
+during visibility synchronization before recording an attempt. It restores the
+original method even if synchronization fails. After unmount it examines these
+references independently of the surviving DOM nodes. The `cleanup` samples must
+show no pool entry, attached renderer, parented WebGL canvas or pending retry.
+A WebGL run must check at least one live owner. When no WebGL pool is
+observable on a fallback run, membership is `null`. An additional negative
+control injects a pending retry into a copy of a cleanup record and requires
+rejection.
 
 After `final`, the probe focuses a visible WebGL owner and triggers context
 loss. The formerly active split may have lost its slot during the recency

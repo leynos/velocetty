@@ -88,6 +88,25 @@ export function installPaneInstrumentation(mounted: Mounted[], options: PaneInst
     else Reflect.deleteProperty(target, method);
   }
 
+  function requireRetryInvocation(contender: Mounted) {
+    const key = 'retryWebGLRenderer';
+    const original = contender.retryWebGLRenderer;
+    if (!active || !original) throw new Error('Missing active retry method');
+    const descriptor = Object.getOwnPropertyDescriptor(contender, key);
+    const observation = {invoked: false};
+    contender.retryWebGLRenderer = function (slots) {
+      observation.invoked = true;
+      return original.call(this, slots);
+    };
+    try {
+      contender.syncRendererForVisibility();
+      if (!observation.invoked) throw new Error('Visibility sync did not invoke retry');
+    } finally {
+      if (descriptor) Object.defineProperty(contender, key, descriptor);
+      else Reflect.deleteProperty(contender, key);
+    }
+  }
+
   // Playwright serializes this installer into the page, so keep the callback
   // self-contained instead of closing over the module-level unit-test helper.
   function observePassiveRetry(contender: Mounted, pool: Pool): PassiveRetry {
@@ -101,7 +120,7 @@ export function installPaneInstrumentation(mounted: Mounted[], options: PaneInst
     if (!state.pending) return {supported, attempted: false, attached, member, reason: 'no-pending-retry'};
     if (pool.size < pool.maxContexts) return {supported, attempted: false, attached, member, reason: 'pool-not-full'};
 
-    contender.syncRendererForVisibility();
+    requireRetryInvocation(contender);
     return {
       supported,
       attempted: true,
