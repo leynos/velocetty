@@ -2,42 +2,53 @@
  * @file Replay the Chafa traces in fixtures/chafa/manifest.json from generate-chafa.ts.
  * The Linux play-in-pty.py probe launches this player through BAUD_BUN and BAUD_PLAY.
  */
-import {parsePlayerOptions, verifyTrace} from './chafa-options';
-import {readFile} from 'node:fs/promises';
+import {parsePlayerOptions} from './chafa-options';
+import {loadFrames} from './chafa-manifest';
 import path from 'node:path';
-import {z} from 'zod';
 
-const traceSchema = z.object({symbol: z.string(), path: z.string(), sha256: z.string()});
-const frameSchema = z.object({span: z.number(), traces: z.array(traceSchema)});
-const manifestSchema = z.object({frames: z.array(frameSchema)});
+type Playback = Readonly<{
+  frames: readonly Readonly<{bytes: Uint8Array; label: string}>[];
+  periodMs: number;
+  durationSeconds: number;
+  now: () => number;
+  sleep: (periodMs: number) => Promise<void>;
+  write: (chunk: string | Uint8Array) => void;
+}>;
 
-const {durationSeconds, periodMs} = parsePlayerOptions(process.argv.slice(2));
-const base = path.resolve(import.meta.dir, 'fixtures/chafa');
-const manifestFile = path.join(base, 'manifest.json');
-const manifestText = await readFile(manifestFile, 'utf8');
-const manifest = manifestSchema.parse(JSON.parse(manifestText));
-const frames = await Promise.all(
-  manifest.frames.flatMap((frame, index) =>
-    frame.traces.map(async (trace) => {
-      const bytes = await readFile(path.join(base, trace.path));
-      verifyTrace(bytes, trace);
-      return {bytes, label: `BAUD-CHAFA-${index}-${trace.symbol.toUpperCase()}`};
-    })
-  )
-);
-if (frames.length !== 16) throw new Error('Expected four zoom levels and four symbol classes');
+function playbackDeadline({durationSeconds, now}: Playback) {
+  return durationSeconds === 0 ? 0 : now() + durationSeconds * 1000;
+}
 
-const deadline = durationSeconds === 0 ? 0 : performance.now() + durationSeconds * 1000;
-let played = 0;
-do {
-  for (const {bytes, label} of frames) {
-    // Reset the viewport for each frame so crops are attributable to one trace.
-    process.stdout.write('\x1B[H\x1B[2J');
-    process.stdout.write(bytes);
-    process.stdout.write(`\x1B[20;1H${label}\x1B[K`);
-    played++;
-    await Bun.sleep(periodMs);
-    if (deadline !== 0 && performance.now() >= deadline) break;
-  }
-} while (deadline !== 0 && performance.now() < deadline);
-process.stdout.write(`\x1B[21;1HBAUD-CHAFA-FINAL-${played}\x1B[K\n`);
+/** Example: durationSeconds 0 emits every verified frame once, then the final count. */
+export async function playFrames(playback: Playback) {
+  const {frames, periodMs, now, sleep, write} = playback;
+  if (frames.length === 0) throw new Error('No Chafa frames to play');
+  const deadline = playbackDeadline(playback);
+  let played = 0;
+  do {
+    for (const {bytes, label} of frames) {
+      // Reset the viewport for each frame so crops are attributable to one trace.
+      write('\x1B[H\x1B[2J');
+      write(bytes);
+      write(`\x1B[20;1H${label}\x1B[K`);
+      played++;
+      await sleep(periodMs);
+      if (deadline !== 0 && now() >= deadline) break;
+    }
+  } while (deadline !== 0 && now() < deadline);
+  write(`\x1B[21;1HBAUD-CHAFA-FINAL-${played}\x1B[K\n`);
+}
+
+async function main() {
+  const options = parsePlayerOptions(process.argv.slice(2));
+  const frames = await loadFrames(path.resolve(import.meta.dir, 'fixtures/chafa'));
+  await playFrames({
+    ...options,
+    frames,
+    now: () => performance.now(),
+    sleep: (ms) => Bun.sleep(ms),
+    write: (chunk) => process.stdout.write(chunk)
+  });
+}
+
+if (import.meta.main) await main();

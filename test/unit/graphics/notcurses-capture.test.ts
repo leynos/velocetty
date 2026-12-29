@@ -66,3 +66,13 @@ for (const elapsedMs of [499, Number.NaN, Number.POSITIVE_INFINITY]) {
     expect(() => validateCapture({...valid, frames})).toThrow('must be ordered');
   });
 }
+
+test.each([
+  'FAILED',
+  'ABORTED',
+  'SKIPPED'
+])('a positive frame count cannot excuse the Notcurses status %s', (marker) => {
+  const summary = recording.frames.at(-1)?.rows ?? [];
+  const flagged = summary.map((line) => (line.includes('keller') ? `${line}│${marker}` : line));
+  expect(() => demoFrames(flagged)).toThrow('Incomplete Notcurses demo: keller');
+});

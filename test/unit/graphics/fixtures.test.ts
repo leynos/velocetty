@@ -8,7 +8,7 @@ import {gunzipSync} from 'node:zlib';
 import {expect, test} from 'bun:test';
 import type {Terminal as XtermTerminal} from 'xterm';
 import {setupHappyDom} from '../../testUtils/happy-dom';
-import {terminalCellDigest} from '../../replay/graphics/chafa-cells';
+import {terminalCellDigest, terminalCells} from '../../replay/graphics/chafa-cells';
 import {demoFrames} from '../../replay/graphics/notcurses-summary';
 import {createHash} from 'node:crypto';
 
@@ -146,7 +146,13 @@ test.serial('the executable Chafa sequence retains full cells, crops and its fin
         const sentinel = terminal.buffer.active.getLine(19)?.translateToString(true);
         expect(sentinel).toBe(label);
         expect(terminalCellDigest(terminal)).toMatchSnapshot(`${index}-${trace.symbol}-full`);
-        expect(terminalCellDigest(terminal, 36, 16)).toMatchSnapshot(`${index}-${trace.symbol}-crop`);
+        const crop = terminalCells(terminal)
+          .slice(0, 16)
+          .map((row) => row.slice(0, 36));
+        const cropDigest = terminalCellDigest(terminal, 36, 16);
+        const croppedBytes = Buffer.from(JSON.stringify(crop));
+        expect(cropDigest).toBe(digest(croppedBytes));
+        expect(cropDigest).toMatchSnapshot(`${index}-${trace.symbol}-crop`);
       }
     }
     const final = Buffer.from('BAUD-CHAFA-FINAL-16');

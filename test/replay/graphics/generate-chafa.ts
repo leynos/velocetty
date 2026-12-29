@@ -7,8 +7,6 @@ import {spawnSync} from 'node:child_process';
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 
-const destination = path.resolve(import.meta.dir, 'fixtures/chafa');
-const chafa = process.env.CHAFA_BIN ?? 'chafa';
 const width = 120;
 const height = 54;
 const frames = [2.8, 1.4, 0.7, 0.35];
@@ -36,7 +34,8 @@ function pixel(x: number, y: number, span: number): [number, number, number] {
   return colour(iteration);
 }
 
-function image(span: number): Buffer {
+/** Example: image(2.8) returns the first raw PPM, including its header. */
+export function image(span: number): Buffer {
   const header = Buffer.from(`P6\n${width} ${height}\n255\n`);
   const pixels = Buffer.alloc(width * height * 3);
   for (let y = 0; y < height; y++) {
@@ -51,37 +50,76 @@ function image(span: number): Buffer {
   return Buffer.concat([header, pixels]);
 }
 
-await mkdir(destination, {recursive: true});
-const framesManifest: object[] = [];
-const manifest = {
-  schemaVersion: 1,
-  chafaVersion: '1.18.3',
-  geometry: {pixels: [width, height], cells: [40, 18]},
-  frames: framesManifest
-};
-for (const [frame, span] of frames.entries()) {
-  const ppm = image(span);
-  const converted = spawnSync('convert', ['ppm:-', '-strip', 'PNG24:-'], {input: ppm, maxBuffer: 2_000_000});
+type Runner = (
+  command: string,
+  args: string[],
+  options: {input?: Buffer; maxBuffer: number; encoding: 'buffer'}
+) => {status: number | null; stdout: Buffer; stderr: Buffer};
+
+/** Example: convertPng(image(2.8),spawnSync) strips variable PNG metadata. */
+export function convertPng(ppm: Buffer, run: Runner) {
+  const converted = run('convert', ['ppm:-', '-strip', 'PNG24:-'], {
+    input: ppm,
+    encoding: 'buffer',
+    maxBuffer: 2_000_000
+  });
   if (converted.status !== 0) throw new Error(`PNG conversion: ${converted.stderr}`);
-  const picture = `zoom-${frame}.png`;
-  await writeFile(path.join(destination, picture), converted.stdout);
-  const traces = [];
-  for (const symbol of symbols) {
-    const args = [
-      '--format=symbols',
-      `--symbols=${symbol}`,
-      '--colors=256',
-      '--size=40x18',
-      '--dither=none',
-      '--threads=1',
-      path.join(destination, picture)
-    ];
-    const result = spawnSync(chafa, args, {encoding: 'buffer', maxBuffer: 2_000_000});
-    if (result.status !== 0) throw new Error(`Chafa ${symbol}: ${result.stderr.toString()}`);
-    const name = `zoom-${frame}-${symbol}.ansi`;
-    await writeFile(path.join(destination, name), result.stdout);
-    traces.push({symbol, path: name, sha256: digest(result.stdout)});
-  }
-  manifest.frames.push({span, image: picture, imageSha256: digest(converted.stdout), traces});
+  return converted.stdout;
 }
-await writeFile(path.join(destination, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+/** Example: renderTrace('chafa',spawnSync,'zoom-0.png','quad') returns the ANSI bytes. */
+export function renderTrace(chafa: string, run: Runner, picture: string, symbol: string) {
+  const args = [
+    '--format=symbols',
+    `--symbols=${symbol}`,
+    '--colors=256',
+    '--size=40x18',
+    '--dither=none',
+    '--threads=1',
+    picture
+  ];
+  const result = run(chafa, args, {encoding: 'buffer', maxBuffer: 2_000_000});
+  if (result.status !== 0) throw new Error(`Chafa ${symbol}: ${result.stderr.toString()}`);
+  return result.stdout;
+}
+
+type Generated = {span: number; image: string; png: Buffer; traces: {symbol: string; path: string; bytes: Buffer}[]};
+
+/** Example: buildManifest(generated) hashes the exact PNGs and traces written to disk. */
+export function buildManifest(generated: readonly Generated[]) {
+  return {
+    schemaVersion: 1,
+    chafaVersion: '1.18.3',
+    geometry: {pixels: [width, height], cells: [40, 18]},
+    frames: generated.map(({span, image, png, traces}) => ({
+      span,
+      image,
+      imageSha256: digest(png),
+      traces: traces.map(({symbol, path, bytes}) => ({symbol, path, sha256: digest(bytes)}))
+    }))
+  };
+}
+
+async function main() {
+  const destination = path.resolve(import.meta.dir, 'fixtures/chafa');
+  const chafa = process.env.CHAFA_BIN ?? 'chafa';
+  await mkdir(destination, {recursive: true});
+  const generated: Generated[] = [];
+  for (const [frame, span] of frames.entries()) {
+    const png = convertPng(image(span), spawnSync);
+    const picture = `zoom-${frame}.png`;
+    const file = path.join(destination, picture);
+    await writeFile(file, png);
+    const traces = [];
+    for (const symbol of symbols) {
+      const bytes = renderTrace(chafa, spawnSync, file, symbol);
+      const name = `zoom-${frame}-${symbol}.ansi`;
+      await writeFile(path.join(destination, name), bytes);
+      traces.push({symbol, path: name, bytes});
+    }
+    generated.push({span, image: picture, png, traces});
+  }
+  await writeFile(path.join(destination, 'manifest.json'), `${JSON.stringify(buildManifest(generated), null, 2)}\n`);
+}
+
+if (import.meta.main) await main();

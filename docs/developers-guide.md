@@ -1992,11 +1992,15 @@ bun test/replay/graphics/play.ts chafa --duration=1800
 
 The period defaults to 700 ms and must be at least 50 ms. A duration of zero
 plays one pass. Positive durations repeat the sequence for the given number of
-seconds. Playback uses the committed fixtures. Regeneration requires the pinned
-Chafa 1.18.3 executable and ImageMagick `convert` on `PATH`. Set `CHAFA_BIN` to
-the pinned Chafa executable if it is outside `PATH`. Running
-`bun test/replay/graphics/generate-chafa.ts` overwrites the Chafa fixtures and
-manifest.
+seconds. The player loads and checks all committed traces through
+`chafa-manifest.ts` before writing the first frame. Exercise `playFrames` with
+an injected clock, sleep function and writer to check timing without changing
+global state.
+
+Regeneration requires the pinned Chafa 1.18.3 executable and ImageMagick
+`convert` on `PATH`. Set `CHAFA_BIN` to the pinned Chafa executable if it is
+outside `PATH`. Running `bun test/replay/graphics/generate-chafa.ts` overwrites
+the Chafa fixtures and manifest.
 
 Keep the rule `test/replay/graphics/fixtures/chafa/*.ansi binary` in
 `.gitattributes` so Windows checkouts preserve every byte. Line ending
@@ -2017,7 +2021,9 @@ CARGO_TARGET_DIR="$PWD/target/vtebench" \
 ```
 
 The unit suite checks recorded Notcurses screens and summaries. Only manual
-runs verify the live capture loop and the demo exit status. For live Linux
+runs verify the live capture loop and the demo exit status. They require a
+packaged application and the native demo assets. The driver validates the
+capture, exit status and demo summary before writing evidence. For live Linux
 captures, build Notcurses with FFmpeg so Keller can decode images. Install Xvfb
 and the FFmpeg, ncurses and libunistring development headers. Pass a fresh
 evidence directory, the absolute packaged executable path, the build directory

@@ -58,14 +58,11 @@ async function exercise(page: Page) {
   await page.keyboard.insertText('bash "$HOME/run-demo"');
   await page.keyboard.press('Enter');
   const capture = await captureSequence(page);
-  await writeFile(path.join(destination, 'capture.json'), JSON.stringify(capture));
   validateCapture(capture);
   const output = capture.frames.at(-1)?.rows;
   if (!output) throw new Error('Notcurses capture did not retain a final screen');
-  await writeFile(path.join(destination, 'summary.txt'), output.join('\n'));
-  await page.screenshot({path: path.join(destination, 'summary.png')});
   if (!output.includes('BAUD-KMUG-0')) throw new Error('Notcurses failed');
-  await writeFile(path.join(destination, 'frames.json'), JSON.stringify(demoFrames(output)));
+  return {capture, summary: output.join('\n'), frames: demoFrames(output)};
 }
 
 await mkdir(destination);
@@ -96,7 +93,12 @@ try {
     env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'}
   });
   try {
-    await exercise(await app.firstWindow({timeout: 90_000}));
+    const page = await app.firstWindow({timeout: 90_000});
+    const {capture, summary, frames} = await exercise(page);
+    await writeFile(path.join(destination, 'capture.json'), JSON.stringify(capture));
+    await writeFile(path.join(destination, 'summary.txt'), summary);
+    await page.screenshot({path: path.join(destination, 'summary.png')});
+    await writeFile(path.join(destination, 'frames.json'), JSON.stringify(frames));
   } finally {
     await app.close();
   }

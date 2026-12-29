@@ -75,3 +75,9 @@ test('timestamps may repeat but any descending pair invalidates the capture', ()
     options
   );
 });
+
+test('a reset and closing marker cannot replace the opening Termflix marker', () => {
+  const unprefixed = update.slice(start.length);
+  const stream = Buffer.from(preamble + update + unprefixed + update);
+  expect(() => completeFrames(stream, 3)).toThrow('Incomplete Termflix frame 2');
+});
