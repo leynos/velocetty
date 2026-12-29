@@ -7,8 +7,24 @@ test('terminal packages and renderer aliases use a single scoped family', async 
   const keys = Object.keys(manifest.dependencies);
   const aliases = Object.entries(rendererExternalRequireMap);
   const names = keys.filter((key) => key.startsWith('@xterm/'));
-  expect(names).toContain('@xterm/xterm');
-  expect(names).toHaveLength(9);
+  const external = [
+    '@xterm/addon-canvas',
+    '@xterm/addon-fit',
+    '@xterm/addon-image',
+    '@xterm/addon-search',
+    '@xterm/addon-unicode11',
+    '@xterm/addon-web-links',
+    '@xterm/addon-webgl',
+    '@xterm/xterm'
+  ];
+  // Ligatures are bundled separately and must never be a snapshot external.
+  expect(names.toSorted()).toEqual([...external, '@xterm/addon-ligatures'].toSorted());
+  expect(
+    aliases
+      .map(([name]) => name)
+      .filter((name) => name.startsWith('@xterm/'))
+      .toSorted()
+  ).toEqual(external);
   const legacy = /^xterm(?:$|-addon-)/;
   expect(keys.filter((key) => legacy.test(key))).toEqual([]);
   expect(aliases.filter(([key]) => legacy.test(key))).toEqual([]);
