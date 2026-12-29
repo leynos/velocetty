@@ -1,4 +1,8 @@
-/** @file Define the xterm 6 timeout trace and its independent presentation and timing checks. */
+/**
+ * @file Define the synchronized-output trace and pure timing and frame checks.
+ * abandoned-update.ts supplies live observations. The recovery-policy unit suite
+ * supplies controlled observations to detect missed timeouts and stale pictures.
+ */
 import {strictEqual} from 'node:assert';
 
 export const begin = '\x1B[?2026h';
@@ -50,7 +54,7 @@ export function checkProgress(first: string, recovered: string, reference: strin
   if (first === reference || recovered !== reference) throw new Error('Missing visible recovery');
 }
 
-type Progress = Readonly<{hash: string; text: string | null}>;
+export type Progress = Readonly<{hash: string; text: string | null}>;
 type Observations = Record<keyof typeof expectedLines, Progress>;
 
 /** Example: a committed NEXT that retains RECOVER pixels fails even if its text is correct. */

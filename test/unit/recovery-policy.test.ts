@@ -1,6 +1,13 @@
-/** @file Reject early release, stuck updates, stale timers and stale screenshots. */
+/**
+ * @file Test recovery-policy.ts and recovery-exit-policy.ts without a browser or PTY.
+ * Synthetic observations exercise invalid timing and stale images that a live
+ * abandoned-update.ts replay cannot produce reliably on demand.
+ */
 import {expect, test} from 'bun:test';
 import {createHash} from 'node:crypto';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {checkExitTiming, checkSurvivor} from '../replay/recovery-exit-policy';
 import {
   checkBoundary,
   checkTimedBoundary,
@@ -93,3 +100,64 @@ for (const text of ['EXIT', 'SURVIVOR']) {
     expect(matchesPtyState(state, text, false)).toBe(false);
   });
 }
+
+const exitTiming = {
+  originalDetached: true,
+  remainingPanes: 1,
+  remainingTabs: 1,
+  origin: 50,
+  observedAt: 1049,
+  elapsed: 999
+};
+
+test('require real teardown strictly before the first buffered refresh deadline', () => {
+  checkExitTiming(exitTiming);
+  for (const elapsed of [-1, 1000, 1001, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => checkExitTiming({...exitTiming, elapsed, observedAt: exitTiming.origin + elapsed})).toThrow(
+      'Exit not proven'
+    );
+  }
+  expect(() => checkExitTiming({...exitTiming, origin: null})).toThrow('Missing first buffered refresh');
+  expect(() => checkExitTiming({...exitTiming, elapsed: null})).toThrow('Missing first buffered refresh');
+  expect(() => checkExitTiming({...exitTiming, observedAt: 1100})).toThrow('Inconsistent exit clock');
+  expect(() => checkExitTiming({...exitTiming, originalDetached: false})).toThrow('Exiting terminal still attached');
+  expect(() => checkExitTiming({...exitTiming, remainingPanes: 2})).toThrow('Expected one surviving pane');
+  expect(() => checkExitTiming({...exitTiming, remainingTabs: 2})).toThrow('Exiting tab still attached');
+});
+
+test('moving the first refresh never changes the one-second exit budget', () => {
+  const times = fc.integer({min: 0, max: 100_000});
+  const intervals = fc.integer({min: 0, max: 2000});
+  fc.assert(
+    fc.property(times, intervals, (origin, elapsed) => {
+      const check = () => checkExitTiming({...exitTiming, origin, elapsed, observedAt: origin + elapsed});
+      if (elapsed < 1000) expect(check).not.toThrow();
+      else expect(check).toThrow('Exit not proven');
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('reject identical stale pictures, a stale survivor and an incorrect reset parser marker', () => {
+  const survivor = {text: 'SURVIVOR', hash: 'complete'};
+  const reset = {text: 'RESET', hash: 'different'};
+  const sample = {survivor, reset, reference: survivor};
+  checkSurvivor(sample);
+  expect(() => checkSurvivor({...sample, reset: {...reset, hash: survivor.hash}})).toThrow('Missing visible recovery');
+  expect(() => checkSurvivor({...sample, survivor: {...survivor, hash: 'stale'}})).toThrow('Missing visible recovery');
+  expect(() => checkSurvivor({...sample, reset: {...reset, text: 'OLD'}})).toThrow('Unexpected reset text');
+});
+
+test('the next frame remains in its own open deadline interval', () => {
+  const inside = fc.integer({min: 1, max: 999});
+  const outside = fc.oneof(fc.integer({max: 0}), fc.integer({min: 1000, max: 5000}));
+  fc.assert(
+    fc.property(inside, outside, (accepted, rejected) => {
+      checkTimedBoundary({...hiddenSample, nextElapsed: accepted}, true);
+      expect(() => checkTimedBoundary({...hiddenSample, nextElapsed: rejected}, true)).toThrow(
+        'Outside the next frame window'
+      );
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
+});

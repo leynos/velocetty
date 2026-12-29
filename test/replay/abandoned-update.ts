@@ -1,4 +1,9 @@
-/** @file Exercise the real 6.0 synchronized refresh timer and sample restored pictures. */
+/**
+ * @file Drive the abandoned-update probe through launch.ts and surfaces.ts.
+ * Read the renderer through filmstrip-queries.ts and check it with filmstrip.ts.
+ * The terminal-restore probe captures pictures. The recovery and exit policies
+ * judge the trace, timer boundaries and survivor repaint independently.
+ */
 import {createHash} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -21,6 +26,7 @@ import {
 } from './recovery-policy';
 import {capture, installTerminalObserver, waitForCondition} from '../e2e/terminal-restore-probe';
 import {hide} from './surfaces';
+import {checkExitTiming, checkSurvivor} from './recovery-exit-policy';
 
 async function send(page: Page, text: string) {
   await page.evaluate((data) => new Promise<void>((done) => globalThis.__baudProbe.term.write(data, done)), text);
@@ -59,6 +65,7 @@ async function picture({page, actual}: Probe, file: string) {
 
 declare global {
   var firstRefresh: number | undefined;
+  var bufferedAtMs: number | undefined;
 }
 
 async function observeFirstRefresh(page: Page) {
@@ -70,8 +77,10 @@ async function observeFirstRefresh(page: Page) {
     };
     const handler = view._core._renderService._syncOutputHandler;
     globalThis.firstRefresh = undefined;
+    globalThis.bufferedAtMs = undefined;
     const original = handler.bufferRows;
     handler.bufferRows = (first, last) => {
+      globalThis.bufferedAtMs = performance.now();
       globalThis.firstRefresh = Date.now();
       handler.bufferRows = original;
       original.call(handler, first, last);
@@ -256,15 +265,73 @@ async function handshake(page: Page, input: keyof typeof responses) {
   return state;
 }
 
+async function exitTiming(page: Page) {
+  return page.evaluate(() => {
+    const originalDetached = !document.querySelector('[data-e2e-restore-terminal="original"]');
+    const remainingPanes = document.querySelectorAll('.term_wrapper').length;
+    const remainingTabs = document.querySelectorAll('nav ul li').length;
+    const origin = globalThis.bufferedAtMs ?? null;
+    const observedAt = performance.now();
+    return {
+      originalDetached,
+      remainingPanes,
+      remainingTabs,
+      origin,
+      observedAt,
+      elapsed: origin === null ? null : observedAt - origin
+    };
+  });
+}
+
+async function exitBeforeTimeout({page, destination, actual, build}: Probe) {
+  await observeFirstRefresh(page);
+  let exiting;
+  let timing;
+  try {
+    await page.locator('[data-e2e-restore-terminal="original"]').waitFor({state: 'attached', timeout: 5000});
+    exiting = await handshake(page, 'arm-exit');
+    await waitForCondition(
+      () => page.evaluate(() => globalThis.bufferedAtMs !== undefined),
+      1000,
+      'Missing first buffered refresh'
+    );
+    await command(page, 'finish-exit');
+    // Shell exit precedes removal of its terminal. Sample the same monotonic
+    // renderer clock after removal to put an upper bound on the exit time.
+    await page.locator('[data-e2e-restore-terminal="original"]').waitFor({state: 'detached', timeout: 15_000});
+    await page.locator('nav ul li').nth(1).waitFor({state: 'detached', timeout: 15_000});
+    await page.locator('.term_wrapper').nth(1).waitFor({state: 'detached', timeout: 15_000});
+    timing = await exitTiming(page);
+    checkExitTiming(timing);
+    return {exiting, timing};
+  } catch (error) {
+    timing ??= await exitTiming(page).catch(() => null);
+    await writeFile(
+      path.join(destination, 'exit.json'),
+      JSON.stringify(
+        {
+          actual,
+          build,
+          exitScript,
+          exiting,
+          timing,
+          status: 'unproven_exit',
+          error: String(error)
+        },
+        null,
+        2
+      )
+    );
+    throw error;
+  }
+}
+
 async function runExit(probe: Probe) {
   const {page, app, destination, actual, build} = probe;
   const restore = await hide(page, app, 'hidden');
   await restore();
   await page.waitForTimeout(1500);
-  const exiting = await handshake(page, 'arm-exit');
-  await command(page, 'finish-exit');
-  await page.locator('nav ul li').nth(1).waitFor({state: 'detached', timeout: 15_000});
-  await page.locator('.term_wrapper').nth(1).waitFor({state: 'detached'});
+  const {exiting, timing} = await exitBeforeTimeout(probe);
   await page.waitForTimeout(1500);
   await installTerminalObserver(page);
   const survivorArmed = await handshake(page, 'arm-survivor');
@@ -272,6 +339,7 @@ async function runExit(probe: Probe) {
   const survivor = await picture(probe, path.join(destination, 'survivor.png'));
   const pending = await mode(page);
   await handshake(page, 'reset');
+  const reset = await picture(probe, path.join(destination, 'reset.png'));
   await handshake(page, 'reference');
   const reference = await picture(probe, path.join(destination, 'reference.png'));
   await writeFile(
@@ -283,8 +351,10 @@ async function runExit(probe: Probe) {
         exitScript,
         expected: 'SURVIVOR',
         exiting,
+        timing,
         survivorArmed,
         survivor,
+        reset,
         reference,
         armed: survivorArmed.armed,
         pending
@@ -294,8 +364,7 @@ async function runExit(probe: Probe) {
     )
   );
   if (pending) throw new Error('Surviving pane failed to synchronize');
-  if ([survivor, reference].some((frame) => frame.text !== 'SURVIVOR')) throw new Error('Missing survivor text');
-  if (survivor.hash !== reference.hash) throw new Error('Surviving pane failed');
+  checkSurvivor({survivor, reset, reference});
 }
 
 const options = parseProbeArguments(process.argv.slice(2));

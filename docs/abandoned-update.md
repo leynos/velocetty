@@ -36,14 +36,30 @@ while visible because a paused renderer can skip refreshes. For the hidden
 checks it switches away before advancing to each deadline. `boundary.json`
 records elapsed times, mode and active tab state.
 
-In a separate application both shells accept commands through keyboard input
-with echo disabled. The probe waits for the first active terminal to parse EXIT
-with synchronization still armed before instructing its shell to exit. It then
-asks the surviving shell to start and release a synchronized SURVIVOR frame.
-The shell clears the line to RESET before repainting the reference so the probe
-can distinguish new output from the previous response. The output directory
-with the `-exit` suffix records both handshakes and the survivor's screenshots.
-The test makes no claim about whether the exiting pane paints before it closes.
+A separate application exercises shell exit with two tabs. Both shells accept
+keyboard commands with echo disabled. The original terminal must parse EXIT
+while active and synchronized. The probe records the first buffered refresh on
+the renderer's monotonic clock before sending `finish-exit`. It samples the
+same clock after the marked original terminal and second tab have disappeared
+and checks that exactly one pane remains. Removing the terminal follows shell
+exit, so the elapsed time is an upper bound on the time to exit. The probe
+requires an interval of at least zero and strictly less than 1,000 ms. No
+terminator is sent to the exiting shell.
+
+The directory with the `-exit` suffix contains `exit.json`. Its `timing` object
+records the refresh origin, observation time, elapsed milliseconds and the
+remaining pane and tab counts. A single pane can have no visible tab labels. If
+the deadline is missed or teardown cannot be established, the probe saves the
+available timing and handshake evidence with status `unproven_exit` and fails
+the run. This does not establish a renderer defect.
+
+The surviving shell starts and releases a synchronized SURVIVOR frame, clears
+the display to RESET and repaints SURVIVOR without synchronization. The probe
+checks all three parser states and saves `survivor.png`, `reset.png` and
+`reference.png` with their hashes. The survivor and reference images must
+match, and the reset image must differ from both. Three identical stale
+pictures fail even when the parser state is correct. This check makes no claim
+about whether the exiting pane paints before it closes.
 
 Use `bun test --isolate test/unit/recovery-policy.test.ts` for the timing,
 fixture and image checks without Electron. Keep discrepancies unclassified
