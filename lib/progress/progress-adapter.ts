@@ -29,10 +29,7 @@ class CheckedProgressAddon extends ProgressAddon {
     super.activate(terminal);
     // xterm consults handlers in reverse order. Let the add-on parse valid
     // reports and leave other OSC 9 protocols to their registered handlers.
-    this.validation = terminal.parser.registerOscHandler(
-      9,
-      (data) => data.startsWith('4;') && !/^4;[0-4](?:;[0-9]*)?$/.test(data)
-    );
+    this.validation = terminal.parser.registerOscHandler(9, (data) => data === '4;' || data.startsWith('4;;'));
   }
 
   override dispose() {

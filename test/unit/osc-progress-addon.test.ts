@@ -40,13 +40,16 @@ test('parses OSC 9;4, transfers ownership on remount and cancels disposal', asyn
     await settle();
     expect(first).toHaveLength(5);
     expect(second).toEqual([{kind: 'error'}]);
-    await write(term, '\x1B]9;4;0\x07');
+    await write(term, '\x1B]9;4;3;ignored\x07');
     await settle();
-    expect(second).toEqual([{kind: 'error'}, null]);
+    expect(second.at(-1)).toEqual({kind: 'indeterminate'});
+    await write(term, '\x1B]9;4;0;ignored\x07');
+    await settle();
+    expect(second).toEqual([{kind: 'error'}, {kind: 'indeterminate'}, null]);
     await write(term, '\x1B]9;4;1;80\x07');
     handle.dispose();
     await settle();
-    expect(second).toHaveLength(2);
+    expect(second).toHaveLength(3);
   } finally {
     if (term) {
       handle?.dispose();
