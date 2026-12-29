@@ -96,6 +96,7 @@ export const createMenu = (
       detail:
         `Renderers: ${renderers}\n` +
         `WebGL contexts: current ${webGLContextCounts.current}, peak ${webGLContextCounts.peak}\n` +
+        `Deferred WebGL retries: ${rendererRuntimeMetrics.deferredWebGLRetries}\n` +
         `Renderer fallbacks: total ${fallbackTotal}; reasons: ${fallbackReasons || 'none'}\n` +
         `Input latency: keydown->send ${formatLatencySummary(
           rendererRuntimeMetrics.inputKeydownToSend

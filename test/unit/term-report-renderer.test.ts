@@ -211,6 +211,7 @@ describe('Term runtime metrics flush behaviour', () => {
         uid,
         type: 'DOM',
         runtimeMetrics: {
+          deferredWebGLRetries: 0,
           inputKeydownToSend: {
             sampleCount: 3,
             totalMs: 45,

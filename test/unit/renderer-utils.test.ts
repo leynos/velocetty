@@ -104,6 +104,7 @@ const verifyPerUidMetrics = (survivingUid: ReturnType<typeof asRendererUid>) => 
 
 const verifyAggregatedMetrics = (_survivingUid: ReturnType<typeof asRendererUid>) => {
   expect(getAggregatedRendererRuntimeMetrics()).toEqual({
+    deferredWebGLRetries: 0,
     inputKeydownToSend: {sampleCount: 1, totalMs: 4, maxMs: 4, lastMs: 4},
     frameTiming: {
       sampleCount: 2,
@@ -174,6 +175,7 @@ describe('renderer-utils', () => {
       expect(getRendererRuntimeMetricsByUid()).toEqual({});
       expect(getInputSendToWriteLatencyByUid()).toEqual({});
       expect(getAggregatedRendererRuntimeMetrics()).toEqual({
+        deferredWebGLRetries: 0,
         inputKeydownToSend: {sampleCount: 0, totalMs: 0, maxMs: 0, lastMs: 0},
         frameTiming: {
           sampleCount: 0,
@@ -358,6 +360,7 @@ describe('renderer-utils', () => {
       );
 
       expect(getAggregatedRendererRuntimeMetrics()).toEqual({
+        deferredWebGLRetries: 0,
         inputKeydownToSend: {
           sampleCount: 5,
           totalMs: 50,
@@ -379,6 +382,7 @@ describe('renderer-utils', () => {
 
     test('returns zeroed runtime metrics when no runtime samples exist', () => {
       expect(getAggregatedRendererRuntimeMetrics()).toEqual({
+        deferredWebGLRetries: 0,
         inputKeydownToSend: {sampleCount: 0, totalMs: 0, maxMs: 0, lastMs: 0},
         frameTiming: {
           sampleCount: 0,

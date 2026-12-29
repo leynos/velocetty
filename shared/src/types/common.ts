@@ -87,6 +87,7 @@ export type RuntimeFrameTimingMetrics = {
 export type RendererRuntimeMetrics = {
   inputKeydownToSend: RuntimeLatencyMetrics;
   frameTiming: RuntimeFrameTimingMetrics;
+  deferredWebGLRetries?: number;
   reportIntervalMs: number;
   updatedAtMs: number;
 };

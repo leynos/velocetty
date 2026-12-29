@@ -42,7 +42,7 @@ import {ObjectTypedKeys} from '../utils/object';
 import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
-import {WebGLContextPool} from '../utils/webgl-context-pool';
+import {acquireWebGLSlot, getWebGLContextPool, releaseWebGLSlot, waitForWebGLSlot} from '../utils/webgl-renderer-pool';
 
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
@@ -53,6 +53,7 @@ const {shell} = electron;
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
+type WebGLRecoveryState = 'idle' | 'cooldown' | 'waiting-for-slot';
 type TimeMs = number & {readonly brand: 'TimeMs'};
 type RendererReportPayload = Readonly<{
   uid: RendererUid;
@@ -120,7 +121,6 @@ const isWebgl2Supported = (() => {
   };
 })();
 
-const DEFAULT_WEBGL_MAX_CONTEXTS = 16;
 const KEYDOWN_TIMESTAMP_QUEUE_LIMIT = 64;
 const KEYDOWN_TIMESTAMP_MAX_AGE_MS = 5000;
 const NON_WRITING_KEYS = new Set([
@@ -134,45 +134,6 @@ const NON_WRITING_KEYS = new Set([
   'ScrollLock',
   'Shift'
 ]);
-
-// Pool entries are logical slot tokens, not reusable WebGL context objects.
-type WebGLPoolSlot = Readonly<{paneId: string}>;
-
-// These module-level singletons coordinate WebGL ownership across all Term instances.
-// The pool is created on first access and intentionally lives for the renderer lifetime.
-let sharedWebGLContextPool: WebGLContextPool<WebGLPoolSlot> | null = null;
-let sharedWebGLContextPoolMax: number | null = null;
-const webGLPoolReleaseHandlers = new Map<string, () => void>();
-
-const resolveWebGLMaxContexts = (value: number) => {
-  return Number.isInteger(value) && value > 0 ? value : DEFAULT_WEBGL_MAX_CONTEXTS;
-};
-
-const getWebGLContextPool = (maxContexts: number) => {
-  const resolvedMaxContexts = resolveWebGLMaxContexts(maxContexts);
-
-  if (!sharedWebGLContextPool) {
-    sharedWebGLContextPool = new WebGLContextPool<WebGLPoolSlot>({maxContexts: resolvedMaxContexts});
-    sharedWebGLContextPoolMax = resolvedMaxContexts;
-    return sharedWebGLContextPool;
-  }
-
-  if (sharedWebGLContextPoolMax !== resolvedMaxContexts) {
-    console.warn(
-      'Changing `webGLRendererMaxContexts` at runtime recreates the shared pool and re-syncs active terminals. ' +
-        `Applying ${resolvedMaxContexts}.`
-    );
-
-    sharedWebGLContextPool = new WebGLContextPool<WebGLPoolSlot>({maxContexts: resolvedMaxContexts});
-    sharedWebGLContextPoolMax = resolvedMaxContexts;
-
-    for (const releaseHandler of webGLPoolReleaseHandlers.values()) {
-      releaseHandler();
-    }
-  }
-
-  return sharedWebGLContextPool;
-};
 
 const getTermOptions = (props: TermProps): ITerminalOptions => {
   // Set a background colour only if it is opaque
@@ -267,6 +228,9 @@ export default class Term extends React.PureComponent<
   visibilityFrame: number | null;
   hasWarnedAboutTransparentWebGL: boolean;
   hasWarnedAboutUnsupportedWebGL: boolean;
+  // Failure history may decay while the pane is still waiting for a free slot.
+  private webglRecoveryState: WebGLRecoveryState = 'idle';
+  private deferredWebGLRetries = 0;
   webglFailureCount: number;
   webglLastFailureAt: number;
   webglCooldownMs: number;
@@ -783,6 +747,7 @@ export default class Term extends React.PureComponent<
     return {
       inputKeydownToSend: {...this.runtimeInputLatencyMetrics},
       frameTiming: {...this.runtimeFrameTimingMetrics},
+      deferredWebGLRetries: this.deferredWebGLRetries,
       reportIntervalMs: RUNTIME_METRICS_REPORT_INTERVAL_MS,
       updatedAtMs: clock.now()
     };
@@ -887,6 +852,7 @@ export default class Term extends React.PureComponent<
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
     this.ensureDOMRenderer('context-loss');
+    this.setWebGLRecoveryState('cooldown');
     this.scheduleRendererVisibilitySync();
     this.scheduleDeterministicRendererRetry();
   };
@@ -895,10 +861,13 @@ export default class Term extends React.PureComponent<
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
     this.ensureDOMRenderer('pool-evicted');
+    this.setWebGLRecoveryState('cooldown');
     this.scheduleDeterministicRendererRetry();
   };
 
   scheduleDeterministicRendererRetry = () => {
+    // A reveal during cooldown rearms a cancelled timer without a new failure.
+    // The delayed attempt must still wait its turn for a slot.
     if (this.webglRetryTimer !== null) {
       return;
     }
@@ -956,6 +925,7 @@ export default class Term extends React.PureComponent<
   }
 
   private markWebGLInitSuccess() {
+    this.setWebGLRecoveryState('idle');
     this.webglFailureCount = 0;
     this.webglLastFailureAt = 0;
   }
@@ -1031,8 +1001,7 @@ export default class Term extends React.PureComponent<
   }
 
   detachWebGLRenderer() {
-    webGLPoolReleaseHandlers.delete(this.props.uid);
-    sharedWebGLContextPool?.release(this.props.uid);
+    releaseWebGLSlot(this.props.uid);
 
     if (this.webglAddon) {
       this.webglAddon.dispose();
@@ -1040,20 +1009,25 @@ export default class Term extends React.PureComponent<
     }
   }
 
-  ensureWebGLRenderer(webGLContextPool = getWebGLContextPool(this.props.webGLRendererMaxContexts)) {
-    try {
-      // Acquire/release manages logical slot ownership only. Each pane still
-      // owns its own WebglAddon instance and underlying browser WebGL context.
-      webGLContextPool.acquire(
-        this.props.uid,
-        () => ({paneId: this.props.uid}),
-        (_context, paneId) => {
-          const releaseHandler = webGLPoolReleaseHandlers.get(paneId);
-          releaseHandler?.();
-        }
-      );
-      webGLPoolReleaseHandlers.set(this.props.uid, this.onWebGLEvicted);
+  private setWebGLRecoveryState(state: WebGLRecoveryState) {
+    this.webglRecoveryState = state;
+  }
 
+  retryWebGLRenderer(pool = getWebGLContextPool(this.props.webGLRendererMaxContexts)) {
+    if (pool.size >= pool.maxContexts) {
+      if (waitForWebGLSlot({pool, uid: this.props.uid, schedule: this.scheduleRendererVisibilitySync})) {
+        this.deferredWebGLRetries += 1;
+        this.maybeReportRuntimeMetrics(true);
+      }
+      this.setWebGLRecoveryState('waiting-for-slot');
+      return;
+    }
+    this.ensureWebGLRenderer(pool);
+  }
+
+  ensureWebGLRenderer(pool = getWebGLContextPool(this.props.webGLRendererMaxContexts)) {
+    try {
+      acquireWebGLSlot(pool, this.props.uid, this.onWebGLEvicted);
       if (!this.webglAddon) {
         this.webglAddon = new WebglAddon();
         this.term.loadAddon(this.webglAddon);
@@ -1073,6 +1047,7 @@ export default class Term extends React.PureComponent<
       this.recordWebGLFailure();
       this.detachWebGLRenderer();
       this.ensureDOMRenderer('webgl-init-failed');
+      this.setWebGLRecoveryState('cooldown');
       this.scheduleDeterministicRendererRetry();
     }
   }
@@ -1101,13 +1076,18 @@ export default class Term extends React.PureComponent<
       this.detachWebGLRenderer();
       this.ensureDOMRenderer();
       if (paneVisible && hasFailureCooldown) {
+        this.setWebGLRecoveryState('cooldown');
         this.scheduleDeterministicRendererRetry();
+      } else {
+        this.setWebGLRecoveryState('idle');
+        this.clearRendererRetryTimer();
       }
       return;
     }
 
     const webGLContextPool = getWebGLContextPool(this.props.webGLRendererMaxContexts);
-    this.ensureWebGLRenderer(webGLContextPool);
+    if (this.webglRecoveryState === 'idle') this.ensureWebGLRenderer(webGLContextPool);
+    else this.retryWebGLRenderer(webGLContextPool);
   }
 
   private hasFontPropsChanged(prevProps: TermProps): boolean {

@@ -57,3 +57,11 @@ the cursor differently on 5.5 Canvas. The
 [width comparison](https://github.com/leynos/velocetty/pull/419) tracks the
 difference. The package change also requires plug-ins that import terminal
 types to update their dependencies.
+
+## Addendum on renderer fallback, 2026-12-29
+
+The
+[issue #320 design addendum](../velocetty-design.md#rendering-webgl-only-for-visible-panes)
+replaces the Canvas fallback used for the scoped package checkpoint with
+xterm.js's built-in DOM renderer. The package selection and migration decision
+above remains the record for issue #319.
