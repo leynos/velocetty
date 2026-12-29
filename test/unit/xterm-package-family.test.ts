@@ -1,4 +1,8 @@
-/** @file Guard against loading a second terminal through a legacy renderer alias. */
+/**
+ * @file Compare package.json with rendererExternalRequireMap.
+ * Reject duplicate legacy packages, missing terminal externals and paths
+ * that would fail at startup. Ligatures are bundled in the renderer.
+ */
 import {expect, test} from 'bun:test';
 import {rendererExternalRequireMap} from '../../build/esbuild/constants';
 import manifest from '../../package.json';

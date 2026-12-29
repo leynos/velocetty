@@ -1,4 +1,8 @@
-/** @file Pin the public plug-in surface to the scoped terminal declarations. */
+/**
+ * @file Check the plug-in surface declared by typings/hyper.d.ts.
+ * The type checker verifies that TermProps retains the scoped terminal,
+ * Windows PTY, font weight, fit and search types, including nullability.
+ */
 import type {FitAddon} from '@xterm/addon-fit';
 import type {SearchAddon} from '@xterm/addon-search';
 import type {FontWeight, IWindowsPty, Terminal} from '@xterm/xterm';

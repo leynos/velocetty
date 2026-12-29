@@ -1,4 +1,9 @@
-/** @file Terminal renderer component and xterm integration. */
+/**
+ * @file Wire scoped xterm to configuration props and terminal IPC.
+ * TermProps in typings/hyper.d.ts supply the terminal and add-on contracts.
+ * Visible panes use pooled WebGL with a Canvas fallback. Unicode 11, search,
+ * ligatures and image handling share the same terminal instance.
+ */
 import * as electron from 'electron';
 import React from 'react';
 

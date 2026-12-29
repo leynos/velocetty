@@ -142,6 +142,9 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7  # v25.1.0
         with:
           globs: '**/*.md'
+      - name: Check terminal and plug-in type contracts
+        if: runner.os == 'Linux'
+        run: make typecheck
       - name: Run Makefile lint and unit-test gates
         run: |
           make lint

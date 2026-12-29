@@ -1,4 +1,8 @@
-/** @file Ordered chunk preservation against the packaged xterm parser. */
+/**
+ * @file Check ordered output against the packaged terminal parser.
+ * Feed chunks through the output path and compare parsed terminal state
+ * so that a successful write cannot mask reordered output.
+ */
 import type {Terminal as XtermTerminal} from '@xterm/xterm';
 import {expect, test} from 'bun:test';
 import {setupHappyDom} from '../testUtils/happy-dom';

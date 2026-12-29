@@ -1,4 +1,8 @@
-/** @file Shared configuration schema and runtime configuration type contracts. */
+/**
+ * @file Share configuration types between the app and renderer.
+ * Use the scoped terminal declaration for FontWeight so that preferences
+ * and the options passed to xterm accept the same values.
+ */
 import type {FontWeight} from '@xterm/xterm';
 import type {JsonValue} from './json';
 

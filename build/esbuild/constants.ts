@@ -1,4 +1,8 @@
-/** @file Shared constants for esbuild migration pipeline. */
+/**
+ * @file Share renderer resolution rules with the esbuild pipeline.
+ * The bundler uses rendererExternalRequireMap to map renderer requires to
+ * packaged files. The xterm-package-family test verifies those paths.
+ */
 
 export const rendererExternalRequireMap = {
   'color-convert': './node_modules/color-convert/index.js',
