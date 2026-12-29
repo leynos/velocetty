@@ -2239,7 +2239,11 @@ can inject both the browser and the reader.
 - `atlas-checks.ts` provides `verifyState`, `verifyEnvironment` and
   `rejectStale` for the trial's assertions.
 - `atlas-observer.ts` manages counters and disposes of subscriptions.
+- `atlas-capture.ts` reads snapshots and passes the crops to the evidence
+  adapter without changing the terminal.
 - `atlas-evidence.ts` saves observations through the filmstrip ports.
+- `atlas-reference.ts` compares the original pane with a separate window
+  that uses the fallback renderer.
 - `atlas-fonts.ts` measures styled text and lists installed fonts.
 - `atlas-coverage.ts` checks font identity, pinned digests and glyph coverage.
 - `atlas-fallback.ts` selects an independent reference. Version 5.3 requires
@@ -2249,8 +2253,8 @@ can inject both the browser and the reader.
 
 The split and renderer queries also serve the reference comparison.
 `surfaces.ts` exports `openSplit(page)`, which opens a split and waits for
-focus and fit. In `atlas-trial.ts`, `compareReference` uses it to reproduce the
-pool geometry with WebGL disabled. In `contexts.ts`, the call
+focus and fit. In `atlas-reference.ts`, `compareReference` uses it to reproduce
+the pool geometry with WebGL disabled. In `contexts.ts`, the call
 `liveContexts(page, 'inactive')` selects the non-active pane.
 `inactiveRenderer` in `atlas-queries.ts` uses that scope to classify the
 original pane's fallback renderer.
@@ -2265,7 +2269,8 @@ In `browser-fonts.ts`, `mountMeasureAndRemoveFontSample(page, text?, style?)`
 passes the workload through `FontOptions.text` in `font-sample.ts`. The
 optional style selects normal, bold or italic text. Unit coverage lives in
 `test/unit/glyphs.test.ts`, `test/unit/atlas.test.ts`,
-`test/unit/atlas-browser.test.ts` and `test/unit/replay-font-sample.test.ts`.
+`test/unit/atlas-browser.test.ts`, `test/unit/atlas-cycle.test.ts` and
+`test/unit/replay-font-sample.test.ts`.
 
 ### End-to-end (E2E) tests (layered strategy)
 
