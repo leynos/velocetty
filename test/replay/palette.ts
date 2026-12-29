@@ -1,40 +1,36 @@
-/** @file Compare OSC 4 changes against actual screen pixels, independently of cell state. */
-import assert from 'node:assert/strict';
+/**
+ * @file Bind the mounted terminals and evidence directory to the indexed palette replay.
+ * The browser read path returns pixels and PNG bytes to the filmstrip-based restoration poll.
+ */
 import {copyFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 
-import type {ElectronApplication, Page} from 'playwright';
 import {liveContexts} from './contexts';
 import {activeTerminalHandle} from '../testUtils/terminal-observer';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {detectRenderer} from './filmstrip-queries';
 import {digest} from './digest';
+import type {TextFileWriter} from './filmstrip-persistence';
 import type {Probe} from './launch';
 import {hide} from './surfaces';
 
-import {
-  image,
-  frames,
-  reset,
-  verifyPalette,
-  verifyReference,
-  observePaletteRestore,
-  type RestoreSample,
-  requireStableRestore,
-  retainSample,
-  standaloneReplay,
-  paletteInput,
-  sampleGrid,
-  type Frame
-} from './palette-policy';
+import {image, observePaletteRestore, paletteInput, standaloneReplay, sampleGrid} from './palette-policy';
+import {replayPalette, checkpoint, type PalettePorts} from './palette-replay';
 type TerminalHandle = Awaited<ReturnType<typeof activeTerminalHandle>>;
-type Session = Pick<Probe, 'page' | 'app' | 'destination'> & {term: TerminalHandle; now: () => number};
+type Session = Pick<Probe, 'page' | 'app'> & {term: TerminalHandle; now: () => number};
 
 async function paint(handle: TerminalHandle, data: string) {
   return handle.evaluate(async (mounted, text) => {
     // SAFETY: activeTerminalHandle resolves the mounted xterm, including its write and cell APIs.
     const term = mounted as typeof globalThis.__baudProbe.term & typeof mounted;
-    if (text !== '') await new Promise<void>((resolve) => term.write(text, resolve));
+    await new Promise<void>((resolve) => term.write(text, resolve));
+  }, data);
+}
+
+async function readCells(handle: TerminalHandle) {
+  return handle.evaluate(async (mounted) => {
+    // SAFETY: The mounted handle exposes xterm's public cell API.
+    const term = mounted as typeof globalThis.__baudProbe.term & typeof mounted;
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const line = term.buffer.active.getLine(term.buffer.active.baseY);
     const cells = Array.from({length: 5}, (_, index) => {
@@ -51,36 +47,58 @@ async function paint(handle: TerminalHandle, data: string) {
         cell.isBgRGB()
       ];
     });
-    return {cells};
-  }, data);
+    return cells;
+  });
 }
 
-async function captureAndSave({page, app, destination, term, now}: Session, id: string, data: string) {
-  const {cells} = await paint(term, data);
-  const picture = await page.locator('.term_active .xterm-screen').first().screenshot();
-  const captureCompletedAtMs = now();
-  await writeFile(path.join(destination, `${id}.png`), picture);
-  const {width, height, bitmap} = await app.evaluate(({nativeImage}, encoded) => {
-    const decoded = nativeImage.createFromBuffer(Buffer.from(encoded, 'base64'));
-    return {...decoded.getSize(), bitmap: decoded.toBitmap().toString('base64')};
-  }, picture.toString('base64'));
+type PaletteReader = {
+  cells: () => ReturnType<typeof readCells>;
+  screenshot: () => Promise<Buffer>;
+  decode: (picture: Buffer) => Promise<{width: number; height: number; bitmap: string}>;
+  now: () => number;
+};
+
+/** Example: readPalette(reader,'restored-first') returns a PNG and reading without writing either. */
+export async function readPalette(reader: PaletteReader, id: string) {
+  const cells = await reader.cells();
+  const picture = await reader.screenshot();
+  const captureCompletedAtMs = reader.now();
+  const {width, height, bitmap} = await reader.decode(picture);
   const pixels = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
-  return {id, cells, pixels, hash: digest(picture), captureCompletedAtMs};
+  return {picture, reading: {id, cells, pixels, hash: digest(picture), captureCompletedAtMs}};
 }
 
-async function saveCheckpoint(session: Session, id: string, data: string) {
-  const reading = await captureAndSave(session, id, data);
-  return retainSample(reading, (frame) =>
-    writeFile(path.join(session.destination, `${frame.id}.json`), JSON.stringify(frame))
-  );
+function terminalPorts({term, page, app, now}: Session) {
+  const reader: PaletteReader = {
+    cells: () => readCells(term),
+    screenshot: () => page.locator('.term_active .xterm-screen').first().screenshot(),
+    now,
+    decode: (picture) =>
+      app.evaluate(({nativeImage}, encoded) => {
+        const decoded = nativeImage.createFromBuffer(Buffer.from(encoded, 'base64'));
+        return {...decoded.getSize(), bitmap: decoded.toBitmap().toString('base64')};
+      }, picture.toString('base64'))
+  };
+  return {paint: (data: string) => paint(term, data), read: (id: string) => readPalette(reader, id)};
 }
 
-async function otherPane(session: Session) {
+function evidencePorts(destination: string) {
+  const persist: PalettePorts['persist'] = async (sample, picture) => {
+    await writeFile(path.join(destination, `${sample.id}.png`), picture);
+    await writeFile(path.join(destination, `${sample.id}.json`), JSON.stringify(sample));
+  };
+  return {
+    persist,
+    saveRestored: (id: string) => copyFile(path.join(destination, `${id}.png`), path.join(destination, 'restored.png'))
+  };
+}
+
+async function otherPane(session: Session, persist: PalettePorts['persist']) {
   const term = await activeTerminalHandle(session.page);
   try {
     if (await term.evaluate((active, original) => active === original, session.term))
       throw new Error('Expected another pane');
-    return await saveCheckpoint({...session, term}, 'other', image);
+    return await checkpoint({...terminalPorts({...session, term}), persist}, 'other', image);
   } finally {
     await term.dispose();
   }
@@ -90,18 +108,13 @@ async function otherPane(session: Session) {
 export async function runPalette(probe: Probe, now: () => number) {
   const term = await activeTerminalHandle(probe.page);
   try {
-    await replay(probe, {...probe, term, now});
+    await replay(probe, {page: probe.page, app: probe.app, term, now});
   } finally {
     await term.dispose();
   }
 }
 
-async function checkSiblingAndRestore(
-  session: Session,
-  actual: Probe['actual'],
-  checkpoints: Record<string, Frame>,
-  reference: Frame
-) {
+async function sibling(session: Session, actual: Probe['actual'], persist: PalettePorts['persist']) {
   const {page, app} = session;
   const restore = await hide(page, app, actual === 'webgl' ? 'over-pool' : 'hidden');
   if (actual === 'webgl') {
@@ -111,75 +124,42 @@ async function checkSiblingAndRestore(
       'New split did not take WebGL'
     );
   }
-  const other = await otherPane(session);
-  checkpoints.other = other;
-  assert.deepEqual(other, reference);
-  await restore();
-  await waitForCondition(async () => (await detectRenderer(page)) === actual, 20_000, 'Renderer did not return');
+  const other = await otherPane(session, persist);
+  return {
+    other,
+    restore: async () => {
+      await restore();
+      await waitForCondition(async () => (await detectRenderer(page)) === actual, 20_000, 'Renderer did not return');
+    }
+  };
 }
 
-async function replay({actual, rounds, build}: Probe, session: Session) {
-  const {page, destination} = session;
+/** Example: a failed second poll still produces palette.json with its interrupted restoration. */
+export function paletteReport(
+  destination: string,
+  metadata: Pick<Probe, 'actual' | 'build'> & {sha256: string; contexts: number},
+  write: TextFileWriter = writeFile
+): PalettePorts['report'] {
+  return (samples) => write(path.join(destination, 'palette.json'), JSON.stringify({...metadata, ...samples}));
+}
+
+async function replay({actual, rounds, build, destination}: Probe, session: Session) {
   const passes = rounds === 1 ? 1 : rounds * 2;
   const input = paletteInput(passes);
   await writeFile(path.join(destination, 'palette.ansi'), input);
   await writeFile(path.join(destination, 'standalone.ansi'), standaloneReplay(passes));
-  const capture = (id: string, text: string) => saveCheckpoint(session, id, text);
-  let initial: Frame | undefined;
-  const results = [];
-  const contexts = await liveContexts(page);
+  const contexts = await liveContexts(session.page);
   const sha256 = digest(Buffer.from(input));
-  const checkpoints: Record<string, Frame> = {};
-  const retained: RestoreSample[] = [];
-  let restoration: Awaited<ReturnType<typeof observePaletteRestore>> | undefined;
-  try {
-    const reference = await capture('reference', image);
-    initial = reference;
-    verifyReference(reference);
-    for (let pass = 0; pass < passes; pass += 1) {
-      const red = await capture('bel', frames[0]);
-      const blue = await capture('st', frames[1]);
-      results.push({red, blue});
-      verifyPalette(reference, red, [204, 34, 51]);
-      verifyPalette(reference, blue, [34, 85, 204]);
-    }
-    assert.throws(() => verifyPalette(reference, reference, [204, 34, 51]));
-    await checkSiblingAndRestore(session, actual, checkpoints, reference);
-    const expected = results.at(-1)?.blue;
-    assert.ok(expected, 'Missing ST palette checkpoint');
-    restoration = await observePaletteRestore((id) => captureAndSave(session, id, ''), expected, {
-      startedAtMs: session.now(),
-      persist: async (sample) => {
-        retained.push(sample);
-        await writeFile(path.join(destination, `${sample.id}.json`), JSON.stringify(sample));
-      }
-    });
-    const restored = requireStableRestore(restoration);
-    const last = restoration.samples.at(-1);
-    assert.ok(last);
-    await copyFile(path.join(destination, `${last.id}.png`), path.join(destination, 'restored.png'));
-    checkpoints.restored = restored;
-    verifyPalette(reference, restored, [34, 85, 204]);
-    const final = await capture('reset', reset);
-    checkpoints.reset = final;
-    assert.deepEqual(final, reference);
-  } finally {
-    try {
-      await paint(session.term, reset);
-    } finally {
-      await writeFile(
-        path.join(destination, 'palette.json'),
-        JSON.stringify({
-          build,
-          actual,
-          sha256,
-          contexts,
-          reference: initial,
-          results,
-          checkpoints,
-          restoration: restoration ?? {interrupted: true, samples: retained}
-        })
-      );
-    }
-  }
+  const evidence = evidencePorts(destination);
+  await replayPalette(
+    {
+      ...terminalPorts(session),
+      ...evidence,
+      observe: observePaletteRestore,
+      now: session.now,
+      sibling: () => sibling(session, actual, evidence.persist),
+      report: paletteReport(destination, {build, actual, sha256, contexts})
+    },
+    passes
+  );
 }

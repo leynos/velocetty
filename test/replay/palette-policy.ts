@@ -1,4 +1,7 @@
-/** @file Verify indexed animation input, bitmap controls and stable return independently of Electron. */
+/**
+ * @file Verify indexed animation input, bitmap controls and stable return independently of Electron.
+ * The filmstrip capture poller requires matching consecutive screenshots before reporting stability.
+ */
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import {pollForStableFinal} from './filmstrip-capture';
@@ -10,6 +13,8 @@ export type Reading = Omit<Frame, 'pixels'> & {
   hash: string;
   captureCompletedAtMs: number;
 };
+
+export type PaletteCapture = {reading: Reading; picture: Buffer};
 
 export const image =
   '\x1B[?25l\x1B[2J\x1B[H\x1B[48;5;42m \x1B[1m \x1B[0;7;38;5;42m \x1B[0m \x1B[48;2;16;32;48m \x1B[0m';
@@ -42,19 +47,19 @@ export type RestoreSample = Reading & {comparison: ReturnType<typeof compareRest
  * frame followed by two identical blue frames is delayed and then stable.
  */
 export async function observePaletteRestore(
-  read: (id: string) => Promise<Reading>,
+  read: (id: string) => Promise<PaletteCapture>,
   expected: Frame,
-  {startedAtMs, persist}: {startedAtMs: number; persist: (sample: RestoreSample) => Promise<void>}
+  {startedAtMs, persist}: {startedAtMs: number; persist: (sample: RestoreSample, picture: Buffer) => Promise<void>}
 ) {
   const samples: RestoreSample[] = [];
   const capture = async () => {
-    const reading = await read(samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`);
+    const {reading, picture} = await read(samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`);
     const sample = {
       ...reading,
       captureCompletedAtMs: reading.captureCompletedAtMs - startedAtMs,
       comparison: compareRestore(expected, reading)
     } as const;
-    await persist(sample);
+    await persist(sample, picture);
     samples.push(sample);
     return sample;
   };

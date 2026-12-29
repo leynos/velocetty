@@ -203,7 +203,7 @@ jobs:
       - name: Install the replay display and remaining fonts
         if: runner.os == 'Linux'
         run: sudo apt-get install --yes --no-install-recommends xvfb fonts-dejavu-core
-      - name: Run fast-lane E2E tests on Linux
+      - name: Run fast-lane E2E tests on Linux including indexed palette
         if: runner.os == 'Linux'
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
         with:
@@ -221,7 +221,7 @@ jobs:
           ls -la dist/linux-unpacked
           file dist/linux-unpacked/hyper || true
           ldd dist/linux-unpacked/hyper || true
-      - name: Archive Linux fast-lane replay evidence
+      - name: Archive Linux fast-lane replay evidence and indexed palette screenshots
         if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,10 +1,21 @@
-/** @file Matching cells alone cannot certify palette redraws. */
-import {expect, test} from 'bun:test';
+/**
+ * @file Check OSC 4 replay and pixel sampling without Electron.
+ * Restoration must preserve the final blue checkpoint before any reset input.
+ */
+import {expect, test, mock} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import path from 'node:path';
+import {readPalette, paletteReport} from '../replay/palette';
+import {replayPalette, type PalettePorts} from '../replay/palette-replay';
 import {digest} from '../replay/digest';
 import {
   observePaletteRestore,
+  reset,
+  frames,
+  image,
+  type Frame,
+  type RestoreSample,
   requireStableRestore,
   paletteInput,
   standaloneReplay,
@@ -27,8 +38,7 @@ test('BEL, ST and the restored palette require current colours with unchanged ce
     [34, 85, 204]
   ]) {
     const current = make(colour);
-    verifyPalette(reference, current, colour);
-    expect(current.pixels).toEqual([colour, colour, colour, [0, 0, 0], [16, 32, 48]]);
+    expect(() => verifyPalette(reference, current, colour)).not.toThrow();
     expect(() => verifyPalette(reference, structuredClone(reference), colour)).toThrow();
   }
 });
@@ -58,7 +68,7 @@ test('fixture pins for short and stress replays retain the reviewed image and OS
   expect(digest(stress)).toBe('b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b');
 });
 
-test('the reference must use actual palette entries and the two fixed controls', () => {
+function referenceFrame() {
   const green = [0, 215, 135];
   const frame = {
     cells: [
@@ -70,6 +80,12 @@ test('the reference must use actual palette entries and the two fixed controls',
     ],
     pixels: [green, green, green, [0, 0, 0], [16, 32, 48]]
   };
+  return frame;
+}
+
+test('the reference must use actual palette entries and the two fixed controls', () => {
+  const frame = referenceFrame();
+  const green = [0, 215, 135];
   verifyReference(frame);
   fc.assert(
     fc.property(
@@ -103,7 +119,7 @@ async function restoration(...frames: (typeof current | typeof blank)[]) {
     async (id) => {
       const frame = frames.at(index++);
       if (!frame) throw new Error('Unexpected extra capture');
-      return {...frame, id, captureCompletedAtMs: start + index * 250};
+      return {reading: {...frame, id, captureCompletedAtMs: start + index * 250}, picture: Buffer.from(frame.hash)};
     },
     blue,
     {startedAtMs: start, persist: async () => {}}
@@ -141,7 +157,7 @@ test('a transient match or different screenshot does not establish stability', a
   expect(() => requireStableRestore(observation)).toThrow('did not stabilize');
 });
 
-test('persistent missing controls fail at the deadline without a recovery write', async () => {
+test('persistent missing controls fail at the deadline', async () => {
   const observation = await restoration(blank, blank, blank, blank);
   expect(observation).toMatchObject({firstFrameCurrent: false, stable: false, stableFromMs: null});
   expect(observation.samples).toHaveLength(4);
@@ -180,7 +196,7 @@ test('interruption of the second capture leaves a classified first sample', asyn
     observePaletteRestore(
       async (id) => {
         if (id !== first.id) throw new Error('capture interrupted');
-        return first;
+        return {reading: first, picture: Buffer.from(first.hash)};
       },
       blue,
       {
@@ -192,4 +208,136 @@ test('interruption of the second capture leaves a classified first sample', asyn
     )
   ).rejects.toThrow('capture interrupted');
   expect(saved).toEqual([{...first, captureCompletedAtMs: 40, comparison: 'missing-control'}]);
+});
+
+function sampleRow(rgb: number[][]) {
+  return Buffer.from(rgb.flatMap(([r, g, b]) => [b, g, r, 255]));
+}
+
+for (const height of [3, 5]) {
+  test(`sample two rows below the control with a bottom clamp at height ${height}`, () => {
+    const target = Array.from({length: 5}, (_, x) => [x + 1, 50 + x, 100 + x]);
+    const rows = Array.from({length: height}, (_, r) => sampleRow(Array.from({length: 5}, () => [210, r, 130])));
+    rows[1] = sampleRow(make([1, 2, 3]).pixels);
+    rows[Math.min(3, height - 1)] = sampleRow(target);
+    expect(sampleGrid(Buffer.concat(rows), 5, height)).toEqual(target);
+  });
+}
+
+test('restoration reads leave persistence untouched and each poll saves one PNG with its classified sample', async () => {
+  const picture = Buffer.from('synthetic PNG');
+  const expected = referenceFrame();
+  const persist = mock(async (_sample: RestoreSample, _picture: Buffer) => {});
+  const reader = {
+    cells: async () => expected.cells,
+    screenshot: async () => picture,
+    decode: async () => ({width: 5, height: 1, bitmap: sampleRow(expected.pixels).toString('base64')}),
+    now: () => 1400,
+    persist
+  };
+  const read = (id: string) => readPalette(reader, id);
+  const first = await read('restored-first');
+  expect(persist).not.toHaveBeenCalled();
+  expect(first.picture).toBe(picture);
+  expect(first.reading.hash).toBe(digest(picture));
+  const observed = await observePaletteRestore(read, expected, {startedAtMs: 1000, persist});
+  expect(observed.samples.map((sample) => sample.id)).toEqual(['restored-first', 'restored-2']);
+  expect(persist.mock.calls).toEqual(observed.samples.map((sample) => [sample, picture]));
+});
+
+function replayFixture() {
+  const reference = referenceFrame();
+  const coloured = (colour: number[]) => ({...make(colour), cells: reference.cells});
+  const red = coloured([204, 34, 51]);
+  const firstBlue = coloured([34, 85, 204]);
+  const lastBlue = structuredClone(firstBlue);
+  const writes: string[] = [];
+  const reports: Parameters<PalettePorts['report']>[0][] = [];
+  const queue = [reference, red, firstBlue, red, lastBlue, lastBlue, lastBlue, reference];
+  const saved: string[] = [];
+  const ports: PalettePorts = {
+    now: () => 1000,
+    paint: async (text) => {
+      writes.push(text);
+    },
+    read: async (id) => {
+      const frame = queue.shift();
+      if (!frame) throw new Error('Unexpected read');
+      return {reading: {...frame, id, captureCompletedAtMs: 1100, hash: 'png'}, picture: Buffer.from('png')};
+    },
+    sibling: async () => ({
+      other: reference,
+      restore: async () => {
+        writes.push('restored');
+      }
+    }),
+    persist: async (sample) => {
+      saved.push(sample.id);
+    },
+    saveRestored: async (id) => {
+      saved.push(`copy ${id}`);
+    },
+    report: async (report) => {
+      reports.push(structuredClone(report));
+    },
+    observe: observePaletteRestore
+  };
+  return {ports, writes, saved, queue, red, reports, lastBlue};
+}
+
+test('the final ST checkpoint drives restoration before the reset and cleanup writes', async () => {
+  const {ports, writes, saved, reports, lastBlue} = replayFixture();
+  let source: Frame | undefined;
+  ports.observe = (read, expected, options) => {
+    source = expected;
+    return observePaletteRestore(read, expected, options);
+  };
+  await replayPalette(ports, 2);
+  expect(source?.pixels).toBe(lastBlue.pixels);
+  expect(writes).toEqual([image, ...frames, ...frames, 'restored', reset, reset]);
+  expect(saved.slice(-4)).toEqual(['restored-first', 'restored-2', 'copy restored-2', 'reset']);
+  expect(reports[0].checkpoints.reset).toEqual(referenceFrame());
+});
+
+test('a stable observation still requires blue before a reset can be captured', async () => {
+  const {ports, red, saved, reports} = replayFixture();
+  ports.observe = async (read, expected, options) => {
+    const observation = await observePaletteRestore(read, expected, options);
+    for (const sample of observation.samples) sample.pixels = red.pixels;
+    return observation;
+  };
+  await expect(replayPalette(ports, 2)).rejects.toThrow();
+  expect(reports[0].checkpoints.restored).toEqual(red);
+  expect(saved).not.toContain('reset');
+});
+
+test('a reset differing from the original palette fails with the final frame in the report', async () => {
+  const {ports, red, queue, reports} = replayFixture();
+  queue[7] = red;
+  await expect(replayPalette(ports, 2)).rejects.toThrow();
+  expect(reports[0].checkpoints.reset).toEqual(red);
+});
+
+test('a failed restore poll still resets the terminal and saves the interrupted evidence', async () => {
+  const {ports, writes, queue} = replayFixture();
+  const files = new Map<string, string>();
+  const build = {
+    packaged: true,
+    artifact: {kind: 'app.asar', path: 'test', sha256: 'a'.repeat(64)},
+    xterm: {generation: '5.3', capabilities: {hasInput: false, hasSynchronizedOutputMode: false}}
+  } as const;
+  const sha256 = digest(Buffer.from(paletteInput(2)));
+  ports.report = paletteReport('output', {actual: 'canvas', build, sha256, contexts: 0}, async (file, text) => {
+    files.set(file, text);
+  });
+  queue.length = 6;
+  await expect(replayPalette(ports, 2)).rejects.toThrow('Unexpected read');
+  expect(writes.slice(-2)).toEqual(['restored', reset]);
+  expect(files.size).toBe(1);
+  const report = JSON.parse(files.get(path.join('output', 'palette.json')) ?? '{}');
+  expect(report.actual).toBe('canvas');
+  expect(report.restoration).toMatchObject({
+    interrupted: true,
+    samples: [{id: 'restored-first', comparison: 'current'}]
+  });
 });

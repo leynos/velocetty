@@ -17,6 +17,19 @@ generation against the mounted terminal. It records the build digest, initial
 context count, five cells, sampled colours and named checkpoints in
 `palette.json`. The software WebGL run uses SwiftShader.
 
+The Linux CI step “Run fast-lane E2E tests on Linux including indexed palette”
+discovers `test/e2e/indexed-palette.e2e.test.ts` through
+`bun run test:e2e:fast`. It runs the packaged xterm.js 5.3 Canvas and WebGL
+short and stress replays under bounded Xvfb sessions. The Linux replay artefact
+includes each `palette.json`, its poll readings and screenshots under
+`indexed-palette/`, including partial evidence on failure. To run just these
+cases on Linux, set `PALETTE_EXECUTABLE` to a packaged 5.3 executable or use
+the default `dist/linux-unpacked/hyper`, then run the following command.
+
+```bash
+RUN_E2E=1 bun test test/e2e/indexed-palette.e2e.test.ts
+```
+
 For a standalone terminal replay, use `cat "$REPORT/canvas/standalone.ansi"` in
 a disposable terminal. It resets palette entry 42, default colours, attributes
 and cursor visibility on completion. The hashed `palette.ansi` contains only
