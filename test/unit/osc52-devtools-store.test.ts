@@ -1,4 +1,6 @@
-/** @file Verify the development store strips PTY data before instrumentation can retain or export it. */
+/** @file Verify the development store strips PTY data before instrumentation can retain or export it.
+ * Exercise the store with the devtools-actions.ts projection enabled.
+ */
 import {expect, test} from 'bun:test';
 import {applyMiddleware, type Middleware} from 'redux';
 import {SESSION_ADD_DATA, SESSION_PTY_DATA} from '@shared/constants/sessions';

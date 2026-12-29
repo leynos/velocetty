@@ -1,4 +1,6 @@
-/** @file Guard Term-owned OSC 52 lifetime and reply routing wiring. */
+/** @file Guard Term-owned OSC 52 lifetime and reply routing wiring.
+ * Exercise term.tsx with the pane adapter from term-clipboard-handler.ts.
+ */
 import {expect, test} from 'bun:test';
 
 import type {ClipboardDiagnostic} from '../../lib/utils/osc52-diagnostics';

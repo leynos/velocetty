@@ -1,10 +1,13 @@
 /** @file Share the OSC 52 consent cooldown across terminal panes.
- * The renderer provides a shared limiter to each pane policy in osc52.ts.
+ * createWindowClipboardConsentLimiter shares cooldown state across the
+ * paneClipboard instances in osc52.ts using an injected ClipboardClockPort.
  */
-import type {ClipboardFailure, ClipboardResult} from './osc52-types';
+import type {ClipboardConsentDecision, ClipboardFailure, ClipboardResult} from './osc52-types';
 
 /** Presents one explicit consent request. */
-export type ClipboardConsentPort = Readonly<{confirmRead: (signal: AbortSignal) => Promise<boolean>}>;
+export type ClipboardConsentPort = Readonly<{
+  confirmRead: (signal: AbortSignal) => Promise<ClipboardConsentDecision>;
+}>;
 
 /** Supplies monotonic time to the shared prompt limiter. */
 export type ClipboardClockPort = Readonly<{now: () => number}>;
@@ -15,7 +18,11 @@ export type ClipboardActivityPort = Readonly<{isActive: () => boolean}>;
 type PromptLimiterPorts = ClipboardConsentPort & ClipboardClockPort & ClipboardActivityPort;
 type CooldownState = {nextAllowedAt: number; isPending: boolean};
 type GateResult = ClipboardResult<void>;
-type PromptDecision = Readonly<{accepted: boolean; consentFailed: boolean; clockFailed: boolean}>;
+type PromptDecision = Readonly<{
+  decision: ClipboardConsentDecision;
+  consentFailed: boolean;
+  clockFailed: boolean;
+}>;
 
 /** How long a consent dialog may remain open before it is denied. */
 export const OSC52_PROMPT_TIMEOUT_MS = 10_000;
@@ -74,11 +81,11 @@ async function presentPrompt(
   signal: AbortSignal
 ): Promise<PromptDecision> {
   state.isPending = true;
-  let accepted = false;
+  let decision: ClipboardConsentDecision = false;
   let consentFailed = false;
   let clockFailed = false;
   try {
-    accepted = await ports.confirmRead(signal);
+    decision = await ports.confirmRead(signal);
   } catch {
     consentFailed = true;
   } finally {
@@ -88,7 +95,7 @@ async function presentPrompt(
     if (completedAt.ok) recordPrompt(state, completedAt.value);
     else clockFailed = true;
   }
-  return {accepted, consentFailed, clockFailed};
+  return {decision, consentFailed, clockFailed};
 }
 
 /** Rechecks pane lifetime and activity after a consent decision. */
@@ -101,7 +108,10 @@ function finishDecision(
   const activity = paneActivity(ports);
   if (!activity.ok) return activity;
   if (decision.consentFailed) return {ok: false, reason: 'port-failure'};
-  return {ok: true, value: decision.accepted};
+  if (decision.decision === 'prompt-expired' || decision.decision === 'prompt-failed') {
+    return {ok: false, reason: decision.decision};
+  }
+  return {ok: true, value: decision.decision};
 }
 
 async function runPromptLimiter(

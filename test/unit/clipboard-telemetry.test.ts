@@ -1,4 +1,6 @@
-/** @file Verify bounds and privacy of clipboard IPC diagnostics. */
+/** @file Verify bounds and privacy of clipboard IPC diagnostics.
+ * Check the spans and warnings from app/utils/clipboard-telemetry.ts.
+ */
 import {expect, test} from 'bun:test';
 import {createClipboardSpan, createModeWarningSink} from '../../app/utils/clipboard-telemetry';
 
@@ -28,7 +30,8 @@ test('sampled spans omit returned data and error text', () => {
         return 'private';
       })
     ).toBe('private');
-  const failure = new Error('private');
+  const failure = new TypeError('private');
+  failure.name = 'sensitive';
   expect(() =>
     span('clipboard.writeText', () => {
       throw failure;
@@ -37,6 +40,6 @@ test('sampled spans omit returned data and error text', () => {
   expect(lines).toEqual([
     ['Clipboard IPC', {operation: 'clipboard.readText', count: 1, elapsedMs: 3}],
     ['Clipboard IPC', {operation: 'clipboard.readText', count: 100, elapsedMs: 3}],
-    ['Clipboard IPC', {operation: 'clipboard.writeText', count: 1, elapsedMs: 0}]
+    ['Clipboard IPC', {operation: 'clipboard.writeText', count: 1, elapsedMs: 0, errorClassName: 'TypeError'}]
   ]);
 });

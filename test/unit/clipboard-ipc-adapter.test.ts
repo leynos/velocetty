@@ -1,4 +1,6 @@
-/** @file Guards the Electron clipboard adapter and the IPC handlers it feeds. */
+/** @file Guards the Electron clipboard adapter and the IPC handlers it feeds.
+ * Exercise app/clipboard.ts with fake main-process clipboard services.
+ */
 import {beforeAll, beforeEach, expect, test} from 'bun:test';
 import {tmpdir} from 'node:os';
 import path from 'node:path';

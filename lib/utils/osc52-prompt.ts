@@ -2,6 +2,7 @@
  * @file Present one time-limited clipboard decision in its requesting pane.
  * Term supplies the renderer timer. The policy separately limits repeated prompts.
  */
+import type {ClipboardConsentDecision} from './osc52-types';
 type RequestingPane = Readonly<{container: HTMLElement | null; isActive: () => boolean}>;
 
 function canAsk({container, isActive}: RequestingPane) {
@@ -15,7 +16,7 @@ type PromptTimer = Readonly<{schedule: (deny: () => void, delay: number) => () =
  * decision through the supplied timer without owning the timeout policy.
  */
 export function createClipboardPresenter(timer: PromptTimer, expiryMs: number) {
-  return async (source: RequestingPane, signal: AbortSignal) => {
+  return async (source: RequestingPane, signal: AbortSignal): Promise<ClipboardConsentDecision> => {
     const {container} = source;
     if (!container || !canAsk(source)) return false;
     if (signal.aborted) return false;
@@ -34,9 +35,9 @@ function presentDecision(
   source: RequestingPane,
   signal: AbortSignal,
   {clock, expiryMs}: Readonly<{clock: PromptTimer; expiryMs: number}>
-) {
+): Promise<ClipboardConsentDecision> {
   const document = container.ownerDocument;
-  return new Promise<boolean>((resolve) => {
+  return new Promise<ClipboardConsentDecision>((resolve) => {
     const previous = document.activeElement;
     const dialog = document.createElement('dialog');
     dialog.dataset.osc52 = '';
@@ -52,16 +53,18 @@ function presentDecision(
     dialog.append(question, refuse, approve);
     container.append(dialog);
     const deny = () => finish(false);
-    function finish(allowed: boolean) {
+    const expire = () => finish('prompt-expired');
+    const fail = () => finish('prompt-failed');
+    function finish(decision: ClipboardConsentDecision) {
       cancelExpiry();
       signal.removeEventListener('abort', deny);
       const ownedFocus = dialog.contains(document.activeElement);
       dialog.remove();
       // Never reclaim focus after the user has moved to another control or pane.
       if (ownedFocus) restoreFocus(source, previous);
-      resolve(allowed && canAsk(source));
+      resolve(decision === true ? canAsk(source) : decision);
     }
-    const cancelExpiry = clock.schedule(deny, expiryMs);
+    const cancelExpiry = clock.schedule(expire, expiryMs);
     refuse.addEventListener('click', deny);
     approve.addEventListener('click', () => finish(true));
     dialog.addEventListener('cancel', deny);
@@ -69,7 +72,7 @@ function presentDecision(
     try {
       dialog.show();
     } catch {
-      deny();
+      fail();
     }
   });
 }

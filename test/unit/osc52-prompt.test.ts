@@ -1,5 +1,7 @@
-/** @file Exercise pane attribution and explicit clipboard consent without accessing system data. */
-import {expect, test} from 'bun:test';
+/** @file Exercise pane attribution and explicit clipboard consent without accessing system data.
+ * Exercise createClipboardPresenter from osc52-prompt.ts in a synthetic pane.
+ */
+import {expect, spyOn, test} from 'bun:test';
 import {OSC52_PROMPT_TIMEOUT_MS} from '../../lib/utils/osc52';
 import {createClipboardPresenter} from '../../lib/utils/osc52-prompt';
 import {setupHappyDom} from '../testUtils/happy-dom';
@@ -85,7 +87,7 @@ test('background panes cannot prompt or complete an old decision after losing fo
   }
 });
 
-test('the timer denies an unanswered request after ten seconds and removes the dialog', async () => {
+test('the timer reports expiry after ten seconds and removes the dialog', async () => {
   const cleanup = await setupHappyDom();
   const lifetime = new AbortController();
   const timer = Promise.withResolvers<() => void>();
@@ -111,11 +113,45 @@ test('the timer denies an unanswered request after ten seconds and removes the d
     const expire = await timer.promise;
     expect(delayMs).toBe(10_000);
     expire();
-    expect(await decision).toBe(false);
+    expect(await decision).toBe('prompt-expired');
     expect(cancelled).toBe(true);
     expect(document.activeElement).toBe(terminal);
     expect(document.querySelector('dialog')).toBeNull();
   } finally {
+    lifetime.abort();
+    cleanup();
+  }
+});
+
+test('a dialog presentation failure is distinct from refusal and restores owned focus', async () => {
+  const cleanup = await setupHappyDom();
+  const lifetime = new AbortController();
+  const terminalContainer = pane();
+  const terminal = focusTerminal(terminalContainer.container);
+  let cancelled = false;
+  // SAFETY: the prototype comes from a dialog created by this Happy DOM document.
+  const dialogPrototype = Object.getPrototypeOf(document.createElement('dialog')) as HTMLDialogElement;
+  const show = spyOn(dialogPrototype, 'show').mockImplementation(function (this: HTMLDialogElement) {
+    this.querySelector('button')?.focus();
+    throw new Error('synthetic dialog failure');
+  });
+  const present = createClipboardPresenter(
+    {
+      schedule: () => () => {
+        cancelled = true;
+      }
+    },
+    OSC52_PROMPT_TIMEOUT_MS
+  );
+
+  try {
+    expect(await present(terminalContainer, lifetime.signal)).toBe('prompt-failed');
+    expect(document.activeElement).toBe(terminal);
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(show).toHaveBeenCalledTimes(1);
+  } finally {
+    show.mockRestore();
     lifetime.abort();
     cleanup();
   }

@@ -1,4 +1,6 @@
-/** @file Verify the fixed-size OSC 52 counters and bounded report cadence. */
+/** @file Verify the fixed-size OSC 52 counters and bounded report cadence.
+ * Drive createClipboardDiagnostics in osc52-diagnostics.ts with fake time.
+ */
 import {expect, test} from 'bun:test';
 import {createClipboardDiagnostics, createClipboardDiagnosticLogger} from '../../lib/utils/osc52-diagnostics';
 
@@ -41,7 +43,23 @@ test('emits aggregate counts every hundred events without logging default denial
     {reason: 'prompt-refused', count: 100},
     {reason: 'granted', count: 100}
   ]);
-  expect(Object.keys(diagnostics.snapshot())).toHaveLength(17);
+  expect(Object.keys(diagnostics.snapshot())).toHaveLength(19);
+});
+
+test('counts expired and failed prompts independently at first and hundredth occurrence', () => {
+  const lines: Array<{count: number; reason: string}> = [];
+  const diagnostics = createClipboardDiagnostics((reason, count) => lines.push({count, reason}));
+
+  for (let index = 0; index < 100; index++) diagnostics.report('prompt-expired');
+  for (let index = 0; index < 100; index++) diagnostics.report('prompt-failed');
+
+  expect(diagnostics.snapshot()).toMatchObject({'prompt-expired': 100, 'prompt-failed': 100});
+  expect(lines).toEqual([
+    {reason: 'prompt-expired', count: 1},
+    {reason: 'prompt-expired', count: 100},
+    {reason: 'prompt-failed', count: 1},
+    {reason: 'prompt-failed', count: 100}
+  ]);
 });
 
 test('repeated protocol failures produce fixed counts and periodic renderer totals', () => {

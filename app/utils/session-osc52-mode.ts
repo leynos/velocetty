@@ -1,5 +1,6 @@
 /** @file Resolve a session's restricted OSC 52 mode through injected lookups.
- * The clipboard IPC adapter uses this lookup before granting pane access.
+ * createSessionOsc52ModeHandler invokes resolveSessionOsc52Mode with the
+ * SessionOsc52ModePort supplied by app/clipboard.ts.
  */
 import type {Osc52Mode} from '@shared/types/clipboard';
 import {isString} from './runtime-guards';
@@ -31,7 +32,8 @@ export type SessionOsc52ModeReporter = (reason: SessionOsc52ModeFailure, errorCl
 
 const success = (value: Osc52Mode): SessionOsc52ModeResult => ({ok: true, value});
 
-function errorClassName(error: unknown): string {
+/** Example: a plug-in-defined Error subclass is reported only as Error. */
+export function errorClassName(error: unknown): string {
   // Plug-ins can choose class names as well as messages. Emit only fixed labels.
   if (error instanceof TypeError) return 'TypeError';
   if (error instanceof RangeError) return 'RangeError';

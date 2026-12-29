@@ -1,5 +1,6 @@
 /** @file Share per-renderer OSC 52 services with terminal pane components.
- * The renderer root supplies one limiter to all panes through TermGroup.
+ * lib/index.tsx provides RendererClipboardServices via ClipboardServicesContext.
+ * term-group.tsx passes these services to term.tsx.
  */
 import {createContext} from 'react';
 

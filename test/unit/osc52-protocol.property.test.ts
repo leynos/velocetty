@@ -1,4 +1,6 @@
-/** @file Property-check OSC 52 protocol conversion outside clipboard policy. */
+/** @file Property-check OSC 52 protocol conversion outside clipboard policy.
+ * Send generated payloads through createOsc52ProtocolHandler in osc52-protocol.ts.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 

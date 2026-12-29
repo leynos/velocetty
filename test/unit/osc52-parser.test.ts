@@ -1,8 +1,15 @@
-/** @file Drive the OSC 52 adapter and pane policy through xterm's real parser. */
+/** @file Drive the OSC 52 adapter and pane policy through xterm's real parser.
+ * Connect createOsc52ProtocolHandler in osc52-protocol.ts to paneClipboard.
+ */
 import type {Terminal} from '@xterm/xterm';
 import {expect, test} from 'bun:test';
 
-import {createWindowClipboardConsentLimiter, paneClipboard, type ClipboardMode} from '../../lib/utils/osc52';
+import {
+  createWindowClipboardConsentLimiter,
+  paneClipboard,
+  type ClipboardConsentDecision,
+  type ClipboardMode
+} from '../../lib/utils/osc52';
 import {createOsc52ProtocolHandler, encodeReply} from '../../lib/utils/osc52-protocol';
 import {createTermClipboardHandler} from '../../lib/utils/term-clipboard-handler';
 import type {ClipboardDiagnostic} from '../../lib/utils/osc52-protocol';
@@ -25,7 +32,7 @@ type ParserHarness = Readonly<{
 
 type HarnessOptions = Readonly<{
   mode: () => ClipboardMode;
-  confirmRead: (signal: AbortSignal) => Promise<boolean>;
+  confirmRead: (signal: AbortSignal) => Promise<ClipboardConsentDecision>;
   readText?: string;
 }>;
 
@@ -144,6 +151,20 @@ for (const scenario of consentScenarios) {
       expect(harness.confirmCount()).toBe(scenario.expectedConfirmations);
       expect(harness.readCount()).toBe(scenario.expectedReads);
       expect(harness.replies).toEqual([...scenario.expectedReplies]);
+    } finally {
+      harness.cleanup();
+    }
+  });
+}
+
+for (const decision of ['prompt-expired', 'prompt-failed'] as const) {
+  test(`the real parser reports ${decision} without reading or replying`, async () => {
+    const harness = await createParserHarness({mode: () => 'ask', confirmRead: async () => decision});
+    try {
+      await harness.writeOsc('c;?');
+      expect(harness.reports).toEqual([decision]);
+      expect(harness.readCount()).toBe(0);
+      expect(harness.replies).toEqual([]);
     } finally {
       harness.cleanup();
     }

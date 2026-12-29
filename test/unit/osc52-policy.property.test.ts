@@ -1,4 +1,6 @@
-/** @file Property-check semantic clipboard policy operations and lifetime. */
+/** @file Property-check semantic clipboard policy operations and lifetime.
+ * Generate reads and writes for paneClipboard in osc52.ts using fake ports.
+ */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 

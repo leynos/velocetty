@@ -707,7 +707,13 @@ the cooldown. The presenter owns only the dialog lifetime.
 `SessionOsc52ModeReporter` for `window-unresolved`, `session-unresolved`,
 `profile-missing` and `plugin-config-failed`. Its `createClipboardSpan` tracks
 `clipboard.getSessionOsc52Mode`, `clipboard.readText` and
-`clipboard.writeText`. Neither sink receives clipboard payloads.
+`clipboard.writeText`. Failed calls retain only a fixed error class from
+`errorClassName` in `session-osc52-mode.ts`. Neither sink receives clipboard
+payloads, arbitrary exception names or messages.
+
+The renderer counts explicit denial (`prompt-refused`), timeout
+(`prompt-expired`) and presentation failure (`prompt-failed`) separately.
+Diagnostics sample the first occurrence and every hundredth occurrence.
 
 In `lib/utils/osc52-types.ts`, `ClipboardResult` pairs success with a value or
 failure with a `ClipboardFailure` reason. A `ClipboardPolicyOutcome` is either

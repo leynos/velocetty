@@ -1,5 +1,6 @@
 /** @file Translate OSC 52 wire requests into domain clipboard operations.
- * The terminal handler supplies the policy and a pane-specific reply port.
+ * createOsc52ProtocolHandler decodes requests for ClipboardPolicyPort from
+ * osc52-types.ts and frames replies for term-clipboard-handler.ts.
  */
 import type {ClipboardPolicyOutcome, ClipboardPolicyPort} from './osc52-types';
 

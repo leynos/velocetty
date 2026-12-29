@@ -1,4 +1,6 @@
-/** @file Verifies the per-session OSC 52 mode bridge using fake windows. */
+/** @file Verifies the per-session OSC 52 mode bridge using fake windows.
+ * Connect the handler in session-osc52-mode.ts to the renderer policy.
+ */
 import {beforeAll, beforeEach, expect, test} from 'bun:test';
 import defaultConfiguration from '../../app/config/config-default.json';
 

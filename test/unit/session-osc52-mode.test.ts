@@ -1,4 +1,6 @@
-/** @file Exercise the injectable session mode resolver without Electron. */
+/** @file Exercise the injectable session mode resolver without Electron.
+ * Supply fake lookups to resolveSessionOsc52Mode in session-osc52-mode.ts.
+ */
 import {expect, test} from 'bun:test';
 import {createSessionOsc52ModeHandler, resolveSessionOsc52Mode} from '../../app/utils/session-osc52-mode';
 

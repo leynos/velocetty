@@ -1,6 +1,6 @@
 /** @file Apply permission, consent, and lifetime rules to clipboard operations.
- * The pane handler supplies activity and clipboard ports. The protocol
- * adapter consumes the semantic operations defined in osc52-types.
+ * paneClipboard uses the consent limiter from osc52-limiter.ts and exposes
+ * ClipboardPolicyPort from osc52-types.ts to term-clipboard-handler.ts.
  */
 import type {
   ClipboardPolicyOutcome,
@@ -16,7 +16,13 @@ import type {
   ClipboardConsentPort
 } from './osc52-limiter';
 
-export type {ClipboardPolicyOutcome, ClipboardFailure, ClipboardMode, ClipboardResult} from './osc52-types';
+export type {
+  ClipboardPolicyOutcome,
+  ClipboardFailure,
+  ClipboardConsentDecision,
+  ClipboardMode,
+  ClipboardResult
+} from './osc52-types';
 export {createWindowClipboardConsentLimiter, OSC52_PROMPT_TIMEOUT_MS} from './osc52-limiter';
 export type {
   ClipboardActivityPort,
@@ -108,7 +114,7 @@ async function replyWithApprovedClipboardText(
 
   const consent = await allowPrompt(ports, signal);
   if (!consent.ok) return consent.reason;
-  if (!consent.value) return 'prompt-refused';
+  if (consent.value !== true) return 'prompt-refused';
 
   const finalGate = canContinueQuery(ports, signal, await readMode(ports));
   if (!finalGate.ok) return finalGate.reason;

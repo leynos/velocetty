@@ -1,5 +1,6 @@
 /** @file Count OSC 52 outcomes and emit bounded, payload-free diagnostics.
- * The protocol adapter reports decisions here for the developer tools.
+ * createClipboardDiagnostics aggregates ClipboardOutcomeCounts from
+ * osc52-protocol.ts for the renderer root in lib/index.tsx.
  */
 import type {ClipboardDiagnostic, ClipboardProtocolFailure} from './osc52-protocol';
 
@@ -12,6 +13,8 @@ export type ClipboardOutcome =
   | 'rate-limited'
   | 'mode-denied'
   | 'port-failure'
+  | 'prompt-expired'
+  | 'prompt-failed'
   | ClipboardProtocolFailure
   | 'pane-inactive'
   | 'pane-disposed';
@@ -68,6 +71,8 @@ export function createClipboardDiagnostics(
     granted: 0,
     'mode-denied': 0,
     'port-failure': 0,
+    'prompt-expired': 0,
+    'prompt-failed': 0,
     'rate-limited': 0,
     'pane-inactive': 0,
     'pane-disposed': 0,

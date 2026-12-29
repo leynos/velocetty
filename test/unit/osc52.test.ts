@@ -1,8 +1,11 @@
-/** @file Exercise clipboard policy through semantic read and write operations. */
+/** @file Exercise clipboard policy through semantic read and write operations.
+ * Drive paneClipboard in osc52.ts with fake permission and clipboard ports.
+ */
 import {expect, test} from 'bun:test';
 import {
   paneClipboard,
   createWindowClipboardConsentLimiter,
+  type ClipboardConsentDecision,
   type ClipboardPolicyOutcome,
   type ClipboardMode
 } from '../../lib/utils/osc52';
@@ -11,7 +14,7 @@ const askMode = async () => 'ask' as const;
 
 function fixture(
   mode: ClipboardMode = 'off',
-  confirm = async (_signal: AbortSignal) => true,
+  confirm: (signal: AbortSignal) => Promise<ClipboardConsentDecision> = async () => true,
   limit = createWindowClipboardConsentLimiter()
 ) {
   const replies: string[] = [];
@@ -79,6 +82,17 @@ test('an approved query returns plain text only through its supplied reply port'
   await pane.replyWithApprovedClipboardText();
   expect(pane.replies).toEqual(['synthetic text']);
   expect(pane.diagnostics).toEqual(['granted']);
+});
+
+test('only an explicit true consent decision can read and reply with clipboard text', async () => {
+  for (const decision of [false, 'prompt-expired', 'prompt-failed'] as const) {
+    const pane = fixture('ask', async () => decision);
+    await pane.replyWithApprovedClipboardText();
+
+    expect(pane.reads()).toBe(0);
+    expect(pane.replies).toEqual([]);
+    expect(pane.diagnostics).toEqual([decision === false ? 'prompt-refused' : decision]);
+  }
 });
 
 test('only the requesting pane receives an approved reply and prompts are rate limited', async () => {

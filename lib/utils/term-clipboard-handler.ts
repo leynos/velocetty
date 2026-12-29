@@ -1,6 +1,7 @@
 /** @file Compose one terminal pane's OSC 52 parser and disposable policy.
- * Term registers this adapter. It connects the OSC 52 parser to the pane
- * policy, consent prompt and session transport.
+ * Term in term.tsx registers createTermClipboardHandler. It connects
+ * createOsc52ProtocolHandler in osc52-protocol.ts to paneClipboard in
+ * osc52.ts and createClipboardPresenter in osc52-prompt.ts.
  */
 import {asSessionId, type SessionId} from '@shared/types/common';
 import type {Osc52Mode} from '@shared/types/clipboard';
