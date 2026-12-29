@@ -68,6 +68,7 @@ export const createLinkCommandHandlers = (ports: LinkCommandPorts): ReadonlyMap<
           await ports.copy(requiredUrl(args));
           return null;
         } catch {
+          console.warn('link.copyUrl', 'copy-failed');
           throw new Error('Unable to copy URL');
         }
       }
@@ -79,6 +80,7 @@ export const createLinkCommandHandlers = (ports: LinkCommandPorts): ReadonlyMap<
           await ports.copy(requiredText(args));
           return null;
         } catch {
+          console.warn('link.copyText', 'copy-failed');
           throw new Error('Unable to copy link text');
         }
       }

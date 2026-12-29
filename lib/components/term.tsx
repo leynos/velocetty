@@ -342,7 +342,11 @@ export default class Term extends React.PureComponent<
 
   private attachWebLinks() {
     // A cached xterm can outlive the pane that owns its current settings.
-    const activate = createWebLinkHandler(() => this.props.webLinksActivationKey, this.openExternalLink);
+    const activate = createWebLinkHandler(
+      () => this.props.webLinksActivationKey,
+      this.openExternalLink,
+      process.platform === 'darwin'
+    );
     const links = new WebLinksAddon(activate);
     this.term.options.linkHandler = {activate};
     this.term.loadAddon(links);
@@ -624,7 +628,7 @@ export default class Term extends React.PureComponent<
   }
 
   onMouseUp = (e: React.MouseEvent) => {
-    if (e.button === 2 && resolveTerminalLink(this.term, e.nativeEvent)) return;
+    if (e.button === 2 && resolveTerminalLink(this.term, e.nativeEvent).kind === 'hit') return;
     if (this.props.quickEdit && e.button === 2) {
       if (this.term.hasSelection()) {
         void this.copySelectionToClipboard();
@@ -637,12 +641,22 @@ export default class Term extends React.PureComponent<
     }
   };
 
+  // On macOS xterm selects the clicked word before a bubbling handler runs.
+  // Leave ordinary context gestures to xterm, including mouse reporting.
+  onContextMenuCapture = (event: React.MouseEvent) => {
+    const link = resolveTerminalLink(this.term, event.nativeEvent);
+    if (link.kind === 'unavailable') console.warn('terminal-link', link.reason);
+    if (link.kind !== 'hit') return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.props.onContextMenu(this.term.getSelection() || globalThis.getSelection()?.toString() || '', link.target);
+  };
+
   onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    const link = resolveTerminalLink(this.term, event.nativeEvent);
     const selection = this.term.getSelection() || globalThis.getSelection()?.toString() || '';
-    this.props.onContextMenu(selection, link ?? undefined);
+    this.props.onContextMenu(selection);
   };
 
   private async pasteClipboardText() {
@@ -1300,6 +1314,7 @@ export default class Term extends React.PureComponent<
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
+        onContextMenuCapture={this.onContextMenuCapture}
         onContextMenu={this.onContextMenu}
       >
         {this.props.customChildrenBefore}

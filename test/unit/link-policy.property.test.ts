@@ -1,0 +1,48 @@
+/** @file Keep the separately packaged main and renderer link contracts aligned. */
+import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {linkTarget, validWebUrl, visibleLinkText} from '@shared/types/links';
+import {externalLinkTarget, externalWebUrl} from '../../app/ui/external-link-target';
+import {webUrl} from '../../app/utils/web-url';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+
+const options = {numRuns: fastCheckRunCount()};
+const text = fc.string({unit: 'grapheme'});
+const destination = fc.oneof(text, fc.webUrl());
+const url = 'https://example.org/';
+const control = fc
+  .oneof(fc.integer({min: 0, max: 31}), fc.integer({min: 127, max: 159}))
+  .map((code) => String.fromCodePoint(code));
+
+test('main and renderer accept the same destinations and reject all control characters', () => {
+  fc.assert(
+    fc.property(destination, control, (value, character) => {
+      const accepted = validWebUrl(value);
+      expect(externalWebUrl(value)).toBe(accepted);
+      if (accepted !== null) expect(accepted).toBe(value);
+      const invalid = url + character;
+      expect(validWebUrl(invalid)).toBeNull();
+      expect(externalWebUrl(invalid)).toBeNull();
+      expect(webUrl(invalid)).toBeUndefined();
+    }),
+    options
+  );
+});
+
+test('visible labels round-trip and both boundaries reject control-bearing payloads', () => {
+  fc.assert(
+    fc.property(text, control, (value, character) => {
+      const label = visibleLinkText(value + character);
+      expect(label).not.toMatch(/\p{Cc}/u);
+      expect(visibleLinkText(label)).toBe(label);
+      if (!/\p{Cc}/u.test(value)) expect(label).toBe(value);
+      const target = {kind: 'anchor', url, text: label} as const;
+      for (const validate of [linkTarget, externalLinkTarget]) {
+        expect(validate(target)).toEqual(target);
+        expect(validate({...target, text: label + character})).toBeNull();
+        expect(validate({...target, url: 'file:///private'})).toBeNull();
+      }
+    }),
+    options
+  );
+});

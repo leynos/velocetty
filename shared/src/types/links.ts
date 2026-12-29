@@ -9,7 +9,7 @@ const linkTargetSchema = z.discriminatedUnion('kind', [
 const isForbiddenUrlCharacter = (character: string): boolean => {
   const code = character.codePointAt(0) ?? 0;
   if (code <= 32) return true;
-  return code === 127;
+  return code >= 127 && code <= 159;
 };
 
 /** A target captured at activation or when its context menu opens. */
@@ -53,8 +53,7 @@ export const visibleLinkText = (text: string): string => {
       while (index < text.length && (text.codePointAt(index) ?? 0) < 64) index += 1;
       continue;
     }
-    const code = text.codePointAt(index) ?? 0;
-    if (code > 31 && code !== 127) visible += character;
+    if (!/\p{Cc}/u.test(character)) visible += character;
   }
   return visible;
 };
@@ -72,5 +71,6 @@ export const linkTarget = (candidate: unknown): LinkTarget | null => {
   const url = validWebUrl(value.url);
   if (!url) return null;
   if (value.kind === 'plain') return {kind: 'plain', url};
-  return {kind: 'anchor', url, text: visibleLinkText(value.text)};
+  if (/\p{Cc}/u.test(value.text)) return null;
+  return {kind: 'anchor', url, text: value.text};
 };

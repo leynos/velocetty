@@ -60,32 +60,46 @@ const waitForOpenCount = (electron: ElectronApplication, count: number): Promise
   );
 
 /** Writes through the mounted xterm and returns a pointer inside its new link. */
-const writeTerminalLink = (page: Page, output: string): Promise<{x: number; y: number}> =>
-  page.evaluate(async (text) => {
-    type Fiber = {stateNode?: {term?: Terminal}; return?: Fiber};
-    type Core = {
-      screenElement: HTMLElement;
-      _renderService: {dimensions: {css: {cell: {width: number; height: number}}}};
-    };
-    const wrapper = document.querySelector('.term_wrapper');
-    if (!wrapper) throw new Error('Missing terminal wrapper');
-    const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$')) ?? '';
-    // SAFETY: React's fibre chain is traversed only until an xterm instance is found.
-    let fiber = Object.getOwnPropertyDescriptor(wrapper, key)?.value as Fiber | undefined;
-    const terminalChain: Fiber[] = [];
-    while (fiber) {
-      terminalChain.push(fiber);
-      fiber = fiber.return;
-    }
-    const terminal = terminalChain.map((node) => node.stateNode?.term).find((candidate) => candidate !== undefined);
-    if (!terminal) throw new Error('Missing mounted xterm instance');
-    await new Promise<void>((resolve) => terminal.write(`\r\n${text}`, resolve));
-    // SAFETY: xterm 5.3.0 owns the same core used by the version-checked hit adapter.
-    const core = (terminal as Terminal & {_core: Core})._core;
-    const rect = core.screenElement.getBoundingClientRect();
-    const cell = core._renderService.dimensions.css.cell;
-    return {x: rect.left + cell.width * 1.5, y: rect.top + (terminal.buffer.active.cursorY + 0.5) * cell.height};
-  }, output);
+const writeTerminalLink = (page: Page, output: string, pane = 0, select = false): Promise<{x: number; y: number}> =>
+  page
+    .locator('.term_wrapper')
+    .nth(pane)
+    .evaluate(
+      async (wrapper, {text, selectOther}) => {
+        type Fiber = {stateNode?: {term?: Terminal}; return?: Fiber};
+        type Core = {
+          screenElement: HTMLElement;
+          _renderService: {dimensions: {css: {cell: {width: number; height: number}}}};
+        };
+        const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$')) ?? '';
+        // SAFETY: React's fibre chain is traversed only until an xterm instance is found.
+        let fiber = Object.getOwnPropertyDescriptor(wrapper, key)?.value as Fiber | undefined;
+        const terminalChain: Fiber[] = [];
+        while (fiber) {
+          terminalChain.push(fiber);
+          fiber = fiber.return;
+        }
+        const terminal = terminalChain.map((node) => node.stateNode?.term).find((candidate) => candidate !== undefined);
+        if (!terminal) throw new Error('Missing mounted xterm instance');
+        if (selectOther) {
+          await new Promise<void>((resolve) => terminal.write('\r\nunrelated', resolve));
+        }
+        const buffer = terminal.buffer.active;
+        const previousRow = buffer.baseY + buffer.cursorY;
+        await new Promise<void>((resolve) => terminal.write(`\r\n${text}`, resolve));
+        if (selectOther) {
+          terminal.select(0, previousRow, 9);
+          terminal.options.rightClickSelectsWord = true;
+          Object.defineProperty(wrapper, 'readSelection', {value: () => terminal.getSelection(), configurable: true});
+        }
+        // SAFETY: xterm 5.3.0 owns the same core used by the version-checked hit adapter.
+        const core = (terminal as Terminal & {_core: Core})._core;
+        const rect = core.screenElement.getBoundingClientRect();
+        const cell = core._renderService.dimensions.css.cell;
+        return {x: rect.left + cell.width * 1.5, y: rect.top + (terminal.buffer.active.cursorY + 0.5) * cell.height};
+      },
+      {text: output, selectOther: select}
+    );
 
 const assertTerminalActions = async (app: ElectronApplication, page: Page, windows: number): Promise<void> => {
   await app.evaluate(() => {
@@ -145,6 +159,46 @@ const assertTerminalActions = async (app: ElectronApplication, page: Page, windo
   expect(await openedUrls(app)).toHaveLength(5);
 };
 
+const assertPaneTargets = async (app: ElectronApplication, page: Page) => {
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+d' : 'Control+Shift+d');
+  await page.locator('.term_wrapper .xterm-screen').nth(1).waitFor({state: 'visible', timeout: 10_000});
+  await app.evaluate(() => {
+    process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy URL';
+  });
+  for (const pane of [0, 1]) {
+    const url = `https://example.org/pane/${pane}`;
+    const wrapped = 'wrapped label '.repeat(20).trimEnd();
+    const point = await writeTerminalLink(page, `\u001B]8;;${url}\u0007${wrapped}\u001B]8;;\u0007`, pane, true);
+    await page.mouse.click(point.x, point.y, {button: 'right'});
+    await waitForCondition(
+      async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === url,
+      5000,
+      'Wrong split pane URL'
+    );
+    const selection = await page
+      .locator('.term_wrapper')
+      .nth(pane)
+      .evaluate((node) => {
+        const read = Object.getOwnPropertyDescriptor(node, 'readSelection')?.value;
+        return read?.();
+      });
+    expect(selection).toBe('unrelated');
+    await app.evaluate(() => {
+      process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy link text';
+    });
+    await page.mouse.click(point.x, point.y, {button: 'right'});
+    await waitForCondition(
+      async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === wrapped,
+      5000,
+      'Wrong wrapped label'
+    );
+    await app.evaluate(() => {
+      process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy URL';
+    });
+  }
+  expect(await openedUrls(app)).toHaveLength(5);
+};
+
 const assertInvalidAnchor = async (app: ElectronApplication, page: Page, location: string): Promise<void> => {
   await page.evaluate(() => {
     const invalid = document.createElement('a');
@@ -159,12 +213,7 @@ const assertInvalidAnchor = async (app: ElectronApplication, page: Page, locatio
   expect(page.url()).toBe(location);
 };
 
-const assertAnchorActions = async (
-  app: ElectronApplication,
-  page: Page,
-  location: string,
-  windows: number
-): Promise<void> => {
+const showAnchorWithSettings = async (page: Page) => {
   await page.evaluate(
     ({url, text}) => {
       const anchor = document.createElement('a');
@@ -176,6 +225,27 @@ const assertAnchorActions = async (
     },
     {url: destination, text: label}
   );
+  const preferences = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
+  const search = page.locator('input[type="search"]');
+  await waitForCondition(
+    async () => {
+      if (await search.isVisible()) return true;
+      await page.keyboard.press(preferences);
+      return false;
+    },
+    10_000,
+    'Settings did not open'
+  );
+  return search;
+};
+
+const assertAnchorActions = async (
+  app: ElectronApplication,
+  page: Page,
+  location: string,
+  windows: number
+): Promise<void> => {
+  const search = await showAnchorWithSettings(page);
   const anchor = page.locator('#e2e-external-anchor');
   await anchor.click();
   await waitForOpenCount(app, 1);
@@ -220,6 +290,8 @@ const assertAnchorActions = async (
   expect(app.windows()).toHaveLength(windows);
   expect(page.url()).toBe(location);
   await assertInvalidAnchor(app, page, location);
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+w' : 'Control+Shift+w');
+  await search.waitFor({state: 'hidden', timeout: 5000});
 };
 
 e2eTest(
@@ -241,6 +313,7 @@ e2eTest(
       const windows = app.windows().length;
       await assertAnchorActions(app, page, location, windows);
       await assertTerminalActions(app, page, windows);
+      await assertPaneTargets(app, page);
     } finally {
       await electron?.close();
       await environment.cleanup();

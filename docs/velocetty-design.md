@@ -687,6 +687,13 @@ when their label matches the destination. The label never supplies or replaces
 the destination. The menu is bound to the target under the pointer when it
 opens, including wrapped terminal lines, scrollback and split panes.[^prd]
 
+The xterm 5.3.0 hit adapter declines unknown provider layouts. Recheck the
+provider order and wrapped ranges when porting to #319 or #321. See the
+[developer guide](developers-guide.md#terminal-link-activation). The packaged
+main process uses `externalWebUrl` before `webUrl` canonicalizes a browser
+handoff. Copy preserves the original spelling. Property tests compare the
+independently packaged validator with the renderer policy.
+
 - `link.open` validates an absolute HTTP(S) destination at the privileged
   external-open boundary and launches the system browser once.
 - `link.copyUrl` copies the complete destination, including its case, query,
@@ -2324,7 +2331,8 @@ section, and
 - \[ ] 3.5. Ensure menus and buttons route through command dispatcher.
 
 - \[ ] 3.6. Add contextual URL actions for `Open` and `Copy URL`, plus
-  `Copy link text` for labelled anchors.
+  `Copy link text` for labelled anchors. Completion awaits roadmap task 4.3.2
+  and platform gesture checks.
 
 
 

@@ -10,7 +10,8 @@ test('only activated HTTP(S) destinations reach the browser once', () => {
     () => modifier,
     async (url) => {
       opened.push(url);
-    }
+    },
+    false
   );
   const plain = {button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false};
   activate(plain, 'https://example.org/');
@@ -37,7 +38,8 @@ test('the default accepts one ordinary click per plain or labelled destination',
     () => '',
     async (url) => {
       opened.push(url);
-    }
+    },
+    false
   );
   const click = {button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false};
   activate(click, 'http://example.org/plain');

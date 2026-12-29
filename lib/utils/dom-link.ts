@@ -1,5 +1,5 @@
 /** @file Extracts an explicit renderer anchor's destination and visible label. */
-import {linkTarget, type LinkTarget} from '@shared/types/links';
+import {linkTarget, visibleLinkText, type LinkTarget} from '@shared/types/links';
 
 /**
  * Resolves the nearest anchor without guessing a destination from its label.
@@ -13,9 +13,9 @@ export const anchorLinkTarget = (target: EventTarget | null): LinkTarget | null 
   return linkTarget({
     kind: 'anchor',
     url: anchor.getAttribute('href'),
-    // Rendered text omits hidden descendants; textContent supports DOM-only tests.
+    // An icon-only anchor can contain hidden text that must stay off the clipboard.
     // oxlint-disable-next-line unicorn/prefer-dom-node-text-content -- Link labels must match what users can see.
-    text: anchor.innerText || anchor.textContent || ''
+    text: visibleLinkText(anchor.innerText)
   });
 };
 

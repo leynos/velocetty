@@ -1,6 +1,7 @@
-/** @file Guards pointer-based terminal and renderer link resolution. */
+/** @file Verifies pinned xterm hit resolution and renderer anchor extraction. */
 import {afterEach, beforeEach, expect, test} from 'bun:test';
-import type {ILink, Terminal} from 'xterm';
+import type {IBufferRange, ILink, Terminal} from 'xterm';
+import xtermMetadata from 'xterm/package.json';
 import {validWebUrl} from '@shared/types/links';
 import {anchorLinkTarget} from '../../lib/utils/dom-link';
 import {resolveTerminalLink} from '../../lib/utils/xterm-link-hit';
@@ -9,23 +10,47 @@ import {setupHappyDom} from '../testUtils/happy-dom';
 const destination = 'https://example.org/a%2Fb?q=One#L42';
 let cleanupHappyDom: (() => void) | null = null;
 const terminalScreens = new WeakMap<Terminal, HTMLElement>();
+const disposableTerminals: Terminal[] = [];
 
 beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
 });
 
 afterEach(() => {
+  for (const terminal of disposableTerminals) terminal.dispose();
+  disposableTerminals.length = 0;
   cleanupHappyDom?.();
   cleanupHappyDom = null;
 });
 
-type Provider = {provideLinks: (row: number, callback: (links: ILink[]) => void) => void};
+type Provider = {provideLinks: (row: number, callback: (links: ILink[] | undefined) => void) => void};
+type TestTerminalCore = {
+  screenElement?: HTMLElement;
+  _mouseService?: {
+    getCoords: (event: MouseEvent, element: HTMLElement, cols: number, rows: number) => number[] | undefined;
+  };
+  linkifier2: {_linkProviders: Provider[]};
+};
+type TestTerminalWithCore = Terminal & {_core: TestTerminalCore};
 type TerminalFixture = {
-  providers: Provider[];
+  providers: readonly unknown[];
   column?: number;
   viewportY?: number;
   pointerRow?: number;
-  lines?: readonly string[];
+  coords?: number[];
+  lines?: readonly (string | undefined)[];
+  wrappedRows?: readonly number[];
+};
+
+const oscProvider = (provideLinks: Provider['provideLinks']): Provider =>
+  Object.assign({provideLinks}, {_bufferService: {}, _optionsService: {}, _oscLinkService: {}});
+
+const webProvider = (provideLinks: Provider['provideLinks']): Provider =>
+  Object.assign({provideLinks}, {_terminal: {}, _regex: {}, _handler: () => {}, _options: {}});
+
+const terminalCore = (terminal: Terminal): TestTerminalCore => {
+  // SAFETY: the real pinned xterm fixture creates `_core.linkifier2` and its provider list.
+  return (terminal as TestTerminalWithCore)._core;
 };
 
 const fixtureTerminal = ({
@@ -33,127 +58,205 @@ const fixtureTerminal = ({
   column = 2,
   viewportY = 0,
   pointerRow = 1,
-  lines = ['Build log ✓']
+  coords = [column, pointerRow],
+  lines = ['Build log ✓'],
+  wrappedRows = []
 }: TerminalFixture): Terminal => {
   const screen = document.createElement('div');
   const cell = document.createElement('span');
   screen.append(cell);
   document.body.append(screen);
+  const wrapped = new Set(wrappedRows);
   const fixture = {
     cols: 80,
     rows: 24,
     buffer: {
       active: {
+        length: lines.length,
         viewportY,
         getLine: (index: number) => {
           const text = lines.at(index);
           return text === undefined
             ? undefined
-            : {translateToString: (_trim: boolean, start: number, end: number) => text.slice(start, end)};
+            : {
+                isWrapped: wrapped.has(index + 1),
+                translateToString: (_trim: boolean, start: number, end: number) => text.slice(start, end)
+              };
         }
       }
     },
     _core: {
       screenElement: screen,
-      _mouseService: {getCoords: () => [column, pointerRow]},
+      _mouseService: {getCoords: () => coords},
       linkifier2: {_linkProviders: providers}
     }
   };
-  // SAFETY: this fixture supplies every terminal member the hit adapter reads.
+  // SAFETY: the fixture supplies the pinned private members read by the adapter.
   const terminal = Object.assign({} as Terminal, fixture);
   terminalScreens.set(terminal, screen);
   return terminal;
 };
 
-const link = (text: string): ILink => ({
-  text,
-  range: {start: {x: 1, y: 1}, end: {x: 11, y: 1}},
-  activate: () => {}
-});
+const defaultRange: IBufferRange = {
+  start: {x: 1, y: 1},
+  end: {x: 11, y: 1}
+};
 
-const eventFor = (terminal: Terminal): MouseEvent => {
+const link = (text: string, range: IBufferRange = defaultRange): ILink => ({text, range, activate: () => {}});
+
+const eventFor = (terminal: Terminal, insideScreen = true): MouseEvent => {
   const screen = terminalScreens.get(terminal);
-  const cell = screen?.firstChild;
-  if (!cell) throw new Error('Expected terminal cell fixture');
+  const target = insideScreen ? screen?.firstChild : document.body;
+  if (!target) throw new Error('Expected terminal event fixture');
   const event = new globalThis.window.MouseEvent('contextmenu', {bubbles: true});
-  cell.dispatchEvent(event);
+  target.dispatchEvent(event);
   return event;
 };
 
-test('OSC 8 destination wins over a URL-shaped label and preserves visible text', () => {
-  const osc = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([link(destination)])};
-  const plain = {
-    provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([link('https://wrong.example/')])
-  };
+const resolve = (terminal: Terminal, insideScreen = true) =>
+  resolveTerminalLink(terminal, eventFor(terminal, insideScreen));
+
+const createRealWrappedTerminal = async (): Promise<Terminal> => {
+  const [{Terminal: XtermTerminal}, {WebLinksAddon}] = await Promise.all([
+    import('xterm'),
+    import('xterm-addon-web-links')
+  ]);
+  const terminal = new XtermTerminal({cols: 8, rows: 4, scrollback: 20});
+  terminal.loadAddon(new WebLinksAddon(() => {}));
+  const screen = document.createElement('div');
+  const cell = document.createElement('span');
+  screen.append(cell);
+  document.body.append(screen);
+  const core = terminalCore(terminal);
+  core.screenElement = screen;
+  core._mouseService = {getCoords: () => [2, 2]};
+  terminalScreens.set(terminal, screen);
+  disposableTerminals.push(terminal);
+  await new Promise<void>((resolveWrite) => {
+    terminal.write(`\x1B]8;;${destination}\x1B\\Build log ✓\x1B]8;;\x1B\\`, resolveWrite);
+  });
+  return terminal;
+};
+
+test('a named OSC 8 anchor wins over a URL-shaped automatic hit', () => {
+  const osc = oscProvider((_row, callback) => callback([link(destination)]));
+  const plain = webProvider((_row, callback) => callback([link('https://wrong.example/')]));
   const terminal = fixtureTerminal({providers: [osc, plain]});
-  expect(resolveTerminalLink(terminal, eventFor(terminal))).toEqual({
-    kind: 'anchor',
-    url: destination,
-    text: 'Build log ✓'
+  expect(resolve(terminal)).toEqual({
+    kind: 'hit',
+    target: {kind: 'anchor', url: destination, text: 'Build log ✓'}
   });
 });
 
-test('plain link hit uses the pointer row in scrollback and never the selection', () => {
+test('a plain hit uses the supplied terminal pointer row in scrollback', () => {
   let requestedRow = 0;
-  const empty = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([])};
-  const plain = {
-    provideLinks: (row: number, callback: (links: ILink[]) => void) => {
-      requestedRow = row;
-      callback([{...link(destination), range: {start: {x: 1, y: 42}, end: {x: 30, y: 42}}}]);
-    }
-  };
+  const empty = oscProvider((_row, callback) => callback([]));
+  const plain = webProvider((row, callback) => {
+    requestedRow = row;
+    callback([link(destination, {start: {x: 1, y: 42}, end: {x: 30, y: 42}})]);
+  });
   const terminal = fixtureTerminal({providers: [empty, plain], viewportY: 41});
-  expect(resolveTerminalLink(terminal, eventFor(terminal))).toEqual({kind: 'plain', url: destination});
+  expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'plain', url: destination}});
   expect(requestedRow).toBe(42);
 });
 
-test('wrapped OSC 8 label joins its visible rows and pointer hit uses the second row', () => {
-  const osc = {
-    provideLinks: (_row: number, callback: (links: ILink[]) => void) =>
-      callback([{...link(destination), range: {start: {x: 1, y: 1}, end: {x: 5, y: 2}}}])
-  };
-  const plain = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([])};
-  const terminal = fixtureTerminal({providers: [osc, plain], pointerRow: 2, lines: ['Build ', 'log ✓']});
-  expect(resolveTerminalLink(terminal, eventFor(terminal))).toEqual({
-    kind: 'anchor',
-    url: destination,
-    text: 'Build log ✓'
+test('the pinned xterm OSC provider returns per-row ranges and the adapter joins a wrapped label', async () => {
+  const terminal = await createRealWrappedTerminal();
+  const provider = terminalCore(terminal).linkifier2._linkProviders[0];
+  const firstRow: ILink[] = [];
+  const secondRow: ILink[] = [];
+  provider.provideLinks(1, (links) => firstRow.push(...(links ?? [])));
+  provider.provideLinks(2, (links) => secondRow.push(...(links ?? [])));
+  expect(firstRow[0]?.range).toEqual({start: {x: 1, y: 1}, end: {x: 8, y: 1}});
+  expect(secondRow[0]?.range).toEqual({start: {x: 1, y: 2}, end: {x: 3, y: 2}});
+  expect(resolve(terminal)).toEqual({
+    kind: 'hit',
+    target: {kind: 'anchor', url: destination, text: 'Build log ✓'}
   });
 });
 
 test('a wrapped detected URL resolves from its continuation row', () => {
-  const empty = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([])};
-  const plain = {
-    provideLinks: (_row: number, callback: (links: ILink[]) => void) =>
-      callback([{...link(destination), range: {start: {x: 1, y: 1}, end: {x: 12, y: 2}}}])
-  };
+  const empty = oscProvider((_row, callback) => callback([]));
+  const plain = webProvider((_row, callback) =>
+    callback([link(destination, {start: {x: 1, y: 1}, end: {x: 12, y: 2}})])
+  );
   const terminal = fixtureTerminal({providers: [empty, plain], pointerRow: 2});
-  expect(resolveTerminalLink(terminal, eventFor(terminal))).toEqual({kind: 'plain', url: destination});
+  expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'plain', url: destination}});
 });
 
-test('hit resolution reads the pointed pane rather than another terminal', () => {
-  const empty = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([])};
-  const first = {
-    provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([link('https://first.example/')])
-  };
-  const second = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([link(destination)])};
-  fixtureTerminal({providers: [empty, first]});
-  const pointedPane = fixtureTerminal({providers: [empty, second]});
-  expect(resolveTerminalLink(pointedPane, eventFor(pointedPane))).toEqual({kind: 'plain', url: destination});
+test('provider layout mismatches are unavailable instead of silently misclassifying hits', () => {
+  const osc = oscProvider((_row, callback) => callback([link(destination)]));
+  const plain = webProvider((_row, callback) => callback([link('https://plain.example/')]));
+  const unknown: Provider = {provideLinks: (_row, callback) => callback([link(destination)])};
+  const extra = fixtureTerminal({providers: [osc, plain, plain]});
+  const reversed = fixtureTerminal({providers: [plain, osc]});
+  const replaced = fixtureTerminal({providers: [unknown, plain]});
+  expect(resolve(extra)).toEqual({kind: 'unavailable', reason: 'unknown-provider-layout'});
+  expect(resolve(reversed)).toEqual({kind: 'unavailable', reason: 'unknown-provider-layout'});
+  expect(resolve(replaced)).toEqual({kind: 'unavailable', reason: 'unknown-provider-layout'});
 });
 
-test('unknown provider layout and invalid destinations fail closed', () => {
-  const terminal = fixtureTerminal({providers: []});
-  expect(resolveTerminalLink(terminal, eventFor(terminal))).toBeNull();
-  const unresolved = {provideLinks: () => {}};
-  const plain = {provideLinks: (_row: number, callback: (links: ILink[]) => void) => callback([link(destination)])};
-  const unresolvedTerminal = fixtureTerminal({providers: [unresolved, plain]});
-  expect(resolveTerminalLink(unresolvedTerminal, eventFor(unresolvedTerminal))).toBeNull();
-  expect(validWebUrl('file:///private')).toBeNull();
-  expect(validWebUrl('https://example.org/a%2Fb?q=One#L42')).toBe(destination);
+test('an unsupported xterm version is unavailable even when the hit context is valid', () => {
+  const osc = oscProvider((_row, callback) => callback([link(destination)]));
+  const plain = webProvider((_row, callback) => callback([]));
+  const terminal = fixtureTerminal({providers: [osc, plain]});
+  // SAFETY: both imports share this mutable JSON object; restore its version before returning.
+  const metadata = xtermMetadata as {version: string};
+  const pinnedVersion = metadata.version;
+  metadata.version = '5.4.0';
+  try {
+    expect(resolve(terminal)).toEqual({kind: 'unavailable', reason: 'unsupported-xterm-version'});
+  } finally {
+    metadata.version = pinnedVersion;
+  }
+  expect(resolve(terminal)).toEqual({
+    kind: 'hit',
+    target: {kind: 'anchor', url: destination, text: 'Build log ✓'}
+  });
 });
 
-test('renderer anchor uses href rather than its URL-shaped label', () => {
+test('a missing hit is distinct from provider failures', () => {
+  const empty = fixtureTerminal({
+    providers: [oscProvider((_row, callback) => callback([])), webProvider((_row, callback) => callback([]))]
+  });
+  const unresolved = fixtureTerminal({
+    providers: [oscProvider(() => {}), webProvider((_row, callback) => callback([link(destination)]))]
+  });
+  const throwing = fixtureTerminal({
+    providers: [
+      oscProvider(() => {
+        throw new Error('synthetic provider failure');
+      }),
+      webProvider((_row, callback) => callback([]))
+    ]
+  });
+  expect(resolve(empty)).toEqual({kind: 'none'});
+  expect(resolve(unresolved)).toEqual({kind: 'unavailable', reason: 'provider-did-not-reply'});
+  expect(resolve(throwing)).toEqual({kind: 'unavailable', reason: 'provider-threw'});
+});
+
+test('invalid pointer contexts report why the adapter is unavailable', () => {
+  const osc = oscProvider((_row, callback) => callback([]));
+  const plain = webProvider((_row, callback) => callback([]));
+  const terminal = fixtureTerminal({providers: [osc, plain], coords: [81, 1]});
+  const outside = fixtureTerminal({providers: [osc, plain]});
+  expect(resolve(terminal)).toEqual({kind: 'unavailable', reason: 'invalid-pointer-coordinates'});
+  expect(resolve(outside, false)).toEqual({kind: 'unavailable', reason: 'outside-terminal-screen'});
+});
+
+test('wrapped label recovery fails closed when its previous buffer line is missing', () => {
+  const osc = oscProvider((_row, callback) => callback([link(destination, {start: {x: 1, y: 2}, end: {x: 3, y: 2}})]));
+  const plain = webProvider((_row, callback) => callback([]));
+  const terminal = fixtureTerminal({
+    providers: [osc, plain],
+    pointerRow: 2,
+    lines: [undefined, 'g ✓'],
+    wrappedRows: [2]
+  });
+  expect(resolve(terminal)).toEqual({kind: 'unavailable', reason: 'missing-buffer-line'});
+});
+
+test('renderer anchors use href rather than a URL-shaped visible label', () => {
   const anchor = document.createElement('a');
   anchor.href = destination;
   anchor.innerHTML = '<span>https://wrong.example/</span>';
@@ -163,4 +266,6 @@ test('renderer anchor uses href rather than its URL-shaped label', () => {
     url: destination,
     text: 'https://wrong.example/'
   });
+  expect(validWebUrl('file:///private')).toBeNull();
+  expect(validWebUrl('https://example.org/a%2Fb?q=One#L42')).toBe(destination);
 });

@@ -15,7 +15,7 @@ const linkTargetSchema = z.discriminatedUnion('kind', [
 const isForbiddenUrlCharacter = (character: string): boolean => {
   const code = character.codePointAt(0) ?? 0;
   if (code <= 32) return true;
-  return code === 127;
+  return code >= 127 && code <= 159;
 };
 
 /**
@@ -47,7 +47,7 @@ export const externalLinkTarget = (candidate: unknown): LinkTarget | null => {
   if (!url) return null;
   if (value.kind === 'plain') return {kind: 'plain', url};
   const text = value.text;
-  if ([...text].some((character) => (character.codePointAt(0) ?? 0) <= 31 || character.codePointAt(0) === 127)) {
+  if (/\p{Cc}/u.test(text)) {
     return null;
   }
   return {kind: 'anchor', url, text};

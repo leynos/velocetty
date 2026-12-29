@@ -308,10 +308,10 @@ Scope notes:
   - [ ] Audit existing menu entries for command coverage.
   - [ ] Success criteria: no UI action bypasses the dispatcher.
 - [ ] 4.3.3. Add contextual link menus with `Open`, `Copy URL`, and labelled
-  anchors' `Copy link text`. Requires 4.1.1 and 4.3.2. See
-  [velocetty-design.md](velocetty-design.md) §URL context menus and
-  [PRD](velocetty-product-requirements-document.md) §Command system and
-  keybinding management.
+  anchors' `Copy link text`. Completion awaits 4.1.1, 4.3.2 and native gesture
+  checks. See [velocetty-design.md](velocetty-design.md) §URL context menus and
+  [PRD](velocetty-product-requirements-document.md)
+  §Command system and keybinding management.
   - [ ] Resolve HTTP(S) URLs and explicit anchors under the pointer in terminal
     panes and renderer surfaces, independent of selection.
   - [ ] Route `Open`, `Copy URL`, and labelled anchors' `Copy link text` through

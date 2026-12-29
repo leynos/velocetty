@@ -10,7 +10,6 @@ import './tailwind.css';
 import {webFrame} from 'electron';
 import {asSessionId} from '@shared/types/common';
 import {asCommandId} from '@shared/types/commands';
-import {validWebUrl} from '@shared/types/links';
 
 import {OutputRegistry} from './utils/output-registry';
 import {OutputWriteDiagnostics} from './utils/output-write-diagnostics';
@@ -44,8 +43,7 @@ import {CommandDispatcherProvider} from './command-dispatch/inbound/command-disp
 import HyperContainer from './containers/hyper';
 import rpc from './rpc';
 import {transport} from './transport';
-import {anchorLinkTarget, nearestAnchor} from './utils/dom-link';
-import {isPrimaryLinkActivation} from './utils/web-link';
+import {bindAnchorLinks} from './utils/anchor-link-activation';
 import configureStore from './store/configure-store';
 import * as settingsTabActions from './actions/tab-strip';
 import * as config from './utils/config';
@@ -148,49 +146,20 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
         }
       });
 
-      transport.on('invoke link command', (command) => {
-        void bundle.dispatcher
-          .invoke({id: asCommandId(command.id), args: command.args, source: 'menu'}, undefined, {
+      const disposeLinks = bindAnchorLinks({
+        document,
+        isMac: process.platform === 'darwin',
+        invoke: (command, source) =>
+          bundle.dispatcher.invoke({id: asCommandId(command.id), args: command.args, source}, undefined, {
             triggerEvent: undefined
-          })
-          .then((result) => {
-            if (result.status === 'error') {
-              store.dispatch(addNotificationMessage({text: 'Unable to complete link action'}));
-            }
-          });
+          }),
+        subscribe: (handle) => {
+          transport.on('invoke link command', handle);
+          return () => transport.off('invoke link command', handle);
+        },
+        menu: (link, selection) => transport.emit('open context menu', {selection, link}),
+        notify: () => store.dispatch(addNotificationMessage({text: 'Unable to complete link action'}))
       });
-
-      document.addEventListener(
-        'click',
-        (event) => {
-          if (!isPrimaryLinkActivation(event)) return;
-          const anchor = nearestAnchor(event.target);
-          if (!anchor) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const target = anchorLinkTarget(event.target);
-          if (!target || !validWebUrl(target.url)) return;
-          void bundle.dispatcher.invoke(
-            {id: asCommandId('link.open'), args: {url: target.url}, source: 'ui'},
-            undefined,
-            {
-              triggerEvent: undefined
-            }
-          );
-        },
-        true
-      );
-      document.addEventListener(
-        'contextmenu',
-        (event) => {
-          const target = anchorLinkTarget(event.target);
-          if (!target) return;
-          event.preventDefault();
-          event.stopPropagation();
-          transport.emit('open context menu', {selection: globalThis.getSelection()?.toString() ?? '', link: target});
-        },
-        true
-      );
 
       const root = createRoot(mountElement);
       root.render(
@@ -203,7 +172,12 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
         </Provider>
       );
 
-      return root;
+      return {
+        unmount: () => {
+          disposeLinks();
+          root.unmount();
+        }
+      };
     },
     platform: process.platform,
     plugins,
