@@ -1,5 +1,6 @@
 /** @file Compare generated DECSTBM operations against xterm and an independent row model. */
 import {expect, test} from 'bun:test';
+import {strictEqual} from 'node:assert';
 import fc from 'fast-check';
 import type {Terminal} from 'xterm';
 import {geometry, compareFrame, stressSeed} from '../replay/scrolling-region/oracle';
@@ -52,7 +53,12 @@ function shiftRows(rows: string[], top: number, bottom: number, up: boolean) {
   rows.splice(up ? bottom : top, 0, '');
 }
 
-async function exercise(term: Terminal, {top, bottom}: {top: number; bottom: number}, sequence: Action[]) {
+async function exercise(
+  term: Terminal,
+  {top, bottom}: {top: number; bottom: number},
+  sequence: Action[],
+  readRows = visibleRows
+) {
   term.reset();
   const rows = Array.from({length: geometry.rows}, (_, i) => `R${i}`);
   const guardRows = rows.map((_, i) => i).filter((i) => i < top || i > bottom);
@@ -60,12 +66,12 @@ async function exercise(term: Terminal, {top, bottom}: {top: number; bottom: num
   await write(term, `${labels + csi + (top + 1)};${bottom + 1}r`);
   const model: Model = {origin: false, storedRows: [], rows, top, bottom};
   for (const action of sequence) {
-    const before = visibleRows(term);
+    const before = readRows(term);
     const {move, row} = advance(model, action);
     await write(term, move + commands[action]);
     const buffer = term.buffer.active;
-    const actual = visibleRows(term);
-    for (const guard of guardRows) expect(actual[guard]).toBe(before[guard]);
+    const actual = readRows(term);
+    for (const guard of guardRows) strictEqual(actual[guard], before[guard], `Guard row ${guard + 1} changed`);
     expect(
       compareFrame(
         {
@@ -89,7 +95,7 @@ async function exercise(term: Terminal, {top, bottom}: {top: number; bottom: num
   }
 }
 
-test('scrolling preserves every guard after each operation (seed 9600, default 200 runs)', async () => {
+async function withTerminal(run: (term: Terminal) => Promise<void>) {
   const cleanup = await setupHappyDom();
   const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
@@ -97,10 +103,7 @@ test('scrolling preserves every guard after each operation (seed 9600, default 2
     const {Terminal} = await import('xterm');
     const term = new Terminal({cols: geometry.columns, rows: geometry.rows, allowProposedApi: true});
     try {
-      await fc.assert(
-        fc.asyncProperty(regions, actions, (region, sequence) => exercise(term, region, sequence)),
-        {seed: stressSeed, numRuns: fastCheckRunCount()}
-      );
+      await run(term);
     } finally {
       term.dispose();
     }
@@ -109,4 +112,25 @@ test('scrolling preserves every guard after each operation (seed 9600, default 2
     else Reflect.deleteProperty(globalThis, 'self');
     cleanup();
   }
+}
+
+test('the in-loop guard check catches a stale first row before comparing the whole frame', async () => {
+  await withTerminal(async (term) => {
+    let reads = 0;
+    const stale = (terminal: Terminal) => {
+      const rows = visibleRows(terminal);
+      if (++reads === 2) rows[0] = 'stale';
+      return rows;
+    };
+    await expect(exercise(term, {top: 1, bottom: 6}, ['index'], stale)).rejects.toThrow('Guard row 1 changed');
+  });
+});
+
+test('scrolling preserves every guard after each operation (seed 9600, default 200 runs)', async () => {
+  await withTerminal(async (term) => {
+    await fc.assert(
+      fc.asyncProperty(regions, actions, (region, sequence) => exercise(term, region, sequence)),
+      {seed: stressSeed, numRuns: fastCheckRunCount()}
+    );
+  });
 }, 60_000);

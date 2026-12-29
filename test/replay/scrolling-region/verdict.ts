@@ -1,6 +1,7 @@
 /** @file Assemble snapshot, pixel and byte differences before any evidence is written. */
 import {createHash} from 'node:crypto';
-import {attributeDifferences, compareCheckpoint, observedFrame, type Snapshot} from './checkpoint';
+import {attributeDifferences} from './attributes';
+import {compareCheckpoint, observedFrame, type Snapshot} from './checkpoint';
 import {geometry, type TraceStep} from './oracle';
 import {PictureError, type VisualRows} from './pixels';
 

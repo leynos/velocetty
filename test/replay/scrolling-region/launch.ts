@@ -1,34 +1,43 @@
 /** @file Own Electron startup, version detection and disposal for one scrolling-region run. */
-import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {_electron, type Page} from 'playwright';
-import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/electron-e2e-helpers';
-import {liveContexts} from '../contexts';
-import {installProbe} from '../probe';
+import type {_electron} from 'playwright';
+import type {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
-import {fileChannel, fileExists} from './channel';
-import {geometry} from './oracle';
-import {runReport} from './report';
+import type {ReportOptions, runReport} from './report';
 import type {BuildIdentity} from './evidence';
 
-async function rendererBackend(page: Page): Promise<'webgl' | 'canvas' | 'dom'> {
-  if ((await liveContexts(page)) > 0) return 'webgl';
-  return (await page.locator('.term_active .xterm-rows').count()) > 0 ? 'dom' : 'canvas';
+type Profile = Pick<
+  Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>,
+  'seedFile' | 'velocettyConfigDir' | 'tempHome' | 'env' | 'cleanup'
+>;
+type LaunchPorts<P> = Readonly<{
+  createEnvironment: () => Promise<Profile>;
+  launch: (
+    options: Parameters<typeof _electron.launch>[0]
+  ) => Promise<{firstWindow: () => Promise<P>; close: () => Promise<void>}>;
+  ready: (page: P, timeout: number) => Promise<void>;
+  backend: (page: P) => Promise<RegionRun['requestedRenderer']>;
+  readVersion: (root: string, manifest: string) => Promise<string>;
+  exists: (name: string) => Promise<boolean>;
+  install: (page: P) => Promise<() => Promise<void>>;
+  report: (page: P, home: string, options: ReportOptions) => ReturnType<typeof runReport>;
+}>;
+
+/** Example: count populated DOM rows only when there is no live WebGL context. */
+export async function rendererBackend(
+  contexts: () => Promise<number>,
+  rows: () => Promise<number>
+): Promise<RegionRun['requestedRenderer']> {
+  if ((await contexts()) > 0) return 'webgl';
+  return (await rows()) > 0 ? 'dom' : 'canvas';
 }
 
-async function dependencyVersion(buildRoot: string, packagePath: string) {
-  const contents = await readFile(path.join(buildRoot, packagePath), 'utf8');
-  // SAFETY: These paths name installed package manifests, each of which has a version string.
-  const metadata = JSON.parse(contents) as {version: string};
-  return metadata.version;
-}
-
-async function xtermVersionPath(buildRoot: string) {
+async function xtermVersionPath(buildRoot: string, fileExists: (name: string) => Promise<boolean>) {
   const scoped = 'node_modules/@xterm/xterm/package.json';
   return (await fileExists(path.join(buildRoot, scoped))) ? scoped : 'node_modules/xterm/package.json';
 }
 
-type RegionRun = Readonly<{
+export type RegionRun = Readonly<{
   destination: string;
   buildRoot: string;
   requestedRenderer: 'webgl' | 'canvas' | 'dom';
@@ -36,10 +45,7 @@ type RegionRun = Readonly<{
   gpuFlags: readonly string[];
 }>;
 
-async function seedProfile(
-  profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>,
-  requestedRenderer: RegionRun['requestedRenderer']
-) {
+async function seedProfile(profile: Profile, requestedRenderer: RegionRun['requestedRenderer']) {
   await profile.seedFile({
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
@@ -60,12 +66,15 @@ async function seedProfile(
 }
 
 /** Example: the CLI passes a fresh evidence directory and a prebuilt, read-only application root. */
-export async function runScrollingRegion({destination, buildRoot, requestedRenderer, isStress, gpuFlags}: RegionRun) {
-  const profile = await createIsolatedE2EEnvironment();
-  let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
+export async function runScrollingRegion<P>(
+  {destination, buildRoot, requestedRenderer, isStress, gpuFlags}: RegionRun,
+  ports: LaunchPorts<P>
+) {
+  const profile = await ports.createEnvironment();
+  let app: Awaited<ReturnType<typeof ports.launch>> | undefined;
   try {
     await seedProfile(profile, requestedRenderer);
-    app = await _electron.launch({
+    app = await ports.launch({
       executablePath: path.join(buildRoot, 'node_modules/electron/dist/electron'),
       cwd: buildRoot,
       args: [
@@ -77,25 +86,25 @@ export async function runScrollingRegion({destination, buildRoot, requestedRende
       env: {...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'}
     });
     const page = await app.firstWindow();
-    await waitForRendererReady(page, 45_000);
+    await ports.ready(page, 45_000);
     await waitForCondition(
-      async () => (await rendererBackend(page)) === requestedRenderer,
+      async () => (await ports.backend(page)) === requestedRenderer,
       10_000,
       `Renderer did not become ${requestedRenderer}`
     );
-    const backend = await rendererBackend(page);
+    const backend = await ports.backend(page);
     if (backend !== requestedRenderer) throw new Error(`Requested ${requestedRenderer}, actual backend ${backend}`);
-    const versionPath = await xtermVersionPath(buildRoot);
+    const versionPath = await xtermVersionPath(buildRoot, ports.exists);
     const build: BuildIdentity = {
       buildRoot,
       requestedRenderer,
       backend,
-      xterm: await dependencyVersion(buildRoot, versionPath),
-      electron: await dependencyVersion(buildRoot, 'node_modules/electron/package.json')
+      xterm: await ports.readVersion(buildRoot, versionPath),
+      electron: await ports.readVersion(buildRoot, 'node_modules/electron/package.json')
     };
-    const uninstall = await installProbe(page, geometry);
+    const uninstall = await ports.install(page);
     try {
-      return await runReport({page, channel: fileChannel(profile.tempHome), build, destination, isStress});
+      return await ports.report(page, profile.tempHome, {build, destination, isStress});
     } finally {
       await uninstall();
     }

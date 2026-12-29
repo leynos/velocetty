@@ -2341,10 +2341,13 @@ already exist.
 
 ### Scrolling-region replay harness
 
-Run `bun run test:scrolling-region` for the unit and generated cases. The
-manual Electron comparison needs `xvfb-run`, Bash, the `C.UTF-8` locale, DejaVu
-Sans Mono and a built `dist/app/e2e-entry.mjs` with its matching Electron and
-native PTY module. Use an expiring scratch directory for the evidence.
+In a clean checkout, run `bun install --frozen-lockfile` from the repository
+root with development dependencies enabled. This installs Happy DOM and its
+locked `whatwg-mimetype` dependency for the generated xterm cases. Then run
+`bun run test:scrolling-region` for the unit and generated cases. The manual
+Electron comparison needs `xvfb-run`, Bash, the `C.UTF-8` locale, DejaVu Sans
+Mono and a built `dist/app/e2e-entry.mjs` with its matching Electron and native
+PTY module. Use an expiring scratch directory for the evidence.
 
 The [pinned baseline](baud-to-the-bone-baseline.md) starts at
 `test/replay/run.ts`. Its helpers live under `test/replay/`:

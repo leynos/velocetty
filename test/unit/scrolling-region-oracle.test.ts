@@ -72,3 +72,32 @@ test('the stored TOP guard must survive even with correct visible rows and scrol
     expect(compareFrame(expected, {...expected, storedRows})).toContain('stored scrollback rows differ');
   }
 });
+
+test('every checkpoint pins the cursor and the protected rows independently of the input digest', () => {
+  const outer = [0, 7];
+  const inner = [0, 1, 5, 6, 7];
+  expect(steps.map(({id, expected}) => [id, expected.cursor, expected.guardRows])).toEqual([
+    ['outer-setup', [0, 1], outer],
+    ['outer-ind', [0, 6], outer],
+    ['outer-ri', [0, 1], outer],
+    ['outer-il', [0, 3], outer],
+    ['outer-dl', [0, 4], outer],
+    ['outer-scroll-up', [0, 4], outer],
+    ['outer-scroll-down', [0, 4], outer],
+    ['inner-setup', [0, 2], inner],
+    ['inner-ind', [0, 4], inner],
+    ['inner-ri', [0, 2], inner],
+    ['dec-graphics', [4, 2], inner],
+    ['restore-full-screen', [0, 0], outer],
+    ['next-full-screen-scroll', [0, 7], []]
+  ]);
+});
+
+test('frame diagnostics identify isolated cursor, scrollback and attribute discrepancies', () => {
+  const expected = frame('outer-ind');
+  expect(compareFrame(expected, expected)).toEqual([]);
+  expect(compareFrame(expected, {...expected, cursor: [3, 6]})).toEqual(['cursor: 0,6 != 3,6']);
+  expect(compareFrame(expected, {...expected, cursor: [0, 4]})).toEqual(['cursor: 0,6 != 0,4']);
+  expect(compareFrame(expected, {...expected, scrollback: 1})).toEqual(['scrollback: 0 != 1']);
+  expect(compareFrame(expected, {...expected, redBoldRow: null})).toEqual(['red bold row: 1 != null']);
+});

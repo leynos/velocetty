@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {failureReport, writeCycle, ReplayMismatch} from '../replay/scrolling-region/evidence';
 import {inkRows, measurePicture} from '../replay/scrolling-region/pixels';
 import {buildScrollingRegionTrace, geometry} from '../replay/scrolling-region/oracle';
+import {runCycle} from '../replay/scrolling-region/runner';
 import {observeCheckpoint, replay, verdict} from '../replay/scrolling-region/verdict';
 
 const steps = buildScrollingRegionTrace();
@@ -233,4 +234,65 @@ test('a terminal snapshot failure cannot suppress an independent guard compariso
     observationErrors: ['Terminal snapshot: Error: no buffer']
   });
   expect(result.picture).toEqual(input.png);
+});
+
+test('matching guard hashes carry the baseline and measured spacing into the next checkpoint', async () => {
+  const input = reading();
+  const result = await replay([setupStep, step, {...step, id: 'later'}], async (current, metrics) => {
+    expect(metrics).toBe(current.baseline ? undefined : input.visual.metrics);
+    return input;
+  });
+  expect(result.error).toBeUndefined();
+  expect(result.captures.map(({checkpoint}) => [checkpoint.id, checkpoint.differences])).toEqual([
+    [setupStep.id, []],
+    [step.id, []],
+    ['later', []]
+  ]);
+});
+
+test('cycle reads a snapshot without mutating it even when picture decoding fails', async () => {
+  const input = reading();
+  const original = structuredClone(input.state);
+  const events: string[] = [];
+  const record = async (label: string) => {
+    events.push(label);
+  };
+  const unexpected = async () => {
+    await record('unexpected handshake');
+    throw new Error('unexpected handshake');
+  };
+  const result = await runCycle(
+    {
+      reset: () => record('reset'),
+      settle: () => record('settle'),
+      delivery: {
+        handshake: unexpected,
+        deliver: unexpected,
+        deliverChunks: async () => {
+          await record('deliver');
+          return input.delivered;
+        }
+      },
+      snapshot: async () => {
+        await record('snapshot');
+        return Object.freeze(input.state);
+      },
+      capture: {
+        captureScreen: async () => {
+          await record('capture');
+          return input.png;
+        },
+        decode: async () => {
+          await record('decode');
+          throw new Error('bad PNG');
+        }
+      }
+    },
+    -1
+  );
+  expect(events).toEqual(['reset', 'deliver', 'settle', 'snapshot', 'capture', 'decode']);
+  expect(input.state).toEqual(original);
+  expect(result.captures[0].checkpoint.actual?.storedRows).toEqual(['TOP']);
+  expect(result.captures[0].png).toEqual(input.png);
+  expect(result.error).toBeInstanceOf(Error);
 });

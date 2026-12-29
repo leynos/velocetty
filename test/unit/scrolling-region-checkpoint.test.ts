@@ -5,12 +5,8 @@
 import {guardHashes, scaledScreen, inkGroups, measureVisualRows} from '../replay/scrolling-region/pixels';
 import {expect, test} from 'bun:test';
 import {buildScrollingRegionTrace, geometry} from '../replay/scrolling-region/oracle';
-import {
-  attributeDifferences,
-  changedGuards,
-  compareCheckpoint,
-  observedFrame
-} from '../replay/scrolling-region/checkpoint';
+import {attributeDifferences} from '../replay/scrolling-region/attributes';
+import {changedGuards, compareCheckpoint, observedFrame} from '../replay/scrolling-region/checkpoint';
 
 const setup = buildScrollingRegionTrace()[0];
 const reference = {0: 'unchanged', 7: 'bottom'};
