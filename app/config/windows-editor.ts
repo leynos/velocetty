@@ -1,4 +1,11 @@
-/** @file Launch the Windows configuration editor without shell or PATH lookup. */
+/**
+ * @file Launch Windows config editing through a trusted system executable.
+ *
+ * Resolve `SystemRoot` and run its `System32\\notepad.exe` with the config path
+ * as one literal argument. This avoids shell parsing and PATH lookup (CWE-426).
+ * `app/config/open.ts` delegates the Windows fallback here; the composition
+ * root in `app/start.ts` wires `openConfig` into the command table.
+ */
 import {type ChildProcess, execFile} from 'node:child_process';
 import {isString} from '../utils/runtime-guards';
 import path from 'node:path';

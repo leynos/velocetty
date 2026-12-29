@@ -1,4 +1,10 @@
-/** @file Track config editor results for the Settings surface. */
+/**
+ * @file Track config-editor results for the Settings container.
+ *
+ * `useEditorResult` subscribes to the `config editor result` transport event
+ * consumed by `lib/containers/settings.tsx`. It keeps a dismissible local
+ * result independent of global notifications and clears it on a new request.
+ */
 import {useEffect, useState} from 'react';
 
 export type ConfigEditorResultTransport = Readonly<{

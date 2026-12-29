@@ -1,4 +1,10 @@
-/** @file Opens the config file with platform-specific fallbacks. */
+/**
+ * @file Open the config file with platform-specific editor fallbacks.
+ *
+ * Select the associated editor or the Windows Notepad fallback here. Windows
+ * launches delegate to `app/config/windows-editor.ts` through `launchEditor`;
+ * the composition root exposes `openConfig` through the application commands.
+ */
 
 import {shell} from 'electron';
 

@@ -1,4 +1,11 @@
-/** @file Route editor results to their requester while preserving focus-based commands. */
+/**
+ * @file Bind renderer command channels to the application dispatcher.
+ *
+ * `bindRendererCommands` listens on each window's RPC `command` channel and
+ * forwards requests through `CommandDispatcher` from `app/commands.ts`. It
+ * preserves the focused window for ordinary commands and the original
+ * requester for config-editor result delivery.
+ */
 import type {BrowserWindow} from 'electron';
 import type {CommandDispatcher} from '../commands';
 import {asCommandId} from '../utils/shared-ids';
