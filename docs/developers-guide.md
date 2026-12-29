@@ -2218,6 +2218,20 @@ one selects policy while the other creates the actual configuration object.
 Unit tests share the real `WebGLContextPool` through
 `test/testUtils/pool-environment.ts`.
 
+The replay modules under `test/replay/` divide responsibilities as follows.
+
+- Use `pool-descriptor-patch.ts` for temporary instrumentation.
+  `createDescriptorPatcher` returns a patcher whose single-use restorer
+  reinstates the original descriptor or removes an injected own property.
+  Playwright serializes commands, so `withDescriptorPatcher` passes the
+  page-side handle to `pool-acquisition.ts`, `pool-commands.ts`,
+  `pool-cleanup.ts` and `pool-recency.ts`.
+- `pool-mounted.ts` describes mounted panes. `pool-driver.ts` identifies
+  the active WebGL context without allocating another slot. Inspect
+  `pool-retry.ts` for retry transitions in `pool-scenario.ts`.
+- `pool-probe.ts` supplies observations. `pool-checks.ts` and
+  `pool-verification.ts` test the invariants recorded by `pool-report.ts`.
+
 Check the timing of these transitions separately.
 
 - Use `test/replay/pool-acquisition.ts` to observe the first successful WebGL
