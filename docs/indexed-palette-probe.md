@@ -46,10 +46,14 @@ Replay `palette.ansi` to reproduce the image and palette updates. Use the
 driver for the subsequent pane and reset checks.
 
 The probe finds the horizontal grid origin from the fixed true-colour control
-in the screenshot. The first three samples must change from green (0, 215,
-135) to red (204, 34, 51) and blue (34, 85, 204). The last two must stay
-black and (16, 32, 48). A captured stale green image must fail even when all
-cell indices, modes, attributes and text match.
+in the screenshot. For each capture, it multiplies the full mounted screen
+width by the device pixel ratio, divides by the terminal column count and
+rounds to the nearest device pixel. The reading records this independent
+`cellWidth`. If the colour strip is truncated, the probe reports
+`control-clipped` before sampling any cell centres. The first three samples
+must change from green (0, 215, 135) to red (204, 34, 51) and blue (34, 85,
+204). The last two must stay black and (16, 32, 48). A captured stale green
+image must fail even when all cell indices, modes, attributes and text match.
 
 With one WebGL slot, the second split must acquire WebGL. The Canvas and DOM
 cases switch tabs instead. The other terminal must still show the original

@@ -36,7 +36,12 @@ async function readCells(handle: TerminalHandle) {
         cell.isBgRGB()
       ];
     });
-    return cells;
+    // The screenshot can be cropped. Measure the entire mounted surface
+    // independently, in device pixels, for this pane and this capture.
+    const screen = term.element?.querySelector('.xterm-screen');
+    if (!screen) throw new Error('Missing palette screen');
+    const cellWidth = Math.round((screen.getBoundingClientRect().width * devicePixelRatio) / term.cols);
+    return {cells, cellWidth};
   });
 }
 

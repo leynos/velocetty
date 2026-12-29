@@ -2257,11 +2257,13 @@ actual renderers. Software WebGL uses SwiftShader.
   evidence storage. Each checkpoint uses `paintAndRecordCheckpoint` to paint
   the input, journal the raw capture before decoding and save the reading. The
   restore poll sends no terminal input.
-- `recordPaletteRestore` in `palette-restore.ts` records successive images
-  without recovery writes. It retains classified samples in the report even if
-  a subsequent capture or file write fails. `requireStableRestore` rejects a
-  missing or unstable final pair. Inspect `palette.json` and checkpoint images
-  for pane isolation and return timing.
+- In `palette-restore.ts`, `compareRestore` classifies a reading without
+  writing files. `pollPaletteRestore` applies the deadline through
+  `filmstrip-capture.ts`. The `recordPaletteRestore` adapter in
+  `palette-evidence.ts` journals each sample. If a capture or file write fails,
+  `InterruptedRestore` carries the partial readings into `palette.json`.
+  `requireStableRestore` rejects a missing or unstable final pair. Inspect
+  `palette.json` and checkpoint images for pane isolation and return timing.
 
 ### Synchronized update probe
 

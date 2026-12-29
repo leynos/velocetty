@@ -3,6 +3,7 @@
  * The restore poll uses the final ST frame and never sends terminal input.
  */
 import assert from 'node:assert/strict';
+import {InterruptedRestore, type recordPaletteRestore} from './palette-evidence';
 import {image, frames, reset} from './palette-input';
 import {
   verifyPalette,
@@ -13,12 +14,7 @@ import {
   type Reading,
   type JournalledCapture
 } from './palette-policy';
-import {
-  requireStableRestore,
-  type RestoreSample,
-  type RecordedRestoration,
-  type recordPaletteRestore
-} from './palette-restore';
+import {requireStableRestore, type RestoreSample, type RecordedRestoration} from './palette-restore';
 
 type Evidence = {
   reference?: Frame;
@@ -75,7 +71,6 @@ async function checkReturn(ports: PalettePorts, evidence: Evidence, reference: F
   assert.ok(expected, 'Missing ST palette checkpoint');
   const observation = await ports.recordRestore(ports.captureAndJournal, expected, {
     startedAtMs: ports.now(),
-    sink: evidence.restoration,
     persist: ports.persist
   });
   evidence.restoration = observation;
@@ -97,6 +92,7 @@ export async function replayPalette(ports: PalettePorts, passes: number) {
     const reference = await animate(ports, evidence, passes);
     await checkReturn(ports, evidence, reference);
   } catch (error) {
+    if (error instanceof InterruptedRestore) evidence.restoration = {interrupted: true, samples: error.samples};
     if (error instanceof MissingControl) evidence.samplingFailure = error.reading;
     throw error;
   } finally {

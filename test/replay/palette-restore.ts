@@ -1,12 +1,17 @@
-/** @file Classify each returning palette frame and retain the partial poll if capture or persistence fails. */
+/**
+ * @file Compare returning palette frames and apply the stability deadline through filmstrip-capture.
+ * A capture port supplies classified readings. The poll has no filesystem or browser dependencies.
+ */
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
-import {pollForStableFinal} from './filmstrip-capture';
-import {requireControl, type Frame, type JournalledCapture, type Reading} from './palette-policy';
+import {pollForStableFinal, type FinalCaptureResult} from './filmstrip-capture';
+import {requireControl, type Frame, type Reading} from './palette-policy';
 
 const restoreDeadlineMs = 1000;
 
-function compareRestore(expected: Frame, reading: Reading) {
+// Cell identity takes priority over pixels when both have changed.
+/** Example: a blank control with unchanged palette indices gives missing-control. */
+export function compareRestore(expected: Frame, reading: Reading) {
   if (!isDeepStrictEqual(reading.cells, expected.cells)) return 'changed-cells';
   if (!reading.pixels) return 'missing-control';
   return isDeepStrictEqual(reading.pixels, expected.pixels) ? 'current' : 'changed-pixels';
@@ -22,39 +27,25 @@ export type RecordedRestoration = {
   samples: RestoreSample[];
 };
 
-/**
- * Record each classified sample from the returning pane without sending more input. For example, a blank
- * frame followed by two identical blue frames is delayed and then stable.
- */
-export async function recordPaletteRestore(
-  captureAndJournal: (id: string) => Promise<JournalledCapture>,
-  expected: Frame,
-  {
-    startedAtMs,
-    persist,
-    sink
-  }: {
-    sink: {samples: RestoreSample[]};
-    startedAtMs: number;
-    persist: (sample: RestoreSample, picture: Buffer) => Promise<void>;
-  }
-): Promise<RecordedRestoration> {
-  const {samples} = sink;
-  const capture = async () => {
-    const {reading, journalled} = await captureAndJournal(
-      samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`
-    );
-    const sample = {
-      ...reading,
-      captureCompletedAtMs: reading.captureCompletedAtMs - startedAtMs,
-      comparison: compareRestore(expected, reading)
-    } as const;
-    // Include the classified reading even when its sidecar write fails.
-    samples.push(sample);
-    await persist(sample, journalled.picture);
-    return sample;
+/** Example: normalize a capture at 1040 ms to 40 ms after the pane returned. */
+export function classifyRestore(expected: Frame, reading: Reading, startedAtMs: number): RestoreSample {
+  return {
+    ...reading,
+    captureCompletedAtMs: reading.captureCompletedAtMs - startedAtMs,
+    comparison: compareRestore(expected, reading)
   };
-  const result = await pollForStableFinal(capture, (frame) => frame.comparison === 'current', restoreDeadlineMs);
+}
+
+/** Example: two consecutive matching blue captures establish a stable restoration. */
+export function pollPaletteRestore(capture: () => Promise<RestoreSample>): Promise<FinalCaptureResult<RestoreSample>> {
+  return pollForStableFinal(capture, (sample) => sample.comparison === 'current', restoreDeadlineMs);
+}
+
+/** Example: an initially blank pane can still reach a stable pair within the deadline. */
+export function restoreReport(
+  result: FinalCaptureResult<RestoreSample>,
+  samples: RestoreSample[]
+): RecordedRestoration {
   return {
     deadlineMs: restoreDeadlineMs,
     firstFrameCurrent: samples[0].comparison === 'current',

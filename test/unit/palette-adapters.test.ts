@@ -8,6 +8,7 @@ import {digest} from '../replay/digest';
 import {evidencePorts} from '../replay/palette-evidence';
 import {paletteInput, standaloneReplay, image, frames, reset} from '../replay/palette-input';
 import {runPalette, type PaletteBrowser} from '../replay/palette';
+import {sampleGrid} from '../replay/palette-grid';
 import {referenceFrame, sampleRow} from './palette-fixtures';
 import {paintAndRecordCheckpoint} from '../replay/palette-replay';
 import {switchAndRecordSibling} from '../replay/palette-switch';
@@ -26,7 +27,7 @@ test('checkpoint stores raw evidence before replacing the pending reading and co
   const expectedDigest = digest(Buffer.from(paletteInput(1)));
   expect(await evidence.writeInputs(1)).toBe(expectedDigest);
   const picture = Buffer.from('png');
-  const reading = {id: 'bel', cells: [[' ', 42]], hash: digest(picture), captureCompletedAtMs: 17};
+  const reading = {id: 'bel', cellWidth: 1, cells: [[' ', 42]], hash: digest(picture), captureCompletedAtMs: 17};
   const pixels = [[204, 34, 51]];
   const journalled = {reading, picture};
   const commands: string[] = [];
@@ -169,7 +170,7 @@ function recordingBrowser() {
     },
     readCells: async (term) => {
       events.push(`cells ${term}`);
-      return cells;
+      return {cells, cellWidth: 1};
     },
     screenshot: async () => {
       events.push(`image ${active}`);
@@ -271,4 +272,48 @@ test('a failed classified sidecar write preserves its sample in the interrupted 
   expect(read('palette.json')).toMatchObject({
     restoration: {interrupted: true, samples: [{id: 'restored-first', comparison: 'current'}]}
   });
+});
+
+test('a truncated two-pixel control cannot shrink the grid or borrow a pixel from the next row', () => {
+  const pixels = [
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 9],
+    [0, 0, 0],
+    [16, 32, 48]
+  ];
+  const full = sampleRow(pixels.flatMap((colour) => [colour, colour]));
+  const grid = {width: 10, height: 1, cellWidth: 2};
+  expect(sampleGrid(full, grid)).toEqual({ok: true, pixels});
+  const cropped = full.subarray(0, -4);
+  const clipped = {ok: false, reason: 'control-clipped'} as const;
+  expect(sampleGrid(cropped, {...grid, width: 9})).toEqual(clipped);
+  const padded = Buffer.concat([cropped, Buffer.alloc(4)]);
+  expect(sampleGrid(padded, grid)).toEqual(clipped);
+  const nextLine = Buffer.concat([full.subarray(-4), Buffer.alloc(32)]);
+  expect(sampleGrid(Buffer.concat([cropped, nextLine]), {...grid, width: 9, height: 2})).toEqual(clipped);
+  expect(sampleGrid(full, {...grid, cellWidth: 0})).toEqual({ok: false, reason: 'invalid-size'});
+});
+
+test('a clipped first restoration is retained as missing control before an intact pair', async () => {
+  const {browser, run, read} = recordingRun();
+  const cells = browser.readCells;
+  const decode = browser.decode;
+  let captures = 0;
+  browser.readCells = async (term) => {
+    captures++;
+    const sample = await cells(term);
+    return captures === 5 ? {...sample, cellWidth: 2} : sample;
+  };
+  browser.decode = async (picture) => {
+    if (captures !== 5) return decode(picture);
+    const row = sampleRow(referenceFrame().pixels.flatMap((colour) => [colour, colour]));
+    return {width: 9, height: 1, bitmap: row.subarray(0, -4).toString('base64')};
+  };
+  await run();
+  const first = read('restored-first.json');
+  expect(first).toMatchObject({cellWidth: 2, pixels: null, reason: 'control-clipped', comparison: 'missing-control'});
+  const {restoration} = read('palette.json');
+  expect(restoration.samples[0]).toEqual(first);
+  expect(restoration).toMatchObject({delayed: true, stable: true, firstFrameCurrent: false});
 });

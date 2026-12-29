@@ -7,10 +7,10 @@ import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import path from 'node:path';
 import {captureAndJournalPalette} from '../replay/palette';
-import {paletteReport} from '../replay/palette-evidence';
+import {paletteReport, recordPaletteRestore, InterruptedRestore} from '../replay/palette-evidence';
 import {replayPalette, type PalettePorts} from '../replay/palette-replay';
 import {digest} from '../replay/digest';
-import {recordPaletteRestore, requireStableRestore, type RestoreSample} from '../replay/palette-restore';
+import {requireStableRestore, type RestoreSample} from '../replay/palette-restore';
 import {reset, frames, image, paletteInput, standaloneReplay} from '../replay/palette-input';
 import {sampleGrid} from '../replay/palette-grid';
 import {
@@ -50,13 +50,16 @@ test('the control locates shifted cells and rejects absent or clipped grids', ()
     [16, 32, 48]
   ];
   const row = Buffer.from(pixels.flatMap(([r, g, b]) => [b, g, r, 255]));
-  expect(sampleGrid(row, 5, 1)).toEqual({ok: true, pixels});
+  expect(sampleGrid(row, {width: 5, height: 1, cellWidth: 1})).toEqual({ok: true, pixels});
   const shifted = Buffer.concat([Buffer.alloc(8), row]);
-  expect(sampleGrid(shifted, 7, 1)).toEqual({ok: true, pixels});
-  expect(sampleGrid(Buffer.alloc(20), 5, 1)).toEqual({ok: false, reason: 'control-absent'});
-  expect(sampleGrid(row.subarray(4), 5, 1)).toEqual({ok: false, reason: 'invalid-size'});
+  expect(sampleGrid(shifted, {width: 7, height: 1, cellWidth: 1})).toEqual({ok: true, pixels});
+  expect(sampleGrid(Buffer.alloc(20), {width: 5, height: 1, cellWidth: 1})).toEqual({
+    ok: false,
+    reason: 'control-absent'
+  });
+  expect(sampleGrid(row.subarray(4), {width: 5, height: 1, cellWidth: 1})).toEqual({ok: false, reason: 'invalid-size'});
   const clipped = Buffer.concat([row.subarray(4), Buffer.alloc(4)]);
-  expect(sampleGrid(clipped, 5, 1)).toEqual({ok: false, reason: 'control-clipped'});
+  expect(sampleGrid(clipped, {width: 5, height: 1, cellWidth: 1})).toEqual({ok: false, reason: 'control-clipped'});
 });
 
 test('fixture pins for short and stress replays retain the reviewed image and OSC terminators', () => {
@@ -96,8 +99,11 @@ const blank = {...blue, hash: 'blank', pixels: null, reason: 'control-absent' as
 const stale = {...blue, hash: 'green', pixels: [[0, 215, 135]]};
 
 function journalled(reading: Reading) {
-  const {cells, id, hash, captureCompletedAtMs} = reading;
-  return {reading, journalled: {reading: {cells, id, hash, captureCompletedAtMs}, picture: Buffer.from(hash)}};
+  const {cells, cellWidth, id, hash, captureCompletedAtMs} = reading;
+  return {
+    reading,
+    journalled: {reading: {cells, cellWidth, id, hash, captureCompletedAtMs}, picture: Buffer.from(hash)}
+  };
 }
 
 async function restoration(...frames: (typeof current | typeof blank)[]) {
@@ -107,10 +113,10 @@ async function restoration(...frames: (typeof current | typeof blank)[]) {
     async (id) => {
       const frame = frames.at(index++);
       if (!frame) throw new Error('Unexpected extra capture');
-      return journalled({...frame, id, captureCompletedAtMs: start + index * 250});
+      return journalled({...frame, cellWidth: 1, id, captureCompletedAtMs: start + index * 250});
     },
     blue,
-    {sink: {samples: []}, startedAtMs: start, persist: async () => {}}
+    {startedAtMs: start, persist: async () => {}}
   );
 }
 
@@ -172,6 +178,7 @@ test('a missing reference control leaves the exact observation available', async
   const frame = {
     id: 'reference',
     cells: [],
+    cellWidth: 1,
     pixels: null,
     reason: 'control-absent' as const,
     hash: 'blank',
@@ -187,26 +194,27 @@ test('a missing reference control leaves the exact observation available', async
 
 test('interruption of the second capture leaves a classified first sample', async () => {
   const saved: RestoreSample[] = [];
-  const samples: RestoreSample[] = [];
-  const sink = {samples};
-  const first = {...blank, id: 'restored-first', captureCompletedAtMs: 1040};
+  const cause = new Error('capture interrupted');
+  const first = {...blank, cellWidth: 1, id: 'restored-first', captureCompletedAtMs: 1040};
   await expect(
     recordPaletteRestore(
       async (id) => {
-        if (id !== first.id) throw new Error('capture interrupted');
+        if (id !== first.id) throw cause;
         return journalled(first);
       },
       blue,
       {
-        sink,
         startedAtMs: 1000,
         persist: async (sample) => {
           saved.push(sample);
         }
       }
     )
-  ).rejects.toThrow('capture interrupted');
-  expect(sink.samples).toEqual(saved);
+  ).rejects.toMatchObject({
+    name: 'InterruptedRestore',
+    cause,
+    samples: [{...first, captureCompletedAtMs: 40, comparison: 'missing-control'}]
+  });
   expect(saved).toEqual([{...first, captureCompletedAtMs: 40, comparison: 'missing-control'}]);
 });
 
@@ -216,7 +224,10 @@ for (const height of [3, 5]) {
     const rows = Array.from({length: height}, (_, r) => sampleRow(Array.from({length: 5}, () => [210, r, 130])));
     rows[1] = sampleRow(make([1, 2, 3]).pixels);
     rows[Math.min(3, height - 1)] = sampleRow(target);
-    expect(sampleGrid(Buffer.concat(rows), 5, height)).toEqual({ok: true, pixels: target});
+    expect(sampleGrid(Buffer.concat(rows), {width: 5, height: height, cellWidth: 1})).toEqual({
+      ok: true,
+      pixels: target
+    });
   });
 }
 
@@ -231,13 +242,13 @@ test('each restore poll journals its raw capture before writing the classified s
     effects.push(`classified ${sample.id}`);
   });
   const reader = {
-    cells: async () => expected.cells,
+    cells: async () => ({cells: expected.cells, cellWidth: 1}),
     screenshot: async () => picture,
     decode: async () => ({width: 5, height: 1, bitmap: sampleRow(expected.pixels).toString('base64')}),
     now: () => 1400
   };
   const capture = (id: string) => captureAndJournalPalette(reader, id, save);
-  const recorded = await recordPaletteRestore(capture, expected, {sink: {samples: []}, startedAtMs: 1000, persist});
+  const recorded = await recordPaletteRestore(capture, expected, {startedAtMs: 1000, persist});
   const ids = ['restored-first', 'restored-2'];
   expect(effects).toEqual([
     'raw restored-first',
@@ -247,12 +258,12 @@ test('each restore poll journals its raw capture before writing the classified s
   ]);
   expect(save.mock.calls).toEqual(
     ids.map((id) => [
-      {picture, reading: {id, cells: expected.cells, hash: digest(picture), captureCompletedAtMs: 1400}}
+      {picture, reading: {id, cells: expected.cells, cellWidth: 1, hash: digest(picture), captureCompletedAtMs: 1400}}
     ])
   );
   expect(persist.mock.calls).toEqual(
     ids.map((id) => [
-      {id, ...expected, hash: digest(picture), captureCompletedAtMs: 400, comparison: 'current'},
+      {id, ...expected, cellWidth: 1, hash: digest(picture), captureCompletedAtMs: 400, comparison: 'current'},
       picture
     ])
   );
@@ -277,7 +288,7 @@ function replayFixture() {
     captureAndJournal: async (id) => {
       const frame = queue.shift();
       if (!frame) throw new Error('Unexpected read');
-      return journalled({...frame, id, captureCompletedAtMs: 1100, hash: 'png'});
+      return journalled({...frame, cellWidth: 1, id, captureCompletedAtMs: 1100, hash: 'png'});
     },
     sibling: async () => ({
       other: reference,
@@ -345,14 +356,25 @@ test('a failed restore poll still resets the terminal and saves the interrupted 
     files.set(file, text);
   });
   queue.length = 6;
-  await expect(replayPalette(ports, 2)).rejects.toThrow('Unexpected read');
+  const interrupted = replayPalette(ports, 2);
+  await expect(interrupted).rejects.toBeInstanceOf(InterruptedRestore);
+  await expect(interrupted).rejects.toThrow('Unexpected read');
   expect(writes.slice(-2)).toEqual(['restored', reset]);
   expect(files.size).toBe(1);
   const report = JSON.parse(files.get(path.join('output', 'palette.json')) ?? '{}');
   expect(report.actual).toBe('canvas');
   expect(report.restoration).toMatchObject({
     interrupted: true,
-    samples: [{id: 'restored-first', comparison: 'current'}]
+    samples: [
+      {
+        id: 'restored-first',
+        hash: 'png',
+        cellWidth: 1,
+        captureCompletedAtMs: 100,
+        comparison: 'current',
+        pixels: make([34, 85, 204]).pixels
+      }
+    ]
   });
 });
 
@@ -361,7 +383,7 @@ test('a failed decoder leaves the original PNG and cells available before classi
   const {cells} = referenceFrame();
   const save = mock(async () => {});
   const reader = {
-    cells: async () => cells,
+    cells: async () => ({cells, cellWidth: 1}),
     screenshot: async () => picture,
     now: () => 1200,
     decode: async () => {
@@ -372,6 +394,6 @@ test('a failed decoder leaves the original PNG and cells available before classi
   await expect(captureAndJournalPalette(reader, 'restored-first', save)).rejects.toThrow('decoder interrupted');
   expect(save).toHaveBeenCalledWith({
     picture,
-    reading: {id: 'restored-first', cells, hash: digest(picture), captureCompletedAtMs: 1200}
+    reading: {id: 'restored-first', cells, cellWidth: 1, hash: digest(picture), captureCompletedAtMs: 1200}
   });
 });

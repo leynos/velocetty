@@ -1,15 +1,15 @@
 /**
  * @file Bind the mounted terminals and evidence directory to the indexed palette replay.
- * The browser read path returns pixels and PNG bytes to the filmstrip-based restoration poll.
+ * palette-evidence binds journalling to the deadline poll from palette-restore and filmstrip-capture.
+ * readPalette and decodePalette can also be used directly for a read-only comparison.
  */
 import {digest} from './digest';
-import {evidencePorts, paletteReport, type PaletteWriter} from './palette-evidence';
+import {evidencePorts, paletteReport, recordPaletteRestore, type PaletteWriter} from './palette-evidence';
 import {switchAndRecordSibling, type PaletteTimer} from './palette-switch';
 import type {Probe} from './launch';
 import {image} from './palette-input';
 import {sampleGrid} from './palette-grid';
-import {recordPaletteRestore} from './palette-restore';
-import type {Frame, RawCapture, JournalledCapture} from './palette-policy';
+import type {Reading, PaletteCells, RawCapture, JournalledCapture} from './palette-policy';
 import {replayPalette, paintAndRecordCheckpoint, type PalettePorts} from './palette-replay';
 
 export type PaletteBrowser<T> = Pick<PaletteReader, 'screenshot' | 'decode'> & {
@@ -20,22 +20,23 @@ export type PaletteBrowser<T> = Pick<PaletteReader, 'screenshot' | 'decode'> & {
   hide: (mode: 'hidden' | 'over-pool') => Promise<() => Promise<void>>;
   detectRenderer: () => Promise<Probe['actual']>;
   paint: (term: T, data: string) => Promise<void>;
-  readCells: (term: T) => Promise<Frame['cells']>;
+  readCells: (term: T) => Promise<PaletteCells>;
 };
 type Session<T> = {browser: PaletteBrowser<T>; term: T; now: () => number; saveRaw: (raw: RawCapture) => Promise<void>};
 
 type PaletteReader = {
-  cells: () => Promise<Frame['cells']>;
+  cells: () => Promise<PaletteCells>;
   screenshot: () => Promise<Buffer>;
   decode: (picture: Buffer) => Promise<{width: number; height: number; bitmap: string}>;
   now: () => number;
 };
 
-async function readPalette(reader: PaletteReader, id: string) {
-  const cells = await reader.cells();
+/** Example: readPalette(reader, 'st') returns the raw screenshot and indexed cells without saving them. */
+export async function readPalette(reader: PaletteReader, id: string): Promise<RawCapture> {
+  const {cells, cellWidth} = await reader.cells();
   const picture = await reader.screenshot();
   const captureCompletedAtMs = reader.now();
-  return {picture, reading: {id, cells, hash: digest(picture), captureCompletedAtMs}};
+  return {picture, reading: {id, cells, cellWidth, hash: digest(picture), captureCompletedAtMs}};
 }
 
 /** Example: captureAndJournalPalette(reader, 'bel', save) journals the cells and PNG before decoding. */
@@ -46,10 +47,15 @@ export async function captureAndJournalPalette(
 ): Promise<JournalledCapture> {
   const raw = await readPalette(reader, id);
   await save(raw);
+  return {journalled: raw, reading: await decodePalette(reader, raw)};
+}
+
+/** Example: decodePalette(reader, raw) samples the grid without creating a sidecar. */
+export async function decodePalette(reader: Pick<PaletteReader, 'decode'>, raw: RawCapture): Promise<Reading> {
   const {width, height, bitmap} = await reader.decode(raw.picture);
-  const grid = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
+  const grid = sampleGrid(Buffer.from(bitmap, 'base64'), {width, height, cellWidth: raw.reading.cellWidth});
   const reading = grid.ok ? {...raw.reading, pixels: grid.pixels} : {...raw.reading, pixels: null, reason: grid.reason};
-  return {journalled: raw, reading};
+  return reading;
 }
 
 function terminalPorts<T>({term, browser, now, saveRaw}: Session<T>) {

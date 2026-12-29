@@ -7,7 +7,14 @@ import type {Probe} from './launch';
 import type {TextFileWriter} from './filmstrip-persistence';
 import type {PalettePorts} from './palette-replay';
 import {paletteInput, standaloneReplay} from './palette-input';
-import type {RawCapture} from './palette-policy';
+import type {Frame, RawCapture, JournalledCapture} from './palette-policy';
+import {
+  classifyRestore,
+  pollPaletteRestore,
+  restoreReport,
+  type RecordedRestoration,
+  type RestoreSample
+} from './palette-restore';
 import {digest} from './digest';
 
 export type PaletteWriter = Readonly<{
@@ -46,4 +53,39 @@ export function evidencePorts(destination: string, {write, copy}: PaletteWriter)
     persist,
     saveRestored: (id: string) => copy(path.join(destination, `${id}.png`), path.join(destination, 'restored.png'))
   };
+}
+
+/** A failed capture or write still leaves the replay with all classified readings. */
+export class InterruptedRestore extends Error {
+  constructor(
+    readonly samples: RestoreSample[],
+    cause: unknown
+  ) {
+    super(`Palette restoration interrupted: ${String(cause)}`, {cause});
+    this.name = 'InterruptedRestore';
+  }
+}
+
+/** Example: a failed second poll carries the first classified sample to the report writer. */
+export async function recordPaletteRestore(
+  captureAndJournal: (id: string) => Promise<JournalledCapture>,
+  expected: Frame,
+  {startedAtMs, persist}: {startedAtMs: number; persist: (sample: RestoreSample, picture: Buffer) => Promise<void>}
+): Promise<RecordedRestoration> {
+  const samples: RestoreSample[] = [];
+  const capture = async () => {
+    const id = samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`;
+    const {reading, journalled} = await captureAndJournal(id);
+    const sample = classifyRestore(expected, reading, startedAtMs);
+    // Retain the failed sidecar's contents as well as earlier successful readings.
+    samples.push(sample);
+    await persist(sample, journalled.picture);
+    return sample;
+  };
+  try {
+    const outcome = await pollPaletteRestore(capture);
+    return restoreReport(outcome, samples);
+  } catch (error) {
+    throw new InterruptedRestore(samples, error);
+  }
 }

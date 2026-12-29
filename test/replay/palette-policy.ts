@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type {SamplingFailure} from './palette-grid';
 
 export type Frame = {cells: (number | string | boolean)[][]; pixels: number[][]};
-type RawReading = Pick<Frame, 'cells'> & {id: string; hash: string; captureCompletedAtMs: number};
+export type PaletteCells = Pick<Frame, 'cells'> & {cellWidth: number};
+type RawReading = PaletteCells & {id: string; hash: string; captureCompletedAtMs: number};
 type FailedReading = RawReading & {pixels: null; reason: SamplingFailure};
 export type Reading = (RawReading & {pixels: number[][]}) | FailedReading;
 export type RawCapture = Readonly<{reading: RawReading; picture: Buffer}>;
