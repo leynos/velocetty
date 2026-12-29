@@ -2777,7 +2777,8 @@ flowchart TB
     CheckImage -->|"No"| ApplyPadding
     LoadImage --> ApplyPadding
     ApplyPadding --> FitToContainer
-    FitToContainer --> RegisterEvents
+    FitToContainer --> AttachProgress["Attach or reuse progress handle"]
+    AttachProgress --> RegisterEvents
     RegisterEvents --> RegisterTermsRegistry
     RegisterTermsRegistry --> TerminalReady
 ```
@@ -4498,7 +4499,11 @@ flowchart TB
 - @xterm/addon-unicode11 0.9.0 (Unicode support)
 - @xterm/addon-progress 0.2.0 (Application-reported progress)
 
-**Addon Loading Sequence**:
+###### Addon Loading Sequence
+
+After `initializeTerminal()`, `componentDidMount` calls `attachProgress`. A new
+terminal loads the progress add-on. A remounted terminal reuses its cached
+handle and rebinds the callback before event listeners are set up.
 
 ```mermaid
 flowchart TB
@@ -4548,8 +4553,13 @@ flowchart TB
     
     Unicode --> ImageCheck
     ImageCheck -->|"Yes"| Image
-    ImageCheck -->|"No"| Ready
-    Image --> Ready
+    ImageCheck -->|"No"| Progress
+    Image --> Progress
+    Progress{{"Cached progress handle?"}}
+    Progress -->|"Yes"| Reuse["Rebind existing handle"]
+    Progress -->|"No"| LoadProgress["Load ProgressAddon"]
+    Reuse --> Ready
+    LoadProgress --> Ready
 ```
 
 **WebGL Constraints**:

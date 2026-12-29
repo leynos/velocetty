@@ -1,4 +1,8 @@
 /** @file Verify session-owned OSC progress survives split moves and clears on exit. */
+import fc from 'fast-check';
+import type {ProgressReport} from '@shared/types/progress';
+import {summarizeProgress} from '../../lib/progress/progress-state';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {expect, test} from 'bun:test';
 import {applyMiddleware, legacy_createStore as createStore} from 'redux';
 import {thunk} from 'redux-thunk';
@@ -64,4 +68,80 @@ test('a split tab summarizes live sessions and drops a disposed pane', async () 
   const before = structuredClone(state);
   selectTabStrip(state);
   expect(state).toEqual(before);
+});
+
+const transition = fc.record({
+  kind: fc.constantFrom('add', 'split', 'exit', 'report', 'clear'),
+  target: fc.integer({min: 0, max: 6}),
+  report: fc.oneof(
+    fc.integer({min: 0, max: 100}).map((value): ProgressReport => ({kind: 'normal', value})),
+    fc.constantFrom<ProgressReport>({kind: 'error'}, {kind: 'paused'}, {kind: 'indeterminate'})
+  )
+});
+
+type Transition = typeof transition extends fc.Arbitrary<infer T> ? T : never;
+
+async function lifecycleModelFactory() {
+  const {default: rootReducer} = await import('../../lib/reducers');
+  const {addSession, setSessionProgress} = await import('../../lib/actions/sessions');
+  return () => {
+    const store = createStore(rootReducer, applyMiddleware(thunk));
+    const live = new Map<string, ProgressReport | null>();
+    const groups = new Map<string, string[]>();
+    let next = 0;
+    function openSession(step: Transition) {
+      const target = asSessionId(String(step.target));
+      const uid = asSessionId(String(next++));
+      const split = step.kind === 'split' && live.has(target);
+      const session = {uid, shell: '/bin/bash', pid: next, profile: asProfileId('default')};
+      store.dispatch(addSession(split ? {...session, splitDirection: 'VERTICAL', activeUid: target} : session));
+      live.set(uid, null);
+      const root = store.getState().termGroups.activeRootGroup;
+      if (!root) throw new Error('New session has no tab');
+      groups.set(root, [...(groups.get(root) ?? []), uid]);
+    }
+    function publish(step: Transition) {
+      const target = asSessionId(String(step.target));
+      const report = step.kind === 'clear' ? null : step.report;
+      store.dispatch(setSessionProgress(target, report));
+      if (live.has(target)) live.set(target, report);
+    }
+    function apply(step: Transition) {
+      const target = asSessionId(String(step.target));
+      if (step.kind === 'add' || step.kind === 'split') {
+        openSession(step);
+      } else if (step.kind === 'exit') {
+        if (live.delete(target)) store.dispatch({type: SESSION_USER_EXIT, uid: target});
+      } else {
+        publish(step);
+      }
+    }
+    function check() {
+      const state = store.getState();
+      expect(Object.keys(state.sessions.sessions).toSorted()).toEqual([...live.keys()].toSorted());
+      const tabs = selectTabStrip(state);
+      expect(tabs).toHaveLength(groups.size);
+      for (const tab of tabs) {
+        const members = groups.get(tab.uid);
+        if (!members) throw new Error('Unexpected tab');
+        const reports = members.filter((id) => live.has(id)).map((id) => live.get(id) ?? null);
+        expect(tab.progress).toEqual(summarizeProgress(reports));
+      }
+    }
+    return {apply, check};
+  };
+}
+
+test('only live sessions contribute to their tab after each transition', async () => {
+  const createModel = await lifecycleModelFactory();
+  fc.assert(
+    fc.property(fc.array(transition, {minLength: 1, maxLength: 36}), (steps) => {
+      const model = createModel();
+      for (const step of steps) {
+        model.apply(step);
+        model.check();
+      }
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
 });
