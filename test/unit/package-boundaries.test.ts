@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
-import {cacheLinkedSources} from '../../scripts/boundary-source-cache';
+import {checkPackageBoundaries} from '../../scripts/check-package-boundaries.mjs';
 
 /** The checker under test; it reads `process.cwd()` as the repository root. */
 const CHECKER = path.join(import.meta.dir, '..', '..', 'scripts', 'check-package-boundaries.mjs');
@@ -178,19 +178,11 @@ test(
       await writeFixture(root, 'lib/view.ts', "import '@frontend/view';\n");
       await mkdir(path.dirname(backend), {recursive: true});
       await link(frontend, backend);
-      const parsed: string[] = [];
-      const read = cacheLinkedSources((file) => parsed.push(file));
-      expect(read(frontend)).toBe(1);
-      expect(read(backend)).toBe(1);
-      expect(parsed).toEqual([frontend]);
       const result = runChecker(root, '--trace-parses');
       expect(result.stdout.trim()).toBe('Parsing boundary source');
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(`[backend] ${path.join('app', 'view.ts')}: @frontend/view`);
       expect(result.stderr).not.toContain('[frontend]');
-      const conflicting = backend + 'x';
-      await link(frontend, conflicting);
-      expect(() => read(conflicting)).toThrow('Conflicting hard-link source extensions');
     } finally {
       await rm(root, {recursive: true, force: true});
     }
@@ -198,20 +190,56 @@ test(
   CHECKER_TIMEOUT_MS
 );
 
-test('alternate paths share one parse even when the source has only one hard link', async () => {
-  const root = await createFixtureRoot();
-  try {
-    await writeFixture(root, 'app/view.ts', 'export {};');
-    const file = path.join(root, 'app', 'view.ts');
+test(
+  'a conflicting hard-link extension reports a clear checker diagnostic',
+  async () => {
+    const root = await createFixtureRoot();
+    const source = path.join(root, 'lib', 'view.ts');
+    const conflicting = path.join(root, 'app', 'view.tsx');
+    try {
+      await writeFixture(root, 'lib/view.ts', 'export {};\n');
+      await mkdir(path.dirname(conflicting), {recursive: true});
+      await link(source, conflicting);
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Conflicting hard-link source extensions');
+      expect(result.stderr).toContain(conflicting);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'each checker run owns a new parse cache and receives an explicit observer',
+  async () => {
+    const root = await createFixtureRoot();
     const parsed: string[] = [];
-    const read = cacheLinkedSources((source) => parsed.push(source));
-    expect(read(file)).toBe(1);
-    expect(read(path.dirname(file) + path.sep + '.' + path.sep + 'view.ts')).toBe(1);
-    expect(parsed).toEqual([file]);
-  } finally {
-    await rm(root, {recursive: true, force: true});
-  }
-});
+    try {
+      await writeFixture(root, 'lib/view.ts', 'export {};\n');
+      await writeFixture(root, 'app/view.ts', "import '@frontend/view';\n");
+      const run = () =>
+        checkPackageBoundaries({
+          rootDir: root,
+          identityOf: () => 'one-source',
+          onParse: (filePath: string) => parsed.push(filePath)
+        });
+
+      expect(run()).toEqual([]);
+      await writeFixture(root, 'lib/view.ts', "import '@backend/view';\n");
+      const secondRun = run();
+
+      expect(secondRun).toHaveLength(1);
+      expect(secondRun[0]?.layer).toBe('frontend');
+      expect(parsed).toEqual([path.join(root, 'lib', 'view.ts'), path.join(root, 'lib', 'view.ts')]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
 
 test.skipIf(process.platform === 'win32')(
   'a file symlink contributes no additional import path',

@@ -1,17 +1,20 @@
 /** @file Share imports across hard links while keeping each path's boundary rules. */
-import {lstatSync} from 'node:fs';
 import path from 'node:path';
+
+type CacheOptions = {
+  readonly identityOf: (file: string) => string;
+};
 
 /**
  * Cache physical sources during a single checker invocation.
  * Example: two links to view.ts share a parse but retain their own relative imports.
+ *
+ * @throws {Error} When paths with one physical identity have conflicting extensions.
  */
-export function cacheLinkedSources<T>(parse: (file: string) => T) {
+export function cacheLinkedSources<T>(parse: (file: string) => T, {identityOf}: CacheOptions) {
   const entries = new Map<string, {extension: string; result: T}>();
   return (file: string): T => {
-    const {dev, ino} = lstatSync(file, {bigint: true});
-    // A bind mount can expose another path without changing the link count.
-    const key = `${dev}:${ino}`;
+    const key = identityOf(file);
     const extension = path.extname(file);
     const entry = entries.get(key);
     if (!entry) {

@@ -1,11 +1,10 @@
 #!/usr/bin/env bun
 /** @file Enforces one-way imports across frontend, backend, and shared layers. */
-import {lstatSync, readdirSync, readFileSync} from 'node:fs';
+import {lstatSync, readdirSync} from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import {readBoundaryImports} from './boundary-import-parser.ts';
 import {cacheLinkedSources} from './boundary-source-cache.ts';
 
-const rootDir = process.cwd();
 const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
 
 const layerDefinitions = {
@@ -88,168 +87,34 @@ const findDispatcherViolation = (relativePath, importSpecifier, isTypeOnly) => {
   return null;
 };
 
-const toNormalizedRelativePath = (filePath) => path.relative(rootDir, filePath).replaceAll('\\', '/');
+const toNormalizedRelativePath = (rootDir, filePath) => path.relative(rootDir, filePath).replaceAll('\\', '/');
 
-const isAllowedImportException = (filePath, importSpecifier) =>
-  allowedImportExceptions.has(`${toNormalizedRelativePath(filePath)}|${importSpecifier}`);
+const isAllowedImportException = (rootDir, filePath, importSpecifier) =>
+  allowedImportExceptions.has(`${toNormalizedRelativePath(rootDir, filePath)}|${importSpecifier}`);
 
 const isSourceFile = (filePath) => sourceExtensions.has(path.extname(filePath));
 
-const getScriptKind = (filePath) => {
-  if (filePath.endsWith('.tsx')) {
-    return ts.ScriptKind.TSX;
-  }
-
-  if (filePath.endsWith('.mts')) {
-    return ts.ScriptKind.MTS;
-  }
-
-  if (filePath.endsWith('.cts')) {
-    return ts.ScriptKind.CTS;
-  }
-
-  return ts.ScriptKind.TS;
+// Bind mounts can expose another path without changing a file's link count.
+const physicalIdentity = (filePath) => {
+  const {dev, ino} = lstatSync(filePath, {bigint: true});
+  return `${dev}:${ino}`;
 };
 
-const isStaticImportOrExport = (node) =>
-  (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && Boolean(node.moduleSpecifier);
-
-const extractStaticImportSpecifier = (node) => {
-  if (!isStaticImportOrExport(node)) {
-    return null;
-  }
-
-  if (!ts.isStringLiteralLike(node.moduleSpecifier)) {
-    return null;
-  }
-
-  return node.moduleSpecifier.text;
-};
-
-/** Whether an import clause binds anything that exists at runtime. */
-const hasValueImportBinding = (clause) => {
-  if (clause.name !== undefined) {
-    return true;
-  }
-
-  if (clause.namedBindings === undefined) {
-    return false;
-  }
-
-  if (ts.isNamespaceImport(clause.namedBindings)) {
-    return true;
-  }
-
-  return clause.namedBindings.elements.some((element) => !element.isTypeOnly);
-};
-
-/** Whether an export clause re-exports anything that exists at runtime. */
-const hasValueExportBinding = (node) => {
-  if (node.exportClause === undefined || ts.isNamespaceExport(node.exportClause)) {
-    return true;
-  }
-
-  return node.exportClause.elements.some((element) => !element.isTypeOnly);
-};
-
-/**
- * Reports whether a static import or re-export is erased at compile time.
- *
- * `verbatimModuleSyntax` is off in every build here, so a clause that binds
- * only types is erased whether or not the clause itself says `type`:
- * `import type {A} from 'x'` and `import {type A} from 'x'` both disappear.
- * A mixed clause such as `import {type A, b} from 'x'` keeps a runtime import
- * for `b`, so only clauses with no value binding count as type-only.
- */
-const isTypeOnlyStaticImportOrExport = (node) => {
-  if (ts.isImportDeclaration(node)) {
-    const clause = node.importClause;
-    return clause !== undefined && (clause.isTypeOnly || !hasValueImportBinding(clause));
-  }
-
-  return ts.isExportDeclaration(node) && (node.isTypeOnly || !hasValueExportBinding(node));
-};
-
-/**
- * Whether a call is a dynamic `import()`, with or without an import attribute.
- *
- * `import('x')` and `import('x', {with: {type: 'json'}})` both name their
- * module in the first argument; the two-argument form must not be skipped.
- */
-const isDynamicImportCall = (node) =>
-  ts.isCallExpression(node) &&
-  node.arguments.length > 0 &&
-  node.arguments.length <= 2 &&
-  node.expression.kind === ts.SyntaxKind.ImportKeyword;
-
-/** Whether a call is a single-argument `require('x')` from CommonJS. */
-const isCommonJsRequireCall = (node) =>
-  ts.isCallExpression(node) &&
-  node.arguments.length === 1 &&
-  ts.isIdentifier(node.expression) &&
-  node.expression.text === 'require';
-
-const extractDynamicImportSpecifier = (node) => {
-  if (!isDynamicImportCall(node) && !isCommonJsRequireCall(node)) {
-    return null;
-  }
-
-  const [firstArgument] = node.arguments;
-  if (!ts.isStringLiteralLike(firstArgument)) {
-    return null;
-  }
-
-  return firstArgument.text;
-};
-
-/**
- * Records a specifier when the node named one, keeping its type-only flag.
- *
- * Extraction returns `null` for calls and declarations that name no module, so
- * this is the single place that decides whether there is anything to record.
- */
-const pushSpecifierIfPresent = (imports, specifier, isTypeOnly = false) => {
-  if (specifier !== null) {
-    imports.push({isTypeOnly, specifier});
-  }
-};
-
-/** Records the specifier of a static `import`/`export` declaration, if it names one. */
-const handleImportExportNode = (node, imports) => {
-  const staticImportSpecifier = extractStaticImportSpecifier(node);
-  pushSpecifierIfPresent(imports, staticImportSpecifier, isTypeOnlyStaticImportOrExport(node));
-};
-
-/** Records the specifier of a dynamic `import()` call, if it names one. */
-const handleCallExpressionNode = (node, imports) => {
-  const dynamicImportSpecifier = extractDynamicImportSpecifier(node);
-  pushSpecifierIfPresent(imports, dynamicImportSpecifier);
-};
-
-const readImports = cacheLinkedSources((filePath) => {
-  if (process.argv.includes('--trace-parses')) console.log('Parsing boundary source');
-  const source = readFileSync(filePath, 'utf8');
-  const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
-  const imports = [];
-
-  const visit = (node) => {
-    handleImportExportNode(node, imports);
-    handleCallExpressionNode(node, imports);
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
-
-  return imports;
-});
+const createImportReader = (identityOf, onParse) =>
+  cacheLinkedSources(
+    (filePath) => {
+      onParse?.(filePath);
+      return readBoundaryImports(filePath);
+    },
+    {identityOf}
+  );
 
 // A configured root can itself cross a link, for example when frontend
 // points elsewhere and the layer starts at frontend/src.
 const isPhysicalDirectory = (directoryPath) =>
   lstatSync(directoryPath, {throwIfNoEntry: false})?.isDirectory() === true;
 
-const isPhysicalRoot = (root) => {
+const isPhysicalRoot = (rootDir, root) => {
   let directory = rootDir;
   for (const segment of root.split('/')) {
     directory = path.join(directory, segment);
@@ -272,7 +137,7 @@ function* collectFiles(directoryPath) {
   }
 }
 
-const getLayerForFile = (filePath) => {
+const getLayerForFile = (rootDir, filePath) => {
   const relativePath = path.relative(rootDir, filePath).replaceAll('\\', '/');
 
   for (const [layerName, roots] of Object.entries(layerDefinitions)) {
@@ -284,7 +149,7 @@ const getLayerForFile = (filePath) => {
   return null;
 };
 
-const resolvesToDisallowedRoot = (fromFile, importSpecifier, disallowedRoots) => {
+const resolvesToDisallowedRoot = (rootDir, fromFile, importSpecifier, disallowedRoots) => {
   if (!importSpecifier.startsWith('.')) {
     return false;
   }
@@ -324,66 +189,90 @@ const isDisallowedAliasSpecifier = (importSpecifier, disallowedAliases) =>
  * `MODULE_NOT_FOUND` in the packaged application. Only `tsgo`-compiled app
  * code is affected; the renderer and CLI bundles alias `@shared` themselves.
  */
-const isAppSharedRuntimeImport = (filePath, importSpecifier, isTypeOnly) =>
-  toNormalizedRelativePath(filePath).startsWith('app/') &&
+const isAppSharedRuntimeImport = (rootDir, filePath, importSpecifier, isTypeOnly) =>
+  toNormalizedRelativePath(rootDir, filePath).startsWith('app/') &&
   !isTypeOnly &&
   isDisallowedAliasSpecifier(importSpecifier, ['@shared/']);
 
-const violations = [];
+const isDisallowedLayerImport = ({rootDir, filePath, importSpecifier, isTypeOnly, rules}) =>
+  [
+    isDisallowedAliasSpecifier(importSpecifier, rules.disallowedAliases),
+    resolvesToDisallowedRoot(rootDir, filePath, importSpecifier, rules.disallowedRoots),
+    isBareDisallowedRootSpecifier(importSpecifier, rules.disallowedRoots),
+    isAppSharedRuntimeImport(rootDir, filePath, importSpecifier, isTypeOnly)
+  ].some(Boolean);
 
-for (const roots of Object.values(layerDefinitions)) {
-  for (const root of roots) {
-    if (!isPhysicalRoot(root)) {
-      continue;
-    }
-    for (const filePath of collectFiles(path.resolve(rootDir, root))) {
-      const layer = getLayerForFile(filePath);
-      if (!layer) {
-        continue;
-      }
-
-      const rules = layerRules[layer];
-      const relativePath = toNormalizedRelativePath(filePath);
-      for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath)) {
-        const dispatcherViolation = findDispatcherViolation(relativePath, importSpecifier, isTypeOnly);
-        if (dispatcherViolation) {
-          violations.push({
-            file: relativePath,
-            importSpecifier,
-            layer: dispatcherViolation
-          });
-          continue;
-        }
-
-        if (isAllowedImportException(filePath, importSpecifier)) {
-          continue;
-        }
-
-        const aliasViolation = isDisallowedAliasSpecifier(importSpecifier, rules.disallowedAliases);
-        const relativeViolation = resolvesToDisallowedRoot(filePath, importSpecifier, rules.disallowedRoots);
-        const bareRootViolation = isBareDisallowedRootSpecifier(importSpecifier, rules.disallowedRoots);
-        const sharedRuntimeViolation = isAppSharedRuntimeImport(filePath, importSpecifier, isTypeOnly);
-
-        if (aliasViolation || relativeViolation || bareRootViolation || sharedRuntimeViolation) {
-          violations.push({
-            file: path.relative(rootDir, filePath),
-            importSpecifier,
-            layer,
-            reason: sharedRuntimeViolation ? 'runtime `@shared/*` import in app/' : null
-          });
-        }
-      }
-    }
+const getImportViolation = ({rootDir, filePath, layer, rules, importEntry}) => {
+  const {isTypeOnly, specifier: importSpecifier} = importEntry;
+  const relativePath = toNormalizedRelativePath(rootDir, filePath);
+  const dispatcherViolation = findDispatcherViolation(relativePath, importSpecifier, isTypeOnly);
+  if (dispatcherViolation) {
+    return {file: relativePath, importSpecifier, layer: dispatcherViolation};
   }
-}
 
-if (violations.length > 0) {
-  console.error('Package boundary violations found:');
-  for (const violation of violations) {
-    const suffix = violation.reason === null ? '' : ` (${violation.reason})`;
-    console.error(`- [${violation.layer}] ${violation.file}: ${violation.importSpecifier}${suffix}`);
+  if (isAllowedImportException(rootDir, filePath, importSpecifier)) {
+    return null;
   }
-  process.exit(1);
-}
 
-console.log('Package boundary check passed.');
+  const sharedRuntimeViolation = isAppSharedRuntimeImport(rootDir, filePath, importSpecifier, isTypeOnly);
+  if (!isDisallowedLayerImport({rootDir, filePath, importSpecifier, isTypeOnly, rules})) {
+    return null;
+  }
+
+  return {
+    file: path.relative(rootDir, filePath),
+    importSpecifier,
+    layer,
+    reason: sharedRuntimeViolation ? 'runtime `@shared/*` import in app/' : null
+  };
+};
+
+const collectFileViolations = (rootDir, filePath, readImports) => {
+  const layer = getLayerForFile(rootDir, filePath);
+  if (!layer) {
+    return [];
+  }
+
+  const rules = layerRules[layer];
+  return readImports(filePath).flatMap((importEntry) => {
+    const violation = getImportViolation({rootDir, filePath, layer, rules, importEntry});
+    return violation ? [violation] : [];
+  });
+};
+
+const collectRootViolations = (rootDir, root, readImports) => {
+  if (!isPhysicalRoot(rootDir, root)) {
+    return [];
+  }
+
+  return [...collectFiles(path.resolve(rootDir, root))].flatMap((filePath) =>
+    collectFileViolations(rootDir, filePath, readImports)
+  );
+};
+
+/** Check each configured source path and return its import violations. */
+export const checkPackageBoundaries = ({rootDir, identityOf = physicalIdentity, onParse}) => {
+  const readImports = createImportReader(identityOf, onParse);
+  return Object.values(layerDefinitions).flatMap((roots) =>
+    roots.flatMap((root) => collectRootViolations(rootDir, root, readImports))
+  );
+};
+
+const main = (args = process.argv.slice(2)) => {
+  const onParse = args.includes('--trace-parses') ? () => console.log('Parsing boundary source') : undefined;
+  const violations = checkPackageBoundaries({rootDir: process.cwd(), onParse});
+
+  if (violations.length > 0) {
+    console.error('Package boundary violations found:');
+    for (const violation of violations) {
+      const suffix = violation.reason === null ? '' : ` (${violation.reason})`;
+      console.error(`- [${violation.layer}] ${violation.file}: ${violation.importSpecifier}${suffix}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log('Package boundary check passed.');
+};
+
+if (import.meta.main) main();
