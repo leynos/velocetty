@@ -190,3 +190,41 @@ test('inactive queries do not consume the window budget and failures contain no 
   expect(diagnostics).toEqual(['pane-inactive', 'granted', 'port-failure']);
   expect(replies).toBe(0);
 });
+
+for (const action of ['dispose', 'deactivate'] as const) {
+  for (const operation of ['read', 'reply', 'write'] as const) {
+    test(`${action} while checking mode before ${operation} cancels that operation`, async () => {
+      const started = Promise.withResolvers<void>();
+      const pendingMode = Promise.withResolvers<ClipboardMode>();
+      const lookup = {read: 2, reply: 3, write: 1}[operation];
+      const effects: string[] = [];
+      let active = true;
+      let calls = 0;
+      const pane = paneClipboard(
+        {
+          mode: async () => {
+            if (++calls !== lookup) return 'ask';
+            started.resolve();
+            return pendingMode.promise;
+          },
+          now: () => 0,
+          isActive: () => active,
+          confirmRead: async () => true,
+          read: async () => {
+            effects.push('read');
+            return 'synthetic';
+          },
+          write: async () => void effects.push('write')
+        },
+        createWindowClipboardConsentLimiter()
+      );
+      const task = operation === 'write' ? pane.write('synthetic') : pane.query(() => effects.push('reply'));
+      await started.promise;
+      if (action === 'dispose') pane.dispose();
+      else active = false;
+      pendingMode.resolve('ask');
+      await task;
+      expect(effects).toEqual(operation === 'reply' ? ['read'] : []);
+    });
+  }
+}

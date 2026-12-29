@@ -196,16 +196,18 @@ export function createWindowClipboardConsentLimiter(): PromptLimiter {
   return (ports, signal) => runPromptLimiter(state, ports, signal);
 }
 
-/** Checks the current mode and pane lifetime without reporting outcomes. */
-async function canContinueQuery(
-  ports: ClipboardModePort & ClipboardActivityPort,
-  signal: AbortSignal
-): Promise<GateResult> {
-  if (isDisposed(signal)) return denied('pane-disposed');
-  const activity = paneActivity(ports);
-  if (!activity.ok) return activity;
+/** Check lifetime synchronously in the same turn as the effect, including after mode IPC. */
+function canUsePane(ports: ClipboardActivityPort, signal: AbortSignal): GateResult {
+  return isDisposed(signal) ? denied('pane-disposed') : paneActivity(ports);
+}
 
-  const mode = await readMode(ports);
+function canContinueQuery(
+  ports: ClipboardActivityPort,
+  signal: AbortSignal,
+  mode: ClipboardResult<ClipboardMode>
+): GateResult {
+  const activity = canUsePane(ports, signal);
+  if (!activity.ok) return activity;
   if (!mode.ok) return mode;
   return mode.value === 'ask' ? allowed() : denied('mode-denied');
 }
@@ -221,7 +223,8 @@ async function query(
   allowPrompt: PromptLimiter,
   reply: ClipboardReadReplyPort
 ): Promise<void> {
-  const initialGate = await canContinueQuery(ports, signal);
+  const eligible = canUsePane(ports, signal);
+  const initialGate = eligible.ok ? canContinueQuery(ports, signal, await readMode(ports)) : eligible;
   if (!initialGate.ok) {
     reportClipboardOutcome(ports, initialGate.reason);
     return;
@@ -230,7 +233,7 @@ async function query(
   const consent = await allowPrompt(ports, signal);
   if (!consent.ok) return;
 
-  const finalGate = await canContinueQuery(ports, signal);
+  const finalGate = canContinueQuery(ports, signal, await readMode(ports));
   if (!finalGate.ok) {
     reportClipboardOutcome(ports, finalGate.reason);
     return;
@@ -244,7 +247,7 @@ async function query(
     return;
   }
 
-  const replyGate = await canContinueQuery(ports, signal);
+  const replyGate = canContinueQuery(ports, signal, await readMode(ports));
   if (!replyGate.ok) {
     reportClipboardOutcome(ports, replyGate.reason);
     return;
@@ -261,11 +264,7 @@ async function writeClipboard(
   signal: AbortSignal,
   text: string
 ): Promise<void> {
-  if (isDisposed(signal)) {
-    reportClipboardOutcome(ports, 'pane-disposed');
-    return;
-  }
-  const activity = paneActivity(ports);
+  const activity = canUsePane(ports, signal);
   if (!activity.ok) {
     reportClipboardOutcome(ports, activity.reason);
     return;
@@ -280,8 +279,9 @@ async function writeClipboard(
     reportClipboardOutcome(ports, 'mode-denied');
     return;
   }
-  if (isDisposed(signal)) {
-    reportClipboardOutcome(ports, 'pane-disposed');
+  const current = canUsePane(ports, signal);
+  if (!current.ok) {
+    reportClipboardOutcome(ports, current.reason);
     return;
   }
 
