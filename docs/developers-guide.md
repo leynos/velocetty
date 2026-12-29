@@ -2204,6 +2204,14 @@ supported renderer combinations and limits of the sampled screenshots. The
 [packaged observations](evidence/synchronized-filmstrip/observations.json)
 include the capture intervals and hashes used to verify the archived images.
 
+The [synthetic recap probe](recap-cell-probe.md) reuses this launcher. In
+`test/replay/recap/`, `frames.ts` generates the offline fixture's split writes.
+`measure.ts` samples parser state and `check.ts` validates the cells.
+`pictures.ts` captures Electron frames independently. `delivery.ts` compares
+their hashes and checks atomic updates. `run.ts` runs all four rates and writes
+evidence. Run `bun test --isolate test/unit/recap-frames.test.ts` for the
+fixture and negative controls without Electron.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the
