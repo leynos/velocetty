@@ -8,7 +8,6 @@
 // This is a CLI tool, using console is OK
 /* eslint no-console: 0 */
 import {execFile, spawn} from 'node:child_process';
-import type {ChildProcess, SpawnOptions} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -24,7 +23,7 @@ import {z} from 'zod';
 import {version} from '../app/package.json';
 
 import * as api from './api';
-import {macOpenArguments} from './launch';
+import {launchApplication} from './launch';
 
 let commandPromise: Promise<void> | undefined;
 
@@ -296,39 +295,23 @@ const resolveExistingPaths = (positional: string[]): string[] =>
     return cwd;
   });
 
-/** Streams a verbose child's output and resolves when it exits. */
-const waitForVerboseChild = (child: ChildProcess): Promise<null> => {
-  child.stdout?.on('data', (data: Buffer) => console.log(data.toString('utf8')));
-  child.stderr?.on('data', (data: Buffer) => console.error(data.toString('utf8')));
-  return new Promise((c) => child.once('exit', () => c(null)));
-};
-
-/** The parsed flags `args` supplies; only `verbose` affects launching. */
 type LaunchFlags = {verbose: boolean};
 
-const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) => {
-  const options: SpawnOptions = {
-    detached: true,
-    env
-  };
-  const args_ = resolveExistingPaths(args.sub);
-
-  const openArguments = macOpenArguments(process.platform, flags.verbose, args_);
-  if (openArguments) {
-    return promisify(execFile)('/usr/bin/open', openArguments, {env});
-  }
-
-  if (!flags.verbose) {
-    options.stdio = 'ignore';
-  }
-
-  const child = spawn(process.execPath, args_, options);
-  if (flags.verbose) {
-    return waitForVerboseChild(child);
-  }
-  child.unref();
-  return Promise.resolve();
-};
+/** Launches resolved paths through Launch Services or the direct child process. */
+const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) =>
+  launchApplication({
+    platform: process.platform,
+    isVerbose: flags.verbose,
+    paths: resolveExistingPaths(args.sub),
+    env,
+    ports: {
+      executeFile: (file, arguments_, options) => promisify(execFile)(file, arguments_, options).then(() => {}),
+      spawn,
+      executablePath: process.execPath,
+      log: (output) => console.log(output),
+      error: (output) => console.error(output)
+    }
+  });
 
 /**
  * Parses the launcher's flags.
