@@ -7,9 +7,10 @@
  * read-only verdict over the captured membership and attached renderer IDs.
  */
 import assert from 'node:assert/strict';
-import type {Page} from 'playwright';
-import {readMounted, type Mounted, type Pool} from './pool-mounted';
-import {installPaneInstrumentation, type PaneInstrumentationOptions, type PassiveRetry} from './pool-instrumentation';
+import type {JSHandle, Page} from 'playwright';
+import {readMounted, type Mounted} from './pool-mounted';
+import {installPoolCapture, type RendererRequestPorts} from './pool-instrumentation';
+import {installPassiveRetry, verifyPassiveRetry, type PassiveRetry} from './pool-passive-retry';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 
 export type Recency = {
@@ -23,42 +24,44 @@ export type Recency = {
   attached: string[];
 };
 
-type InstrumentedPorts = Pick<ReturnType<typeof installPaneInstrumentation>, 'ports' | 'observePassiveRetry'> & {
-  read: () => {pool: Pool | null};
+type InstrumentedChallenge = {
+  instrumentation: {uid: string; ports: RendererRequestPorts};
+  passiveRetry: ReturnType<typeof installPassiveRetry>;
 };
 
 /** Example: release B, refresh A, then explicitly acquire C to distinguish LRU from FIFO. */
-export function forceRecencyChallenge(mounted: Mounted[], instrumented: InstrumentedPorts) {
+export function forceRecencyChallenge(mounted: Mounted[], {instrumentation, passiveRetry}: InstrumentedChallenge) {
   // Playwright serializes this callback without its module scope.
-  const {ports: injected} = instrumented;
+  const {ports: injected} = instrumentation;
   function eligibleParticipants() {
     const owners = mounted.filter((pane) => pane.webglAddon);
     if (owners.length !== 2) return;
     const [older, newer] = owners;
+    // A renderer retry can change ownership between Playwright evaluations.
+    if (instrumentation.uid !== newer.props.uid) return;
     const contender = mounted.find((pane) => !pane.webglAddon);
     if (!contender) return;
     const eligible = [newer, contender].every((pane) => pane.isPaneVisible() && pane.canUseWebGLRenderer());
     return eligible ? {older, newer, contender} : undefined;
   }
-  function capturePool(owner: Mounted) {
-    injected.synchronize(owner);
-    return instrumented.read().pool;
-  }
-
   function ownerIds(included: (pane: Mounted) => boolean) {
-    return mounted.flatMap((pane) => (included(pane) ? [pane.props.uid] : []));
+    return Array.from(
+      mounted.filter((pane) => included(pane)),
+      (pane) => pane.props.uid
+    );
   }
 
   const participants = eligibleParticipants();
   if (!participants) return;
   const {older, newer, contender} = participants;
 
-  // A pending contender may wait for a free slot without invoking ensure. Capture
-  // from a currently attached owner so inspection does not depend on that retry.
-  const pool = capturePool(newer);
+  // A pending contender may wait for a free slot without invoking ensure. Read
+  // the pool through a visible owner, then issue the retry as its own command.
+  const pool = injected.synchronizeOwnerAndReadPool(newer);
   if (!pool) return;
 
-  const passive = instrumented.observePassiveRetry(contender, pool);
+  const command = passiveRetry.trigger(contender, pool);
+  const passive = passiveRetry.read(command);
 
   injected.detach(newer);
   const released = !pool.has(newer.props.uid);
@@ -78,35 +81,38 @@ export function forceRecencyChallenge(mounted: Mounted[], instrumented: Instrume
   };
 }
 
-/** Example: an observed passive retry must not own an attached renderer or slot. */
-export function verifyPassiveRetry(passive: PassiveRetry) {
-  if (!passive.attempted) return;
-  assert.deepEqual(
-    {attached: passive.attached, member: passive.member},
-    {attached: false, member: false},
-    'Passive retry claimed a slot while capacity was full'
-  );
-}
-
 function poolCaptureUid(mounted: Mounted[]) {
   return mounted.filter((pane) => pane.webglAddon)[1]?.props.uid ?? null;
 }
 
-/** Example: run the live challenge and restore instrumentation even if the wait fails. */
+async function tryRecencyChallenge(
+  mounted: JSHandle<Mounted[]>,
+  passiveRetry: JSHandle<ReturnType<typeof installPassiveRetry>>
+) {
+  const uid = await mounted.evaluate(poolCaptureUid);
+  if (!uid) return;
+  const instrumentation = await mounted.evaluateHandle<ReturnType<typeof installPoolCapture>, string>(
+    installPoolCapture,
+    uid
+  );
+  try {
+    return await mounted.evaluate(forceRecencyChallenge, {instrumentation, passiveRetry});
+  } finally {
+    await instrumentation.evaluate((capture) => capture.stop());
+    await instrumentation.dispose();
+  }
+}
+
+/** Example: retry with a fresh owner selection if the renderer pool changed during capture. */
 export async function runRecencyChallenge(page: Page, timeoutMs: number) {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const uid = await mounted.evaluate(poolCaptureUid);
-    if (!uid) throw new Error('Expected a second active WebGL owner');
-    const instrumented = await mounted.evaluateHandle<
-      ReturnType<typeof installPaneInstrumentation>,
-      PaneInstrumentationOptions
-    >(installPaneInstrumentation, {request: {kind: 'capture-pool', uid}});
+    const passiveRetry = await page.evaluateHandle(installPassiveRetry);
     try {
       let result: Recency | undefined;
       await waitForCondition(
         async () => {
-          result = await mounted.evaluate(forceRecencyChallenge, instrumented);
+          result = await tryRecencyChallenge(mounted, passiveRetry);
           return Boolean(result);
         },
         timeoutMs,
@@ -115,8 +121,7 @@ export async function runRecencyChallenge(page: Page, timeoutMs: number) {
       assert.ok(result);
       return result;
     } finally {
-      await instrumented.evaluate((ports) => ports.stop());
-      await instrumented.dispose();
+      await passiveRetry.dispose();
     }
   } finally {
     await mounted.dispose();

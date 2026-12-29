@@ -6,7 +6,6 @@
  */
 import type {Page} from 'playwright';
 import type {Mounted} from './pool-mounted';
-import {installPaneInstrumentation} from './pool-instrumentation';
 
 type Event = {name?: string; pid?: number; tid?: number; args?: {data?: {timerId?: number}}};
 
@@ -51,17 +50,36 @@ export async function traceClose(page: Page, close: () => Promise<void>) {
 }
 
 /** For example, mark the synchronous unmount so a subsequent timer removal cannot satisfy the check. */
-export function watchUnmount({pane}: {pane: Mounted}) {
-  const instrumentation = installPaneInstrumentation([pane], {request: {kind: 'unmount', uid: pane.props.uid}});
-  const timer = instrumentation.read().timer;
+export function watchUnmount(pane: Mounted) {
+  const timer = pane.webglRetryTimer;
   if (timer === null) {
-    instrumentation.stop();
     throw new Error('No pending retry before close');
   }
+  const descriptor = Object.getOwnPropertyDescriptor(pane, 'componentWillUnmount');
+  const unmount = pane.componentWillUnmount;
+  let pendingAtUnmount = false;
+  let active = true;
+  pane.componentWillUnmount = function () {
+    pendingAtUnmount = pane.webglRetryTimer === timer;
+    performance.mark('pool-unmount-start');
+    try {
+      unmount.call(this);
+    } finally {
+      performance.mark('pool-unmount-end');
+    }
+  };
+
+  function stop() {
+    if (!active) return;
+    active = false;
+    if (descriptor) Object.defineProperty(pane, 'componentWillUnmount', descriptor);
+    else Reflect.deleteProperty(pane, 'componentWillUnmount');
+  }
+
   return {
     get evidence() {
-      return {pendingAtUnmount: instrumentation.read().pendingAtUnmount, timer};
+      return {pendingAtUnmount, timer};
     },
-    stop: instrumentation.stop
+    stop
   };
 }

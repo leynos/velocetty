@@ -4,16 +4,39 @@
  */
 import type {Page} from 'playwright';
 import {readMounted, type Mounted} from './pool-mounted';
-import {installPaneInstrumentation, type PaneInstrumentationOptions} from './pool-instrumentation';
 
 export type Acquisition = {uid: string; failedAt: number; acquiredAt: number};
+type AcquisitionState = {acquisition: Acquisition | null};
 
 /** Example: attaching at 499 ms and sampling at 550 ms still records the early 499 ms entry. */
 export function watchAcquisition(mounted: Mounted[], uid: string, now: () => number = Date.now) {
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid}, now});
+  const target = mounted.find((candidate) => candidate.props.uid === uid);
+  if (!target) throw new Error('Missing pane for acquisition watch');
+  const pane = target;
+
+  const state: AcquisitionState = {acquisition: null};
+  const descriptor = Object.getOwnPropertyDescriptor(pane, 'ensureWebGLRenderer');
+  const ensure = pane.ensureWebGLRenderer;
+  let active = true;
+
+  pane.ensureWebGLRenderer = function (pool, intent) {
+    const detached = !pane.webglAddon;
+    const failedAt = pane.webglLastFailureAt;
+    const acquiredAt = now();
+    ensure.call(this, pool, intent);
+    if (detached && pane.webglAddon) state.acquisition ??= {uid: pane.props.uid, failedAt, acquiredAt};
+  };
+
+  function stop() {
+    if (!active) return;
+    active = false;
+    if (descriptor) Object.defineProperty(pane, 'ensureWebGLRenderer', descriptor);
+    else Reflect.deleteProperty(pane, 'ensureWebGLRenderer');
+  }
+
   return {
-    read: (): Acquisition | null => instrumentation.read().acquisition,
-    stop: instrumentation.stop
+    read: (): Acquisition | null => state.acquisition,
+    stop
   };
 }
 
@@ -25,12 +48,9 @@ export async function withAcquisition(
 ) {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const observer = await mounted.evaluateHandle<
-      ReturnType<typeof installPaneInstrumentation>,
-      PaneInstrumentationOptions
-    >(installPaneInstrumentation, {request: {kind: 'acquisition', uid}});
+    const observer = await mounted.evaluateHandle<ReturnType<typeof watchAcquisition>, string>(watchAcquisition, uid);
     try {
-      await work(() => observer.evaluate((handle) => handle.read().acquisition));
+      await work(() => observer.evaluate((handle) => handle.read()));
     } finally {
       await observer.evaluate((handle) => handle.stop()).finally(() => observer.dispose());
     }

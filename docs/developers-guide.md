@@ -2008,7 +2008,19 @@ of eight restore frames, the driver waits for a paint and calls the
 single-frame reader in `presentation.ts`. The driver waits for
 `recovery-observer.ts` to save the sample and record the restore stage before
 starting the next iteration. `recovery.ts` composes those observations into a
-report and checks the verdict.
+report and checks the verdict. `visible-ports.ts` composes the browser-facing
+adapters and calibrated references. `recovery-verdict.ts` applies the saved
+measurement checks after `recovery.ts` writes the report, so a failed verdict
+leaves the evidence available.
+
+The PTY fixture is split by its setup boundaries. `pty-session.ts` owns the
+preparation sequence, calling `pty-handshake.ts` to establish the disposable
+writer handshake and `pty-fit.ts` to wait for terminal geometry to settle
+before installing the probe. `pty-files.ts` supplies filesystem adapters;
+`pty-options.ts` defines wait ports and bounded timeouts; `pty-runtime.ts`
+binds the PTY commands to the Electron E2E wait helpers. The shared mounted
+terminal observer used by these probes is in
+`test/testUtils/terminal-observer.ts`.
 
 The Linux aarch64 job installs `fontconfig` and `ttf-bitstream-vera` during x64
 snapshot sysroot preparation. These host packages let the replay checks resolve
@@ -2169,8 +2181,12 @@ command for the software baseline.
 xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/context-pool.ts "$OUT/pool" packaged "$APP" webgl 5.3
 ```
 
-Start with `test/replay/context-pool.ts` for the scenario and
-`test/replay/pool-checks.ts` for checkpoint assertions. In the same directory,
+`test/replay/pool-scenario.ts` owns scenario sequencing through
+`runPoolScenario`. The command entry point in `test/replay/context-pool.ts`
+parses the arguments and wires the scenario to the launch, recorder and writer
+ports. `test/replay/pool-checks.ts` owns checkpoint assertions. In the same
+directory, `pool-options.ts` validates arguments and renderer/GPU policy,
+`pool-profile.ts` turns those options into an isolated terminal profile, and
 `pool-launch.ts` adapts the shared launcher. It uses
 `installProbe(page, {size: null, buffer: 'preserve'})` to keep real PTY records
 and the mounted geometry. Other probes still reset the buffer by default.
@@ -2188,14 +2204,23 @@ internals. Keep that access in the replay adapter. Use `pool-driver.ts` to
 check the existing WebGL context and `pool-commands.ts` to select new owners
 and trigger simulated context loss.
 
+`pool-report.ts` shapes the report from completed observations. The small
+`pool-instrumentation.ts` seam intercepts a visible owner only when a replay
+command must synchronize it and read the shared pool. `pool-passive-retry.ts`
+keeps the potentially mutating retry command separate from its read-only
+outcome query. `pool-profile.ts` and `pool-options.ts` remain separate because
+one selects policy while the other creates the actual configuration object.
+Unit tests share the real `WebGLContextPool` through
+`test/testUtils/pool-environment.ts`.
+
 Check the timing of these transitions separately.
 
 - Use `test/replay/pool-acquisition.ts` to observe the first successful WebGL
   acquisition after simulated loss. It timestamps entry to
   `ensureWebGLRenderer` and restores the original method after observation.
-- Use `pool-recency.ts` to check which owner a real retry evicts after a
-  recency change. It restores the contender's acquisition method before
-  proceeding with the retry or when the wait expires.
+- Use `pool-recency.ts` to check which owner an explicit request evicts after a
+  recency change. It records the passive retry command separately and verifies
+  pool membership without another renderer synchronization.
 - Use `pool-cleanup.ts` to retain the closing pane and pool across unmount.
   `test/replay/pool-retry.ts` marks the synchronous unmount and checks the
   Chromium trace for a matching `TimerRemove` event on the same renderer thread
@@ -2205,7 +2230,11 @@ Check the timing of these transitions separately.
 Inspect `pool-recorder.ts` for capacity sampling and `pool-evidence.ts` for
 file writes. If saving `failure.json` fails, check the secondary warning
 alongside the original scenario error. Run `bun test test/unit/pool-*.test.ts`
-to check these boundaries without launching Electron.
+to check these boundaries without launching Electron. The pool replay remains a
+manual qualification gate; regular CI runs the bounded Electron baseline, while
+the pool matrix and its opt-in physical-GPU check require their recorded manual
+run. Hardware mode fails closed unless the existing renderer reports a
+recognized non-software GPU.
 
 ### Synchronized update probe
 

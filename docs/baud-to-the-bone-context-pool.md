@@ -146,11 +146,14 @@ the recency challenge with a deliberately incorrect eviction policy.
 
 For both tab and split closure the probe retains browser handles to the closing
 component, its WebGL context and the shared pool when observable.
-`synchronizeOwnerAndCapturePool` refuses a hidden owner. Synchronizing a
-visible owner during cooldown can detach its renderer and fail the capture. The
-passive probe temporarily observes `retryWebGLRenderer` and requires a call
-during visibility synchronization before recording an attempt. It restores the
-original method even if synchronization fails. After unmount it examines these
+`synchronizeOwnerAndReadPool` refuses a hidden owner. Synchronizing a visible
+owner during cooldown can detach its renderer and fail the capture. The
+`trigger` command in `pool-passive-retry.ts` temporarily observes
+`retryWebGLRenderer` and requires a call during visibility synchronization
+before returning an outcome marked as renderer-mutating. Its separate `read`
+query inspects attachment and pool membership without synchronizing or invoking
+renderer methods. Both the retry observer and pool capture restore the original
+method even if synchronization fails. After unmount the probe examines these
 references independently of the surviving DOM nodes. The `cleanup` samples must
 show no pool entry, attached renderer, parented WebGL canvas or pending retry.
 A WebGL run must check at least one live owner. When no WebGL pool is
@@ -195,9 +198,10 @@ sample immediately to capture the cooldown.
 
 Simulate loss on the active second split before opening the third. At cap plus
 one, a waiting pane can claim the vacant slot during cooldown. A passive retry
-then waits for capacity and cannot evict the new owner. The earlier three-pane
-recovery check timed out on both 5.5 and 6.0 for that reason. The subsequent
-third split still tests eviction of the oldest owner.
+then waits for capacity and cannot evict the new owner. Earlier three-pane
+recovery checks timed out on both 5.5 and 6.0. Later migration-only passes are
+recorded below; the earlier failures remain unclassified. The subsequent third
+split still tests eviction of the oldest owner.
 
 The mounted terminal records `lastFailureAt` using the renderer's wall clock in
 epoch milliseconds. Before triggering loss, the probe installs a temporary
@@ -213,6 +217,23 @@ The probe checks eviction, cooldown state, reacquisition, cleanup and occupancy
 at named checkpoints. It cannot establish that ownership remains stable during
 the intervals between them. SwiftShader results leave physical GPU behaviour
 open.
+
+### Later migration-only observations
+
+Later short and stress trials passed on the packaged migration builds below.
+All four ran under Xvfb with SwiftShader, captured 13 short or 18 stress
+checkpoints, and caught the negative control. These results apply to the listed
+artefact hashes and combinations; they do not explain the earlier failures.
+
+| Migration build     | Renderer and fallback   | app.asar SHA-256                                                   | Passive retry                                          |
+| ------------------- | ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| xterm.js 5.5 (#320) | WebGL with DOM fallback | `f400840f4b670b46ec9a0d1d05157ad89202dd49c23e50643ec757fa67e14748` | Supported and observed; no slot acquired               |
+| xterm.js 6.0 (#321) | WebGL with DOM fallback | `942cfc9cbbb5179064832e6789d1fdc5654ad4d15d0e0c8817a13d24559f65ce` | Retry coordinator unavailable; no attempt was inferred |
+
+The four short and stress reports are retained in the #447 qualification run
+records. Their SwiftShader backend does not qualify physical GPU behaviour.
+Earlier timeout and disconnect reports remain part of the record and have not
+been assigned a cause.
 
 The replay reads React fibre and xterm add-on internals inside the mounted
 application. Recheck those fields when upgrading xterm. The production pool

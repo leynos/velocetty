@@ -6,13 +6,9 @@
  */
 import assert from 'node:assert/strict';
 import type {JSHandle, Page} from 'playwright';
-import {traceClose, removedDuringUnmount} from './pool-retry';
+import {traceClose, removedDuringUnmount, watchUnmount} from './pool-retry';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
-import {
-  installPaneInstrumentation,
-  type PaneInstrumentationOptions,
-  type RendererRequestPorts
-} from './pool-instrumentation';
+import {installPoolCapture, type RendererRequestPorts} from './pool-instrumentation';
 
 /**
  * Synchronize an eligible owner to intercept the module-scoped pool argument.
@@ -20,14 +16,14 @@ import {
  * A cooling owner could detach and schedule a retry. Other policy refusals can
  * still switch to fallback, in which case no pool is observed and the run fails.
  */
-export function synchronizeOwnerAndCapturePool(
+export function synchronizeOwnerAndReadPool(
   mounted: Mounted[],
   instrumentation?: {uid: string; ports: RendererRequestPorts}
 ) {
   const owner = mounted.find((item) => item.webglAddon);
   if (!owner) return [null];
   if (!instrumentation || instrumentation.uid !== owner.props.uid) throw new Error('Missing pool-capture port');
-  return [instrumentation.ports.requestRetry(owner)];
+  return [instrumentation.ports.synchronizeOwnerAndReadPool(owner)];
 }
 
 /** For example, retain the old WebGL canvas even if unmount nulls the add-on. */
@@ -91,15 +87,15 @@ export function verifyCleanup(state: Cleanup, webgl: boolean) {
   assert.equal(state.retryPending, false, 'Closed pane retained a retry timer');
 }
 
-async function capturePoolHandle(mounted: JSHandle<Mounted[]>) {
+async function synchronizeOwnerAndReadPoolHandle(mounted: JSHandle<Mounted[]>) {
   const ownerUid = await mounted.evaluate((items) => items.find((item) => item.webglAddon)?.props.uid ?? null);
   if (!ownerUid) return mounted.evaluateHandle((): (Pool | null)[] => [null]);
-  const instrumentation = await mounted.evaluateHandle<
-    ReturnType<typeof installPaneInstrumentation>,
-    PaneInstrumentationOptions
-  >(installPaneInstrumentation, {request: {kind: 'capture-pool', uid: ownerUid}});
+  const instrumentation = await mounted.evaluateHandle<ReturnType<typeof installPoolCapture>, string>(
+    installPoolCapture,
+    ownerUid
+  );
   try {
-    return await mounted.evaluateHandle(synchronizeOwnerAndCapturePool, instrumentation);
+    return await mounted.evaluateHandle(synchronizeOwnerAndReadPool, instrumentation);
   } finally {
     await instrumentation.evaluate((state) => state.stop());
     await instrumentation.dispose();
@@ -112,18 +108,20 @@ async function closeAndInspectRetainedPane({page, mounted, close, pending, inspe
     return inspect.evaluate(inspectReleased);
   }
 
-  const watcher = await mounted.evaluateHandle<
-    ReturnType<typeof installPaneInstrumentation>,
-    PaneInstrumentationOptions
-  >(installPaneInstrumentation, {request: {kind: 'unmount', uid: await inspect.evaluate((state) => state.uid)}});
+  const uid = await inspect.evaluate((state) => state.uid);
+  const pane = await mounted.evaluateHandle((items, paneUid) => items.find((item) => item.props.uid === paneUid), uid);
+  const watcher = await pane.evaluateHandle(watchUnmount);
   try {
     const events = await traceClose(page, close);
-    const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.read());
-    if (timer === null) throw new Error('No pending retry before close');
+    const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.evidence);
     const cancellation = {pendingAtUnmount, cancelledAtUnmount: removedDuringUnmount(events, timer)};
     return {...(await inspect.evaluate(inspectReleased)), cancellation};
   } finally {
-    await watcher.evaluate((state) => state.stop()).finally(() => watcher.dispose());
+    await watcher
+      .evaluate((state) => state.stop())
+      .finally(async () => {
+        await Promise.all([watcher.dispose(), pane.dispose()]);
+      });
   }
 }
 
@@ -136,7 +134,7 @@ export async function closeAndInspectPane(
 ): Promise<Cleanup> {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const pools = await capturePoolHandle(mounted);
+    const pools = await synchronizeOwnerAndReadPoolHandle(mounted);
     try {
       return await inspectRetainedPane({page, mounted, uid, close, pending, pools});
     } finally {

@@ -1,42 +1,82 @@
 /**
- * @file Guard passive WebGL retry observation and optional acquisition intent.
- * Use the real context pool with mounted doubles to prove that visibility sync
- * at capacity leaves a retry detached, while an explicit request can acquire.
+ * @file Guard passive WebGL retry commands, observations and acquisition intent.
+ *
+ * Use the real context pool with mounted doubles to prove that a visible sync at
+ * capacity leaves a retry detached, that read-only inspection does not sync,
+ * and that a later explicit request can acquire a slot.
  */
 import {expect, test} from 'bun:test';
 import {environment} from '../testUtils/pool-environment';
-import {installPaneInstrumentation} from '../replay/pool-instrumentation';
-import {verifyPassiveRetry} from '../replay/pool-recency';
+import {watchAcquisition} from '../replay/pool-acquisition';
+import {installPassiveRetry, verifyPassiveRetry, type PassiveRetryCommand} from '../replay/pool-passive-retry';
 
-test('public visibility sync observes a pending full-capacity retry before explicit acquisition', () => {
-  const {mounted, contender, pool} = environment();
+test('the passive retry command synchronizes before its outcome is read', () => {
+  const {contender, pool} = environment();
+  let syncCalls = 0;
   let retryCalls = 0;
   contender.webglRetryState = {pending: true};
   contender.retryWebGLRenderer = (slots) => {
     retryCalls += 1;
     if (slots.size < slots.maxContexts) contender.ensureWebGLRenderer(slots, 'retry');
   };
-  contender.syncRendererForVisibility = () => contender.retryWebGLRenderer?.(pool);
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
+  contender.syncRendererForVisibility = () => {
+    syncCalls += 1;
+    contender.retryWebGLRenderer?.(pool);
+  };
+  const passiveRetry = installPassiveRetry();
 
-  try {
-    const passive = instrumentation.observePassiveRetry(contender, pool);
-    expect(passive).toEqual({
-      supported: true,
-      attempted: true,
-      attached: false,
-      member: false,
-      reason: 'observed'
-    });
-    verifyPassiveRetry(passive);
-    expect(retryCalls).toBe(1);
-    expect(pool.has('C')).toBe(false);
+  const command = passiveRetry.trigger(contender, pool);
+  expect(command).toMatchObject({attempted: true, rendererMayMutate: true, reason: 'observed'});
+  expect(syncCalls).toBe(1);
+  expect(retryCalls).toBe(1);
 
-    instrumentation.ports.requestAcquisition(contender, pool);
-    expect(pool.has('C')).toBe(true);
-  } finally {
-    instrumentation.stop();
-  }
+  const observation = passiveRetry.read(command);
+  expect(observation).toEqual({
+    supported: true,
+    attempted: true,
+    attached: false,
+    member: false,
+    reason: 'observed'
+  });
+  verifyPassiveRetry(observation);
+  expect(pool.has('C')).toBe(false);
+
+  contender.ensureWebGLRenderer(pool, 'request');
+  expect(pool.has('C')).toBe(true);
+});
+
+test('the passive observation is read-only', () => {
+  const {contender, pool} = environment();
+  const calls = {sync: 0, ensure: 0, retry: 0};
+  contender.syncRendererForVisibility = () => {
+    calls.sync += 1;
+    throw new Error('Unexpected visibility sync');
+  };
+  contender.ensureWebGLRenderer = () => {
+    calls.ensure += 1;
+    throw new Error('Unexpected renderer acquisition');
+  };
+  contender.retryWebGLRenderer = () => {
+    calls.retry += 1;
+    throw new Error('Unexpected retry invocation');
+  };
+  const command: PassiveRetryCommand = {
+    supported: true,
+    attempted: false,
+    rendererMayMutate: true,
+    reason: 'no-pending-retry',
+    contender,
+    pool
+  };
+
+  expect(installPassiveRetry().read(command)).toEqual({
+    supported: true,
+    attempted: false,
+    attached: false,
+    member: false,
+    reason: 'no-pending-retry'
+  });
+  expect(calls).toEqual({sync: 0, ensure: 0, retry: 0});
 });
 
 test('the acquisition observer forwards retry and request intents separately', () => {
@@ -47,21 +87,22 @@ test('the acquisition observer forwards retry and request intents separately', (
     intents.push(intent);
     if (intent === 'request') acquire.call(contender, slots);
   };
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
+  const acquisition = watchAcquisition(mounted, 'C');
 
   try {
     contender.ensureWebGLRenderer(pool, 'retry');
     expect(pool.has('C')).toBe(false);
-    instrumentation.ports.requestAcquisition(contender, pool);
+    contender.ensureWebGLRenderer(pool, 'request');
     expect(intents).toEqual(['retry', 'request']);
     expect(pool.has('C')).toBe(true);
+    expect(acquisition.read()).toMatchObject({uid: 'C'});
   } finally {
-    instrumentation.stop();
+    acquisition.stop();
   }
 });
 
 test('the passive verifier catches a retry routed through an explicit request', () => {
-  const {mounted, contender, pool} = environment();
+  const {contender, pool} = environment();
   const acquire = contender.ensureWebGLRenderer;
   contender.ensureWebGLRenderer = (slots, intent = 'request') => {
     if (intent === 'request') acquire.call(contender, slots);
@@ -69,19 +110,15 @@ test('the passive verifier catches a retry routed through an explicit request', 
   contender.webglRetryState = {pending: true};
   contender.retryWebGLRenderer = (slots) => contender.ensureWebGLRenderer(slots, 'request');
   contender.syncRendererForVisibility = () => contender.retryWebGLRenderer?.(pool);
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
+  const passiveRetry = installPassiveRetry();
 
-  try {
-    const passive = instrumentation.observePassiveRetry(contender, pool);
-    expect(passive).toMatchObject({attempted: true, attached: true, member: true});
-    expect(() => verifyPassiveRetry(passive)).toThrow('Passive retry claimed a slot');
-  } finally {
-    instrumentation.stop();
-  }
+  const passive = passiveRetry.read(passiveRetry.trigger(contender, pool));
+  expect(passive).toMatchObject({attempted: true, attached: true, member: true});
+  expect(() => verifyPassiveRetry(passive)).toThrow('Passive retry claimed a slot');
 });
 
-test('unsupported and idle retry policies are recorded without visibility synchronization', () => {
-  const {mounted, contender, pool} = environment();
+test('unsupported and idle retry policies do not synchronize visibility', () => {
+  const {contender, pool} = environment();
   contender.syncRendererForVisibility = () => {
     throw new Error('Unexpected visibility sync');
   };
@@ -89,36 +126,29 @@ test('unsupported and idle retry policies are recorded without visibility synchr
   contender.retryWebGLRenderer = () => {
     throw new Error('Unexpected retry call');
   };
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
-  try {
-    contender.webglRetryState = undefined;
-    expect(instrumentation.observePassiveRetry(contender, pool)).toMatchObject({
-      supported: false,
-      attempted: false,
-      reason: 'retry-policy-unavailable'
-    });
-    contender.webglRetryState = {pending: false};
-    expect(instrumentation.observePassiveRetry(contender, pool)).toMatchObject({
-      supported: true,
-      attempted: false,
-      reason: 'no-pending-retry'
-    });
-  } finally {
-    instrumentation.stop();
-  }
+  const passiveRetry = installPassiveRetry();
+
+  contender.webglRetryState = undefined;
+  expect(passiveRetry.read(passiveRetry.trigger(contender, pool))).toMatchObject({
+    supported: false,
+    attempted: false,
+    reason: 'retry-policy-unavailable'
+  });
+  contender.webglRetryState = {pending: false};
+  expect(passiveRetry.read(passiveRetry.trigger(contender, pool))).toMatchObject({
+    supported: true,
+    attempted: false,
+    reason: 'no-pending-retry'
+  });
 });
 
-test('a no-op sync is not evidence of a passive retry and restores the observer', () => {
-  const {mounted, contender, pool} = environment();
+test('a no-op sync is not evidence of a passive retry and restores the retry method', () => {
+  const {contender, pool} = environment();
   contender.webglRetryState = {pending: true};
   const retry = () => contender.ensureWebGLRenderer(pool, 'retry');
   contender.retryWebGLRenderer = retry;
   contender.syncRendererForVisibility = () => {};
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
-  try {
-    expect(() => instrumentation.observePassiveRetry(contender, pool)).toThrow('Visibility sync did not invoke retry');
-    expect(contender.retryWebGLRenderer).toBe(retry);
-  } finally {
-    instrumentation.stop();
-  }
+
+  expect(() => installPassiveRetry().trigger(contender, pool)).toThrow('Visibility sync did not invoke retry');
+  expect(contender.retryWebGLRenderer).toBe(retry);
 });

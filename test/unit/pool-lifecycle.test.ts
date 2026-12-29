@@ -1,6 +1,6 @@
 /**
  * @file Test eviction, resource release and GPU qualification without Electron.
- * Drive pool-recency.ts with the real WebGLContextPool and mounted doubles. Exercise
+ * Exercise
  * pool-acquisition.ts, pool-cleanup.ts and pool-retry.ts with controlled timings
  * and check pool-driver.ts and pool-recorder.ts against unavailable observations.
  */
@@ -8,7 +8,7 @@ import {expect, test} from 'bun:test';
 import {environment} from '../testUtils/pool-environment';
 import {
   inspectReleased,
-  synchronizeOwnerAndCapturePool,
+  synchronizeOwnerAndReadPool,
   retainClosing,
   verifyCleanup,
   verifyPendingClose
@@ -18,67 +18,15 @@ import {watchAcquisition} from '../replay/pool-acquisition';
 import {requireHardware, type Driver} from '../replay/pool-driver';
 import type {PoolWriter} from '../replay/pool-evidence';
 import {poolArgs, poolOptions} from '../replay/pool-options';
-import {forceRecencyChallenge, verifyRecency} from '../replay/pool-recency';
-import {installPaneInstrumentation, type RendererRequestPorts} from '../replay/pool-instrumentation';
+import {installPoolCapture, type RendererRequestPorts} from '../replay/pool-instrumentation';
 import {observeFailure, saveOutcome} from '../replay/pool-recorder';
 
-function recencyPorts(pool: ReturnType<typeof environment>['pool'], calls: string[] = []): RendererRequestPorts {
-  return {
-    requestRetry: () => {
-      calls.push('retry:C');
-      return pool;
-    },
-    requestAcquisition: (owner, slots) => {
-      calls.push(`request:${owner.props.uid}`);
-      owner.ensureWebGLRenderer(slots, 'request');
-    },
-    detach: (owner) => {
-      calls.push(`detach:${owner.props.uid}`);
-      owner.detachWebGLRenderer();
-    },
-    synchronize: (owner) => {
-      calls.push(`synchronize:${owner.props.uid}`);
-      owner.syncRendererForVisibility();
-    }
-  };
-}
-
-for (const fifo of [false, true]) {
-  test(`after insertion B and refresh A the recency challenge detects FIFO=${fifo}`, () => {
-    const {mounted, pool} = environment(fifo);
-    const calls: string[] = [];
-    const observer = installPaneInstrumentation(mounted, {request: {kind: 'acquisition', uid: 'C'}});
-    try {
-      const result = forceRecencyChallenge(mounted, {
-        ports: recencyPorts(pool, calls),
-        read: () => ({pool}),
-        observePassiveRetry: observer.observePassiveRetry
-      });
-      if (!result) throw new Error('Missing eligible retry');
-      expect(result).toMatchObject({refreshed: 'A', newest: 'B', contender: 'C'});
-      expect(calls).toEqual(['synchronize:B', 'detach:B', 'request:B', 'synchronize:A', 'request:C']);
-      if (fifo) {
-        expect(result.members).toEqual(['B', 'C']);
-        expect(() => verifyRecency(result)).toThrow('Wrong eviction');
-      } else {
-        expect(result.members).toEqual(['A', 'C']);
-        verifyRecency(result);
-        expect(() => verifyRecency({...result, released: false})).toThrow('release newer');
-        expect(() => verifyRecency({...result, reinserted: false})).toThrow('reinsert newer');
-        expect(() => verifyRecency({...result, attached: ['B', 'C']})).toThrow('disagree');
-      }
-    } finally {
-      observer.stop();
-    }
-  });
-}
-
-test('the pool-capture command delegates synchronization to its injected retry port', () => {
+test('the owner sync-and-read command delegates to its injected pool port', () => {
   const {mounted, pool} = environment();
   const calls: string[] = [];
   const ports: RendererRequestPorts = {
-    requestRetry: (owner) => {
-      calls.push(`retry:${owner.props.uid}`);
+    synchronizeOwnerAndReadPool: (owner) => {
+      calls.push(`sync-and-read:${owner.props.uid}`);
       return pool;
     },
     requestAcquisition: () => calls.push('acquisition'),
@@ -86,48 +34,19 @@ test('the pool-capture command delegates synchronization to its injected retry p
     synchronize: () => calls.push('synchronize')
   };
 
-  expect(synchronizeOwnerAndCapturePool(mounted, {uid: 'A', ports})).toEqual([pool]);
-  expect(calls).toEqual(['retry:A']);
+  expect(synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports})).toEqual([pool]);
+  expect(calls).toEqual(['sync-and-read:A']);
 });
 
-test('the recency challenge respects public eligibility without passively retrying the contender', () => {
-  const {mounted, contender, pool} = environment();
-  let isEligible = false;
-  contender.webglFailureCount = 1;
-  contender.canUseWebGLRenderer = () => isEligible;
-  const syncCalls: string[] = [];
-  contender.syncRendererForVisibility = function () {
-    syncCalls.push('retry');
-    if (this.canUseWebGLRenderer()) this.ensureWebGLRenderer(pool);
-  };
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'capture-pool', uid: 'B'}});
-
-  try {
-    expect(forceRecencyChallenge(mounted, instrumentation)).toBeUndefined();
-    expect(pool.has('C')).toBe(false);
-    expect(syncCalls).toEqual([]);
-
-    isEligible = true;
-    const result = forceRecencyChallenge(mounted, instrumentation);
-    expect(result).toBeDefined();
-    if (!result) throw new Error('Eligible recency challenge did not run');
-    verifyRecency(result);
-    expect(pool.has('C')).toBe(true);
-    expect(syncCalls).toEqual([]);
-  } finally {
-    instrumentation.stop();
-  }
-});
-
-test('a failed retry observation restores the contender method', () => {
+test('a failed owner sync-and-read command restores the capture method', () => {
   const {mounted, contender} = environment();
   const original = contender.ensureWebGLRenderer;
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'capture-pool', uid: 'C'}});
+  const instrumentation = installPoolCapture(mounted, 'C');
   contender.syncRendererForVisibility = () => {
     throw new Error('retry setup failed');
   };
   try {
-    expect(() => instrumentation.ports.requestRetry(contender)).toThrow('retry setup failed');
+    expect(() => instrumentation.ports.synchronizeOwnerAndReadPool(contender)).toThrow('retry setup failed');
   } finally {
     instrumentation.stop();
   }
@@ -145,9 +64,9 @@ test('a retained pane exposes each leak after disappearing from the mounted list
       throw new Error('unexpected fallback');
     }
   });
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'capture-pool', uid: 'A'}});
+  const instrumentation = installPoolCapture(mounted, 'A');
   try {
-    const observed = synchronizeOwnerAndCapturePool(mounted, {uid: 'A', ports: instrumentation.ports});
+    const observed = synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports: instrumentation.ports});
     expect(observed[0]).toBe(pool);
     expect(first.ensureWebGLRenderer).not.toBe(previous);
     const retained = retainClosing(mounted, {uid: 'A', pools: observed});
@@ -172,11 +91,11 @@ test('a retained pane exposes each leak after disappearing from the mounted list
 test('an exception in visibility synchronization restores the renderer method', () => {
   const {mounted, first} = environment();
   const previous = first.ensureWebGLRenderer;
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'capture-pool', uid: 'A'}});
+  const instrumentation = installPoolCapture(mounted, 'A');
   first.syncRendererForVisibility = () => {
     throw new Error('visibility');
   };
-  expect(() => synchronizeOwnerAndCapturePool(mounted, {uid: 'A', ports: instrumentation.ports})).toThrow('visibility');
+  expect(() => synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports: instrumentation.ports})).toThrow('visibility');
   instrumentation.stop();
   expect(first.ensureWebGLRenderer).toBe(previous);
 });
@@ -266,9 +185,9 @@ test('refuse to synchronize a hidden owner before it can detach or schedule work
   first.syncRendererForVisibility = () => {
     throw new Error('Unsafe sync');
   };
-  const instrumentation = installPaneInstrumentation(mounted, {request: {kind: 'capture-pool', uid: 'A'}});
+  const instrumentation = installPoolCapture(mounted, 'A');
   try {
-    expect(() => synchronizeOwnerAndCapturePool(mounted, {uid: 'A', ports: instrumentation.ports})).toThrow('hidden');
+    expect(() => synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports: instrumentation.ports})).toThrow('hidden');
   } finally {
     instrumentation.stop();
   }
@@ -317,7 +236,7 @@ for (const caseName of ['cleared', 'expired', 'forgotten']) {
     contender.componentWillUnmount = unmount;
     const originalUnmount = contender.componentWillUnmount;
     const retained = retainClosing(mounted, {uid: 'C', pools: [pool]});
-    const watch = watchUnmount({pane: retained.pane});
+    const watch = watchUnmount(retained.pane);
     try {
       if (caseName === 'expired') contender.webglRetryTimer = null;
       contender.componentWillUnmount();
@@ -354,7 +273,7 @@ test('pool inspection rejects a visibility sync that did not expose a unique own
 
 test('a fallback-only run reports null membership without synchronizing a renderer', () => {
   const {contender} = environment();
-  const pools = synchronizeOwnerAndCapturePool([contender]);
+  const pools = synchronizeOwnerAndReadPool([contender]);
   const retained = retainClosing([contender], {uid: 'C', pools});
   const sample = inspectReleased(retained);
   expect(sample.owned).toBeNull();
@@ -391,31 +310,4 @@ test('a timer cancellation must occur on the unmounting thread and inside the ca
   ]) {
     expect(removedDuringUnmount(events, 7)).toBe(false);
   }
-});
-
-test('retry and acquisition requests are separate injected operations', () => {
-  const {mounted, pool, contender} = environment();
-  const calls: string[] = [];
-  const ports = recencyPorts(pool, calls);
-  const before = mounted
-    .filter((pane) => pane.webglAddon)
-    .map((pane) => pane.props.uid)
-    .toSorted();
-  expect(ports.requestRetry(contender)).toBe(pool);
-  expect(
-    mounted
-      .filter((pane) => pane.webglAddon)
-      .map((pane) => pane.props.uid)
-      .toSorted()
-  ).toEqual(before);
-  expect(pool.has('C')).toBe(false);
-  ports.requestAcquisition(contender, pool);
-  expect(calls).toEqual(['retry:C', 'request:C']);
-  expect(pool.has('C')).toBe(true);
-  expect(
-    mounted
-      .filter((pane) => pool.has(pane.props.uid))
-      .map((pane) => pane.props.uid)
-      .toSorted()
-  ).toEqual(['B', 'C']);
 });

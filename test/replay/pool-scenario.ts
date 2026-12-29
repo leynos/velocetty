@@ -2,9 +2,9 @@
  * @file Drive the mounted PTY context pool through renderer and visibility changes.
  *
  * `context-pool.ts` supplies launch options and a live `Probe`; this module owns
- * scenario sequencing. Checkpoint assertions remain in `pool-checks.ts`, while
- * report construction and evidence writes stay in `pool-report.ts` and
- * `pool-recorder.ts`.
+ * scenario sequencing through `runPoolScenario`. Checkpoint recording and
+ * negative-control assertions live in named helpers below; report construction
+ * and evidence writes stay in `pool-report.ts` and `pool-recorder.ts`.
  */
 import assert from 'node:assert/strict';
 import {withAcquisition} from './pool-acquisition';
@@ -242,20 +242,57 @@ async function closePendingRetry(page: Page, cleanup: Cleanup[], record: RecordS
   });
 }
 
-async function driveScenario(probe: Probe, capture: Recorder, state: PoolRunState, options: PoolOptions) {
-  const {page, actual} = probe;
-  const {cleanup, checkpoints, expected} = state;
-  const close = closeWithEvidence(probe, cleanup);
-  const record: RecordState = async (name, mounted) => {
+type CheckpointRecorderRequest = {
+  capture: Recorder;
+  state: PoolRunState;
+  actual: Probe['actual'];
+  options: PoolOptions;
+};
+
+function checkpointRecorder({capture, state, actual, options}: CheckpointRecorderRequest): RecordState {
+  return async (name, mounted) => {
     const checkpoint = await capture(name, mounted);
-    checkpoints.push(checkpoint);
-    verifyCheckpoint(checkpoint, {cap: options.cap, actual, fallback: options.fallback}, expected);
+    state.checkpoints.push(checkpoint);
+    verifyCheckpoint(checkpoint, {cap: options.cap, actual, fallback: options.fallback}, state.expected);
     return checkpoint.panes;
   };
-  if (actual === 'webgl') {
-    state.driver = await readDriver(probe);
-    if (options.hardwareGPU) requireHardware(state.driver);
-  }
+}
+
+async function inspectDriver(probe: Probe, state: PoolRunState, options: PoolOptions) {
+  if (probe.actual !== 'webgl') return;
+  state.driver = await readDriver(probe);
+  if (options.hardwareGPU) requireHardware(state.driver);
+}
+
+type FinalCheckpointRequest = {
+  record: RecordState;
+  state: PoolRunState;
+  actual: Probe['actual'];
+};
+
+async function verifyFinalCheckpoint({record, state, actual}: FinalCheckpointRequest) {
+  const [first] = await record('final');
+  const owner = state.expected.get(first.uid);
+  assert.ok(owner, 'Unknown final pane');
+  assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
+  assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
+  assert.throws(() => verifyCleanup({...state.cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
+}
+
+function verifyLiveOwnerWasChecked(state: PoolRunState) {
+  assert.ok(
+    state.cleanup.some((sample) => sample.owned),
+    'No live owner checked at closure'
+  );
+}
+
+async function driveScenario(probe: Probe, capture: Recorder, state: PoolRunState, options: PoolOptions) {
+  const {page, actual} = probe;
+  const {cleanup, expected} = state;
+  const close = closeWithEvidence(probe, cleanup);
+  const record = checkpointRecorder({capture, state, actual, options});
+  await inspectDriver(probe, state, options);
+
   await pressure(probe, record, expected, options);
   await cycleTab({page, record, expected, close, options});
   await reopen(page, record, expected, close);
@@ -263,17 +300,9 @@ async function driveScenario(probe: Probe, capture: Recorder, state: PoolRunStat
   if (actual === 'webgl') {
     state.recency = await runRecencyChallenge(page, 5000);
     verifyRecency(state.recency);
-    assert.ok(
-      cleanup.some((sample) => sample.owned),
-      'No live owner checked at closure'
-    );
+    verifyLiveOwnerWasChecked(state);
   }
-  const [first] = await record('final');
-  const owner = expected.get(first.uid);
-  assert.ok(owner, 'Unknown final pane');
-  assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
-  assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
-  assert.throws(() => verifyCleanup({...cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
+  await verifyFinalCheckpoint({record, state, actual});
   if (actual === 'webgl') await closePendingRetry(page, cleanup, record, options.fallback);
 }
 
