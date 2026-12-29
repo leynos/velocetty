@@ -523,23 +523,24 @@ read throws `PluginCssPendingError` and an IPC invocation rejects. A failed
 remote read leaves the loaded modules available. The renderer warns without
 exception details and retries on the next plug-in reload.
 
-Opening a window during `onApp` triggers inspection before creation. After
-initialization, the lifecycle in `app/plugin-css-lifecycle.ts` starts regular
-inspection and restores the normal window factory. With ports from
-`app/plugin-css-ports.ts`, the command in `app/plugin-css-advice.ts` applies
-decorators in load order to a fresh copy of each profile at start-up and on
-configuration or plug-in reload. A plug-in warning covers newly introduced
-names absent from the undecorated profile. The inspector matches trimmed
-fragments once each, ignoring comments. A closing brace ends a fragment. A
-semicolon or opening brace also ends an at-rule header, so adding a layer
-before an unchanged selector does not transfer ownership. Replacing a red rule
-with a blue one or appending a duplicate counts as a new contribution. This is
-a lexical comparison. Whitespace runs outside literals collapse to one space.
-Layout around braces, commas, semicolons and declaration colons is ignored.
-Descendant combinators and quoted whitespace remain significant. The scanner
-still ignores tokens inside strings and comments. The reporter combines names
-across profiles before notifying. The `getDeprecatedConfig` query reads the
-snapshot without running decorators or sending notifications.
+Opening a window during `onApp` triggers inspection before creation.
+`app/plugin-css-lifecycle.ts` then restores the window factory. In
+`app/plugin-css-advice.ts`, `PluginCssPorts.getProfileConfigs()` replaces
+`getConfigs()`. The adapter in `app/plugin-css-ports.ts` pairs deduplicated
+profile names with raw configurations. At startup and reload, decorators run in
+load order on fresh copies. `introducedHooks(before, after)` in
+`retired-style-hooks.ts` finds new hooks. Runtime warnings exclude hooks in the
+base CSS. The inspector matches trimmed fragments once each, ignoring comments.
+A closing brace ends a fragment. A semicolon or opening brace also ends an
+at-rule header, so adding a layer before an unchanged selector does not
+transfer ownership. Replacing a red rule with a blue one or appending a
+duplicate counts as a new contribution. This is a lexical comparison.
+Whitespace runs outside literals collapse to one space. Layout around braces,
+commas, semicolons and declaration colons is ignored. Descendant combinators
+and quoted whitespace remain significant. The scanner still ignores tokens
+inside strings and comments. The reporter combines names across profiles before
+notifying. The `getDeprecatedConfig` query reads the snapshot without running
+decorators or sending notifications.
 
 `PluginCssReaderResult` distinguishes a pending read from a ready snapshot on
 both sides of the bridge. The IPC payload remains the ready findings map.
@@ -573,17 +574,13 @@ In `lib/utils/remote-plugins.ts`, `deliverProfile(remote, profile)` calls
 `deliverRendererConfig` and `subscribe`. Each delivery supersedes pending bell
 audio. Disposal invalidates outstanding reads and ignores queued callbacks.
 
-A stateful plug-in can also change its CSS between window hooks. When
-delivering settings to the renderer, `deliverRendererConfig` records the CSS
-before and after each decorator in that same invocation. The command reports
-newly introduced retired hooks without calling the decorator again. Each
-delivery supersedes inspection results for those decorators in that profile.
-Later inspections preserve the last delivered findings until the next delivery,
-profile removal or plug-in unload. Clearing a finding rearms its warning once
-no other profile reports it. Ordinary configuration queries and reads of cached
-findings send no CSS warnings and do not update the snapshot. If the warning
-reporter fails, the command records a bounded diagnostic and still returns the
-decorated configuration.
+For each profile, `deliverRendererConfig` calls `reportRuntimeDecorations` in
+`app/plugin-css-advice.ts` through the bound observer. It compares CSS before
+and after each decorator without rerunning stateful plug-ins. Delivered
+findings override inspection until redelivery, profile removal or plug-in
+unload. Warnings rearm when no profile reports the hook. Cached reads and
+configuration queries leave findings unchanged and send no warnings. Reporter
+failure produces a bounded diagnostic without interrupting delivery.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list

@@ -1388,6 +1388,7 @@ export type RetiredHookFinding = {readonly hook: RetiredStyleHook; readonly firs
 export const SUPPORTED_STYLE_HOOKS: readonly SupportedStyleHook[];
 export const RETIRED_STYLE_HOOKS: readonly RetiredStyleHook[];
 export const findRetiredStyleHooks: (css: string) => readonly RetiredHookFinding[];
+export const introducedHooks: (before: string, after: string) => string[];
 ```
 
 In `app/config/custom-css/advisory-policy.ts`:
@@ -1430,6 +1431,24 @@ In `test/e2e/csp-violation-detection.ts`:
 ```ts
 export const detectCspViolations: (output: string) => string[];
 export const detectSpawnCspViolations: (tracker: {getDiagnosticOutput(): string}) => string[];
+```
+
+The profile and observation contracts in `app/plugin-css-advice.ts` pair each
+profile with its raw configuration. The adapter in `app/plugin-css-ports.ts`
+supplies the first method. The observer passes the observation from
+`prepareRendererConfig` in `app/plugins.ts` to the reporter.
+
+```ts
+interface PluginCssPorts {
+  getProfileConfigs(): readonly Readonly<{name: string; config: configOptions}>[];
+}
+declare function prepareRendererConfig(profile: string): {
+  config: configOptions;
+  observation: RendererConfigPreparation;
+};
+declare function reportRuntimeDecorations(
+  ports: PluginCssInspectionPorts, preparation: RendererConfigPreparation
+): number;
 ```
 
 In `app/plugin-css-composition.ts`, the factory
