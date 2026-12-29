@@ -37,7 +37,7 @@ export function literalResult(value: string, shell: ShellTarget | null): Literal
   if (name === 'unknown') {
     return {kind: 'refused', reason: 'unsupported-shell', shell: name};
   }
-  return {kind: 'literal', text: `'${value.replaceAll("'", String.raw`'\''`)}'`};
+  return {kind: 'literal', text: quotePosixArgument(value)};
 }
 
 /** Example: percent expansion inside quotes makes a cmd argument ambiguous. */
@@ -53,4 +53,12 @@ function quoteForConpty(value: string): LiteralResult {
   const ambiguous = value.includes(String.raw`\\`) || value.endsWith('\\');
   if (/^[\p{L}\p{M}\p{N} _.:/\\'‘’‚‛()-]+$/u.test(value) && !ambiguous) return {kind: 'literal', text: `"${value}"`};
   return {kind: 'refused', reason: 'unsupported-shell', shell: 'unknown'};
+}
+
+/**
+ * Quote one argument for a POSIX command string without terminal input rules.
+ * For example, quotePosixArgument('two words') returns "'two words'".
+ */
+export function quotePosixArgument(value: string): string {
+  return `'${value.replaceAll("'", String.raw`'\''`)}'`;
 }
