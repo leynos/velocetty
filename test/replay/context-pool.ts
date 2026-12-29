@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import {withAcquisition} from './pool-acquisition';
 import {withMounted} from './pool-mounted';
-import {inspectClose, verifyCleanup, verifyPendingClose, type Cleanup} from './pool-cleanup';
+import {closeAndInspectPane, verifyCleanup, verifyPendingClose, type Cleanup} from './pool-cleanup';
 import {challengeRecency, verifyRecency, type Recency} from './pool-recency';
 import {readDriver, requireHardware, type Driver} from './pool-driver';
 import {poolWriter, type PoolWriter} from './pool-evidence';
@@ -22,6 +22,7 @@ import {
   verifyCoveredPanes,
   verifyClosedPane,
   observeTabClose,
+  observePendingRetryClose,
   selectNewPane,
   verifyCooldown,
   verifyReacquisition,
@@ -123,13 +124,22 @@ type ClosePane = (uid: string, remaining: number) => Promise<void>;
 
 function closeWithEvidence(probe: Probe, cleanup: Cleanup[]): ClosePane {
   return async (uid, remaining) => {
-    const evidence = await inspectClose(probe.page, uid, async () => {
+    const evidence = await closeAndInspectPane(probe.page, uid, async () => {
       await probe.page.keyboard.press('Control+Shift+W');
       await waitForPanes(probe.page, remaining);
     });
     cleanup.push(evidence);
     verifyCleanup(evidence, probe.actual === 'webgl');
   };
+}
+
+async function settleSurvivors(page: Page, owners: string[], reason: string) {
+  await settleLayout(page);
+  await waitForCondition(
+    async () => allPanesFitted(await panes(page), owners),
+    5000,
+    `Split panes did not reach their proposed dimensions after ${reason}`
+  );
 }
 
 async function cycleTab(page: Page, record: RecordState, expected: Map<string, ExpectedPane>, close: ClosePane) {
@@ -165,14 +175,7 @@ async function cycleTab(page: Page, record: RecordState, expected: Map<string, E
   await close(tab.uid, 3);
   const afterClose = await panes(page);
   await observeTabClose(owners, coalescedClose, {
-    settle: async () => {
-      await settleLayout(page);
-      await waitForCondition(
-        async () => allPanesFitted(await panes(page), owners),
-        5000,
-        'Split panes did not reach their proposed dimensions after tab close'
-      );
-    },
+    settle: () => settleSurvivors(page, owners, 'tab close'),
     record: (name) => record(name, afterClose)
   });
 }
@@ -197,7 +200,7 @@ async function cycleFocus(page: Page, record: RecordState) {
   }
 }
 
-async function closePendingRetry(page: Page, cleanup: Cleanup[]) {
+async function closePendingRetry(page: Page, cleanup: Cleanup[], record: RecordState) {
   const current = await panes(page);
   const active = current.find((pane) => pane.active);
   assert.ok(active, 'No active split to close');
@@ -212,7 +215,7 @@ async function closePendingRetry(page: Page, cleanup: Cleanup[]) {
     5000,
     'No pending loss retry'
   );
-  const result = await inspectClose(
+  const result = await closeAndInspectPane(
     page,
     active.uid,
     async () => {
@@ -223,7 +226,10 @@ async function closePendingRetry(page: Page, cleanup: Cleanup[]) {
   );
   cleanup.push(result);
   verifyPendingClose(result);
-  verifyClosedPane(await panes(page), active.uid);
+  await observePendingRetryClose(current, active.uid, {
+    settle: (owners) => settleSurvivors(page, owners, 'pending retry closure'),
+    record
+  });
 }
 
 type RunState = {
@@ -285,7 +291,7 @@ async function driveScenario(probe: Probe, capture: Recorder, state: RunState) {
   assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
   assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
   assert.throws(() => verifyCleanup({...cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
-  if (actual === 'webgl') await closePendingRetry(page, cleanup);
+  if (actual === 'webgl') await closePendingRetry(page, cleanup, record);
 }
 
 async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {

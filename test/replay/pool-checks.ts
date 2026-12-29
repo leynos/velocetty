@@ -64,7 +64,7 @@ type TabClosePorts = {
 export async function observeTabClose(owners: string[], coalesced: boolean, ports: TabClosePorts) {
   if (!coalesced) await ports.settle();
   const state = await ports.record('tab-closed');
-  assert.deepEqual(state.map((pane) => pane.uid).toSorted(), owners.toSorted(), 'Unexpected surviving pane UIDs');
+  verifySurvivors(state, owners);
   if (!coalesced) assert.ok(allPanesFitted(state, owners), 'Tab-close geometry changed before capture');
 }
 
@@ -150,4 +150,24 @@ export function verifyCoveredPanes(hidden: PaneState[]) {
 /** For example, closing the active split removes its UID even if the remaining slot count is correct. */
 export function verifyClosedPane(closed: PaneState[], closing: string) {
   assert.ok(!closed.some((pane) => pane.uid === closing), 'Closed pane retained its slot');
+}
+
+function verifySurvivors(state: PaneState[], owners: string[]) {
+  assert.deepEqual(state.map((pane) => pane.uid).toSorted(), owners.toSorted(), 'Unexpected surviving pane UIDs');
+}
+
+type PendingClosePorts = {
+  settle: (owners: string[]) => Promise<void>;
+  record: (name: 'pending-retry-closed') => Promise<PaneState[]>;
+};
+
+/** For example, check both split neighbours after closing the third while its retry is pending. */
+export async function observePendingRetryClose(before: PaneState[], closing: string, ports: PendingClosePorts) {
+  const owners = before.flatMap(({uid}) => (uid === closing ? [] : [uid]));
+  assert.equal(owners.length, 2, 'Expected two surviving splits after pending retry closure');
+  await ports.settle(owners);
+  const state = await ports.record('pending-retry-closed');
+  verifyClosedPane(state, closing);
+  verifySurvivors(state, owners);
+  assert.ok(allPanesFitted(state, owners), 'Pending retry closure geometry changed before capture');
 }

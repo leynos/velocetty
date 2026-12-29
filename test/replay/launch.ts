@@ -17,6 +17,7 @@ import {
 } from './filmstrip-build-identity';
 import type {ProbeArguments} from './filmstrip-arguments';
 import {installProbe} from './probe';
+import {afterFailure} from './replay-profile';
 
 export {parseProbeArguments} from './filmstrip-arguments';
 export type {ProbeArguments} from './filmstrip-arguments';
@@ -35,7 +36,14 @@ export type Probe = Pick<ProbeArguments, 'destination' | 'revision' | 'rounds'> 
   build: BuildIdentity;
 };
 
-export type StartupFailure = {page: Page; error: unknown; build?: BuildIdentity; actual?: Renderer};
+type StartupState = {
+  step: 'profile' | 'seed' | 'launch' | 'first-window' | 'ready' | 'install' | 'settle' | 'identity' | 'renderer';
+  page?: Page;
+  build?: BuildIdentity;
+  actual?: Renderer;
+};
+export type StartupFailure = StartupState & {error: unknown};
+type Cleanup = Parameters<typeof afterFailure>;
 
 type FilmstripProfile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
 export type RunProbePorts = Readonly<{
@@ -80,52 +88,61 @@ export const filmstripLaunch = {
   detectRenderer
 } satisfies RunProbePorts;
 
-async function identifyStartup(request: Parameters<BuildIdentityReader>[0], renderer: Renderer, ports: RunProbePorts) {
-  const {page} = request;
-  let build: BuildIdentity | undefined;
-  let actual: Renderer | undefined;
+async function startProbe(options: ProbeArguments, ports: RunProbePorts, cleanup: Cleanup[]): Promise<Probe> {
+  const {destination, entry, binary, renderer, rounds} = options;
+  const state: StartupState = {step: 'profile'};
   try {
-    build = await ports.identifyBuild(request);
-    actual = await ports.detectRenderer(page);
+    const profile = await ports.createProfile();
+    cleanup.push(['remove profile', () => profile.cleanup()]);
+    state.step = 'seed';
+    await ports.seedProfile(profile, renderer);
+    state.step = 'launch';
+    const app = await ports.launch({
+      executablePath: binary,
+      args: ['--no-sandbox', '--use-angle=swiftshader', ...(entry === 'packaged' ? [] : [entry])],
+      env: {...profile.env, RUN_E2E: '1'}
+    });
+    cleanup.push(['close Electron', () => app.close()]);
+    state.step = 'first-window';
+    const page = await app.firstWindow({timeout: 90_000});
+    state.page = page;
+    state.step = 'ready';
+    await ports.waitForRendererReady(page, 45_000);
+    state.step = 'install';
+    cleanup.push(['uninstall probe', await ports.installProbe(page)]);
+    state.step = 'settle';
+    await page.waitForTimeout(1500);
+    state.step = 'identity';
+    const build = await ports.identifyBuild({app, page, entry, expectedGeneration: options.revision});
+    state.build = build;
+    state.step = 'renderer';
+    const actual = await ports.detectRenderer(page);
+    state.actual = actual;
     requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
-    return {build, actual};
+    return {page, app, destination, actual, revision: build.xterm.generation, rounds, build};
   } catch (error) {
-    await ports.startupFailure?.({page, error, build, actual});
+    const save = ports.startupFailure;
+    if (save) await afterFailure('write report', () => save({...state, error}));
     throw error;
   }
 }
 
 /** Example: runProbe(options, work, filmstripLaunch) cleans up even when identification fails. */
 export async function runProbe(options: ProbeArguments, work: (probe: Probe) => Promise<void>, ports: RunProbePorts) {
-  const {destination, entry, binary, renderer} = options;
-  await ports.mkdir(destination);
-  const profile = await ports.createProfile();
+  // Never write failure evidence into an existing run if directory creation fails.
+  await ports.mkdir(options.destination);
+  const cleanup: Cleanup[] = [];
   try {
-    await ports.seedProfile(profile, renderer);
-    const app = await ports.launch({
-      executablePath: binary,
-      args: ['--no-sandbox', '--use-angle=swiftshader', ...(entry === 'packaged' ? [] : [entry])],
-      env: {...profile.env, RUN_E2E: '1'}
-    });
-    try {
-      const page = await app.firstWindow({timeout: 90_000});
-      await ports.waitForRendererReady(page, 45_000);
-      const uninstall = await ports.installProbe(page);
-      try {
-        await page.waitForTimeout(1500);
-        const {build, actual} = await identifyStartup(
-          {app, page, entry, expectedGeneration: options.revision},
-          renderer,
-          ports
-        );
-        await work({page, app, destination, actual, revision: build.xterm.generation, rounds: options.rounds, build});
-      } finally {
-        await uninstall();
-      }
-    } finally {
-      await app.close();
+    const probe = await startProbe(options, ports, cleanup);
+    await work(probe);
+    // Remove each action before attempting it. A failure leaves only the
+    // remaining resources to release, preserving the first cleanup error.
+    while (cleanup.length > 0) {
+      const action = cleanup.pop();
+      if (action) await action[1]();
     }
-  } finally {
-    await profile.cleanup();
+  } catch (error) {
+    for (const action of cleanup.toReversed()) await afterFailure(...action);
+    throw error;
   }
 }

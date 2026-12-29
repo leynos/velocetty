@@ -48,12 +48,19 @@ build identity, shell input, expected records and observed pane states. Keep
 failed captures and repeat on the matching earlier revision before attributing
 any discrepancy to the migration.
 
-A build or renderer mismatch writes `failure.json` with `stage: "startup"`, the
-requested revision and renderer, the error and any completed identity checks
-before the observer is removed. An unavailable pane read records
+Once the output directory exists, startup failures write `failure.json` with
+`stage: "startup"`, the failing `step`, requested revision and renderer, the
+original error and any completed identity checks. A profile, launch or first
+window failure records `observed: null` and
+`observationError: "No Electron page available"`. No screenshot is possible at
+that point.
+
+From renderer readiness onwards, the launcher attempts to read the panes and
+save `failure.png` before teardown. An unavailable pane read records
 `observed: null` and `observationError`. A successful read of zero panes records
-`observed: []`. The writer still saves JSON if the failure screenshot is
-unavailable.
+`observed: []`. The writer still saves JSON if the screenshot fails. If
+writing the report or releasing resources also fails, the launcher warns about
+the secondary errors and propagates the original failure.
 
 ### Opt in to a hardware run
 
@@ -127,7 +134,7 @@ test runs the same challenge with a deliberately incorrect eviction policy.
 
 For both tab and split closure the probe retains browser handles to the closing
 component, its WebGL context and the shared pool when observable.
-`syncPoolForInspection` invokes the renderer visibility policy to intercept its
+`syncPoolForClosing` invokes the renderer visibility policy to intercept its
 pool argument, then restores the original acquisition method. It refuses hidden
 and cooling owners because synchronizing them could detach a renderer or
 schedule another retry. Other eligibility failures can still switch to fallback
@@ -141,11 +148,19 @@ pending retry into a copy of a cleanup record and requires rejection.
 After the `final` checkpoint, a WebGL run also triggers context loss on the
 active split. Once the fallback has a pending retry, the probe closes that
 split through the keyboard. It retains the timer identifier and checks the same
-timer is pending at entry to `componentWillUnmount`. During that synchronous
-call it forwards every `clearTimeout` to the original function and records
-cancellation of the retained identifier. Both `pendingAtUnmount` and
+timer is pending at entry to `componentWillUnmount`. The probe marks the start
+and end of this synchronous call. It checks the Chromium trace for a matching
+`TimerRemove` event on the same renderer thread between the marks. It leaves
+the application's timer functions unchanged. Both `pendingAtUnmount` and
 `cancelledAtUnmount` in `cleanup[].cancellation` must be true. A retry that
 expired before unmount cannot satisfy the check.
+
+After the close, the probe waits for both surviving panes to fit their new
+dimensions, including in the coalesced trial. The `pending-retry-closed`
+checkpoint records their UIDs, ordered PTY records, selections and renderer
+ownership. It checks each survivor against its original records and selection
+without selecting again. Inspect `pending-retry-closed.png` alongside the
+checkpoint in `report.json` or `failure.json` for the settled layout.
 
 The browser controls context reclamation. A disconnected canvas can still have
 a live context while the observer holds a reference. `contextLost` reports the

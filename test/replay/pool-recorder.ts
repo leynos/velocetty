@@ -14,7 +14,7 @@ type Source = {
 };
 
 /** For example, retain the first context-lost sample even while the slot is empty. */
-export async function checkpointPanes({read, wait, actual, cap}: Source, name: string) {
+export async function waitForCapacityPanes({read, wait, actual, cap}: Source, name: string) {
   let state = await read();
   if (actual !== 'webgl' || name === 'context-lost') return state;
   // Visibility updates precede renderer retries. Keep the exact first sample
@@ -39,7 +39,7 @@ export async function checkpointPanes({read, wait, actual, cap}: Source, name: s
 /** For example, capture('final') returns the observed panes and writes final.png. */
 export function createRecorder(source: Source, writer: Pick<PoolWriter, 'screenshot'>): Recorder {
   return async (name, mounted) => {
-    const panes = await checkpointPanes(source, name);
+    const panes = await waitForCapacityPanes(source, name);
     const picture = `${name}.png`;
     const webgl = panes.filter((pane) => pane.backend === 'webgl').length;
     await writer.screenshot(picture);

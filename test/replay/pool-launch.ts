@@ -83,16 +83,19 @@ export function poolArgs(args: string[], disableGPU: boolean, hardwareGPU = fals
   return disableGPU ? [...gpuFlags, ...filtered] : filtered;
 }
 
-async function saveStartupFailure(options: PoolOptions, {page, error, build, actual}: StartupFailure) {
+async function saveStartupFailure(options: PoolOptions, {step, page, error, build, actual}: StartupFailure) {
   const report = {
     stage: 'startup',
+    step,
     expectedRevision: options.revision,
     expectedRenderer: options.renderer,
     build,
     actual,
     checkpoints: []
   };
-  const observation = await observeFailure(() => panes(page));
+  const observation = page
+    ? await observeFailure(() => panes(page))
+    : {observed: null, observationError: 'No Electron page available'};
   await saveOutcome(poolWriter(page, options.destination), report, {...observation, error});
 }
 

@@ -4,7 +4,7 @@ import type {Page} from 'playwright';
 import {expectedPane, verifyCheckpoint} from '../replay/pool-checks';
 import type {PoolWriter} from '../replay/pool-evidence';
 import {panes, type PaneState} from '../replay/pool-probe';
-import {checkpointPanes, createRecorder, saveOutcome} from '../replay/pool-recorder';
+import {waitForCapacityPanes, createRecorder, saveOutcome} from '../replay/pool-recorder';
 
 function pageDouble(value: unknown): Page {
   // SAFETY: this fake exposes only the Playwright operations required for read-only observation.
@@ -82,15 +82,15 @@ const noWait = async () => {
 test('fallback, loss and full occupancy keep their immediate sample', async () => {
   const states = [fallback];
   const source = {...policy, read: async () => states, wait: noWait};
-  expect(await checkpointPanes({...source, actual: 'dom'}, 'final')).toBe(states);
-  expect(await checkpointPanes(source, 'context-lost')).toBe(states);
-  expect(await checkpointPanes({...source, read: async () => [live]}, 'final')).toEqual([live]);
+  expect(await waitForCapacityPanes({...source, actual: 'dom'}, 'final')).toBe(states);
+  expect(await waitForCapacityPanes(source, 'context-lost')).toBe(states);
+  expect(await waitForCapacityPanes({...source, read: async () => [live]}, 'final')).toEqual([live]);
 });
 
 test('capacity wait retains the first ready sample, including an invalid excess', async () => {
   const excess = [live, {...live, uid: 'b'}, {...live, uid: 'c'}];
   const samples = [[fallback], [fallback], excess, [live]];
-  const result = await checkpointPanes(
+  const result = await waitForCapacityPanes(
     {
       ...policy,
       read: async () => samples.shift() ?? [],
@@ -106,7 +106,7 @@ test('capacity wait retains the first ready sample, including an invalid excess'
 });
 
 test('a missing slot fails at the named checkpoint deadline', async () => {
-  const result = checkpointPanes(
+  const result = waitForCapacityPanes(
     {
       ...policy,
       read: async () => [fallback],

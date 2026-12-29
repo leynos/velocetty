@@ -10,6 +10,8 @@ import {
   allPanesFitted,
   expectedPane,
   observeTabClose,
+  observePendingRetryClose,
+  verifyCheckpoint,
   selectNewPane,
   verifyPane,
   verifyCoveredPanes,
@@ -340,4 +342,32 @@ test('tab coverage hides all splits and releases slots before reopening', () => 
   }
   verifyClosedPane([pane(1), pane(2)], hidden[2].uid);
   expect(() => verifyClosedPane([pane(1), pane(3)], hidden[2].uid)).toThrow('Closed pane retained');
+});
+
+test('pending retry closure settles both original survivors before checking their pinned output', async () => {
+  const before = [pane(1), pane(2), pane(3, 'canvas')];
+  const expected = new Map(before.map((state) => [state.uid, expectedPane(state)]));
+  const events: string[] = [];
+  const second = {...pane(2), columns: 13, proposed: {cols: 13, rows: 15}};
+  const capture = (survivors: PaneState[]) =>
+    observePendingRetryClose(before, 'uid-3', {
+      settle: async (uids) => {
+        expect(uids).toEqual(['uid-1', 'uid-2']);
+        events.push('settle');
+      },
+      record: async (name) => {
+        events.push(name);
+        verifyCheckpoint({name, panes: survivors}, policy, expected);
+        return survivors;
+      }
+    });
+
+  await capture([second, pane(1)]);
+  expect(events).toEqual(['settle', 'pending-retry-closed']);
+  await expect(capture([{...second, selection: ''}, pane(1)])).rejects.toThrow('Lost selection in uid-2');
+  await expect(capture([second, {...pane(1), records: pane(2).records}])).rejects.toThrow('PTY record in uid-1');
+  await expect(capture([second, pane(3)])).rejects.toThrow('Closed pane retained');
+  await expect(capture([second, second])).rejects.toThrow('surviving pane UIDs');
+  await expect(capture([second])).rejects.toThrow('surviving pane UIDs');
+  await expect(capture([{...second, columns: 7}, pane(1)])).rejects.toThrow('geometry changed');
 });

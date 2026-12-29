@@ -11,6 +11,7 @@ import {
   parseProbeArguments,
   runProbe,
   type RunProbePorts,
+  type StartupFailure,
   type RuntimeCapabilities
 } from '../replay/launch';
 import {observePair} from '../replay/synchronized';
@@ -313,13 +314,18 @@ for (const revision of ['5.3', '6.0']) {
     const {events, ports} = launchPorts({hasInput: true, hasSynchronizedOutputMode: true}, 'canvas');
     const options = parseProbeArguments(['out', 'dev', 'electron', 'dom', revision]);
     const reason = revision === '5.3' ? 'generation mismatch' : 'Unexpected renderer canvas';
-    const startupFailure: NonNullable<RunProbePorts['startupFailure']> = async ({build, actual, error}) => {
+    const failures: StartupFailure[] = [];
+    const startupFailure = async (failure: StartupFailure) => {
       events.push('startup:evidence');
-      expect(String(error)).toContain(reason);
-      expect(build?.xterm.generation).toBe(revision === '5.3' ? undefined : '6.0');
-      expect(actual).toBe(revision === '5.3' ? undefined : 'canvas');
+      failures.push(failure);
     };
     await expect(runProbe(options, async () => {}, {...ports, startupFailure})).rejects.toThrow(reason);
+    // Assertions inside the evidence hook would be handled as secondary failures.
+    expect(failures).toHaveLength(1);
+    const [{build, actual, error}] = failures;
+    expect(String(error)).toContain(reason);
+    expect(build?.xterm.generation).toBe(revision === '5.3' ? undefined : '6.0');
+    expect(actual).toBe(revision === '5.3' ? undefined : 'canvas');
     expect(events.slice(-4)).toEqual(['startup:evidence', 'probe:uninstall', 'app:close', 'profile:cleanup']);
   });
 }

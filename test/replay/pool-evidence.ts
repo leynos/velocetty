@@ -16,9 +16,10 @@ export type PoolWriter = {
 };
 
 /** For example, writer.json('report.json', report) saves the completed run. */
-export function poolWriter(page: Page, destination: string): PoolWriter {
+export function poolWriter(page: Page | undefined, destination: string): PoolWriter {
   return {
     screenshot: async (picture) => {
+      if (!page) return;
       await page.screenshot({path: path.join(destination, picture)});
     },
     json: (name, data) => writeFile(path.join(destination, name), JSON.stringify(data, null, 2))

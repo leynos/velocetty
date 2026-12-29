@@ -1,7 +1,7 @@
 /** @file Keep a temporary reference across unmount to inspect resources independently of the DOM query. */
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
-import {watchUnmount} from './pool-retry';
+import {watchUnmount, traceClose, removedDuringUnmount} from './pool-retry';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
 
 /**
@@ -10,7 +10,7 @@ import {readMounted, type Mounted, type Pool} from './pool-mounted';
  * A cooling owner could detach and schedule a retry. Other policy refusals can
  * still switch to fallback, in which case no pool is observed and the run fails.
  */
-export function syncPoolForInspection(mounted: Mounted[]) {
+export function syncPoolForClosing(mounted: Mounted[]) {
   const owner = mounted.find((item) => item.webglAddon);
   if (!owner) return [null];
   if (!owner.isPaneVisible()) throw new Error('Cannot synchronize a hidden owner');
@@ -55,7 +55,7 @@ export function inspectReleased({uid, pane, pool, gl, owned, hadRetry}: ReturnTy
   };
 }
 
-type Cancellation = ReturnType<typeof watchUnmount>['evidence'];
+type Cancellation = {pendingAtUnmount: boolean; cancelledAtUnmount: boolean};
 export type Cleanup = ReturnType<typeof inspectReleased> & {cancellation?: Cancellation};
 
 /** Example: a timer that fires between keyboard input and unmount cannot pass as cancelled. */
@@ -76,7 +76,7 @@ export function verifyCleanup(state: Cleanup, webgl: boolean) {
 }
 
 /** For example, hold the closing split through the keyboard action, then release all browser handles. */
-export async function inspectClose(
+export async function closeAndInspectPane(
   page: Page,
   uid: string,
   close: () => Promise<void>,
@@ -84,7 +84,7 @@ export async function inspectClose(
 ): Promise<Cleanup> {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const pools = await mounted.evaluateHandle(syncPoolForInspection);
+    const pools = await mounted.evaluateHandle(syncPoolForClosing);
     try {
       const inspect = await mounted.evaluateHandle(retainClosing, {uid, pools});
       try {
@@ -94,8 +94,9 @@ export async function inspectClose(
         }
         const watcher = await inspect.evaluateHandle(watchUnmount);
         try {
-          await close();
-          const cancellation = await watcher.evaluate((state) => state.evidence);
+          const events = await traceClose(page, close);
+          const {timer, pendingAtUnmount} = await watcher.evaluate((state) => state.evidence);
+          const cancellation = {pendingAtUnmount, cancelledAtUnmount: removedDuringUnmount(events, timer)};
           return {...(await inspect.evaluate(inspectReleased)), cancellation};
         } finally {
           await watcher.evaluate((state) => state.stop()).finally(() => watcher.dispose());

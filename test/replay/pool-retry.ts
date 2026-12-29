@@ -1,25 +1,63 @@
-/** @file Observe a pending retry during the real teardown driven by pool-cleanup.ts. */
+/** @file Observe pending retry teardown without replacing the application clock. */
+import type {Page} from 'playwright';
 import type {Mounted} from './pool-mounted';
 
-/** For example, observe cancellation of the exact pending timer inside synchronous React teardown. */
+type Event = {name?: string; pid?: number; tid?: number; args?: {data?: {timerId?: number}}};
+
+/** For example, reject a cancellation on another thread or after teardown returns. */
+export function removedDuringUnmount(events: Event[], timer: number) {
+  const start = events.findIndex((event) => event.name === 'pool-unmount-start');
+  if (start === -1) return false;
+  const {pid, tid} = events[start];
+  const thread = events.slice(start + 1).filter((event) => event.pid === pid && event.tid === tid);
+  const end = thread.findIndex((event) => event.name === 'pool-unmount-end');
+  return (
+    end !== -1 &&
+    thread.slice(0, end).some((event) => event.name === 'TimerRemove' && event.args?.data?.timerId === timer)
+  );
+}
+
+/** For example, collect Chromium's own timer removals while closing the last split. */
+export async function traceClose(page: Page, close: () => Promise<void>) {
+  const session = await page.context().newCDPSession(page);
+  const events: Event[] = [];
+  session.on('Tracing.dataCollected', ({value}) => {
+    for (const event of value) {
+      if (['TimerRemove', 'pool-unmount-start', 'pool-unmount-end'].includes(event.name)) events.push(event);
+    }
+  });
+  try {
+    await session.send('Tracing.start', {
+      categories: 'devtools.timeline,blink.user_timing',
+      transferMode: 'ReportEvents'
+    });
+    try {
+      await close();
+    } finally {
+      const complete = new Promise<void>((resolve) => session.once('Tracing.tracingComplete', () => resolve()));
+      await session.send('Tracing.end');
+      await complete;
+    }
+    return events;
+  } finally {
+    await session.detach();
+  }
+}
+
+/** For example, mark the synchronous unmount so a subsequent timer removal cannot satisfy the check. */
 export function watchUnmount({pane}: {pane: Mounted}) {
   const timer = pane.webglRetryTimer;
   if (timer === null) throw new Error('No pending retry before close');
   const unmount = pane.componentWillUnmount;
   const previous = Object.getOwnPropertyDescriptor(pane, 'componentWillUnmount');
-  const evidence = {pendingAtUnmount: false, cancelledAtUnmount: false};
+  const evidence = {pendingAtUnmount: false, timer};
   pane.componentWillUnmount = () => {
     evidence.pendingAtUnmount = pane.webglRetryTimer === timer;
-    const clear = globalThis.clearTimeout;
-    // Only intercept the synchronous teardown, forwarding every cancellation.
-    globalThis.clearTimeout = (id) => {
-      Reflect.apply(clear, globalThis, [id]);
-      if (id === timer) evidence.cancelledAtUnmount = true;
-    };
+    performance.mark('pool-unmount-start');
     try {
       unmount.call(pane);
     } finally {
-      globalThis.clearTimeout = clear;
+      performance.mark('pool-unmount-end');
     }
   };
   return {

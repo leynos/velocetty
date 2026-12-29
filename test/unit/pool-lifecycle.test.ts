@@ -3,12 +3,12 @@ import {expect, test} from 'bun:test';
 import {WebGLContextPool} from '../../lib/utils/webgl-context-pool';
 import {
   inspectReleased,
-  syncPoolForInspection,
+  syncPoolForClosing,
   retainClosing,
   verifyCleanup,
   verifyPendingClose
 } from '../replay/pool-cleanup';
-import {watchUnmount} from '../replay/pool-retry';
+import {watchUnmount, removedDuringUnmount} from '../replay/pool-retry';
 import {watchAcquisition} from '../replay/pool-acquisition';
 import {requireHardware, type Driver} from '../replay/pool-driver';
 import type {PoolWriter} from '../replay/pool-evidence';
@@ -86,7 +86,15 @@ for (const fifo of [false, true]) {
 test('a retained pane exposes each leak after disappearing from the mounted list', () => {
   const {mounted, first, pool} = environment();
   const previous = first.ensureWebGLRenderer;
-  const observed = syncPoolForInspection(mounted);
+  first.detachWebGLRenderer = () => {
+    throw new Error('unexpected detach');
+  };
+  Object.assign(first, {
+    ensureCanvasRenderer: () => {
+      throw new Error('unexpected fallback');
+    }
+  });
+  const observed = syncPoolForClosing(mounted);
   expect(observed[0]).toBe(pool);
   expect(first.ensureWebGLRenderer).toBe(previous);
   const retained = retainClosing(mounted, {uid: 'A', pools: observed});
@@ -111,7 +119,7 @@ test('an exception in visibility synchronization restores the renderer method', 
   first.syncRendererForVisibility = () => {
     throw new Error('visibility');
   };
-  expect(() => syncPoolForInspection(mounted)).toThrow('visibility');
+  expect(() => syncPoolForClosing(mounted)).toThrow('visibility');
   expect(first.ensureWebGLRenderer).toBe(previous);
 });
 
@@ -201,7 +209,7 @@ for (const reason of ['hidden', 'cooldown']) {
     first.syncRendererForVisibility = () => {
       throw new Error('Unsafe sync');
     };
-    expect(() => syncPoolForInspection(mounted)).toThrow(reason);
+    expect(() => syncPoolForClosing(mounted)).toThrow(reason);
     expect(first.webglAddon).toBe(addon);
     expect(pool.has('A')).toBe(true);
     expect(first.webglRetryTimer).toBeNull();
@@ -251,7 +259,18 @@ for (const caseName of ['cleared', 'expired', 'forgotten']) {
     try {
       if (caseName === 'expired') contender.webglRetryTimer = null;
       contender.componentWillUnmount();
-      const sample = {...inspectReleased(retained), cancellation: watch.evidence};
+      const events = [
+        {name: 'pool-unmount-start'},
+        {name: 'TimerRemove', args: {data: {timerId: caseName === 'cleared' ? id : id + 1}}},
+        {name: 'pool-unmount-end'}
+      ];
+      const sample = {
+        ...inspectReleased(retained),
+        cancellation: {
+          pendingAtUnmount: watch.evidence.pendingAtUnmount,
+          cancelledAtUnmount: removedDuringUnmount(events, watch.evidence.timer)
+        }
+      };
       if (caseName === 'cleared') verifyPendingClose(sample);
       else expect(() => verifyPendingClose(sample)).toThrow(caseName === 'expired' ? 'expired' : 'did not cancel');
     } finally {
@@ -272,7 +291,7 @@ test('pool inspection rejects a visibility sync that did not expose a unique own
 
 test('a fallback-only run reports null membership without synchronizing a renderer', () => {
   const {contender} = environment();
-  const pools = syncPoolForInspection([contender]);
+  const pools = syncPoolForClosing([contender]);
   const retained = retainClosing([contender], {uid: 'C', pools});
   const sample = inspectReleased(retained);
   expect(sample.owned).toBeNull();
@@ -290,5 +309,23 @@ test('a failed initialization does not count as an acquired slot', () => {
     expect(watch.read()).toBeNull();
   } finally {
     watch.stop();
+  }
+});
+
+test('a timer cancellation must occur on the unmounting thread and inside the call', () => {
+  const thread = {pid: 1, tid: 2};
+  const start = {...thread, name: 'pool-unmount-start'};
+  const end = {...thread, name: 'pool-unmount-end'};
+  const remove = {...thread, name: 'TimerRemove', args: {data: {timerId: 7}}};
+  expect(removedDuringUnmount([start, remove, end], 7)).toBe(true);
+  for (const events of [
+    [remove, end],
+    [start, remove],
+    [start, end, remove],
+    [remove, start, end],
+    [start, {...remove, tid: 3}, end],
+    [start, {...remove, pid: 3}, end]
+  ]) {
+    expect(removedDuringUnmount(events, 7)).toBe(false);
   }
 });
