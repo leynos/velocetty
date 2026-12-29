@@ -15,22 +15,19 @@ import {readMounted, type Mounted, type Pool} from './pool-mounted';
  * A cooling owner could detach and schedule a retry. Other policy refusals can
  * still switch to fallback, in which case no pool is observed and the run fails.
  */
-export function syncPoolForClosing(mounted: Mounted[]) {
+export function runVisibilityAndCapturePool(mounted: Mounted[]) {
   const owner = mounted.find((item) => item.webglAddon);
   if (!owner) return [null];
   if (!owner.isPaneVisible()) throw new Error('Cannot synchronize a hidden owner');
   if (owner.webglFailureCount !== 0) throw new Error('Cannot synchronize an owner in cooldown');
   const found: Pool[] = [];
-  const previous = Object.getOwnPropertyDescriptor(owner, 'ensureWebGLRenderer');
-  try {
-    owner.ensureWebGLRenderer = (pool) => {
-      found.push(pool);
-    };
-    owner.syncRendererForVisibility();
-  } finally {
-    Reflect.deleteProperty(owner, 'ensureWebGLRenderer');
-    if (previous) Object.defineProperty(owner, 'ensureWebGLRenderer', previous);
-  }
+  const receiver = new Proxy(owner, {
+    get(target, key: keyof Mounted) {
+      if (key === 'ensureWebGLRenderer') return (pool: Pool) => found.push(pool);
+      return target[key];
+    }
+  });
+  owner.syncRendererForVisibility.call(receiver);
   return found;
 }
 
@@ -89,7 +86,7 @@ export async function closeAndInspectPane(
 ): Promise<Cleanup> {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const pools = await mounted.evaluateHandle(syncPoolForClosing);
+    const pools = await mounted.evaluateHandle(runVisibilityAndCapturePool);
     try {
       const inspect = await mounted.evaluateHandle(retainClosing, {uid, pools});
       try {

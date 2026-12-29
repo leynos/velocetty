@@ -121,8 +121,8 @@ Every backend must retain three ordered records per pane and support selection.
 ### Distinguish recency from insertion order
 
 Before `final`, the WebGL replay waits up to five seconds for the third pane's
-next eligible retry. A temporary hook at the acquisition boundary lets the
-normal visibility and cooldown checks run first. On builds that check capacity
+next eligible retry. A temporary receiver lets the visibility and cooldown
+checks run without replacing either live method. On builds that check capacity
 before acquisition, the probe observes `retryWebGLRenderer` directly. For that
 method and for an explicit retry intent, `recency.passive` records whether the
 retry attached an add-on or claimed a slot. Either outcome fails the test. The
@@ -131,24 +131,24 @@ probe releases and reinserts owner B, refreshes owner A through the mounted
 visibility method, then explicitly requests a slot for C. A was inserted
 earlier and refreshed later. First-in, first-out eviction would discard A. The
 `recency` evidence must instead show A and C in both the pool and the attached
-renderers. The hook is removed before the retry proceeds or when the wait
-expires. A unit test runs the same challenge with a deliberately incorrect
-eviction policy.
+renderers. The probe selects the three participants and applies pressure in one
+renderer turn so a scheduled retry cannot invalidate the observation. A unit
+test runs the same challenge with a deliberately incorrect eviction policy.
 
 ### Check closed resources
 
 For both tab and split closure the probe retains browser handles to the closing
 component, its WebGL context and the shared pool when observable.
-`syncPoolForClosing` invokes the renderer visibility policy to intercept its
-pool argument, then restores the original acquisition method. It refuses hidden
-and cooling owners because synchronizing them could detach a renderer or
-schedule another retry. Other eligibility failures can still switch to fallback
-and fail the inspection. After unmount it examines these references
-independently of the surviving DOM nodes. The `cleanup` samples must show no
-pool entry, attached renderer, parented WebGL canvas or pending retry. A WebGL
-run must check at least one live owner. When no WebGL pool is observable on a
-fallback run, membership is `null`. An additional negative control injects a
-pending retry into a copy of a cleanup record and requires rejection.
+`runVisibilityAndCapturePool` invokes the visibility policy with a temporary
+receiver that records the pool without acquiring a slot. It refuses hidden and
+cooling owners because synchronizing them could detach a renderer or schedule
+another retry. Other eligibility failures can still switch to fallback and fail
+the inspection. After unmount it examines these references independently of the
+surviving DOM nodes. The `cleanup` samples must show no pool entry, attached
+renderer, parented WebGL canvas or pending retry. A WebGL run must check at
+least one live owner. When no WebGL pool is observable on a fallback run,
+membership is `null`. An additional negative control injects a pending retry
+into a copy of a cleanup record and requires rejection.
 
 After `final`, the probe focuses a visible WebGL owner and triggers context
 loss. The formerly active split may have lost its slot during the recency

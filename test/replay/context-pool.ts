@@ -5,9 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import {withAcquisition} from './pool-acquisition';
-import {withMounted} from './pool-mounted';
 import {closeAndInspectPane, verifyCleanup, verifyPendingClose, type Cleanup} from './pool-cleanup';
-import {challengeRecency, verifyRecency, type Recency} from './pool-recency';
+import {probeRecency, verifyRecency, type Recency} from './pool-recency';
 import {readDriver, requireHardware, type Driver} from './pool-driver';
 import {poolWriter, type PoolWriter} from './pool-evidence';
 import {createRecorder, type Checkpoint, type Recorder, runWithEvidence} from './pool-recorder';
@@ -282,7 +281,7 @@ async function driveScenario(probe: Probe, capture: Recorder, state: RunState) {
   await reopen(page, record, expected, close);
   await cycleFocus(page, record);
   if (actual === 'webgl') {
-    state.recency = await withMounted(page, challengeRecency);
+    state.recency = await probeRecency(page, 5000);
     verifyRecency(state.recency);
     assert.ok(
       cleanup.some((sample) => sample.owned),
