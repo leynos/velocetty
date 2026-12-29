@@ -10,8 +10,8 @@ import type {RunProbePorts} from './launch';
 
 type Profile = Parameters<RunProbePorts['seedProfile']>[0];
 
-/** Example: seedCapabilities(profile) installs the Bash command used by the live terminal. */
-export async function seedCapabilities(profile: Profile) {
+/** Example: seedCapabilities(profile, paths) installs the Bash command used by the live terminal. */
+export async function seedCapabilities(profile: Profile, paths: {width: string; cursor: string; samples: string}) {
   const home = (file: string) => path.join(profile.tempHome, file);
   await profile.seedFile({
     configDir: profile.velocettyConfigDir,
@@ -28,9 +28,9 @@ export async function seedCapabilities(profile: Profile) {
       localPlugins: []
     })
   });
-  await symlink(path.resolve('target/width'), home('detect'));
-  await copyFile('test/replay/cursor.py', home('cursor.py'));
-  await copyFile('test/replay/width-samples.py', home('width-samples.py'));
+  await symlink(paths.width, home('detect'));
+  await copyFile(paths.cursor, home('cursor.py'));
+  await copyFile(paths.samples, home('width-samples.py'));
   await writeFile(
     home('measure'),
     [

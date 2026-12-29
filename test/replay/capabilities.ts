@@ -26,7 +26,11 @@ await runProbe(
   {
     ...filmstripLaunch,
     async seedProfile(profile) {
-      await seedCapabilities(profile);
+      await seedCapabilities(profile, {
+        width: path.resolve(import.meta.dir, '../../target/width'),
+        cursor: path.join(import.meta.dir, 'cursor.py'),
+        samples: path.join(import.meta.dir, 'width-samples.py')
+      });
       evidence = createEvidence(destination, profile.tempHome);
     },
     launch: (options) => filmstripLaunch.launch({...options, env: {...options?.env, LANG: 'C.UTF-8'}})

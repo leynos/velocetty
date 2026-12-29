@@ -3,25 +3,42 @@ import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import baseline from './cursor-5.3.json';
 
-/** Example: readScreen(page) queries the mounted grid without advancing the PTY. */
+type Grid = {
+  cols: number;
+  rows: number;
+  buffer: {
+    active: {
+      baseY: number;
+      getLine: (
+        y: number
+      ) =>
+        | {isWrapped: boolean; getCell: (x: number) => {getChars: () => string; getWidth: () => number} | undefined}
+        | undefined;
+    };
+  };
+};
+
+/** Example: queryGrid() reports the visible cells without sending terminal input. */
+export function queryGrid(target: Grid | null = null) {
+  const grid = target ?? globalThis.__baudProbe.term;
+  const {buffer, cols, rows} = grid;
+  function readRow(y: number) {
+    const line = buffer.active.getLine(buffer.active.baseY + y);
+    if (!line) throw new Error('Missing visible line');
+    const cells = Array.from({length: cols}, (_, x) => {
+      const cell = line.getCell(x);
+      if (!cell) throw new Error('Missing visible cell');
+      return [x, cell.getChars(), cell.getWidth()] as const;
+    }).filter(([, text, width]) => text || width !== 1);
+    return {y, wrapped: line.isWrapped, cells};
+  }
+  const visible = Array.from({length: rows}, (_, y) => readRow(y)).filter((row) => row.cells.length > 0 || row.wrapped);
+  return {cols, rows, visible};
+}
+
+/** Example: readScreen(page) requires a complete 80 by 24 grid. */
 export async function readScreen(page: Page) {
-  const result = await page.evaluate(() => {
-    const {buffer, cols, rows} = globalThis.__baudProbe.term;
-    function readRow(y: number) {
-      const line = buffer.active.getLine(buffer.active.baseY + y);
-      if (!line) throw new Error('Missing visible line');
-      const cells = Array.from({length: cols}, (_, x) => {
-        const cell = line.getCell(x);
-        if (!cell) throw new Error('Missing visible cell');
-        return [x, cell.getChars(), cell.getWidth()] as const;
-      }).filter(([, text, width]) => text || width !== 1);
-      return {y, wrapped: line.isWrapped, cells};
-    }
-    const visible = Array.from({length: rows}, (_, y) => readRow(y)).filter(
-      (row) => row.cells.length > 0 || row.wrapped
-    );
-    return {cols, rows, visible};
-  });
+  const result = await page.evaluate(queryGrid, null);
   assert.deepEqual([result.cols, result.rows], [80, 24]);
   return result.visible;
 }

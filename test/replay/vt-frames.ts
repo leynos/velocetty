@@ -95,6 +95,7 @@ function readTerminalGeometry() {
   return {cols, rows};
 }
 
+// Use the real renderer timer because the probe measures paced writes in Electron.
 async function writeFrameAtPace({bytes, rate}: {bytes: string; rate: number}) {
   const {term} = globalThis.__baudProbe;
   const data = new TextEncoder().encode(bytes);
@@ -158,8 +159,8 @@ export function verifyFrames(observed: unknown) {
   assert.deepEqual(observed, {'0': expected, '120': expected, '960': expected});
 }
 
-/** Example: replayFrames(page) captures the active buffer after each acknowledged frame. */
-export async function replayFrames(page: Page) {
+/** Example: writeFramesAndCapture(page) writes each frame, observes the buffer and resets the terminal on exit. */
+export async function writeFramesAndCapture(page: Page) {
   const geometry = await page.evaluate(readTerminalGeometry);
   assert.deepEqual(geometry, {cols: 80, rows: 24}, 'Expected 80 by 24');
   const results: Record<string, CapturedObservation[]> = {};

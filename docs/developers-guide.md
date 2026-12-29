@@ -2175,6 +2175,23 @@ The driver in `test/replay/capabilities.ts` uses the filmstrip launcher.
 widths. The unit tests exercise the comparison rules and acknowledgement order
 without launching Electron.
 
+Prepare a Python 3 virtual environment in `target/width` with
+`ucs-detect==2.3.13` and `wcwidth==0.9.6`. The Linux run also needs Bash, Bun,
+Playwright, Xvfb and DejaVu Sans Mono. Each run retains the runtime, frames,
+screens, cursor replies, aggregate widths and individual samples as JSON files
+in the output directory.
+
+- `vt-frames.ts` defines `frames`. Its `writeFramesAndCapture` command paces
+  writes on the renderer clock, reads the resulting buffer and resets the
+  terminal. `verifyFrames` checks intermediate rows and cell attributes.
+- `cursor.py` issues cursor queries and waits for screen acknowledgements.
+  `pty-screens.ts` reads the checkpoint names from `cursor-5.3.json`.
+- `width-samples.py` records individual measurements from the pinned detector.
+  `width-policy.ts` compares the reports with their original fixtures.
+  `verifyCursor` uses `cursor-5.3.json`, `verifyWidths` uses `widths-5.3.json`
+  and `verifySamples` uses `width-samples.json`. Review any new discrepancies
+  against the matching earlier package before revising those fixtures.
+
 ### Synchronized update probe
 
 `test/replay/synchronized.ts` records parser checkpoints and screenshots for
