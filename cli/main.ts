@@ -72,6 +72,15 @@ const reportFailure = (error: unknown): void => {
   process.exitCode = 1;
 };
 
+/** Example: a failed search overrides a previous successful exit status. */
+export function applyCommandStatus(result: CommandResult | undefined, target: Pick<NodeJS.Process, 'exitCode'>) {
+  if (result === 'failure') {
+    target.exitCode = 1;
+    return;
+  }
+  target.exitCode ??= 0;
+}
+
 // esbuild emits this entrypoint as CommonJS, which cannot express top-level
 // `await`, while the lint profile requires top-level promise chains to be
 // awaited. A synchronous wrapper satisfies both.
@@ -97,13 +106,7 @@ export const run = (): void => {
   };
 
   try {
-    main(invocation).then((result) => {
-      if (result === 'failure') {
-        process.exitCode = 1;
-        return;
-      }
-      process.exitCode ??= 0;
-    }, reportFailure);
+    main(invocation).then((result) => applyCommandStatus(result, process), reportFailure);
   } catch (error) {
     reportFailure(error);
   }

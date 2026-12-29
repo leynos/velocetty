@@ -97,8 +97,9 @@ For opening files or directories with the launcher, see
 
 On macOS, a normal `hyper` launch opens Velocetty through Launch Services with
 the `co.zeit.hyper` bundle identifier. Each file or directory argument is
-passed as its own path. Spaces and punctuation are supported, and multiple
-paths open together.
+passed as its own path. Spaces and punctuation are supported. To open several
+paths together, wait until Velocetty has a window. During start-up, only the
+last pending path may reach the first window.
 
 With `-v`, the launcher runs the application directly and forwards its standard
 output and error to the terminal. If the application exits unsuccessfully, the

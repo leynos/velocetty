@@ -9,7 +9,8 @@ import fc from 'fast-check';
 
 import {parseLaunchFlags} from '../../cli/commands';
 import {macOpenArguments, type LaunchInputs} from '../../cli/launch-policy';
-import {main} from '../../cli/main';
+import {applyCommandStatus, main} from '../../cli/main';
+import {commandFixture} from '../testUtils/cli-commands';
 import {executeFile, launchApplication, type LaunchPorts} from '../../cli/launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -297,7 +298,9 @@ test('a missing launch path reports the injected absolute path', async () => {
 });
 
 test('each invocation independently selects a command or launch', async () => {
+  const {ports, events} = commandFixture();
   const priorCommand = main({
+    commands: ports,
     argv: ['bun', 'hyper', 'version'],
     launchInputs: launchInputs(),
     launcher: {platform: 'darwin', ports: launchPorts()}
@@ -320,7 +323,8 @@ test('each invocation independently selects a command or launch', async () => {
     }
   });
 
-  await Promise.all([priorCommand, nextInvocation]);
+  expect(await Promise.all([priorCommand, nextInvocation])).toEqual(['success', undefined]);
+  expect(events).toEqual(['fixture']);
   expect(opened).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', path.resolve('/second/invocation', 'nested')]]);
 });
 
@@ -366,4 +370,24 @@ test('a verbose child error rejects even when spawn returns normally', async () 
   });
   child.fail(failure);
   await expect(running).rejects.toBe(failure);
+});
+
+test('an empty search returns failure and sets a failing command status', async () => {
+  const {ports} = commandFixture();
+  const result = await main({
+    argv: ['bun', 'hyper', 'search', 'missing'],
+    commands: {
+      ...ports,
+      search: async () => [],
+      output: {...ports.output, noResults: () => {}, searching: () => ({fail: () => {}, succeed: () => {}})}
+    },
+    launchInputs: launchInputs(),
+    launcher: {platform: 'darwin', ports: launchPorts()}
+  });
+  expect(result).toBe('failure');
+  const target = {exitCode: 0};
+  applyCommandStatus(result, target);
+  expect(target.exitCode).toBe(1);
+  applyCommandStatus('success', target);
+  expect(target.exitCode).toBe(1);
 });

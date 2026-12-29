@@ -1,49 +1,9 @@
 /** @file Verify named queries through the CLI parser and command ports without external I/O. */
 import {expect, spyOn, test} from 'bun:test';
-import {pluginSpecifier} from '../../cli/api';
+import {commandFixture as fixture} from '../testUtils/cli-commands';
 import {commandOutput} from '../../cli/command-output';
 import {parseLaunchFlags} from '../../cli/commands';
 import {dispatchCommand, type CommandPorts} from '../../cli/plugin-command';
-
-const unexpected = (): never => {
-  throw new Error('Unexpected CLI effect');
-};
-
-function fixture() {
-  const events: string[] = [];
-  const ports: CommandPorts = {
-    plugins: {
-      configInspection: 'ok',
-      configPath: 'config.json5',
-      exists: () => true,
-      list: () => 'installed',
-      pluginSpecifier,
-      install: async () => {
-        events.push('install');
-      },
-      uninstall: unexpected
-    },
-    openDocs: unexpected,
-    version: 'fixture',
-    search: async (query) => {
-      events.push(query ?? 'all');
-      return [{name: 'example', description: ''}];
-    },
-    output: {
-      print: (text) => {
-        events.push(text);
-      },
-      failed: unexpected,
-      noResults: unexpected,
-      failSearch: unexpected,
-      searching: () => ({fail: unexpected, succeed: () => events.push('done')}),
-      showResults: (entries) => {
-        events.push(...entries.map((entry) => entry.name));
-      }
-    }
-  };
-  return {ports, events};
-}
 
 const quietCommandOutput: CommandPorts['output'] = {
   ...commandOutput,
@@ -142,4 +102,37 @@ test('a rejected plugin mutation returns command failure', async () => {
 
   expect(await dispatchCommand({name: 'install', argument: 'example'}, commandPorts)).toBe('failure');
   expect(events).toEqual(['Error: install failed']);
+});
+
+test('docs rejects a blank name and opens the requested plug-in only', async () => {
+  const {ports, events} = fixture();
+  await expect(dispatchCommand({name: 'docs', argument: '  '}, ports)).rejects.toThrow();
+  expect(await dispatchCommand({name: 'docs', argument: 'sample'}, ports)).toBe('success');
+  expect(events).toEqual(['docs sample']);
+});
+
+test('uninstall dispatches the named plug-in', async () => {
+  const {ports, events} = fixture();
+  expect(await dispatchCommand({name: 'uninstall', argument: 'sample'}, ports)).toBe('success');
+  expect(events[0]).toBe('uninstall sample');
+});
+
+test('search output includes the recovery command and aligned results', () => {
+  const error = spyOn(console, 'error').mockImplementation(() => {});
+  const log = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    commandOutput.noResults('absent');
+    expect(error.mock.calls.map(([line]) => Bun.stripANSI(String(line)))).toEqual([
+      "Your search 'absent' did not match any plugins",
+      'Try hyper ls-remote'
+    ]);
+    commandOutput.showResults([
+      {name: 'one', description: 'first'},
+      {name: 'three', description: 'second'}
+    ]);
+    expect(Bun.stripANSI(String(log.mock.calls[0]?.[0])).trimEnd()).toMatch(/^one +first *\nthree +second$/);
+  } finally {
+    error.mockRestore();
+    log.mockRestore();
+  }
 });
