@@ -1,0 +1,44 @@
+/** @file Process ownership checks for atomic keybindings temporary files. */
+import {errorCode} from '../utils/error-code';
+
+/** A temporary file's publisher, represented by its liveness query. */
+export type KeybindingsTemporaryOwner = Readonly<{isRunning: () => boolean}>;
+
+/** The `<pid>.<counter>` middle segment of a temporary file name. */
+const TEMPORARY_SEQUENCE = /^(?<processId>\d+)\.\d+$/;
+
+/** Whether the publisher process still exists; uncertain probes preserve files. */
+const processIsRunning = (processId: number): boolean => {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    return errorCode(error) !== 'ESRCH';
+  }
+};
+
+/**
+ * Creates a resolver for temporary siblings belonging to one target name.
+ *
+ * @example
+ * ```ts
+ * const ownerOf = createTemporaryOwnerResolver('.keybindings.json5.');
+ * ownerOf('.keybindings.json5.4321.1.tmp')?.isRunning(); // checks publisher 4321
+ * ```
+ */
+export const createTemporaryOwnerResolver = (
+  temporaryPrefix: string
+): ((name: string) => KeybindingsTemporaryOwner | null) => {
+  const temporarySuffix = '.tmp';
+  return (name) => {
+    if (!name.startsWith(temporaryPrefix) || !name.endsWith(temporarySuffix)) {
+      return null;
+    }
+    const sequence = name.slice(temporaryPrefix.length, -temporarySuffix.length);
+    const processId = Number(TEMPORARY_SEQUENCE.exec(sequence)?.groups?.processId);
+    if (!Number.isSafeInteger(processId) || processId <= 0) {
+      return null;
+    }
+    return {isRunning: () => processIsRunning(processId)};
+  };
+};

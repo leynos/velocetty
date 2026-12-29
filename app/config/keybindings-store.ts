@@ -13,6 +13,7 @@ import path from 'node:path';
 import {errorCode} from '../utils/error-code';
 import type {KeybindingsStore} from './keybindings-ports';
 import {createRenameWithRetry} from './keybindings-rename-retry';
+import {createTemporaryOwnerResolver} from './keybindings-temporary-owner';
 import {type FileKeybindingsStoreOptions, type RawRead, storageFailure} from './keybindings-store-contract';
 import type {
   KeybindingsCleanupWarning,
@@ -30,9 +31,6 @@ export type {
 
 /** Bounds link chasing so a symlink cycle cannot spin the resolver forever. */
 const MAX_SYMLINK_HOPS = 40;
-
-/** The `<pid>.<counter>` middle segment of a temporary file name. */
-const TEMPORARY_SEQUENCE = /^\d+\.\d+$/;
 
 /**
  * A path that came from this adapter's own replacement walk.
@@ -100,6 +98,8 @@ export const createFileKeybindingsStore = (
   const fileSystem = options.fs ?? fs;
   const fileName = path.basename(options.filePath);
   const temporaryPrefix = `.${fileName}.`;
+  const temporaryOwner = createTemporaryOwnerResolver(temporaryPrefix);
+  const isProcessRunning = options.isProcessRunning ?? ((owner) => owner.isRunning());
   let temporaryCounter = 0;
 
   const renameWithRetry = createRenameWithRetry({
@@ -115,10 +115,20 @@ export const createFileKeybindingsStore = (
    * from the file name, which would need escaping and could silently match a
    * different file if that escaping were wrong.
    */
-  const isOwnTemporaryName = (name: string): boolean =>
-    name.startsWith(temporaryPrefix) &&
-    name.endsWith('.tmp') &&
-    TEMPORARY_SEQUENCE.test(name.slice(temporaryPrefix.length, -'.tmp'.length));
+  const isOwnTemporaryName = (name: string): boolean => temporaryOwner(name) !== null;
+
+  /** A cleanup probe error is uncertain, so preserve the candidate. */
+  const isActiveTemporaryFile = (name: string): boolean => {
+    const owner = temporaryOwner(name);
+    if (owner === null) {
+      return false;
+    }
+    try {
+      return isProcessRunning(owner);
+    } catch {
+      return true;
+    }
+  };
 
   /**
    * The path a symlink chain leads to, following links whose target is absent.
@@ -166,6 +176,19 @@ export const createFileKeybindingsStore = (
       // unreadable component is reported by `realpathSync` and must not be
       // guessed at.
       return errorCode(error) === 'ENOENT' ? followLinks(targetPath(options.filePath), 0) : {kind: 'unresolved', error};
+    }
+  };
+
+  /** Confirms the configured path still resolves to the file we just created. */
+  const configuredPathStillTargets = (expectedTarget: TargetPath): boolean => {
+    const currentResolution = resolveTarget();
+    if (currentResolution.kind === 'unresolved') {
+      return false;
+    }
+    try {
+      return fileSystem.realpathSync(currentResolution.path) === fileSystem.realpathSync(expectedTarget);
+    } catch {
+      return false;
     }
   };
 
@@ -332,6 +355,9 @@ export const createFileKeybindingsStore = (
     try {
       fileSystem.linkSync(plan.temporaryPath, plan.target);
       removeQuietly(plan);
+      if (!configuredPathStillTargets(plan.target)) {
+        return failedCommit(plan, new Error('Configured keybindings path changed during creation.'), false);
+      }
       return {outcome: {kind: 'written'}};
     } catch (error) {
       if (errorCode(error) === 'EEXIST') {
@@ -373,7 +399,7 @@ export const createFileKeybindingsStore = (
     }
     const warnings: KeybindingsCleanupWarning[] = [];
     for (const name of names) {
-      if (!isOwnTemporaryName(name)) {
+      if (!isOwnTemporaryName(name) || isActiveTemporaryFile(name)) {
         continue;
       }
       try {

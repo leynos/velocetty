@@ -107,9 +107,55 @@ describe('createIfAbsent file adapter', () => {
     expect(store.createIfAbsent(USER_TEXT)).toEqual({kind: 'existing'});
     expect(fs.readFileSync(target, 'utf8')).toBe('{}');
   });
+
+  test('overlapping startup cleanup leaves an active publisher temporary file', () => {
+    const workspace = createWorkspace();
+    const filePath = targetPathIn(workspace);
+    const cleanupStore = createFileKeybindingsStore({filePath});
+    const publisher = createFileKeybindingsStore({
+      filePath,
+      fs: {
+        ...realFileSystem(),
+        linkSync: (temporary, target) => {
+          cleanupStore.removeStaleTemporaryFiles();
+          expect(fs.existsSync(temporary)).toBe(true);
+          return fs.linkSync(temporary, target);
+        }
+      }
+    });
+
+    expect(publisher.createIfAbsent(USER_TEXT)).toEqual({kind: 'written'});
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(USER_TEXT);
+    expect(temporaryNames(workspace)).toEqual([]);
+  });
 });
 
 describe('keybindings service bootstrap race', () => {
+  test('reads the winning file when seed preparation fails after it appears', () => {
+    const memory = createMemoryKeybindingsStore();
+    const store: KeybindingsStore = {
+      ...memory,
+      createIfAbsent: () => {
+        memory.setText(USER_TEXT);
+        return {failure: 'permission', kind: 'failed'};
+      }
+    };
+    const notices: KeybindingsNotice[] = [];
+    const service = createKeybindingsService({
+      codec: keybindingsCodec,
+      report: (notice) => notices.push(notice),
+      store
+    });
+
+    expect(service.start({keymaps: LEGACY_KEYMAPS, kind: 'parsed-keymaps'})).toEqual({
+      keymaps: USER_KEYMAPS,
+      kind: 'applied',
+      origin: 'file'
+    });
+    expect(memory.peek()).toEqual({kind: 'present', text: USER_TEXT});
+    expect(notices).toEqual([]);
+  });
+
   test('applies the concurrently created file instead of the legacy seed', () => {
     const memory = createMemoryKeybindingsStore();
     let hasRaced = false;
@@ -139,6 +185,42 @@ describe('keybindings service bootstrap race', () => {
     expect(memory.peek()).toEqual({kind: 'present', text: USER_TEXT});
     expect(memory.writtenTexts()).toEqual([]);
     expect(memory.writeAttempts()).toBe(1);
+    expect(notices).toEqual([]);
+  });
+
+  test('reads a replacement file when the configured symlink changes during publication', () => {
+    const workspace = createWorkspace();
+    const filePath = targetPathIn(workspace);
+    const danglingTarget = path.join(workspace, 'dotfiles-keybindings.json5');
+    const store = createFileKeybindingsStore({
+      filePath,
+      fs: {
+        ...realFileSystem(),
+        linkSync: (temporary, target) => {
+          fs.unlinkSync(filePath);
+          fs.writeFileSync(filePath, USER_TEXT, 'utf8');
+          return fs.linkSync(temporary, target);
+        }
+      },
+      warn: mock(() => {})
+    });
+    fs.symlinkSync(path.basename(danglingTarget), filePath);
+    const notices: KeybindingsNotice[] = [];
+    const service = createKeybindingsService({
+      codec: keybindingsCodec,
+      report: (notice) => notices.push(notice),
+      store
+    });
+
+    expect(service.start({keymaps: LEGACY_KEYMAPS, kind: 'parsed-keymaps'})).toEqual({
+      keymaps: USER_KEYMAPS,
+      kind: 'applied',
+      origin: 'file'
+    });
+    expect(fs.lstatSync(filePath).isSymbolicLink()).toBe(false);
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(USER_TEXT);
+    expect(fs.readFileSync(danglingTarget, 'utf8')).toBe(serializeKeybindings(LEGACY_KEYMAPS));
+    expect(temporaryNames(workspace)).toEqual([]);
     expect(notices).toEqual([]);
   });
 

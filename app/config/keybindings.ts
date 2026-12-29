@@ -201,11 +201,19 @@ export const createKeybindingsService = (dependencies: {
   const seedFile = (decision: SeedDecision): KeybindingsLoadOutcome => {
     const text = codec.serialize(decision.keymaps);
     const writeOutcome = store.createIfAbsent(text);
-    const observation = bootstrapObservation(decision, writeOutcome.kind);
     if (writeOutcome.kind === 'existing') {
       // A concurrent writer won the create race; its file is authoritative.
       return readCurrentFile();
     }
+    if (writeOutcome.kind === 'failed') {
+      // Preparation can fail after another process creates the configured
+      // file, before the adapter reaches the atomic publish operation.
+      const afterFailure = store.read();
+      if (afterFailure.kind !== 'missing') {
+        return applyReadOutcome(afterFailure);
+      }
+    }
+    const observation = bootstrapObservation(decision, writeOutcome.kind);
     hasUnsavedSeed = writeOutcome.kind === 'failed';
     if (writeOutcome.kind === 'failed') {
       report({failure: writeOutcome.failure, kind: 'seed-failed'});

@@ -99,8 +99,12 @@ creation links a complete temporary sibling into place only while the target is
 absent. A symlinked target, a dangling chain included, is resolved first so the
 link survives. A cycle, an over-long chain, or a resolution failure is refused
 before anything is created. Replacement also refuses a read-only target. A
-failed publication removes the temporary file and leaves the user's file
-untouched; there is no direct-overwrite fallback.
+successful first-run publication is checked against the configured path again,
+so a symlink replaced during publication cannot make start-up apply a seed the
+user's file did not receive. Temporary siblings record their publisher PID;
+start-up cleanup leaves files owned by a running process alone. A failed
+publication removes its temporary file and leaves the user's file untouched;
+there is no direct-overwrite fallback.
 
 Two collaborators are split out so neither retry policy nor reporting hides in
 the filesystem work. `keybindings-rename-retry.ts` retries a rename only for

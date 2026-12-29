@@ -337,7 +337,12 @@ When touching keybinding storage:
   reload never copies, so a file deleted during a session stays deleted until
   the next start. The seed uses atomic create-if-absent. If another process
   creates the file after the first read, start-up applies that file without
-  replacing it, as tracked in
+  replacing it. Start-up also rereads after a failed create: a file that won
+  during preparation is applied, while a still-missing file leaves the seed in
+  memory for this session. After publication through a symlink, the store
+  checks that the configured path still points to the created file. Temporary
+  siblings carry their publisher PID, so startup cleanup leaves files owned by
+  a running publisher alone. These races are tracked in
   [#270](https://github.com/leynos/velocetty/issues/270).
 - Keep `keybindings.json5` JSON5-compatible, including comments and trailing
   commas.
