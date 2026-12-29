@@ -4,6 +4,7 @@ import {link, mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
+import {diagnosticField} from '../../scripts/boundary-diagnostic';
 import {expect, test} from 'bun:test';
 import {checkPackageBoundaries} from '../../scripts/check-package-boundaries.mjs';
 
@@ -215,7 +216,8 @@ test(
   async () => {
     const root = await createFixtureRoot();
     const source = path.join(root, 'lib', 'view.ts');
-    const conflicting = path.join(root, 'app', 'view.tsx');
+    const name = process.platform === 'win32' ? 'view.tsx' : 'view\n\u001B.tsx';
+    const conflicting = path.join(root, 'app', name);
     try {
       await writeFixture(root, 'lib/view.ts', 'export {};\n');
       await mkdir(path.dirname(conflicting), {recursive: true});
@@ -224,7 +226,8 @@ test(
       const result = runChecker(root);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Conflicting hard-link source extensions');
-      expect(result.stderr).toContain(conflicting);
+      expect(result.stderr).toContain(diagnosticField(conflicting));
+      if (process.platform !== 'win32') expect(result.stderr).not.toContain(conflicting);
     } finally {
       await rm(root, {recursive: true, force: true});
     }
@@ -329,6 +332,39 @@ test.skipIf(process.platform === 'win32')(
       expect(result.stderr).toContain(String.raw`lib/command-dispatch/a\\b.ts: react`);
       expect(result.stderr).toContain('lib/command-dispatch/a/b.ts: react');
       expect(records.every((record) => record.split(': ').length === 2)).toBe(true);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'UTF-8 output distinguishes lone surrogates and reason delimiters',
+  async () => {
+    const result = await checkAppFixture(
+      'text.ts',
+      String.raw`import '@frontend/a (b'; import '@frontend/\ud800'; import '@frontend/\ufffd';`
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(String.raw`@frontend/a \u{28}b`);
+    expect(result.stderr).not.toContain(' (');
+    expect(result.stderr).toContain(String.raw`@frontend/\u{d800}`);
+    expect(result.stderr).toContain('@frontend/\uFFFD');
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'dispatcher paths use native separators in diagnostics',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      await writeFixture(root, 'lib/command-dispatch/nested/file.ts', "import 'react';");
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      const separator = process.platform === 'win32' ? String.raw`\\` : '/';
+      expect(result.stderr).toContain(['lib', 'command-dispatch', 'nested', 'file.ts: react'].join(separator));
     } finally {
       await rm(root, {recursive: true, force: true});
     }

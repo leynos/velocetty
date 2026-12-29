@@ -18,6 +18,8 @@ const special = fc.constantFrom(
   '\\',
   ': ',
   ' (',
+  '\uD800',
+  '\uDFFF',
   String.raw`\u{a}`
 );
 const field = fc.array(fc.oneof(special, fc.string({unit: 'grapheme', maxLength: 8}))).map((parts) => parts.join(''));
@@ -29,12 +31,13 @@ function decode(value: string) {
 }
 
 test('diagnostic fields are visible, distinct and reversible', () => {
+  expect(diagnosticField('a (b')).toBe(String.raw`a \u{28}b`);
   fc.assert(
     fc.property(field, field, (left, right) => {
       const encoded = diagnosticField(left);
-      expect(encoded).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}:]/u);
+      expect(encoded).not.toMatch(/[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}:]/u);
       expect(encoded).not.toContain('\n');
-      expect(decode(encoded)).toBe(left);
+      expect(decode(Buffer.from(encoded).toString('utf8'))).toBe(left);
       expect(encoded === diagnosticField(right)).toBe(left === right);
     }),
     {numRuns: fastCheckRunCount()}
