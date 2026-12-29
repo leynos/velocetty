@@ -10,6 +10,8 @@ export type Recency = {
   refreshed: string;
   newest: string;
   contender: string;
+  released: boolean;
+  reinserted: boolean;
   members: string[];
   attached: string[];
 };
@@ -32,17 +34,21 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
   // the same renderer turn only when the contender actually qualifies.
   function pressure(pool: Pool) {
     newer.detachWebGLRenderer();
-    if (pool.has(newer.props.uid)) throw new Error('Could not release newer owner');
+    const released = !pool.has(newer.props.uid);
     newer.syncRendererForVisibility();
-    if (!pool.has(newer.props.uid)) throw new Error('Could not reinsert newer owner');
+    const reinserted = pool.has(newer.props.uid);
     older.syncRendererForVisibility();
     acquire.call(retry, pool);
+    const ids = mounted.map((pane) => pane.props.uid);
+    const attached = mounted.filter((pane) => pane.webglAddon);
     return {
       refreshed: older.props.uid,
       newest: newer.props.uid,
       contender: retry.props.uid,
-      members: mounted.flatMap((pane) => (pool.has(pane.props.uid) ? [pane.props.uid] : [])),
-      attached: mounted.flatMap((pane) => (pane.webglAddon ? [pane.props.uid] : []))
+      released,
+      reinserted,
+      members: ids.filter((uid) => pool.has(uid)),
+      attached: attached.map((pane) => pane.props.uid)
     };
   }
   return new Promise((resolve, reject) => {
@@ -64,6 +70,8 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
 
 /** For example, FIFO would drop the refreshed owner and leave the newest insertion in the pool. */
 export function verifyRecency(result: Recency) {
+  assert.ok(result.released, 'Could not release newer owner');
+  assert.ok(result.reinserted, 'Could not reinsert newer owner');
   const expected = [result.refreshed, result.contender].toSorted();
   assert.equal(new Set([...expected, result.newest]).size, 3, 'Expected three distinct pane owners');
   assert.deepEqual(result.members.toSorted(), expected, 'Wrong eviction after a recency change');

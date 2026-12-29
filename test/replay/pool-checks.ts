@@ -119,7 +119,12 @@ export function verifyReacquisition(lost: PaneState, recovered: PaneState | unde
   assert.equal(recovered.backend, 'webgl', 'WebGL did not recover');
   assert.equal(recovered.failureCount, 0, 'Failure count was not reset');
   assert.equal(recovered.retryPending, false, 'Unexpected pending retry');
-  assert.ok(recovered.observedAt - lost.lastFailureAt >= lost.cooldownMs, 'Premature reacquisition');
+  const event = recovered.acquisition;
+  assert.ok(event, 'Missing acquisition transition');
+  assert.equal(event.uid, lost.uid, 'Wrong acquisition owner');
+  assert.equal(event.failedAt, lost.lastFailureAt, 'Different failure timestamp');
+  assert.ok(event.acquiredAt - event.failedAt >= lost.cooldownMs, 'Premature reacquisition');
+  assert.ok(event.acquiredAt <= recovered.observedAt, 'Acquisition after recovery sample');
 }
 
 /** For example, reject an unrecognized UID even when occupancy is correct. */

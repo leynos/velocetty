@@ -1,7 +1,15 @@
 /** @file Exercise mounted pool recency, retained resources, GPU gating and failed observations. */
 import {expect, test} from 'bun:test';
 import {WebGLContextPool} from '../../lib/utils/webgl-context-pool';
-import {inspectReleased, readPool, retainClosing, verifyCleanup} from '../replay/pool-cleanup';
+import {
+  inspectReleased,
+  syncPoolForInspection,
+  retainClosing,
+  verifyCleanup,
+  verifyPendingClose
+} from '../replay/pool-cleanup';
+import {watchUnmount} from '../replay/pool-retry';
+import {watchAcquisition} from '../replay/pool-acquisition';
 import {requireHardware, type Driver} from '../replay/pool-driver';
 import type {PoolWriter} from '../replay/pool-evidence';
 import {poolArgs, poolOptions} from '../replay/pool-launch';
@@ -22,6 +30,9 @@ function environment(fifo = false) {
     const pane = mountedDouble({
       props: {uid},
       webglRetryTimer: null,
+      isPaneVisible: () => true,
+      webglFailureCount: 0,
+      webglLastFailureAt: 0,
       webglAddon: null,
       syncRendererForVisibility() {
         pane.ensureWebGLRenderer(pool);
@@ -65,6 +76,8 @@ for (const fifo of [false, true]) {
     } else {
       expect(result.members).toEqual(['A', 'C']);
       verifyRecency(result);
+      expect(() => verifyRecency({...result, released: false})).toThrow('release newer');
+      expect(() => verifyRecency({...result, reinserted: false})).toThrow('reinsert newer');
       expect(() => verifyRecency({...result, attached: ['B', 'C']})).toThrow('disagree');
     }
   });
@@ -73,10 +86,10 @@ for (const fifo of [false, true]) {
 test('a retained pane exposes each leak after disappearing from the mounted list', () => {
   const {mounted, first, pool} = environment();
   const previous = first.ensureWebGLRenderer;
-  const observed = readPool(mounted);
-  expect(observed).toBe(pool);
+  const observed = syncPoolForInspection(mounted);
+  expect(observed[0]).toBe(pool);
   expect(first.ensureWebGLRenderer).toBe(previous);
-  const retained = retainClosing(mounted, {uid: 'A', pool: observed});
+  const retained = retainClosing(mounted, {uid: 'A', pools: observed});
   mounted.shift();
   expect(() => verifyCleanup(inspectReleased(retained), true)).toThrow('pool entry');
   pool.release('A');
@@ -98,14 +111,14 @@ test('an exception in visibility synchronization restores the renderer method', 
   first.syncRendererForVisibility = () => {
     throw new Error('visibility');
   };
-  expect(() => readPool(mounted)).toThrow('visibility');
+  expect(() => syncPoolForInspection(mounted)).toThrow('visibility');
   expect(first.ensureWebGLRenderer).toBe(previous);
 });
 
 test('a pending retry remains detectable without a live addon', () => {
   const {mounted, contender, pool} = environment();
   contender.webglRetryTimer = 42;
-  const retained = retainClosing(mounted, {uid: 'C', pool});
+  const retained = retainClosing(mounted, {uid: 'C', pools: [pool]});
   mounted.pop();
   expect(() => verifyCleanup(inspectReleased(retained), true)).toThrow('retry timer');
   contender.webglRetryTimer = null;
@@ -177,4 +190,105 @@ test('a failing observation and screenshot still preserve the original error in 
     ]
   ]);
   expect(await observeFailure(async () => [])).toEqual({observed: []});
+});
+
+for (const reason of ['hidden', 'cooldown']) {
+  test(`refuse to synchronize an owner during ${reason} before it can detach or schedule work`, () => {
+    const {mounted, first, pool} = environment();
+    const addon = first.webglAddon;
+    first.isPaneVisible = () => reason !== 'hidden';
+    first.webglFailureCount = Number(reason === 'cooldown');
+    first.syncRendererForVisibility = () => {
+      throw new Error('Unsafe sync');
+    };
+    expect(() => syncPoolForInspection(mounted)).toThrow(reason);
+    expect(first.webglAddon).toBe(addon);
+    expect(pool.has('A')).toBe(true);
+    expect(first.webglRetryTimer).toBeNull();
+  });
+}
+
+test('retain the first successful attachment time even when later observations miss early recovery', () => {
+  const {mounted, first} = environment();
+  let now = 1450;
+  const original = first.ensureWebGLRenderer;
+  first.ensureWebGLRenderer = (pool) => {
+    original.call(first, pool);
+    first.webglLastFailureAt = 0;
+    now += 100;
+  };
+  const before = first.ensureWebGLRenderer;
+  const watch = watchAcquisition(mounted, 'A', () => now);
+  first.syncRendererForVisibility();
+  expect(watch.read()).toBeNull();
+  first.detachWebGLRenderer();
+  first.webglLastFailureAt = 1000;
+  now = 1499;
+  first.syncRendererForVisibility();
+  first.detachWebGLRenderer();
+  first.webglLastFailureAt = 1600;
+  now = 2200;
+  first.syncRendererForVisibility();
+  expect(watch.read()).toEqual({uid: 'A', failedAt: 1000, acquiredAt: 1499});
+  watch.stop();
+  expect(first.ensureWebGLRenderer).toBe(before);
+});
+
+for (const caseName of ['cleared', 'expired', 'forgotten']) {
+  test(`unmount distinguishes a ${caseName} retry from mere field cleanup`, () => {
+    const {mounted, contender, pool} = environment();
+    const timer = globalThis.setTimeout(() => {}, 60_000);
+    const id = Number(timer);
+    contender.webglRetryTimer = id;
+    const clear = globalThis.clearTimeout;
+    const unmount = () => {
+      if (caseName === 'cleared') globalThis.clearTimeout(id);
+      contender.webglRetryTimer = null;
+    };
+    contender.componentWillUnmount = unmount;
+    const retained = retainClosing(mounted, {uid: 'C', pools: [pool]});
+    const watch = watchUnmount(retained);
+    try {
+      if (caseName === 'expired') contender.webglRetryTimer = null;
+      contender.componentWillUnmount();
+      const sample = {...inspectReleased(retained), cancellation: watch.evidence};
+      if (caseName === 'cleared') verifyPendingClose(sample);
+      else expect(() => verifyPendingClose(sample)).toThrow(caseName === 'expired' ? 'expired' : 'did not cancel');
+    } finally {
+      watch.stop();
+      clear(timer);
+    }
+    expect(globalThis.clearTimeout).toBe(clear);
+    expect(contender.componentWillUnmount).toBe(unmount);
+  });
+}
+
+test('pool inspection rejects a visibility sync that did not expose a unique owner pool', () => {
+  const {mounted, pool} = environment();
+  for (const pools of [[], [pool, pool]]) {
+    expect(() => retainClosing(mounted, {uid: 'A', pools})).toThrow('No observable live context pool');
+  }
+});
+
+test('a fallback-only run reports null membership without synchronizing a renderer', () => {
+  const {contender} = environment();
+  const pools = syncPoolForInspection([contender]);
+  const retained = retainClosing([contender], {uid: 'C', pools});
+  const sample = inspectReleased(retained);
+  expect(sample.owned).toBeNull();
+  expect(sample.retainedSlot).toBeNull();
+  verifyCleanup(sample, false);
+});
+
+test('a failed initialization does not count as an acquired slot', () => {
+  const {mounted, contender} = environment();
+  contender.webglLastFailureAt = 1000;
+  contender.ensureWebGLRenderer = () => {};
+  const watch = watchAcquisition(mounted, 'C', () => 1499);
+  try {
+    contender.syncRendererForVisibility();
+    expect(watch.read()).toBeNull();
+  } finally {
+    watch.stop();
+  }
 });

@@ -1,0 +1,182 @@
+{
+  "trial": "6.0-dom-stress",
+  "sha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+  "error": "Error: Lost selection in 7252a803-27ba-415d-99e2-16bd9d2f6abe",
+  "expected": [
+    {
+      "uid": "7252a803-27ba-415d-99e2-16bd9d2f6abe",
+      "records": ["P472092-1", "P472092-2", "P472092-3"],
+      "selection": "P472092-1"
+    },
+    {
+      "uid": "1cbdf4a4-3c79-4d48-bae7-caa696ee7ce7",
+      "records": ["P472148-1", "P472148-2", "P472148-3"],
+      "selection": "P472148-1"
+    },
+    {
+      "uid": "babf10ff-774b-4493-829d-b963a60f3f10",
+      "records": ["P472150-1", "P472150-2", "P472150-3"],
+      "selection": "P472150-1"
+    },
+    {
+      "uid": "907ea54c-84b2-4368-817b-3309d3b016dd",
+      "records": ["P472326-1", "P472326-2", "P472326-3"],
+      "selection": "P472326-1"
+    }
+  ],
+  "prior": [
+    {
+      "uid": "7252a803-27ba-415d-99e2-16bd9d2f6abe",
+      "columns": 7,
+      "rows": 15,
+      "proposed": {
+        "cols": 7,
+        "rows": 15
+      },
+      "cap": 2,
+      "active": false,
+      "hasContext": false,
+      "visible": true,
+      "selection": "P472092-1",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494104,
+      "records": ["P472092-1", "P472092-2", "P472092-3"]
+    },
+    {
+      "uid": "1cbdf4a4-3c79-4d48-bae7-caa696ee7ce7",
+      "columns": 7,
+      "rows": 15,
+      "proposed": {
+        "cols": 7,
+        "rows": 15
+      },
+      "cap": 2,
+      "active": false,
+      "hasContext": false,
+      "visible": true,
+      "selection": "P472148-1",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494104,
+      "records": ["P472148-1", "P472148-2", "P472148-3"]
+    },
+    {
+      "uid": "babf10ff-774b-4493-829d-b963a60f3f10",
+      "columns": 7,
+      "rows": 15,
+      "proposed": {
+        "cols": 7,
+        "rows": 15
+      },
+      "cap": 2,
+      "active": true,
+      "hasContext": false,
+      "visible": true,
+      "selection": "P472150-1",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494104,
+      "records": ["P472150-1", "P472150-2", "P472150-3"]
+    }
+  ],
+  "observed": [
+    {
+      "uid": "7252a803-27ba-415d-99e2-16bd9d2f6abe",
+      "columns": 7,
+      "rows": 13,
+      "proposed": {
+        "cols": 7,
+        "rows": 13
+      },
+      "cap": 2,
+      "active": false,
+      "hasContext": false,
+      "visible": false,
+      "selection": "",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494909,
+      "records": ["P472092-1", "P472092-2", "P472092-3"]
+    },
+    {
+      "uid": "1cbdf4a4-3c79-4d48-bae7-caa696ee7ce7",
+      "columns": 7,
+      "rows": 13,
+      "proposed": {
+        "cols": 7,
+        "rows": 13
+      },
+      "cap": 2,
+      "active": false,
+      "hasContext": false,
+      "visible": false,
+      "selection": "",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494909,
+      "records": ["P472148-1", "P472148-2", "P472148-3"]
+    },
+    {
+      "uid": "babf10ff-774b-4493-829d-b963a60f3f10",
+      "columns": 7,
+      "rows": 13,
+      "proposed": {
+        "cols": 7,
+        "rows": 13
+      },
+      "cap": 2,
+      "active": false,
+      "hasContext": false,
+      "visible": false,
+      "selection": "",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494909,
+      "records": ["P472150-1", "P472150-2", "P472150-3"]
+    },
+    {
+      "uid": "907ea54c-84b2-4368-817b-3309d3b016dd",
+      "columns": 29,
+      "rows": 13,
+      "proposed": {
+        "cols": 29,
+        "rows": 13
+      },
+      "cap": 2,
+      "active": true,
+      "hasContext": false,
+      "visible": true,
+      "selection": "P472326-1",
+      "failureCount": 0,
+      "lastFailureAt": 0,
+      "cooldownMs": 500,
+      "retryPending": false,
+      "backend": "dom",
+      "observedAt": 1798507494909,
+      "records": ["P472326-1", "P472326-2", "P472326-3"]
+    }
+  ],
+  "images": {
+    "6.0-dom-stress-over-cap.png": "272121e5de7dba708eb2ac4f2a635f6929d65f9ea1770fc71f90819812d11564",
+    "6.0-dom-stress-tab-hidden.png": "62d9356020cb16159dcfb34ab6b0cc14ac8d234e678655f21acbcdacbd9c4343"
+  }
+}

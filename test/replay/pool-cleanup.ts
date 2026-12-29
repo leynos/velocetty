@@ -1,13 +1,20 @@
 /** @file Keep a temporary reference across unmount to inspect resources independently of the DOM query. */
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
+import {watchUnmount} from './pool-retry';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
 
-// The application keeps its pool in module scope. Intercept the argument
-// supplied by the real visibility check without acquiring or touching a slot.
-export function readPool(mounted: Mounted[]) {
+/**
+ * Synchronize an eligible owner to intercept the module-scoped pool argument.
+ * For example, refuse a hidden owner before visibility sync detaches its add-on.
+ * A cooling owner could detach and schedule a retry. Other policy refusals can
+ * still switch to fallback, in which case no pool is observed and the run fails.
+ */
+export function syncPoolForInspection(mounted: Mounted[]) {
   const owner = mounted.find((item) => item.webglAddon);
-  if (!owner) return null;
+  if (!owner) return [null];
+  if (!owner.isPaneVisible()) throw new Error('Cannot synchronize a hidden owner');
+  if (owner.webglFailureCount !== 0) throw new Error('Cannot synchronize an owner in cooldown');
   const found: Pool[] = [];
   const previous = Object.getOwnPropertyDescriptor(owner, 'ensureWebGLRenderer');
   try {
@@ -16,15 +23,16 @@ export function readPool(mounted: Mounted[]) {
     };
     owner.syncRendererForVisibility();
   } finally {
+    Reflect.deleteProperty(owner, 'ensureWebGLRenderer');
     if (previous) Object.defineProperty(owner, 'ensureWebGLRenderer', previous);
-    else Reflect.deleteProperty(owner, 'ensureWebGLRenderer');
   }
-  if (found.length !== 1) throw new Error('No observable live context pool');
-  return found[0];
+  return found;
 }
 
 /** For example, retain the old WebGL canvas even if unmount nulls the add-on. */
-export function retainClosing(mounted: Mounted[], {uid, pool}: {uid: string; pool: Pool | null}) {
+export function retainClosing(mounted: Mounted[], {uid, pools}: {uid: string; pools: (Pool | null)[]}) {
+  if (pools.length !== 1) throw new Error('No observable live context pool');
+  const [pool] = pools;
   const pane = mounted.find((item) => item.props.uid === uid);
   if (!pane) throw new Error('Closing pane disappeared before inspection');
   const gl = pane.webglAddon?._renderer?._gl;
@@ -47,7 +55,16 @@ export function inspectReleased({uid, pane, pool, gl, owned, hadRetry}: ReturnTy
   };
 }
 
-export type Cleanup = ReturnType<typeof inspectReleased>;
+type Cancellation = ReturnType<typeof watchUnmount>['evidence'];
+export type Cleanup = ReturnType<typeof inspectReleased> & {cancellation?: Cancellation};
+
+/** Example: a timer that fires between keyboard input and unmount cannot pass as cancelled. */
+export function verifyPendingClose(state: Cleanup) {
+  assert.ok(state.hadRetry, 'Missing pending retry before close');
+  assert.ok(state.cancellation?.pendingAtUnmount, 'Retry expired before unmount');
+  assert.ok(state.cancellation.cancelledAtUnmount, 'Unmount did not cancel the pending retry');
+  verifyCleanup(state, true);
+}
 
 /** Example: a removed pane with a pending retry is a leak even if occupancy is correct. */
 export function verifyCleanup(state: Cleanup, webgl: boolean) {
@@ -59,20 +76,35 @@ export function verifyCleanup(state: Cleanup, webgl: boolean) {
 }
 
 /** For example, hold the closing split through the keyboard action, then release all browser handles. */
-export async function inspectClose(page: Page, uid: string, close: () => Promise<void>): Promise<Cleanup> {
+export async function inspectClose(
+  page: Page,
+  uid: string,
+  close: () => Promise<void>,
+  pending = false
+): Promise<Cleanup> {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const pool = await mounted.evaluateHandle(readPool);
+    const pools = await mounted.evaluateHandle(syncPoolForInspection);
     try {
-      const inspect = await mounted.evaluateHandle(retainClosing, {uid, pool});
+      const inspect = await mounted.evaluateHandle(retainClosing, {uid, pools});
       try {
-        await close();
-        return await inspect.evaluate(inspectReleased);
+        if (!pending) {
+          await close();
+          return await inspect.evaluate(inspectReleased);
+        }
+        const watcher = await inspect.evaluateHandle(watchUnmount);
+        try {
+          await close();
+          const cancellation = await watcher.evaluate((state) => state.evidence);
+          return {...(await inspect.evaluate(inspectReleased)), cancellation};
+        } finally {
+          await watcher.evaluate((state) => state.stop()).finally(() => watcher.dispose());
+        }
       } finally {
         await inspect.dispose();
       }
     } finally {
-      await pool.dispose();
+      await pools.dispose();
     }
   } finally {
     await mounted.dispose();

@@ -4,8 +4,9 @@
  * See docs/baud-to-the-bone-context-pool.md for the revision and renderer matrix.
  */
 import assert from 'node:assert/strict';
+import {withAcquisition} from './pool-acquisition';
 import {withMounted} from './pool-mounted';
-import {inspectClose, verifyCleanup, type Cleanup} from './pool-cleanup';
+import {inspectClose, verifyCleanup, verifyPendingClose, type Cleanup} from './pool-cleanup';
 import {challengeRecency, verifyRecency, type Recency} from './pool-recency';
 import {readDriver, requireHardware, type Driver} from './pool-driver';
 import {poolWriter, type PoolWriter} from './pool-evidence';
@@ -92,17 +93,18 @@ async function simulateLoss(page: Page, record: RecordState) {
     const current = await panes(page);
     return current.some((pane) => pane.uid === target.uid && pane.backend === backend);
   };
-  await loseContext(page, target.uid);
-  await waitForCondition(() => isBackend(fallback), 5000, 'Context loss did not detach WebGL');
-  const lost = await record('context-lost');
-  const failed = lost.find((pane) => pane.uid === target.uid);
-  verifyCooldown(failed, fallback);
-  await waitForCondition(() => isBackend('webgl'), 5000, 'Context not reacquired');
-  const recovered = await record('reacquired');
-  verifyReacquisition(
-    failed,
-    recovered.find((pane) => pane.uid === target.uid)
-  );
+  await withAcquisition(page, target.uid, async (read) => {
+    await loseContext(page, target.uid);
+    await waitForCondition(() => isBackend(fallback), 5000, 'Context loss did not detach WebGL');
+    const lost = await record('context-lost');
+    const failed = lost.find((pane) => pane.uid === target.uid);
+    verifyCooldown(failed, fallback);
+    await waitForCondition(() => isBackend('webgl'), 5000, 'Context not reacquired');
+    const recovered = await record('reacquired');
+    const owner = recovered.find((pane) => pane.uid === target.uid);
+    if (owner) owner.acquisition = await read();
+    verifyReacquisition(failed, owner);
+  });
 }
 
 async function pressure(probe: Probe, record: RecordState, expected: Map<string, ExpectedPane>) {
@@ -195,21 +197,45 @@ async function cycleFocus(page: Page, record: RecordState) {
   }
 }
 
-async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
-  const {page, actual, build} = probe;
-  const cleanup: Cleanup[] = [];
-  const close = closeWithEvidence(probe, cleanup);
-  let driver: Driver | undefined;
-  let recency: Recency | undefined;
-  const checkpoints: Checkpoint[] = [];
-  const expected = new Map<string, ExpectedPane>();
-  const record: RecordState = async (name, mounted) => {
-    const checkpoint = await capture(name, mounted);
-    checkpoints.push(checkpoint);
-    verifyCheckpoint(checkpoint, {cap, actual, fallback}, expected);
-    return checkpoint.panes;
+async function closePendingRetry(page: Page, cleanup: Cleanup[]) {
+  const current = await panes(page);
+  const active = current.find((pane) => pane.active);
+  assert.ok(active, 'No active split to close');
+  const matches = async (check: (pane: PaneState) => boolean) => {
+    const mounted = await panes(page);
+    return mounted.some((pane) => pane.uid === active.uid && pane.active && check(pane));
   };
-  const report = () => ({
+  await waitForCondition(() => matches((pane) => pane.hasContext), 5000, 'Closing split did not acquire WebGL');
+  await loseContext(page, active.uid);
+  await waitForCondition(
+    () => matches((pane) => pane.retryPending && pane.backend === fallback),
+    5000,
+    'No pending loss retry'
+  );
+  const result = await inspectClose(
+    page,
+    active.uid,
+    async () => {
+      await page.keyboard.press('Control+Shift+W');
+      await waitForPanes(page, 2);
+    },
+    true
+  );
+  cleanup.push(result);
+  verifyPendingClose(result);
+  verifyClosedPane(await panes(page), active.uid);
+}
+
+type RunState = {
+  cleanup: Cleanup[];
+  driver?: Driver;
+  recency?: Recency;
+  checkpoints: Checkpoint[];
+  expected: Map<string, ExpectedPane>;
+};
+
+function poolReport({build, actual}: Probe, {driver, recency, cleanup, checkpoints, expected}: RunState) {
+  return {
     build,
     actual,
     cap,
@@ -224,35 +250,54 @@ async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
     shellCommand,
     expected: [...expected.values()],
     checkpoints
-  });
+  };
+}
+
+async function driveScenario(probe: Probe, capture: Recorder, state: RunState) {
+  const {page, actual} = probe;
+  const {cleanup, checkpoints, expected} = state;
+  const close = closeWithEvidence(probe, cleanup);
+  const record: RecordState = async (name, mounted) => {
+    const checkpoint = await capture(name, mounted);
+    checkpoints.push(checkpoint);
+    verifyCheckpoint(checkpoint, {cap, actual, fallback}, expected);
+    return checkpoint.panes;
+  };
+  if (actual === 'webgl') {
+    state.driver = await readDriver(probe);
+    if (hardwareGPU) requireHardware(state.driver);
+  }
+  await pressure(probe, record, expected);
+  await cycleTab(page, record, expected, close);
+  await reopen(page, record, expected, close);
+  await cycleFocus(page, record);
+  if (actual === 'webgl') {
+    state.recency = await withMounted(page, challengeRecency);
+    verifyRecency(state.recency);
+    assert.ok(
+      cleanup.some((sample) => sample.owned),
+      'No live owner checked at closure'
+    );
+  }
+  const [first] = await record('final');
+  const owner = expected.get(first.uid);
+  assert.ok(owner, 'Unknown final pane');
+  assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
+  assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
+  assert.throws(() => verifyCleanup({...cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
+  if (actual === 'webgl') await closePendingRetry(page, cleanup);
+}
+
+async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
+  const state: RunState = {cleanup: [], checkpoints: [], expected: new Map()};
+  const {page, actual} = probe;
   try {
-    if (actual === 'webgl') {
-      driver = await readDriver(probe);
-      if (hardwareGPU) requireHardware(driver);
-    }
-    await pressure(probe, record, expected);
-    await cycleTab(page, record, expected, close);
-    await reopen(page, record, expected, close);
-    await cycleFocus(page, record);
-    if (actual === 'webgl') {
-      recency = await withMounted(page, challengeRecency);
-      verifyRecency(recency);
-      assert.ok(
-        cleanup.some((sample) => sample.owned),
-        'No live owner checked at closure'
-      );
-    }
-    const [first] = await record('final');
-    const owner = expected.get(first.uid);
-    assert.ok(owner, 'Unknown final pane');
-    assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
-    assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
-    assert.throws(() => verifyCleanup({...cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
-    await saveOutcome(writer, report());
-    console.log(JSON.stringify({actual, cap, checkpoints: checkpoints.map(({name, webgl}) => ({name, webgl}))}));
+    await driveScenario(probe, capture, state);
+    await saveOutcome(writer, poolReport(probe, state));
+    console.log(JSON.stringify({actual, cap, checkpoints: state.checkpoints.map(({name, webgl}) => ({name, webgl}))}));
   } catch (error) {
     const observation = await observeFailure(() => panes(page));
-    await saveOutcome(writer, report(), {...observation, error});
+    await saveOutcome(writer, poolReport(probe, state), {...observation, error});
     throw error;
   }
 }

@@ -126,19 +126,31 @@ test runs the same challenge with a deliberately incorrect eviction policy.
 ### Check closed resources
 
 For both tab and split closure the probe retains browser handles to the closing
-component, its WebGL context and the shared pool when observable. It reads the
-pool argument during a synchronous visibility check and restores the original
-acquisition method immediately. After unmount it examines these references
+component, its WebGL context and the shared pool when observable.
+`syncPoolForInspection` invokes the renderer visibility policy to intercept its
+pool argument, then restores the original acquisition method. It refuses hidden
+and cooling owners because synchronizing them could detach a renderer or
+schedule another retry. Other eligibility failures can still switch to fallback
+and fail the inspection. After unmount it examines these references
 independently of the surviving DOM nodes. The `cleanup` samples must show no
 pool entry, attached renderer, parented WebGL canvas or pending retry. A WebGL
 run must check at least one live owner. When no WebGL pool is observable on a
 fallback run, membership is `null`. An additional negative control injects a
 pending retry into a copy of a cleanup record and requires rejection.
 
+After the `final` checkpoint, a WebGL run also triggers context loss on the
+active split. Once the fallback has a pending retry, the probe closes that
+split through the keyboard. It retains the timer identifier and checks the same
+timer is pending at entry to `componentWillUnmount`. During that synchronous
+call it forwards every `clearTimeout` to the original function and records
+cancellation of the retained identifier. Both `pendingAtUnmount` and
+`cancelledAtUnmount` in `cleanup[].cancellation` must be true. A retry that
+expired before unmount cannot satisfy the check.
+
 The browser controls context reclamation. A disconnected canvas can still have
 a live context while the observer holds a reference. `contextLost` reports the
-browser's answer before releasing that handle. The replay does not request
-context loss to make cleanup appear complete.
+browser's answer before releasing that handle. The separate pending-retry case
+does not count as evidence of reclaiming a live owner's context.
 
 ## Interpretation
 
@@ -153,16 +165,19 @@ first sample at capacity. During simulated context loss it takes the fallback
 sample immediately to capture the cooldown.
 
 The mounted terminal records `lastFailureAt` using the renderer's wall clock in
-epoch milliseconds. The probe obtains `observedAt` by evaluating the same clock
-adapter in the renderer immediately before reading the panes. This conservative
-timestamp excludes time spent transferring a captured sample back to the test
-process. The injected clock is independent of the frame recorder's performance
-timer.
+epoch milliseconds. Before triggering loss, the probe installs a temporary
+observer on the target's `ensureWebGLRenderer`. It timestamps entry to the
+synchronous acquisition call and retains the first transition from no add-on to
+an attached add-on. A failed initialization detaches before returning. The
+recovered pane's `acquisition` records its UID, `failedAt` and `acquiredAt`.
+The failure time must match the loss checkpoint, and acquisition must start at
+least 500 ms later. `observedAt` bounds the later recovery sample. A slow
+screenshot cannot excuse an early acquisition.
 
-The probe checks eviction, cooldown state, observed reacquisition, cleanup and
-occupancy at named checkpoints. It cannot establish that ownership remains
-stable during the intervals between them. SwiftShader results leave physical
-GPU behaviour open.
+The probe checks eviction, cooldown state, reacquisition, cleanup and occupancy
+at named checkpoints. It cannot establish that ownership remains stable during
+the intervals between them. SwiftShader results leave physical GPU behaviour
+open.
 
 The replay reads React fibre and xterm add-on internals inside the mounted
 application. Recheck those fields when upgrading xterm. The production pool
@@ -202,6 +217,17 @@ twelve 5.3 and 5.5 cases passed, including Canvas and DOM fallback builds and
 their corresponding WebGL runs. Both 6.0 DOM cases and both 6.0 WebGL cases
 lost all three selections when the second tab opened. The stress cases stopped
 at that checkpoint before the focus loop.
+
+The following matrix13 captures show the 6.0 migration alone, before the timer
+observation changes. Compare each UID's expected records and selection with its
+observed state when the new tab covers the splits.
+
+| Trial        | Report                                           | Before covering the splits                                       | Covered splits                                                   |
+| ------------ | ------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| DOM short    | [JSON](evidence/issue-349/6.0-dom-short.json)    | [over-cap](evidence/issue-349/6.0-dom-short-over-cap.png)        | [tab-hidden](evidence/issue-349/6.0-dom-short-tab-hidden.png)    |
+| DOM stress   | [JSON](evidence/issue-349/6.0-dom-stress.json)   | [over-cap](evidence/issue-349/6.0-dom-stress-over-cap.png)       | [tab-hidden](evidence/issue-349/6.0-dom-stress-tab-hidden.png)   |
+| WebGL short  | [JSON](evidence/issue-349/6.0-webgl-short.json)  | [reacquired](evidence/issue-349/6.0-webgl-short-reacquired.png)  | [tab-hidden](evidence/issue-349/6.0-webgl-short-tab-hidden.png)  |
+| WebGL stress | [JSON](evidence/issue-349/6.0-webgl-stress.json) | [reacquired](evidence/issue-349/6.0-webgl-stress-reacquired.png) | [tab-hidden](evidence/issue-349/6.0-webgl-stress-tab-hidden.png) |
 
 In a separate diagnostic run, compensating for the 34-pixel change in tab
 height kept all three panes at 15 rows. The 6.0 DOM and WebGL runs then passed
@@ -263,9 +289,9 @@ A later local #463 and #434 integration used the packaged `app.asar` digest
 and stress WebGL runs identified SwiftShader. Both refreshed owners survived
 the controlled retry. The four closures across those runs released their slots
 and add-ons, detached their WebGL canvases and left no retry pending. None had
-a pending timer before closure. The live-timer regression case uses a test
-double. All four contexts still returned `contextLost: false` while retained
-for inspection.
+a pending timer before closure. At that revision, only a test double covered
+pending retries. All four contexts still returned `contextLost: false` while
+retained for inspection.
 
 With `--hardware-gpu` on the same Xvfb host, startup selected DOM. The renderer
 guard rejected the run and saved the build identity, the observed pane and a

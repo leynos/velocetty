@@ -1,4 +1,5 @@
 /** @file Inspect mounted terminal panes without allocating extra WebGL contexts. */
+import type {Acquisition} from './pool-acquisition';
 import {clock} from '../../lib/utils/clock';
 import type {Page} from 'playwright';
 import {withMounted, type Mounted} from './pool-mounted';
@@ -18,6 +19,7 @@ export type PaneState = {
   failureCount: number;
   lastFailureAt: number;
   observedAt: number;
+  acquisition?: Acquisition | null;
   cooldownMs: number;
   retryPending: boolean;
 };

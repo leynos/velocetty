@@ -107,9 +107,21 @@ test('context loss schedules a retry, then the same owner recovers after the coo
   verifyCooldown(lost, 'canvas');
   expect(() => verifyCooldown({...lost, retryPending: false}, 'canvas')).toThrow('retry');
   expect(() => verifyCooldown({...lost, cooldownMs: 100}, 'canvas')).toThrow('cooldown');
-  verifyReacquisition(lost, pane(1));
+  const acquisition = {uid: lost.uid, failedAt: 1000, acquiredAt: 1500};
+  const recovered = {...pane(1), observedAt: 2000, acquisition};
+  verifyReacquisition(lost, recovered);
+  expect(() => verifyReacquisition(lost, pane(1))).toThrow('Missing acquisition');
+  for (const [patch, reason] of [
+    [{uid: 'other'}, 'Wrong acquisition'],
+    [{failedAt: 999}, 'Different failure'],
+    [{acquiredAt: 2001}, 'after recovery']
+  ] as const) {
+    expect(() => verifyReacquisition(lost, {...recovered, acquisition: {...acquisition, ...patch}})).toThrow(reason);
+  }
   expect(() => verifyReacquisition(lost, pane(2))).toThrow('Different pane');
-  expect(() => verifyReacquisition(lost, {...pane(1), observedAt: 1499})).toThrow('Premature');
+  expect(() => verifyReacquisition(lost, {...recovered, acquisition: {...acquisition, acquiredAt: 1499}})).toThrow(
+    'Premature'
+  );
 });
 
 test('narrow splits select the wrapped suffix without including the next record', () => {
@@ -303,9 +315,14 @@ test('reacquisition admits exactly the elapsed cooldown boundary and later times
   const delta = fc.oneof(fc.constantFrom(-1, 0, 1), fc.integer({min: -1000, max: 1000}));
   fc.assert(
     fc.property(epoch, cooldown, delta, (lastFailureAt, cooldownMs, offset) => {
-      const observedAt = lastFailureAt + cooldownMs + offset;
-      const check = () => verifyReacquisition({...lostPane, lastFailureAt, cooldownMs}, {...pane(1), observedAt});
-      if (observedAt - lastFailureAt >= cooldownMs) check();
+      const acquiredAt = lastFailureAt + cooldownMs + offset;
+      const acquisition = {uid: lostPane.uid, failedAt: lastFailureAt, acquiredAt};
+      const check = () =>
+        verifyReacquisition(
+          {...lostPane, lastFailureAt, cooldownMs},
+          {...pane(1), observedAt: acquiredAt + 1500, acquisition}
+        );
+      if (acquiredAt - lastFailureAt >= cooldownMs) check();
       else expect(check).toThrow('Premature reacquisition');
     }),
     propertyOptions
