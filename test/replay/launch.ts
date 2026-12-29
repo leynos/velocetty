@@ -31,6 +31,7 @@ export type {RuntimeCapabilities} from './filmstrip-build-identity';
 export type Probe = Pick<ProbeArguments, 'destination' | 'revision' | 'rounds'> & {
   page: Page;
   app: Awaited<ReturnType<typeof _electron.launch>>;
+  home: string;
   actual: Renderer;
   build: BuildIdentity;
 };
@@ -47,15 +48,18 @@ export type RunProbePorts = Readonly<{
   detectRenderer: (page: Page) => Promise<Renderer>;
 }>;
 
-async function seedProfile(profile: FilmstripProfile, renderer: Renderer) {
+type ProfileOptions = Readonly<{shellCommand?: string; webGLRendererMaxContexts?: number}>;
+
+async function seedProfile(profile: FilmstripProfile, renderer: Renderer, options: ProfileOptions = {}) {
+  const {shellCommand = 'exec sleep 900', webGLRendererMaxContexts = 1} = options;
   await profile.seedFile({
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
     contents: JSON.stringify({
       config: {
         shell: '/bin/bash',
-        shellArgs: ['--noprofile', '--norc', '-c', 'exec sleep 900'],
-        webGLRendererMaxContexts: 1,
+        shellArgs: ['--noprofile', '--norc', '-c', shellCommand],
+        webGLRendererMaxContexts,
         webGLRenderer: renderer === 'webgl',
         fontFamily: 'DejaVu Sans Mono',
         fontSize: 14
@@ -98,7 +102,16 @@ export async function runProbe(options: ProbeArguments, work: (probe: Probe) => 
         const build = await ports.identifyBuild({app, page, entry, expectedGeneration: options.revision});
         const actual = await ports.detectRenderer(page);
         requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
-        await work({page, app, destination, actual, revision: build.xterm.generation, rounds: options.rounds, build});
+        await work({
+          page,
+          app,
+          home: profile.tempHome,
+          destination,
+          actual,
+          revision: build.xterm.generation,
+          rounds: options.rounds,
+          build
+        });
       } finally {
         await uninstall();
       }
