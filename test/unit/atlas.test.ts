@@ -349,13 +349,19 @@ async function exerciseAtlas(trial: ReturnType<typeof cycleFixture>) {
 }
 
 test('natural pressure precedes returns and only odd cycles clear the atlas', async () => {
-  const trial = cycleFixture();
-  await exerciseAtlas(trial);
   const {start, pressure} = glyphCycle();
   const natural = [...pressure, glyphPage(0)];
   const forced = [...pressure, 'clear', glyphPage(0)];
-  expect(trial.calls).toEqual([start, ...atlasSweep(), ...natural, ...forced, ...natural, ...forced]);
-});
+  await fc.assert(
+    fc.asyncProperty(fc.integer({min: 0, max: 12}), async (rounds) => {
+      const trial = cycleFixture();
+      await exerciseAtlas({...trial, probe: {...trial.probe, rounds}});
+      const cycles = Array.from({length: Math.max(2, rounds)}, (_, n) => (n % 2 ? forced : natural));
+      expect(trial.calls).toEqual([start, ...atlasSweep(), ...cycles.flat()]);
+    }),
+    {numRuns: fastCheckRunCount(), seed: 346_427}
+  );
+}, 30_000);
 
 test('reject a changed return image after preserving the observed frame', async () => {
   const trial = cycleFixture(4, 'changed');
