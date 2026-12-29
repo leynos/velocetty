@@ -79,7 +79,7 @@ Deliverables (core):
 - Command registry:
 
 - Stable command IDs (`terminal.splitPane`, `tab.close`,
-  `workspace.openSettings`, `link.open`, `link.copyUrl`, etc.)
+  `workspace.openSettings`, `link.open`, `link.copyUrl`, `link.copyText`, etc.)
 
 - Metadata: title, category, description, icon (optional), searchable keywords.
 
@@ -93,9 +93,9 @@ Deliverables (core):
 - Single invocation path used by keyboard shortcuts, command palette, menus,
   buttons, and plugin calls.
 
-- Recognized URLs expose a contextual menu with `Open` and `Copy URL`, both
-  routed through commands so link actions stay consistent with the rest of the
-  UI.
+- Plain HTTP(S) URLs expose `Open` and `Copy URL`; explicit OSC 8 hyperlinks
+  and renderer anchors also expose `Copy link text`. All actions use commands.
+  Direct activation opens the system browser, never an in-app window.
 
 - Supports async commands and cancellation semantics where sensible.
 
@@ -302,8 +302,8 @@ Phase 3: JSON5 + command system + keybindings (do these together)
 
 Config is canonical; command palette exists; keybinding editor works; plugins
 can register commands safely; UI actions route through commands; recognized
-URLs expose `Open` and `Copy URL` contextual actions through the same command
-path.
+URLs expose `Open` and `Copy URL`, while labelled anchors also expose
+`Copy link text`, through the same command path.
 
 Phase 4: Settings tab + schema-driven plugin settings
 

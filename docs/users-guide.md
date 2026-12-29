@@ -17,6 +17,70 @@
   - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
   - [Settings tab architecture](settings-tab-architecture.md)
 
+## Sharper Linux text on Windows Subsystem for Linux
+
+See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
+
+On Windows Subsystem for Linux with graphical support (WSLg), the desktop
+shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
+native Wayland when the local Wayland socket accepts connections. This lets the
+compositor negotiate the display scale. No global `.wslgconfig` changes or
+forced scale factor are required. If WSLg's default `wayland-0` socket is not
+reachable through the inherited `XDG_RUNTIME_DIR`, the launcher checks
+`/mnt/wslg/runtime-dir/wayland-0` and passes the absolute socket path as
+`WAYLAND_DISPLAY` when it accepts a connection. This preserves the runtime
+directory for commands in the terminal. An inherited `WAYLAND_SOCKET` disables
+automatic socket selection. Explicit Ozone and headless switches keep their
+existing precedence.
+
+To select a backend for one launch, use one of the following commands.
+
+```sh
+hyper --ozone-platform=wayland
+hyper --ozone-platform=x11
+bun run app --ozone-platform=x11
+```
+
+If the compositor disappears or rejects the Wayland protocol after accepting a
+connection, retry with X11. The launcher does not restart the application
+automatically. For automation, `--ozone-platform=headless` selects a display
+without a visible window.
+
+To check the first window, launch the application directly from a terminal.
+
+```sh
+VELOCETTY_DISPLAY_DIAGNOSTICS=1 /opt/Hyper/hyper
+```
+
+Look for a single `[velocetty-display]` line with the requested Ozone backend,
+display scale, browser zoom and device pixel ratio (DPR). This records
+selection only. A backend of `auto` means Electron did not expose a recognized
+selection. At display scale 2 and Linux zoom 1.2, expect a DPR near 2.4. These
+numbers alone cannot establish whether Windows enlarged the final image. The
+diagnostic line omits arguments, paths and terminal contents.
+
+### Confirm which display system drew the window
+
+For a direct check of the packaged build, use the
+[display probe](hidpi-baseline.md#collect-a-trial) from a matching checkout.
+Close existing instances and set `OUT` to a private evidence directory. With
+Bun, Bash, `jq` and `xprop` installed, run the following from the repository
+root.
+
+```sh
+export HIDPI_EXECUTABLE=/opt/Hyper/hyper
+bun test/replay/hidpi/run.ts "${OUT:?}/backend" default canvas
+jq '.window | {backend, x11, attached: .wayland.attached}' "$OUT/backend/report.json"
+```
+
+Use a fresh directory for each trial. The probe launches a synthetic terminal
+under a disposable profile. Read `window.backend` for the observed result. An
+X11 window owned by the application with no Wayland buffer attachment
+identifies X11. A Wayland buffer attachment with X11 ownership ruled out
+identifies Wayland. If the report says `unconfirmed`, check that `xprop` can
+query the display. A missing report or conflicting evidence leaves the backend
+unknown. The requested switch alone cannot settle that question.
+
 ## Where configuration lives
 
 Velocetty reads configuration from a Velocetty-named directory. A Hyper-named
@@ -161,6 +225,9 @@ application state (window layout, caches, preferences), not configuration.
 
 ## Settings tab
 
+For a left tab rail, see [Bundled vertical tabs fork](vertical-tabs-fork.md).
+The rail is opt-in; the normal horizontal strip is the default.
+
 Velocetty keeps your settings in `config.json5`. You can edit that file
 directly, as [Where configuration lives](#where-configuration-lives) explains,
 or use the settings tab for the settings it covers. The tab edits the same
@@ -275,7 +342,81 @@ quoting, and line endings elsewhere in the file are preserved.
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
 
+## Dropping a file into a session
+
+Drop a file at a shell prompt to insert its path as one quoted argument.
+Velocetty does not press Enter. Check the command before submitting it.
+
+On Unix, Velocetty quotes the path for the foreground shell.
+
+- In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
+  Embedded apostrophes use the shell's escaped apostrophe syntax.
+- In PowerShell (powershell or pwsh), straight and typographic single quotes
+  are doubled inside single quotes.
+- In cmd.exe, the path uses double quotes. Double quotes, exclamation marks
+  and percent signs prevent insertion.
+
+On Windows, ConPTY cannot reliably identify a nested shell. All sessions use
+the same restricted quoting rules, regardless of the configured shell. Ordinary
+paths such as `C:\Work files\O'Brien.txt` use double quotes. A trailing
+backslash or two consecutive backslashes prevent insertion. This includes UNC
+paths such as `\\server\share\report.txt`. Expansion characters such as dollar
+signs, backticks, percent signs and exclamation marks also prevent insertion,
+even in PowerShell.
+
+If Velocetty refuses a drop, nothing appears and no notification opens. Control
+characters always prevent insertion. On Unix, an unavailable or unsupported
+foreground shell also prevents insertion. Type the path yourself using the
+syntax of the current prompt. See the
+[migration note](migration-dropped-paths.md).
+
+## Dropping a web link into a session
+
+At a fresh, unquoted argument position, drop an HTTP or HTTPS link to insert
+its URL as one quoted argument. Velocetty does not press Enter. For example, in
+Bash, type `curl` followed by a space and drop
+`https://example.org/find?a=1&b=2`. Check the resulting command before
+submitting it.
+
+```sh
+curl 'https://example.org/find?a=1&b=2'
+```
+
+The shell rules for [file drops](#dropping-a-file-into-a-session) also apply to
+links. Velocetty cannot determine whether the cursor is inside existing quotes
+or another shell expression. Do not drop a link there.
+
+Control characters and URLs that cannot be parsed prevent insertion. The
+browser may encode spaces and other characters as percent escapes. The cmd.exe
+formatter refuses percent signs, exclamation marks and double quotes. On
+Windows, the ConPTY rules also exclude dollar signs, backticks and query
+delimiters such as `?` and `&`. If nothing appears, type the link manually
+using the syntax of the current prompt. See the
+[migration note](migration-dropped-paths.md#web-links).
+
+## Opening SSH links
+
+When Velocetty handles an SSH link such as `ssh://alice@server.example:2222`,
+it starts the system OpenSSH client with a separate login, port and host. Use a
+bare host or include a user and port. A final dot on an absolute DNS name is
+valid. Passwords, remote commands, URL queries and fragments are unsupported.
+Use a DNS name (`ssh://alice@server.example:2222`), a dotted IPv4 address
+(`ssh://192.0.2.1`) or a bracketed IPv6 address (`ssh://[2001:db8::1]:2222`).
+Keep both brackets around an IPv6 address, with or without a port.
+
+Notification links open only HTTP and HTTPS pages.
+
+A failed SSH connection does not start a replacement local shell. Check the
+host and port, then open a new tab for a local prompt. If the client cannot
+start at all, an empty window requests a local terminal. See the
+[4.0.0 migration note](migration-ssh-links.md).
+
 ## Returning to a busy terminal
+
+Velocetty uses the built-in DOM renderer for hidden panes and when WebGL is
+unavailable. This replaces the Canvas fallback. To use DOM for all panes, set
+`webGLRenderer` to `false` and restart the terminal. With WebGL enabled,
+`webGLRendererMaxContexts` limits how many panes can use it at once.
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows
 the pane as soon as the terminal has processed and drawn the output available
@@ -295,6 +436,69 @@ disabling that plugin in a new session. Plugins that suppress or reorder
 terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
+
+## Terminal rendering in 4.0.0
+
+The experimental xterm.js 6.0 checkpoint uses the built-in DOM renderer as the
+fallback for WebGL. Plug-in authors should follow the
+[4.0.0 migration note](migration-xterm-5.5.md) when updating terminal and
+add-on imports.
+
+Plug-ins that position content from cursor movement should account for
+viewport-relative rows and measured grid coordinates. See the
+[cursor callback migration notes](migration-xterm-5.5.md#cursor-movement-callbacks).
+
+The terminal scrollbar now follows the pane border colour while idle, hovered
+or dragged. A translucent cursor can appear darker against black in WebGL.
+Unclaimed Alt+arrow keys send modified cursor sequences to the shell. For
+selection behaviour during resize, see the
+[selection guidance](#keeping-a-selection-when-the-pane-changes-size).
+
+### Styled text at the earlier Canvas checkpoint
+
+On Canvas with Unicode 11 selected, changing the text colour between `A` and
+U+0600 (Arabic Number Sign) can shift the following text one column to the
+right. In the measured example, xterm.js 5.3 left the cursor in column 2 and
+5.5 left it in column 3. Without the colour change, both left it in column 2.
+See
+[the width comparison in #419](https://github.com/leynos/velocetty/pull/419).
+
+## Keeping a selection when the pane changes size
+
+Resizing a pane or changing the zoom can change the number of terminal rows.
+Velocetty keeps your selection when it can verify the same text and cells. If
+you make a new selection, it takes precedence. This happens automatically. No
+setting controls it.
+
+A selection can disappear if text wraps differently, selected lines leave
+scrollback or an application uses the alternate screen. If the selection could
+refer to different cells, Velocetty leaves it cleared. Copy important text
+before resizing in those cases.
+
+## Opening and copying links
+
+Move the pointer over a web address in terminal output or a labelled hyperlink
+to see that it is a link. Click with your configured **Link activation key** to
+open it in your system browser. A focused link elsewhere in the interface opens
+the same way when you press Enter.
+
+Set `webLinksActivationKey` under `config` in `config.json5` to `ctrl`, `alt`,
+`shift` or `meta` to require that modifier. The default empty string allows a
+click alone. Changes apply to existing panes. Velocetty opens only HTTP(S)
+destinations and denies child window requests, including blank ones.
+
+Right-click a link to choose **Open** or **Copy URL**. On macOS, Control-click
+opens the same menu. Labelled links also offer **Copy link text**. **Copy URL**
+keeps the full destination, while **Copy link text** copies the displayed
+label. Copying does not open the browser. The menu uses the link you clicked,
+even if you selected different terminal text.
+
+With `quickEdit` enabled, right-clicking a link opens the link menu. To paste
+while pointing at a link, use the default keyboard shortcut, Command+V on macOS
+or Ctrl+Shift+V on Linux and Windows.
+
+See the [4.0.0 terminal link migration note](migration-terminal-links.md) for
+changes to labelled links.
 
 ## Keyboard shortcuts
 
@@ -452,6 +656,18 @@ shortcut that uses `command` is meaningful on macOS and inert elsewhere.
   `4.2.2` and `5.1.2`.
 
 [^1]: Mousetrap documentation: <https://craig.is/killing/mice>.
+
+## Terminal search and notifications
+
+The terminal search box and notification badge use **UI font family**
+(`uiFontFamily`). Velocetty applies the setting at startup and whenever it
+reloads your configuration. If you leave the setting empty or the font is
+unavailable, the search box falls back to the default font.
+
+See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
+Tabs and split pane dividers retain the spacing of the earlier Hyper layout. On
+Windows, the Maximize button shows a square when the window is at its normal
+size.
 
 ## Commands and keybindings
 

@@ -25,6 +25,7 @@ import {
 } from '../settings/i18n';
 import {useSettingsEditor} from '../settings/hooks/use-settings-editor';
 import {createTransportSettingsGateway} from '../settings/adapters/transport-settings-gateway';
+import {getRootGroups} from '../selectors';
 import {transport} from '../transport';
 import {connect} from '../utils/plugins';
 
@@ -78,6 +79,7 @@ const Settings = (props: SettingsConnectedProps) => {
       statusMessage={editor.statusMessage}
       banner={bannerFor(editor.fileStatus, editor.loadError)}
       isActive={props.isActive}
+      hasSeparateTabRow={props.hasSeparateTabRow}
       onQueryChange={props.onQueryChange}
       onCategorySelect={props.onCategorySelect}
       onClearFilters={props.onClearFilters}
@@ -86,10 +88,20 @@ const Settings = (props: SettingsConnectedProps) => {
   );
 };
 
+// Keep the platform decision at the renderer boundary, as in the header.
+const isMac = /Mac/.test(navigator.userAgent);
+
+/** For example, Settings and one terminal share the macOS title row. */
+export function settingsNeedsSeparateTabRow(state: HyperState, onMac: boolean) {
+  return !onMac && getRootGroups(state).length > 0;
+}
+
 export const mapStateToProps = (state: HyperState) => ({
   query: state.settingsTab.query,
   selectedCategory: state.settingsTab.selectedCategory,
-  isActive: state.settingsTab.isActive
+  isActive: state.settingsTab.isActive,
+  // Settings itself occupies one tab. Tabs on macOS share the title row.
+  hasSeparateTabRow: settingsNeedsSeparateTabRow(state, isMac)
 });
 
 export const mapDispatchToProps = (dispatch: HyperDispatch) => ({

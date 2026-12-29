@@ -69,8 +69,10 @@ function getAggregatedRendererRuntimeMetrics() {
   };
   let latestUpdateAtMs = 0;
   let reportIntervalMs = 0;
+  let deferredWebGLRetries = 0;
 
   for (const metrics of metricsByUid) {
+    deferredWebGLRetries += metrics.deferredWebGLRetries ?? 0;
     const inputMetrics = metrics.inputKeydownToSend;
     aggregatedInputKeydownToSend.sampleCount += inputMetrics.sampleCount;
     aggregatedInputKeydownToSend.totalMs += inputMetrics.totalMs;
@@ -95,6 +97,7 @@ function getAggregatedRendererRuntimeMetrics() {
   return {
     inputKeydownToSend: aggregatedInputKeydownToSend,
     frameTiming: aggregatedFrameTiming,
+    deferredWebGLRetries,
     updatedAtMs: latestUpdateAtMs,
     reportIntervalMs
   };

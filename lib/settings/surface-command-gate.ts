@@ -37,6 +37,10 @@ const SETTINGS_SURFACE_COMMANDS: ReadonlySet<string> = new Set<string>([
   'zoom:in',
   'zoom:out',
   'zoom:reset',
+  // Notifications remain visible above settings and own their link payloads.
+  'link.open',
+  'link.copyUrl',
+  'link.copyText',
   'plugins:update'
 ]);
 

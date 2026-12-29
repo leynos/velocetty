@@ -85,10 +85,10 @@ test('rejects with ZodError when IPC response fails schema validation', async ()
 
 test('delegates host-command emits to rpc transport', () => {
   transport.emit('command', asCommandId('session:search'));
-  transport.emit('open context menu', 'selection');
+  transport.emit('open context menu', {selection: 'selection'});
 
   expect(emitMock).toHaveBeenCalledWith('command', asCommandId('session:search'));
-  expect(emitMock).toHaveBeenCalledWith('open context menu', 'selection');
+  expect(emitMock).toHaveBeenCalledWith('open context menu', {selection: 'selection'});
 });
 
 test('delegates event-stream subscriptions and cleanup to rpc transport', () => {

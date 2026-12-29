@@ -17,6 +17,11 @@
   background: var(--background-color, #1d1f21);
 }
 
+/* Only the settings panel moves. Moving the shared host would refit a hidden PTY. */
+.settingsShifted {
+  top: var(--terms-margin-shifted);
+}
+
 .header {
   display: flex;
   align-items: center;

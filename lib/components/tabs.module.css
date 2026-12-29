@@ -5,9 +5,6 @@
 .tabsNav {
   font-size: 12px;
   height: 34px;
-  /* A long tab title must never draw outside the 34px strip: the settings
-   * panel starts below it, and an overflowing title would cover its rows. */
-  overflow: hidden;
   line-height: 34px;
   vertical-align: middle;
   color: #9b9b9b;
@@ -24,7 +21,7 @@
 }
 
 .tabsNavNonMac {
-  top: 34px;
+  top: var(--tab-strip-top, 34px);
 }
 
 .tabsHiddenNav {
@@ -45,7 +42,10 @@
 /* Legacy "tabs_list" class preserved for Hyper plugin compatibility */
 .tabsList,
 :global(.tabs_list) {
+  /* Clip long titles here. The profile menu is a sibling of this list and
+   * must be able to extend below the navigation row. */
   max-height: 34px;
+  overflow: hidden;
   display: flex;
   flex-flow: row;
   flex-grow: 1;

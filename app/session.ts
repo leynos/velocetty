@@ -18,7 +18,7 @@ import {cliScriptPath} from './config/paths';
 import {productName, version} from './package.json';
 import {getDecoratedEnv} from './plugins';
 import DataBatcher from './session-data-batcher';
-import {createSessionEnvironment} from './session-environment';
+import {createSessionEnvironment, type SessionKind} from './session-environment';
 import {resolveSessionExit} from './session-exit';
 import {formatSessionExitMessage} from './session-exit-message';
 
@@ -39,28 +39,34 @@ const useConpty = config.getConfig().useConpty;
 export type SessionRuntimePorts = {
   spawn: typeof npSpawn;
   now(): number;
-  environment(profile: string, shell: string): NodeJS.ProcessEnv;
+  environment(profile: string, shell: string, kind: SessionKind): NodeJS.ProcessEnv;
   warn(message: string): void;
   defaultShell: string;
   useConpty?: boolean;
 };
 
-const readSessionEnvironment = ({profile, shell}: {profile: string; shell: string}) =>
-  createSessionEnvironment(profile, shell, {
-    sourceEnv: process.env,
-    readShellEnv: (resolvedShell) => shellEnv.sync(resolvedShell),
-    readLocale: () => osLocale.sync(),
-    readProfileEnv: (name) => config.getProfileConfig(name).env,
-    decorateEnv: getDecoratedEnv,
-    cliDirectory: path.dirname(cliScriptPath),
-    productName,
-    version
-  });
+const readSessionEnvironment = ({profile, shell, kind}: {profile: string; shell: string; kind: SessionKind}) =>
+  createSessionEnvironment(
+    profile,
+    shell,
+    {
+      sourceEnv: process.env,
+      readShellEnv: (resolvedShell) => shellEnv.sync(resolvedShell),
+      readLocale: () => osLocale.sync(),
+      readProfileEnv: (name) => config.getProfileConfig(name).env,
+      decorateEnv: getDecoratedEnv,
+      cliDirectory: path.dirname(cliScriptPath),
+      defaultShell,
+      productName,
+      version
+    },
+    kind
+  );
 
 const sessionRuntime: SessionRuntimePorts = {
   spawn: (...args) => spawn(...args),
   now: () => Date.now(),
-  environment: (profile, shell) => readSessionEnvironment({profile, shell}),
+  environment: (profile, shell, kind) => readSessionEnvironment({profile, shell, kind}),
   warn: (message) => console.warn(message),
   defaultShell,
   useConpty
@@ -73,9 +79,17 @@ interface SessionOptions {
   cwd?: string;
   shell?: string;
   shellArgs?: string[];
+  kind?: SessionKind;
   profile: string;
 }
-type PtyExitOptions = Pick<SessionOptions, 'uid' | 'rows' | 'cols' | 'cwd' | 'profile'> & {
+
+const sessionCommand = (options: Pick<SessionOptions, 'shell' | 'shellArgs' | 'kind'>, defaultShell: string) => ({
+  kind: options.kind ?? 'shell',
+  shell: options.shell || defaultShell,
+  shellArgs: options.shellArgs || ['--login']
+});
+
+type PtyExitOptions = Pick<SessionOptions, 'uid' | 'rows' | 'cols' | 'cwd' | 'profile' | 'kind'> & {
   shell: string;
   shellArgs: string[];
 };
@@ -100,15 +114,15 @@ export default class Session extends EventEmitter {
     this.init(options);
   }
 
-  init({uid, rows, cols, cwd, shell: _shell, shellArgs: _shellArgs, profile}: SessionOptions) {
+  init(session: SessionOptions) {
+    const {uid, rows, cols, cwd, profile} = session;
     this.profile = profile;
-    const shell = _shell || this.runtime.defaultShell;
-    const shellArgs = _shellArgs || ['--login'];
+    const {kind, shell, shellArgs} = sessionCommand(session, this.runtime.defaultShell);
     const options: IWindowsPtyForkOptions = {
       cols,
       rows,
       cwd,
-      env: this.runtime.environment(profile, shell)
+      env: this.runtime.environment(profile, shell, kind)
     };
 
     // if config do not set the useConpty, it will be judged by the node-pty
@@ -131,7 +145,7 @@ export default class Session extends EventEmitter {
       this.batcher?.write(chunk);
     });
 
-    this.pty.onExit((event) => this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile}));
+    this.pty.onExit((event) => this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, kind, profile}));
 
     this.shell = shell;
     this.emit('pty ready');
@@ -149,6 +163,7 @@ export default class Session extends EventEmitter {
       return;
     }
 
+    if (outcome.reason === 'ssh-failed') this.emit('ssh startup exit', outcome.runDuration);
     const message = formatSessionExitMessage(outcome, options);
     this.runtime.warn(message);
     this.batcher?.write(message.replaceAll('\n', '\r\n'));

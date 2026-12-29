@@ -20,6 +20,56 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  windows-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/issue-459-rolling-preview'
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Use Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          # Track package.json's packageManager pin rather than repeating a
+          # literal here. A CI Bun older than the one that wrote bun.lock
+          # cannot read its lockfile version, silently re-resolves the whole
+          # dependency tree, and builds a snapshot from packages the lockfile
+          # never selected.
+          bun-version-file: package.json
+      - name: Install (Windows)
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          if [ ! -f node_modules/.bin/node-gyp.cmd ]; then
+            printf '%s\r\n' '@ECHO OFF' 'node "%~dp0\..\node-gyp\bin\node-gyp.js" %*' > node_modules/.bin/node-gyp.cmd
+          fi
+          test -f node_modules/.bin/node-gyp.cmd
+          export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"
+          bun install --frozen-lockfile
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          npm_config_tmp: ${{ runner.temp }}
+      - name: Build unsigned unpacked preview
+        run: bun run build && bun bin/run-electron-builder.mjs --dir --publish never
+      - name: Include an isolated vertical tabs launcher
+        run: cp bin/velocetty-preview.cmd dist/win-unpacked/
+      - name: Exercise the preview
+        run: bun run test:e2e:fast
+      - name: Archive Build Artefacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: velocetty-windows-x64-${{ github.sha }}
+          path: dist/win-unpacked/
+          if-no-files-found: error
+
   build:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ${{matrix.os}}
@@ -98,8 +148,11 @@ jobs:
           npm_config_python=${{ steps.setup_node_gyp_python.outputs.python }}
           npm_config_node_gyp=${{ github.workspace }}/node_modules/node-gyp/bin/node-gyp.js
           EOF
+      - name: Install frozen dependencies on Linux x64
+        if: runner.os == 'Linux'
+        run: bun install --frozen-lockfile
       - name: Install
-        if: runner.os != 'Windows'
+        if: runner.os == 'macOS'
         run: bun install
       - name: Install (Windows)
         if: runner.os == 'Windows'
@@ -121,11 +174,11 @@ jobs:
         # after the install steps; a bare `bunx lsc` would fetch the unrelated
         # npm package of that name.
         run: make prove
-      - name: Install libarchive-tools
+      - name: Install libarchive-tools and replay fonts
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-tools
+          sudo apt-get install -y libarchive-tools fontconfig ttf-bitstream-vera
       - name: Install mdtablefix
         if: runner.os == 'Linux'
         uses: leynos/shared-actions/.github/actions/install-mdtablefix@e4193921e37f79a246609f55f0c8eff17a81c23f
@@ -139,6 +192,9 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7  # v25.1.0
         with:
           globs: '**/*.md'
+      - name: Check terminal and plug-in type contracts
+        if: runner.os == 'Linux'
+        run: make typecheck
       - name: Run Makefile lint and unit-test gates
         run: |
           make lint
@@ -197,9 +253,24 @@ jobs:
       - name: Run fast-lane E2E tests
         if: runner.os != 'Linux'
         run: bun run test:e2e:fast
+      - name: Observe native packaged chrome
+        if: always() && (runner.os == 'macOS' || runner.os == 'Windows')
+        run: bun test test/e2e-native/window-state.e2e.test.ts
+        env:
+          RUN_E2E: '1'
+      - name: Upload native chrome observations
+        if: always() && (runner.os == 'macOS' || runner.os == 'Windows')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-chrome-${{ matrix.os }}
+          path: test-results/native-chrome/**
+          if-no-files-found: warn
       - name: Install Linux E2E runtime deps
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-e2e-runtime-deps
+      - name: Install the replay display and remaining fonts
+        if: runner.os == 'Linux'
+        run: sudo apt-get install --yes --no-install-recommends xvfb fonts-dejavu-core
       - name: Run fast-lane E2E tests on Linux
         if: runner.os == 'Linux'
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
@@ -210,6 +281,12 @@ jobs:
           ELECTRON_ENABLE_LOGGING: '1'
           ELECTRON_ENABLE_STACK_DUMPING: '1'
           SHELL: /bin/bash
+      - name: Exercise scoped terminal add-ons on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: bun run test:e2e:runtime-smoke
+        env:
+          SHELL: /bin/bash
       - name: Debug Linux Electron bundle
         if: failure() && runner.os == 'Linux'
         run: |
@@ -218,6 +295,14 @@ jobs:
           ls -la dist/linux-unpacked
           file dist/linux-unpacked/hyper || true
           ldd dist/linux-unpacked/hyper || true
+      - name: Archive Linux fast-lane replay evidence
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baud-replay-${{ matrix.os }}
+          path: dist/tmp/root/test/baud-replay/
+          retention-days: 7
+          if-no-files-found: warn
       - name: Archive E2E test screenshot
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -237,7 +322,6 @@ jobs:
           path: ./pr_num.txt
 
   e2e-deep-linux:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/canary'
     # Pinned, not `-latest`: this Playwright release has no Chromium build for
     # ubuntu26.04, and `ubuntu-latest` moved there. A pinned image also stops
     # the lane drifting under us for reasons unrelated to the application.
@@ -297,7 +381,14 @@ jobs:
         # actually received, and two `NODE_OPTIONS` experiments were
         # inconclusive because of it. As a normal step, `env:` reaches the
         # process by construction.
-        run: xvfb-run --auto-servernum bun run test:e2e:deep
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Reuse the packaged app, pinned runtime and Linux display for PRs.
+            bun run test:e2e:prepare
+            xvfb-run --auto-servernum -s '-screen 0 1280x1024x24' bun run test:e2e:deep:run renderer-css-fidelity
+          else
+            xvfb-run --auto-servernum -s '-screen 0 1280x1024x24' bun run test:e2e:deep
+          fi
         env:
           DEBUG: pw:browser*
           ELECTRON_ENABLE_LOGGING: '1'
@@ -356,6 +447,7 @@ jobs:
             -o Dir::Etc::sourcelist="$mixed_arch_sources" \
             -o Dir::Etc::sourceparts=- \
             install -y --no-install-recommends \
+            fontconfig ttf-bitstream-vera \
             qemu-user-static \
             libc6:amd64 \
             libstdc++6:amd64 \

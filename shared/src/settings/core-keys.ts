@@ -27,6 +27,7 @@ export type CoreSettingKey =
   | 'selectionColor'
   | 'shell'
   | 'uiFontFamily'
+  | 'verticalTabs'
   | 'updateChannel'
   | 'useConpty'
   | 'webGLRenderer'

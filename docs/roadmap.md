@@ -198,6 +198,9 @@ Scope notes:
   - [x] Allocate WebGL contexts only to visible panes with LRU eviction.
   - [x] Success criteria: hidden panes use Canvas, and WebGL usage never exceeds
     the configured maximum.
+  - [x] #320 supersedes the original Canvas requirement with the built-in DOM
+    renderer on xterm.js 5.5. The context cap, recovery in 2.1.2 and metrics in
+    2.2.1 still apply.
 - [x] 2.1.2. Add context-loss recovery and fallbacks. See
   [velocetty-design.md](velocetty-design.md) §WebGL context pool.
   - [x] Detect context loss and immediately detach WebGL addons.
@@ -307,17 +310,18 @@ Scope notes:
   - [ ] Replace direct action calls with command invocations.
   - [ ] Audit existing menu entries for command coverage.
   - [ ] Success criteria: no UI action bypasses the dispatcher.
-- [ ] 4.3.3. Add contextual URL menus with `Open` and `Copy URL`. Requires
-  4.1.1 and 4.3.2. See [velocetty-design.md](velocetty-design.md) §URL context
-  menus and [PRD](velocetty-product-requirements-document.md) §Command system
-  and keybinding management.
-  - [ ] Detect recognized URLs in terminal and renderer surfaces that already
-    expose validated link targets.
-  - [ ] Route both menu entries through `link.open` and `link.copyUrl`
-    commands with validated URL arguments.
-  - [ ] Success criteria: right-clicking a recognized URL shows `Open` and
-    `Copy URL`, `Open` launches the external handler, and `Copy URL` copies the
-    exact URL string.
+- [ ] 4.3.3. Add contextual link menus with `Open`, `Copy URL`, and labelled
+  anchors' `Copy link text`. Completion awaits 4.1.1, 4.3.2 and native gesture
+  checks. See [velocetty-design.md](velocetty-design.md) §URL context menus and
+  [PRD](velocetty-product-requirements-document.md)
+  §Command system and keybinding management.
+  - [ ] Resolve HTTP(S) URLs and explicit anchors under the pointer in terminal
+    panes and renderer surfaces, independent of selection.
+  - [ ] Route `Open`, `Copy URL`, and labelled anchors' `Copy link text` through
+    `link.open`, `link.copyUrl`, and `link.copyText` commands.
+  - [ ] Success criteria: direct activation honours `webLinksActivationKey` and
+    opens externally once; the menu copies either the exact destination or the
+    visible label without opening a browser.
 
 ## 5. Settings tab and schema-driven plugin settings
 
@@ -520,6 +524,9 @@ changes remain in section 7 and are out of scope here.
     across UI surfaces.
 - [ ] 9.2.2. Add rendering and WebGL stress tests. Requires 2.1.1. See
   [velocetty-design.md](velocetty-design.md) §Performance tests.
+  - [ ] Complete the [packaged display matrix](native-display-qualification.md)
+    for #458 and pair native WebGL churn with #355. Software controls and the
+    legacy Wayland host comparison leave #322 on hold.
   - [ ] Simulate high tab/pane counts with visible-only allocation.
   - [ ] Validate fallback behaviour and recovery.
   - [ ] Success criteria: no crashes, and WebGL usage stays under the maximum.

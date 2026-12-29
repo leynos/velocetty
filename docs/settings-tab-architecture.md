@@ -31,7 +31,7 @@ The panel's vocabulary is renderer-only, so it lives in `lib/settings/`:
 
 - `panel-model.ts` — `SettingId` (branded), `ControlDescriptor`, `FieldLabel`,
   `PanelField`, `PanelSection`, `SettingsPanelModel`.
-- `core-catalogue.ts` — the 31 editable core keys with their categories and
+- `core-catalogue.ts` — the 32 editable core keys with their categories and
   controls, the 18 documented exclusions, and `buildCorePanelModel()`.
 - `coerce.ts` — `coerceInput(control, raw)` and `formatValue`.
 - `tab-contracts.ts` — `SETTINGS_TAB_UID`, the action types, and the settings
@@ -69,7 +69,10 @@ and every control must match the schema's type, enum, and integer-ness.
   derives the filtered panel model through `searchFieldIndices`.
 - `lib/settings/components/` — the pure view, the row, and the five controls.
 - `lib/selectors/tab-strip.ts` and `lib/actions/tab-strip.ts` — the strip and
-  the single activation path.
+  the single activation path. The selector
+  `sharesTerminalTitleRow(tabs, onMac)` keeps the terminal grid stable when a
+  single active terminal shares the title row with an inactive Settings tab on
+  Linux or Windows.
 - `lib/settings/surface-command-gate.ts` — which commands may run while
   settings owns input.
 

@@ -59,6 +59,7 @@ export type SettingsViewProps = {
   readonly statusMessage: string;
   readonly banner: string | null;
   readonly isActive: boolean;
+  readonly hasSeparateTabRow: boolean;
   readonly onQueryChange: (query: string) => void;
   readonly onCategorySelect: (category: SettingsCategorySelection) => void;
   readonly onClearFilters: () => void;
@@ -88,7 +89,10 @@ export const SettingsView = (props: SettingsViewProps): ReactElement => {
   }, [props.isActive]);
 
   return (
-    <section className={styles.settings} aria-label={strings.title}>
+    <section
+      className={props.hasSeparateTabRow ? `${styles.settings} ${styles.settingsShifted}` : styles.settings}
+      aria-label={strings.title}
+    >
       <header className={styles.header}>
         <h1 className={styles.title}>{strings.title}</h1>
         <button type="button" className={styles.openFile} onClick={props.onOpenConfigFile}>

@@ -81,7 +81,7 @@ The TS documents several constraints that directly influence this design:
 &nbsp; contexts), and Velocetty should prioritize visible panes and fall back
 to a
 
-&nbsp; Canvas renderer when needed.[^techspec]
+&nbsp; DOM renderer when needed.[^techspec]
 
 - The current plugin system is full-trust and decorates UI and behaviour via
 
@@ -184,6 +184,8 @@ The current system can be summarized as:
 - Main process (`app/`): window lifecycle, config loading and watching, plugin
 
 &nbsp; loading, session manager using node-pty, menus, and updates.[^techspec]
+`app/ui/window-sessions.ts` binds each window's session RPC events to its
+session registry and passes input to `app/ui/session-input.ts`.
 
 - Renderer (`lib/`): React UI components, Redux store/reducers/actions, xterm.js
 
@@ -213,6 +215,23 @@ panes), but replaces the ad-hoc “decoration everywhere” plugin model with
 explicit extension points.
 
 
+
+### Dropped file paths
+
+The renderer selects the active session. The main process resolves its shell
+immediately before writing a dropped path. Unknown shell syntax and ambiguous
+expansion make a literal argument unreliable, so the handler refuses the drop
+and records a bounded reason. The
+[session input contract](developers-guide.md#dropped-paths-and-session-input)
+covers platform limits and tests.
+
+The same session boundary quotes a dropped HTTP(S) URL after browser
+serialization. Reject raw controls before normalization. For file URLs, check
+escapes strictly before conversion because a platform converter can replace
+invalid UTF-8 with a replacement character. Convert the original URL only once
+so literal percent escapes survive. The
+[URL drop contract](developers-guide.md#dropped-web-and-file-urls) records
+navigation behaviour and the fresh-argument limitation.
 
 ## Proposed target architecture
 
@@ -681,25 +700,29 @@ Interim Electron integration:
 
 ### URL context menus
 
-Recognized URL targets should expose a secondary-click context menu with only
-two entries: `Open` and `Copy URL`. This applies to xterm.js-detected web links
-and other renderer surfaces that present validated URLs.[^prd]
+Plain HTTP(S) URLs in terminal output have `Open` and `Copy URL` actions.
+Explicit OSC 8 hyperlinks and renderer anchors also have `Copy link text`, even
+when their label matches the destination. The label never supplies or replaces
+the destination. The menu is bound to the target under the pointer when it
+opens, including wrapped terminal lines, scrollback and split panes.[^prd]
 
-- `link.open` accepts a validated URL argument and forwards it to the external
+The xterm 5.3.0 hit adapter declines unknown provider layouts. Recheck the
+provider order and wrapped ranges when porting to #319 or #321. See the
+[developer guide](developers-guide.md#terminal-link-activation). The packaged
+main process uses `externalWebUrl` before `webUrl` canonicalizes a browser
+handoff. Copy preserves the original spelling. Property tests compare the
+independently packaged validator with the renderer policy.
 
-&nbsp; open handler already used for direct link activation.
-
-- `link.copyUrl` accepts the same validated URL argument and copies the exact
-
-&nbsp; URL string to the clipboard.
-
-- The context menu should appear only when hit-testing resolves to a valid URL,
-
-&nbsp; and both entries should dispatch through the command system so telemetry,
-
-&nbsp; permission checks, and future keybinding or palette exposure remain
-
-&nbsp; consistent.
+- `link.open` validates an absolute HTTP(S) destination at the privileged
+  external-open boundary and launches the system browser once.
+- `link.copyUrl` copies the complete destination, including its case, query,
+  fragment and percent escapes.
+- `link.copyText` copies the visible label without markup, terminal controls or
+  soft-wrap line breaks. It is offered only for explicit anchors.
+- Direct activation honours `webLinksActivationKey`; a secondary click opens
+  the menu without activating the link or changing selection.
+- All link actions dispatch through the command system. The existing 4.3.2
+  menu-dispatch task remains the dependency for other menu actions.
 
 
 
@@ -1114,7 +1137,7 @@ What ships today:
 - A singleton settings tab with the reserved uid `velocetty:settings`, part of
   the ordinary tab strip and the ordinary tab navigation.
 - Category navigation, search, and an `@modified` filter over the core
-  catalogue of 31 settings.
+  catalogue of 32 settings.
 - Per-field editing with inline validation, reset-to-default, and the existing
   restart-required warning for restart-classified keys.
 - A single main-process writer that preserves comments, formatting, and line
@@ -1762,6 +1785,22 @@ User overrides:
 
 ## Rendering: WebGL only for visible panes
 
+Issue #320 supersedes the Canvas fallback in roadmap item 2.1.1. Scoped
+xterm.js 6.0 uses its built-in DOM renderer when WebGL detaches. The pool
+limit, retry cooldown (2.1.2) and allocation metrics (2.2.1) still apply.
+`lib/utils/webgl-renderer-pool.ts` coordinates shared slots and capacity waits
+across mounted terminal panes.
+
+The
+[experimental 6.0 checkpoint](adrs/adr-0018-scoped-xterm-55.md#experimental-60-checkpoint-29-december-2026)
+bundles the core and add-ons in the renderer. They stay outside the packaged
+external require map. Cursor hooks measure the connected grid and convert
+public buffer coordinates to viewport rows. A synchronous fit may clear a
+selection. Temporary markers track its lines through reflow, and the renderer
+only restores a verified range with the original text. Ambiguous ranges stay as
+xterm left them.
+
+
 
 
 The TS already documents WebGL context limits and the need to prioritize visible
@@ -1788,6 +1827,16 @@ A pane is “visible” if:
 
 ### WebGL context pool
 
+#### Addendum on passive retries, 2026-12-29
+
+An explicit request for a visible pane may evict the least recently used owner.
+A timed WebGL retry waits for a released slot, then rechecks capacity before
+attaching. It never evicts another pane. Hiding or closing the waiting pane
+cancels its wait. The shared coordination lives in
+`lib/utils/webgl-renderer-pool.ts`. The
+[developer guide](developers-guide.md#webgl-context-loss-recovery-practice)
+records the retry and diagnostic contract.
+
 
 
 Implement a renderer service in the frontend:
@@ -1806,7 +1855,7 @@ Implement a renderer service in the frontend:
 
 &nbsp;   eviction if necessary.
 
-&nbsp; \-Detaches WebGL addon when pane becomes hidden, falling back to Canvas.
+&nbsp; \-Detaches WebGL addon when pane becomes hidden, falling back to DOM.
 
 
 
@@ -1814,7 +1863,7 @@ Context loss recovery:
 
 
 
-- On context loss events, immediately detach WebGL addon and attach Canvas.
+- On context loss events, detach WebGL to restore DOM rendering.
 
 - Retry WebGL attach later when resources become available.
 
@@ -1835,9 +1884,24 @@ Context loss recovery:
   timeout. See [ADR 011](adrs/adr-0011-pty-output-restore.md), the
   [delivery protocol](developers-guide.md#terminal-output-during-hide-and-restore)
   and the [replay measurements](hidden-terminal-replay.md).
-- Ensure pane resize operations coalesce via `ResizeObserver`.
+- Coalesce pane resize operations via `ResizeObserver`. Route every terminal
+  fit and resize through `resizeWithSelection`. xterm.js 6 clears selections
+  when the row count changes due to
+  [xterm.js issue 5300](https://github.com/xtermjs/xterm.js/issues/5300).
+  Restore a cleared range only when normal-buffer markers and cells verify its
+  identity. Keep any surviving selection. See the
+  [selection policy](terminal-scale.md#preserve-only-an-unambiguous-selection).
 
 
+
+### Terminal replay promotion decision
+
+The Linux fast lane runs the bounded real-Electron replay. Apply the
+[baseline thresholds](baud-to-the-bone-baseline.md#measurements-on-ibara)
+before promotion. Block on uncalibrated state or settled image differences,
+missing sentinels or excess live contexts. Investigate delayed frames. Roll
+back if median p95 lag, frame interval, restore time or working set increases
+by more than 20% across three paired runs on the same idle host.
 
 ### Renderer styling migration model
 
@@ -1912,6 +1976,17 @@ classDiagram
 ```
 
 
+
+## Linux display selection on WSLg
+
+The earlier default used XWayland, which can enlarge an already rasterized
+window. Prefer native Wayland on WSLg when the local socket accepts a
+connection so the compositor can negotiate the scale. Explicit Ozone and
+headless switches take precedence. For the default display, try
+`/mnt/wslg/runtime-dir/wayland-0` if the inherited socket is unreachable.
+Preserve the runtime directory. Leave selection to Electron if neither socket
+is reachable. See the
+[launcher flow](velocetty-hyper-codebase.md#46-cli-workflow).
 
 ## Host migration: Electron to Tauri
 
@@ -2306,7 +2381,7 @@ section, and
 
 - \[ ] 2.1. Implement `WebGLContextPool` and pane visibility detection.
 
-- \[ ] 2.2. Attach WebGL only to visible panes; fall back to Canvas when needed.
+- \[ ] 2.2. Attach WebGL only to visible panes; fall back to DOM when needed.
 
 - \[ ] 2.3. Add instrumentation for WebGL context usage and fallback rates.
 
@@ -2326,7 +2401,9 @@ section, and
 
 - \[ ] 3.5. Ensure menus and buttons route through command dispatcher.
 
-- \[ ] 3.6. Add contextual URL actions for `Open` and `Copy URL`.
+- \[ ] 3.6. Add contextual URL actions for `Open` and `Copy URL`, plus
+  `Copy link text` for labelled anchors. Completion awaits roadmap task 4.3.2
+  and platform gesture checks.
 
 
 

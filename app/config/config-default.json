@@ -61,6 +61,7 @@
     "autoUpdatePlugins": true,
     "preserveCWD": true,
     "screenReaderMode": false,
+    "verticalTabs": false,
     "imageSupport": true,
     "defaultProfile": "default",
     "profiles": [

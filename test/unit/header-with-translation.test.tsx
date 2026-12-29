@@ -53,7 +53,13 @@ let lastTabsProps: TabsProps | null = null;
 
 const TabsMock = React.forwardRef<unknown, TabsProps>((props, _ref) => {
   lastTabsProps = props;
-  return null;
+  return (
+    <nav aria-label="Tabs">
+      {props.tabs.map((tab) => (
+        <span key={tab.uid}>{tab.title}</span>
+      ))}
+    </nav>
+  );
 });
 
 const makeHeaderProps = (overrides: Partial<HeaderConnectedProps> = {}): HeaderConnectedProps => ({
@@ -67,11 +73,13 @@ const makeHeaderProps = (overrides: Partial<HeaderConnectedProps> = {}): HeaderC
   backgroundColor: '#111',
   maximized: false,
   fullScreen: false,
+  verticalTabs: false,
   showHamburgerMenu: '',
   showWindowControls: '',
   defaultProfile: 'default',
   onCloseTab: () => {},
   onChangeTab: () => {},
+  onMoveTab: () => {},
   maximize: () => {},
   unmaximize: () => {},
   openHamburgerMenu: () => {},
@@ -229,6 +237,47 @@ test.serial('the settings tab takes the translated label and a terminal keeps it
 
   try {
     expect(lastTabsProps?.tabs.map((tab) => tab.title)).toEqual(['Shell', 'Settings']);
+  } finally {
+    await cleanup();
+  }
+});
+
+test.serial('a shared terminal title row hides the duplicate chrome title and keeps controls', async () => {
+  const {container, cleanup} = await renderHeaderWithTranslation({
+    tabs: [
+      {uid: 'terminal-1', title: 'Shell', isActive: true, hasActivity: false, tabType: 'terminal'},
+      {uid: SETTINGS_TAB_UID, title: 'Settings', isActive: false, hasActivity: false, tabType: 'settings'}
+    ]
+  });
+
+  try {
+    const header = container.querySelector('header');
+    const headerText = header?.textContent ?? '';
+    expect(header?.getAttribute('data-shared-row')).toBe('right');
+    expect(headerText).toContain('Shell');
+    expect(headerText).toContain('Settings');
+    expect(headerText).not.toContain('Hyper');
+    expect(container.querySelector(`button[aria-label="${translatedLabels.openMenuAria}"]`)).toBeTruthy();
+    expect(container.querySelector(`button[aria-label="${translatedLabels.minimizeWindowAria}"]`)).toBeTruthy();
+  } finally {
+    await cleanup();
+  }
+});
+
+test.serial('vertical tabs keep the window title in the chrome row', async () => {
+  const {container, cleanup} = await renderHeaderWithTranslation({
+    verticalTabs: true,
+    tabs: [
+      {uid: 'terminal-1', title: 'Shell', isActive: true, hasActivity: false, tabType: 'terminal'},
+      {uid: SETTINGS_TAB_UID, title: 'Settings', isActive: false, hasActivity: false, tabType: 'settings'}
+    ]
+  });
+
+  try {
+    const header = container.querySelector('header');
+    expect(header?.hasAttribute('data-shared-row')).toBe(false);
+    expect(header?.textContent).toContain('Hyper');
+    expect(container.querySelector('[data-velocetty-vertical-tabs]')).toBeTruthy();
   } finally {
     await cleanup();
   }

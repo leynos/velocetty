@@ -1,0 +1,152 @@
+/**
+ * @file Check the Settings header against the tab strip in packaged Electron.
+ * The settings-tab scenario calls this after opening the panel. Geometry alone
+ * cannot detect an overlay that swallows clicks, so also check each centre.
+ */
+import {expect, type ElectronApplication, type Locator, type Page} from 'playwright/test';
+
+export type SettingsWindowSize = {width: number; height: number};
+
+export const normalSettingsWindowSize: SettingsWindowSize = {width: 1000, height: 800};
+export const shortSettingsWindowSize: SettingsWindowSize = {width: 1000, height: 360};
+
+const readViewportSize = (window: Page): Promise<SettingsWindowSize> =>
+  window.evaluate(() => ({width: globalThis.innerWidth, height: globalThis.innerHeight}));
+
+/** Resizes a packaged window and returns the renderer's settled viewport. */
+export async function resizeSettingsWindow(
+  window: Page,
+  app: ElectronApplication,
+  size: SettingsWindowSize
+): Promise<SettingsWindowSize> {
+  const previous = await readViewportSize(window);
+  await app.evaluate(({BrowserWindow}, requestedSize) => {
+    const main = BrowserWindow.getAllWindows().at(0);
+    if (!main) throw new Error('The packaged Settings window is unavailable');
+    main.setSize(requestedSize.width, requestedSize.height);
+  }, size);
+  await expect.poll(() => readViewportSize(window), {timeout: 10_000}).not.toEqual(previous);
+  return readViewportSize(window);
+}
+
+/** Applies and confirms a real Electron page zoom factor. */
+export async function readSettingsZoomFactor(app: ElectronApplication): Promise<number> {
+  return app.evaluate(({BrowserWindow}) => {
+    const main = BrowserWindow.getAllWindows().at(0);
+    if (!main) throw new Error('The packaged Settings window is unavailable');
+    return main.webContents.getZoomFactor();
+  });
+}
+
+/** Applies a real Electron page zoom factor and waits for it to take effect. */
+export async function setSettingsZoomFactor(app: ElectronApplication, zoomFactor: number): Promise<void> {
+  await app.evaluate(({BrowserWindow}, factor) => {
+    const main = BrowserWindow.getAllWindows().at(0);
+    if (!main) throw new Error('The packaged Settings window is unavailable');
+    main.webContents.setZoomFactor(factor);
+  }, zoomFactor);
+  await expect.poll(() => readSettingsZoomFactor(app), {timeout: 10_000}).toBe(zoomFactor);
+}
+
+/** Checks Settings at fractional zoom, a short height, and the restored size. */
+export async function verifySettingsViewportStates(
+  window: Page,
+  app: ElectronApplication,
+  initialViewport: SettingsWindowSize,
+  initialZoomFactor: number
+): Promise<void> {
+  await setSettingsZoomFactor(app, 1.25);
+  await expectSettingsClearOfTabs(window);
+  await resizeSettingsWindow(window, app, shortSettingsWindowSize);
+  await expectSettingsClearOfTabs(window);
+  await setSettingsZoomFactor(app, initialZoomFactor);
+  const restoredViewport = await resizeSettingsWindow(window, app, normalSettingsWindowSize);
+  expect(restoredViewport).toEqual(initialViewport);
+  await expectSettingsClearOfTabs(window);
+}
+
+/** Opens the Settings tab once its keyboard binding is available. */
+export async function openSettingsTab(window: Page): Promise<void> {
+  const preferencesShortcut = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
+  const searchInput = window.locator('input[type="search"]');
+  await expect
+    .poll(
+      async () => {
+        if ((await searchInput.count()) === 0) {
+          await window.keyboard.press(preferencesShortcut);
+          return false;
+        }
+        if (!(await searchInput.evaluate((node) => node === document.activeElement))) {
+          await window.keyboard.press(preferencesShortcut);
+          return false;
+        }
+        return true;
+      },
+      {timeout: 15_000, intervals: [500]}
+    )
+    .toBe(true);
+  await expect(window.locator('header li', {hasText: 'Settings'})).toBeVisible();
+}
+
+/** For example, measureControl(button) checks the centre in viewport coordinates. */
+function measureControl(control: Locator) {
+  return control.evaluate((element) => {
+    const {left, right, top, bottom, width, height} = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    return {left, right, top, bottom, receivesCentreHit: element.contains(hit)};
+  });
+}
+
+/** For example, await expectSettingsClearOfTabs(page) after opening Settings. */
+export async function expectSettingsClearOfTabs(window: Page) {
+  const panel = window.locator('section[aria-label="Settings"]');
+  const tabs = window.locator('header nav li span[title]');
+  const settingsTab = tabs.filter({hasText: 'Settings'});
+  const [stripBottom, panelTop, heading, openFileButton, terminalTabBounds, settingsTabBounds, viewport] =
+    await Promise.all([
+      window.locator('header nav').evaluate((strip) => strip.getBoundingClientRect().bottom),
+      panel.evaluate((element) => element.getBoundingClientRect().top),
+      measureControl(panel.locator('h1')),
+      measureControl(panel.getByRole('button', {name: 'Open config file', exact: true})),
+      measureControl(tabs.first()),
+      measureControl(settingsTab),
+      window.evaluate(() => ({width: globalThis.innerWidth, height: globalThis.innerHeight}))
+    ]);
+  // Fractional page zoom or display scale can round the window by one CSS pixel.
+  expect(panelTop).toBeGreaterThanOrEqual(stripBottom - 1);
+  for (const tab of [terminalTabBounds, settingsTabBounds]) {
+    expect(tab.top).toBeGreaterThanOrEqual(0);
+    expect(tab.left).toBeGreaterThanOrEqual(0);
+    expect(tab.right).toBeLessThanOrEqual(viewport.width);
+    expect(tab.bottom).toBeLessThanOrEqual(viewport.height);
+    expect(tab.receivesCentreHit).toBe(true);
+  }
+  for (const control of [heading, openFileButton]) {
+    expect(control.top).toBeGreaterThanOrEqual(stripBottom - 1);
+    expect(control.left).toBeGreaterThanOrEqual(0);
+    expect(control.right).toBeLessThanOrEqual(viewport.width);
+    expect(control.bottom).toBeLessThanOrEqual(viewport.height);
+    expect(control.receivesCentreHit).toBe(true);
+  }
+}
+
+/** Check the first row before the size reader can focus the terminal itself. */
+export async function expectTerminalClearOfTabs(window: Page): Promise<void> {
+  const screen = window.locator('.xterm-screen').first();
+  await expect(screen).toBeInViewport();
+  const geometry = await screen.evaluate((node) => {
+    const strip = document.querySelector('header nav');
+    if (!strip) throw new Error('Expected an open tab strip');
+    const {left, top, width} = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + 1);
+    return {stripBottom: strip.getBoundingClientRect().bottom, top, hitsTerminal: node.contains(hit)};
+  });
+  expect(geometry.top, JSON.stringify(geometry)).toBeGreaterThanOrEqual(geometry.stripBottom);
+  expect(geometry.hitsTerminal).toBe(true);
+  const controls = window.locator('header > div button[aria-label], header nav li span[title]');
+  for (const control of await controls.all()) {
+    const bounds = await measureControl(control);
+    expect(bounds.receivesCentreHit).toBe(true);
+  }
+  await expect(window.locator('.xterm-helper-textarea').first()).toBeFocused();
+}

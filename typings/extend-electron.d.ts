@@ -1,3 +1,4 @@
+/** @file Main-process Electron augmentations for App configuration, window creation and BrowserWindow RPC sessions. */
 import type {Server} from '../app/rpc';
 
 declare global {
@@ -7,7 +8,6 @@ declare global {
       plugins: typeof import('../app/plugins');
       getWindows: () => Set<BrowserWindow>;
       getLastFocusedWindow: () => BrowserWindow | null;
-      windowCallback?: (win: BrowserWindow) => void;
       createWindow: (
         fn?: (win: BrowserWindow) => void,
         options?: {size?: [number, number]; position?: [number, number]},

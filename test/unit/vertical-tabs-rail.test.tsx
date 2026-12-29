@@ -1,0 +1,220 @@
+/** @file Tests the bundled rail's tab controls, decorations, and subscription lifecycle. */
+import React, {act} from 'react';
+import {flushSync} from 'react-dom';
+import {createRoot} from 'react-dom/client';
+
+import {afterEach, beforeEach, expect, mock, test} from 'bun:test';
+
+import type {ITab, TabsProps} from '../../typings/hyper';
+import {setupHappyDom} from '../testUtils/happy-dom';
+import {registerModuleMock} from '../testUtils/mock-module';
+import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
+import {waitFor} from '../testUtils/wait-for';
+
+let cleanupHappyDom: (() => void) | null = null;
+let decorationListener: (() => void) | null = null;
+let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
+const onChange = mock((_uid: string) => {});
+const onClose = mock((_uid: string) => {});
+const onMoveTab = mock((_source: string, _target: string, _position: 'before' | 'after') => {});
+const openNewTab = mock((_profile: string) => {});
+const unsubscribe = mock(() => {
+  decorationListener = null;
+});
+
+const tab = (uid: string, title: string, isActive = false, hasActivity = false): ITab => ({
+  uid,
+  title,
+  isActive,
+  hasActivity,
+  tabType: 'terminal'
+});
+
+const propsFor = (tabs: ITab[]): TabsProps => ({
+  tabs,
+  borderColor: '#333',
+  backgroundColor: '#111',
+  onChange,
+  onClose,
+  fullScreen: false,
+  defaultProfile: 'default',
+  profiles: [{name: 'default', config: {}}],
+  openNewTab
+});
+
+beforeEach(async () => {
+  cleanupHappyDom = await setupHappyDom();
+  onChange.mockClear();
+  onClose.mockClear();
+  onMoveTab.mockClear();
+  openNewTab.mockClear();
+  unsubscribe.mockClear();
+  decorationListener = null;
+  registerPluginsModuleMocks({
+    getTabProps: (source, _parent, props) => ({
+      ...props,
+      tabDecoration: {badges: [{text: '!', tooltip: 'Alert'}]},
+      tabIndex: source.tabIndex
+    }),
+    subscribeTabDecorationUpdates: (listener) => {
+      decorationListener = listener;
+      return unsubscribe;
+    }
+  });
+  registerModuleMock('../../lib/components/new-tab', () => ({
+    default: ({openNewTab: open}: Pick<TabsProps, 'openNewTab'>) => (
+      <button type="button" onClick={() => open('default')} aria-label="New Tab">
+        New Tab
+      </button>
+    )
+  }));
+  ({VerticalTabsRail: Rail} = await import(
+    `../../lib/bundled-plugins/velocetty-vertical-tabs/rail.tsx?rail_test=${Date.now()}`
+  ));
+});
+
+afterEach(() => {
+  cleanupHappyDom?.();
+  cleanupHappyDom = null;
+  mock.restore();
+});
+
+const mount = async (tabs: ITab[]) => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = async (nextTabs: ITab[]) => {
+    await act(async () => {
+      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} onMoveTab={onMoveTab} />));
+      await waitFor(0);
+    });
+  };
+  await render(tabs);
+  const unmount = async () => {
+    await act(async () => {
+      root.unmount();
+      await waitFor(0);
+    });
+    container.remove();
+  };
+  return {container, render, unmount};
+};
+
+const dispatch = async (element: Element, event: Event) => {
+  await act(async () => {
+    element.dispatchEvent(event);
+    await waitFor(0);
+  });
+};
+
+test('shows Settings alone and keeps its controls available', async () => {
+  const settings = {...tab('settings', 'Settings', true), tabType: 'settings' as const};
+  const view = await mount([settings]);
+  try {
+    expect(view.container.querySelectorAll('nav')).toHaveLength(1);
+    expect(view.container.querySelectorAll('li')).toHaveLength(1);
+    expect(view.container.querySelector('[aria-current="page"]')?.textContent).toContain('Settings');
+    const newTab = view.container.querySelector('[aria-label="New Tab"]');
+    expect(newTab).not.toBeNull();
+    if (!newTab) throw new Error('New Tab control missing');
+    await dispatch(newTab, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(openNewTab).toHaveBeenCalledWith('default');
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('selects by uid, closes by middle click, and navigates by arrow key', async () => {
+  const view = await mount([tab('a', '同名', true), tab('b', '同名', false, true)]);
+  try {
+    const rows = view.container.querySelectorAll('li');
+    expect(rows).toHaveLength(2);
+    expect(rows[1].querySelector('[aria-label="Activity"]')).not.toBeNull();
+    expect(rows[1].textContent).toContain('!');
+    const second = rows[1].querySelector('button');
+    if (!second) throw new Error('Second tab control missing');
+    await dispatch(second, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(onChange).toHaveBeenCalledWith('b');
+    await dispatch(second, new globalThis.window.MouseEvent('auxclick', {bubbles: true, button: 1}));
+    expect(onClose).toHaveBeenCalledWith('b');
+    await dispatch(second, new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowUp'}));
+    expect(onChange).toHaveBeenCalledWith('a');
+    const close = rows[1].querySelector('[aria-label="Close 同名"]');
+    if (!close) throw new Error('Close tab control missing');
+    await dispatch(close, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('refreshes decorations and releases its listener on disable', async () => {
+  const view = await mount([tab('a', 'A', true)]);
+  try {
+    expect(decorationListener).toEqual(expect.any(Function));
+    await act(async () => {
+      decorationListener?.();
+      await waitFor(0);
+    });
+    expect(view.container.querySelectorAll('[title="Alert"]')).toHaveLength(1);
+  } finally {
+    await view.unmount();
+  }
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+});
+
+test('keyboard reorder uses stable UIDs, keeps focus, and leaves Settings fixed', async () => {
+  const settings = {...tab('settings', 'Settings'), tabType: 'settings' as const};
+  const view = await mount([tab('a', 'Same', true), tab('b', 'Same'), tab('c', 'Same'), settings]);
+  try {
+    const source = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="c"]');
+    if (!source) throw new Error('Third terminal control missing');
+    source.focus();
+    await dispatch(
+      source,
+      new globalThis.window.KeyboardEvent('keydown', {
+        bubbles: true,
+        key: 'ArrowUp',
+        altKey: true,
+        shiftKey: true
+      })
+    );
+    expect(onMoveTab).toHaveBeenCalledWith('c', 'b', 'before');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(view.container.querySelector('output')?.textContent).toContain('position 2 of 3');
+
+    await view.render([tab('a', 'Same', true), tab('c', 'Same'), tab('b', 'Same'), settings]);
+    expect(document.activeElement?.getAttribute('data-rail-select-uid')).toBe('c');
+    const settingsButton = view.container.querySelector('[data-rail-select-uid="settings"]');
+    if (!settingsButton) throw new Error('Settings control missing');
+    await dispatch(
+      settingsButton,
+      new globalThis.window.KeyboardEvent('keydown', {
+        bubbles: true,
+        key: 'ArrowUp',
+        altKey: true,
+        shiftKey: true
+      })
+    );
+    expect(onMoveTab).toHaveBeenCalledTimes(1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('keeps long Unicode titles and duplicate labels distinct by uid under overflow', async () => {
+  const title = '同名 — 𝄞'.repeat(20);
+  const tabs = Array.from({length: 25}, (_, index) => tab(`root-${index}`, title, index === 24));
+  const view = await mount(tabs);
+  try {
+    expect(view.container.querySelectorAll('li')).toHaveLength(25);
+    expect(view.container.querySelectorAll(`button[title="${title}"]`)).toHaveLength(25);
+    expect(view.container.querySelector('[aria-current="page"]')?.getAttribute('title')).toBe(title);
+    const first = view.container.querySelector('li button');
+    if (!first) throw new Error('First tab control missing');
+    await dispatch(first, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(onChange).toHaveBeenCalledWith('root-0');
+  } finally {
+    await view.unmount();
+  }
+});

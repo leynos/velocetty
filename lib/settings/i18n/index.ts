@@ -43,6 +43,7 @@ export const settingLabels: Readonly<Record<CoreSettingKey, string>> = {
   selectionColor: 'Selection colour',
   shell: 'Shell',
   uiFontFamily: 'UI font family',
+  verticalTabs: 'Vertical tabs',
   updateChannel: 'Update channel',
   useConpty: 'Use ConPTY',
   webGLRenderer: 'WebGL renderer',
@@ -54,6 +55,7 @@ export const settingLabels: Readonly<Record<CoreSettingKey, string>> = {
 /** A short explanation per setting, used in search and shown under the label. */
 export const settingDescriptions: Partial<Record<CoreSettingKey, string>> = {
   fontFamily: 'The font used for terminal text.',
+  verticalTabs: 'Show tabs in a left rail instead of across the top.',
   fontSize: 'Text size in pixels.',
   letterSpacing: 'Extra space between characters, in pixels.',
   lineHeight: 'Line height as a multiple of the font size.',

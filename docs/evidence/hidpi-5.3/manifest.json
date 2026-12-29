@@ -1,0 +1,3570 @@
+{
+  "assets": {
+    "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51": "wayland/app-0.png",
+    "7b4d90ba413226680351ba512f5b01b3f63a55c1152def7ec4f3ba6c434b574f": "wayland/host.png",
+    "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de": "x11/app-0.png",
+    "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee.png",
+    "53c9f41446ba6fc9efae77cf277a6a5481626fc475fd697144e17f35aa123013": "53c9f41446ba6fc9efae77cf277a6a5481626fc475fd697144e17f35aa123013.png",
+    "879a994051343befb65d44572e220e3c9813ad88503b40f4eeca850bcf9a0c19": "879a994051343befb65d44572e220e3c9813ad88503b40f4eeca850bcf9a0c19.png",
+    "0c2e9ea105c793e10f332dd26e5e34e57e5b08ba347de050cfb54ab067d3a2d4": "0c2e9ea105c793e10f332dd26e5e34e57e5b08ba347de050cfb54ab067d3a2d4.png",
+    "09380c7585eb1b821fb5fa94bc4b8e1b23c68872dcf7949e6d8746a8f53e14c6": "x11/host.png"
+  },
+  "trials": {
+    "development-default": {
+      "requested": {
+        "backend": "default",
+        "renderer": "canvas",
+        "args": ["dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "development-x11": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=x11", "dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "development-wayland": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=wayland", "dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "wayland",
+        "x11": false,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": {
+        "changed": 72368,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee"
+    },
+    "packaged-default": {
+      "requested": {
+        "backend": "default",
+        "renderer": "canvas",
+        "args": []
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "packaged-x11": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=x11"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "packaged-wayland": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=wayland"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "wayland",
+        "x11": false,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": {
+        "changed": 72368,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee"
+    },
+    "host-x11": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=x11"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": {
+        "width": 1536,
+        "height": 600,
+        "sha256": "09380c7585eb1b821fb5fa94bc4b8e1b23c68872dcf7949e6d8746a8f53e14c6"
+      }
+    },
+    "host-wayland": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=wayland"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "wayland",
+        "x11": false,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": null,
+      "host": {
+        "width": 1568,
+        "height": 692,
+        "sha256": "7b4d90ba413226680351ba512f5b01b3f63a55c1152def7ec4f3ba6c434b574f"
+      }
+    },
+    "swiftshader-1": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "webgl",
+        "args": ["--ozone-platform=x11", "--force-device-scale-factor=1", "--use-angle=swiftshader"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 2560,
+          "height": 1600
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "enabled",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "enabled",
+          "multiple_raster_threads": "enabled_on",
+          "opengl": "enabled_on",
+          "rasterization": "enabled",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "enabled",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "enabled",
+          "webgpu": "unavailable_software",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 736,
+              "height": 294
+            }
+          },
+          {
+            "layer": "",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "webgl",
+        "drawingBuffers": [
+          {
+            "width": 735,
+            "height": 294
+          }
+        ]
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "53c9f41446ba6fc9efae77cf277a6a5481626fc475fd697144e17f35aa123013",
+        "53c9f41446ba6fc9efae77cf277a6a5481626fc475fd697144e17f35aa123013",
+        "53c9f41446ba6fc9efae77cf277a6a5481626fc475fd697144e17f35aa123013"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "swiftshader-2": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "webgl",
+        "args": ["--ozone-platform=x11", "--force-device-scale-factor=2", "--use-angle=swiftshader"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1280,
+          "height": 800
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "enabled",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "enabled",
+          "multiple_raster_threads": "enabled_on",
+          "opengl": "enabled_on",
+          "rasterization": "enabled",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "enabled",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "enabled",
+          "webgpu": "unavailable_software",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1518,
+              "height": 546
+            }
+          },
+          {
+            "layer": "",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "webgl",
+        "drawingBuffers": [
+          {
+            "width": 1516,
+            "height": 545
+          }
+        ]
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "1789ee3197e5bcf017aa7fb1513d6b50a92f0c1778d8c5330095a640d79440e0",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "879a994051343befb65d44572e220e3c9813ad88503b40f4eeca850bcf9a0c19",
+        "879a994051343befb65d44572e220e3c9813ad88503b40f4eeca850bcf9a0c19",
+        "879a994051343befb65d44572e220e3c9813ad88503b40f4eeca850bcf9a0c19"
+      ],
+      "deviations": [0, 0],
+      "tolerance": 0,
+      "control": {
+        "changed": 72268,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "0c2e9ea105c793e10f332dd26e5e34e57e5b08ba347de050cfb54ab067d3a2d4"
+    },
+    "repeat-dev-default-canvas": {
+      "requested": {
+        "backend": "default",
+        "renderer": "canvas",
+        "args": ["dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-dev-default-webgl": {
+      "requested": {
+        "backend": "default",
+        "renderer": "webgl",
+        "args": ["dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-dev-wayland-canvas": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=wayland", "dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "unconfirmed",
+        "x11": null,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "textSurface": {
+        "area": {
+          "left": 34,
+          "top": 111,
+          "right": 1550,
+          "bottom": 421
+        },
+        "changed": 60738,
+        "mixed": 7963,
+        "bands": [2737, 2001, 1717, 1446]
+      },
+      "tolerance": 0,
+      "control": {
+        "changed": 60738,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee"
+    },
+    "repeat-dev-wayland-webgl": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "webgl",
+        "args": ["--ozone-platform=wayland", "dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "unconfirmed",
+        "x11": null,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "textSurface": {
+        "area": {
+          "left": 34,
+          "top": 111,
+          "right": 1550,
+          "bottom": 421
+        },
+        "changed": 60738,
+        "mixed": 7963,
+        "bands": [2737, 2001, 1717, 1446]
+      },
+      "tolerance": 0,
+      "control": {
+        "changed": 60738,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee"
+    },
+    "repeat-dev-x11-canvas": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=x11", "dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-dev-x11-webgl": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "webgl",
+        "args": ["--ozone-platform=x11", "dist/app/e2e-entry.mjs"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": false,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-packaged-default-canvas": {
+      "requested": {
+        "backend": "default",
+        "renderer": "canvas",
+        "args": []
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-packaged-default-webgl": {
+      "requested": {
+        "backend": "default",
+        "renderer": "webgl",
+        "args": []
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-packaged-host-wayland": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=wayland"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "unconfirmed",
+        "x11": null,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": {
+        "width": 1568,
+        "height": 692,
+        "sha256": "7b4d90ba413226680351ba512f5b01b3f63a55c1152def7ec4f3ba6c434b574f"
+      }
+    },
+    "repeat-packaged-wayland-canvas": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=wayland"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "unconfirmed",
+        "x11": null,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "textSurface": {
+        "area": {
+          "left": 34,
+          "top": 111,
+          "right": 1550,
+          "bottom": 421
+        },
+        "changed": 60738,
+        "mixed": 7963,
+        "bands": [2737, 2001, 1717, 1446]
+      },
+      "tolerance": 0,
+      "control": {
+        "changed": 60738,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee"
+    },
+    "repeat-packaged-wayland-webgl": {
+      "requested": {
+        "backend": "wayland",
+        "renderer": "webgl",
+        "args": ["--ozone-platform=wayland"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 2,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "unconfirmed",
+        "x11": null,
+        "wayland": {
+          "attached": true,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 2.4000000953674316,
+        "logical": {
+          "width": 666,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.99609375,
+          "width": 631.9986572265625,
+          "height": 226.99868774414062,
+          "top": 45.99609375,
+          "right": 645.9960527420044,
+          "bottom": 272.9947814941406,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.739101244055707,
+          "height": 16.21419198172433
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 1516,
+              "height": 545
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 631.9986572265625,
+              "height": 226.99868774414062
+            },
+            "backing": {
+              "width": 632,
+              "height": 227
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 1600,
+        "height": 800
+      },
+      "frames": [
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51",
+        "2616cce8f0b95109533873e0cec4e4631a5b895014fcd436953d018e46373a51"
+      ],
+      "deviations": [0, 0],
+      "textSurface": {
+        "area": {
+          "left": 34,
+          "top": 111,
+          "right": 1550,
+          "bottom": 421
+        },
+        "changed": 60738,
+        "mixed": 7963,
+        "bands": [2737, 2001, 1717, 1446]
+      },
+      "tolerance": 0,
+      "control": {
+        "changed": 60738,
+        "rejected": true
+      },
+      "host": null,
+      "enlarged": "73c5ef7b7df761192c0d762b9501543822418583e63707eb7ab41861190878ee"
+    },
+    "repeat-packaged-x11-canvas": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "canvas",
+        "args": ["--ozone-platform=x11"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    },
+    "repeat-packaged-x11-webgl": {
+      "requested": {
+        "backend": "x11",
+        "renderer": "webgl",
+        "args": ["--ozone-platform=x11"]
+      },
+      "workspaceXterm": "5.3.0",
+      "window": {
+        "versions": {
+          "electron": "45.2.1",
+          "chromium": "156.0.8078.75"
+        },
+        "packaged": true,
+        "scaleFactor": 1,
+        "displaySize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "contentSize": [800, 400],
+        "zoom": 1.2,
+        "gpu": {
+          "2d_canvas": "disabled_software",
+          "direct_rendering_display_compositor": "disabled_off_ok",
+          "gpu_compositing": "disabled_software",
+          "multiple_raster_threads": "disabled_off",
+          "opengl": "disabled_off",
+          "rasterization": "disabled_software",
+          "raw_draw": "disabled_off_ok",
+          "skia_graphite": "disabled_off",
+          "trees_in_viz": "disabled_off",
+          "video_decode": "disabled_software",
+          "video_encode": "disabled_software",
+          "vulkan": "disabled_off",
+          "webgl": "disabled_off",
+          "webgpu": "disabled_off",
+          "webgpu_on_vk_via_gl_interop": "disabled_off",
+          "webnn": "disabled_off"
+        },
+        "backend": "x11",
+        "x11": true,
+        "wayland": {
+          "attached": false,
+          "scales": [],
+          "protocols": []
+        }
+      },
+      "pane": {
+        "dpr": 1.2000000476837158,
+        "logical": {
+          "width": 667,
+          "height": 333
+        },
+        "terminal": {
+          "x": 13.997395515441895,
+          "y": 45.98958206176758,
+          "width": 612.9947509765625,
+          "height": 245,
+          "top": 45.98958206176758,
+          "right": 626.9921464920044,
+          "bottom": 290.9895820617676,
+          "left": 13.997395515441895
+        },
+        "cssCell": {
+          "width": 13.325972847316576,
+          "height": 17.5
+        },
+        "font": {
+          "family": "DejaVu Sans Mono",
+          "size": 14
+        },
+        "canvases": [
+          {
+            "layer": "xterm-text-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-selection-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-link-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-cursor-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 735,
+              "height": 294
+            }
+          },
+          {
+            "layer": "xterm-image-layer",
+            "css": {
+              "width": 612.9947509765625,
+              "height": 245
+            },
+            "backing": {
+              "width": 613,
+              "height": 245
+            }
+          }
+        ],
+        "renderer": "canvas",
+        "drawingBuffers": []
+      },
+      "fixture": {
+        "geometry": {
+          "columns": 46,
+          "rows": 14
+        },
+        "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+      },
+      "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+      "physical": {
+        "width": 800,
+        "height": 400
+      },
+      "frames": [
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de",
+        "6d5fd588a8864dbe8359f0874880aaa22944683fea8ad1c5d60467e6e1ed70de"
+      ],
+      "deviations": [0, 0],
+      "textSurface": null,
+      "tolerance": 0,
+      "control": null,
+      "host": null
+    }
+  }
+}

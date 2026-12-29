@@ -8,7 +8,6 @@
 import {stat} from 'node:fs';
 import type {Stats} from 'node:fs';
 
-import type parseUrl from 'parse-url';
 import {php_escapeshellcmd as escapeShellCmd} from 'php-escape-shell';
 
 import {
@@ -27,10 +26,10 @@ import {
   UI_OPEN_FILE,
   UI_ENTER_FULLSCREEN,
   UI_LEAVE_FULLSCREEN,
-  UI_OPEN_SSH_URL,
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
+import type {TerminalMenuArgs} from '@shared/types/links';
 import {isExecutable} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
@@ -42,16 +41,16 @@ import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 import {selectTabStrip} from '../selectors/tab-strip';
 import {activateTab} from './tab-strip';
 
-export function openContextMenu(uid: string, selection: string) {
+export function openContextMenu(uid: string, ...[selection, link]: TerminalMenuArgs) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: UI_CONTEXTMENU_OPEN,
       uid,
       effect() {
         const state = getState();
-        const show = !state.ui.quickEdit;
+        const show = Boolean(link) || !state.ui.quickEdit;
         if (show) {
-          transport.emit('open context menu', selection);
+          transport.emit('open context menu', {selection, ...(link && {link})});
         }
       }
     });
@@ -135,9 +134,11 @@ const findChildSessions = (termGroups: ITermGroups, uid: string): string[] => {
   return childSessions;
 };
 
+type PaneDirection = typeof UI_MOVE_NEXT_PANE | typeof UI_MOVE_PREV_PANE;
+
 // Get the index of the next or previous group,
 // depending on the movement direction:
-const getNeighbourIndex = (groups: string[], uid: string, type: string) => {
+const getNeighbourIndex = (groups: string[], uid: string, type: PaneDirection) => {
   if (type === UI_MOVE_NEXT_PANE) {
     return (groups.indexOf(uid) + 1) % groups.length;
   }
@@ -145,7 +146,7 @@ const getNeighbourIndex = (groups: string[], uid: string, type: string) => {
   return (groups.indexOf(uid) + groups.length - 1) % groups.length;
 };
 
-function moveToNeighbourPane(type: typeof UI_MOVE_NEXT_PANE | typeof UI_MOVE_PREV_PANE) {
+function moveToNeighbourPane(type: PaneDirection) {
   return () => (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type,
@@ -304,29 +305,6 @@ export function enterFullScreen(): HyperActions {
 export function leaveFullScreen(): HyperActions {
   return {
     type: UI_LEAVE_FULLSCREEN
-  };
-}
-
-export function openSSH(parsedUrl: ReturnType<typeof parseUrl>) {
-  return (dispatch: HyperDispatch) => {
-    dispatch({
-      type: UI_OPEN_SSH_URL,
-      effect() {
-        let command = `${parsedUrl.protocol} ${parsedUrl.user ? `${parsedUrl.user}@` : ''}${parsedUrl.resource}`;
-
-        if (parsedUrl.port) command += ` -p ${parsedUrl.port}`;
-
-        command += '\n';
-
-        transport.once('session add', ({uid}) => {
-          transport.once('session data', () => {
-            dispatch(sendSessionData({uid, data: command}));
-          });
-        });
-
-        dispatch(requestSession());
-      }
-    });
   };
 }
 

@@ -1,17 +1,20 @@
 /** @file Tracks WebGL context allocations with strict capacity and LRU eviction. */
 
+// Pool entries have a stable pane identity across transfers.
+type PaneId = string;
+
 export type WebGLContextPoolOptions = Readonly<{
   maxContexts: number;
 }>;
 
 export type WebGLContextFactory<TContext> = () => TContext;
 
-export type WebGLContextDisposer<TContext> = (context: TContext, paneId: string) => void;
+export type WebGLContextDisposer<TContext> = (context: TContext, paneId: PaneId) => void;
 
 export type WebGLAcquireResult<TContext> = Readonly<{
   context: TContext;
   reused: boolean;
-  evictedPaneId: string | null;
+  evictedPaneId: PaneId | null;
   evictedContext: TContext | null;
 }>;
 
@@ -27,7 +30,7 @@ const assertValidMaxContexts = (maxContexts: number) => {
 };
 
 export class WebGLContextPool<TContext> {
-  readonly #entries = new Map<string, WebGLPoolEntry<TContext>>();
+  readonly #entries = new Map<PaneId, WebGLPoolEntry<TContext>>();
   readonly #maxContexts: number;
   #nextTick = 0;
 
@@ -44,16 +47,16 @@ export class WebGLContextPool<TContext> {
     return this.#entries.size;
   }
 
-  has(paneId: string) {
+  has(paneId: PaneId) {
     return this.#entries.has(paneId);
   }
 
-  get(paneId: string) {
+  get(paneId: PaneId) {
     return this.#entries.get(paneId)?.context;
   }
 
   acquire(
-    paneId: string,
+    paneId: PaneId,
     createContext: WebGLContextFactory<TContext>,
     disposeContext?: WebGLContextDisposer<TContext>
   ): WebGLAcquireResult<TContext> {
@@ -68,7 +71,7 @@ export class WebGLContextPool<TContext> {
       };
     }
 
-    let evictedPaneId: string | null = null;
+    let evictedPaneId: PaneId | null = null;
     let evictedContext: TContext | null = null;
 
     if (this.#entries.size >= this.#maxContexts) {
@@ -102,7 +105,7 @@ export class WebGLContextPool<TContext> {
     };
   }
 
-  release(paneId: string, disposeContext?: WebGLContextDisposer<TContext>) {
+  release(paneId: PaneId, disposeContext?: WebGLContextDisposer<TContext>) {
     const entry = this.#entries.get(paneId);
     if (!entry) {
       return;
@@ -113,7 +116,7 @@ export class WebGLContextPool<TContext> {
     return entry.context;
   }
 
-  touch(paneId: string) {
+  touch(paneId: PaneId) {
     const entry = this.#entries.get(paneId);
     if (!entry) {
       return false;
@@ -139,7 +142,7 @@ export class WebGLContextPool<TContext> {
   }
 
   #getLeastRecentlyVisiblePaneId() {
-    let leastRecentlyVisiblePaneId: string | null = null;
+    let leastRecentlyVisiblePaneId: PaneId | null = null;
     let leastRecentlyVisibleTick = Number.POSITIVE_INFINITY;
 
     for (const [paneId, entry] of this.#entries) {

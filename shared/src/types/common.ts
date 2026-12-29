@@ -3,8 +3,7 @@ import type {ExecFileOptions, ExecOptions} from 'node:child_process';
 
 import type {IpcMain, IpcRenderer} from 'electron';
 
-import type parseUrl from 'parse-url';
-
+import type {LinkMenuCommand, LinkTarget} from './links';
 import type {CommandDefinition, CommandId} from './commands';
 import type {configOptions} from './config';
 import type {SettingsIpcCommands} from '../settings/protocol';
@@ -22,7 +21,7 @@ export type TermGroupId = string & {readonly brand: 'TermGroupId'};
 export type RendererUid = string & {readonly brand: 'RendererUid'};
 
 /** Renderer backends supported by runtime telemetry reporting. */
-export type RendererType = 'WebGL' | 'Canvas' | 'DOM';
+export type RendererType = 'WebGL' | 'DOM';
 
 /** Brands a session identifier without changing its runtime string value. */
 // SAFETY: Session identifiers remain strings at runtime; this constructor centralizes the shared brand.
@@ -87,6 +86,7 @@ export type RuntimeFrameTimingMetrics = {
 export type RendererRuntimeMetrics = {
   inputKeydownToSend: RuntimeLatencyMetrics;
   frameTiming: RuntimeFrameTimingMetrics;
+  deferredWebGLRetries?: number;
   reportIntervalMs: number;
   updatedAtMs: number;
 };
@@ -107,7 +107,7 @@ export type MainEvents = {
   maximize: never;
   minimize: never;
   new: sessionExtraOptions;
-  'open context menu': string;
+  'open context menu': {selection: string; link?: LinkTarget};
   'open external': {url: string};
   'open hamburger menu': {x: number; y: number};
   'quit and install': never;
@@ -119,10 +119,10 @@ export type MainEvents = {
 
 /** Events emitted from the privileged process and consumed by the renderer. */
 export type RendererEvents = {
+  'invoke link command': LinkMenuCommand;
   ready: never;
   'add notification': {text: string; url: string | null; dismissable: boolean};
   'update available': {releaseNotes: string; releaseName: string; releaseUrl: string; canInstall: boolean};
-  'open ssh': ReturnType<typeof parseUrl>;
   'open file': {path: string};
   'move jump req': number | 'last';
   'reset fontSize req': never;

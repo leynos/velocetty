@@ -1,0 +1,1697 @@
+{
+  "createdAt": "2026-12-28T19:18:09.758Z",
+  "audit": "Issue 351 three-way Linux terminal and Settings isolation audit",
+  "host": {
+    "platform": "linux",
+    "architecture": "x64",
+    "node": "26.13.0",
+    "xvfbScreen": "2560x1600x24",
+    "requestedCssViewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "appZoomFactor": 1,
+    "deviceScaleFactors": [1],
+    "backend": "X11 under Xvfb; Electron GPU disabled; terminal renderer measured per app"
+  },
+  "staticSettleCondition": "Wait for the real .notification_indicator containing NxM to be removed, then wait 200 ms; no image mask.",
+  "font": {
+    "requestedFont": "DejaVu Sans Mono",
+    "fontPath": "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf",
+    "family": "Adwaita Mono",
+    "style": "Regular",
+    "sha256": "3c1b7072fe32be57cd7a603513e6caf5af498011bbf12372aee5fc790a3762f5"
+  },
+  "artifacts": [
+    {
+      "id": "hyper",
+      "name": "Hyper",
+      "checkoutHead": "2a7bb18259d975f27b30b502af1be7576f6f5656",
+      "artifactBuildSourceCommit": "2a7bb18259d975f27b30b502af1be7576f6f5656",
+      "postBuildSourceChanges": [],
+      "dirtyPaths": [],
+      "executable": "linux-unpacked/hyper",
+      "executableSha256": "157baf03345b38e614ec0f99ed93bf9dfc25bd88d28b68990b72da3885d5feba",
+      "appArchive": "linux-unpacked/resources/app.asar",
+      "appArchiveSha256": "3c98a2e4d5a968c8cdd13f460e1c973bcca425d5f272df02a0503a1f20bdd8d0",
+      "appPackageVersion": "4.0.0-canary.5",
+      "xtermPackageVersion": "5.3.0",
+      "electronPackageVersion": "22.3.25"
+    },
+    {
+      "id": "pre",
+      "name": "Velocetty pre-migration",
+      "checkoutHead": "a86a13ac00d13b29c703f67f4bb0d6064dfd2d23",
+      "artifactBuildSourceCommit": "a86a13ac00d13b29c703f67f4bb0d6064dfd2d23",
+      "postBuildSourceChanges": [],
+      "dirtyPaths": [],
+      "executable": "linux-unpacked/hyper",
+      "executableSha256": "4702fd4a4b2c75a6d34548734476ebfef1a14dde921a8aaf3eb3577cbc31412b",
+      "appArchive": "linux-unpacked/resources/app.asar",
+      "appArchiveSha256": "e7b78d7dfd841ed5364ec5a4b69aef50293e084ed2d96864de51ef7860a0e316",
+      "appPackageVersion": "4.0.0-canary.5",
+      "xtermPackageVersion": "5.3.0",
+      "electronPackageVersion": "40.2.1"
+    },
+    {
+      "id": "current",
+      "name": "Velocetty corrected",
+      "checkoutHead": "90df183d70d32ea35a2b31643cf9c7449522edb5",
+      "artifactBuildSourceCommit": "f209fa1bd05c392441587e47cecee76355d03397",
+      "postBuildSourceChanges": ["docs/execplans/issue-351-hyper-fidelity.md", "docs/users-guide.md"],
+      "dirtyPaths": [],
+      "executable": "linux-unpacked/hyper",
+      "executableSha256": "870b5982c855df1405399efa0d51d83e6e048b3308a84cce4040bc3b052ce9f3",
+      "appArchive": "linux-unpacked/resources/app.asar",
+      "appArchiveSha256": "c66c1775dfaf759babd86d5fc0f7d84f4be61a18f1e360acbc4210f10c9d4859",
+      "appPackageVersion": "4.0.0-canary.5",
+      "xtermPackageVersion": "5.3.0",
+      "electronPackageVersion": "45.2.1"
+    }
+  ],
+  "runs": [
+    {
+      "id": "hyper",
+      "name": "Hyper",
+      "artifactBuildSourceCommit": "2a7bb18259d975f27b30b502af1be7576f6f5656",
+      "checkoutHead": "2a7bb18259d975f27b30b502af1be7576f6f5656",
+      "scaleFactor": 1,
+      "config": {
+        "config": {
+          "shell": "/bin/bash",
+          "shellArgs": ["--noprofile", "--norc"],
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "autoUpdatePlugins": false,
+          "disableAutoUpdates": true
+        },
+        "plugins": [],
+        "localPlugins": []
+      },
+      "font": {
+        "requestedFont": "DejaVu Sans Mono",
+        "fontPath": "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf",
+        "family": "Adwaita Mono",
+        "style": "Regular",
+        "sha256": "3c1b7072fe32be57cd7a603513e6caf5af498011bbf12372aee5fc790a3762f5"
+      },
+      "runtime": {
+        "appVersion": "4.0.0-canary.5",
+        "versions": {
+          "node": "16.17.1",
+          "v8": "10.8.168.25-electron.0",
+          "uv": "1.43.0",
+          "zlib": "1.2.12.1-motley",
+          "brotli": "1.0.9",
+          "ares": "1.18.1",
+          "modules": "110",
+          "nghttp2": "1.47.0",
+          "napi": "8",
+          "llhttp": "6.0.9",
+          "openssl": "1.1.1",
+          "cldr": "41.0",
+          "icu": "71.1",
+          "tz": "2022e",
+          "unicode": "14.0",
+          "electron": "22.3.25",
+          "chrome": "108.0.5359.215"
+        }
+      },
+      "browser": {
+        "bounds": {
+          "x": 50,
+          "y": 50,
+          "width": 540,
+          "height": 380
+        },
+        "zoomFactor": 1,
+        "isVisible": true
+      },
+      "requestedCssViewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "initialBrowserZoom": 1.2,
+      "initialTerminal": {
+        "sameTerminalObject": true,
+        "elementConnected": true,
+        "wrapperRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 764,
+          "top": 35,
+          "right": 1279,
+          "bottom": 799,
+          "left": 1
+        },
+        "screenRect": {
+          "x": 15,
+          "y": 47,
+          "width": 1235,
+          "height": 736,
+          "top": 47,
+          "right": 1250,
+          "bottom": 783,
+          "left": 15
+        },
+        "viewportRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 760,
+          "top": 35,
+          "right": 1279,
+          "bottom": 795,
+          "left": 1
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "",
+          "firstCell": "b",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "bash-5.3$ ",
+          "baseY": 0,
+          "viewportY": 0,
+          "bufferLength": 46
+        },
+        "cellCss": {
+          "width": 13,
+          "height": 16
+        },
+        "scrollbar": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 760,
+          "viewportScrollTop": 0,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1273,
+            "height": 760,
+            "top": 35,
+            "right": 1274,
+            "bottom": 795,
+            "left": 1
+          }
+        },
+        "dpr": 1,
+        "screen": {
+          "width": 1280,
+          "height": 800
+        },
+        "outerWindow": {
+          "width": 540,
+          "height": 380
+        },
+        "cssViewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "visualViewportScale": 1,
+        "renderers": {
+          "canvasElements": 4,
+          "domRows": 0,
+          "selectionElements": 0
+        }
+      },
+      "fixture": {
+        "historyLines": 104,
+        "visibleLines": ["ALPHA first-cell 0123456789", "METRICS rows-columns stable", "SELECTION and scrollbar probe"],
+        "hiddenCursor": true
+      },
+      "terminalMetrics": {
+        "sameTerminalObject": true,
+        "elementConnected": true,
+        "wrapperRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 764,
+          "top": 35,
+          "right": 1279,
+          "bottom": 799,
+          "left": 1
+        },
+        "screenRect": {
+          "x": 15,
+          "y": 47,
+          "width": 1235,
+          "height": 736,
+          "top": 47,
+          "right": 1250,
+          "bottom": 783,
+          "left": 15
+        },
+        "viewportRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 760,
+          "top": 35,
+          "right": 1279,
+          "bottom": 795,
+          "left": 1
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "",
+          "firstCell": "A",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "ALPHA first-cell 0123456789",
+          "baseY": 58,
+          "viewportY": 58,
+          "bufferLength": 104
+        },
+        "cellCss": {
+          "width": 13,
+          "height": 16
+        },
+        "scrollbar": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 1688,
+          "viewportScrollTop": 928,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": -893,
+            "width": 1273,
+            "height": 1688,
+            "top": -893,
+            "right": 1274,
+            "bottom": 795,
+            "left": 1
+          }
+        },
+        "dpr": 1,
+        "screen": {
+          "width": 1280,
+          "height": 800
+        },
+        "outerWindow": {
+          "width": 540,
+          "height": 380
+        },
+        "cssViewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "visualViewportScale": 1,
+        "renderers": {
+          "canvasElements": 4,
+          "domRows": 0,
+          "selectionElements": 0
+        }
+      },
+      "terminalCapture": {
+        "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+        "capture": "hyper-dpr1-terminal.png",
+        "sha256EachOfTwoIdenticalCaptures": "a3302d20115c46d2b0d2f8eeaf788740bc133726b951a987eb99628b0c73e7ab"
+      },
+      "selection": {
+        "value": "ALPHA",
+        "expected": "ALPHA",
+        "matched": true,
+        "metrics": {
+          "sameTerminalObject": true,
+          "elementConnected": true,
+          "wrapperRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 764,
+            "top": 35,
+            "right": 1279,
+            "bottom": 799,
+            "left": 1
+          },
+          "screenRect": {
+            "x": 15,
+            "y": 47,
+            "width": 1235,
+            "height": 736,
+            "top": 47,
+            "right": 1250,
+            "bottom": 783,
+            "left": 15
+          },
+          "viewportRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 760,
+            "top": 35,
+            "right": 1279,
+            "bottom": 795,
+            "left": 1
+          },
+          "terminal": {
+            "cols": 95,
+            "rows": 46,
+            "fontFamily": "DejaVu Sans Mono",
+            "fontSize": 14,
+            "lineHeight": 1,
+            "letterSpacing": 0,
+            "scrollback": 1000,
+            "selection": "ALPHA",
+            "firstCell": "A",
+            "firstCellWidth": 1,
+            "firstVisibleLine": "ALPHA first-cell 0123456789",
+            "baseY": 58,
+            "viewportY": 58,
+            "bufferLength": 104
+          },
+          "cellCss": {
+            "width": 13,
+            "height": 16
+          },
+          "scrollbar": {
+            "viewportClientWidth": 1273,
+            "viewportOffsetWidth": 1278,
+            "viewportClientHeight": 760,
+            "viewportScrollHeight": 1688,
+            "viewportScrollTop": 928,
+            "overflowY": "scroll",
+            "webkitScrollbarWidth": "5px",
+            "scrollAreaRect": {
+              "x": 1,
+              "y": -893,
+              "width": 1273,
+              "height": 1688,
+              "top": -893,
+              "right": 1274,
+              "bottom": 795,
+              "left": 1
+            }
+          },
+          "dpr": 1,
+          "screen": {
+            "width": 1280,
+            "height": 800
+          },
+          "outerWindow": {
+            "width": 540,
+            "height": 380
+          },
+          "cssViewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "visualViewportScale": 1,
+          "renderers": {
+            "canvasElements": 4,
+            "domRows": 0,
+            "selectionElements": 0
+          }
+        },
+        "capture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "hyper-dpr1-selection.png",
+          "sha256EachOfTwoIdenticalCaptures": "3a2abfbe149afdfd9064e6680e78edce132c16034306cb76fc4fbdf08ccf23d2"
+        }
+      },
+      "scrollbar": {
+        "metrics": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 1688,
+          "viewportScrollTop": 0,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1273,
+            "height": 1688,
+            "top": 35,
+            "right": 1274,
+            "bottom": 1723,
+            "left": 1
+          }
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "ALPHA",
+          "firstCell": "H",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "HISTORY-000 0123456789",
+          "baseY": 58,
+          "viewportY": 0,
+          "bufferLength": 104
+        },
+        "hasScrollback": true,
+        "reachedTop": true,
+        "capture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "hyper-dpr1-scroll-top.png",
+          "sha256EachOfTwoIdenticalCaptures": "56cd82ade1a3db2a0354c544f75aa6abb8da3661935b31e0697e5f78c3e696bd"
+        }
+      },
+      "settings": {
+        "applicable": false,
+        "reason": "Hyper reference has no in-app Velocetty Settings surface; no external Preferences command was invoked."
+      },
+      "pageErrors": []
+    },
+    {
+      "id": "pre",
+      "name": "Velocetty pre-migration",
+      "artifactBuildSourceCommit": "a86a13ac00d13b29c703f67f4bb0d6064dfd2d23",
+      "checkoutHead": "a86a13ac00d13b29c703f67f4bb0d6064dfd2d23",
+      "scaleFactor": 1,
+      "config": {
+        "config": {
+          "shell": "/bin/bash",
+          "shellArgs": ["--noprofile", "--norc"],
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "autoUpdatePlugins": false,
+          "disableAutoUpdates": true
+        },
+        "plugins": [],
+        "localPlugins": []
+      },
+      "font": {
+        "requestedFont": "DejaVu Sans Mono",
+        "fontPath": "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf",
+        "family": "Adwaita Mono",
+        "style": "Regular",
+        "sha256": "3c1b7072fe32be57cd7a603513e6caf5af498011bbf12372aee5fc790a3762f5"
+      },
+      "runtime": {
+        "appVersion": "4.0.0-canary.5",
+        "versions": {
+          "node": "24.11.1",
+          "acorn": "8.15.0",
+          "ada": "3.3.0",
+          "amaro": "1.1.4",
+          "ares": "1.34.5",
+          "brotli": "1.0.9",
+          "cjs_module_lexer": "2.1.0",
+          "cldr": "47.0",
+          "icu": "77.1",
+          "llhttp": "9.3.0",
+          "modules": "143",
+          "napi": "10",
+          "nbytes": "0.1.1",
+          "ncrypto": "0.0.1",
+          "nghttp2": "1.66.0",
+          "openssl": "0.0.0",
+          "simdjson": "4.0.7",
+          "simdutf": "7.7.0",
+          "sqlite": "3.50.4",
+          "tz": "2025b",
+          "undici": "7.16.0",
+          "unicode": "16.0",
+          "uv": "1.51.0",
+          "uvwasi": "0.0.23",
+          "v8": "14.4.258.23-electron.0",
+          "zlib": "1.3.1",
+          "zstd": "1.5.8",
+          "electron": "40.2.1",
+          "chrome": "144.0.7559.111"
+        }
+      },
+      "browser": {
+        "bounds": {
+          "x": 50,
+          "y": 50,
+          "width": 540,
+          "height": 380
+        },
+        "zoomFactor": 1,
+        "isVisible": true
+      },
+      "requestedCssViewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "initialBrowserZoom": 1.2,
+      "initialTerminal": {
+        "sameTerminalObject": true,
+        "elementConnected": true,
+        "wrapperRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 764,
+          "top": 35,
+          "right": 1279,
+          "bottom": 799,
+          "left": 1
+        },
+        "screenRect": {
+          "x": 15,
+          "y": 47,
+          "width": 1235,
+          "height": 736,
+          "top": 47,
+          "right": 1250,
+          "bottom": 783,
+          "left": 15
+        },
+        "viewportRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 760,
+          "top": 35,
+          "right": 1279,
+          "bottom": 795,
+          "left": 1
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "",
+          "firstCell": "b",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "bash-5.3$ ",
+          "baseY": 0,
+          "viewportY": 0,
+          "bufferLength": 46
+        },
+        "cellCss": {
+          "width": 13,
+          "height": 16
+        },
+        "scrollbar": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 760,
+          "viewportScrollTop": 0,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1273,
+            "height": 760,
+            "top": 35,
+            "right": 1274,
+            "bottom": 795,
+            "left": 1
+          }
+        },
+        "dpr": 1,
+        "screen": {
+          "width": 1280,
+          "height": 800
+        },
+        "outerWindow": {
+          "width": 540,
+          "height": 380
+        },
+        "cssViewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "visualViewportScale": 1,
+        "renderers": {
+          "canvasElements": 4,
+          "domRows": 0,
+          "selectionElements": 0
+        }
+      },
+      "fixture": {
+        "historyLines": 104,
+        "visibleLines": ["ALPHA first-cell 0123456789", "METRICS rows-columns stable", "SELECTION and scrollbar probe"],
+        "hiddenCursor": true
+      },
+      "terminalMetrics": {
+        "sameTerminalObject": true,
+        "elementConnected": true,
+        "wrapperRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 764,
+          "top": 35,
+          "right": 1279,
+          "bottom": 799,
+          "left": 1
+        },
+        "screenRect": {
+          "x": 15,
+          "y": 47,
+          "width": 1235,
+          "height": 736,
+          "top": 47,
+          "right": 1250,
+          "bottom": 783,
+          "left": 15
+        },
+        "viewportRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 760,
+          "top": 35,
+          "right": 1279,
+          "bottom": 795,
+          "left": 1
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "",
+          "firstCell": "A",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "ALPHA first-cell 0123456789",
+          "baseY": 58,
+          "viewportY": 58,
+          "bufferLength": 104
+        },
+        "cellCss": {
+          "width": 13,
+          "height": 16
+        },
+        "scrollbar": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 1688,
+          "viewportScrollTop": 928,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": -893,
+            "width": 1273,
+            "height": 1688,
+            "top": -893,
+            "right": 1274,
+            "bottom": 795,
+            "left": 1
+          }
+        },
+        "dpr": 1,
+        "screen": {
+          "width": 1280,
+          "height": 800
+        },
+        "outerWindow": {
+          "width": 540,
+          "height": 380
+        },
+        "cssViewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "visualViewportScale": 1,
+        "renderers": {
+          "canvasElements": 4,
+          "domRows": 0,
+          "selectionElements": 0
+        }
+      },
+      "terminalCapture": {
+        "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+        "capture": "pre-dpr1-terminal.png",
+        "sha256EachOfTwoIdenticalCaptures": "b38a91cb6d85175dd14d84c9b39338447f6609cee1f3797f8ea4e8e5c833d32f"
+      },
+      "selection": {
+        "value": "ALPHA",
+        "expected": "ALPHA",
+        "matched": true,
+        "metrics": {
+          "sameTerminalObject": true,
+          "elementConnected": true,
+          "wrapperRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 764,
+            "top": 35,
+            "right": 1279,
+            "bottom": 799,
+            "left": 1
+          },
+          "screenRect": {
+            "x": 15,
+            "y": 47,
+            "width": 1235,
+            "height": 736,
+            "top": 47,
+            "right": 1250,
+            "bottom": 783,
+            "left": 15
+          },
+          "viewportRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 760,
+            "top": 35,
+            "right": 1279,
+            "bottom": 795,
+            "left": 1
+          },
+          "terminal": {
+            "cols": 95,
+            "rows": 46,
+            "fontFamily": "DejaVu Sans Mono",
+            "fontSize": 14,
+            "lineHeight": 1,
+            "letterSpacing": 0,
+            "scrollback": 1000,
+            "selection": "ALPHA",
+            "firstCell": "A",
+            "firstCellWidth": 1,
+            "firstVisibleLine": "ALPHA first-cell 0123456789",
+            "baseY": 58,
+            "viewportY": 58,
+            "bufferLength": 104
+          },
+          "cellCss": {
+            "width": 13,
+            "height": 16
+          },
+          "scrollbar": {
+            "viewportClientWidth": 1273,
+            "viewportOffsetWidth": 1278,
+            "viewportClientHeight": 760,
+            "viewportScrollHeight": 1688,
+            "viewportScrollTop": 928,
+            "overflowY": "scroll",
+            "webkitScrollbarWidth": "5px",
+            "scrollAreaRect": {
+              "x": 1,
+              "y": -893,
+              "width": 1273,
+              "height": 1688,
+              "top": -893,
+              "right": 1274,
+              "bottom": 795,
+              "left": 1
+            }
+          },
+          "dpr": 1,
+          "screen": {
+            "width": 1280,
+            "height": 800
+          },
+          "outerWindow": {
+            "width": 540,
+            "height": 380
+          },
+          "cssViewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "visualViewportScale": 1,
+          "renderers": {
+            "canvasElements": 4,
+            "domRows": 0,
+            "selectionElements": 0
+          }
+        },
+        "capture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "pre-dpr1-selection.png",
+          "sha256EachOfTwoIdenticalCaptures": "79eae5019c74d53897d2ab38928d3e0f6d0a928af67e15c885c0f4e81db2dba3"
+        }
+      },
+      "scrollbar": {
+        "metrics": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 1688,
+          "viewportScrollTop": 0,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1273,
+            "height": 1688,
+            "top": 35,
+            "right": 1274,
+            "bottom": 1723,
+            "left": 1
+          }
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "ALPHA",
+          "firstCell": "H",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "HISTORY-000 0123456789",
+          "baseY": 58,
+          "viewportY": 0,
+          "bufferLength": 104
+        },
+        "hasScrollback": true,
+        "reachedTop": true,
+        "capture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "pre-dpr1-scroll-top.png",
+          "sha256EachOfTwoIdenticalCaptures": "efb301674d9bf9e6835632bd95aa11d6d36d4c114f6732bd1bdefc04efb9cdd4"
+        }
+      },
+      "settings": {
+        "applicable": false,
+        "reason": "Pre-migration Velocetty opens Preferences with openConfig(); it has no in-app Settings tab. No external editor was invoked."
+      },
+      "pageErrors": []
+    },
+    {
+      "id": "current",
+      "name": "Velocetty corrected",
+      "artifactBuildSourceCommit": "f209fa1bd05c392441587e47cecee76355d03397",
+      "checkoutHead": "90df183d70d32ea35a2b31643cf9c7449522edb5",
+      "scaleFactor": 1,
+      "config": {
+        "config": {
+          "shell": "/bin/bash",
+          "shellArgs": ["--noprofile", "--norc"],
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "autoUpdatePlugins": false,
+          "disableAutoUpdates": true
+        },
+        "plugins": [],
+        "localPlugins": []
+      },
+      "font": {
+        "requestedFont": "DejaVu Sans Mono",
+        "fontPath": "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf",
+        "family": "Adwaita Mono",
+        "style": "Regular",
+        "sha256": "3c1b7072fe32be57cd7a603513e6caf5af498011bbf12372aee5fc790a3762f5"
+      },
+      "runtime": {
+        "appVersion": "4.0.0-canary.5",
+        "versions": {
+          "node": "24.22.1",
+          "acorn": "8.18.0",
+          "ada": "4.0.0",
+          "amaro": "1.1.11",
+          "ares": "1.34.9",
+          "brotli": "1.2.0",
+          "cldr": "48.0",
+          "icu": "78.2",
+          "llhttp": "9.4.3",
+          "merve": "1.2.2",
+          "modules": "150",
+          "napi": "10",
+          "nbytes": "0.1.4",
+          "ncrypto": "0.0.1",
+          "nghttp2": "1.70.0",
+          "nghttp3": "",
+          "ngtcp2": "",
+          "openssl": "0.0.0",
+          "simdjson": "4.6.11",
+          "simdutf": "7.7.0",
+          "sqlite": "3.53.4",
+          "tz": "2026e",
+          "undici": "7.30.1",
+          "unicode": "17.0",
+          "uv": "1.52.1",
+          "uvwasi": "0.0.23",
+          "v8": "15.6.75.25-electron.0",
+          "zlib": "1.3.2.1-motley",
+          "zstd": "1.6.0",
+          "electron": "45.2.1",
+          "chrome": "156.0.8078.75"
+        }
+      },
+      "browser": {
+        "bounds": {
+          "x": 50,
+          "y": 50,
+          "width": 540,
+          "height": 380
+        },
+        "zoomFactor": 1,
+        "isVisible": true
+      },
+      "requestedCssViewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "initialBrowserZoom": 1.2,
+      "initialTerminal": {
+        "sameTerminalObject": true,
+        "elementConnected": true,
+        "wrapperRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 764,
+          "top": 35,
+          "right": 1279,
+          "bottom": 799,
+          "left": 1
+        },
+        "screenRect": {
+          "x": 15,
+          "y": 47,
+          "width": 1235,
+          "height": 736,
+          "top": 47,
+          "right": 1250,
+          "bottom": 783,
+          "left": 15
+        },
+        "viewportRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 760,
+          "top": 35,
+          "right": 1279,
+          "bottom": 795,
+          "left": 1
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "",
+          "firstCell": "b",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "bash-5.3$ ",
+          "baseY": 0,
+          "viewportY": 0,
+          "bufferLength": 46
+        },
+        "cellCss": {
+          "width": 13,
+          "height": 16
+        },
+        "scrollbar": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 760,
+          "viewportScrollTop": 0,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1273,
+            "height": 760,
+            "top": 35,
+            "right": 1274,
+            "bottom": 795,
+            "left": 1
+          }
+        },
+        "dpr": 1,
+        "screen": {
+          "width": 1280,
+          "height": 800
+        },
+        "outerWindow": {
+          "width": 540,
+          "height": 380
+        },
+        "cssViewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "visualViewportScale": 1,
+        "renderers": {
+          "canvasElements": 4,
+          "domRows": 0,
+          "selectionElements": 0
+        }
+      },
+      "fixture": {
+        "historyLines": 104,
+        "visibleLines": ["ALPHA first-cell 0123456789", "METRICS rows-columns stable", "SELECTION and scrollbar probe"],
+        "hiddenCursor": true
+      },
+      "terminalMetrics": {
+        "sameTerminalObject": true,
+        "elementConnected": true,
+        "wrapperRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 764,
+          "top": 35,
+          "right": 1279,
+          "bottom": 799,
+          "left": 1
+        },
+        "screenRect": {
+          "x": 15,
+          "y": 47,
+          "width": 1235,
+          "height": 736,
+          "top": 47,
+          "right": 1250,
+          "bottom": 783,
+          "left": 15
+        },
+        "viewportRect": {
+          "x": 1,
+          "y": 35,
+          "width": 1278,
+          "height": 760,
+          "top": 35,
+          "right": 1279,
+          "bottom": 795,
+          "left": 1
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "",
+          "firstCell": "A",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "ALPHA first-cell 0123456789",
+          "baseY": 58,
+          "viewportY": 58,
+          "bufferLength": 104
+        },
+        "cellCss": {
+          "width": 13,
+          "height": 16
+        },
+        "scrollbar": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 1688,
+          "viewportScrollTop": 928,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": -893,
+            "width": 1273,
+            "height": 1688,
+            "top": -893,
+            "right": 1274,
+            "bottom": 795,
+            "left": 1
+          }
+        },
+        "dpr": 1,
+        "screen": {
+          "width": 1280,
+          "height": 800
+        },
+        "outerWindow": {
+          "width": 540,
+          "height": 380
+        },
+        "cssViewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "visualViewportScale": 1,
+        "renderers": {
+          "canvasElements": 4,
+          "domRows": 0,
+          "selectionElements": 0
+        }
+      },
+      "terminalCapture": {
+        "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+        "capture": "current-dpr1-terminal.png",
+        "sha256EachOfTwoIdenticalCaptures": "a3c0ff55753e083d6cfbcd86e31cdd04c85b3f3f3beba988dbb2962c922a3905"
+      },
+      "selection": {
+        "value": "ALPHA",
+        "expected": "ALPHA",
+        "matched": true,
+        "metrics": {
+          "sameTerminalObject": true,
+          "elementConnected": true,
+          "wrapperRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 764,
+            "top": 35,
+            "right": 1279,
+            "bottom": 799,
+            "left": 1
+          },
+          "screenRect": {
+            "x": 15,
+            "y": 47,
+            "width": 1235,
+            "height": 736,
+            "top": 47,
+            "right": 1250,
+            "bottom": 783,
+            "left": 15
+          },
+          "viewportRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 760,
+            "top": 35,
+            "right": 1279,
+            "bottom": 795,
+            "left": 1
+          },
+          "terminal": {
+            "cols": 95,
+            "rows": 46,
+            "fontFamily": "DejaVu Sans Mono",
+            "fontSize": 14,
+            "lineHeight": 1,
+            "letterSpacing": 0,
+            "scrollback": 1000,
+            "selection": "ALPHA",
+            "firstCell": "A",
+            "firstCellWidth": 1,
+            "firstVisibleLine": "ALPHA first-cell 0123456789",
+            "baseY": 58,
+            "viewportY": 58,
+            "bufferLength": 104
+          },
+          "cellCss": {
+            "width": 13,
+            "height": 16
+          },
+          "scrollbar": {
+            "viewportClientWidth": 1273,
+            "viewportOffsetWidth": 1278,
+            "viewportClientHeight": 760,
+            "viewportScrollHeight": 1688,
+            "viewportScrollTop": 928,
+            "overflowY": "scroll",
+            "webkitScrollbarWidth": "5px",
+            "scrollAreaRect": {
+              "x": 1,
+              "y": -893,
+              "width": 1273,
+              "height": 1688,
+              "top": -893,
+              "right": 1274,
+              "bottom": 795,
+              "left": 1
+            }
+          },
+          "dpr": 1,
+          "screen": {
+            "width": 1280,
+            "height": 800
+          },
+          "outerWindow": {
+            "width": 540,
+            "height": 380
+          },
+          "cssViewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "visualViewportScale": 1,
+          "renderers": {
+            "canvasElements": 4,
+            "domRows": 0,
+            "selectionElements": 0
+          }
+        },
+        "capture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "current-dpr1-selection.png",
+          "sha256EachOfTwoIdenticalCaptures": "037d281b896fa78714ac8d8cbfa3c1ece7b2172c89af727f994739b6cddf8c0f"
+        }
+      },
+      "scrollbar": {
+        "metrics": {
+          "viewportClientWidth": 1273,
+          "viewportOffsetWidth": 1278,
+          "viewportClientHeight": 760,
+          "viewportScrollHeight": 1688,
+          "viewportScrollTop": 0,
+          "overflowY": "scroll",
+          "webkitScrollbarWidth": "5px",
+          "scrollAreaRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1273,
+            "height": 1688,
+            "top": 35,
+            "right": 1274,
+            "bottom": 1723,
+            "left": 1
+          }
+        },
+        "terminal": {
+          "cols": 95,
+          "rows": 46,
+          "fontFamily": "DejaVu Sans Mono",
+          "fontSize": 14,
+          "lineHeight": 1,
+          "letterSpacing": 0,
+          "scrollback": 1000,
+          "selection": "ALPHA",
+          "firstCell": "H",
+          "firstCellWidth": 1,
+          "firstVisibleLine": "HISTORY-000 0123456789",
+          "baseY": 58,
+          "viewportY": 0,
+          "bufferLength": 104
+        },
+        "hasScrollback": true,
+        "reachedTop": true,
+        "capture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "current-dpr1-scroll-top.png",
+          "sha256EachOfTwoIdenticalCaptures": "3fefb4b6eb089ef1073b08ce3ce1e58e459ec602e37035342b40a5acee928754"
+        }
+      },
+      "settings": {
+        "applicable": true,
+        "activation": {
+          "searchFocused": true
+        },
+        "before": {
+          "sameTerminalObject": true,
+          "elementConnected": true,
+          "wrapperRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 764,
+            "top": 35,
+            "right": 1279,
+            "bottom": 799,
+            "left": 1
+          },
+          "screenRect": {
+            "x": 15,
+            "y": 47,
+            "width": 1235,
+            "height": 736,
+            "top": 47,
+            "right": 1250,
+            "bottom": 783,
+            "left": 15
+          },
+          "viewportRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 760,
+            "top": 35,
+            "right": 1279,
+            "bottom": 795,
+            "left": 1
+          },
+          "terminal": {
+            "cols": 95,
+            "rows": 46,
+            "fontFamily": "DejaVu Sans Mono",
+            "fontSize": 14,
+            "lineHeight": 1,
+            "letterSpacing": 0,
+            "scrollback": 1000,
+            "selection": "ALPHA",
+            "firstCell": "A",
+            "firstCellWidth": 1,
+            "firstVisibleLine": "ALPHA first-cell 0123456789",
+            "baseY": 58,
+            "viewportY": 58,
+            "bufferLength": 104
+          },
+          "cellCss": {
+            "width": 13,
+            "height": 16
+          },
+          "scrollbar": {
+            "viewportClientWidth": 1273,
+            "viewportOffsetWidth": 1278,
+            "viewportClientHeight": 760,
+            "viewportScrollHeight": 1688,
+            "viewportScrollTop": 928,
+            "overflowY": "scroll",
+            "webkitScrollbarWidth": "5px",
+            "scrollAreaRect": {
+              "x": 1,
+              "y": -893,
+              "width": 1273,
+              "height": 1688,
+              "top": -893,
+              "right": 1274,
+              "bottom": 795,
+              "left": 1
+            }
+          },
+          "dpr": 1,
+          "screen": {
+            "width": 1280,
+            "height": 800
+          },
+          "outerWindow": {
+            "width": 540,
+            "height": 380
+          },
+          "cssViewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "visualViewportScale": 1,
+          "renderers": {
+            "canvasElements": 4,
+            "domRows": 0,
+            "selectionElements": 0
+          }
+        },
+        "during": {
+          "settingsVisible": true,
+          "searchFocused": true,
+          "mountedTerminalFound": true,
+          "sameTerminalObject": true,
+          "elementConnected": true,
+          "terminalOpacity": "0",
+          "cols": 95,
+          "rows": 46,
+          "baseY": 58,
+          "viewportY": 58,
+          "selection": "ALPHA",
+          "firstVisibleLine": "ALPHA first-cell 0123456789",
+          "screenRect": {
+            "x": -159969,
+            "y": 47,
+            "width": 1235,
+            "height": 736
+          },
+          "settingsSearchRect": {
+            "x": 25,
+            "y": 101,
+            "width": 1225,
+            "height": 42
+          },
+          "settingsTab": {
+            "rect": {
+              "x": 617.5,
+              "y": 35,
+              "width": 616.5,
+              "height": 34
+            },
+            "className": "l E"
+          }
+        },
+        "after": {
+          "sameTerminalObject": true,
+          "elementConnected": true,
+          "wrapperRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 764,
+            "top": 35,
+            "right": 1279,
+            "bottom": 799,
+            "left": 1
+          },
+          "screenRect": {
+            "x": 15,
+            "y": 47,
+            "width": 1235,
+            "height": 736,
+            "top": 47,
+            "right": 1250,
+            "bottom": 783,
+            "left": 15
+          },
+          "viewportRect": {
+            "x": 1,
+            "y": 35,
+            "width": 1278,
+            "height": 760,
+            "top": 35,
+            "right": 1279,
+            "bottom": 795,
+            "left": 1
+          },
+          "terminal": {
+            "cols": 95,
+            "rows": 46,
+            "fontFamily": "DejaVu Sans Mono",
+            "fontSize": 14,
+            "lineHeight": 1,
+            "letterSpacing": 0,
+            "scrollback": 1000,
+            "selection": "ALPHA",
+            "firstCell": "A",
+            "firstCellWidth": 1,
+            "firstVisibleLine": "ALPHA first-cell 0123456789",
+            "baseY": 58,
+            "viewportY": 58,
+            "bufferLength": 104
+          },
+          "cellCss": {
+            "width": 13,
+            "height": 16
+          },
+          "scrollbar": {
+            "viewportClientWidth": 1273,
+            "viewportOffsetWidth": 1278,
+            "viewportClientHeight": 760,
+            "viewportScrollHeight": 1688,
+            "viewportScrollTop": 928,
+            "overflowY": "scroll",
+            "webkitScrollbarWidth": "5px",
+            "scrollAreaRect": {
+              "x": 1,
+              "y": -893,
+              "width": 1273,
+              "height": 1688,
+              "top": -893,
+              "right": 1274,
+              "bottom": 795,
+              "left": 1
+            }
+          },
+          "dpr": 1,
+          "screen": {
+            "width": 1280,
+            "height": 800
+          },
+          "outerWindow": {
+            "width": 540,
+            "height": 380
+          },
+          "cssViewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "visualViewportScale": 1,
+          "renderers": {
+            "canvasElements": 4,
+            "domRows": 0,
+            "selectionElements": 0
+          }
+        },
+        "settingsCapture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "current-dpr1-settings-active.png",
+          "sha256EachOfTwoIdenticalCaptures": "39bc8a0ad9afadf8a26eb44958f1c0691939558674fa07374c06a58ea1db6e4c"
+        },
+        "returnCapture": {
+          "repeatability": "stable: 1280x800; differing_pixels=0; cursor_exclusion=none",
+          "capture": "current-dpr1-settings-return.png",
+          "sha256EachOfTwoIdenticalCaptures": "35e0cc1ea5532db6a63bc7e38f9b4db9f8112c316cb678b18986b3a85d9db34a"
+        },
+        "stableGridAfterReturn": true,
+        "sameFirstVisibleLineAfterReturn": true,
+        "sameSelectionAfterReturn": true
+      },
+      "pageErrors": []
+    }
+  ],
+  "pixelComparisons": {
+    "method": "Exact RGB comparison; no masks or tolerance",
+    "comparisons": [
+      {
+        "state": "terminal",
+        "left": "hyper",
+        "right": "pre",
+        "fullViewport": {
+          "differentPixels": 2953,
+          "bounds": [15, 12, 1265, 95]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 2713,
+          "bounds": [0, 2, 372, 48]
+        }
+      },
+      {
+        "state": "terminal",
+        "left": "hyper",
+        "right": "current",
+        "fullViewport": {
+          "differentPixels": 3022,
+          "bounds": [15, 12, 1265, 95]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 2713,
+          "bounds": [0, 2, 372, 48]
+        }
+      },
+      {
+        "state": "terminal",
+        "left": "pre",
+        "right": "current",
+        "fullViewport": {
+          "differentPixels": 253,
+          "bounds": [625, 12, 1225, 26]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 0,
+          "bounds": null
+        }
+      },
+      {
+        "state": "selection",
+        "left": "hyper",
+        "right": "pre",
+        "fullViewport": {
+          "differentPixels": 2951,
+          "bounds": [15, 12, 1265, 95]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 2711,
+          "bounds": [0, 2, 372, 48]
+        }
+      },
+      {
+        "state": "selection",
+        "left": "hyper",
+        "right": "current",
+        "fullViewport": {
+          "differentPixels": 3020,
+          "bounds": [15, 12, 1265, 95]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 2711,
+          "bounds": [0, 2, 372, 48]
+        }
+      },
+      {
+        "state": "selection",
+        "left": "pre",
+        "right": "current",
+        "fullViewport": {
+          "differentPixels": 253,
+          "bounds": [625, 12, 1225, 26]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 0,
+          "bounds": null
+        }
+      },
+      {
+        "state": "scroll-top",
+        "left": "hyper",
+        "right": "pre",
+        "fullViewport": {
+          "differentPixels": 37768,
+          "bounds": [15, 12, 1265, 780]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 37528,
+          "bounds": [1, 3, 281, 733]
+        }
+      },
+      {
+        "state": "scroll-top",
+        "left": "hyper",
+        "right": "current",
+        "fullViewport": {
+          "differentPixels": 37837,
+          "bounds": [15, 12, 1265, 780]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 37528,
+          "bounds": [1, 3, 281, 733]
+        }
+      },
+      {
+        "state": "scroll-top",
+        "left": "pre",
+        "right": "current",
+        "fullViewport": {
+          "differentPixels": 253,
+          "bounds": [625, 12, 1225, 26]
+        },
+        "terminalScreen": {
+          "crop": [15, 47, 1250, 783],
+          "differentPixels": 0,
+          "bounds": null
+        }
+      }
+    ]
+  },
+  "scope": "Linux software rendering. Playwright emulated a 1280 x 800 CSS viewport in a 540 x 380 window. Requested DejaVu Sans Mono, fontconfig matched Adwaita Mono. No claim of hardware, native high DPI or macOS validation.",
+  "sourceMeasurementsSha256": "28b1f80fbf0bcd20ee8723f2b89e59b7fe3a2f7ef89a1209d280868bff06fee0"
+}

@@ -1,0 +1,64 @@
+/** @file Measure a single Linux application launch. Example: bun test/replay/hidpi/run.ts "$REPORT" default dom */
+import {waitForCondition} from '../../e2e/terminal-restore-probe';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {assertControlRejected} from './report';
+import {measure} from './measure';
+import {decodeInApp} from './codec';
+import {digest} from './raster';
+import type {ElectronApplication} from 'playwright';
+import {_electron} from 'playwright';
+import {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
+import {configuration, launch} from './launch';
+import {lookup} from './xprop';
+import xterm from '../../../node_modules/@xterm/xterm/package.json';
+
+const config = configuration(process.argv.slice(2), process.env);
+const {directory} = config;
+const save = (name: string, data: Buffer | string) => writeFile(path.join(directory, name), data, {flag: 'wx'});
+const saveJson = (name: string, data: unknown) => save(name, JSON.stringify(data, null, 2));
+
+async function targetHostWindow(app: ElectronApplication) {
+  // Target only this disposable window when capturing from the host.
+  const title = `Velocetty-HiDPI-${app.process().pid}`;
+  await app.evaluate(({BrowserWindow}, label) => BrowserWindow.getAllWindows()[0].setTitle(label), title);
+  return title;
+}
+
+async function requestHostCapture(app: ElectronApplication) {
+  if (!config.hostCapture) return null;
+  const title = await targetHostWindow(app);
+  await saveJson('ready.json', {pid: app.process().pid, title, logical: [800, 400]});
+  const file = Bun.file(path.join(directory, 'host.png'));
+  await waitForCondition(() => file.exists(), 90_000, 'Host capture timed out');
+  return readHostCapture(app);
+}
+
+async function readHostCapture(app: ElectronApplication) {
+  const png = await readFile(path.join(directory, 'host.png'));
+  const {width, height} = await decodeInApp(app, png);
+  return {width, height, sha256: digest(png)};
+}
+
+async function loadReference(folder: string) {
+  const info: unknown = JSON.parse(await readFile(path.join(folder, 'report.json'), 'utf8'));
+  const bytes = await readFile(path.join(folder, 'app-0.png'));
+  return {info, bytes};
+}
+
+await mkdir(directory);
+await launch(
+  config,
+  {launch: (options) => _electron.launch(options), createProfile: createIsolatedE2EEnvironment},
+  async (app, home, trial) => {
+    const report = await measure(app, home, trial, {
+      lookup,
+      save,
+      loadReference,
+      requestHostCapture,
+      xtermVersion: xterm.version
+    });
+    console.log(JSON.stringify(report));
+    assertControlRejected(report);
+  }
+);

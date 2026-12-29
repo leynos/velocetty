@@ -7,7 +7,7 @@
 import {z} from 'zod';
 
 import type {ZodType} from 'zod';
-import type {FontWeight} from 'xterm';
+import type {FontWeight} from '@xterm/xterm';
 import type {IpcCommands} from '@shared/types/common';
 import {CURSOR_STYLE_CONFIG_KEY} from '@shared/types/config';
 
@@ -98,6 +98,7 @@ const profileConfigSchema = z
     shellArgs: z.array(z.string()),
     showHamburgerMenu: z.union([z.boolean(), z.literal('')]),
     showWindowControls: z.union([z.boolean(), z.literal('left'), z.literal('')]),
+    verticalTabs: z.boolean(),
     termCSS: z.string(),
     uiFontFamily: z.string().optional(),
     webGLRenderer: z.boolean(),

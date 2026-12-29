@@ -4,8 +4,9 @@ import {v4 as uuidv4} from 'uuid';
 
 import {SESSION_ADD, SESSION_SET_ACTIVE} from '@shared/constants/sessions';
 import type {SessionAddAction} from '@shared/constants/sessions';
-import {TERM_GROUP_EXIT, TERM_GROUP_RESIZE} from '@shared/constants/term-groups';
+import {TERM_GROUP_EXIT, TERM_GROUP_RESIZE, TERM_GROUP_REORDER} from '@shared/constants/term-groups';
 import type {ITermGroup, ITermState, ITermGroups, ITermGroupReducer, Mutable} from '../../typings/hyper';
+import {moveTabUid} from '@shared/tabs/reorder';
 import {decorateTermGroupsReducer} from '../utils/plugins';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 
@@ -246,6 +247,20 @@ const resizeGroup = (state: ITermState, uid: string, sizes: number[]) => {
   return state.setIn(['termGroups', uid, 'sizes'], sizes);
 };
 
+/** Reorders root keys only; pane groups and their identity remain untouched. */
+const reorderRootGroups = (state: ITermState, sourceUid: string, targetUid: string, position: 'before' | 'after') => {
+  const keys = Object.keys(state.termGroups);
+  const isRoot = (uid: string) => state.termGroups[uid]?.parentUid === null;
+  const rootUids = keys.filter((uid) => isRoot(uid));
+  const moved = moveTabUid(rootUids, sourceUid, targetUid, position);
+  if (moved === rootUids) return state;
+
+  let rootIndex = 0;
+  const reorderedKeys = keys.map((uid) => (isRoot(uid) ? moved[rootIndex++] : uid));
+  const reorderedGroups = Object.fromEntries(reorderedKeys.map((uid) => [uid, state.termGroups[uid]]));
+  return state.set('termGroups', reorderedGroups);
+};
+
 const reducer: ITermGroupReducer = (state = initialState, action) => {
   switch (action.type) {
     case SESSION_ADD: {
@@ -270,6 +285,9 @@ const reducer: ITermGroupReducer = (state = initialState, action) => {
     }
     case TERM_GROUP_RESIZE: {
       return resizeGroup(state, action.uid, action.sizes);
+    }
+    case TERM_GROUP_REORDER: {
+      return reorderRootGroups(state, action.sourceUid, action.targetUid, action.position);
     }
     case TERM_GROUP_EXIT: {
       return removeGroup(state, action.uid);

@@ -1,4 +1,9 @@
-/** @file Command registry and validation helpers for renderer command dispatch. */
+/**
+ * @file Build and expose the renderer command registry and validation helpers.
+ * The dispatcher composition receives `rendererCommandRegistry` as an
+ * explicit registration and lookup port; consumers that need only CRUD use
+ * the narrower `commandRegistry` API.
+ */
 import type {RendererCommandTransport} from '@shared/types/transport';
 import type {CloseSearchAction} from './commands/search-close';
 import {
@@ -242,6 +247,9 @@ const commandRegistryModule = createCommandRegistryModule({
     }
   }
 });
+
+/** Runtime registry port passed explicitly to the renderer dispatcher composition. */
+export const rendererCommandRegistry = commandRegistryModule;
 
 /** Core CRUD and validation API. */
 export const {validateArgs, validateResult, register, update, remove, get, list, has} = commandRegistryModule;

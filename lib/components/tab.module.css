@@ -2,6 +2,8 @@
  * @file Tab shell styles including active/inactive visual states, separators,
  * activity and title overflow styling, and row/column text composition helpers.
  */
+@reference "tailwindcss";
+
 .tabTab {
   @apply relative grow list-none border-b border-l border-solid;
   color: var(--tab-fg);

@@ -1,0 +1,165 @@
+/** @file Buffer desktop activations through explicit window-creation states.
+ * desktop-opens uses createOpenQueue to bind window-activation to pending requests. WindowCreationResult
+ * describes creation attempts and OpenRouteResult reports delivery to desktop-activation.
+ */
+import type {SshDestination} from './utils/ssh-address';
+
+type Open<Handle> = (window: Handle) => void;
+type SessionPort = {launch: (request: SshDestination) => void; failed: () => void};
+type Target<Handle> = {waiting?: Open<Handle>[]; sessions: SessionPort};
+
+export type WindowCreationResult =
+  | Readonly<{kind: 'created'}>
+  | Readonly<{kind: 'not-ready'}>
+  | Readonly<{kind: 'unavailable'}>
+  | Readonly<{kind: 'failed'; error: unknown}>;
+
+export type OpenRouteResult =
+  | Readonly<{kind: 'delivered'}>
+  | Readonly<{kind: 'queued'; phase: 'startup' | 'awaiting-document'; count: number}>
+  | Readonly<{kind: 'window-created'}>
+  | Readonly<{
+      kind: 'failed';
+      reason:
+        | 'window-creation-unavailable'
+        | 'window-creation-failed'
+        | 'window-target-unregistered'
+        | 'activation-delivery-failed';
+      error?: unknown;
+    }>;
+
+export type OpenQueueDiagnostics = Readonly<{
+  deliveryFailed: (failure: Extract<OpenRouteResult, {kind: 'failed'}>) => void;
+  measureLaunch: (command: () => void) => void;
+  failed: (error: unknown) => void;
+  queued: (count: number) => void;
+  delivered: (count: number) => void;
+}>;
+
+export type OpenQueueDependencies<Handle> = Readonly<{
+  getLastFocusedWindow: () => Handle | null;
+  createWindow: (open: Open<Handle>) => WindowCreationResult;
+  diagnostics: OpenQueueDiagnostics;
+}>;
+
+function invoke<Handle>(open: Open<Handle>, window: Handle): OpenRouteResult {
+  try {
+    open(window);
+    return {kind: 'delivered'};
+  } catch (error) {
+    return {kind: 'failed', reason: 'activation-delivery-failed', error};
+  }
+}
+
+/** Example: an early request returns `queued/startup` until a window is available. */
+export function createOpenQueue<Handle extends object>({
+  getLastFocusedWindow,
+  createWindow,
+  diagnostics
+}: OpenQueueDependencies<Handle>) {
+  const cold: Open<Handle>[] = [];
+  const targets = new WeakMap<Handle, Target<Handle>>();
+
+  function targetFor(window: Handle) {
+    return targets.get(window);
+  }
+
+  function enqueueCold(open: Open<Handle>): OpenRouteResult {
+    cold.push(open);
+    diagnostics.queued(cold.length);
+    return {kind: 'queued', phase: 'startup', count: cold.length};
+  }
+
+  function createForOpen(open: Open<Handle>): OpenRouteResult {
+    let result: WindowCreationResult;
+    try {
+      result = createWindow(open);
+    } catch (error) {
+      return {kind: 'failed', reason: 'window-creation-failed', error};
+    }
+    switch (result.kind) {
+      case 'created': {
+        return {kind: 'window-created'};
+      }
+      case 'not-ready': {
+        return enqueueCold(open);
+      }
+      case 'unavailable': {
+        return {kind: 'failed', reason: 'window-creation-unavailable'};
+      }
+      case 'failed': {
+        return {kind: 'failed', reason: 'window-creation-failed', error: result.error};
+      }
+    }
+  }
+
+  function deliver(open: Open<Handle>, window: Handle): OpenRouteResult {
+    const target = targetFor(window);
+    if (!target) return {kind: 'failed', reason: 'window-target-unregistered'};
+    if (target.waiting) {
+      target.waiting.push(open);
+      diagnostics.queued(target.waiting.length);
+      return {kind: 'queued', phase: 'awaiting-document', count: target.waiting.length};
+    }
+    return invoke(open, window);
+  }
+
+  function route(open: Open<Handle>): OpenRouteResult {
+    const window = getLastFocusedWindow();
+    return window ? deliver(open, window) : createForOpen(open);
+  }
+
+  function ssh(request: SshDestination): OpenRouteResult {
+    return route((window) => {
+      const target = targetFor(window);
+      if (!target) throw new Error('Desktop target was not registered');
+      const launch = () => {
+        try {
+          target.sessions.launch(request);
+        } catch (error) {
+          diagnostics.failed(error);
+          target.sessions.failed();
+        }
+      };
+      diagnostics.measureLaunch(launch);
+    });
+  }
+
+  function drainCold(initial: Open<Handle> | undefined, defaultSession: Open<Handle>) {
+    if (cold.length === 0) return [initial ?? defaultSession];
+    const queued = cold.splice(0);
+    diagnostics.delivered(queued.length);
+    if (initial) queued.push(initial);
+    return queued;
+  }
+
+  function bind(
+    window: Handle,
+    sessions: SessionPort,
+    initial: Open<Handle> | undefined,
+    defaultSession: Open<Handle>
+  ) {
+    const target: Target<Handle> = {waiting: [], sessions};
+    targets.set(window, target);
+    let next = initial;
+    return () => {
+      const first = drainCold(next, defaultSession);
+      next = undefined;
+      const waiting = target.waiting ?? [];
+      target.waiting = undefined;
+      for (const open of [...first, ...waiting]) {
+        const result = invoke(open, window);
+        if (result.kind === 'failed') diagnostics.deliveryFailed(result);
+      }
+    };
+  }
+
+  function awaitDocument(window: Handle) {
+    const target = targetFor(window);
+    if (target) target.waiting ??= [];
+  }
+
+  return {bind, route, ssh, awaitDocument};
+}
+
+export type OpenQueue<Handle extends object> = ReturnType<typeof createOpenQueue<Handle>>;

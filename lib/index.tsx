@@ -3,12 +3,15 @@
  *
  * Mounts the Redux store and the application container, then starts the
  * renderer bootstrap with the action groups it dispatches. Start-up order is
- * load-config, then transport and plugin wiring, then first render.
+ * load-config, then transport and plugin wiring, then first render. This
+ * composition root supplies the platform to anchor binding and the link
+ * command registrations to the dispatcher that consumes them.
  */
 import './v8-snapshot-util';
 import './tailwind.css';
 import {webFrame} from 'electron';
 import {asSessionId} from '@shared/types/common';
+import {asCommandId} from '@shared/types/commands';
 
 import {OutputRegistry} from './utils/output-registry';
 import {OutputWriteDiagnostics} from './utils/output-write-diagnostics';
@@ -36,10 +39,13 @@ import * as uiActions from './actions/ui';
 import * as updaterActions from './actions/updater';
 import {startRendererApplication} from './bootstrap/renderer-bootstrap';
 import {composeRendererDispatcher} from './command-dispatch/compose';
+import {createLinkCommandHandlers, linkCommandDefinitions} from './commands/links';
+import {rendererCommandRegistry} from './command-registry';
 import {CommandDispatcherProvider} from './command-dispatch/inbound/command-dispatcher-provider';
 import HyperContainer from './containers/hyper';
 import rpc from './rpc';
 import {transport} from './transport';
+import {bindAnchorLinks} from './utils/anchor-link-activation';
 import configureStore from './store/configure-store';
 import * as settingsTabActions from './actions/tab-strip';
 import * as config from './utils/config';
@@ -81,7 +87,7 @@ const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
   );
 };
 
-const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
+const startRenderer = (environment: OutputDiagnosticsEnvironment, platform: NodeJS.Platform) => {
   const writeDiagnostics = new OutputWriteDiagnostics({
     now: () => performance.now(),
     warn: (event) => console.warn('[terminal-output]', event)
@@ -121,9 +127,19 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
       }),
     getBase64FileData,
     mountApp: (store) => {
+      const handlers = createLinkCommandHandlers({
+        open: (url) => transport.emit('open external', {url}),
+        copy: (text) => transport.invoke('clipboard.writeText', text)
+      });
+      const commandRegistrations = linkCommandDefinitions.map((definition) => ({
+        definition,
+        handler: handlers.get(definition.id)
+      }));
       // One dispatcher for the whole renderer: keybindings, UI controls, and
       // plugins all reach commands through this bundle.
       const bundle = composeRendererDispatcher({
+        registry: rendererCommandRegistry,
+        commandRegistrations,
         dispatch: store.dispatch,
         emitHostCommand: (id) => transport.emit('command', id),
         getMousetrap: memoiseMousetrap,
@@ -133,6 +149,21 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
             store.dispatch(settingsTabActions.closeSettingsTab());
           }
         }
+      });
+
+      const disposeLinks = bindAnchorLinks({
+        document,
+        isMac: platform === 'darwin',
+        invoke: (command, source) =>
+          bundle.dispatcher.invoke({id: asCommandId(command.id), args: command.args, source}, undefined, {
+            triggerEvent: undefined
+          }),
+        subscribe: (handle) => {
+          transport.on('invoke link command', handle);
+          return () => transport.off('invoke link command', handle);
+        },
+        menu: (link, selection) => transport.emit('open context menu', {selection, link}),
+        notify: () => store.dispatch(addNotificationMessage({text: 'Unable to complete link action'}))
       });
 
       const root = createRoot(mountElement);
@@ -146,9 +177,14 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
         </Provider>
       );
 
-      return root;
+      return {
+        unmount: () => {
+          disposeLinks();
+          root.unmount();
+        }
+      };
     },
-    platform: process.platform,
+    platform,
     plugins,
     rpc,
     transport,
@@ -156,4 +192,4 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
     windowObject: globalThis
   });
 };
-startRenderer(process.env);
+startRenderer(process.env, process.platform);

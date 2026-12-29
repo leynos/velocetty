@@ -52,6 +52,14 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 ## CSS modules conventions
 
+- `lib/containers/hyper.tsx` sets `--notification-font` on `#hyper` from
+  `uiFontFamily`. In `lib/components/notifications.module.css`, use
+  `var(--notification-font, inherit)` for the indicator so it follows the
+  configured interface font.
+- `sharesTerminalTitleRow(tabs, onMac)` takes the ordered tab descriptors and
+  a macOS flag. With one active terminal and Settings open, Linux and Windows
+  share the title row between the tabs and window controls. Keep the first
+  terminal row clickable without resizing the terminal when switching tabs.
 - Import local classes with typed CSS modules from component directories:
   `import * as styles from './<name>.module.css';`
 - Use `styles.<className>` through `className={styles.value}` and keep dynamic
@@ -59,13 +67,19 @@ build leg without changing the product's cross-platform toolchain matrix.
   unrelated modules.
 - Prefer static imports for `.module.css` inside the renderer pipeline, and
   keep them co-located with the component that owns the styles.
-- For PostCSS + Tailwind + daisyUI integration, keep Tailwind entrypoints in
-  `tailwind.config.ts` and preserve existing variable pipelines in `tokens/` and
-  `src/` style exports where still used.
+- Keep the Tailwind v4 entry point in `lib/tailwind.css`. Its
+  `@import "tailwindcss";` loads the framework. The build reads
+  `postcss.config.mjs` to load `@tailwindcss/postcss`.
 - In esbuild, keep renderer loaders split between
   `'.module.css': 'local-css'` and `'.css': 'css'`, and ensure `plugins`
   compose PostCSS transforms before CSS module scoping so shared token imports
-  remain stable.
+  remain stable. The renderer build awaits the PostCSS handler and restores
+  `local-css` after it transforms a CSS Module; otherwise the generated class
+  map disappears from JavaScript imports.
+- Tailwind v4 runs through `@tailwindcss/postcss`. A CSS Module using `@apply`
+  must begin with `@reference "tailwindcss";` so Tailwind can resolve utility
+  definitions without emitting a second global stylesheet. Check the emitted
+  `dist/app/renderer/bundle.css` for unresolved at-rules before packaging.
 - Preserve legacy global selectors only when an upstream plugin path depends on
   them, such as `:global(.tabs_list)` in `tabs.module.css`; document every new
   compatibility class at usage site.
@@ -202,6 +216,10 @@ Roadmap item `4.1.1` makes `lib/command-dispatch/` the renderer's only path
 from an invocation to a command handler. Follow these rules when adding or
 changing commands:
 
+- Pass commands contributed by a composition root through
+  `commandRegistrations`. The dispatcher registers them on the injected
+  `registry` before building its catalogue. Supply an isolated registry in
+  tests.
 - Register the command through `register` in `lib/command-registry.ts`, or
   through a plugin's `registerCommands`, with a stable identifier,
   `metadata.title`, `kind`, and the argument and result schemas it needs. The
@@ -671,6 +689,59 @@ The following features are explicitly deferred:
   `docs/tracking-issues.md`.
 - **Workspace-level overrides**: Will be implemented in a future milestone.
 
+## Terminal link activation
+
+`createWebLinkHandler` in `lib/utils/web-link.ts` checks the live modifier for
+both plain URLs and OSC 8 links. A non-empty modifier must be held. The cached
+terminal receives a fresh handler on remount.
+
+In `app/ui/window.ts`, `terminalLinks` from `app/utils/terminal-links.ts` binds
+the `open external` listener. It calls `webUrl` in `app/utils/web-url.ts` to
+allow only canonical HTTP and HTTPS destinations without control characters.
+The window denies every renderer popup. `registerWindowDrops` from
+`app/ui/window-drops.ts` owns `will-navigate` file and web URL forwarding to
+session input. Keeping the navigation path separate prevents the browser
+handoff and popup policy from acquiring the unrelated file-drop dependency.
+Diagnostics use fixed categories and omit destinations and error text.
+
+The renderer sends `open context menu` to the main window listener with
+`{selection, link?}` from `MainEvents`. For a link action the main process emits
+`invoke link command` with a `LinkMenuCommand` from `RendererEvents`. The
+renderer forwards the command to its dispatcher. `lib/index.tsx` supplies the
+registry and link command registrations to `composeRendererDispatcher`; the
+composition uses that injected registry for registration, lookup, validation
+and execution.
+
+The renderer captures a `LinkTarget` from `shared/src/types/links.ts`. The
+`anchorLinkTarget` adapter in `lib/utils/dom-link.ts` reads rendered text. The
+main process checks the payload with `externalLinkTarget` in
+`app/ui/external-link-target.ts`. It uses `externalWebUrl` to validate the
+destination before `webUrl` canonicalizes it for the browser handoff. The
+function `linkMenuItems` in `app/ui/link-context-menu.ts` binds actions to that
+captured target. `createLinkCommandHandlers` in `lib/commands/links.ts` accepts
+`{url: string}` for `link.open` and `link.copyUrl`, and `{text: string}` for
+`link.copyText`. Notifications retain these actions while Settings is active.
+
+Run the focused link unit tests and the packaged `bun run test:e2e:fast` suite.
+The browser is replaced by a recorder in the Electron test.
+
+```sh
+bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts test/unit/window-drops.test.ts
+```
+
+### Renderer anchor binding
+
+In `lib/index.tsx`, call `bindAnchorLinks` from
+`lib/utils/anchor-link-activation.ts` once per renderer root. Call the returned
+disposer before unmounting so the next root receives each action only once. Its
+`Ports` contract takes `document` and `isMac` for event handling, `invoke` for
+commands, `menu` and `subscribe` for menu requests and responses, and `notify`
+for failures. Primary clicks dispatch `link.open` with source `ui`. Context
+menus capture the target with `anchorLinkTarget` and pass it to `menu`.
+Commands received through the subscription use source `menu`. `Terms` passes
+its existing `isMac` value through `TermGroup` to each `Term`, so terminal link
+activation and macOS Control-click do not read process state directly.
+
 ## Internal module seams
 
 These modules are the seams a test drives directly rather than through the
@@ -836,27 +907,149 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The desktop adapter reports cold queue counts when adding and draining
+requests. Invalid SSH links are rejected before queueing. The queue does not
+discard accepted cold requests. Before the window factory is ready, the explicit
+`not-ready` result keeps activations in the startup queue. Once the factory is
+ready, an unavailable factory or a thrown creation error is reported as a route
+failure; it is not turned into another cold queue entry.
+
+`app/launch-failure.ts` separates the live-session query, notification command
+and local recovery policy. Each failed launch notifies immediately. A single
+microtask checks the live session registry after the synchronous queue drains.
+Only an empty window starts a local session, so a later successful launch
+suppresses recovery and multiple failures share one terminal. If that terminal
+also fails to start, a second notification reports the failure without exposing
+process details. Recovery can run again on a later request. Desktop diagnostics
+record a bounded link rejection reason, the start and outcome of local
+recovery, and an allowlisted error kind on failure. The recovery logger is
+injected from the startup composition root. Diagnostics omit link contents and
+exception messages. The desktop adapter emits individual events for
+troubleshooting. It does not aggregate connection rates.
+
+The main-process `notificationLink` schema in `app/utils/notification-link.ts`
+accepts only HTTP and HTTPS links. A rejected link leaves the notification text
+visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
+`activateWebLink` to check the destination again on click. The fetch adapter
+uses `receiveNotification(input, show)` in `app/notifications.ts` to validate
+the payload before passing the accepted message to its renderer delivery
+callback.
+
+[ADR 017](adrs/adr-0017-ssh-desktop-activation.md) records the choice of system
+client and notification link policy. The SSH activation path starts with
+`registerDesktopOpens` in `app/desktop-opens.ts` before asynchronous
+configuration. Windows and Linux start separate processes. Each checks its own
+final launch argument for an `ssh://` prefix with `sshArgument` in
+`app/utils/ssh-arguments.ts`. The URL parser rejects more than 2048 characters.
+There is no single-instance lock. macOS delivers `open-url`. In
+`app/openssh-adapter.ts`, `sshExecutable` selects the system client from the
+platform and system root, and `buildLaunch` converts a validated destination to
+the executable and separate arguments. `inspectSshAddress` in
+`app/utils/ssh-address.ts` returns a destination containing only host, login
+and port. The queue holds that destination. `createDesktopSshLaunchPortFactory`
+in `app/desktop-ssh-launch.ts` adapts it through the injected launch builder
+and window session factory. A refusal leaves the default session available.
+
+`createDesktopActivationRoutes` in `app/desktop-activation.ts` separates file
+and SSH events. It queues file paths through its injected
+`deliverFile(window, path)` callback and passes only validated destinations to
+the SSH queue. For example, a rejected URL increments the rejection count
+without launching a session or logging the URL. `createDesktopQueueDiagnostics`
+connects queue depth, delivery counts and launch timings to the injected
+diagnostics and logger.
+
+`createLiveSessionQuery` in `app/launch-failure.ts` turns the session count
+into a boolean query. `createLocalRecoveryPolicy` coalesces failure recovery
+until the synchronous queue drains and starts a local session only when no
+session is live. `createLaunchFailureNotificationCommand` maps a fixed failure
+kind to a fixed message. `createLaunchFailureReporter` receives a
+`notify(kind)` callback and combines these ports; `app/ui/window-activation.ts`
+builds the `add notification` RPC payload at the Electron boundary. In
+`app/utils/launch-diagnostics.ts`, `failureKind` classifies errors and
+`createRecoveryLogCommand` sends bounded recovery outcomes through an injected
+log sink. Read process totals with `diagnostics.readLaunchCounts()`. The
+startup adapter owns the diagnostics instance. It supplies a monotonic clock
+and logs the duration of each launch, recovery attempt and early exit with a
+snapshot of counters. The fixed keys distinguish accepted and rejected
+destinations, launch failures, early exits and local recovery starts, successes
+and failures. No destination or user data enters the counters.
+
+`createOpenQueue` in `app/window-opens.ts` owns the process queue. Its required
+window-creation and diagnostics ports make creation state and observability
+explicit. Its `bind` method associates a window with the main-process session
+factory. Window creation, full navigation and RPC initialization delimit the
+queue lifetime. The generic queue exposes `awaitDocument(window)` to hold
+deliveries while a document is being replaced. The Electron adapter in
+`app/desktop-opens.ts` calls it only for a full main-frame navigation. In-page
+navigation keeps the receiver. If a window closes before initialization, its
+replacement receives cold requests before the activation that created the
+replacement. The default session runs only when neither is present.
+
+Each SSH request reaches the bound factory directly, with its executable and
+arguments applied after decoration. A synchronous failure reports
+`ssh-launch-failed` with an allowlisted error `kind` and continues to the next
+activation. An empty window requests a default session. An existing SSH process
+that exits quickly never triggers a shell retry. `bindWindowActivation` in
+`app/ui/window-activation.ts` composes the per-window launch port,
+process-queue binding and ordered RPC-init delivery; `newWindow` supplies the
+window-specific session and UI callbacks. Startup passes debug flags and the
+identifier generator through named window options. The registry uses
+`trackBrowserWindow` in `app/window-tracking.ts` to clean up closed windows.
+
+In `app/desktop-opens.ts`, `registerOsEvents` routes the launch argument and
+subsequent OS events through the same queue. The window gate distinguishes
+startup from a ready process without a window factory. Only startup defers
+delivery. Launch counters are private to each diagnostics instance. Timings
+publish a snapshot so later events cannot change a previously reported count.
+
+`parseSessionExtraOptions` in `app/ui/session-options.ts` validates session
+options before window creation. An AppImage discovers the environment using the
+default shell, and the session exit policy reports a quick SSH failure without
+retrying it as a shell. `createWindowOptions` in `app/ui/window-options.ts`
+combines the platform, debug flags, configuration and requested window values
+before plug-in decoration. Its companion `app/ui/window-setup.ts` supplies
+Electron and filesystem access for working-directory selection.
+
+In `app/start.ts`, the startup adapter reads `UPGRADE_EXTENSIONS` and supplies
+the downloader, session registry and warning sink to `installDevExtensions` in
+`app/dev-extensions.ts`. Production startup skips both the download and
+registry access.
+
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
-production SSH registration and CLI setup. In
-`app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
-the active session's profile and directory. `launchWorkingDirectory` prefers an
-absolute launch argument, then the configured absolute directory, then the home
-directory. Neither helper changes the output flow policy.
+production SSH registration and CLI setup. The adapters in
+`app/ui/window-setup.ts` delegate to the policy functions in
+`app/utils/session-working-directory.ts`.
+
+- `launchWorkingDirectory(configuredDirectory, argv, platform)` calls
+  `selectLaunchDirectory` to prefer an absolute launch argument, then the
+  configured absolute directory, then the home directory.
+- `preservedWorkingDirectory(cfg, active, profile)` calls
+  `selectPreservedDirectory` to check the active session's profile and
+  directory before reusing it.
 
 The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
   and its context menu to the dispatcher. The required `outputDependencies`
-  argument supplies the diagnostics port described in
+  option supplies the diagnostics port described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
-  full parameter order is shown below.
+  window factory accepts one options object.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  newWindow({windowOptions, cfg, execCommand, markerSink, outputDependencies, activation, runtime, onCreated, profileName})
   ```
 
+  The `activation` option supplies the process queue and launch factories.
+  `newWindow` passes them into `app/ui/window-activation.ts`, which binds
+  queued desktop activations to the window before the renderer initializes.
+  `app/ui/window-events.ts` registers geometry and local-session handlers. Its
+  lifecycle shows the window and refreshes its background before delivery, then
+  fetches notifications; development builds skip the updater.
+- `registerWindowSessions` in `app/ui/window-sessions.ts` receives its ports
+  from `newWindow`. It owns the per-window `new`, `exit`, `resize`, `data` and
+  `info renderer` events.
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -933,9 +1126,12 @@ the settings service's composition root. It receives the resolved path, the
 file port, the defaults query, the default profile name, the metrics and spans,
 the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
 production caller. The file-system port is created once in `app/startup.mts`
-and passed to both `config.setup` and `startMainProcess`, so the watcher, the
-sweep, the settings service and the plugin runtime share one adapter. It builds
-the service's reader with `createConfigDocumentReader`
+and passed with the marker sink to both `config.setup` and `startMainProcess`.
+The main-process call also receives `opens`, `createSshLaunchPort`,
+`createLaunchFailureReporter` and `sessionRuntime` through
+`StartMainProcessOptions`, so the watcher, the sweep, the settings service and
+the plugin runtime share one file-system adapter. It builds the service's
+reader with `createConfigDocumentReader`
 (`app/settings/config-document-reader.ts`), which owns the file reads, the
 JSON5 parse, the parse-failure diagnostic, and the file-kind classification.
 The service receives only `FileRead` values, so it never parses text; its
@@ -1096,20 +1292,32 @@ adapters, and `shouldNotifyReload` is tested as a table in
 
 ## Visible-only WebGL rendering practice
 
+Plug-ins that read renderer diagnostics should handle `WebGL` and `DOM`. The
+former `Canvas` fallback now reports `DOM`. A pane can switch backends during
+its lifetime. Avoid binding plug-ins to the presence of a canvas element. Use
+the terminal API to read the buffer.
+
 Roadmap item `2.1.1` introduces visible-only WebGL allocation. Follow these
 rules when changing terminal rendering behaviour:
 
 - Use the pane visibility model in `lib/utils/pane-visibility.ts`, which treats
   a pane as visible only when it is on the active tab, has non-zero bounds, and
   is not occluded.
-- Use `lib/utils/webgl-context-pool.ts` for WebGL allocation bookkeeping. Do
-  not add ad hoc per-component context counters.
+- Use `lib/utils/webgl-context-pool.ts` for WebGL capacity and LRU bookkeeping.
+  `lib/utils/webgl-renderer-pool.ts` owns the shared pool singleton, capacity
+  wait queue, and cross-pane slot transfers for `Term` instances.
+- `getWebGLContextPool()` reads the shared pool without changing it.
+  `reconfigureWebGLContextPool(maxContexts)` explicitly changes capacity and
+  wakes waiting panes. `WebGLRendererPoolCoordinator` owns the queue and
+  accepts an injected logger in tests. `acquireWebGLSlot(pool, uid, onEvicted)`
+  transfers the LRU slot for an explicit request. `releaseWebGLSlot(uid)` frees
+  an owned slot and cancels that pane's pending wait when it hides or closes.
 - Keep renderer switching in `lib/components/term.tsx` and continue reporting
   renderer changes through `Term.reportRenderer(...)` so diagnostics and About
   dialog reporting stay consistent.
 - Respect the `webGLRendererMaxContexts` config value (default `16`, positive
-  integer). Runtime changes require active terminals to restart before the new
-  pool size takes effect.
+  integer). A runtime change replaces the shared pool and resynchronizes active
+  terminals.
 
 ## WebGL context-loss recovery practice
 
@@ -1120,7 +1328,7 @@ rules when changing context-loss handling and renderer instrumentation:
 - Keep context-loss handling in `lib/components/term.tsx` wired through
   `onWebGLContextLoss`.
 - On context-loss or pool-eviction events, immediately detach the WebGL addon
-  and attach Canvas.
+  and let xterm restore its built-in DOM renderer.
 - Keep retry behaviour bounded via existing failure controls:
   `webglFailureCount`, `webglLastFailureAt`, `webglCooldownMs`,
   `webglFailureThreshold`, and `webglFailureDecayMs`.
@@ -1128,10 +1336,26 @@ rules when changing context-loss handling and renderer instrumentation:
   `scheduleDeterministicRendererRetry()` and preserve timer cleanup in
   `componentWillUnmount()` to avoid leaked retries.
 - Keep retry entry through visibility/pool coordination
-  (`syncRendererForVisibility` and `getWebGLContextPool(...)`) so retries occur
-  only when pane visibility and pool capacity allow a safe WebGL reattach.
+  (`syncRendererForVisibility` and explicit pool reconfiguration) so retries
+  occur only when pane visibility and pool capacity allow a safe WebGL reattach.
+- An explicit request can evict the least recently used pane. A timed retry
+  waits for a free slot and checks capacity again before attaching. Hiding or
+  closing a pane cancels its wait. The state-machine test in
+  `test/unit/term-webgl-retry.property.test.ts` covers early reveals, competing
+  requests and teardown with a controlled clock.
+- `waitForWebGLSlot({pool, uid, schedule})` in `webgl-renderer-pool.ts`
+  registers one callback per waiting pane. A real slot release wakes the
+  waiters, which recheck capacity on their next animation frame. An LRU
+  eviction transfers ownership directly and does not wake them. Pool
+  replacement wakes waiters after clearing the old allocations.
+- `decideWebGLRetry` and `WebGLRetryState` in `lib/utils/webgl-retry-state.ts`
+  retain recovery intent after the failure counter decays. `Term` owns the
+  cooldown clock and applies the decision to the browser renderer.
+- A new wait logs `webgl-retry-deferred` with the pane identifier and pool
+  occupancy. A release wake logs `webgl-retry-woken` with its reason. The About
+  dialog reports the cumulative deferred WebGL retry count for active panes.
 - Keep fallback instrumentation observable through:
-  `console.warn('WebGL context lost. Falling back to canvas-based rendering.')`
+  `console.warn('WebGL context lost. Falling back to DOM-based rendering.')`
   and renderer mode events from `Term.reportRenderer(...)` (`info renderer`,
   with optional `reason` values such as `context-loss`, `pool-evicted`, and
   `webgl-init-failed`), which feed renderer summaries in the About dialog.
@@ -1151,21 +1375,107 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## Dropped paths and session input
+
+In `app/ui/window.ts`, `newWindow` calls `registerWindowSessions` from
+`app/ui/window-sessions.ts`. This registers `createSessionInputHandler` from
+`app/ui/session-input.ts` for the renderer's `data` event and supplies the
+platform, Linux foreground reader, clock, latency recorder and refusal
+reporter. Ordinary input passes through unchanged. For `escaped: true`,
+`insertDroppedPath` calls `lookupForeground` in
+`app/utils/foreground-shell.ts`. It returns a shell target or an explicit
+failure reason. `literalResult` in `app/utils/shell-quoting.ts` returns either
+literal text or a refusal with a bounded reason and shell name.
+`insertDroppedPath` reports a refusal or writes the literal once.
+
+`app/ui/window-session-ports.ts` supplies the PTY factory, plug-in decorators,
+host directory readers, clock and diagnostics. `app/ui/session-options.ts`
+validates the renderer request before decoration. The window registers only the
+decorated session ID and uses it for output, renderer events and exit cleanup.
+A duplicate ID triggers a notification before PTY creation, leaving the live
+session intact. Run `bun test test/unit/window-sessions.test.ts` to exercise
+the registry through an in-memory RPC adapter.
+
+On Linux, `app/utils/linux-foreground.ts` reads the PTY leader's foreground
+group from field eight of its procfs stat record. A missing group or unreadable
+executable prevents insertion. Other Unix hosts use `pty.process`. All paths
+require a live PTY. ConPTY cannot establish which shell is active, so Windows
+uses a restricted set of ordinary paths in double quotes. Expansion syntax,
+double quotes and trailing or consecutive backslashes prevent insertion,
+including UNC paths.
+
+For a recognized shell, `literalResult` applies these rules.
+
+- sh, bash, zsh, dash, ksh and ash receive `O'Brien` as `'O'\''Brien'`.
+- powershell and pwsh receive `O'Brien` as `'O''Brien'`. U+2018 through
+  U+201B also double inside the literal.
+- cmd.exe receives `two words` as `"two words"`. Double quotes, exclamation
+  marks and percent signs are refused to avoid ambiguous expansion.
+
+All shells refuse Unicode control characters. Missing PTYs, failed process
+lookups and unknown shells also prevent a write. The main process logs a fixed
+reason and an allowlisted shell name or `unknown`. A refusal contributes no
+input-to-write latency sample. Never include path or process details.
+
+With Linux, Bash, pwsh and the Electron ABI build of node-pty installed, run
+`bun run build` to emit the session adapter. Then run
+`RUN_E2E=1 bun test test/e2e/dropped-path.e2e.test.ts`. The fast lane discovers
+the test automatically. It runs the renderer action with a transport double and
+sends its messages through the window data handler to real PowerShell nested in
+a Bash PTY. This checks the session boundary without requiring a desktop drag
+gesture.
+
+### Dropped web and file URLs
+
+`newWindow` in `app/ui/window.ts` registers both URL handlers through
+`registerWindowDrops` in `app/ui/window-drops.ts`. The `will-navigate` handler
+always prevents navigation so the terminal keeps its session, even for an
+unsupported target such as `about:blank`. Renderer popups are denied without
+sending their URLs to the shell.
+
+The navigation handler uses `droppedInput` in `app/utils/dropped-url.ts`. It
+returns validated text or a fixed refusal reason. Check for controls before
+parsing, since the URL parser can discard tabs and line breaks. For HTTP(S),
+forward `parsed.href`. For a file URL, validate percent escapes and UTF-8
+strictly with `decodeURIComponent`, checking for controls in the decoded path.
+Pass the original parsed URL to `fileURLToPath` with the selected platform and
+check the converted path again.
+
+On refusal, the window reports one warning through its injected sink. The
+operation is `dropped-link`, the handler is `will-navigate`, and the category is
+`control-character`, `invalid-encoding`, `malformed-url` or
+`unsupported-scheme`. Never log a URL, path, decoded text or parser error. The
+exact field checks in `test/unit/window-drops.test.ts` cover both handlers.
+
+On success, the window emits `session data send` once with `uid: null`, the
+validated `data` and `escaped: true`. The renderer selects the session. Its
+input handler applies the shell rules above, including the cmd.exe expansion
+restrictions and the stricter Windows ConPTY character set.
+
+The Linux PTY fixture also sends a web link through the window handler,
+renderer action and nested PowerShell. Both POSIX and PowerShell checks assume
+a fresh, unquoted argument position. They cannot establish the editing context
+of a live prompt. The Windows conversion test uses an injected converter.
+Native Windows shell execution remains unverified.
+
 ## Terminal output during hide and restore
 
 [ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.
 
 ### Session and renderer modules
 
-In the main process, `createSessionEnvironment(profile, shell, ports)` in
-`app/session-environment.ts` builds the profile-aware PTY environment.
-`app/session.ts` supplies the shell environment, locale, profile and plugin
-adapters through `SessionEnvironmentPorts`. An environment read failure
-propagates before the PTY starts. A fallback shell uses the same adapters. The
-`Session` constructor accepts an optional second argument of type
-`SessionRuntimePorts` for PTY creation, time, environment construction,
-warnings and shell defaults. `resolveSessionExit` in `app/session-exit.ts`
-classifies PTY exits. `formatSessionExitMessage` in
+In the main process, `SessionKind = 'shell' | 'ssh'` in
+`app/session-environment.ts` distinguishes normal shell sessions from SSH
+sessions. `createSessionEnvironment(profile, shell, ports, kind = 'shell')`
+builds the profile-aware PTY environment through `SessionEnvironmentPorts`; for
+an SSH session, AppImage environment discovery uses the configured default
+shell. `SessionRuntimePorts` in `app/session.ts` passes `kind` to its
+`environment(profile, shell, kind)` port. `Session` options accept an optional
+`kind`, and the constructor's optional second argument overrides
+`SessionRuntimePorts` for PTY creation, time, environment, warnings and shell
+defaults. An environment read failure propagates before the PTY starts. A
+fallback shell uses the same adapters. `resolveSessionExit` in
+`app/session-exit.ts` classifies PTY exits. `formatSessionExitMessage` in
 `app/session-exit-message.ts` formats the startup fallback diagnostic.
 
 `DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
@@ -1183,7 +1493,7 @@ sends valid messages by UID to `SessionOutputChannel` in
 `app/session-output-channel.ts`. Each channel connects one PTY to its flow and
 flushes the batcher before emitting a restore barrier. The main process
 supplies the diagnostics port to every window through the required
-`outputDependencies` argument to `newWindow`.
+`outputDependencies` option of `newWindow`.
 
 The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.
@@ -1368,6 +1678,41 @@ a slow refresh.
 events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
 correlated measurements in an isolated test session.
 
+### Link hit resolution
+
+The terminal link handler checks live mouse reporting and selection before
+opening either kind of URL. xterm can deliver an activation on mouse release
+even after a drag. The Electron probe in `test/e2e/terminal-link-probe.ts`
+checks drag selection and both SGR mouse reports without opening a browser.
+
+`shared/src/types/web-link-candidates.ts` finds URLs and their UTF-16 offsets.
+The xterm adapter maps those offsets to the cells of each logical row.
+
+`TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
+that preserves balanced parentheses, percent escapes and literal trailing
+punctuation. Only a matching opener immediately before the URL identifies a
+surrounding delimiter. In `(https://example.org/path;).`, the semicolon stays
+in the destination. In `https://example.org/?q=hello)`, the closing parenthesis
+stays too. Use OSC 8 for unambiguous explicit destinations. It masks OSC 8
+labels before looking for plain URLs, even when the labelled destination is
+unsupported. `lib/utils/terminal-link-cells.ts` reads OSC identities and
+distinguishes wide-cell wrap padding from a space in the label.
+
+`lib/utils/xterm-link-hit.ts` is the only reader of xterm 6.0.0's private
+`_core._linkProviderService.linkProviders` and `_mouseService` fields. The
+earlier xterm 5.3.0 checkpoint used `linkifier2`; the current adapter does not
+read that field. It checks the pinned version and private shape before
+resolving a terminal pointer hit, prefers OSC 8 over detected web links, and
+fails closed when the shape changes. The captured target flows through the
+renderer dispatcher to the main process, which validates HTTP(S) again before
+calling the external opener. Clipboard commands keep the original URL string
+and visible anchor label separate.
+
+Issues #319 and #321 must recheck provider ordering, mouse coordinates and OSC
+8 ranges when upgrading xterm. Port this adapter or replace it with a supported
+hit-test API before changing the pinned version. Unit tests in
+`test/unit/link-hit.test.ts` cover priority, scrollback and the failure path.
+
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 
 See the [hidden terminal replay investigation](hidden-terminal-replay.md) for
@@ -1439,6 +1784,95 @@ command or keybinding behaviour:
   repeated evaluation, and parser edge cases such as empty expressions, stray
   operators, identifier variants, and string-escape handling.
 
+## Linux display selection
+
+The development runner and the packaged Linux launcher share
+`build/linux/hyper-ozone.mjs`. They append `--ozone-platform=wayland` before
+Electron starts only when all of the following hold.
+
+- The environment contains `WSL_DISTRO_NAME` and `WAYLAND_DISPLAY`. The X11
+  display is absent or local (`:0` or `:0.0`).
+- The Wayland socket path is absolute or relative to an absolute
+  `XDG_RUNTIME_DIR`. Each candidate must accept a connection within 500 ms.
+- If the default relative socket, `wayland-0`, is not reachable there, WSLg's
+  `/mnt/wslg/runtime-dir/wayland-0` is tried. After a successful connection,
+  the launcher sets `WAYLAND_DISPLAY` to the absolute socket path and leaves
+  `XDG_RUNTIME_DIR` intact. An inherited `WAYLAND_SOCKET` takes precedence over
+  paths, so the launcher skips both probes in that case.
+- This fallback does not apply to custom or absolute socket names, explicit
+  Ozone or headless switches, remote X displays, or invocations after `--`.
+- The invocation has no explicit Ozone backend, headless switch or literal
+  argument separator. Node-mode commands bypass the launcher.
+
+Appended switches preserve the leading directory or informational argument. The
+Linux packaging hook keeps the desktop entry at `/opt/Hyper/hyper` and moves
+the Electron binary beside it as `hyper-electron`. Package architecture checks
+should inspect that binary and verify that `hyper` is executable. The CLI in
+`resources/bin/hyper` still runs in Node mode and starts windows through the
+public entry point. The wrapper replaces itself with Electron, retaining its
+process ID and the existing sandbox options.
+
+The development runner passes arguments and a separate environment to
+electronmon. Both launchers emit the final failed socket probe as a bounded
+reason such as `ENOENT` or `timeout`. Paths and raw errors stay private. If the
+fallback connects, the initial failure is silent.
+
+Run `bun test test/unit/linux-launch.test.ts` for the socket, staging and
+argument contracts. For a packaged smoke test, use the
+[display diagnostics](users-guide.md#sharper-linux-text-on-windows-subsystem-for-linux)
+with the default, explicit X11 and headless launches. Compare the default with
+explicit Wayland on WSLg. Check that the terminal accepts keyboard input and
+clipboard paste, and verify the physical raster independently at native scale.
+A virtual X display alone cannot qualify WSLg.
+
+### Check the window chrome
+
+Run the [window chrome probe](hidpi-chrome.md) for the window controls
+mentioned above. Use a Linux package with the CSS build from #449 and the
+launcher from #461. Install DejaVu Sans, DejaVu Serif, DejaVu Sans Mono and
+`xvfb-run`. Point `HIDPI_EXECUTABLE` at the packaged entry point and run
+`test/replay/hidpi/chrome.ts` with Bun. Set `HIDPI_FORCE_SCALE` for synthetic
+trials. At 2×, set `HIDPI_REFERENCE_1X` to the corresponding 1× report
+directory. Use `HIDPI_CHROME_SETUP=rpc` only for layout checks. It bypasses
+keyboard shortcuts and cannot establish that they work.
+
+The packaged profile menu test in `test/e2e-deep/profile-menu.e2e.ts` opens a
+second tab and checks that the long title clips while the first menu item
+remains clickable below the strip. Run it with the deep suite.
+
+The [display decision](velocetty-design.md#linux-display-selection-on-wslg)
+applies to `build/linux/hyper-launch`, which starts the packaged executable, and
+`bin/run-app.mjs`, which starts the development runner.
+`build/linux/hyper-start.mjs` applies the shared socket policy before replacing
+the launcher with Electron. On Linux, `VELOCETTY_DISPLAY_DIAGNOSTICS=1` enables
+`app/utils/display-diagnostics.ts` for the first window only.
+
+### Packaged WSLg result on 28 December 2026
+
+The [default launch report](evidence/hidpi-5.3/default-wayland/report.json)
+records the earlier 02:00 UTC software Canvas trial on Ibara with Electron
+45.2.1 and xterm.js 5.3.0. Before this change, the
+[baseline](hidpi-baseline.md) selected XWayland by default. With the launcher
+and no explicit backend, the 800 × 400 window selected Wayland at scale 2, zoom
+1.2 and DPR 2.4. All three application frames were 1600 × 800. Their digests,
+the terminal cells and the Windows host capture matched the
+[explicit Wayland trial](evidence/hidpi-5.3/wayland/report.json). The 1472 ×
+600 terminal crop matched native pixels exactly. The doubled 1× control
+differed by 72,368 pixels. This comparison covers the terminal crop only.
+Window chrome and accelerated rendering require separate checks.
+
+The later packaged rerun at `2e38dafa` compared application frames only.
+Default and explicit Wayland matched the earlier application image. The host
+capture and doubled control in the linked report belong to the earlier trial.
+The launcher log records the selected switch. Use the bounded Wayland protocol
+and X11 window checks in the baseline procedure to verify the connection
+independently. Leave ambiguous results unqualified.
+
+In separate Xvfb trials, the packaged default and explicit X11 launches
+reported scale 1, zoom 1.2 and DPR 1.2 with the same terminal bounds. Both and
+the headless launch accepted keyboard input and a Ctrl+Shift+V paste into the
+disposable shell. These trials used a private clipboard.
+
 ## esbuild build pipeline and safeguards
 
 The repository now bundles with esbuild by default:
@@ -1447,6 +1881,42 @@ The repository now bundles with esbuild by default:
 - `bun run build`: production esbuild bundles plus `tsgo --build`
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
+
+The 6.0 renderer bundles the scoped terminal family together. The 5.5
+checkpoint mapped those packages through `rendererExternalRequireMap` and
+included them in the snapshot lists. Keep both mechanisms free of terminal
+packages on 6.0. The snapshot generator cannot parse the new distribution. Run
+`bun test test/unit/xterm-package-family.test.ts` to check this boundary. See
+the [6.0 checkpoint](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
+for scrollbar colours, keyboard routing and cursor callbacks.
+
+Plug-ins must import terminal types from `@xterm/xterm` and add-on types from
+the matching `@xterm/addon-*` packages. See the
+[4.0.0 migration note](migration-xterm-5.5.md) and
+[ADR 018](adrs/adr-0018-scoped-xterm-55.md).
+
+### Experimental xterm.js 6 selection and cursor helpers
+
+These contracts describe the experimental xterm.js 6 checkpoint tracked by
+issue #321. [ADR 018](adrs/adr-0018-scoped-xterm-55.md) remains the proposed
+record for the earlier scoped 5.5 checkpoint.
+
+`lib/utils/resize-selection-record.ts` captures and compares a normal-buffer
+selection against its surrounding text and wrap context. It does not change the
+selection. `lib/utils/resize-selection.ts` provides
+`resizeWithSelection(term, resize)`, which owns marker creation and disposal
+and any selection changes. Pass a synchronous resize callback so the helper can
+capture before resizing and restore immediately afterwards. It restores only a
+range it can verify. It does not reconstruct an ambiguous selection.
+
+`lib/components/cursor-frame.ts` provides `cursorFrame` using the terminal's
+public `cols`, `rows`, `element` and `buffer.active` values. It converts the
+visible cursor position into CSS-pixel geometry from the rendered
+`.xterm-screen` rectangle. A pending-wrap column is clamped to `cols - 1`. It
+returns no frame for a cursor outside the visible rows, a detached grid or a
+grid with zero width or height. `lib/components/term.tsx` skips `onCursorMove`
+in those cases and no longer reads cell dimensions from the private
+`_core._renderService`.
 
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
@@ -1756,6 +2226,15 @@ Type checking runs via `tsgo` and the shared `tsconfig.typecheck.json` project:
 `--preserveWatchOutput`, and `--project`; the `dev` and `build` scripts rely on
 those flags.
 
+### Terminal and plug-in contracts
+
+`make typecheck` compiles `test/unit/xterm-compile-contracts.test.ts` against
+the plug-in interface in `typings/hyper.d.ts`. The assertions require
+`TermProps` to expose the scoped `Terminal`, `FitAddon` and `SearchAddon`
+types, each nullable. Both font weights use `FontWeight`. The Windows PTY
+option accepts `IWindowsPty` or `undefined`. A runtime test alone cannot detect
+a change to these declarations.
+
 ### Local gates do not cover the whole build surface
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
@@ -1976,7 +2455,413 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Runtime smoke harness
+
+Use the [scoped 6.0 add-on check](#scoped-60-add-ons) for the application. The
+standalone xterm.js 6 fixture is a separate manual check. Prepare the locked
+Electron install, `xvfb-run` and a staged Linux application built for the
+pinned Electron ABI. Follow the
+[xterm runtime smoke procedure](xterm-runtime-smoke.md) to install
+`@xterm/xterm@6.0.0` and `@xterm/addon-webgl@0.19.0` with `--ignore-scripts`
+inside `target/fixture` and build the bundle. Use a clean profile for each run.
+The first command checks DOM and WebGL in isolation. The second uses its own
+disposable profile to check Bash startup, PTY resize and shell exit.
+
+```bash
+(
+  set -eu
+  profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
+  timeout 150 xvfb-run -a node_modules/electron/dist/electron \
+    --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader target/fixture/main.mjs
+  timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
+)
+```
+
+#### Scoped 6.0 add-ons
+
+`test/runtime-smoke/addons.ts` checks the application's 6.0 DOM renderer. It
+requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
+binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
+the Linux fast lane.
+
+```bash
+bun run test:e2e:prepare
+bun run test:e2e:runtime-smoke
+```
+
+See the
+[xterm 6.0 procedure](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
+for the checks and their limits.
+
+#### Rapid PTY redraws
+
+Follow [Real Electron terminal replay](#real-electron-terminal-replay) to build
+`dist/app/e2e-entry.mjs` and install `node_modules/electron/dist/electron`.
+Install Xvfb, `python3`, `icewm`, DejaVu Sans Mono and Bitstream Vera. The
+`rapid-cli.ts` launcher sets `RUN_E2E=1` and uses `test/replay/fonts.conf`. Set
+`OUT` to a new scratch evidence directory for this single pass.
+
+```bash
+(
+  : "${OUT:?Set OUT to a new scratch evidence directory}"
+  mkdir -p "$OUT" || exit 1
+  for mode in visible hidden minimized over-pool; do
+    mkdir -p "$OUT/$mode" || exit 1
+    nice -n 15 python3 test/replay/bounded_xvfb.py 130 sh -ec \
+      'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
+      rapid "$OUT/$mode" "$mode" > "$OUT/$mode/run.log" 2>&1 || exit 1
+  done
+)
+```
+
+In `test/runtime-smoke/`, `rapid-cli.ts` starts an isolated Electron app.
+`parseRapidArguments` in `rapid-arguments.ts` accepts a directory and an
+optional mode (`visible`, `hidden`, `minimized` or `over-pool`). The default is
+`visible`. Any extra argument, even an empty one, fails before launch.
+
+The driver keeps surface control, observation and report assembly separate.
+Only the Electron adapter accesses the page. The comparison and report builder
+consume observations without accessing a browser or writing files.
+
+- `rapid-run.ts` wires `runRapidReplay`, `runRapidTrial` and `driveBurst`.
+  It applies `requireRapidMatch` after `persistTrial` writes the four frames
+  and report through `RapidArtifactSink`. The launcher supplies package
+  versions. `rapid-trace.ts` defines `rapidTrace` and `requireRapidParserState`.
+- `rapid-surface.ts` supplies `hideInExistingTab`, `restoreSurface` and
+  `waitForReferencePresentation`. The driver starts the fit wait before
+  restoring a hidden pane and awaits it after the parser barrier.
+- `rapid-capture.ts` supplies `readCapture`, `screenBounds` and `runtimeSample`.
+  `rapid-observation.ts` checks the blank start with `requireDistinctStart` and
+  compares frames with `compareRapidCaptures`. `rapid-report.ts` exposes
+  `buildRapidReport` for pure report assembly.
+- `rapid-image.ts` maps glyphs with `cellBounds` and checks the supplied text
+  with `requireRapidGlyphs`. `decodeRapidPng` in `rapid-png.ts` uses
+  `readRapidPngParts` in `rapid-png-container.ts`, `readRapidPngHeader` in
+  `rapid-png-header.ts` and `decodePngPixels` in `rapid-png-pixels.ts`.
+
+Run `bun test --isolate test/unit/runtime-rapid*.test.ts` for the driver and
+comparison checks. Only the live recipe above exercises real Electron
+presentation and PTY delivery. See the
+[measurements and timing limits](xterm-runtime-smoke.md#short-xterm-53-rapid-pty-comparison).
+
+### Terminal resize and selection
+
+In `lib/components/term.tsx`, wrap each synchronous fit or resize with
+`resizeWithSelection` from `lib/utils/resize-selection.ts`. This includes the
+initial fit of a cached terminal, `fitResize()` and explicit `resize()` calls.
+The wrapper releases its temporary markers even when fitting throws.
+
+In `lib/utils/resize-selection-record.ts`, `capture` records the selected cells
+and their enclosing logical lines. `restoredRange` requires the same active
+normal buffer, matching text and verifiable marker positions. Restore only
+after the row count changes and xterm has cleared the selection. A surviving or
+replacement selection always wins. Skip ambiguous rectangles, trimmed anchors
+and partial wrap chains whose boundaries cannot be verified. At a fixed width,
+a partial range can survive if its whole chain still matches.
+
+The regression examples live in `test/unit/resize-selection.test.ts` and
+`test/unit/resize-selection-ranges.test.ts`. The generated cases in
+`test/unit/resize-selection.property.test.ts` cover marker and range changes.
+`test/unit/term-resize-selection.test.ts` exercises all three component paths.
+See [terminal scale measurements](terminal-scale.md) for the packaged checks.
+
+### Linux HiDPI baseline
+
+Use a Linux desktop with Bash, Bun, `xprop` and a Wayland compositor. Run
+`bun run test:e2e:prepare` first. Set `OUT` to a private evidence directory.
+Run a separate launch for each combination of backend and renderer. Each output
+subdirectory must be new. The driver creates it exclusively. After resizing the
+window, `measure.ts` awaits `waitForFit` before capture. A PTY mismatch reports
+a byte count and digest. In `test/replay/contexts.ts`, `drawingBuffers(page)`
+returns the physical dimensions of each live drawing buffer. Await
+`liveContexts(page)` to count those buffers. The driver supplies the workspace
+xterm version to `report.ts`. Electron handles PNG conversion in `codec.ts`.
+Reference validation and noise thresholds live in `decision.ts`.
+
+The display checks in `test/replay/hidpi/` separate observation from the
+decision about what the evidence establishes.
+
+- `display-query.ts` reads the Electron window and mounted terminal pane.
+  It returns display dimensions, zoom, canvases and drawing buffers without
+  changing the window or pane.
+- `x11-ownership.ts` checks the native handle against the Electron process
+  ID. A failed lookup returns unavailable ownership.
+- `wayland.ts` reads Electron's standard error stream and retains bounded
+  evidence of buffer attachment, scales and protocol versions. It cannot
+  recover messages emitted before subscription.
+- In `display-policy.ts`, `backendFor` identifies X11 from a matching owner
+  with no Wayland attachment. An attachment with a foreign or absent X11 handle
+  identifies Wayland. Missing ownership evidence or contradictory observations
+  yield `unconfirmed`. The `rendererFor` function identifies WebGL from one
+  active drawing buffer and Canvas from a text layer with no active buffer.
+  Other combinations are `unconfirmed`.
+
+The live measurement owns the Wayland subscription for the lifetime of the
+trial. It waits for the terminal to fit before writing the fixture and mounts
+the font sample only after capturing the terminal. These steps stay together
+because they depend on the same running Electron window. The report builder
+uses completed observations and performs no file or display operations.
+
+```bash
+bun test/replay/hidpi/run.ts "$OUT/default-canvas" default canvas
+bun test/replay/hidpi/run.ts "$OUT/wayland-webgl" wayland webgl
+```
+
+The driver accepts `default`, `x11` or `wayland` and `canvas` or `webgl`. In
+the same directory, `launch.ts` configures the disposable profile, `display.ts`
+inspects surface and renderer evidence, `grid.ts` checks terminal contents and
+`raster.ts` compares captured pixels. The `compareText` function in
+`test/replay/hidpi/surface.ts` checks the 2× text surface in the first eight
+terminal rows, excluding window chrome and the SIXEL tile. Run
+`bun test test/unit/hidpi-archive.test.ts` to verify the archived evidence. The
+driver records a separate browser font sample in `fonts.json`. This measures
+browser font resolution for the sample, not each canvas glyph. `report.ts`
+validates the delivered bytes and builds the report from the observations.
+
+- Set `HIDPI_EXECUTABLE` to the absolute packaged executable path to replace
+  the development entry.
+- Set `HIDPI_FORCE_SCALE` to `1` or `2` only for synthetic scale controls.
+- Set `HIDPI_FONT` to a locally installed family for matched trials. Inspect
+  `fonts.json` for the browser sample and keep the family fixed across scales.
+- Set `HIDPI_SWIFTSHADER=1` to request software ANGLE rendering.
+- Set `HIDPI_REFERENCE_1X` to a comparable 1× run directory when checking
+  whether a 2× trial rejects a doubled bitmap.
+- Set `HIDPI_HOST_CAPTURE=1` to request an external capture of the disposable
+  window. Follow the [HiDPI baseline procedure](hidpi-baseline.md) to supply
+  the image and interpret the observations.
+
+For the optional zoom cycle, prepare the Linux baseline above, use a disposable
+display session and a fresh output directory, and select a renderer supported
+by the executable. Set `HIDPI_SCALE_CYCLE=1`. The driver runs
+`test/replay/hidpi/turnover.ts` after the baseline capture. It changes zoom
+four times on the same PTY and verifies the selected sentinel.
+`test/replay/hidpi/scale.ts` checks device geometry and compares glyph crops
+against a resampled stale control.
+
+The retained [scale evidence](evidence/hidpi-scale/) has `dom/` and `webgl/`
+directories. Each contains `scale-cycle.json` from the unmodified build,
+`scale-fixed.json` from the guarded comparison, the two scale crops and
+`scale-stale.png`. See the
+[reproduction commands](terminal-scale.md#run-the-existing-replay-driver).
+
+### Real Electron terminal replay
+
+The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0
+trace, calibration and qualification limits. Install locked dependencies and
+build the Electron end-to-end entry and Electron native modules. Use Bash, Bun,
+Xvfb (`xvfb-run`), DejaVu Sans Mono and the reference fallback, Bitstream Vera
+Sans. The replay-only Fontconfig rules disable LCD subpixel colouring because
+the virtual screen has no physical subpixel layout. RGB subpixel rendering
+changes the checkpoint pixels even when glyph names and terminal cells match.
+The rules leave the desktop and normal application launches unchanged.
+
+The replay entry point in `test/replay/run.ts` owns the application lifetime.
+`cli.ts` supplies the profile seed and adapters. `replay-profile.ts` launches
+Electron and removes the profile if launch fails. `replay-passes.ts` runs the
+selected pass. `replay-visible.ts` validates delivered prefixes and assembles
+the visible report using package versions supplied by the CLI. `replay-soak.ts`
+collects timing and memory for each repeated cycle. `run-evidence.ts` writes
+evidence independently of the observer callbacks. The caller groups launch,
+fixture, clock, PTY and evidence adapters by purpose and supplies dependency
+versions as configuration. The PTY completes its shell handshake before
+installing the terminal probe. The visible pass receives the reference visual
+environment, checkpoint reader, delivery and browser operations from the
+runner. The evidence writer replaces the progress file by renaming a completed
+temporary file. A delivery mismatch therefore leaves the captured parser state
+available. Fault controls run separately after comparison and before the
+assembled report is saved.
+
+`recovery-driver.ts` drives the surface and PTY through browser ports. For each
+of eight restore frames, the driver waits for a paint and calls the
+single-frame reader in `presentation.ts`. The driver waits for
+`recovery-observer.ts` to save the sample and record the restore stage before
+starting the next iteration. `recovery.ts` composes those observations into a
+report and checks the verdict.
+
+The Linux aarch64 job installs `fontconfig` and `ttf-bitstream-vera` during x64
+snapshot sysroot preparation. These host packages let the replay checks resolve
+the calibrated Bitstream Vera Sans face. They are independent of the amd64
+libraries needed to run the snapshot tool under QEMU. See
+[the package-backed installation](installing-aarch64.md).
+
+The mounted page owns `__baudProbe` only while the pass runs. It records write
+callbacks and frame intervals against a browser clock. Tests can supply a
+sequence of timestamps. Teardown restores the original xterm writer and stops
+frame sampling before closing Electron. The caller supplies the locale to
+`metrics.ts`. A missing window fails the query instead of reporting a zero
+viewport.
+
+Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the rule in
+`.gitattributes` so that Git preserves every byte.
+
+Run the harness through the Linux Python 3 supervisor. Set `REPORT` to a fresh
+absolute scratch evidence directory. The offline command uses `unshare` and
+`ip` to enable loopback alone for local Playwright communication.
+
+```bash
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  export REPORT
+  unset WAYLAND_DISPLAY
+  python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+  python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+  unshare -Urn sh -c '
+    ip link set lo up && ip -br a &&
+      python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
+  '
+)
+```
+
+For the
+[scoped 5.5 fallback comparison](xterm-runtime-smoke.md#built-in-dom-fallback-on-scoped-55),
+choose `trace dom` or `trace webgl`. The `loss` pass requires `webgl` because
+it starts with a live WebGL context.
+
+```bash
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/dom" trace dom
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/webgl" trace webgl
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/loss" loss webgl
+```
+
+Run the manual recovery modes on a separate 640 × 480, 24-bit X display managed
+by IceWM so that minimization changes the actual window state.
+
+```bash
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  for mode in hidden minimized over-pool; do
+    python3 test/replay/bounded_xvfb.py 130 sh -ec '
+      icewm >/dev/null 2>&1 &
+      exec bun test/replay/run.ts "$1" "$2"
+    ' replay "$REPORT/$mode" "$mode" || exit 1
+  done
+)
+```
+
+Inspect `report.json` for successful measurements, `failure.json` for a
+rejected checkpoint and `soak.json` for completed cycles. Each recovery mode
+produces its own JSON report, recovered image and reference image. During
+recovery, `<mode>-progress.json` identifies the current stage and lists each
+completed sample's hash and elapsed time. The harness writes each crop before
+replacing the progress file. A parser timeout or failed reference run leaves
+the earlier crops in place. Inspect up to eight `<mode>-sample-<index>.png`
+files, starting at zero.
+
+Startup failures also leave `failure.json` after the evidence directory is
+prepared. This includes fixture read or digest failures, profile seed failures,
+and Electron launch failures. A startup failure has no checkpoint progress or
+captured frame. The temporary profile is cleaned if its creation completed. An
+unwritable evidence directory cannot hold a failure report.
+
+When recovery rejects, `retainContextEvidence` in `recovery-evidence.ts` writes
+`<mode>-contexts.json` separately from the crop journal. It retains the initial
+reading if available, the bounded delivery and restore series, their running
+peaks, and the pairs collected before failure. Check each observation count
+before interpreting a zero peak. The file covers exceptions caught by the
+harness. Killing the process can prevent it from being written.
+
+The recovery report distinguishes observed live contexts from registrations in
+Electron. During over-pool delivery and through restoration, the harness
+samples mounted contexts on animation frames. `counts` and `restoreCounts`
+retain the first 120 readings per phase. `sampledPeak` includes later readings
+and the settled checks. A sampled excess fails the one-slot test. Allocations
+between samples can escape detection.
+
+Before starting the foreground reference, the harness requests mounted and
+main-process counts concurrently after each pair of paint opportunities. Three
+consecutive identical pairs establish a stable observation. Twelve attempts
+without stability fail the run. Inspect `pairs` when `telemetryMismatch` is
+true. A non-zero `unownedWebGL` counts registrations whose session ID is
+missing from every open window. It can explain excess registrations without
+establishing that extra live contexts exist.
+
+On 28 December 2026, two IceWM runs per mode on Ibara with SwiftShader matched
+the settled foreground cells and pixels. Both split restores showed one mounted
+context, two WebGL registrations and one registration without a live session in
+all three settled pairs. Hidden and minimized counts agreed. Session exit
+removes its registration in `app/ui/window.ts`, but the `info renderer`
+listener accepts later reports without checking membership. The observations do
+not establish the order of those events.
+
+Two more IceWM runs per mode after the Fontconfig and observation changes
+matched the settled cells and pixels. All six sampled at most one live context.
+Each settled with one registration and no unowned registrations. The earlier
+mismatch is intermittent. Keep checking both counts. The first matching samples
+arrived after 524 and 484 ms for hidden windows, 199 and 187 ms for minimized
+windows, and 3,027 and 7,641 ms after exceeding the pool. These timings include
+contention on the shared host.
+
+The ten-minute repeat on the same host completed 355 cycles in 602.156 seconds.
+All 1,420 checkpoints matched on the first picture and each cycle returned its
+final sentinel. Across 31,268 frame intervals, p95 was 16.8 ms and the maximum
+was 216.7 ms. Keep this software-rendered observation separate from native GPU
+qualification.
+
+The harness in `test/replay/` uses these contracts.
+
+- `visible-references.ts` uses `baselineFor` to choose `pictures-dom.json` for
+  DOM and `pictures-6.0.json` for WebGL. Its `composeBaseline` pairs each
+  picture with the original 5.3 cell signature in `baseline.json`. Only the
+  alternate screen accepts a second picture for the hidden cursor. Update the
+  appropriate renderer file after reviewing a screenshot change and leave the
+  cell signatures unchanged. Run
+  `bun test test/unit/replay-visible-references.test.ts` to check the mapping.
+- `loss.ts` runs `exerciseLoss` to save fallback captures and cursor states
+  during real WebGL context loss and recovery.
+- `loss-verdict.ts` compares those captures and states with the expected DOM
+  fallback and WebGL recovery evidence.
+
+- `run.ts` supplies the fixture reader, disposable profile factory, clock,
+  launcher and console observers at the command-line boundary. It also supplies
+  the Fontconfig and renderer utility paths and the PTY file adapter. The
+  checkpoint command in `checkpoint-delivery.ts` drives the writer; the queries
+  in `checkpoint-read.ts` read terminal state and frames. `compare.ts` verifies
+  the delivered prefix and final sentinel after those reads. `run-evidence.ts`
+  handles persistence. `buildVisibleReport` and `buildRecoveryReport` combine
+  completed measurements, including the font sample, without touching the page
+  or opening a debugging session.
+- `schedule.ts` splits the trace at parser checkpoints and retains the prior
+  deadline when input resumes. In the temporary home, `pty.ts` writes bytes to
+  `block` and the schedule to `requests`. Creating `go` releases Bash to run
+  `writer.ts`. Bash removes `go` after completion. Read `locale` and
+  `emissions` only after that acknowledgement. `protocol.ts` validates the
+  count, byte ranges, deadlines and monotonic send times against the
+  [timing tolerances](baud-to-the-bone-baseline.md#read-the-evidence). The
+  writer starts with auto-install disabled. Keep its imports limited to
+  built-ins and the copied files. The driver uses `writer-locale.ts` to check
+  locale metadata against its locally installed schema library.
+- `visible-verdict.ts` checks the delivered prefix and selects the calibrated
+  frame set before capture. It rejects missing, reordered or stale samples
+  before the driver publishes the visible report.
+- `probe.ts` exposes the installed recorder. `probe-lifecycle.ts` owns
+  installation and teardown. `probe-queries.ts` reads frames, cells and write
+  acknowledgements. `probe-commands.ts` resets the recorder or deliberately
+  corrupts a cell. `probe-handle.ts` releases the renderer handle after each
+  operation. In `test/e2e/terminal-restore-probe.ts`, `installTerminalObserver`
+  preserves production timing. The restore tests use `capture.install` to add
+  the deliberate parser stall.
+- `compare.ts` compares state and frame fingerprints independently.
+  `presentation.ts` samples crops during delivery and checks the settled image
+  against calibrated hashes. The final negative controls mutate the terminal
+  only after the visible measurements finish.
+- `recovery.ts` samples alongside restore. `pressure.ts` checks the one-context
+  limit, restoration and split-pane eviction. `beforeReference` waits for the
+  settled readings before the reference replay resets the terminal. CI tests
+  the decisions with simulated observations. The IceWM scenarios and ten-minute
+  soak are manual. `soak.ts` persists each complete cycle before checking the
+  elapsed time.
+
 ### End-to-end (E2E) tests (layered strategy)
+
+Linux x64 CI runs `bun install --frozen-lockfile`. Keep `bun.lock` in sync with
+`package.json` in the same change. Before lint and unit tests, `make typecheck`
+checks the terminal and plug-in contracts described in
+[Type checking](#type-checking).
+
+The Linux fast lane includes the bounded real-PTY run from the
+[Electron replay baseline](baud-to-the-bone-baseline.md).
 
 End-to-end tests are split into two lanes and require packaged binaries in
 `dist/`.
@@ -1984,7 +2869,21 @@ End-to-end tests are split into two lanes and require packaged binaries in
 Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
+- Run `bun run test:e2e:runtime-smoke` on Linux to exercise the
+  [scoped 6.0 add-ons](#scoped-60-add-ons).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
+  pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
+  at `node_modules/electron/dist/electron`, Xvfb, DejaVu Sans Mono and
+  Bitstream Vera Sans and Python 3. The Linux supervisor terminates the Xvfb
+  process group after 115 seconds and reaps detached Electron children before
+  the 120-second test limit. CI archives `dist/tmp/root/test/baud-replay` on
+  success and failure.
+- On macOS and Windows, CI also runs
+  `bun test test/e2e-native/window-state.e2e.test.ts` with `RUN_E2E=1`. Inspect
+  `test-results/native-chrome/` in the `native-chrome-<runner>` artefact for
+  focus, fullscreen, restoration and masked header captures. The upload runs
+  even after a failure, so the evidence may be partial.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
@@ -2061,6 +2960,9 @@ to the main process. The file is read only when `RUN_E2E=1`.
 Deep lane (scheduled and release validation):
 
 - Run `bun run test:e2e:deep`.
+- `test/e2e-deep/hidpi.e2e.ts` requires a Linux X11 display. It selects
+  `HIDPI_FORCE_SCALE=1`, `HIDPI_SWIFTSHADER=1` and
+  `HIDPI_FONT='DejaVu Sans Mono'` and verifies the recorded frame digests.
 - Executes Playwright Test under Node.js using
   `playwright.e2e.config.ts` and `test/e2e-deep/`.
 - Installs Playwright Chromium on demand before execution.
@@ -2068,8 +2970,15 @@ Deep lane (scheduled and release validation):
   output).
 - Retains full diagnostics on failures:
   stdout/stderr logs, renderer console logs, screenshots, and traces.
-- Runs in CI on Linux for scheduled checks, manual `workflow_dispatch`, and
-  pushes to `master` and `canary`.
+- On pull requests, the Linux job runs only the packaged CSS fidelity check.
+  Run `bun run test:e2e:prepare`, then run
+  `bun run test:e2e:deep:run renderer-css-fidelity` under `xvfb-run` with a
+  1280 × 1024, 24-bit display. The check includes the notification badge,
+  search typography, corner radii, keyboard focus and divider geometry. For
+  pixel comparisons, account for renderer zoom when converting CSS coordinates
+  to full-window image coordinates.
+- The full Linux suite runs on schedule, on manual `workflow_dispatch`, and
+  on pushes to `master` and `canary`.
 - Deep-lane failures on `master` and `canary` are release-blocking.
 
 For screen readers: The following sequence diagram shows fast-lane execution,
@@ -2269,6 +3178,9 @@ pattern has two layers:
    compatibility; new code should prefer the `useSearchBoxLabels` approach.
 
 ## Settings tab practice
+
+`SettingsView` uses `hasSeparateTabRow` to apply `settingsShifted` and move the
+panel below a separate tab row. On macOS the tabs share the title row.
 
 The settings tab is described in
 [settings-tab-architecture.md](settings-tab-architecture.md), and the decisions

@@ -1,13 +1,14 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
-import {createRequire} from 'node:module';
+import type {DesktopWindowOpenBinding} from './desktop-opens';
+import type {DesktopSshLaunchPortFactory} from './desktop-ssh-launch';
+import type {WindowLaunchFailureFactory} from './launch-failure';
+import {developmentTools, installDevExtensions} from './dev-extensions';
 import path from 'node:path';
 
 import {initialize as remoteInitialize} from '@electron/remote/main';
 import {app, BrowserWindow, Menu, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
-import parseUrl from 'parse-url';
-import {isString} from './utils/runtime-guards';
 import type {VelocettyRuntimeGlobals} from '../typings/runtime-globals';
 
 import {createCommandTable, createReloadableDispatcher} from './commands';
@@ -40,6 +41,7 @@ import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
+import {trackBrowserWindow} from './window-tracking';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
@@ -99,52 +101,6 @@ if (isDev) {
 
 const url = `file://${path.resolve(app.getAppPath(), 'index.html')}`;
 console.log('electron will open', url);
-
-async function installDevExtensions(isDev_: boolean) {
-  if (!isDev_) {
-    return [];
-  }
-  const {REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS} = await import('electron-devtools-installer');
-  // electron-devtools-installer 3.x does not re-export this helper from its
-  // public API, so it is reached through the package's `dist` subpath. That
-  // package is CommonJS and its `.d.ts` describes the shape `require()` returns,
-  // but `module: NodeNext` preserves a real dynamic `import()` in the emitted
-  // CommonJS, which Node routes through the ESM loader and so nests the callable
-  // one level deeper under `default.default`. Loading it with `createRequire`,
-  // as this app does for its other CommonJS-only dependencies, keeps the
-  // declared and actual shapes in agreement.
-  const downloadChromeExtension: typeof import('electron-devtools-installer/dist/downloadChromeExtension.js')['default'] =
-    createRequire(path.resolve(app.getAppPath(), 'start.js'))(
-      'electron-devtools-installer/dist/downloadChromeExtension.js'
-    ).default;
-
-  const extensions = [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS];
-  const forceDownload = Boolean(process.env.UPGRADE_EXTENSIONS);
-
-  const results = await Promise.allSettled(
-    extensions.map(async (extensionReference) => {
-      const extensionId = isString(extensionReference) ? extensionReference : extensionReference.id;
-      const extensionFolder = await downloadChromeExtension(extensionId, forceDownload);
-      const installedExtension = session.defaultSession.extensions.getExtension(extensionId);
-      if (installedExtension) {
-        session.defaultSession.extensions.removeExtension(extensionId);
-      }
-      const loadedExtension = await session.defaultSession.extensions.loadExtension(extensionFolder, {
-        allowFileAccess: true
-      });
-      return loadedExtension.name;
-    })
-  );
-
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      // DevTools installs can fail on Linux arm64; don't block the app from opening.
-      console.warn('DevTools extension install failed:', result.reason);
-    }
-  }
-
-  return results;
-}
 
 /** Composes main-process output reporting at startup. Example: createBackpressureDiagnostics(). */
 function createBackpressureDiagnostics(): BackpressureDiagnostics {
@@ -254,9 +210,24 @@ export type StartMainProcessOptions = Readonly<{
    * discards every line.
    */
   readonly markerSink: E2EMarkerSink;
-  /** The one file-system port the process shares; start-up created it. */
+  /** The process-activation ports composed by start-up. */
+  readonly opens: DesktopWindowOpenBinding;
   readonly fileSystem: ConfigFileSystemPort;
+  readonly createSshLaunchPort: DesktopSshLaunchPortFactory;
+  readonly createLaunchFailureReporter: WindowLaunchFailureFactory;
+  readonly sessionRuntime: Readonly<{argv: readonly string[]; platform: string}>;
 }>;
+
+/** Example: the ready handler resolves the default session only in development. */
+function installDevelopmentTools() {
+  return installDevExtensions({
+    isDev,
+    forceDownload: Boolean(process.env.UPGRADE_EXTENSIONS),
+    source: () => developmentTools(app.getAppPath()),
+    registry: () => session.defaultSession.extensions,
+    warn: (error) => console.warn('DevTools extension install failed:', error)
+  });
+}
 
 /**
  * Starts the main process: windows, menus, commands, and lifecycle wiring.
@@ -274,13 +245,24 @@ export type StartMainProcessOptions = Readonly<{
  * startMainProcess({markerSink: silentMarkerSink}); // an ordinary launch
  * ```
  */
-export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
+export const startMainProcess = ({
+  markerSink,
+  fileSystem,
+  opens,
+  createSshLaunchPort,
+  createLaunchFailureReporter,
+  sessionRuntime
+}: StartMainProcessOptions): void => {
   const backpressureDiagnostics = createBackpressureDiagnostics();
+  const windowRuntime = {
+    debugFlags: {hyper: Boolean(process.env.HYPER_DEBUG), hyperterm: Boolean(process.env.HYPERTERM_DEBUG)},
+    createIdentifier: randomUUID
+  };
   configureSettingsRuntime(fileSystem);
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
-    installDevExtensions(isDev)
+    installDevelopmentTools()
       .then(() => {
         function createWindow(
           fn?: (win: BrowserWindow) => void,
@@ -321,26 +303,18 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
             [startX, startY] = config.windowDefaults.windowPosition;
           }
 
-          const hwin = newWindow(
-            {width, height, x: startX, y: startY},
+          const hwin = newWindow({
+            windowOptions: {width, height, x: startX, y: startY},
             cfg,
             execCommand,
             markerSink,
-            {
-              diagnostics: backpressureDiagnostics
-            },
-            fn,
+            outputDependencies: {diagnostics: backpressureDiagnostics},
+            activation: {opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime},
+            runtime: windowRuntime,
+            onCreated: fn,
             profileName
-          );
-          windowSet.add(hwin);
-          void hwin.loadURL(url);
-
-          // the window can be closed by the browser process itself
-          hwin.on('close', () => {
-            hwin.clean();
-            windowSet.delete(hwin);
           });
-
+          trackBrowserWindow(hwin, windowSet, url);
           return hwin;
         }
 
@@ -384,6 +358,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         const execCommand = commands.dispatch;
 
         // when opening create a new window
+        opens.markWindowCreationReady(createWindow);
         createWindow();
 
         // expose to plugins
@@ -414,32 +389,3 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
       })
   );
 };
-
-/**
- * Get last focused BrowserWindow or create new if none and callback
- * @param callback Function to call with the BrowserWindow
- */
-function GetWindow(callback: (win: BrowserWindow) => void) {
-  const lastWindow = app.getLastFocusedWindow();
-  if (lastWindow) {
-    callback(lastWindow);
-  } else if (Object.hasOwn(app, 'createWindow')) {
-    app.createWindow(callback);
-  } else {
-    // If createWindow doesn't exist yet ('ready' event was not fired),
-    // sets his callback to an app.windowCallback property.
-    app.windowCallback = callback;
-  }
-}
-
-app.on('open-file', (_event, path) => {
-  GetWindow((win: BrowserWindow) => {
-    win.rpc.emit('open file', {path});
-  });
-});
-
-app.on('open-url', (_event, sshUrl) => {
-  GetWindow((win: BrowserWindow) => {
-    win.rpc.emit('open ssh', parseUrl(sshUrl));
-  });
-});
