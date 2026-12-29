@@ -1214,13 +1214,22 @@ The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed
 and a number of bytes written. A valid split for additive counts never divides
 a surrogate pair. A divided pair encodes as two replacement characters when its
-halves are counted independently. Only the batch size includes the UID.
+halves are counted independently. When two writes join a pair inside one batch,
+subtract two bytes before testing the flush threshold. Recalculate the cost if
+a flush separates the halves. Only the batch size includes the UID.
 
 `dafny verify shared/src/output-byte-accounting.dfy` proves exact prefix
 addition for any sequence of non-negative encoder counts whose final offset is
 at most 9007199254740991. The proof trusts the native encoder, progress at
 scalar boundaries, and the mapping of safe JavaScript integers to Dafny
-integers. Property tests compare the implementation to independent encoders.
+integers. `ConsumeSource` proves that positive encoder steps over a complete
+partition consume the remaining units exactly once. `FrameProgress` proves that
+removing the routing prefix and advancing the renderer offset give the same
+increment for equivalent partitions. `JoinPair` checks the two-byte correction.
+The model assumes that both consumers receive the same decoded source and that
+the platform honours its encoder contract. The property tests exercise these
+assumptions through the batcher, frame and renderer with independent encoders,
+including a flush between surrogate halves.
 
 On this Linux host, nine rounds of synthetic prompts and sustained output gave
 the following median microseconds per call. The scalar loop allocates no output

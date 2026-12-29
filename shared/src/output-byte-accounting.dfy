@@ -44,3 +44,45 @@ lemma ExactPrefix(prefix: nat, counts: seq<nat>)
     ExactPrefix(addSourceBytes(prefix, counts[0]), counts[1..]);
   }
 }
+
+// The encoder supplies positive read lengths and bytes for successive,
+// disjoint scalar-aligned slices. No claim is made about its internals.
+predicate EncoderTrace(units: nat, lengths: seq<nat>, writes: seq<nat>)
+  decreases |lengths|
+{
+  if |lengths| == 0 then units == 0 && |writes| == 0
+  else (|writes| > 0 && 0 < lengths[0] <= units && 0 < writes[0] <= 8192 &&
+    EncoderTrace(units - lengths[0], lengths[1..], writes[1..]))
+}
+
+lemma ConsumeSource(units: nat, lengths: seq<nat>, writes: seq<nat>, index: nat, bytes: nat)
+  requires index <= units
+  requires EncoderTrace(units - index, lengths, writes)
+  requires bytes + EncodedTotal(writes) <= 9007199254740991
+  ensures index + EncodedTotal(lengths) == units
+  ensures Accumulate(bytes, writes) == bytes + EncodedTotal(writes)
+  decreases units - index
+{
+  if index < units {
+    assert |lengths| > 0;
+    ConsumeSource(units, lengths[1..], writes[1..], index + lengths[0],
+      addSourceBytes(bytes, writes[0]));
+  }
+}
+
+// Only the batch includes routing bytes. Both consumers observe the same
+// decoded source before decoration, even with different encoder partitions.
+lemma FrameProgress(uid: nat, offset: nat, frame: seq<nat>, renderer: seq<nat>)
+  requires EncodedTotal(frame) == EncodedTotal(renderer)
+  requires uid + EncodedTotal(frame) <= 9007199254740991
+  requires offset + EncodedTotal(renderer) <= 9007199254740991
+  ensures Accumulate(uid, frame) - uid == Accumulate(offset, renderer) - offset
+{
+  ExactPrefix(uid, frame);
+  ExactPrefix(offset, renderer);
+}
+
+lemma JoinPair(prefix: nat, suffix: nat)
+  ensures (prefix + 3) + (3 + suffix) - 2 == prefix + 4 + suffix
+{
+}

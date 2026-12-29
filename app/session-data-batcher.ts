@@ -49,18 +49,27 @@ export default class DataBatcher {
     this.hasData = false;
   }
 
+  private appendedBytes(decoded: string, bytes: number): number {
+    // Joining two lone surrogates replaces two three-byte U+FFFDs with one
+    // four-byte scalar. Never join across the UID or an emitted frame.
+    const joinsPair = this.hasData && /^[\uDC00-\uDFFF]/.test(decoded) && /[\uD800-\uDBFF]$/.test(this.data);
+    return joinsPair ? bytes - 2 : bytes;
+  }
+
   write(chunk: Buffer | string) {
     // A restore flush can leave a partial code point inside StringDecoder.
     // Charge all its bytes to the batch where that character actually appears.
     const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
     const chunkBytes = utf8ByteLength(decoded);
-    if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
-      // We've reached the max batch size. Flush it and start another one
+    let appended = this.appendedBytes(decoded, chunkBytes);
+    if (this.dataBytes + appended >= PTY_BATCH_MAX_BYTES) {
       this.flush();
+      // The callback may have started another batch.
+      appended = this.appendedBytes(decoded, chunkBytes);
     }
 
     this.data += decoded;
-    this.dataBytes += chunkBytes;
+    this.dataBytes += appended;
     this.hasData ||= decoded.length > 0;
 
     if (!this.cancelScheduledFlush) {

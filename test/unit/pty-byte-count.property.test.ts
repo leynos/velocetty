@@ -3,6 +3,8 @@ import {expect, test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import fc from 'fast-check';
 import {utf8ByteLength} from '@shared/utf8-byte-length';
+import {TerminalOutput} from '../../lib/utils/terminal-output';
+import {PTY_BATCH_MAX_BYTES} from '../../app/constants/runtime-telemetry';
 import DataBatcher from '../../app/session-data-batcher';
 import {sessionOutputByteLength} from '../../app/session-output-protocol';
 
@@ -12,22 +14,45 @@ const text = fc
   .array(fc.integer({min: 0, max: 65_535}), {maxLength: 128})
   .map((units) => String.fromCodePoint(...units));
 
+const noSchedule = () => () => {};
+
+function checkFrames(parts: string[], flushEach: boolean) {
+  const frames: string[] = [];
+  const batch = new DataBatcher(uid, (frame) => frames.push(frame), noSchedule);
+  for (const part of parts) {
+    batch.write(part);
+    expect(batch.dataBytes).toBe(Buffer.byteLength(batch.data));
+    if (flushEach) batch.flush();
+  }
+  batch.flush();
+  const expected = (flushEach ? parts : [parts.join('')]).filter(Boolean);
+  expect(frames).toEqual(expected.map((source) => uid + source));
+  const output = new TerminalOutput();
+  let prefix = 0;
+  for (const data of frames) {
+    const source = data.slice(uid.length);
+    const count = encoder.encode(source).length;
+    expect(sessionOutputByteLength({uid, data})).toBe(count);
+    prefix += count;
+    expect(output.recordReceivedBytes(source)).toBe(prefix);
+  }
+}
+
+test('a joined pair just below the threshold stays in a single frame', () => {
+  const padding = 'a'.repeat(PTY_BATCH_MAX_BYTES - Buffer.byteLength(uid) - 5);
+  checkFrames([padding + '\uD83D', '\uDE00'], false);
+});
+
 test('batch includes the UID and acknowledgements exclude it', () => {
   fc.assert(
     fc.property(text, fc.nat(), (value, index) => {
       const bytes = encoder.encode(value).length;
       expect(utf8ByteLength(value)).toBe(Buffer.byteLength(value));
-      const batch = new DataBatcher(
-        uid,
-        () => {},
-        () => () => {}
-      );
-      batch.write(value);
-      expect(batch.dataBytes).toBe(bytes + Buffer.byteLength(uid));
-      expect(sessionOutputByteLength({uid, data: uid + value})).toBe(bytes || undefined);
       const cut = index % (value.length + 1);
       const left = value.slice(0, cut);
       const right = value.slice(cut);
+      checkFrames([left, right], false);
+      checkFrames([left, right], true);
       // A split pair becomes two independent replacement characters.
       const split = /[\uD800-\uDBFF]$/.test(left) && /^[\uDC00-\uDFFF]/.test(right);
       expect(utf8ByteLength(left) + utf8ByteLength(right)).toBe(bytes + (split ? 2 : 0));
