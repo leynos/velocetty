@@ -18,8 +18,8 @@ for (const source of ['plain', 'OSC 8']) {
       let plain: LinkHandler | undefined;
       const term = {
         options: {},
-        loadAddon: (addon: LinkHandler) => {
-          plain = addon;
+        loadAddon: (addon: {open: LinkHandler['activate']}) => {
+          plain = {activate: addon.open};
         }
       };
       const props = {...pane.props, webLinksActivationKey: '', term, fitAddon: {fit: () => {}}, searchAddon: {}};

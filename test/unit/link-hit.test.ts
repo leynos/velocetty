@@ -3,7 +3,10 @@ import {afterEach, beforeEach, expect, test} from 'bun:test';
 import type {IBufferRange, ILink, Terminal} from 'xterm';
 import xtermMetadata from 'xterm/package.json';
 import {validWebUrl} from '@shared/types/links';
+import {TerminalWebLinks} from '../../lib/utils/terminal-web-links';
 import {anchorLinkTarget} from '../../lib/utils/dom-link';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {resolveTerminalLink} from '../../lib/utils/xterm-link-hit';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
@@ -46,7 +49,7 @@ const oscProvider = (provideLinks: Provider['provideLinks']): Provider =>
   Object.assign({provideLinks}, {_bufferService: {}, _optionsService: {}, _oscLinkService: {}});
 
 const webProvider = (provideLinks: Provider['provideLinks']): Provider =>
-  Object.assign({provideLinks}, {_terminal: {}, _regex: {}, _handler: () => {}, _options: {}});
+  Object.assign({provideLinks}, {kind: 'velocetty-web'});
 
 const terminalCore = (terminal: Terminal): TestTerminalCore => {
   // SAFETY: the real pinned xterm fixture creates `_core.linkifier2` and its provider list.
@@ -79,6 +82,7 @@ const fixtureTerminal = ({
           return text === undefined
             ? undefined
             : {
+                getCell: () => ({getChars: () => 'x'}),
                 isWrapped: wrapped.has(index + 1),
                 translateToString: (_trim: boolean, start: number, end: number) => text.slice(start, end)
               };
@@ -116,13 +120,13 @@ const eventFor = (terminal: Terminal, insideScreen = true): MouseEvent => {
 const resolve = (terminal: Terminal, insideScreen = true) =>
   resolveTerminalLink(terminal, eventFor(terminal, insideScreen));
 
-const createRealWrappedTerminal = async (): Promise<Terminal> => {
-  const [{Terminal: XtermTerminal}, {WebLinksAddon}] = await Promise.all([
-    import('xterm'),
-    import('xterm-addon-web-links')
-  ]);
-  const terminal = new XtermTerminal({cols: 8, rows: 4, scrollback: 20});
-  terminal.loadAddon(new WebLinksAddon(() => {}));
+const createRealWrappedTerminal = async (
+  text = `\x1B]8;;${destination}\x1B\\Build log ✓\x1B]8;;\x1B\\`,
+  cols = 8
+): Promise<Terminal> => {
+  const {Terminal: XtermTerminal} = await import('xterm');
+  const terminal = new XtermTerminal({cols, rows: 8, scrollback: 20});
+  terminal.loadAddon(new TerminalWebLinks(() => {}));
   const screen = document.createElement('div');
   const cell = document.createElement('span');
   screen.append(cell);
@@ -133,7 +137,7 @@ const createRealWrappedTerminal = async (): Promise<Terminal> => {
   terminalScreens.set(terminal, screen);
   disposableTerminals.push(terminal);
   await new Promise<void>((resolveWrite) => {
-    terminal.write(`\x1B]8;;${destination}\x1B\\Build log ✓\x1B]8;;\x1B\\`, resolveWrite);
+    terminal.write(text, resolveWrite);
   });
   return terminal;
 };
@@ -268,4 +272,46 @@ test('renderer anchors use href rather than a URL-shaped visible label', () => {
   });
   expect(validWebUrl('file:///private')).toBeNull();
   expect(validWebUrl('https://example.org/a%2Fb?q=One#L42')).toBe(destination);
+});
+
+const labelled = (url: string, text: string) => `\x1B]8;;${url}\x07${text}\x1B]8;;\x07`;
+
+test('an unsupported OSC destination never falls back to a URL-shaped label', async () => {
+  const terminal = await createRealWrappedTerminal(labelled('file:///ignored', 'https://example.org/'));
+  expect(resolve(terminal)).toEqual({kind: 'none'});
+});
+
+test('the installed provider preserves parentheses and escapes in a wrapped destination', async () => {
+  const url = 'https://example.org/a(b)c%20d?q=2#id';
+  const terminal = await createRealWrappedTerminal(url);
+  expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'plain', url}});
+});
+
+test('an early wide-cell wrap preserves the whole label without a padding space', async () => {
+  const text = '1234567界X';
+  const terminal = await createRealWrappedTerminal(labelled(destination, text));
+  expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'anchor', url: destination, text}});
+});
+
+test('separate OSC instances of the same URL keep separate labels across a wrap', async () => {
+  const terminal = await createRealWrappedTerminal(labelled(destination, '12345678') + labelled(destination, 'next'));
+  expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'anchor', url: destination, text: 'next'}});
+});
+
+test('a generated wrapped anchor resolves from every row without changing the buffer', async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.integer({min: 5, max: 25}), fc.stringMatching(/^[a-zA-Z0-9]{1,15}$/), async (cols, suffix) => {
+      const text = 'a'.repeat(cols) + suffix;
+      const terminal = await createRealWrappedTerminal(labelled(destination, text) + '!', cols);
+      const core = terminalCore(terminal);
+      const buffer = terminal.buffer.active;
+      const original = Array.from({length: buffer.length}, (_, i) => buffer.getLine(i)?.translateToString());
+      for (let row = 1; row <= Math.ceil(text.length / cols); row++) {
+        core._mouseService = {getCoords: () => [1, row]};
+        expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'anchor', url: destination, text}});
+      }
+      expect(Array.from({length: buffer.length}, (_, i) => buffer.getLine(i)?.translateToString())).toEqual(original);
+    }),
+    {numRuns: fastCheckRunCount()}
+  );
 });

@@ -697,6 +697,17 @@ Run
 and the packaged `bun run test:e2e:fast` suite. The browser is replaced by a
 recorder in the Electron test.
 
+### Renderer anchor binding
+
+In `lib/index.tsx`, call `bindAnchorLinks` from
+`lib/utils/anchor-link-activation.ts` once per renderer root. Call the returned
+disposer before unmounting so the next root receives each action only once. Its
+`Ports` contract takes `document` and `isMac` for event handling, `invoke` for
+commands, `menu` and `subscribe` for menu requests and responses, and `notify`
+for failures. Primary clicks dispatch `link.open` with source `ui`. Context
+menus capture the target with `anchorLinkTarget` and pass it to `menu`.
+Commands received through the subscription use source `menu`.
+
 ## Internal module seams
 
 These modules are the seams a test drives directly rather than through the
@@ -1395,6 +1406,12 @@ events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
 correlated measurements in an isolated test session.
 
 ### Link hit resolution
+
+`TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
+that preserves parentheses and percent escapes. It masks OSC 8 labels before
+looking for plain URLs, even when the labelled destination is unsupported.
+`lib/utils/terminal-link-cells.ts` reads OSC identities and distinguishes
+wide-cell wrap padding from a space in the label.
 
 `lib/utils/xterm-link-hit.ts` is the only reader of xterm 5.3.0's private
 linkifier providers and mouse service. It checks the pinned version and private

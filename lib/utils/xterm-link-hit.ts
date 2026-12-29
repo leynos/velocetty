@@ -5,6 +5,7 @@
  * private provider and mouse-service layout behind this versioned adapter.
  */
 import type {IBufferRange, ILink, Terminal} from 'xterm';
+import {rangesText, anchorId, touchesWrappedEdge, wrappedWidth} from './terminal-link-cells';
 import xtermMetadata from 'xterm/package.json';
 import {linkTarget, visibleLinkText, type LinkTarget} from '@shared/types/links';
 
@@ -16,10 +17,7 @@ type ProviderCandidate = {
   _bufferService?: unknown;
   _optionsService?: unknown;
   _oscLinkService?: unknown;
-  _terminal?: unknown;
-  _regex?: unknown;
-  _handler?: unknown;
-  _options?: unknown;
+  kind?: unknown;
 };
 type LinkProviders = Readonly<{
   namedAnchor: Provider;
@@ -76,9 +74,10 @@ const linkProviders = (candidate: unknown): LinkProviders | null => {
   if (!Array.isArray(candidate) || candidate.length !== 2) return null;
   const [osc, web] = candidate;
   // These fields and order are the pinned 5.3.0 OscLinkProvider and the
-  // WebLinkProvider registered by xterm-addon-web-links.
+  // application provider registered by TerminalWebLinks.
   if (!hasProviderFields(osc, ['_bufferService', '_optionsService', '_oscLinkService'])) return null;
-  if (!hasProviderFields(web, ['_terminal', '_regex', '_handler', '_options'])) return null;
+  if (!hasProviderFields(web, ['kind'])) return null;
+  if (!('kind' in web) || web.kind !== 'velocetty-web') return null;
   return {namedAnchor: osc, detectedUrl: web};
 };
 
@@ -133,7 +132,8 @@ const providerLinks = (provider: Provider, row: number): ProviderLinksResult => 
   return {kind: 'links', links: replies[0] ?? []};
 };
 
-const linkAt = (range: IBufferRange, x: number, y: number, cols: number): boolean => {
+/** Example: a wrapped link includes both endpoints and all intervening cells. */
+export const linkAt = (range: IBufferRange, x: number, y: number, cols: number): boolean => {
   const start = range.start.y * cols + range.start.x;
   const end = range.end.y * cols + range.end.x;
   const position = y * cols + x;
@@ -150,36 +150,15 @@ const linkOnPointerRow = (provider: Provider, kind: LinkHit['kind'], cell: Cell,
 const preferNamedAnchor = (hits: readonly LinkHit[]): LinkHit | null =>
   hits.find((hit) => hit.kind === 'named-anchor') ?? hits.find((hit) => hit.kind === 'detected-url') ?? null;
 
-const rangeText = (terminal: Terminal, range: IBufferRange): string | null => {
-  const parts: string[] = [];
-  for (let row = range.start.y; row <= range.end.y; row += 1) {
-    const line = terminal.buffer.active.getLine(row - 1);
-    if (!line) return null;
-    const start = row === range.start.y ? range.start.x - 1 : 0;
-    const end = row === range.end.y ? range.end.x : terminal.cols;
-    parts.push(line.translateToString(false, start, end));
-  }
-  return parts.join('');
-};
-
 const isLinkOnRow = (candidate: ILink, row: number, url: string): boolean => {
   if (candidate.text !== url) return false;
   if (candidate.range.start.y !== row) return false;
   return candidate.range.end.y === row;
 };
 
-const touchesWrappedEdge = (range: IBufferRange, cols: number, edge: 'start' | 'end'): boolean => {
-  if (edge === 'start') return range.start.x === 1;
-  return range.end.x >= cols;
-};
+type WrappedRow = Readonly<{row: number; cols: number; edge: 'start' | 'end'}>;
 
-const wrappedRowLink = (
-  provider: Provider,
-  row: number,
-  url: string,
-  cols: number,
-  edge: 'start' | 'end'
-): SearchResult => {
+const wrappedRowLink = (provider: Provider, url: string, {row, cols, edge}: WrappedRow): SearchResult => {
   const response = providerLinks(provider, row);
   if (response.kind === 'unavailable') return response;
   const link = response.links.find(
@@ -200,62 +179,41 @@ const previousWrappedLink = (
   if (!line) return unavailable('missing-buffer-line');
   if (!line.isWrapped) return {kind: 'none'};
   if (!terminal.buffer.active.getLine(start.y - 2)) return unavailable('missing-buffer-line');
-  return wrappedRowLink(provider, start.y - 1, url, terminal.cols, 'end');
+  return wrappedRowLink(provider, url, {row: start.y - 1, cols: wrappedWidth(terminal, start.y - 1), edge: 'end'});
 };
 
 const nextWrappedLink = (terminal: Terminal, provider: Provider, range: IBufferRange, url: string): SearchResult => {
   const {end} = range;
-  if (end.x < terminal.cols || end.y >= terminal.buffer.active.length) return {kind: 'none'};
+  if (end.x < wrappedWidth(terminal, end.y) || end.y >= terminal.buffer.active.length) return {kind: 'none'};
   const line = terminal.buffer.active.getLine(end.y);
   if (!line) return unavailable('missing-buffer-line');
   if (!line.isWrapped) return {kind: 'none'};
-  return wrappedRowLink(provider, end.y + 1, url, terminal.cols, 'start');
+  return wrappedRowLink(provider, url, {row: end.y + 1, cols: terminal.cols, edge: 'start'});
 };
 
 type RangesResult = {kind: 'ranges'; ranges: IBufferRange[]} | Unavailable;
 
-const previousWrappedRanges = (terminal: Terminal, hit: LinkHit): RangesResult => {
+const adjacentRanges = (terminal: Terminal, hit: LinkHit, adjacent: typeof previousWrappedLink): RangesResult => {
   const ranges: IBufferRange[] = [];
-  let first = hit.link.range;
-  while (first.start.y > 1 && first.start.x === 1) {
-    const previous = previousWrappedLink(terminal, hit.provider, first, hit.link.text);
-    if (previous.kind === 'unavailable') return previous;
-    if (previous.kind === 'none') break;
-    ranges.unshift(previous.hit.link.range);
-    first = previous.hit.link.range;
-  }
-  return {kind: 'ranges', ranges};
-};
-
-const nextWrappedRanges = (terminal: Terminal, hit: LinkHit): RangesResult => {
-  const ranges: IBufferRange[] = [];
-  let last = hit.link.range;
-  while (last.end.x >= terminal.cols && last.end.y < terminal.buffer.active.length) {
-    const next = nextWrappedLink(terminal, hit.provider, last, hit.link.text);
+  const id = anchorId(terminal, hit.link.range);
+  let range = hit.link.range;
+  for (;;) {
+    const next = adjacent(terminal, hit.provider, range, hit.link.text);
     if (next.kind === 'unavailable') return next;
     if (next.kind === 'none') break;
-    ranges.push(next.hit.link.range);
-    last = next.hit.link.range;
+    range = next.hit.link.range;
+    if (!id || anchorId(terminal, range) !== id) break;
+    ranges.push(range);
   }
   return {kind: 'ranges', ranges};
-};
-
-const rangesText = (terminal: Terminal, ranges: readonly IBufferRange[]): string | null => {
-  const parts: string[] = [];
-  for (const range of ranges) {
-    const text = rangeText(terminal, range);
-    if (text === null) return null;
-    parts.push(text);
-  }
-  return parts.join('');
 };
 
 const anchorLabel = (terminal: Terminal, hit: LinkHit): AnchorLabelResult => {
-  const previous = previousWrappedRanges(terminal, hit);
+  const previous = adjacentRanges(terminal, hit, previousWrappedLink);
   if (previous.kind === 'unavailable') return previous;
-  const next = nextWrappedRanges(terminal, hit);
+  const next = adjacentRanges(terminal, hit, nextWrappedLink);
   if (next.kind === 'unavailable') return next;
-  const parts = rangesText(terminal, [...previous.ranges, hit.link.range, ...next.ranges]);
+  const parts = rangesText(terminal, [...previous.ranges.toReversed(), hit.link.range, ...next.ranges]);
   return parts === null ? unavailable('missing-buffer-line') : {kind: 'label', text: visibleLinkText(parts)};
 };
 

@@ -13,7 +13,7 @@ import {SearchAddon} from 'xterm-addon-search';
 import type {ISearchDecorationOptions} from 'xterm-addon-search';
 import {Unicode11Addon} from 'xterm-addon-unicode11';
 import {createWebLinkHandler} from '../utils/web-link';
-import {WebLinksAddon} from 'xterm-addon-web-links';
+import {TerminalWebLinks} from '../utils/terminal-web-links';
 import {WebglAddon} from 'xterm-addon-webgl';
 
 import {createRuntimeLatencyMetrics} from '../../app/utils/renderer-utils';
@@ -347,7 +347,7 @@ export default class Term extends React.PureComponent<
       this.openExternalLink,
       process.platform === 'darwin'
     );
-    const links = new WebLinksAddon(activate);
+    const links = new TerminalWebLinks(activate);
     this.term.options.linkHandler = {activate};
     this.term.loadAddon(links);
     this.disposableListeners.push(links);
@@ -639,6 +639,14 @@ export default class Term extends React.PureComponent<
     } else if (this.props.copyOnSelect && this.term.hasSelection()) {
       void this.copySelectionToClipboard();
     }
+  };
+
+  onMouseDownCapture = (event: React.MouseEvent) => {
+    if (process.platform !== 'darwin') return;
+    if (event.button !== 0 || !event.ctrlKey) return;
+    if (this.term.modes.mouseTrackingMode !== 'none') return;
+    // Let Chromium deliver the native contextmenu while keeping xterm's selection intact.
+    if (resolveTerminalLink(this.term, event.nativeEvent).kind === 'hit') event.stopPropagation();
   };
 
   // On macOS xterm selects the clicked word before a bubbling handler runs.
@@ -1314,6 +1322,7 @@ export default class Term extends React.PureComponent<
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
+        onMouseDownCapture={this.onMouseDownCapture}
         onContextMenuCapture={this.onContextMenuCapture}
         onContextMenu={this.onContextMenu}
       >

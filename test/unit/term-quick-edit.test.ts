@@ -95,3 +95,32 @@ describe('Term quick-edit clipboard routing', () => {
       }
     }));
 });
+
+test('right-click over a link bypasses Quick Edit even when the selection is empty', () =>
+  withTermTestHarness(async ({createTermInstance, transportMock}) => {
+    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('link-pane'), false);
+    const screen = document.createElement('div');
+    const event = new globalThis.window.MouseEvent('mouseup', {button: 2});
+    screen.dispatchEvent(event);
+    const link = {text: 'https://example.org/', range: {start: {x: 1, y: 1}, end: {x: 20, y: 1}}};
+    const providers = [
+      {
+        _bufferService: {},
+        _optionsService: {},
+        _oscLinkService: {},
+        provideLinks: (_row: number, done: (links: unknown[]) => void) => done([])
+      },
+      {kind: 'velocetty-web', provideLinks: (_row: number, done: (links: unknown[]) => void) => done([link])}
+    ];
+    Object.assign(pane.term, {
+      cols: 80,
+      rows: 24,
+      buffer: {active: {viewportY: 0}},
+      _core: {screenElement: screen, _mouseService: {getCoords: () => [1, 1]}, linkifier2: {_linkProviders: providers}}
+    });
+    const click = {button: 2, nativeEvent: event};
+    pane.onMouseUp(click);
+    await flushClipboardReads();
+    expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
+    expect(pane.term.paste).not.toHaveBeenCalled();
+  }));

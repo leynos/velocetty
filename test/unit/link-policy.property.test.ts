@@ -1,4 +1,5 @@
 /** @file Keep the separately packaged main and renderer link contracts aligned. */
+import {linkAt} from '../../lib/utils/xterm-link-hit';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {linkTarget, validWebUrl, visibleLinkText} from '@shared/types/links';
@@ -42,6 +43,21 @@ test('visible labels round-trip and both boundaries reject control-bearing paylo
         expect(validate({...target, text: label + character})).toBeNull();
         expect(validate({...target, url: 'file:///private'})).toBeNull();
       }
+    }),
+    options
+  );
+});
+
+test('wrapped link containment includes the endpoints in row-major order', () => {
+  const cell = fc.integer({min: 0, max: 239});
+  fc.assert(
+    fc.property(fc.integer({min: 2, max: 80}), cell, cell, cell, (cols, a, b, pointer) => {
+      const coordinate = (index: number) => ({x: (index % cols) + 1, y: Math.floor(index / cols) + 1});
+      const first = Math.min(a, b);
+      const last = Math.max(a, b);
+      const range = {start: coordinate(first), end: coordinate(last)};
+      const {x, y} = coordinate(pointer);
+      expect(linkAt(range, x, y, cols)).toBe(first <= pointer && pointer <= last);
     }),
     options
   );

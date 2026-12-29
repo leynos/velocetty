@@ -10,7 +10,7 @@ denies renderer requests for pop-up windows, including blank windows.
 
 For example, with `webLinksActivationKey` set to `meta` on macOS, use
 Command-click for both kinds of link. See
-[Opening terminal links](users-guide.md#opening-terminal-links) for all
+[Opening and copying links](users-guide.md#opening-and-copying-links) for
 modifier choices.
 
 A pop-up request can no longer insert a file path or URL into the terminal as
