@@ -15,8 +15,9 @@ import {verifyEnvironment, verifyFallback, verifyState, verifyMemory, rejectStal
 import {atlasEvidence} from '../replay/atlas-evidence';
 import {mountMeasureAndRemoveSamples, verifyCoverage, type Environment} from '../replay/atlas-fonts';
 import {readState, snapshot, type AtlasReader} from '../replay/atlas-queries';
-import {captureAndPersist} from '../replay/atlas-trial';
-import {expectedGlyphs} from '../replay/glyphs';
+import type {Probe} from '../replay/launch';
+import {captureAndPersist, runCycles, compareReference} from '../replay/atlas-trial';
+import {expectedGlyphs, atlasSweep, glyphCycle, glyphPage} from '../replay/glyphs';
 
 function fixture() {
   const files = new Map<string, Buffer | string>();
@@ -294,4 +295,83 @@ test('one paint sends one payload and waits for two animation frames', async () 
   } finally {
     restore();
   }
+});
+
+function cycleFixture(removed = 4, returned = 'original') {
+  const {reader: source, evidence, files} = fixture();
+  const calls: string[] = [];
+  const probe = z
+    .custom<Probe>(
+      (value) =>
+        z.object({page: z.object({evaluate: z.function()}), app: z.object({evaluate: z.function()})}).safeParse(value)
+          .success
+    )
+    .parse({
+      page: {
+        evaluate: async (operation: () => void, data?: string) => {
+          if (data === undefined) operation();
+          else calls.push(data);
+        }
+      },
+      app: {evaluate: async () => [['Browser', 50]]},
+      rounds: 4,
+      actual: 'webgl',
+      build: {artifact: {sha256: 'reference'}}
+    });
+  let index = 0;
+  const reader: AtlasReader = {
+    ...source,
+    state: async () => {
+      const state = await source.state();
+      return {...state, events: {...state.events, tracksRemoval: true, removed: index === 0 ? 3 : removed}};
+    },
+    image: async () => {
+      const images = ['original', 'stale'];
+      return Buffer.from(images.at(index++) ?? returned);
+    }
+  };
+  return {probe, reader, evidence, files, calls};
+}
+
+async function exerciseAtlas(trial: ReturnType<typeof cycleFixture>) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, '__baudProbe');
+  const term = {clearTextureAtlas: () => trial.calls.push('clear')};
+  Object.defineProperty(globalThis, '__baudProbe', {configurable: true, value: {term}});
+  try {
+    await runCycles(trial, environment());
+  } finally {
+    if (original) Object.defineProperty(globalThis, '__baudProbe', original);
+    else Reflect.deleteProperty(globalThis, '__baudProbe');
+  }
+}
+
+test('natural pressure precedes returns and only odd cycles clear the atlas', async () => {
+  const trial = cycleFixture();
+  await exerciseAtlas(trial);
+  const {start, pressure} = glyphCycle();
+  const natural = [...pressure, glyphPage(0)];
+  const forced = [...pressure, 'clear', glyphPage(0)];
+  expect(trial.calls).toEqual([start, ...atlasSweep(), ...natural, ...forced, ...natural, ...forced]);
+});
+
+test('reject a changed return image after preserving the observed frame', async () => {
+  const trial = cycleFixture(4, 'changed');
+  await expect(exerciseAtlas(trial)).rejects.toThrow('Returning page differs');
+  expect(trial.files.get('0.png')).toEqual(Buffer.from('changed'));
+});
+
+for (const count of [2, 3]) {
+  test(`reject non-increasing removal count from 3 to ${count} after the reference`, async () => {
+    await expect(exerciseAtlas(cycleFixture(count))).rejects.toThrow('No natural atlas removal');
+  });
+}
+
+test('a fallback from a different artifact fails before the comparison launch is used', async () => {
+  const {probe, evidence, reader} = cycleFixture();
+  const {state} = await snapshot(reader);
+  const initial = {...state, glyphHash: 'matching'};
+  const observation = {before: state, restored: state, fallback: {initial, returned: initial}, artifact: 'other'};
+  await expect(compareReference(probe, evidence, observation, evidence)).rejects.toThrow(
+    'Missing matching fallback trial'
+  );
 });

@@ -7,7 +7,7 @@ import {rejectStale, verifyEnvironment, verifyFallback, verifyMemory, verifyStat
 import {awaitFallback, establish, matchGrid, obscure, paint} from './atlas-commands';
 import {observeAtlasEvents, stopObserving} from './atlas-observer';
 import type {AtlasEvidence} from './atlas-evidence';
-import {fontPorts, mountMeasureAndRemoveSamples, type ListFontFiles} from './atlas-fonts';
+import {fontPorts, mountMeasureAndRemoveSamples, type ListFontFiles, type Environment} from './atlas-fonts';
 import {atlasReader, cropGlyphs, snapshot, readWorkingSets, type AtlasState, type AtlasReader} from './atlas-queries';
 import {digest} from './digest';
 import {atlasSweep, expectedGlyphs, glyphCycle, glyphPage, verifyNaturalTurnover, verifyReturn} from './glyphs';
@@ -121,10 +121,10 @@ async function exerciseCycle(trial: Trial, initial: AtlasState, pressure: string
   verifyReturn(initial.hash, current.hash);
 }
 
-async function runCycles(trial: Trial, listFontFiles: ListFontFiles) {
+/** Example: runCycles(trial, environment) checks natural turnover before the first forced clear. */
+export async function runCycles(trial: Trial, environment: Environment) {
   const {probe, evidence} = trial;
   const {page, actual, build} = probe;
-  const environment = await mountMeasureAndRemoveSamples(fontPorts(page, listFontFiles));
   const cycles = Math.max(2, probe.rounds);
   const {start, pressure, trace} = glyphCycle();
   await evidence.trace('cycle', trace);
@@ -153,7 +153,8 @@ async function runCycles(trial: Trial, listFontFiles: ListFontFiles) {
 export async function runTrial(probe: Probe, evidence: AtlasEvidence, listFontFiles: ListFontFiles) {
   await establish(probe);
   return observe(probe, evidence, async (trial) => {
-    await runCycles(trial, listFontFiles);
+    const environment = await mountMeasureAndRemoveSamples(fontPorts(probe.page, listFontFiles));
+    await runCycles(trial, environment);
     return turnover(trial);
   });
 }
