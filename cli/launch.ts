@@ -1,22 +1,37 @@
 /** @file Select and run the process used to open the application. */
-import type {ChildProcess, SpawnOptions} from 'node:child_process';
+import {execFile, type ChildProcess, type SpawnOptions} from 'node:child_process';
 import type {Readable} from 'node:stream';
+import {promisify} from 'node:util';
 
 type SpawnedChild = Pick<ChildProcess, 'unref'> &
   Readonly<{
     stdout: Readable | null;
     stderr: Readable | null;
-    once: (event: 'exit', listener: () => void) => void;
+    once: (event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void) => void;
   }>;
 
 /** Ports used by the launcher so its command boundary can be tested without starting an app. */
+export type ExecFileResult = Readonly<{stdout: string; stderr: string}>;
+
 export type LaunchPorts = Readonly<{
-  executeFile: (file: string, args: string[], options: {env: NodeJS.ProcessEnv}) => Promise<void>;
+  executeFile: (file: string, args: string[], options: {env: NodeJS.ProcessEnv}) => Promise<ExecFileResult>;
   spawn: (command: string, args: string[], options: SpawnOptions) => SpawnedChild;
   executablePath: string;
   log: (output: string) => void;
   error: (output: string) => void;
 }>;
+
+const promisedExecFile = promisify(execFile);
+
+/** Execute one program with literal arguments and UTF-8 output. */
+export const executeFile = async (
+  file: string,
+  args: string[],
+  options: {env: NodeJS.ProcessEnv}
+): Promise<ExecFileResult> => {
+  const result = await promisedExecFile(file, args, {...options, encoding: 'utf8'});
+  return {stdout: result.stdout, stderr: result.stderr};
+};
 
 /**
  * Use Launch Services for ordinary macOS launches and direct execution for
@@ -55,5 +70,13 @@ export const launchApplication = async ({platform, isVerbose, paths, env, ports}
 
   child.stdout?.on('data', (data: Buffer) => ports.log(data.toString('utf8')));
   child.stderr?.on('data', (data: Buffer) => ports.error(data.toString('utf8')));
-  await new Promise<void>((resolve) => child.once('exit', resolve));
+  await new Promise<void>((resolve, reject) =>
+    child.once('exit', (code, signal) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`Verbose launch exited ${signal ? `from ${signal}` : `with code ${code}`}`));
+      }
+    })
+  );
 };

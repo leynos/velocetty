@@ -678,6 +678,16 @@ whole application. Their collaborators — module resolution, filesystem
 inspection, sinks, and applied state — differ, but each seam is small enough to
 exercise without Electron or a real clock.
 
+### macOS launcher
+
+`cli/launch.ts` exports `launchApplication`, `macOpenArguments` and
+`LaunchPorts`. For ordinary macOS launches, the `executeFile` adapter uses
+`execFile` to run `/usr/bin/open` with `-b co.zeit.hyper` and one argument per
+resolved path. No shell interprets the paths. Verbose launches and launches on
+other platforms use the injected `spawn` port. Verbose mode forwards both
+output streams. `test/unit/cli-launch.test.ts` supplies process ports to test
+these choices and runs the production adapter with a controlled child.
+
 ### Plugin loading
 
 `createPluginLoader` in `app/plugins-load.ts` builds the loader for one

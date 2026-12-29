@@ -7,10 +7,9 @@
  */
 // This is a CLI tool, using console is OK
 /* eslint no-console: 0 */
-import {execFile, spawn} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {promisify} from 'node:util';
 
 import args from 'args';
 import chalk from 'chalk';
@@ -23,7 +22,7 @@ import {z} from 'zod';
 import {version} from '../app/package.json';
 
 import * as api from './api';
-import {launchApplication} from './launch';
+import {executeFile, launchApplication} from './launch';
 
 let commandPromise: Promise<void> | undefined;
 
@@ -305,7 +304,7 @@ const launchApp = (flags: LaunchFlags, env: NodeJS.ProcessEnv) =>
     paths: resolveExistingPaths(args.sub),
     env,
     ports: {
-      executeFile: (file, arguments_, options) => promisify(execFile)(file, arguments_, options).then(() => {}),
+      executeFile,
       spawn,
       executablePath: process.execPath,
       log: (output) => console.log(output),
