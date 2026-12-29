@@ -1772,6 +1772,15 @@ Type checking runs via `tsgo` and the shared `tsconfig.typecheck.json` project:
 `--preserveWatchOutput`, and `--project`; the `dev` and `build` scripts rely on
 those flags.
 
+### Terminal and plug-in contracts
+
+`make typecheck` compiles `test/unit/xterm-compile-contracts.test.ts` against
+the plug-in interface in `typings/hyper.d.ts`. The assertions require
+`TermProps` to expose the scoped `Terminal`, `FitAddon` and `SearchAddon`
+types, each nullable. Both font weights use `FontWeight`. The Windows PTY
+option accepts `IWindowsPty` or `undefined`. A runtime test alone cannot detect
+a change to these declarations.
+
 ### Local gates do not cover the whole build surface
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
