@@ -133,8 +133,8 @@ export function createRendererConfigCommand(prepare: (profile: string) => Prepar
         try {
           observer(observation);
         } catch {
-          // The observer records bounded failure counts. Never log plug-in CSS or exception text.
-          console.warn('[plugin-css] advisory unavailable');
+          // Even reading properties of a thrown plug-in value can throw or disclose private text.
+          console.warn('[plugin-css]', {operation: 'renderer-config-delivery', category: 'observer-failure'});
         }
       };
     },

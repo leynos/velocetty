@@ -58,6 +58,17 @@ and four terminal classes in the [guide](../users-guide.md#custom-css). Treat
 generated names as internal. Warn once when findings change, including profile
 overrides. Attribute only new findings to a decorating plug-in.
 
+### Addendum of 29 December 2026
+
+The
+[D-8 outcome](../execplans/1-4-19-close-post-removal-hardening-tasks.md#outcomes--retrospective)
+supersedes the timing condition above. The sandboxed sixel probe in #435
+required WebAssembly compilation. Accordingly, #435 adds `'wasm-unsafe-eval'` to
+`script-src` in `app/index.html` before #441. JavaScript string evaluation
+remains disabled. Deliver both changes together. The sandboxed renderer still
+depends on #441 and the
+[integration review](../tracking-issues.md#post-removal-hardening-review).
+
 ## Known risks and limitations
 
 [CSSCOMPAT-001](../tracking-issues.md#csscompat-001-retired-hyper-selectors)

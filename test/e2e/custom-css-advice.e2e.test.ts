@@ -16,11 +16,13 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
     async () => {
       const profile = await createIsolatedE2EEnvironment();
       try {
-        await profile.seedFile({
-          configDir: profile.velocettyConfigDir,
-          fileName: 'config.json5',
-          contents: JSON.stringify({config: {css}, plugins: [], localPlugins: []})
-        });
+        const save = (fontSize: number) =>
+          profile.seedFile({
+            configDir: profile.velocettyConfigDir,
+            fileName: 'config.json5',
+            contents: JSON.stringify({config: {css, fontSize}, plugins: [], localPlugins: []})
+          });
+        await save(14);
         await copyFile('test/e2e/css-warning-entry.mjs', 'dist/app/css-warning-entry.mjs');
         const binary = await Bun.file('node_modules/electron/path.txt').text();
         const app = await _electron.launch({
@@ -35,8 +37,20 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
             if (selector !== '.fullScreen')
               await page.locator(selector).first().waitFor({state: 'attached', timeout: 5000});
           }
+          // Changing the font proves that the watcher delivered the same CSS a second time.
+          const measured = (size: number) =>
+            page.waitForFunction(
+              (value) => document.querySelector<HTMLElement>('.xterm-char-measure-element')?.style.fontSize === value,
+              size + 'px',
+              {timeout: 8000}
+            );
+          await measured(14);
+          const before = await app.evaluate(() => globalThis.cssWarnings);
+          expect(before).toHaveLength(css.startsWith('.tab_tab') ? 1 : 0);
+          await save(18);
+          await measured(18);
           const warnings = await app.evaluate(() => globalThis.cssWarnings);
-          expect(warnings).toHaveLength(css.startsWith('.tab_tab') ? 1 : 0);
+          expect(warnings).toEqual(before);
           if (warnings.length > 0) expect(warnings[0]).toContain('.tab_tab');
         } finally {
           await app.close();

@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {loadConfig, reloadConfig} from '../../lib/actions/config';
 import {initializeRendererConfig} from '../../lib/bootstrap/renderer-bootstrap';
-import {expect, test} from 'bun:test';
+import {expect, spyOn, test} from 'bun:test';
 import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import {createPluginCssAdvice, type CssPlugin, type RendererConfigPreparation} from '../../app/plugin-css-advice';
 import {
@@ -130,6 +130,7 @@ test('delivery replaces inspection for its profile and survives inspection of a 
 });
 
 test('renderer loads and reloads the prepared CSS without reading the cached query', () => {
+  using warning = spyOn(console, 'warn').mockImplementation(() => {});
   const base = makeParsedConfig({}).config;
   const delivered: string[] = [];
   const changes = new Set<() => void>();
@@ -175,6 +176,8 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
   for (const change of changes) change();
   dispose();
   expect(changes.size).toBe(0);
+  const diagnostic = {operation: 'renderer-config-delivery', category: 'observer-failure'};
+  expect(warning.mock.calls).toEqual(Array.from({length: 3}, () => ['[plugin-css]', diagnostic]));
   expect(notices).toEqual(['default', 'default', 'default']);
   expect(delivered).toEqual(['load delivery-1', 'reload delivery-1', 'reload delivery-2', 'reload delivery-3']);
 });

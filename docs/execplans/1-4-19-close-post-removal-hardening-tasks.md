@@ -162,7 +162,7 @@ After this change, a user or maintainer can observe the following:
   compiler. Tracked as #293. Severity: high. Likelihood: certain at the
   Electron 47 upgrade, low before it. Mitigation: EP-M0 runs a seeded CSP fault
   on the unmodified tree to see whether the error appears; EP-M3 moves the
-  listener to `details.level === 'error'` with a unit test either way.
+  listener to `event.level === 'error'` with a unit test either way.
 - Risk: `'self'` on a `file://` page matches any `file:` URL in Chromium, so
   an injected `<script src="file:///tmp/x.js">` would still be allowed.
   Severity: medium. Likelihood: low (no HTML-injection sink is known).
@@ -735,11 +735,11 @@ that a bug in the specification cannot pass unnoticed:
   repeated inputs yield zero calls. Check exact bodies on changes so
   always-notify and never-notify adapters both fail.
 - Obligation CONSOLE-FORWARD: the `console-message` listener in
-  `app/rpc.ts` forwards exactly the messages whose `details.level` is
-  `'error'`, formatted as `[e2e][renderer-error] <source>:<line> <message>`.
-  Method: extract the predicate and formatter into
-  `app/utils/renderer-console-forwarding.ts` and unit-test them. Artefact:
-  `test/unit/renderer-console-forwarding.test.ts`.
+  `app/rpc.ts` forwards exactly the messages whose `event.level` is `'error'`,
+  formatted as `[e2e][renderer-error] <source>:<line> <message>`. Method:
+  extract the predicate and formatter into
+  `app/config/renderer-console-marker.ts` and unit-test them. Artefact:
+  `test/unit/renderer-console-marker.test.ts`.
 - Obligation CSP-STATIC: `app/index.html` has exactly one CSP meta tag,
   placed before every `<script>`, `<style>`, and `<link>`; its directives parse
   to exactly
@@ -754,9 +754,9 @@ that a bug in the specification cannot pass unnoticed:
 - Obligation CSP-RUNTIME: a fast-lane launch yields no
   `[e2e][renderer-error]` line mentioning "Content Security Policy" from launch
   until two seconds after `[e2e][renderer-ready]`. Method: E2E over spawn
-  output. Artefact: `test/e2e/renderer-csp.e2e.test.ts`, with spawn helpers
-  moved into `test/e2e/spawn-launch.ts` and the detector in
-  `test/e2e/csp-violation-detection.ts` (unit-tested in
+  output. Artefact: `test/e2e/renderer-csp.e2e.test.ts`, with spawn helpers in
+  `test/e2e/spawn-output.ts` and `test/e2e/spawn-lifecycle.ts`, with the
+  detector in `test/e2e/csp-violation-detection.ts` (unit-tested in
   `test/unit/csp-violation-detection.test.ts` with the captured real line).
   Non-vacuity: the seeded fault (an inline `<script>` under the tightened
   policy) must make the check fail, under both the default `spawn` driver and
@@ -912,23 +912,22 @@ roadmap item.
   scripts, and the E2E lane can see CSP violations.
 - Requirements and gaps: RM-1.4.19-a, D-2, D-8.
 - Red: add `test/unit/renderer-csp-contract.test.ts` (CSP-STATIC) and
-  `test/unit/renderer-console-forwarding.test.ts` (CONSOLE-FORWARD); both fail.
-  Add `test/e2e/csp-violation-detection.ts` and its unit test, move the spawn
-  helpers from `test/e2e/electron.e2e.test.ts` into `test/e2e/spawn-launch.ts`
+  `test/unit/renderer-console-marker.test.ts` (CONSOLE-FORWARD); both fail. Add
+  `test/e2e/csp-violation-detection.ts` and its unit test, move the spawn
+  helpers into `test/e2e/spawn-output.ts` and `test/e2e/spawn-lifecycle.ts`
   (the existing file then imports them), and add
   `test/e2e/renderer-csp.e2e.test.ts` with CSP-RUNTIME (and SIXEL if D-8
   applies). Set the `test:e2e:run` script in `package.json` to:
 
   ```json
-  "test:e2e:run": "bunx cross-env RUN_E2E=1 bun test test/e2e/electron.e2e.test.ts test/e2e/renderer-csp.e2e.test.ts"
+  "test:e2e:run": "bunx cross-env RUN_E2E=1 bun test test/e2e/"
   ```
 
-- Green: add `app/utils/renderer-console-forwarding.ts` and use it in
-  `app/rpc.ts` with the `(event, details)` listener signature. Delete both
-  inline `<script>` elements from `app/index.html`. Append to the end of the
-  `lib/index.tsx` module body
-  `console.log('total init time', performance.now());` with a comment citing
-  D-2. Set the meta content to
+- Green: add `app/config/renderer-console-marker.ts` and use it in
+  `app/rpc.ts` with one structured console event. Delete both inline `<script>`
+  elements from `app/index.html`. Append to the end of the `lib/index.tsx`
+  module body `console.log('total init time', performance.now());` with a
+  comment citing D-2. Set the meta content to
   `script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`
   (plus `'wasm-unsafe-eval'` in `script-src` if D-8 confirms).
 - Seeded fault: re-add `<script>window.__cspProbe = 1;</script>`, rebuild,
@@ -1213,10 +1212,9 @@ The item is accepted when all of the following hold:
    the CSP check failing under both drivers.
 4. The isolated desktop notification sink captures one configuration warning
    naming `.tab_tab` for retired CSS and none for supported `.term_term` CSS.
-   The debounced reload test in
-   `test/unit/term-css-warning.integration.test.ts` verifies that saving
-   unchanged `.tab_tab` CSS reloads the configuration without repeating the
-   warning. Verification requires no message content in logs.
+   The Electron test in `test/e2e/custom-css-advice.e2e.test.ts` changes the
+   font size and verifies that the renderer applies it without repeating the
+   warning for unchanged CSS. Verification requires no message content in logs.
 5. `make proofs` passes locally and in the `proofs` CI job, and each seeded
    fault was rejected (recorded).
 6. `docs/tracking-issues.md` contains `CSP-001`, `CSP-002`, `XTERM-001`,
@@ -1421,15 +1419,13 @@ export const createCustomCssAdvisoryReporter: () => {
 };
 ```
 
-In `app/utils/renderer-console-forwarding.ts`:
+In `app/config/renderer-console-marker.ts`:
 
 ```ts
-export const shouldForwardConsoleMessage: (details: {readonly level: string}) => boolean;
-export const formatForwardedConsoleMessage: (details: {
-  readonly message: string;
-  readonly lineNumber: number;
-  readonly sourceId: string;
-}) => string;
+export const rendererConsoleErrorMarker: (event: Pick<
+  Electron.WebContentsConsoleMessageEventParams,
+  'level' | 'message' | 'lineNumber' | 'sourceId'
+>) => string | null;
 ```
 
 In `test/e2e/csp-violation-detection.ts`:

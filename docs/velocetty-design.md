@@ -1440,9 +1440,11 @@ export interface PluginContext {
 
 ### Renderer Content Security Policy
 
-[ADR 012](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md) restricts
-scripts to self and denies objects, base URLs and form submissions. Dynamic
-theme and terminal styles still require a separate migration.
+The
+[ADR 012 addendum](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md#addendum-of-29-december-2026)
+specifies `script-src 'self' 'wasm-unsafe-eval'` to support the sixel decoder.
+This permission applies to the page. Objects, base URLs and form submissions
+remain disabled. Dynamic styles still require a separate migration.
 
 ### Plugin command security
 
