@@ -84,6 +84,12 @@ function recordLine(line: Line) {
   return {wrapped: line.isWrapped, text: line.translateToString(false), trimmed: line.translateToString(true)};
 }
 
+// Match xterm's copied text only at the public boundary. Retain raw
+// buffer text for the before/after identity checks.
+function clipboardText(text: string) {
+  return text.replaceAll('\u00A0', ' ');
+}
+
 // The public API does not expose column-selection mode. If a rectangle
 // produces the same text with different cells, the range is ambiguous.
 function ambiguousRectangle({rows, range: {start, end}, columns}: Span, text: string) {
@@ -91,7 +97,8 @@ function ambiguousRectangle({rows, range: {start, end}, columns}: Span, text: st
   if (start.x === 0 && end.x === columns) return false;
   const left = Math.min(start.x, end.x);
   const right = Math.max(start.x, end.x);
-  return rows.map((row) => row.translateToString(true, left, right)).join('\n') === text;
+  const rectangle = rows.map((row) => row.translateToString(true, left, right)).join('\n');
+  return clipboardText(rectangle) === clipboardText(text);
 }
 
 function linearText(span: Span) {
@@ -117,7 +124,7 @@ export function capture(term: SelectionTerminal) {
   if (buffer.type !== 'normal') return;
   const selected = term.getSelection();
   const record = snapshot(term, range);
-  if (!record || record.text !== selected.replaceAll('\r\n', '\n')) return;
+  if (!record || clipboardText(record.text) !== selected.replaceAll('\r\n', '\n')) return;
   return {buffer, range, selected, cols: term.cols, rows: term.rows, ...record};
 }
 
@@ -145,7 +152,7 @@ function sameRows(term: SelectionTerminal, saved: Saved, first: number) {
   if (matchingRows(saved, current.lines, term.cols)) return range;
 }
 
-function completeRecord({range, lines, selected, first}: Saved) {
+function completeRecord({range, lines, text, first}: Saved) {
   if (range.start.x !== 0 || range.start.y !== first) return false;
   if (range.end.y !== first + lines.length - 1) return false;
   if (lines.slice(1).some((line) => !line.wrapped)) return false;
@@ -153,7 +160,7 @@ function completeRecord({range, lines, selected, first}: Saved) {
     lines
       .map((line) => line.text)
       .join('')
-      .trimEnd() === selected
+      .trimEnd() === text
   );
 }
 
@@ -162,7 +169,7 @@ function completeRecord({range, lines, selected, first}: Saved) {
 function singleRecordMatches(term: SelectionTerminal, saved: Saved, target: Range) {
   const current = snapshot(term, target);
   if (current?.lines.length !== 1) return false;
-  return current.text === saved.selected && current.lines[0].trimmed === saved.selected;
+  return current.text === saved.text && current.lines[0].trimmed === saved.text;
 }
 
 function unwrappedRecord(term: SelectionTerminal, saved: Saved, first: number) {
