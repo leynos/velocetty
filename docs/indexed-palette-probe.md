@@ -17,6 +17,14 @@ generation against the mounted terminal. It records the build digest, initial
 context count, five cells, sampled colours and named checkpoints in
 `palette.json`. The software WebGL run uses SwiftShader.
 
+For a standalone terminal replay, use `cat "$REPORT/canvas/standalone.ansi"` in
+a disposable terminal. It resets palette entry 42, default colours, attributes
+and cursor visibility on completion. The hashed `palette.ansi` contains only
+the animation input. The driver performs its own cleanup. Each normal
+checkpoint saves a JSON reading beside its image before checking the
+true-colour control. A missing control leaves null pixels, the image hash, cell
+state and capture time available even on the first reference frame.
+
 The short case draws five spaces with indexed background 42, bold indexed
 background, inverse indexed foreground, default background and true colour. The
 only writes during animation are OSC 4 with BEL and ST terminators. Stress

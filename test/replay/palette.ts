@@ -83,8 +83,15 @@ function requireControl({cells, pixels}: Reading) {
   return {cells, pixels};
 }
 
+/** Example: retainSample saves the missing control and its image hash before rejecting the frame. */
+export async function retainSample(reading: Reading, save: (reading: Reading) => Promise<void>) {
+  await save(reading);
+  return requireControl(reading);
+}
+
 async function sample(...args: Parameters<typeof readFrame>) {
-  return requireControl(await readFrame(...args));
+  const reading = await readFrame(...args);
+  return retainSample(reading, (frame) => writeFile(path.join(args[2], `${frame.id}.json`), JSON.stringify(frame)));
 }
 
 type Frame = Awaited<ReturnType<typeof sample>>;
@@ -179,19 +186,28 @@ export function paletteInput(passes: number) {
   return image + frames.join('').repeat(passes);
 }
 
+// Keep the animation digest independent of the cleanup performed by the driver.
+/** Example: standaloneReplay(1) ends with default colours and a visible cursor. */
+export function standaloneReplay(passes: number) {
+  return paletteInput(passes) + reset;
+}
+
 /** Example: runPalette(probe) exercises both terminators on the measured renderer. */
 export async function runPalette({page, app, destination, actual, rounds, build}: Probe) {
   const passes = rounds === 1 ? 1 : rounds * 2;
   const input = paletteInput(passes);
   await writeFile(path.join(destination, 'palette.ansi'), input);
+  await writeFile(path.join(destination, 'standalone.ansi'), standaloneReplay(passes));
   const capture = (id: string, text: string) => sample(page, app, destination, {id, data: text});
-  const reference = await capture('reference', image);
+  let initial: Frame | undefined;
   const results = [];
   const contexts = await liveContexts(page);
   const sha256 = digest(Buffer.from(input));
   const checkpoints: Record<string, Frame> = {};
   let restoration: Awaited<ReturnType<typeof observePaletteRestore>> | undefined;
   try {
+    const reference = await capture('reference', image);
+    initial = reference;
     verifyReference(reference);
     for (let pass = 0; pass < passes; pass += 1) {
       const red = await capture('bel', frames[0]);
@@ -231,10 +247,13 @@ export async function runPalette({page, app, destination, actual, rounds, build}
     checkpoints.reset = final;
     assert.deepEqual(final, reference);
   } finally {
-    await paint(page, reset);
-    await writeFile(
-      path.join(destination, 'palette.json'),
-      JSON.stringify({build, actual, sha256, contexts, reference, results, checkpoints, restoration})
-    );
+    try {
+      await paint(page, reset);
+    } finally {
+      await writeFile(
+        path.join(destination, 'palette.json'),
+        JSON.stringify({build, actual, sha256, contexts, reference: initial, results, checkpoints, restoration})
+      );
+    }
   }
 }

@@ -7,6 +7,8 @@ import {
   observePaletteRestore,
   requireStableRestore,
   paletteInput,
+  standaloneReplay,
+  retainSample,
   verifyPalette,
   verifyReference
 } from '../replay/palette';
@@ -117,4 +119,23 @@ test('matching pixels with different cells never count as restored', async () =>
   const changed = {...current, cells: [[' ', 43]]};
   const observation = await restoration(changed, changed, changed, changed);
   expect(() => requireStableRestore(observation)).toThrow('changed-cells');
+});
+
+test('standalone playback restores palette, defaults, attributes and cursor', () => {
+  for (const passes of [1, 20]) {
+    expect(standaloneReplay(passes)).toBe(
+      `${paletteInput(passes)}\x1B]104;42\x07\x1B]110\x07\x1B]111\x07\x1B[0m\x1B[?25h`
+    );
+  }
+});
+
+test('a missing reference control leaves the exact observation available', async () => {
+  const received: unknown[] = [];
+  const frame = {id: 'reference', cells: [], pixels: null, hash: 'blank', captureCompletedAtMs: 24};
+  await expect(
+    retainSample(frame, async (reading) => {
+      received.push(reading);
+    })
+  ).rejects.toThrow('Missing true-colour control');
+  expect(received).toEqual([frame]);
 });
