@@ -4,12 +4,37 @@
  * Spawns `bun install` in the plugins directory with production dependencies
  * only, using a concurrency-1 queue to avoid parallel install conflicts.
  */
-import cp from 'child_process';
+import cp from 'node:child_process';
 
 import ms from 'ms';
 import queue from 'queue';
 
 import {bun, plugs} from '../config/paths';
+
+type ExecFileCallback = (err: cp.ExecException | null, stdout: string, stderr: string) => void;
+type ExecFilePort = (
+  file: string,
+  args: string[],
+  options: cp.ExecFileOptionsWithStringEncoding,
+  callback: ExecFileCallback
+) => void;
+
+/** Dependencies for a serialized plugin install; production uses local defaults. */
+export type InstallPorts = {
+  runtime: string | undefined;
+  pluginDirectory: string;
+  cacheDirectory: string;
+  execFile: ExecFilePort;
+};
+
+const defaultPorts: InstallPorts = {
+  runtime: bun,
+  pluginDirectory: plugs.base,
+  cacheDirectory: plugs.cache,
+  execFile: (file, args, options, callback) => {
+    cp.execFile(file, args, options, callback);
+  }
+};
 
 /**
  * Installs plugin dependencies using Bun.
@@ -25,7 +50,7 @@ import {bun, plugs} from '../config/paths';
  * failure.
  * @param signal - Optional abort signal to cancel the install process.
  */
-export const install = (fn: (err: string | null) => void, signal?: AbortSignal) => {
+export const install = (fn: (err: string | null) => void, signal?: AbortSignal, ports = defaultPorts) => {
   const spawnQueue = queue({concurrency: 1});
   /**
    * Queues and executes a Bun command for plugin installation.
@@ -45,7 +70,7 @@ export const install = (fn: (err: string | null) => void, signal?: AbortSignal) 
       cb('Bun install aborted.');
       return;
     }
-    const runtime = bun;
+    const runtime = ports.runtime;
     if (!runtime) {
       cb('Plugin installation disabled. Set BUN_PATH to an absolute path to bun.exe or restore the bundled runtime.');
       return;
@@ -53,21 +78,22 @@ export const install = (fn: (err: string | null) => void, signal?: AbortSignal) 
     const env = {
       ...process.env,
       NODE_ENV: 'production',
-      BUN_INSTALL_CACHE_DIR: plugs.cache
+      BUN_INSTALL_CACHE_DIR: ports.cacheDirectory
     };
     spawnQueue.push((end) => {
-      const cmd = [runtime].concat(args).join(' ');
+      const cmd = [runtime, ...args].join(' ');
       console.log('Launching bun:', cmd);
 
-      cp.execFile(
+      ports.execFile(
         runtime,
         args,
         {
-          cwd: plugs.base,
+          cwd: ports.pluginDirectory,
           env,
           timeout: ms('5m'),
           maxBuffer: 1024 * 1024,
-          signal
+          signal,
+          encoding: 'utf8'
         },
         (err, stdout, stderr) => {
           if (err) {
@@ -76,7 +102,7 @@ export const install = (fn: (err: string | null) => void, signal?: AbortSignal) 
               signal: err.signal,
               message: err.message
             });
-            cb(stderr);
+            cb(stderr || err.message || 'Bun install failed without diagnostic output.');
           } else {
             cb(null);
           }
