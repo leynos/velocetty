@@ -175,66 +175,11 @@
               "measured_by_terminal": 1,
               "measured_by_wcwidth": 2,
               "wchar": "9\\ufe0f"
-            },
-            {
-              "measured_by_terminal": 2,
-              "measured_by_wcwidth": 1,
-              "wchar": "*"
-            },
-            {
-              "measured_by_terminal": 3,
-              "measured_by_wcwidth": 1,
-              "wchar": "0"
-            },
-            {
-              "measured_by_terminal": 4,
-              "measured_by_wcwidth": 1,
-              "wchar": "1"
-            },
-            {
-              "measured_by_terminal": 5,
-              "measured_by_wcwidth": 1,
-              "wchar": "2"
-            },
-            {
-              "measured_by_terminal": 6,
-              "measured_by_wcwidth": 1,
-              "wchar": "3"
-            },
-            {
-              "measured_by_terminal": 7,
-              "measured_by_wcwidth": 1,
-              "wchar": "4"
-            },
-            {
-              "measured_by_terminal": 8,
-              "measured_by_wcwidth": 1,
-              "wchar": "5"
-            },
-            {
-              "measured_by_terminal": 9,
-              "measured_by_wcwidth": 1,
-              "wchar": "6"
-            },
-            {
-              "measured_by_terminal": 10,
-              "measured_by_wcwidth": 1,
-              "wchar": "7"
-            },
-            {
-              "measured_by_terminal": 11,
-              "measured_by_wcwidth": 1,
-              "wchar": "8"
-            },
-            {
-              "measured_by_terminal": 12,
-              "measured_by_wcwidth": 1,
-              "wchar": "9"
             }
           ],
-          "n_errors": 23,
+          "n_errors": 12,
           "n_total": 24,
-          "pct_success": 4.166666666666666
+          "pct_success": 50.0
         }
       },
       "emoji_zwj_results": {
@@ -528,17 +473,17 @@
     ["vs16", "8\ufe0f", 2, 1, 0],
     ["vs16", "9\ufe0f", 2, 1, 0],
     ["vs16n", "#", 1, 1, 0],
-    ["vs16n", "*", 1, 2, 0],
-    ["vs16n", "0", 1, 3, 0],
-    ["vs16n", "1", 1, 4, 0],
-    ["vs16n", "2", 1, 5, 0],
-    ["vs16n", "3", 1, 6, 0],
-    ["vs16n", "4", 1, 7, 0],
-    ["vs16n", "5", 1, 8, 0],
-    ["vs16n", "6", 1, 9, 0],
-    ["vs16n", "7", 1, 10, 0],
-    ["vs16n", "8", 1, 11, 0],
-    ["vs16n", "9", 1, 12, 0],
+    ["vs16n", "*", 1, 1, 0],
+    ["vs16n", "0", 1, 1, 0],
+    ["vs16n", "1", 1, 1, 0],
+    ["vs16n", "2", 1, 1, 0],
+    ["vs16n", "3", 1, 1, 0],
+    ["vs16n", "4", 1, 1, 0],
+    ["vs16n", "5", 1, 1, 0],
+    ["vs16n", "6", 1, 1, 0],
+    ["vs16n", "7", 1, 1, 0],
+    ["vs16n", "8", 1, 1, 0],
+    ["vs16n", "9", 1, 1, 0],
     ["vs15", "\u231a\ufe0e", 1, 2, 0],
     ["vs15", "\u231b\ufe0e", 1, 2, 0],
     ["vs15", "\u23e9\ufe0e", 1, 2, 0],

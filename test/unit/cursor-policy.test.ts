@@ -74,3 +74,15 @@ test('a different successful sample cannot hide behind the same totals', () => {
   flag[1] = '🇬🇧';
   expect(() => verifySamples('5.3', observations)).toThrow();
 });
+
+test('every unstyled VS16 control starts at the same column', () => {
+  const controls = samples.filter(([category]) => category === 'vs16n');
+  expect(controls.map(([, input]) => input).join('')).toBe('#*0123456789');
+  for (const control of controls) expect(control.slice(2)).toEqual([1, 1, 1]);
+  let column = 0;
+  const cumulative = samples.map(([category, input, width, original]) => {
+    if (category === 'vs16n') column += 1;
+    return [category, input, width, category === 'vs16n' ? column : original, 0];
+  });
+  expect(() => verifySamples('5.3', cumulative)).toThrow();
+});

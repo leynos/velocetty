@@ -42,7 +42,7 @@ await writeFile(
     'set -eu',
     'cd "$HOME"',
     'python3 cursor.py 2>cursor-error || { touch done; exit 1; }',
-    './detect/bin/python width-samples.py 2>width-error --stream stdout --no-terminal-test --no-languages-test --limit-codepoints 12 --limit-category-time 15 --timeout-query 0.5 --save-json widths.json || echo "$?" > status',
+    'env -u NO_COLOR -u CLICOLOR ./detect/bin/python width-samples.py 2>width-error --stream stdout --no-terminal-test --no-languages-test --limit-codepoints 12 --limit-category-time 15 --timeout-query 0.5 --save-json widths.json || echo "$?" > status',
     'touch done'
   ].join('\n')
 );

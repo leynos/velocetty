@@ -88,7 +88,8 @@ per build. Timing and timestamps are omitted.
 | Joined emoji width differences            | 10/12  | 10/12  | 10/12 |
 | Regional indicator width differences      | 0/12   | 0/12   | 0/12  |
 | VS15 width differences                    | 12/12  | 12/12  | 12/12 |
-| VS16 width differences                    | 23/24  | 23/24  | 23/24 |
+| VS16 sequences differing from reference   | 12/12  | 12/12  | 12/12 |
+| Plain controls differing from reference   | 0/12   | 0/12   | 0/12  |
 
 The raw PTY requests a one-cell rectangular checksum independently of the
 cursor tests. A null reply in `checksum.json` means that no response arrived
@@ -127,6 +128,13 @@ trace on exit. It fails if the comparison cannot be identified uniquely. The
 local `samples.json` records category, input, reference width, observed advance
 and vertical delta in measurement order. Replacing one passing flag with
 another of equal width fails the comparison.
+
+The probe unsets `NO_COLOR` and `CLICOLOR` only for ucs-detect. With
+`NO_COLOR=1`, the Blessed library emitted no cursor movement for the reset.
+This produced cumulative plain-control advances from 1 to 12. Every plain
+control must advance one column independently. The combined VS16 category
+contains 12 sequences with VS16 and 12 plain controls. Only the 12 sequences
+differ from the reference after correction.
 
 The separate `widths.json` records a bounded ucs-detect sample against wcwidth.
 U+0600 through U+0604 differed from the reference in 5.3 and agreed in 5.5. All
