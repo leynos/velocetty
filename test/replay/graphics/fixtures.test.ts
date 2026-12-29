@@ -1,25 +1,54 @@
 /** @file Guard the reviewed graphics workload bytes and their provenance manifests. */
-import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {expect, test} from 'bun:test';
 import type {Terminal as XtermTerminal} from 'xterm';
 import {setupHappyDom} from '../../testUtils/happy-dom';
+import {terminalCellDigest} from './chafa-cells';
 import {demoFrames} from './notcurses-summary';
+import {createHash} from 'node:crypto';
 
 const base = path.resolve(import.meta.dir, 'fixtures');
+
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-function cellsDigest(terminal: XtermTerminal) {
-  const rows = Array.from({length: terminal.rows}, (_, row) => {
-    const line = terminal.buffer.active.getLine(row);
-    return Array.from({length: terminal.cols}, (_, column) => {
-      const cell = line?.getCell(column);
-      return [cell?.getChars(), cell?.getWidth(), cell?.getFgColor(), cell?.getBgColor()];
-    });
+async function write(terminal: XtermTerminal, bytes: Uint8Array) {
+  await new Promise<void>((resolve) => terminal.write(bytes, resolve));
+}
+
+function onlcr(bytes: Uint8Array) {
+  const output: number[] = [];
+  for (const byte of bytes) {
+    if (byte === 10) output.push(13);
+    output.push(byte);
+  }
+  return Buffer.from(output);
+}
+
+async function runPlayer() {
+  const executable = Bun.spawn([process.execPath, path.join(import.meta.dir, 'play.ts'), 'chafa', '--period-ms=50'], {
+    stdout: 'pipe',
+    stderr: 'inherit'
   });
-  return digest(Buffer.from(JSON.stringify(rows)));
+  const [output, exitCode] = await Promise.all([new Response(executable.stdout).arrayBuffer(), executable.exited]);
+  expect(exitCode).toBe(0);
+  return Buffer.from(output);
+}
+
+async function runPlayerThroughLinuxPty() {
+  const executable = Bun.spawn(['python3', path.join(import.meta.dir, 'play-in-pty.py')], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+    env: {
+      ...process.env,
+      BAUD_BUN: process.execPath,
+      BAUD_PLAY: path.join(import.meta.dir, 'play.ts')
+    }
+  });
+  const [output, exitCode] = await Promise.all([new Response(executable.stdout).arrayBuffer(), executable.exited]);
+  expect(exitCode).toBe(0);
+  return Buffer.from(output);
 }
 
 test('Chafa zoom images and all four glyph classes match their reviewed hashes', async () => {
@@ -86,7 +115,7 @@ test('TachyonFX dashboard trace retains its timed key sequence and visible contr
   }
 });
 
-test('Chafa traces retain complete cells, cropped cells and final sentinels', async () => {
+test('the executable Chafa sequence retains full cells, crops and its final sentinel', async () => {
   const cleanup = await setupHappyDom();
   const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
@@ -95,30 +124,54 @@ test('Chafa traces retain complete cells, cropped cells and final sentinels', as
     const root = path.join(base, 'chafa');
     const manifestText = await readFile(path.join(root, 'manifest.json'), 'utf8');
     const manifest = JSON.parse(manifestText);
+    const output = onlcr(await runPlayer());
+    const terminal = new Terminal({cols: 40, rows: 22, allowProposedApi: true});
+    let offset = 0;
     for (const [index, frame] of manifest.frames.entries()) {
       for (const trace of frame.traces) {
-        const bytes = await readFile(path.join(root, trace.path));
-        const full = new Terminal({cols: 40, rows: 22, allowProposedApi: true});
-        const crop = new Terminal({cols: 36, rows: 16, allowProposedApi: true});
-        const data = `\x1B[H\x1B[2J${bytes.toString()}\x1B[20;1HBAUD-CHAFA-${index}-${trace.symbol.toUpperCase()}`;
-        await Promise.all([
-          new Promise<void>((resolve) => full.write(data, resolve)),
-          new Promise<void>((resolve) => crop.write(data, resolve))
-        ]);
-        const sentinel = full.buffer.active.getLine(19)?.translateToString(true);
-        expect(sentinel).toBe(`BAUD-CHAFA-${index}-${trace.symbol.toUpperCase()}`);
-        expect(cellsDigest(full)).toMatchSnapshot(`${index}-${trace.symbol}-full`);
-        expect(cellsDigest(crop)).toMatchSnapshot(`${index}-${trace.symbol}-crop`);
-        full.dispose();
-        crop.dispose();
+        const label = `BAUD-CHAFA-${index}-${trace.symbol.toUpperCase()}`;
+        const ending = Buffer.from(`${label}\x1B[K`);
+        const boundary = output.indexOf(ending, offset);
+        expect(boundary).toBeGreaterThanOrEqual(offset);
+        const end = boundary + ending.byteLength;
+        await write(terminal, output.subarray(offset, end));
+        offset = end;
+        const sentinel = terminal.buffer.active.getLine(19)?.translateToString(true);
+        expect(sentinel).toBe(label);
+        expect(terminalCellDigest(terminal)).toMatchSnapshot(`${index}-${trace.symbol}-full`);
+        expect(terminalCellDigest(terminal, 36, 16)).toMatchSnapshot(`${index}-${trace.symbol}-crop`);
       }
     }
+    const final = Buffer.from('BAUD-CHAFA-FINAL-16');
+    expect(output.subarray(offset).includes(final)).toBe(true);
+    await write(terminal, output.subarray(offset));
+    expect(terminal.buffer.active.getLine(20)?.translateToString(true)).toBe('BAUD-CHAFA-FINAL-16');
+    terminal.dispose();
   } finally {
     if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
     else Reflect.deleteProperty(globalThis, 'self');
     cleanup();
   }
 });
+
+test.skipIf(process.platform !== 'linux' || !Bun.which('python3') || process.env.RUN_CHAFA_PTY !== '1')(
+  'Linux PTY output matches the OPOST and ONLCR model',
+  async () => {
+    const pipeOutput = onlcr(await runPlayer());
+    const ptyOutput = await runPlayerThroughLinuxPty();
+    const start = ptyOutput.indexOf(Buffer.from('\x1B[H\x1B[2J'));
+    expect(start).toBeGreaterThanOrEqual(0);
+    const flags = new Set(
+      ptyOutput
+        .subarray(0, start)
+        .toString()
+        .split(/[\s;]+/)
+    );
+    expect(flags.has('opost')).toBe(true);
+    expect(flags.has('onlcr')).toBe(true);
+    expect(ptyOutput.subarray(start)).toEqual(pipeOutput);
+  }
+);
 
 test('Notcurses requires all four selected demos and a clean render summary', () => {
   const summary = [

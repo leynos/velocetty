@@ -42,7 +42,7 @@ geometry over the same image.
 
 The player validates all 16 trace digests before writing any bytes. It clears
 the viewport before each frame, writes a per-frame sentinel on row 20 and a
-final sentinel on row 21. Use at least 40 columns by 21 rows in a Bash PTY. The
+final sentinel on row 21. Use at least 40 columns by 22 rows in a Bash PTY. The
 short sequence is about 11.2 seconds; `--duration` loops it for a longer run.
 `--period-ms=50` gives a bounded smoke. This replay needs no Chafa binary or
 network access.
@@ -76,10 +76,13 @@ xvfb-run -a bun test/replay/graphics/notcurses.ts "$OUT" "$APP" \
 
 The harness checks a 100 × 45 Bash PTY and runs `notcurses-demo -k -c -d 0.1`
 with the pinned data directory and the `kmug` selection. It saves the final
-terminal text, screenshot and frame counts. It rejects skipped, aborted and
-failed demos, zero frames and reported render or raster failures. A synthetic
-PTY without capability replies stalled, and a 75-column pane fell below the
-76-column minimum. Neither qualifies the selection.
+terminal text, screenshot and frame counts. The driver also samples 45 rows of
+live terminal text at 500 ms intervals in `capture.json`. It keeps elapsed
+times and skips consecutive duplicate screens. These samples show intermediate
+output but cannot recover every frame or its colours. It rejects skipped,
+aborted and failed demos, zero frames and reported render or raster failures. A
+synthetic PTY without capability replies stalled, and a 75-column pane fell
+below the 76-column minimum. Neither qualifies the selection.
 
 The sequence selects Keller, Mojibake, Uniblock and Grid in order. The seed
 fixes random choices. Wall-clock scheduling can still change frame counts, so
@@ -91,7 +94,17 @@ Termflix 0.9.0 ran in a 40 × 20 PTY with `plasma`, seed 42, 10 fps and
 256 and RGB (`true-color`). They contain two seconds of output; the compressed
 files and manifest retain their reviewed raw hashes. Wall-clock frame pacing is
 not deterministic, so compare these exact captured streams when doing
-retrospective parser tests. For a live run, use the pinned binary:
+retrospective parser tests.
+
+The Braille RGB and half-block ANSI 256 captures stop during a colour sequence
+in frame 20. Keep both original streams intact. The comparison replays the
+first 19 complete synchronized frames of all four captures. Each frame requires
+a start marker, a final attribute reset and an end marker. A cleanup marker
+alone cannot complete a partial frame. At frames 1, 10 and 19, compare the 40 ×
+20 cell digest, first glyph class and foreground mode. All 12 checkpoints
+distinguish the requested glyph and colour modes.
+
+For a live run, use the pinned binary.
 
 ```bash
 CARGO_TARGET_DIR="$PWD/target/termflix" \
@@ -134,14 +147,13 @@ hashes and actual input times for retrospective comparison.
 
 ## Evidence boundaries and budgets
 
-Run `bun test --isolate test/replay/graphics/fixtures.test.ts` to verify the
-committed image, ANSI, compressed PTY and TTE recording bytes. It also parses
-each Chafa trace with the pinned xterm 5.3 parser at 40 × 22 cells and at a 36
-× 16 intermediate crop. The snapshots retain cell content and colours for both
-geometries; every full-size frame must retain its sentinel. Chafa replay checks
-hashes at runtime. Capture stable cells, intermediate crops and final sentinels
-again in each packaged terminal. The four-pane #355 run owns those presentation
-checks and the 30-minute reference duration.
+Run `bun test --isolate test/replay/graphics/` to check the captured bytes,
+screen comparisons and terminal sentinels. The Chafa test runs the executable
+player and feeds its output with Linux PTY newline processing into a single 40
+× 22 xterm 5.3 buffer. It reads the top-left 36 × 16 crop from that same
+buffer. Both digests include text, cell width, foreground and background modes
+and values, and inverse video. Each frame label and the final sentinel must
+survive playback. The four-pane #355 run owns sustained presentation checks.
 
 The Chafa source images and traces occupy about 116 KiB; four compressed
 Termflix traces occupy about 148 KiB, representing 938 KiB of raw PTY bytes.
@@ -166,10 +178,9 @@ vtebench score as those metrics.
 ## Packaged Linux observations
 
 With WebGL disabled under Xvfb, xterm.js 5.3, 5.5 and 6.0 each matched all 16
-full-size Chafa cell digests at 40 × 22. Each frame retained its label, and the
-sequence ended with `BAUD-CHAFA-FINAL-16`. The 36 × 16 crop checks above use
-the 5.3 parser. A matching cell digest cannot establish pixel fidelity or input
-latency.
+full-size Chafa cell digests at 40 × 22 and all 16 crops at 36 × 16. Each frame
+retained its label, and the sequence ended with `BAUD-CHAFA-FINAL-16`. A
+matching cell digest cannot establish pixel fidelity or input latency.
 
 All three packaged builds completed `kmug` at 100 × 45 with no failed renders
 or rasters. The following counts come from one run per build.

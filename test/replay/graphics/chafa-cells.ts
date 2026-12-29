@@ -1,0 +1,26 @@
+/** @file Hash visible terminal cell content and rendering attributes. */
+import {createHash} from 'node:crypto';
+import type {IBufferCell, Terminal} from 'xterm';
+
+function cellAttributes(cell: IBufferCell | undefined) {
+  return [
+    cell?.getChars(),
+    cell?.getWidth(),
+    cell?.getFgColorMode(),
+    cell?.getFgColor(),
+    cell?.getBgColorMode(),
+    cell?.getBgColor(),
+    cell?.isInverse()
+  ];
+}
+
+function rowCells(terminal: Terminal, row: number, cols: number) {
+  const line = terminal.buffer.active.getLine(row);
+  return Array.from({length: cols}, (_, column) => cellAttributes(line?.getCell(column)));
+}
+
+/** Example: terminalCellDigest(term, 36, 16) hashes the top-left 36 by 16 cells. */
+export function terminalCellDigest(terminal: Terminal, cols = terminal.cols, rows = terminal.rows) {
+  const cells = Array.from({length: rows}, (_, row) => rowCells(terminal, row, cols));
+  return createHash('sha256').update(JSON.stringify(cells)).digest('hex');
+}

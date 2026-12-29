@@ -1,16 +1,22 @@
 /** @file Run the four seeded Notcurses demos in a packaged Linux PTY and save the actual summary. */
 import {mkdir, symlink, writeFile} from 'node:fs/promises';
+import {performance} from 'node:perf_hooks';
 import path from 'node:path';
 import {_electron, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/electron-e2e-helpers';
-import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {installProbe} from '../probe';
+import {
+  appendDistinctFrame,
+  notcursesSampleIntervalMs,
+  validateCapture,
+  type NotcursesCapture
+} from './notcurses-capture';
 import {demoFrames} from './notcurses-summary';
 
 const [destination, binary, build, data] = process.argv.slice(2);
 if (!destination || !binary || !build || !data) throw new Error('Supply evidence, executable, demo build and data');
 
-async function summary(page: Page) {
+async function visibleRows(page: Page) {
   return page.evaluate(() => {
     const {term} = globalThis.__baudProbe;
     const buffer = term.buffer.active;
@@ -19,6 +25,19 @@ async function summary(page: Page) {
       (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? ''
     );
   });
+}
+
+async function captureSequence(page: Page): Promise<NotcursesCapture> {
+  const startedAt = performance.now();
+  const frames: NotcursesCapture['frames'] = [];
+  while (performance.now() - startedAt <= 120_000) {
+    const rows = await visibleRows(page);
+    appendDistinctFrame(frames, {elapsedMs: Math.round(performance.now() - startedAt), rows});
+    if (rows.some((line) => line.includes('BAUD-KMUG-DONE'))) break;
+    await page.waitForTimeout(notcursesSampleIntervalMs);
+  }
+  const capture: NotcursesCapture = {selection: 'kmug', sampleIntervalMs: notcursesSampleIntervalMs, frames};
+  return capture;
 }
 
 async function exercise(page: Page) {
@@ -35,23 +54,15 @@ async function exercise(page: Page) {
   await page.locator('.xterm').first().click();
   await page.keyboard.insertText('bash "$HOME/run-demo"');
   await page.keyboard.press('Enter');
-  try {
-    await waitForCondition(
-      async () => {
-        const lines = await summary(page);
-        return lines.includes('BAUD-KMUG-DONE');
-      },
-      120_000,
-      'Missing demo summary'
-    );
-  } finally {
-    const output = await summary(page);
-    await writeFile(path.join(destination, 'summary.txt'), output.join('\n'));
-    await page.screenshot({path: path.join(destination, 'summary.png')});
-  }
-  const lines = await summary(page);
-  if (!lines.includes('BAUD-KMUG-0')) throw new Error('Notcurses failed');
-  await writeFile(path.join(destination, 'frames.json'), JSON.stringify(demoFrames(lines)));
+  const capture = await captureSequence(page);
+  await writeFile(path.join(destination, 'capture.json'), JSON.stringify(capture));
+  validateCapture(capture);
+  const output = capture.frames.at(-1)?.rows;
+  if (!output) throw new Error('Notcurses capture did not retain a final screen');
+  await writeFile(path.join(destination, 'summary.txt'), output.join('\n'));
+  await page.screenshot({path: path.join(destination, 'summary.png')});
+  if (!output.includes('BAUD-KMUG-0')) throw new Error('Notcurses failed');
+  await writeFile(path.join(destination, 'frames.json'), JSON.stringify(demoFrames(output)));
 }
 
 await mkdir(destination);
