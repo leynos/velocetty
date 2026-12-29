@@ -9,7 +9,7 @@ import {snapshot} from '../probe';
 import type {PtyChannel} from './channel';
 import {buildScrollingRegionTrace, geometry, stressChunks, type TraceStep} from './oracle';
 import {inkRows, scaledScreen} from './pixels';
-import {replay} from './verdict';
+import {observeCheckpoint, replay} from './verdict';
 import {PictureError, measurePicture} from './pixels';
 
 const steps = buildScrollingRegionTrace();
@@ -125,9 +125,13 @@ export async function runCycle(page: Page, channel: PtyChannel, cycle: number) {
   return replay(steps, async (step, metrics) => {
     delivered = await deliverChunks({page, channel, step, cycle, prior: delivered});
     await twoFrames(page);
-    const state = await snapshot(page);
-    const png = await captureScreen(page);
-    const image = await measurePicture(step, png, (bytes) => decode(page, bytes), metrics);
-    return {state, delivered, ...image};
+    return observeCheckpoint(
+      delivered,
+      () => snapshot(page),
+      async () => {
+        const png = await captureScreen(page);
+        return measurePicture(step, png, (bytes) => decode(page, bytes), metrics);
+      }
+    );
   });
 }

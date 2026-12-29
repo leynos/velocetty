@@ -22,7 +22,7 @@ export class ReplayMismatch extends Error {
   }
 }
 
-type Capture = Readonly<{checkpoint: {id: string; differences: readonly string[]}; png: Buffer}>;
+type Capture = Readonly<{checkpoint: {id: string; differences: readonly string[]}; png?: Buffer}>;
 
 /** Example: a failed stress guard saves its PNG and build details before aborting the replay. */
 export async function writeEvidenceOrThrowMismatch(
@@ -30,7 +30,7 @@ export async function writeEvidenceOrThrowMismatch(
   evidenceDir: string,
   build: BuildIdentity
 ) {
-  await writeFile(path.join(evidenceDir, `${checkpoint.id}.png`), png);
+  if (png) await writeFile(path.join(evidenceDir, `${checkpoint.id}.png`), png);
   if (checkpoint.differences.length === 0) return;
   await writeFile(path.join(evidenceDir, 'mismatch.json'), JSON.stringify({...build, ...checkpoint}, null, 2));
   throw new ReplayMismatch(`${checkpoint.id}: ${checkpoint.differences.join('; ')}`, build);
@@ -56,8 +56,11 @@ class InfrastructureFailure extends Error {
 
 /** Example: keep the failing PNG even if its blank pixels prevent row measurement. */
 export async function writeCycle({captures, error}: Cycle, directory: string, build: BuildIdentity) {
+  const samples = captures.map((capture) => capture.checkpoint);
+  // A later stress cycle can fail before the top-level success report is written.
+  await writeFile(path.join(directory, 'observations.json'), JSON.stringify({...build, samples}, null, 2));
   for (const capture of captures) await writeEvidenceOrThrowMismatch(capture, directory, build);
   if (error instanceof PictureError) await writeFile(path.join(directory, `${error.id}.png`), error.png);
   if (error !== undefined) throw new InfrastructureFailure(build, error);
-  return captures.map((capture) => capture.checkpoint);
+  return samples;
 }

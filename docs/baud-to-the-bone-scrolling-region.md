@@ -81,18 +81,30 @@ BAUD_APP_ROOT="$CANDIDATE" \
   timeout 600 xvfb-run -a bun test/replay/scrolling-region/run.ts "$REPORT/6.0-dom-stress" --dom --stress
 ```
 
-Each `report.json` names the actual backend, package versions, input digest,
-expected and observed state, per-checkpoint delivery digest and screenshot
-hashes. Both modes keep one PNG per checkpoint. A mismatch in either mode saves
-the expected and observed state in `mismatch.json` alongside the picture. Both
-`mismatch.json` and `failure.json` identify the build root, actual backend and
-package versions. The runner reports `unclassified_mismatch` until triage.
-Repeat the same input, renderer and chunk schedule on the preceding revision.
-Record a shared failure as pre-existing and identify a regression only when the
-matching control passes. Keep unmatched renderer comparisons unclassified.
-Launch or measurement errors are infrastructure failures. If the harness cannot
-measure a captured picture, it saves the original PNG and records the known
-build and renderer in `failure.json`.
+A completed run writes `report.json` with the actual backend, package versions,
+input digest, expected and observed state, per-checkpoint delivery digest and
+screenshot hashes. Each `short` or `cycle-NN` directory also contains
+`observations.json`, which records the build and all samples through the last
+attempted observation. Earlier cycles and checkpoints remain inspectable if a
+later comparison fails. Both modes retain each available PNG under its
+checkpoint name.
+
+The harness compares terminal state and guard pixels independently. If image
+capture fails, the checkpoint retains the expected and observed terminal state,
+with `visual` set to null. A failure to measure an existing PNG retains that
+PNG too. If the terminal snapshot fails, `actual` is null and the runner still
+compares available guard pixels. The sample lists any read or measurement
+errors in `observationErrors`.
+
+A missing measurement alone produces `infrastructure_failure` in
+`failure.json`. An independent discrepancy, such as corrupt scrollback
+alongside a blank PNG, produces `unclassified_mismatch`. Inspect
+`mismatch.json` in the cycle directory for the differences, available
+observations and any simultaneous errors. Both failure files include the known
+build and renderer. Repeat the same input, renderer and chunk schedule on the
+preceding revision. Record a shared failure as pre-existing and identify a
+regression only when the matching control passes. Keep unmatched renderer
+comparisons unclassified.
 
 ## Comparison on the pinned Linux host
 

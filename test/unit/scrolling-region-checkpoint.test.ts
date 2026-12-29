@@ -48,11 +48,13 @@ test('guard comparisons reject changes relative to the matching baseline', () =>
 test('a stale picture fails even when the terminal state and delivered input match', () => {
   const options = {
     step: {...setup, id: 'also-setup', baseline: false},
-    actual: setup.expected,
-    columns: geometry.columns,
-    rows: geometry.rows,
-    observedBytes: Buffer.from(setup.bytes),
-    delivered: Buffer.from(setup.bytes),
+    terminal: {
+      actual: setup.expected,
+      columns: geometry.columns,
+      rows: geometry.rows,
+      observedBytes: Buffer.from(setup.bytes),
+      delivered: Buffer.from(setup.bytes)
+    },
     guardBaseline: reference,
     guards: reference
   };
@@ -60,10 +62,9 @@ test('a stale picture fails even when the terminal state and delivered input mat
   const stale = {...options, guards: {0: 'stale'}};
   expect(compareCheckpoint(stale)).toEqual(['guard row 1 changed in the picture']);
   expect(compareCheckpoint({...stale, step: setup})).toEqual([]);
-  expect(compareCheckpoint({...options, columns: 13, observedBytes: Buffer.alloc(0)})).toEqual([
-    'terminal geometry changed to 13x8',
-    'delivered bytes differ from the fixture prefix'
-  ]);
+  expect(
+    compareCheckpoint({...options, terminal: {...options.terminal, columns: 13, observedBytes: Buffer.alloc(0)}})
+  ).toEqual(['terminal geometry changed to 13x8', 'delivered bytes differ from the fixture prefix']);
 });
 
 test('device pixels cover the last scanline of the bottom guard even at 1.2 zoom', () => {

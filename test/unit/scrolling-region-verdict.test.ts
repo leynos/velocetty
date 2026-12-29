@@ -6,10 +6,10 @@ import {expect, test} from 'bun:test';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
-import {writeCycle, ReplayMismatch} from '../replay/scrolling-region/evidence';
-import {inkRows} from '../replay/scrolling-region/pixels';
+import {failureReport, writeCycle, ReplayMismatch} from '../replay/scrolling-region/evidence';
+import {inkRows, measurePicture} from '../replay/scrolling-region/pixels';
 import {buildScrollingRegionTrace, geometry} from '../replay/scrolling-region/oracle';
-import {replay, verdict} from '../replay/scrolling-region/verdict';
+import {observeCheckpoint, replay, verdict} from '../replay/scrolling-region/verdict';
 
 const steps = buildScrollingRegionTrace();
 const step = steps[12];
@@ -82,7 +82,7 @@ test('replay establishes a fresh baseline and stops at the first altered guard',
   ]);
 });
 
-test('mismatched scrollback writes a report while a clean snapshot writes only a picture', async () => {
+test('only mismatched scrollback writes a mismatch report', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'region-verdict-'));
   try {
     const input = reading();
@@ -103,4 +103,134 @@ test('mismatched scrollback writes a report while a clean snapshot writes only a
 test('scanline detection sees the last pixel but ignores subthreshold changes', () => {
   const rgba = [0, 0, 0, 255, 0, 29, 0, 255, 0, 0, 0, 255, 0, 0, 31, 255];
   expect(inkRows({width: 2, height: 2, rgba})).toEqual([false, true]);
+});
+
+const setupStep = {...step, id: 'earlier', baseline: true};
+const failedStep = {...step, id: 'failed', baseline: false};
+type Subject = ReturnType<typeof reading>;
+
+async function blankPicture({png}: Subject) {
+  return measurePicture(failedStep, png, async () => ({width: 1, height: 1, rgba: [0, 0, 0, 255]}));
+}
+
+async function failureEvidence(read: () => ReturnType<typeof observeCheckpoint>) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'scrolling-evidence-'));
+  try {
+    const cycle = await replay([setupStep, failedStep, step], (current) =>
+      current.baseline ? Promise.resolve(reading()) : read()
+    );
+    const failure = await writeCycle(cycle, dir, build).catch((error: unknown) => error);
+    const history = await Bun.file(path.join(dir, 'observations.json')).json();
+    expect(history).toMatchObject({
+      ...build,
+      samples: [
+        {
+          id: 'earlier',
+          expected: setupStep.expected,
+          actual: {storedRows: ['TOP']},
+          visual: {picture: 'hash'},
+          differences: []
+        },
+        {id: 'failed'}
+      ]
+    });
+    expect(await readFile(path.join(dir, 'earlier.png'))).toEqual(reading().png);
+    const mismatch = Bun.file(path.join(dir, 'mismatch.json'));
+    const picture = Bun.file(path.join(dir, 'failed.png'));
+    return {
+      failure: failureReport(failure),
+      sample: history.samples[1],
+      mismatch: (await mismatch.exists()) ? await mismatch.json() : null,
+      picture: (await picture.exists()) ? await readFile(path.join(dir, 'failed.png')) : null
+    };
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+}
+
+test('a blank PNG preserves the clean terminal verdict and earlier checkpoints as infrastructure evidence', async () => {
+  const input = reading();
+  const result = await failureEvidence(() =>
+    observeCheckpoint(
+      input.delivered,
+      async () => input.state,
+      () => blankPicture(input)
+    )
+  );
+  expect(result.failure).toMatchObject({...build, status: 'infrastructure_failure'});
+  expect(result.sample).toMatchObject({
+    expected: step.expected,
+    actual: {storedRows: ['TOP']},
+    visual: null,
+    differences: [],
+    observationErrors: [expect.stringContaining('Cannot measure four text rows')]
+  });
+  expect(result.picture).toEqual(input.png);
+  expect(result.mismatch).toBeNull();
+});
+
+test('a corrupt scrollback survives a concurrent picture measurement error', async () => {
+  const input = reading();
+  input.state.lines[0].text = 'OLD';
+  const result = await failureEvidence(() =>
+    observeCheckpoint(
+      input.delivered,
+      async () => input.state,
+      () => blankPicture(input)
+    )
+  );
+  expect(result.failure).toMatchObject({...build, status: 'unclassified_mismatch'});
+  expect(result.mismatch).toMatchObject({
+    ...build,
+    expected: step.expected,
+    actual: {storedRows: ['OLD']},
+    visual: null,
+    differences: ['stored scrollback rows differ'],
+    observationErrors: [expect.stringContaining('Cannot measure four text rows')]
+  });
+  expect(result.picture).toEqual(input.png);
+});
+
+test('a screenshot failure cannot suppress a byte discrepancy or invent a PNG', async () => {
+  const input = reading();
+  input.state.writes[0].data = 'other';
+  const result = await failureEvidence(() =>
+    observeCheckpoint(
+      input.delivered,
+      async () => input.state,
+      async () => {
+        throw new Error('no screen');
+      }
+    )
+  );
+  expect(result.failure).toMatchObject({status: 'unclassified_mismatch'});
+  expect(result.mismatch).toMatchObject({
+    actual: {storedRows: ['TOP']},
+    visual: null,
+    differences: ['delivered bytes differ from the fixture prefix'],
+    observationErrors: ['Picture: Error: no screen']
+  });
+  expect(result.picture).toBeNull();
+});
+
+test('a terminal snapshot failure cannot suppress an independent guard comparison', async () => {
+  const input = reading();
+  input.visual.guards[0] = 'stale';
+  const result = await failureEvidence(() =>
+    observeCheckpoint(
+      input.delivered,
+      async () => {
+        throw new Error('no buffer');
+      },
+      async () => ({png: input.png, visual: input.visual})
+    )
+  );
+  expect(result.failure).toMatchObject({status: 'unclassified_mismatch'});
+  expect(result.mismatch).toMatchObject({
+    actual: null,
+    visual: input.visual,
+    differences: ['guard row 1 changed in the picture'],
+    observationErrors: ['Terminal snapshot: Error: no buffer']
+  });
+  expect(result.picture).toEqual(input.png);
 });

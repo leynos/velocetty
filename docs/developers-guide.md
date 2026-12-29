@@ -2370,8 +2370,12 @@ writes and `compareFrame` checks the resulting state. The manual gate uses
 sends bytes through `channel.ts` and waits up to ten seconds for the terminal
 to parse and paint the readiness marker. The cycle in `verdict.ts` uses
 `checkpoint.ts` for cell and scrollback comparisons and `pixels.ts` for guard
-measurements. The report and evidence modules save the captures, including an
-unmeasurable image and the known build identity on failure.
+measurements. In `evidence.ts`, `writeCycle` saves `observations.json` for each
+cycle before `writeEvidenceOrThrowMismatch` saves available pictures and raises
+`ReplayMismatch` for an observed discrepancy. The `failureReport` function
+records this as `unclassified_mismatch`. A failed observation with no
+independent discrepancy remains an infrastructure failure. Inspect the cycle
+history for earlier checkpoints and any simultaneous errors.
 
 ### Proofs
 

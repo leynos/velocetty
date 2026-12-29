@@ -35,26 +35,34 @@ export function changedGuards(guards: Record<number, string>, baseline: Record<n
     .map(([row]) => `guard row ${Number(row) + 1} changed in the picture`);
 }
 
-type Comparison = Readonly<{
-  step: TraceStep;
+type TerminalComparison = Readonly<{
   actual: ReturnType<typeof observedFrame>;
   columns: number;
   rows: number;
   observedBytes: Buffer;
   delivered: Buffer;
-  guardBaseline: Record<number, string>;
-  guards: Record<number, string>;
 }>;
 
-/** Example: the baseline step establishes new guard hashes while still checking its cursor. */
-export function compareCheckpoint(input: Comparison) {
-  const {step, actual, columns, rows, observedBytes, delivered, guards, guardBaseline} = input;
+type Comparison = Readonly<{
+  step: TraceStep;
+  terminal: TerminalComparison | null;
+  guardBaseline: Record<number, string>;
+  guards: Record<number, string> | null;
+}>;
+
+function terminalDifferences(step: TraceStep, {actual, columns, rows, observedBytes, delivered}: TerminalComparison) {
   const differences = compareFrame(step.expected, actual);
   if (columns !== geometry.columns || rows !== geometry.rows) {
     differences.push(`terminal geometry changed to ${columns}x${rows}`);
   }
   if (!observedBytes.equals(delivered)) differences.push('delivered bytes differ from the fixture prefix');
-  if (!step.baseline) differences.push(...changedGuards(guards, guardBaseline));
+  return differences;
+}
+
+/** Example: a missing picture still permits a comparison of the terminal and delivered bytes. */
+export function compareCheckpoint({step, terminal, guards, guardBaseline}: Comparison) {
+  const differences = terminal ? terminalDifferences(step, terminal) : [];
+  if (guards && !step.baseline) differences.push(...changedGuards(guards, guardBaseline));
   return differences;
 }
 
