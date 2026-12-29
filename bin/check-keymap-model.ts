@@ -210,6 +210,9 @@ function checkSmokeCases(checks: ModelChecks): void {
   checkSmokeMapRelations(checks, maps);
   checkFreshEmptyMaps(checks);
   checkRejectedInputs();
+  // A failed first read must leave the initial state without an accepted map.
+  checkReplay(checks, [{kind: 'invalid'}]);
+  checkReplay(checks, [{kind: 'unreadable'}]);
   checkSmokeReplayAndSeedCases(checks, maps);
   checkOtherSeedCases(checks);
 }
