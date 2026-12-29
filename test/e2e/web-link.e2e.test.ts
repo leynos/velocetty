@@ -10,7 +10,7 @@ const packagedTest = process.env.RUN_E2E === '1' ? test : test.skip;
 
 // macOS reserves Control-click for the context menu.
 const useCommand = process.platform === 'darwin';
-const activationKey = useCommand ? 'Meta' : 'Control';
+const standardKey = useCommand ? 'meta' : 'ctrl';
 
 async function recordBrowserRequests(app: ElectronApplication) {
   // Replace only the OS handoff inside this disposable Electron process.
@@ -32,14 +32,16 @@ async function checkPopups(app: ElectronApplication, page: Page) {
   expect(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length)).toBe(1);
 }
 
-async function mountLink(page: Page) {
+const linkSequence = (plain: boolean) =>
+  plain ? 'https://example.org/plain\r\n' : '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
+
+async function mountLink(page: Page, plain: boolean) {
   await waitForLinkLayout(page);
   await capture.install(page);
-  return page.evaluate(async () => {
+  return page.evaluate(async (link) => {
     // SAFETY: The mounted terminal returned by the existing restore probe is xterm's public instance.
     const term = globalThis.__velocettyRestoreCapture?.terminal as Terminal | undefined;
     if (!term) throw new Error('No active xterm instance');
-    const link = '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
     // Isolate the link from the initial shell prompt and keep the cursor
     // several rows below it so a cursor redraw cannot replace the hover.
     await new Promise<void>((resolve) =>
@@ -53,12 +55,17 @@ async function mountLink(page: Page) {
       x: screen.left + (screen.width * 2.5) / term.cols,
       y: screen.top + screen.height / (2 * term.rows)
     };
-  });
+  }, linkSequence(plain));
 }
 
-async function checkActivation(app: ElectronApplication, page: Page) {
+async function checkActivation(
+  app: ElectronApplication,
+  page: Page,
+  activationKey: 'Meta' | 'Control' | 'Shift',
+  plain: boolean
+) {
   const opened = await recordBrowserRequests(app);
-  const {x, y, secondRow, away} = await mountLink(page);
+  const {x, y, secondRow, away} = await mountLink(page, plain);
   await hoverTerminalLink(page, {x, y, away});
   await page.mouse.click(x, y);
   expect(await opened()).toEqual([]);
@@ -66,6 +73,7 @@ async function checkActivation(app: ElectronApplication, page: Page) {
   // link row so the second click requires a fresh hover and a new range.
   await page.mouse.move(x, (y + secondRow) / 2);
   await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'detached', timeout: 5000});
+  if (activationKey === 'Shift') await page.mouse.click(x, (y + secondRow) / 2);
   await page.keyboard.down(activationKey);
   await hoverTerminalLink(page, {x, y: secondRow, away});
   await page.mouse.click(x, secondRow);
@@ -76,38 +84,46 @@ async function checkActivation(app: ElectronApplication, page: Page) {
       return urls.length > 0;
     },
     5000,
-    'No browser request for the OSC 8 link'
+    'No browser request for the activated terminal link'
   );
-  expect(await opened()).toEqual(['https://example.org/labelled']);
+  expect(await opened()).toEqual([plain ? 'https://example.org/plain' : 'https://example.org/labelled']);
 }
 
-packagedTest(
-  'denies renderer popups and routes only activated OSC 8 links to the external browser',
-  async () => {
-    const home = await createIsolatedE2EEnvironment();
-    try {
-      await home.seedFile({
-        configDir: home.velocettyConfigDir,
-        fileName: 'config.json5',
-        contents: JSON.stringify({config: {webLinksActivationKey: useCommand ? 'meta' : 'ctrl'}})
-      });
-      const {pathToBinary, launchArgs} = resolveLaunchConfig();
-      const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: home.env});
+for (const [key, plain] of [
+  [useCommand ? 'Meta' : 'Control', false],
+  ['Shift', true],
+  ['Shift', false]
+] as const) {
+  packagedTest(
+    `denies popups and requires ${key} for ${plain ? 'plain' : 'OSC 8'} links after a prior click`,
+    async () => {
+      const home = await createIsolatedE2EEnvironment();
       try {
-        const page = await app.firstWindow();
-        console.info('Terminal links: wait for renderer');
-        await waitForRendererReady(page, 30_000);
-        console.info('Terminal links: check popup denial');
-        await checkPopups(app, page);
-        console.info('Terminal links: check browser handoff');
-        await checkActivation(app, page);
+        await home.seedFile({
+          configDir: home.velocettyConfigDir,
+          fileName: 'config.json5',
+          contents: JSON.stringify({
+            config: {webLinksActivationKey: key === 'Shift' ? 'shift' : standardKey}
+          })
+        });
+        const {pathToBinary, launchArgs} = resolveLaunchConfig();
+        const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: home.env});
+        try {
+          const page = await app.firstWindow();
+          console.info('Terminal links: wait for renderer');
+          await waitForRendererReady(page, 30_000);
+          console.info('Terminal links: check popup denial');
+          await checkPopups(app, page);
+          console.info('Terminal links: check browser handoff');
+          await checkActivation(app, page, key, plain);
+        } finally {
+          console.info('Terminal links: close isolated window');
+          await app.close();
+        }
       } finally {
-        console.info('Terminal links: close isolated window');
-        await app.close();
+        await home.cleanup();
       }
-    } finally {
-      await home.cleanup();
-    }
-  },
-  60_000
-);
+    },
+    60_000
+  );
+}

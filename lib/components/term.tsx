@@ -351,7 +351,7 @@ export default class Term extends React.PureComponent<
       () => this.props.webLinksActivationKey,
       this.openExternalLink,
       this.props.isMac,
-      this.term
+      {terminal: this.term, stationaryShiftPress: () => this.stationaryShiftPress}
     );
     const links = new TerminalWebLinks(activate);
     this.term.options.linkHandler = {activate};
@@ -647,7 +647,15 @@ export default class Term extends React.PureComponent<
     }
   };
 
+  private stationaryShiftPress = false;
+
+  onMouseMoveCapture = () => {
+    this.stationaryShiftPress = false;
+  };
+
   onMouseDownCapture = (event: React.MouseEvent) => {
+    this.stationaryShiftPress = event.button === 0 && event.shiftKey;
+
     if (!this.props.isMac) return;
     if (event.button !== 0 || !event.ctrlKey) return;
     if (this.term.modes.mouseTrackingMode !== 'none') return;
@@ -1329,6 +1337,7 @@ export default class Term extends React.PureComponent<
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
         onMouseDownCapture={this.onMouseDownCapture}
+        onMouseMoveCapture={this.onMouseMoveCapture}
         onContextMenuCapture={this.onContextMenuCapture}
         onContextMenu={this.onContextMenu}
       >

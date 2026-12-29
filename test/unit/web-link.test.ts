@@ -68,3 +68,33 @@ test('renderer anchors share the macOS context-menu activation guard', () => {
   expect(isPrimaryLinkActivation({button: 0, ctrlKey: false}, true)).toBe(true);
   expect(isPrimaryLinkActivation({button: 0, ctrlKey: true}, false)).toBe(true);
 });
+
+test('only a stationary configured Shift-click can override incremental selection', () => {
+  const opened: string[] = [];
+  let stationary = false;
+  let reporting = false;
+  const activate = createWebLinkHandler(
+    'shift',
+    async (url) => {
+      opened.push(url);
+    },
+    false,
+    {
+      terminal: {
+        get modes() {
+          return {mouseTrackingMode: reporting ? 'vt200' : 'none'} as const;
+        },
+        hasSelection: () => true
+      },
+      stationaryShiftPress: () => stationary
+    }
+  );
+  const click = {button: 0, ctrlKey: false, metaKey: false, shiftKey: true, altKey: false};
+  activate(click, 'https://example.org/drag');
+  stationary = true;
+  reporting = true;
+  activate(click, 'https://example.org/application');
+  reporting = false;
+  activate(click, 'https://example.org/click');
+  expect(opened).toEqual(['https://example.org/click']);
+});
