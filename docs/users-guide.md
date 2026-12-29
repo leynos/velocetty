@@ -170,6 +170,13 @@ tab until it is renamed. If you previously used **Preferences…** to open the
 file in an editor, see
 [Migrating to the settings tab](migration-settings-tab.md).
 
+Electron stores window bounds and the plug-in cache separately in `config.json`
+in its user data directory. That file accepts comments and trailing commas, but
+the next state update saves it as strict JSON. If Velocetty cannot read the
+file, it uses default window bounds and skips cache writes. You can still open
+**Preferences…**. Repair the private file to resume saving state. Your settings
+in `config.json5` are separate.
+
 ### Opening settings
 
 Choose **Preferences…** from the menu, or press `Ctrl+,` (`Cmd+,` on macOS). A
