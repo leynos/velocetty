@@ -1870,13 +1870,18 @@ under `scripts/weekly/`.
   and `PackageArchitectureReader` ports. Its `NativeContext`, `NativePaths`,
   `Runner` and `InstallerMetadata` values pass inputs to the adapters.
   `native_packaging.py` stages the formats and reads package metadata.
-  `native_payload.py` verifies executable contents and snapshot placement.
-  `native_binary.py` reads executable architecture. `native_smoke.py` runs
-  package checks. `native_receipt.py` writes checked job records.
-  `native_cli.py` binds the command-line entry point in `native.py`.
+  `native_artifact_reader.py` defines the `ArtifactReader` filesystem port and
+  the `ArtifactMetadata` value. The `FILESYSTEM_ARTIFACT_READER` adapter
+  supplies all filesystem reads for the native payload, binary header and Linux
+  launcher validators. Tests can supply an in-memory reader.
+  `native_payload.py` verifies executable contents and snapshot placement. It
+  delegates Linux launcher and Chromium sandbox validation to
+  `native_linux_payload.py`. `native_binary.py` reads executable architecture.
+  `native_smoke.py` runs package checks. `native_receipt.py` writes checked job
+  records. `native_cli.py` binds the command-line entry point in `native.py`.
   `policy.py` composes the package matrix in `weekly_targets.py` with the
   ownership, completeness and retention rules in `release_records.py`. These
-  modules do no I/O.
+  three policy modules operate on supplied data without I/O.
 - `trial_cli.py` supplies platform adapters, installation roots and file
   metadata queries to the installer trial and persists receipts. `trial_io.py`
   supplies temporary workspaces and stage reporting. `tree_compare.py` reads
