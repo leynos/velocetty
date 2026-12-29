@@ -122,13 +122,16 @@ Every backend must retain three ordered records per pane and support selection.
 
 Before `final`, the WebGL replay waits up to five seconds for the third pane's
 next eligible retry. A temporary hook at the acquisition boundary lets the
-normal visibility and cooldown checks run first. In that renderer turn, the
+normal visibility and cooldown checks run first. On builds with retry intent,
+the hook forwards the passive retry and rejects any transfer of ownership. The
+eviction check makes a separate explicit request. In that renderer turn, the
 probe releases and reinserts owner B, refreshes owner A through the mounted
-visibility method, then lets C acquire its slot. A was inserted earlier and
-refreshed later. First-in, first-out eviction would discard A. The `recency`
-evidence must instead show A and C in both the pool and the attached renderers.
-The hook is removed before the retry proceeds or when the wait expires. A unit
-test runs the same challenge with a deliberately incorrect eviction policy.
+visibility method, then explicitly requests a slot for C. A was inserted
+earlier and refreshed later. First-in, first-out eviction would discard A. The
+`recency` evidence must instead show A and C in both the pool and the attached
+renderers. The hook is removed before the retry proceeds or when the wait
+expires. A unit test runs the same challenge with a deliberately incorrect
+eviction policy.
 
 ### Check closed resources
 

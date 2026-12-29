@@ -347,3 +347,18 @@ test('observing a passive retry does not turn it into an evicting request', () =
   observer.stop();
   expect(intents).toEqual(['retry', 'request']);
 });
+
+test('the recency challenge checks a passive retry before requesting eviction', async () => {
+  const {mounted, contender, pool} = environment();
+  const calls: string[] = [];
+  const attach = contender.ensureWebGLRenderer;
+  contender.ensureWebGLRenderer = (slots, intent = 'request') => {
+    calls.push(intent);
+    if (intent === 'request') attach.call(contender, slots);
+  };
+  contender.syncRendererForVisibility = () => contender.ensureWebGLRenderer(pool, 'retry');
+  const challenge = challengeRecency(mounted);
+  if (calls.length === 0) contender.syncRendererForVisibility();
+  verifyRecency(await challenge);
+  expect(calls).toEqual(['retry', 'request']);
+});

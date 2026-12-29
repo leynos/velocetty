@@ -1,5 +1,5 @@
 /**
- * @file Distinguish recency-based eviction from insertion order during a real retry.
+ * @file Distinguish recency-based eviction from insertion order under an explicit request.
  * context-pool.ts passes owners from pool-mounted.ts to the challenge. Refreshing
  * the older owner before admitting the contender gives the two policies distinct
  * victims. Compare both attached add-ons and actual pool membership.
@@ -21,7 +21,7 @@ export type Recency = {
   attached: string[];
 };
 
-/** For example, refreshing A after inserting B must evict B when C next retries. */
+/** For example, refreshing A after inserting B must evict B when C requests a slot. */
 export function challengeRecency(mounted: Owner[]): Promise<Recency> {
   const owners = mounted.filter((pane) => pane.webglAddon);
   if (owners.length !== 2) throw new Error('Expected two owners');
@@ -43,7 +43,7 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
     newer.syncRendererForVisibility();
     const reinserted = pool.has(newer.props.uid);
     older.syncRendererForVisibility();
-    acquire.call(retry, pool);
+    acquire.call(retry, pool, 'request');
     const ids = mounted.map((pane) => pane.props.uid);
     const attached = mounted.filter((pane) => pane.webglAddon);
     return {
@@ -61,15 +61,27 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
       restore();
       reject(new Error('No eligible retry for recency pressure'));
     }, 5000);
-    retry.ensureWebGLRenderer = (pool) => {
+    retry.ensureWebGLRenderer = (pool, intent) => {
       clearTimeout(timeout);
       restore();
       try {
+        if (intent === 'retry') {
+          acquire.call(retry, pool, intent);
+          if (retry.webglAddon || pool.has(retry.props.uid)) throw new Error('Passive retry evicted an owner');
+        }
         resolve(pressure(pool));
       } catch (error) {
         reject(error);
       }
     };
+    // A pane already waiting for capacity has no outstanding timer.
+    try {
+      retry.syncRendererForVisibility();
+    } catch (error) {
+      clearTimeout(timeout);
+      restore();
+      reject(error);
+    }
   });
 }
 
