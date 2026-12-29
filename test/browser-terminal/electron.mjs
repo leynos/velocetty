@@ -6,7 +6,6 @@
  * is the Electron counterpart to the browser run in `check.ts`.
  */
 import {app, BrowserWindow} from 'electron';
-import path from 'node:path';
 
 app.once('ready', () => {
   const window = new BrowserWindow({
@@ -15,5 +14,5 @@ app.once('ready', () => {
     useContentSize: true,
     webPreferences: {sandbox: true, contextIsolation: true, nodeIntegration: false}
   });
-  void window.loadFile(path.resolve('target/browser-terminal-v1/index.html'));
+  void window.loadURL('about:blank');
 });
