@@ -285,7 +285,7 @@ const buildLaunchEnv = (isVerbose: boolean): NodeJS.ProcessEnv => {
  * message is thrown rather than logged because the top-level handler already
  * prints it; logging here as well would report the same failure twice.
  */
-const resolveExistingPaths = (positional: string[]): string[] =>
+const resolveExistingPaths = ({positional}: LaunchFlags): string[] =>
   positional.map((arg) => {
     const cwd = path.isAbsolute(arg) ? arg : path.resolve(process.cwd(), arg);
     if (!existsSync(cwd)) {
@@ -294,7 +294,8 @@ const resolveExistingPaths = (positional: string[]): string[] =>
     return cwd;
   });
 
-type LaunchFlags = {verbose: boolean};
+type LaunchFlags = {verbose: boolean; positional: string[]};
+type Invocation = Readonly<{argv: string[]; launcher?: {platform: NodeJS.Platform; ports: LaunchPorts}}>;
 
 const defaultLauncher = {
   platform: process.platform,
@@ -314,7 +315,8 @@ const defaultLauncher = {
  * option this module reads. The parser is configured to make `verbose`
  * boolean, so anything other than `true` means it was not passed.
  */
-const parseLaunchFlags = (argv: string[]): LaunchFlags => {
+const parseLaunchFlags = ({argv}: Invocation): LaunchFlags => {
+  commandPromise = undefined;
   const parsed = args.parse(argv, {
     name: 'hyper',
     version: false,
@@ -324,23 +326,23 @@ const parseLaunchFlags = (argv: string[]): LaunchFlags => {
     mainColor: 'yellow',
     subColor: 'dim'
   });
-  return {verbose: parsed.verbose === true};
+  return {verbose: parsed.verbose === true, positional: args.sub};
 };
 
 /**
- * Run one CLI invocation. Example: main(['bun', 'hyper', '.']) opens the current directory.
+ * Run one CLI invocation. Example: main({argv: ['bun', 'hyper', '.']}) opens the current directory.
  */
-export const main = (argv: string[], launcher: {platform: NodeJS.Platform; ports: LaunchPorts} = defaultLauncher) => {
-  const flags: LaunchFlags = parseLaunchFlags(argv);
+export const main = (invocation: Invocation) => {
+  const flags: LaunchFlags = parseLaunchFlags(invocation);
 
   if (commandPromise) {
     return commandPromise;
   }
 
   return launchApplication({
-    ...launcher,
+    ...(invocation.launcher ?? defaultLauncher),
     isVerbose: flags.verbose,
-    paths: resolveExistingPaths(args.sub),
+    paths: resolveExistingPaths(flags),
     env: buildLaunchEnv(flags.verbose)
   });
 };
@@ -374,7 +376,7 @@ const reportFailure = (error: unknown): void => {
 /** Invoke the command parser once with the process arguments, as the CLI entry does. */
 export const run = (): void => {
   try {
-    main(process.argv).then(() => {
+    main({argv: process.argv}).then(() => {
       process.exitCode ??= 0;
     }, reportFailure);
   } catch (error) {

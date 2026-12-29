@@ -202,7 +202,7 @@ test('the CLI parser passes resolved literal directories to Launch Services', as
         return {stdout: '', stderr: ''};
       }
     });
-    await main(['bun', 'hyper', ...directories], {platform: 'darwin', ports});
+    await main({argv: ['bun', 'hyper', ...directories], launcher: {platform: 'darwin', ports}});
     expect(calls).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', ...directories]]);
   } finally {
     rmSync(root, {recursive: true, force: true});
@@ -217,7 +217,7 @@ test('the verbose CLI forwards both output streams and rejects a failing exit', 
     log: (text) => messages.push('out ' + text),
     error: (text) => messages.push('err ' + text)
   });
-  const launched = main(['bun', 'hyper', '--verbose', '.'], {platform: 'darwin', ports});
+  const launched = main({argv: ['bun', 'hyper', '--verbose', '.'], launcher: {platform: 'darwin', ports}});
   stdout.write('ready');
   stderr.write('failure');
   child.exit(2);

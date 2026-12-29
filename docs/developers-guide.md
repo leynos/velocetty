@@ -678,6 +678,14 @@ whole application. Their collaborators — module resolution, filesystem
 inspection, sinks, and applied state — differ, but each seam is small enough to
 exercise without Electron or a real clock.
 
+### CLI entry point
+
+The executable entry point in `cli/index.ts` calls `run()` from `cli/main.ts`.
+That module owns argument parsing and command handlers. Its `run()` passes
+process arguments to `main({argv, launcher})` and handles failures. In tests,
+supply an optional `launcher` with a platform and `LaunchPorts` to observe the
+command without starting the application.
+
 ### macOS launcher
 
 `cli/launch.ts` exports `launchApplication`, `macOpenArguments` and
