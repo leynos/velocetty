@@ -3,7 +3,13 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {digest} from '../replay/digest';
-import {paletteInput, verifyPalette, verifyReference} from '../replay/palette';
+import {
+  observePaletteRestore,
+  requireStableRestore,
+  paletteInput,
+  verifyPalette,
+  verifyReference
+} from '../replay/palette';
 
 test('reject a stale palette without changing any cell indices', () => {
   const frame = {cells: [[' ', 42, -1, 0, 0]], pixels: Array.from({length: 5}, () => [0, 215, 135])};
@@ -48,4 +54,67 @@ test('the reference must use actual palette entries and the two fixed controls',
     ),
     {numRuns: fastCheckRunCount(), seed: 411_343}
   );
+});
+
+const blue = {cells: [[' ', 42]], pixels: [[34, 85, 204]]};
+const current = {...blue, hash: 'blue'};
+const blank = {...blue, hash: 'blank', pixels: null};
+const stale = {...blue, hash: 'green', pixels: [[0, 215, 135]]};
+
+async function restoration(...frames: (typeof current | typeof blank)[]) {
+  let index = 0;
+  const start = 1234;
+  return observePaletteRestore(
+    async (id) => {
+      const frame = frames.at(index++);
+      if (!frame) throw new Error('Unexpected extra capture');
+      return {...frame, id, captureCompletedAtMs: start + index * 250};
+    },
+    blue,
+    start
+  );
+}
+
+test('a blank first frame stays visible in the evidence after a delayed restoration', async () => {
+  const observation = await restoration(blank, current, current);
+  expect(observation).toMatchObject({firstFrameCurrent: false, delayed: true, stable: true, stableFromMs: 500});
+  expect(observation.samples[0]).toMatchObject({
+    id: 'restored-first',
+    hash: 'blank',
+    pixels: null,
+    comparison: 'missing-control',
+    captureCompletedAtMs: 250
+  });
+  expect(requireStableRestore(observation)).toEqual(blue);
+});
+
+test('two identical current screenshots confirm immediate restoration', async () => {
+  const observation = await restoration(current, current);
+  expect(observation).toMatchObject({firstFrameCurrent: true, delayed: false, stable: true, stableFromMs: 250});
+  expect(requireStableRestore(observation)).toEqual(blue);
+});
+
+test('a transient match or different screenshot does not establish stability', async () => {
+  const observation = await restoration(current, stale, {...current, hash: 'different'}, current);
+  expect(observation.samples.map(({comparison}) => comparison)).toEqual([
+    'current',
+    'changed-pixels',
+    'current',
+    'current'
+  ]);
+  expect(observation.stable).toBe(false);
+  expect(() => requireStableRestore(observation)).toThrow('did not stabilize');
+});
+
+test('persistent missing controls fail at the deadline without a recovery write', async () => {
+  const observation = await restoration(blank, blank, blank, blank);
+  expect(observation).toMatchObject({firstFrameCurrent: false, stable: false, stableFromMs: null});
+  expect(observation.samples).toHaveLength(4);
+  expect(() => requireStableRestore(observation)).toThrow('Missing true-colour control');
+});
+
+test('matching pixels with different cells never count as restored', async () => {
+  const changed = {...current, cells: [[' ', 43]]};
+  const observation = await restoration(changed, changed, changed, changed);
+  expect(() => requireStableRestore(observation)).toThrow('changed-cells');
 });

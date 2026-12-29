@@ -224,3 +224,49 @@ The recovery sampler returns its measured series. A separate journal receives
 individual counts and copies of the settled pairs so a failed read still leaves
 partial evidence. The comparison uses the returned measurements. The journal
 never supplies inputs to the verdict.
+
+## Circle II delayed wrap
+
+Run each backend under Xvfb with the same build and dependencies as above.
+
+```bash
+for backend in canvas webgl; do
+  xvfb-run -a bun test/replay/run.ts "$REPORT/$backend" border "$backend"
+  xvfb-run -a bun test/replay/run.ts "$REPORT/$backend-long" border "$backend" stress
+done
+```
+
+Each pass covers 32 combinations of geometry, scrolling region, autowrap and
+next action. The report pins the margin and subsequent input with expected and
+actual cursor, autowrap mode, line wrapping and every padded row in the
+viewport and scrollback. Carriage return, cursor-left and erase each precede a
+printable character so the next write exposes any pending wrap. The driver
+stops at the first mismatching prefix to capture the failing state. The stress
+command repeats the matrix 20 times. The driver writes to the mounted parser
+directly and suspends application refits during each sequence. An early stress
+probe allowed a refit between checkpoints, changing the scrollback by nine
+rows. That invalidated the geometry of the comparison.
+
+Both Canvas and software WebGL passed 640 trials each on xterm 5.3. The margin
+cursor can be one column beyond the final cell. The pinned erase-to-end trace
+records the behaviour of this release. Investigate differences on later
+versions before changing the reference. On failure, retain difference.json and
+difference.png with the build revision. Check difference-presentation.json
+before interpreting the image. A failed two-frame wait leaves a bounded
+screenshot attempt marked `unverified`. A missing status is also unverified.
+
+### DOM fallback after the scoped migration
+
+Use the [delayed-wrap setup](developers-guide.md#delayed-wrap) to build
+xterm.js 6.0.0 from the migration in
+[PR #434](https://github.com/leynos/velocetty/pull/434). Run from that worktree
+with `SCRIPT` set to the absolute path of the 5.3 replay script and `REPORT`
+set to a new scratch evidence directory.
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT" border dom
+```
+
+The DOM mode disables GPU acceleration and WebGL and checks for mounted xterm
+rows. All 32 short trials passed on Linux Xvfb with #434. Requesting a
+different renderer now fails if the observed backend does not match.

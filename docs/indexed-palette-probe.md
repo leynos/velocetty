@@ -37,3 +37,23 @@ then restore the palette and defaults and require the original image. Retain
 the JSON, input and screenshots for each failure. Compare the same backend on
 the preceding revision before classifying a regression. These checks cover cell
 colours and redraws on Xvfb. Physical GPU behaviour remains unqualified.
+
+## Restoration timing
+
+The renderer can return before its pane has painted. After the renderer check,
+the probe saves `restored-first.png` and every subsequent read without sending
+terminal input. The `restoration.samples` entries in `palette.json` give the
+screenshot name, hash, cells, pixels and capture completion time in
+milliseconds from the start of observation. Missing true colour yields null
+pixels and a `missing-control` comparison. Changed cells and changed colours
+have distinct comparisons. All other checkpoints still require the control
+immediately.
+
+Two consecutive identical screenshots must match the verified ST cells and
+colours. As in the synchronized filmstrip, the first of that pair must arrive
+within 1,000 ms and confirmation can finish later. `firstFrameCurrent` reports
+the initial comparison. `stable` records whether the pair appeared, `delayed`
+flags a successful pair starting after the first sample, and `stableFromMs`
+gives its start time or null on failure. Only a stable result produces
+`restored.png` and proceeds to the reset checkpoint. A permanently blank, stale
+or unstable pane fails the run with the samples retained.
