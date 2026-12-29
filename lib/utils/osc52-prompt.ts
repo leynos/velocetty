@@ -1,11 +1,15 @@
 /** @file Require a fresh, explicit decision before each remote clipboard read. */
+/** Example: closing the requesting pane aborts its prompt and resolves to false. */
 export function confirmClipboardRead(pane: string, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
+  // The consent deadline outlasts the prompt cooldown. Never stack decisions from different panes.
+  if (signal.aborted || document.querySelector('dialog[data-osc52]')) return Promise.resolve(false);
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
+    dialog.dataset.osc52 = '';
     const question = document.createElement('p');
     question.textContent = 'Send your clipboard text to the application in terminal pane ' + pane + '?';
     const refuse = document.createElement('button');
+    refuse.autofocus = true;
     refuse.textContent = 'Deny';
     const approve = document.createElement('button');
     approve.textContent = 'Send once';
@@ -23,6 +27,10 @@ export function confirmClipboardRead(pane: string, signal: AbortSignal): Promise
     approve.addEventListener('click', () => finish(true));
     dialog.addEventListener('cancel', deny);
     signal.addEventListener('abort', deny, {once: true});
-    dialog.showModal();
+    try {
+      dialog.showModal();
+    } catch {
+      deny();
+    }
   });
 }

@@ -12,7 +12,8 @@ SSH transports these sequences as terminal output. In a multiplexer, enable OSC
 52 forwarding only for trusted sessions. A multiplexer may handle a query
 itself or suppress it. Only the clipboard selector (`c` or empty) and UTF-8
 text up to 64 KiB are supported. Prompts expire after 15 seconds and are
-limited to one per ten seconds per window. Closing the pane cancels consent.
+limited to one per ten seconds per window. While a prompt is open, the window
+declines further queries. Closing the pane cancels consent.
 
 Set the option to `"off"` and restart to revoke access. Ordinary keyboard copy
 and paste work independently.
