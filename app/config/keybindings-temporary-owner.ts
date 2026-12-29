@@ -4,13 +4,19 @@
  * At startup the file store removes a candidate only when the local PID probe
  * confirms the publisher is absent. Uncertain probes preserve the file.
  */
+import {randomBytes} from 'node:crypto';
 import {errorCode} from '../utils/error-code';
 
 /** A temporary file's publisher, represented by its liveness query. */
 export type KeybindingsTemporaryOwner = Readonly<{isRunning: () => boolean}>;
 
-/** The `<pid>.<counter>` middle segment of a temporary file name. */
-const TEMPORARY_SEQUENCE = /^(?<processId>\d+)\.\d+$/;
+// Keep recognizing abandoned counter-based names from earlier releases.
+// A fresh nonce prevents a delayed unlink from targeting a reused PID's next write.
+/** Example: temporarySiblingName('keys') yields .keys.<pid>.v2-<32 hex digits>.tmp. */
+export const temporarySiblingName = (fileName: string) =>
+  `.${fileName}.${process.pid}.v2-${randomBytes(16).toString('hex')}.tmp`;
+
+const TEMPORARY_SEQUENCE = /^(?<processId>\d+)\.(?:\d+|v2-[0-9a-f]{32})$/;
 
 /** Whether the publisher process still exists; uncertain probes preserve files. */
 const processIsRunning = (processId: number): boolean => {

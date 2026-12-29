@@ -554,11 +554,13 @@ records are shown wrapped here. Its fields mean:
   write, so a retry that later succeeds emits only `exhausted=false` events.
 - A span's `operation` is `startup`, `reload`, `watcher-dispatch`,
   `keybindings-read`, `keybindings-write`, or `settings-write`; its `outcome` is
-  `applied`, `fallback`, or `thrown` for the import operations, `present`,
-  `missing`, `unreadable`, `written`, or `failed` for the storage operations,
-  and `applied` or `failed` for a settings write. `ms` is the elapsed time
-  rounded to a whole millisecond, so a span line is a completion record rather
-  than an in-progress marker.
+  `applied`, `fallback`, or `thrown` for the import operations. A
+  `keybindings-read` finishes as `present`, `missing`, or `unreadable`. A
+  `keybindings-write` finishes as `written`, `existing`, or `failed`. The
+  `existing` outcome means another publisher won first creation. A settings
+  write finishes as `applied` or `failed`. `ms` is the elapsed time rounded to
+  a whole millisecond, so a span line is a completion record rather than an
+  in-progress marker.
 
 `createConfigMetrics`, `createImportRecorder`, and `createConfigSpanRecorder`
 live in `app/config/config-metrics.ts`, `app/config/config-observability.ts`,

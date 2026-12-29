@@ -13,7 +13,7 @@ import path from 'node:path';
 import {errorCode} from '../utils/error-code';
 import type {KeybindingsStore} from './keybindings-ports';
 import {createRenameWithRetry} from './keybindings-rename-retry';
-import {createStaleTemporaryPredicate} from './keybindings-temporary-owner';
+import {createStaleTemporaryPredicate, temporarySiblingName} from './keybindings-temporary-owner';
 import {type FileKeybindingsStoreOptions, type RawRead, storageFailure} from './keybindings-store-contract';
 import type {
   KeybindingsCleanupWarning,
@@ -99,7 +99,6 @@ export const createFileKeybindingsStore = (
   const fileName = path.basename(options.filePath);
   const temporaryPrefix = `.${fileName}.`;
   const isStale = createStaleTemporaryPredicate(temporaryPrefix, options.isProcessRunning);
-  let temporaryCounter = 0;
 
   const renameWithRetry = createRenameWithRetry({
     onRetry: options.onRetry,
@@ -178,12 +177,9 @@ export const createFileKeybindingsStore = (
     }
   };
 
-  /** Only exclusive open establishes ownership after PID or counter reuse. */
+  /** Only exclusive open establishes ownership even if a generated name collides. */
   const planReplacement = (target: TargetPath): ReplacementPlan => {
-    temporaryCounter += 1;
-    const temporaryPath = targetPath(
-      path.join(path.dirname(target), `.${fileName}.${process.pid}.${temporaryCounter}.tmp`)
-    );
+    const temporaryPath = targetPath(path.join(path.dirname(target), temporarySiblingName(fileName)));
     return {mode: modeOf(target), target, temporaryPath};
   };
 
