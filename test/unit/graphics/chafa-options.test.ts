@@ -3,7 +3,8 @@
  * Use a real trace to distinguish corrupt data from incorrect digest handling.
  */
 import {expect, test} from 'bun:test';
-import {parsePlayerOptions, verifyTrace} from '../../replay/graphics/chafa-options';
+import {verifyTrace} from '../../replay/graphics/chafa-integrity';
+import {parsePlayerOptions} from '../../replay/graphics/chafa-options';
 import manifest from '../../replay/graphics/fixtures/chafa/manifest.json';
 
 test('the Chafa player accepts its defaults and minimum period', () => {

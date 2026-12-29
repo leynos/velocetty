@@ -3,13 +3,13 @@
  * The corruption test copies the player and fixtures to keep reviewed bytes intact.
  */
 import {expect, test} from 'bun:test';
-import {appendFile, copyFile, cp, mkdtemp, rm, symlink} from 'node:fs/promises';
+import {appendFile, copyFile, cp, mkdtemp, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
-import {playFrames} from '../../replay/graphics/play';
-import {loadFrames} from '../../replay/graphics/chafa-manifest';
+import {labelFrame, playFrames} from '../../replay/graphics/play';
+import {loadFrames, parseManifest} from '../../replay/graphics/chafa-manifest';
 import manifest from '../../replay/graphics/fixtures/chafa/manifest.json';
 
 const graphics = path.resolve(import.meta.dir, '../../replay/graphics');
@@ -26,24 +26,61 @@ async function play(seconds: number, directory = graphics) {
   return {status, stdout, stderr};
 }
 
-test('the player verifies even the final trace before emitting the first frame', async () => {
+async function expectRejectedFixture(tamper: (directory: string) => Promise<string>) {
   const root = await mkdtemp(path.join(tmpdir(), 'chafa-player-'));
   try {
     // Resolve the same locked dependencies without installing packages in the copy.
     await symlink(path.resolve(import.meta.dir, '../../../node_modules'), path.join(root, 'node_modules'), 'junction');
-    for (const file of ['play.ts', 'chafa-options.ts', 'chafa-manifest.ts'])
+    for (const file of ['play.ts', 'chafa-options.ts', 'chafa-manifest.ts', 'chafa-integrity.ts'])
       await copyFile(path.join(graphics, file), path.join(root, file));
     await cp(path.join(graphics, fixtureDir), path.join(root, fixtureDir), {recursive: true});
-    const last = manifest.frames.at(-1)?.traces.at(-1);
-    if (!last) throw new Error('Expected a final Chafa trace');
-    await appendFile(path.join(root, fixtureDir, last.path), 'tampered');
+    const reason = await tamper(path.join(root, fixtureDir));
     const {status, stdout, stderr} = await play(0.001, root);
     expect(status).not.toBe(0);
-    expect(stderr).toContain(`Trace digest mismatch: ${last.path}`);
+    expect(stderr).toContain(reason);
     expect(stdout).toBe('');
   } finally {
     await rm(root, {recursive: true, force: true});
   }
+}
+
+test('the player verifies even the final trace before emitting the first frame', async () => {
+  await expectRejectedFixture(async (directory) => {
+    const last = manifest.frames.at(-1)?.traces.at(-1);
+    if (!last) throw new Error('Expected a final Chafa trace');
+    await appendFile(path.join(directory, last.path), 'tampered');
+    return `Trace digest mismatch: ${last.path}`;
+  });
+});
+
+test('the loader rejects fifteen valid traces before emitting any output', async () => {
+  await expectRejectedFixture(async (directory) => {
+    const invalid = structuredClone(manifest);
+    invalid.frames[0].traces.pop();
+    await writeFile(path.join(directory, 'manifest.json'), JSON.stringify(invalid));
+    return 'Expected four zoom levels and four symbol classes';
+  });
+});
+
+test('parsing preserves zoom and trace order without constructing labels', () => {
+  const parsed = parseManifest(JSON.stringify(manifest));
+  expect(parsed).toEqual(
+    manifest.frames.flatMap((frame, zoom) =>
+      frame.traces.map((trace) => ({
+        zoom,
+        path: trace.path,
+        symbol: trace.symbol,
+        sha256: trace.sha256
+      }))
+    )
+  );
+});
+
+test('presentation labels use the original zoom and upper-case symbol without changing bytes', () => {
+  const bytes = Buffer.from('test');
+  const frame = labelFrame({bytes, zoom: 2, symbol: 'quad'});
+  expect(frame.label).toBe('BAUD-CHAFA-2-QUAD');
+  expect(frame.bytes).toBe(bytes);
 });
 
 function expectSequence(stdout: string, count: number) {
@@ -68,7 +105,7 @@ test('zero duration plays exactly one full pass', async () => {
   expectSequence(result.stdout, 16);
 });
 
-async function timedPlayback(frames: Awaited<ReturnType<typeof loadFrames>>, durationMs: number, periodMs: number) {
+async function timedPlayback(frames: readonly ReturnType<typeof labelFrame>[], durationMs: number, periodMs: number) {
   let elapsed = 0;
   const chunks: string[] = [];
   await playFrames({
@@ -89,7 +126,14 @@ async function timedPlayback(frames: Awaited<ReturnType<typeof loadFrames>>, dur
 
 test('a deadline after one pass repeats the sequence and stops mid-pass', async () => {
   const frames = await loadFrames(path.join(graphics, fixtureDir));
-  expectSequence(await timedPlayback(frames, 875, 50), 18);
+  expectSequence(
+    await timedPlayback(
+      frames.map((frame) => labelFrame(frame)),
+      875,
+      50
+    ),
+    18
+  );
 });
 
 test('playback wraps at the sequence boundary and stops at the first period reaching the deadline', async () => {

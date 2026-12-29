@@ -15,6 +15,13 @@ type Playback = Readonly<{
   write: (chunk: string | Uint8Array) => void;
 }>;
 
+type VerifiedFrame = Awaited<ReturnType<typeof loadFrames>>[number];
+
+/** Example: zoom 2 and symbol quad produce the label BAUD-CHAFA-2-QUAD. */
+export function labelFrame({bytes, zoom, symbol}: VerifiedFrame) {
+  return {bytes, label: `BAUD-CHAFA-${zoom}-${symbol.toUpperCase()}`};
+}
+
 function playbackDeadline({durationSeconds, now}: Playback) {
   return durationSeconds === 0 ? 0 : now() + durationSeconds * 1000;
 }
@@ -44,7 +51,7 @@ async function main() {
   const frames = await loadFrames(path.resolve(import.meta.dir, 'fixtures/chafa'));
   await playFrames({
     ...options,
-    frames,
+    frames: frames.map((frame) => labelFrame(frame)),
     now: () => performance.now(),
     sleep: (ms) => Bun.sleep(ms),
     write: (chunk) => process.stdout.write(chunk)

@@ -26,6 +26,26 @@ export function appendDistinctFrame(frames: NotcursesCaptureFrame[], frame: Notc
   return true;
 }
 
+type Sampling = Readonly<{
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  readRows: () => Promise<string[]>;
+  timeoutMs: number;
+}>;
+
+/** Example: timeoutMs 500 permits polls at 0 and 500 ms unless the first screen completes. */
+export async function captureSequence({now, sleep, readRows, timeoutMs}: Sampling): Promise<NotcursesCapture> {
+  const startedAt = now();
+  const frames: NotcursesCapture['frames'] = [];
+  while (now() - startedAt <= timeoutMs) {
+    const rows = await readRows();
+    appendDistinctFrame(frames, {elapsedMs: Math.round(now() - startedAt), rows});
+    if (rows.some((line) => line.includes('BAUD-KMUG-DONE'))) break;
+    await sleep(notcursesSampleIntervalMs);
+  }
+  return {selection: 'kmug', sampleIntervalMs: notcursesSampleIntervalMs, frames};
+}
+
 function validateFrame(frame: NotcursesCaptureFrame, previousElapsedMs: number) {
   if (!Number.isFinite(frame.elapsedMs)) throw new Error('Notcurses capture times must be ordered');
   if (frame.elapsedMs < previousElapsedMs) throw new Error('Notcurses capture times must be ordered');
