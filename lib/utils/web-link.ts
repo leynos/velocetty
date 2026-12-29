@@ -1,4 +1,7 @@
-/** @file Shared activation policy for plain terminal URLs and OSC 8 hyperlinks. */
+/** @file Shared activation policy for plain terminal URLs and OSC 8 hyperlinks.
+ * Share activation rules between lib/components/term.tsx and the renderer
+ * anchor adapter in anchor-link-activation.ts.
+ */
 import {validWebUrl} from '@shared/types/links';
 import {isFunction} from '@shared/types/guards';
 type Modifier = 'ctrl' | 'alt' | 'shift' | 'meta' | '';

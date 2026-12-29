@@ -1,4 +1,7 @@
-/** @file Builds link-only menu entries bound to a captured destination. */
+/** @file Builds link-only menu entries bound to a captured destination.
+ * Supply app/ui/contextmenu.ts with actions for the target captured at menu
+ * opening. Send the chosen command to the renderer dispatcher.
+ */
 import type {MenuItemConstructorOptions} from 'electron';
 import type {LinkMenuCommand, LinkTarget} from '@shared/types/links';
 

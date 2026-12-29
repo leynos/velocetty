@@ -1,4 +1,7 @@
-/** @file Built-in renderer commands for opening and copying captured links. */
+/** @file Built-in renderer commands for opening and copying captured links.
+ * Supply the renderer dispatcher with link.open, link.copyUrl and
+ * link.copyText handlers for the IDs emitted by app/ui/link-context-menu.ts.
+ */
 import {asCommandId, type CommandDefinition} from '@shared/types/commands';
 import {isJsonObject, type JsonObject} from '@shared/types/json';
 import {validWebUrl, visibleLinkText} from '@shared/types/links';

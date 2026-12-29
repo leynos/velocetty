@@ -1,4 +1,7 @@
-/** @file Read xterm 5.3 cell geometry and OSC identity without changing the buffer. */
+/** @file Read xterm 5.3 cell geometry and OSC identity without changing the buffer.
+ * Supply terminal-web-links.ts and xterm-link-hit.ts with read-only cell
+ * spans for automatic link detection and pointer hit testing.
+ */
 import type {IBufferCell, IBufferRange, Terminal} from 'xterm';
 import {isObject, isNumber} from '@shared/types/guards';
 

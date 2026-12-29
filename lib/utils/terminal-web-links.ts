@@ -1,4 +1,7 @@
-/** @file Detect complete web destinations without decoding or changing their spelling. */
+/** @file Detect complete web destinations without decoding or changing their spelling.
+ * Register the xterm ILinkProvider through lib/components/term.tsx. Use
+ * terminal-link-cells.ts for wrapped cell geometry and OSC identity.
+ */
 import type {IDisposable, ILink, ILinkProvider, ITerminalAddon, Terminal} from 'xterm';
 import {oscIdentity, wrappedWidth} from './terminal-link-cells';
 import {validWebUrl} from '@shared/types/links';

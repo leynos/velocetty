@@ -1,4 +1,8 @@
-/** @file Validates external web destinations and preserves their original text. */
+/** @file Validates external web destinations and preserves their original text.
+ * Define LinkTarget, TerminalMenuArgs and LinkMenuCommand. Validate with
+ * linkTarget and visibleLinkText. The separately packaged main process mirrors
+ * validation in app/ui/external-link-target.ts.
+ */
 import {z} from 'zod';
 
 const linkTargetSchema = z.discriminatedUnion('kind', [
