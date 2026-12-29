@@ -1,3 +1,8 @@
+/**
+ * @file Augment Electron's main-process App with config and plug-in types.
+ * The app/rpc, app/config and app/plugins imports have no runtime effect.
+ * app.plugins.deliverRendererConfig(profile) returns the delivered configuration.
+ */
 import type {Server} from '../app/rpc';
 
 declare global {

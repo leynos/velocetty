@@ -137,7 +137,11 @@ export function createRendererConfigCommand(
           observer(observation);
         } catch {
           // Even reading properties of a thrown plug-in value can throw or disclose private text.
-          reportFailure({operation: 'renderer-config-delivery', category: 'observer-failure'});
+          try {
+            reportFailure({operation: 'renderer-config-delivery', category: 'observer-failure'});
+          } catch {
+            // A second reporting attempt could recurse into the same failed sink.
+          }
         }
       };
     },

@@ -565,6 +565,14 @@ supplies its window profile on each delivery and removes both configuration and
 plug-in listeners on disposal. A second bind throws. Calling
 `deliverRendererConfig` first throws `Renderer config observer is not bound`.
 
+In `lib/utils/config-subscription.ts`, `subscribeToConfig(ipc, listener)` binds
+`config change` and `plugins change` and returns a disposer for both listeners.
+In `lib/utils/remote-plugins.ts`, `deliverProfile(remote, profile)` calls
+`app.plugins.deliverRendererConfig` and throws if the command is unavailable. In
+`lib/bootstrap/renderer-bootstrap.ts`, `initializeRendererConfig` needs
+`deliverRendererConfig` and `subscribe`. Each delivery supersedes pending bell
+audio. Disposal invalidates outstanding reads and ignores queued callbacks.
+
 A stateful plug-in can also change its CSS between window hooks. When
 delivering settings to the renderer, `deliverRendererConfig` records the CSS
 before and after each decorator in that same invocation. The command reports

@@ -1,5 +1,7 @@
 /** @file Exercise pending bell loads across renderer config deliveries. */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 import type {configOptions} from '@shared/types/config';
 
@@ -7,6 +9,7 @@ import {loadConfig, reloadConfig} from '../../lib/actions/config';
 import {initializeRendererConfig} from '../../lib/bootstrap/renderer-bootstrap';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
 
+type PendingAudio = ReturnType<typeof Promise.withResolvers<string | null>>;
 type Dispatch = Readonly<{kind: 'load' | 'reload'; config: configOptions}>;
 
 function soundConfig(overrides: Partial<configOptions> = {}): configOptions {
@@ -103,4 +106,56 @@ test('disposing the renderer cancels a pending bell load', async () => {
   pending.resolve('STALE');
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(renderer.dispatches.map(({kind}) => kind)).toEqual(['load']);
+});
+
+async function settleAudio(
+  event: string,
+  requests: PendingAudio[],
+  active: PendingAudio | undefined,
+  dispatches: Dispatch[]
+) {
+  const before = dispatches.length;
+  const request = requests.shift();
+  if (event === 'resolve') request?.resolve('AAA');
+  else request?.reject(new Error('read failed'));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const publishes = request !== undefined && request === active;
+  expect(dispatches).toHaveLength(before + Number(publishes));
+  if (publishes) expect(dispatches.at(-1)?.config.bellSound).toBe(event === 'resolve' ? 'base64,AAA' : null);
+}
+
+test('only the latest live delivery may publish asynchronous audio', async () => {
+  const steps = fc.array(fc.constantFrom('sound', 'silence', 'resolve', 'reject', 'dispose'), {maxLength: 24});
+  await fc.assert(
+    fc.asyncProperty(steps, async (events) => {
+      const configs = [soundConfig()];
+      const requests: PendingAudio[] = [];
+      const renderer = startRenderer(configs, () => {
+        const request = Promise.withResolvers<string | null>();
+        requests.push(request);
+        return request.promise;
+      });
+      let current: PendingAudio | undefined = requests[0];
+      let disposed = false;
+      for (const [index, event] of events.entries()) {
+        const before = renderer.dispatches.length;
+        if (event === 'dispose') {
+          disposed = true;
+          renderer.dispose();
+        } else if (['sound', 'silence'].includes(event)) {
+          const enabled = event === 'sound';
+          configs.push(
+            soundConfig({css: String(index), bell: enabled ? 'SOUND' : false, bellSoundURL: index + '.wav'})
+          );
+          renderer.deliver();
+          current = enabled ? requests.at(-1) : undefined;
+          expect(renderer.dispatches).toHaveLength(before + Number(!disposed && !enabled));
+        } else {
+          await settleAudio(event, requests, disposed ? undefined : current, renderer.dispatches);
+        }
+      }
+      renderer.dispose();
+    }),
+    {seed: 441_294, numRuns: fastCheckRunCount()}
+  );
 });

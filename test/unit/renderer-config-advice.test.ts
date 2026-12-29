@@ -147,7 +147,10 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
       },
       observation: {profile, base, decorations: []}
     }),
-    (details) => warnings.push(details)
+    (details) => {
+      warnings.push(details);
+      if (warnings.length === 1) throw new Error('unavailable diagnostic sink');
+    }
   );
   command.bindRendererConfigObserver(({profile}) => {
     notices.push(profile);
