@@ -1,9 +1,10 @@
 # Migrating xterm imports for Velocetty 4.0.0
 
-The 5.5 checkpoint introduced the `@xterm` scope. Velocetty now bundles
-xterm.js 6.0 and seven add-ons. The DOM renderer replaces the Canvas add-on.
-The legacy `xterm` and `xterm-addon-*` packages are no longer provided. The
-package change needs no configuration edits.
+The 5.5 checkpoint introduced the `@xterm` scope. The experimental xterm.js 6.0
+checkpoint bundles seven add-ons with the terminal package and uses the
+built-in DOM renderer in place of the Canvas add-on. The legacy `xterm` and
+`xterm-addon-*` packages are no longer provided in this checkpoint. The package
+change needs no configuration edits.
 
 ## Updating a plug-in
 
@@ -32,3 +33,11 @@ between `A` and U+0600 can advance the cursor one column further than in 5.3.
 See the [users' guide](users-guide.md#terminal-rendering-in-400) for the
 observed difference and [ADR 018](adrs/adr-0018-scoped-xterm-55.md) for the
 decision.
+
+## Cursor movement callbacks
+
+Treat `row` and `col` from `onCursorMove` as viewport-relative. Scrolling
+changes the reported row. Treat `x` and `y` as CSS-pixel offsets within the
+rendered `.xterm-screen`, measured at the current zoom. A pending-wrap column
+is clamped to `cols - 1`. The callback is skipped when the cursor is outside
+the visible rows or the grid is detached or has zero width or height.

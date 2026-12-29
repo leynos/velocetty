@@ -9866,22 +9866,22 @@ selection.
 
 ### xterm.js configuration options
 
-| Option               | Type                            | Description                      |
-| -------------------- | ------------------------------- | -------------------------------- |
-| `macOptionIsMeta`    | boolean                         | Alt key as Meta (macOS)          |
-| `scrollback`         | number                          | Lines retained in buffer         |
-| `cursorStyle`        | 'bar' or 'underline' or 'block' | Cursor shape                     |
-| `cursorBlink`        | boolean                         | Cursor animation                 |
-| `fontFamily`         | string                          | Terminal font stack              |
-| `fontSize`           | number                          | Font size in pixels              |
-| `fontWeight`         | FontWeight                      | Normal text weight               |
-| `fontWeightBold`     | FontWeight                      | Bold text weight                 |
-| `lineHeight`         | number                          | Relative line spacing            |
-| `letterSpacing`      | number                          | Character spacing                |
-| `allowTransparency`  | boolean                         | Background alpha support         |
-| `windowsMode`        | boolean                         | Windows ConPTY mode              |
-| `screenReaderMode`   | boolean                         | Accessibility mode               |
-| `overviewRulerWidth` | number                          | Scrollbar indicator width (20px) |
+| Option                | Type                            | Description                      |
+| --------------------- | ------------------------------- | -------------------------------- |
+| `macOptionIsMeta`     | boolean                         | Alt key as Meta (macOS)          |
+| `scrollback`          | number                          | Lines retained in buffer         |
+| `cursorStyle`         | 'bar' or 'underline' or 'block' | Cursor shape                     |
+| `cursorBlink`         | boolean                         | Cursor animation                 |
+| `fontFamily`          | string                          | Terminal font stack              |
+| `fontSize`            | number                          | Font size in pixels              |
+| `fontWeight`          | FontWeight                      | Normal text weight               |
+| `fontWeightBold`      | FontWeight                      | Bold text weight                 |
+| `lineHeight`          | number                          | Relative line spacing            |
+| `letterSpacing`       | number                          | Character spacing                |
+| `allowTransparency`   | boolean                         | Background alpha support         |
+| `windowsMode`         | boolean                         | Windows ConPTY mode              |
+| `screenReaderMode`    | boolean                         | Accessibility mode               |
+| `overviewRuler.width` | number                          | Scrollbar indicator width (20px) |
 
 #### Addon loading sequence
 
@@ -10476,10 +10476,10 @@ ______________________________________________________________________
 
 xterm.js provides accessibility features through configuration:
 
-| Property                 | Purpose                            |
-| ------------------------ | ---------------------------------- |
-| `screenReaderMode: true` | Enable screen reader announcements |
-| `overviewRulerWidth: 20` | Scrollbar position indicator       |
+| Property                  | Purpose                            |
+| ------------------------- | ---------------------------------- |
+| `screenReaderMode: true`  | Enable screen reader announcements |
+| `overviewRuler.width: 20` | Scrollbar position indicator       |
 
 #### 7.10.2 Keyboard navigation
 
@@ -11529,7 +11529,7 @@ versions used in Velocetty:
 | TypeScript       | 5.4.5          | Primary development language   | `package.json`     |
 | React            | 19.2.4         | UI component framework         | `package.json`     |
 | Redux            | 5.0.1          | State management library       | `package.json`     |
-| @xterm/xterm     | ^6.0.0          | Terminal emulation library     | `package.json`     |
+| @xterm/xterm     | ^6.0.0         | Terminal emulation library     | `package.json`     |
 | esbuild          | 0.25.12        | Module bundler                 | `package.json`     |
 | electron-builder | 24.13.3        | Application packaging tool     | `package.json`     |
 

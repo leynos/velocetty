@@ -1489,6 +1489,29 @@ the matching `@xterm/addon-*` packages. See the
 [4.0.0 migration note](migration-xterm-5.5.md) and
 [ADR 018](adrs/adr-0018-scoped-xterm-55.md).
 
+### Experimental xterm.js 6 selection and cursor helpers
+
+These contracts describe the experimental xterm.js 6 checkpoint tracked by
+issue #321. [ADR 018](adrs/adr-0018-scoped-xterm-55.md) remains the proposed
+record for the earlier scoped 5.5 checkpoint.
+
+`lib/utils/resize-selection-record.ts` captures and compares a normal-buffer
+selection against its surrounding text and wrap context. It does not change the
+selection. `lib/utils/resize-selection.ts` provides
+`resizeWithSelection(term, resize)`, which owns marker creation and disposal
+and any selection changes. Pass a synchronous resize callback so the helper can
+capture before resizing and restore immediately afterwards. It restores only a
+range it can verify. It does not reconstruct an ambiguous selection.
+
+`lib/components/cursor-frame.ts` provides `cursorFrame` using the terminal's
+public `cols`, `rows`, `element` and `buffer.active` values. It converts the
+visible cursor position into CSS-pixel geometry from the rendered
+`.xterm-screen` rectangle. A pending-wrap column is clamped to `cols - 1`. It
+returns no frame for a cursor outside the visible rows, a detached grid or a
+grid with zero width or height. `lib/components/term.tsx` skips `onCursorMove`
+in those cases and no longer reads cell dimensions from the private
+`_core._renderService`.
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build

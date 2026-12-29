@@ -303,9 +303,14 @@ instructions for plugin authors.
 
 ## Terminal rendering in 4.0.0
 
-Velocetty uses xterm.js 6.0 with DOM as the fallback for WebGL. Plug-in authors
-should follow the [4.0.0 migration note](migration-xterm-5.5.md) when updating
-terminal and add-on imports.
+The experimental xterm.js 6.0 checkpoint uses the built-in DOM renderer as the
+fallback for WebGL. Plug-in authors should follow the
+[4.0.0 migration note](migration-xterm-5.5.md) when updating terminal and
+add-on imports.
+
+Plug-ins that position content from cursor movement should account for
+viewport-relative rows and measured grid coordinates. See the
+[cursor callback migration notes](migration-xterm-5.5.md#cursor-movement-callbacks).
 
 The terminal scrollbar now follows the pane border colour while idle, hovered
 or dragged. A translucent cursor can appear darker against black in WebGL.
