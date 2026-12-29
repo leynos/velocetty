@@ -25,7 +25,7 @@ export type PoolWriter = {
 export function poolWriter(page: Page | undefined, destination: string): PoolWriter {
   return {
     screenshot: async (picture) => {
-      if (!page) return;
+      if (!page) throw new Error('Cannot capture a screenshot without an available page');
       await page.screenshot({path: path.join(destination, picture)});
     },
     json: (name, data) => writeFile(path.join(destination, name), JSON.stringify(data, null, 2))

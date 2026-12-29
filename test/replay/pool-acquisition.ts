@@ -27,6 +27,8 @@ export function watchAcquisition(mounted: Mounted[], uid: string, now: () => num
     if (detached && pane.webglAddon) state.acquisition ??= {uid: pane.props.uid, failedAt, acquiredAt};
   };
 
+  // Restore path: withAcquisition calls stop() in finally.
+  // Coverage: pool-retry-intent.test.ts checks observer restoration.
   function stop() {
     if (!active) return;
     active = false;

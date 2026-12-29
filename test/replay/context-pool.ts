@@ -17,13 +17,20 @@ const options = poolOptions(process.argv.slice(2));
 
 await runProbe(
   options,
-  (probe) => {
+  async (probe) => {
     const writer = poolWriter(probe.page, probe.destination);
     const capture = createRecorder(
       {read: () => panes(probe.page), wait: waitForCondition, cap: options.cap, actual: probe.actual},
       writer
     );
-    return runPoolScenario(probe, capture, writer, options);
+    const state = await runPoolScenario(probe, capture, writer, options);
+    console.log(
+      JSON.stringify({
+        actual: probe.actual,
+        cap: options.cap,
+        checkpoints: state.checkpoints.map(({name, webgl}) => ({name, webgl}))
+      })
+    );
   },
   poolLaunch(options)
 );

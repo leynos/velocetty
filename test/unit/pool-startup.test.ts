@@ -12,6 +12,13 @@ import path from 'node:path';
 import type {ElectronApplication, Page} from 'playwright';
 import {runProbe, type RunProbePorts} from '../replay/launch';
 import {poolLaunch, poolOptions} from '../replay/pool-launch';
+import {poolWriter} from '../replay/pool-evidence';
+
+test('screenshot capture fails explicitly before a page is available', async () => {
+  await expect(poolWriter(undefined, 'unused').screenshot('failure.png')).rejects.toThrow(
+    'Cannot capture a screenshot without an available page'
+  );
+});
 
 // Each case spies on the shared console. Run them serially so failures in a
 // neighbouring case cannot change the expected secondary warning count.

@@ -69,6 +69,8 @@ export function watchUnmount(pane: Mounted) {
     }
   };
 
+  // Restore path: closeAndInspectRetainedPane calls watcher.stop() in finally.
+  // Coverage: pool-lifecycle.test.ts checks the unmount watcher restoration.
   function stop() {
     if (!active) return;
     active = false;

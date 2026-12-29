@@ -4,8 +4,16 @@
  * pool-mounted.ts scopes access to the requested terminal so that changing focus or
  * reselecting another pane cannot conceal lost output.
  */
-import type {Page} from 'playwright';
-import {withMounted, type Mounted, type SelectionTarget, type MountedTarget} from './pool-mounted';
+import type {JSHandle, Page} from 'playwright';
+import {installPoolCapture, type RendererRequestPorts} from './pool-instrumentation';
+import {
+  readMounted,
+  withMounted,
+  type Mounted,
+  type Pool,
+  type SelectionTarget,
+  type MountedTarget
+} from './pool-mounted';
 
 /** Example: selectRecord(page, {uid, length: 6}) selects the six ASCII cells of P123-1. */
 export function selectRecord(page: Page, target: SelectionTarget) {
@@ -38,4 +46,48 @@ export function loseContext(page: Page, uid: string) {
     },
     {uid}
   );
+}
+
+/**
+ * Explicitly synchronize one visible owner and retain the shared pool handle.
+ *
+ * A missing renderer returns a one-element `null` result for a fallback run.
+ * The capture seam is stopped before this command returns, even when visibility
+ * synchronization fails.
+ *
+ * Example: `synchronizeOwnerAndReadPoolHandle(page)` returns the pool observed
+ * through a live owner, or `[null]` when no WebGL owner exists.
+ */
+export async function synchronizeOwnerAndReadPoolHandle(page: Page): Promise<JSHandle<(Pool | null)[]>> {
+  const mounted = await page.evaluateHandle(readMounted);
+  try {
+    const ownerUid = await mounted.evaluate((items) => items.find((item) => item.webglAddon)?.props.uid ?? null);
+    if (!ownerUid) return await mounted.evaluateHandle((): (Pool | null)[] => [null]);
+    const instrumentation = await mounted.evaluateHandle<ReturnType<typeof installPoolCapture>, string>(
+      installPoolCapture,
+      ownerUid
+    );
+    try {
+      return await mounted.evaluateHandle(synchronizeOwnerAndReadPool, instrumentation);
+    } finally {
+      try {
+        await instrumentation.evaluate((state) => state.stop());
+      } finally {
+        await instrumentation.dispose();
+      }
+    }
+  } finally {
+    await mounted.dispose();
+  }
+}
+
+/** Synchronize an eligible owner to intercept the module-scoped pool argument. */
+export function synchronizeOwnerAndReadPool(
+  mounted: Mounted[],
+  instrumentation?: {uid: string; ports: RendererRequestPorts}
+): (Pool | null)[] {
+  const owner = mounted.find((item) => item.webglAddon);
+  if (!owner) return [null];
+  if (!instrumentation || instrumentation.uid !== owner.props.uid) throw new Error('Missing pool-capture port');
+  return [instrumentation.ports.synchronizeOwnerAndReadPool(owner)];
 }

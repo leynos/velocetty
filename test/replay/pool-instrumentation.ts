@@ -32,6 +32,8 @@ export function installPoolCapture(mounted: Mounted[], uid: string) {
     state.pool = pool;
   };
 
+  // Restore path: pool-commands.ts invokes stop() from its nested finally.
+  // Coverage: pool-lifecycle.test.ts checks restoration after a sync failure.
   function stop() {
     if (!active) return;
     active = false;

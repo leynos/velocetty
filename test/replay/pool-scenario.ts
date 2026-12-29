@@ -2,18 +2,18 @@
  * @file Drive the mounted PTY context pool through renderer and visibility changes.
  *
  * `context-pool.ts` supplies launch options and a live `Probe`; this module owns
- * scenario sequencing through `runPoolScenario`. Checkpoint recording and
- * negative-control assertions live in named helpers below; report construction
- * and evidence writes stay in `pool-report.ts` and `pool-recorder.ts`.
+ * scenario sequencing through `runPoolScenario`. Checkpoint assertions live in
+ * `pool-verification.ts`; report construction and evidence writes stay in
+ * `pool-report.ts` and `pool-recorder.ts`.
  */
 import assert from 'node:assert/strict';
 import {withAcquisition} from './pool-acquisition';
-import {closeAndInspectPane, verifyCleanup, verifyPendingClose, type Cleanup} from './pool-cleanup';
+import {closePaneAndInspectResources, verifyCleanup, verifyPendingClose, type Cleanup} from './pool-cleanup';
 import {runRecencyChallenge, verifyRecency} from './pool-recency';
 import {readDriver, requireHardware} from './pool-driver';
 import type {PoolWriter} from './pool-evidence';
 import {runWithEvidence, type Recorder} from './pool-recorder';
-import {loseContext, selectRecord} from './pool-commands';
+import {loseContext, selectRecord, synchronizeOwnerAndReadPoolHandle} from './pool-commands';
 import type {Page} from 'playwright';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {defaultPtyTimeouts} from './pty-options';
@@ -30,12 +30,12 @@ import {
   verifyCooldown,
   verifyReacquisition,
   verifyPressure,
-  verifyPane,
   type ExpectedPane
 } from './pool-checks';
-import type {PoolOptions} from './pool-options';
+import type {PoolOptions, PoolTimeouts} from './pool-options';
 import {poolReport, type PoolRunState} from './pool-report';
 import {hasFittedRows, panes, type PaneState} from './pool-probe';
+import {verifyFinalCheckpoint, verifyLiveOwnerWasChecked} from './pool-verification';
 
 type RecordState = (name: string, mounted?: PaneState[]) => Promise<PaneState[]>;
 type ClosePane = (uid: string, remaining: number) => Promise<void>;
@@ -46,14 +46,28 @@ type CycleTabRequest = {
   close: ClosePane;
   options: PoolOptions;
 };
+type ReopenRequest = {
+  page: Page;
+  record: RecordState;
+  expected: Map<string, ExpectedPane>;
+  close: ClosePane;
+  timeouts: PoolTimeouts;
+};
+type ClosePendingRetryRequest = {
+  page: Page;
+  cleanup: Cleanup[];
+  record: RecordState;
+  fallback: string;
+  timeouts: PoolTimeouts;
+};
 
-async function waitForPanes(page: Page, count: number) {
+async function waitForPanes(page: Page, count: number, timeoutMs: number) {
   await waitForCondition(
     async () => {
       const state = await panes(page);
       return state.length === count && state.every((pane) => pane.records.length === 3);
     },
-    10_000,
+    timeoutMs,
     `Expected ${count} panes with PTY output`
   );
 }
@@ -68,20 +82,24 @@ async function settleLayout(page: Page) {
   }, defaultPtyTimeouts.fitDebounceMs);
 }
 
-async function addPane(page: Page, expected: Map<string, ExpectedPane>, count: number) {
-  await waitForPanes(page, count);
+async function addPane(page: Page, expected: Map<string, ExpectedPane>, count: number, timeouts: PoolTimeouts) {
+  await waitForPanes(page, count, timeouts.paneOutputMs);
   const mounted = await panes(page);
   await selectNewPane(mounted, expected, {
     settle: async (uid) => {
       await settleLayout(page);
-      await waitForCondition(() => hasFittedRows(page, uid), 5000, `Initial row fit did not settle for ${uid}`);
+      await waitForCondition(
+        () => hasFittedRows(page, uid),
+        timeouts.conditionMs,
+        `Initial row fit did not settle for ${uid}`
+      );
     },
     select: (target) => selectRecord(page, target)
   });
   return mounted;
 }
 
-async function focusPane(page: Page, index: number) {
+async function focusPane(page: Page, index: number, timeouts: PoolTimeouts) {
   // Mouse selection starts on pointer down. Use xterm's real focus target to
   // change the active pane without intentionally clearing its selection.
   await page.locator('.term_wrapper textarea.xterm-helper-textarea').nth(index).focus();
@@ -90,7 +108,7 @@ async function focusPane(page: Page, index: number) {
       const state = await panes(page);
       return state[index]?.active;
     },
-    5000,
+    timeouts.conditionMs,
     'Focus did not move'
   );
 }
@@ -104,11 +122,15 @@ async function simulateLoss(page: Page, record: RecordState, options: PoolOption
   };
   await withAcquisition(page, target.uid, async (read) => {
     await loseContext(page, target.uid);
-    await waitForCondition(() => isBackend(options.fallback), 5000, 'Context loss did not detach WebGL');
+    await waitForCondition(
+      () => isBackend(options.fallback),
+      options.timeouts.conditionMs,
+      'Context loss did not detach WebGL'
+    );
     const lost = await record('context-lost');
     const failed = lost.find((pane) => pane.uid === target.uid);
     verifyCooldown(failed, options.fallback);
-    await waitForCondition(() => isBackend('webgl'), 5000, 'Context not reacquired');
+    await waitForCondition(() => isBackend('webgl'), options.timeouts.conditionMs, 'Context not reacquired');
     const recovered = await record('reacquired');
     const owner = recovered.find((pane) => pane.uid === target.uid);
     if (owner) owner.acquisition = await read();
@@ -120,7 +142,7 @@ async function pressure(probe: Probe, record: RecordState, expected: Map<string,
   const {page, actual} = probe;
   for (const [index, name] of ['cap-minus-one', 'at-cap', 'over-cap'].entries()) {
     if (index > 0) await page.keyboard.press('Control+Shift+D');
-    const mounted = await addPane(page, expected, index + 1);
+    const mounted = await addPane(page, expected, index + 1, options.timeouts);
     await record(name, mounted);
     // The evicted owner may have retried during the initial fit.
     verifyPressure(mounted, {cap: options.cap, actual, fallback: options.fallback}, expected.keys().next().value);
@@ -128,29 +150,39 @@ async function pressure(probe: Probe, record: RecordState, expected: Map<string,
   }
 }
 
-function closeWithEvidence(probe: Probe, cleanup: Cleanup[]): ClosePane {
+function closeWithEvidence(probe: Probe, cleanup: Cleanup[], timeouts: PoolTimeouts): ClosePane {
   return async (uid, remaining) => {
-    const evidence = await closeAndInspectPane(probe.page, uid, async () => {
-      await probe.page.keyboard.press('Control+Shift+W');
-      await waitForPanes(probe.page, remaining);
-    });
-    cleanup.push(evidence);
-    verifyCleanup(evidence, probe.actual === 'webgl');
+    const pools = await synchronizeOwnerAndReadPoolHandle(probe.page);
+    try {
+      const evidence = await closePaneAndInspectResources({
+        page: probe.page,
+        uid,
+        pools,
+        close: async () => {
+          await probe.page.keyboard.press('Control+Shift+W');
+          await waitForPanes(probe.page, remaining, timeouts.paneOutputMs);
+        }
+      });
+      cleanup.push(evidence);
+      verifyCleanup(evidence, probe.actual === 'webgl');
+    } finally {
+      await pools.dispose();
+    }
   };
 }
 
-async function settleSurvivors(page: Page, owners: string[], reason: string) {
+async function settleSurvivors(page: Page, owners: string[], reason: string, timeouts: PoolTimeouts) {
   await settleLayout(page);
   await waitForCondition(
     async () => allPanesFitted(await panes(page), owners),
-    5000,
+    timeouts.conditionMs,
     `Split panes did not reach their proposed dimensions after ${reason}`
   );
 }
 
 async function cycleTab({page, record, expected, close, options}: CycleTabRequest) {
   await page.keyboard.press('Control+Shift+T');
-  const mounted = await addPane(page, expected, 4);
+  const mounted = await addPane(page, expected, 4, options.timeouts);
   const hidden = await record('tab-hidden', mounted);
   verifyCoveredPanes(hidden);
   await page.keyboard.press('Control+1');
@@ -159,7 +191,7 @@ async function cycleTab({page, record, expected, close, options}: CycleTabReques
       const current = await panes(page);
       return current.slice(0, 3).every((pane) => pane.visible);
     },
-    5000,
+    options.timeouts.conditionMs,
     'Split panes did not become visible'
   );
   await settleLayout(page);
@@ -175,18 +207,18 @@ async function cycleTab({page, record, expected, close, options}: CycleTabReques
       const current = state.find((pane) => pane.uid === tab.uid);
       return Boolean(current?.active && current.visible && current.backend === options.renderer);
     },
-    5000,
+    options.timeouts.conditionMs,
     'Closing tab renderer did not become active'
   );
   await close(tab.uid, 3);
   const afterClose = await panes(page);
   await observeTabClose(owners, options.coalescedClose, {
-    settle: () => settleSurvivors(page, owners, 'tab close'),
+    settle: () => settleSurvivors(page, owners, 'tab close', options.timeouts),
     record: (name) => record(name, afterClose)
   });
 }
 
-async function reopen(page: Page, record: RecordState, expected: Map<string, ExpectedPane>, close: ClosePane) {
+async function reopen({page, record, expected, close, timeouts}: ReopenRequest) {
   const state = await panes(page);
   const closing = state.find((pane) => pane.active)?.uid;
   if (!closing) throw new Error('Closing pane missing');
@@ -195,51 +227,61 @@ async function reopen(page: Page, record: RecordState, expected: Map<string, Exp
   const closed = await record('pane-closed');
   verifyClosedPane(closed, closing);
   await page.keyboard.press('Control+Shift+D');
-  const mounted = await addPane(page, expected, 3);
+  const mounted = await addPane(page, expected, 3, timeouts);
   await record('pane-reopened', mounted);
 }
 
-async function cycleFocus(page: Page, record: RecordState, rounds: number) {
+async function cycleFocus(page: Page, record: RecordState, rounds: number, timeouts: PoolTimeouts) {
   for (let round = 0; round < rounds; round++) {
-    for (let index = 0; index < 3; index++) await focusPane(page, index);
+    for (let index = 0; index < 3; index++) await focusPane(page, index, timeouts);
     await record(`cycle-${round}`);
   }
 }
 
-async function closePendingRetry(page: Page, cleanup: Cleanup[], record: RecordState, fallback: string) {
+async function closePendingRetry({page, cleanup, record, fallback, timeouts}: ClosePendingRetryRequest) {
   const current = await panes(page);
   // The recency challenge may evict the focused pane. Focus a live owner
   // rather than waiting for a passive retry to displace one.
   const index = current.findIndex((pane) => pane.visible && pane.hasContext);
   assert.ok(index !== -1, 'No live WebGL split to close');
-  await focusPane(page, index);
+  await focusPane(page, index, timeouts);
   const active = current[index];
   const matches = async (check: (pane: PaneState) => boolean) => {
     const mounted = await panes(page);
     return mounted.some((pane) => pane.uid === active.uid && pane.active && check(pane));
   };
-  await waitForCondition(() => matches((pane) => pane.hasContext), 5000, 'Closing split did not acquire WebGL');
+  await waitForCondition(
+    () => matches((pane) => pane.hasContext),
+    timeouts.conditionMs,
+    'Closing split did not acquire WebGL'
+  );
   await loseContext(page, active.uid);
   await waitForCondition(
     () => matches((pane) => pane.retryPending && pane.backend === fallback),
-    5000,
+    timeouts.conditionMs,
     'No pending loss retry'
   );
-  const result = await closeAndInspectPane(
-    page,
-    active.uid,
-    async () => {
-      await page.keyboard.press('Control+Shift+W');
-      await waitForPanes(page, 2);
-    },
-    true
-  );
-  cleanup.push(result);
-  verifyPendingClose(result);
-  await observePendingRetryClose(current, active.uid, {
-    settle: (owners) => settleSurvivors(page, owners, 'pending retry closure'),
-    record
-  });
+  const pools = await synchronizeOwnerAndReadPoolHandle(page);
+  try {
+    const result = await closePaneAndInspectResources({
+      page,
+      uid: active.uid,
+      pools,
+      close: async () => {
+        await page.keyboard.press('Control+Shift+W');
+        await waitForPanes(page, 2, timeouts.paneOutputMs);
+      },
+      pending: true
+    });
+    cleanup.push(result);
+    verifyPendingClose(result);
+    await observePendingRetryClose(current, active.uid, {
+      settle: (owners) => settleSurvivors(page, owners, 'pending retry closure', timeouts),
+      record
+    });
+  } finally {
+    await pools.dispose();
+  }
 }
 
 type CheckpointRecorderRequest = {
@@ -264,46 +306,26 @@ async function inspectDriver(probe: Probe, state: PoolRunState, options: PoolOpt
   if (options.hardwareGPU) requireHardware(state.driver);
 }
 
-type FinalCheckpointRequest = {
-  record: RecordState;
-  state: PoolRunState;
-  actual: Probe['actual'];
-};
-
-async function verifyFinalCheckpoint({record, state, actual}: FinalCheckpointRequest) {
-  const [first] = await record('final');
-  const owner = state.expected.get(first.uid);
-  assert.ok(owner, 'Unknown final pane');
-  assert.throws(() => verifyPane({...first, records: first.records.slice(1)}, owner), /PTY record/);
-  assert.throws(() => verifyPane({...first, selection: ''}, owner), /Lost selection/);
-  assert.throws(() => verifyCleanup({...state.cleanup[0], retryPending: true}, actual === 'webgl'), /retry timer/);
-}
-
-function verifyLiveOwnerWasChecked(state: PoolRunState) {
-  assert.ok(
-    state.cleanup.some((sample) => sample.owned),
-    'No live owner checked at closure'
-  );
-}
-
 async function driveScenario(probe: Probe, capture: Recorder, state: PoolRunState, options: PoolOptions) {
   const {page, actual} = probe;
   const {cleanup, expected} = state;
-  const close = closeWithEvidence(probe, cleanup);
+  const close = closeWithEvidence(probe, cleanup, options.timeouts);
   const record = checkpointRecorder({capture, state, actual, options});
   await inspectDriver(probe, state, options);
 
   await pressure(probe, record, expected, options);
   await cycleTab({page, record, expected, close, options});
-  await reopen(page, record, expected, close);
-  await cycleFocus(page, record, options.rounds);
+  await reopen({page, record, expected, close, timeouts: options.timeouts});
+  await cycleFocus(page, record, options.rounds, options.timeouts);
   if (actual === 'webgl') {
-    state.recency = await runRecencyChallenge(page, 5000);
+    state.recency = await runRecencyChallenge(page, options.timeouts.recencyChallengeMs);
     verifyRecency(state.recency);
     verifyLiveOwnerWasChecked(state);
   }
   await verifyFinalCheckpoint({record, state, actual});
-  if (actual === 'webgl') await closePendingRetry(page, cleanup, record, options.fallback);
+  if (actual === 'webgl') {
+    await closePendingRetry({page, cleanup, record, fallback: options.fallback, timeouts: options.timeouts});
+  }
 }
 
 /** Example: run the pool workload with the launch options selected at entry. */
@@ -315,11 +337,5 @@ export async function runPoolScenario(probe: Probe, capture: Recorder, writer: P
     read: () => panes(probe.page),
     report: () => poolReport(probe, state, options)
   });
-  console.log(
-    JSON.stringify({
-      actual: probe.actual,
-      cap: options.cap,
-      checkpoints: state.checkpoints.map(({name, webgl}) => ({name, webgl}))
-    })
-  );
+  return state;
 }

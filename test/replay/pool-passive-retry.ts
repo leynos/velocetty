@@ -61,6 +61,8 @@ export function installPassiveRetry() {
       observation.invoked = true;
       return retry.call(this, slots);
     };
+    // Restore path: this finally reinstates the descriptor or removes the wrapper.
+    // Coverage: pool-retry-intent.test.ts checks the no-op-sync failure path.
     try {
       contender.syncRendererForVisibility();
       if (!observation.invoked) throw new Error(visibilitySyncFailure);

@@ -1,30 +1,13 @@
 /**
- * @file Inspect retained resources after a pane disappears from the DOM.
- * context-pool.ts closes the pane while this module retains the component and pool
- * from pool-mounted.ts. Compare slots, add-ons and canvas attachment independently.
+ * @file Inspect retained resources after the command layer closes a pane.
+ * pool-commands.ts captures a live pool before closure and passes its handle here.
+ * This module only retains and inspects the component, pool and canvas.
  * Use pool-retry.ts to check cancellation when the closing pane has a pending retry.
  */
 import assert from 'node:assert/strict';
 import type {JSHandle, Page} from 'playwright';
 import {traceClose, removedDuringUnmount, watchUnmount} from './pool-retry';
 import {readMounted, type Mounted, type Pool} from './pool-mounted';
-import {installPoolCapture, type RendererRequestPorts} from './pool-instrumentation';
-
-/**
- * Synchronize an eligible owner to intercept the module-scoped pool argument.
- * For example, refuse a hidden owner before visibility sync detaches its add-on.
- * A cooling owner could detach and schedule a retry. Other policy refusals can
- * still switch to fallback, in which case no pool is observed and the run fails.
- */
-export function synchronizeOwnerAndReadPool(
-  mounted: Mounted[],
-  instrumentation?: {uid: string; ports: RendererRequestPorts}
-) {
-  const owner = mounted.find((item) => item.webglAddon);
-  if (!owner) return [null];
-  if (!instrumentation || instrumentation.uid !== owner.props.uid) throw new Error('Missing pool-capture port');
-  return [instrumentation.ports.synchronizeOwnerAndReadPool(owner)];
-}
 
 /** For example, retain the old WebGL canvas even if unmount nulls the add-on. */
 export function retainClosing(mounted: Mounted[], {uid, pools}: {uid: string; pools: (Pool | null)[]}) {
@@ -87,21 +70,6 @@ export function verifyCleanup(state: Cleanup, webgl: boolean) {
   assert.equal(state.retryPending, false, 'Closed pane retained a retry timer');
 }
 
-async function synchronizeOwnerAndReadPoolHandle(mounted: JSHandle<Mounted[]>) {
-  const ownerUid = await mounted.evaluate((items) => items.find((item) => item.webglAddon)?.props.uid ?? null);
-  if (!ownerUid) return mounted.evaluateHandle((): (Pool | null)[] => [null]);
-  const instrumentation = await mounted.evaluateHandle<ReturnType<typeof installPoolCapture>, string>(
-    installPoolCapture,
-    ownerUid
-  );
-  try {
-    return await mounted.evaluateHandle(synchronizeOwnerAndReadPool, instrumentation);
-  } finally {
-    await instrumentation.evaluate((state) => state.stop());
-    await instrumentation.dispose();
-  }
-}
-
 async function closeAndInspectRetainedPane({page, mounted, close, pending, inspect}: RetainedCloseRequest) {
   if (!pending) {
     await close();
@@ -125,21 +93,25 @@ async function closeAndInspectRetainedPane({page, mounted, close, pending, inspe
   }
 }
 
-/** For example, hold the closing split through the keyboard action, then release all browser handles. */
-export async function closeAndInspectPane(
-  page: Page,
-  uid: string,
-  close: () => Promise<void>,
+type ClosePaneAndInspectRequest = {
+  page: Page;
+  uid: string;
+  pools: JSHandle<(Pool | null)[]>;
+  close: () => Promise<void>;
+  pending?: boolean;
+};
+
+/** For example, close a split after its pool was explicitly captured by the command layer. */
+export async function closePaneAndInspectResources({
+  page,
+  uid,
+  pools,
+  close,
   pending = false
-): Promise<Cleanup> {
+}: ClosePaneAndInspectRequest): Promise<Cleanup> {
   const mounted = await page.evaluateHandle(readMounted);
   try {
-    const pools = await synchronizeOwnerAndReadPoolHandle(mounted);
-    try {
-      return await inspectRetainedPane({page, mounted, uid, close, pending, pools});
-    } finally {
-      await pools.dispose();
-    }
+    return await inspectRetainedPane({page, mounted, uid, close, pending, pools});
   } finally {
     await mounted.dispose();
   }

@@ -6,13 +6,9 @@
  */
 import {expect, test} from 'bun:test';
 import {environment} from '../testUtils/pool-environment';
-import {
-  inspectReleased,
-  synchronizeOwnerAndReadPool,
-  retainClosing,
-  verifyCleanup,
-  verifyPendingClose
-} from '../replay/pool-cleanup';
+import {inspectReleased, retainClosing, verifyCleanup, verifyPendingClose} from '../replay/pool-cleanup';
+import type {Page} from 'playwright';
+import {synchronizeOwnerAndReadPool, synchronizeOwnerAndReadPoolHandle} from '../replay/pool-commands';
 import {watchUnmount, removedDuringUnmount} from '../replay/pool-retry';
 import {watchAcquisition} from '../replay/pool-acquisition';
 import {requireHardware, type Driver} from '../replay/pool-driver';
@@ -88,6 +84,21 @@ test('a retained pane exposes each leak after disappearing from the mounted list
   }
 });
 
+test('retained-resource inspection never synchronizes renderer visibility', () => {
+  const {mounted, first, pool} = environment();
+  let synchronizationCalls = 0;
+  first.syncRendererForVisibility = () => {
+    synchronizationCalls += 1;
+    throw new Error('Inspection must not synchronize visibility');
+  };
+
+  const retained = retainClosing(mounted, {uid: 'A', pools: [pool]});
+  const observation = inspectReleased(retained);
+
+  expect(observation).toMatchObject({uid: 'A', owned: true, retainedSlot: true});
+  expect(synchronizationCalls).toBe(0);
+});
+
 test('an exception in visibility synchronization restores the renderer method', () => {
   const {mounted, first} = environment();
   const previous = first.ensureWebGLRenderer;
@@ -115,6 +126,7 @@ test('hardware mode keeps WebGL mandatory while removing the forced software dri
   const args = ['out', 'packaged', 'hyper'];
   const options = poolOptions([...args, 'webgl', '6.0', '--hardware-gpu']);
   expect(options.hardwareGPU).toBe(true);
+  expect(options.timeouts).toEqual({conditionMs: 5000, paneOutputMs: 10_000, recencyChallengeMs: 5000});
   expect(
     poolArgs(['--no-sandbox', '--use-angle=swiftshader', 'entry'], options.disableGPU, options.hardwareGPU)
   ).toEqual(['--no-sandbox', 'entry']);
@@ -264,7 +276,7 @@ for (const caseName of ['cleared', 'expired', 'forgotten']) {
   });
 }
 
-test('pool inspection rejects a visibility sync that did not expose a unique owner pool', () => {
+test('retained-resource inspection requires one captured pool handle', () => {
   const {mounted, pool} = environment();
   for (const pools of [[], [pool, pool]]) {
     expect(() => retainClosing(mounted, {uid: 'A', pools})).toThrow('No observable live context pool');
@@ -310,4 +322,28 @@ test('a timer cancellation must occur on the unmounting thread and inside the ca
   ]) {
     expect(removedDuringUnmount(events, 7)).toBe(false);
   }
+});
+
+function fallbackPage(value: unknown): Page {
+  // SAFETY: The fallback branch only reads the three methods on the mounted handle.
+  return value as Page;
+}
+
+test('fallback pool capture resolves the child handle before releasing the mounted panes', async () => {
+  const calls: string[] = [];
+  const child = [null];
+  const mounted = {
+    evaluate: async () => null,
+    evaluateHandle: async () => {
+      await Promise.resolve();
+      calls.push('resolved');
+      return child;
+    },
+    dispose: async () => {
+      calls.push('disposed');
+    }
+  };
+  const page = fallbackPage({evaluateHandle: async () => mounted});
+  expect(Object.is(await synchronizeOwnerAndReadPoolHandle(page), child)).toBe(true);
+  expect(calls).toEqual(['resolved', 'disposed']);
 });

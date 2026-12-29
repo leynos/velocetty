@@ -144,22 +144,32 @@ the recency challenge with a deliberately incorrect eviction policy.
 
 ### Check closed resources
 
-For both tab and split closure the probe retains browser handles to the closing
-component, its WebGL context and the shared pool when observable.
-`synchronizeOwnerAndReadPool` refuses a hidden owner. Synchronizing a visible
-owner during cooldown can detach its renderer and fail the capture. The
-`trigger` command in `pool-passive-retry.ts` temporarily observes
+For both tab and split closure the command layer first captures the shared pool
+through `synchronizeOwnerAndReadPoolHandle`. That command refuses a hidden
+owner, then restores its capture seam before returning. The command passes the
+captured pool handle to `closePaneAndInspectResources`; this function retains
+the closing component and WebGL context, closes the pane, and reads the
+released resources without synchronizing renderer visibility. Synchronizing a
+visible owner during cooldown can detach its renderer and fail the capture, so
+the side effect stays at the command call site. Pool and retained-component
+handles are disposed in `finally` blocks.
+
+The `trigger` command in `pool-passive-retry.ts` temporarily observes
 `retryWebGLRenderer` and requires a call during visibility synchronization
 before returning an outcome marked as renderer-mutating. Its separate `read`
 query inspects attachment and pool membership without synchronizing or invoking
 renderer methods. Both the retry observer and pool capture restore the original
-method even if synchronization fails. After unmount the probe examines these
-references independently of the surviving DOM nodes. The `cleanup` samples must
-show no pool entry, attached renderer, parented WebGL canvas or pending retry.
-A WebGL run must check at least one live owner. When no WebGL pool is
-observable on a fallback run, membership is `null`. An additional negative
-control injects a pending retry into a copy of a cleanup record and requires
-rejection.
+method even if synchronization fails. `pool-acquisition.ts` restores its
+`ensureWebGLRenderer` wrapper through `stop`, called in `withAcquisition`'s
+`finally`; `pool-retry.ts` similarly restores its unmount wrapper through
+`watcher.stop` in the close path's `finally`. The lifecycle and retry-intent
+unit tests cover those restoration paths. After unmount the probe examines
+these references independently of the surviving DOM nodes. The `cleanup`
+samples must show no pool entry, attached renderer, parented WebGL canvas or
+pending retry. A WebGL run must check at least one live owner. When no WebGL
+pool is observable on a fallback run, membership is `null`. An additional
+negative control injects a pending retry into a copy of a cleanup record and
+requires rejection.
 
 After `final`, the probe focuses a visible WebGL owner and triggers context
 loss. The formerly active split may have lost its slot during the recency

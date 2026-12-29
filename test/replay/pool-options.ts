@@ -17,6 +17,13 @@ const gpuFlags = [
   '--disable-webgl2'
 ];
 
+export const poolTimeouts = {
+  conditionMs: 5000,
+  paneOutputMs: 10_000,
+  recencyChallengeMs: 5000
+} as const;
+export type PoolTimeouts = typeof poolTimeouts;
+
 /** Example: a 5.5 WebGL build after the DOM migration needs --fallback=dom. */
 export function poolOptions(args: string[]) {
   const flags = args.slice(5);
@@ -35,7 +42,16 @@ export function poolOptions(args: string[]) {
   const {disableGPU, hardwareGPU} = gpuMode(flags, probe.renderer);
   const fallback = expectedFallback(probe, flags);
   const coalescedClose = flags.includes('--coalesced-close');
-  return {...probe, fallback, disableGPU, hardwareGPU, coalescedClose, cap: 2, rounds: probe.rounds === 1 ? 1 : 6};
+  return {
+    ...probe,
+    fallback,
+    disableGPU,
+    hardwareGPU,
+    coalescedClose,
+    cap: 2,
+    rounds: probe.rounds === 1 ? 1 : 6,
+    timeouts: poolTimeouts
+  };
 }
 
 function gpuMode(flags: string[], renderer: string) {
