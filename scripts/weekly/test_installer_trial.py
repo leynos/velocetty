@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 import unittest
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -34,14 +35,14 @@ CPU = "x86_64"
 class TrialTests(unittest.TestCase):
     """Tie the verified upload to the exact installer exercised in the job."""
 
-    def test_monday_rollover(self):
+    def test_monday_rollover(self) -> None:
         new = "weekly-2027-01-04"
         self.assertEqual(previous_tag(new), TAG)
         self.assertEqual(desktop_version(TAG), "26.12.28")
         with self.assertRaises(ValueError):
             desktop_version("weekly-2026-12-29")
 
-    def test_every_supported_monday_has_a_distinct_desktop_version(self):
+    def test_every_supported_monday_has_a_distinct_desktop_version(self) -> None:
         first = date(2000, 1, 3)
         last = date(2099, 12, 28)
         week = timedelta(weeks=1)
@@ -64,7 +65,7 @@ class TrialTests(unittest.TestCase):
             ):
                 desktop_version(f"weekly-{outside}")
 
-    def test_workstation_is_not_a_trial_host(self):
+    def test_workstation_is_not_a_trial_host(self) -> None:
         hosted_runner_policy("linux", runner_facts(HOSTED, "Linux", 1000))
         for key in (
             "GITHUB_ACTIONS",
@@ -83,13 +84,15 @@ class TrialTests(unittest.TestCase):
 class FakeLinuxTrial:
     """Route installer commands through disposable filesystem fixtures."""
 
-    def __init__(self, source_tree, install_root):
+    def __init__(self, source_tree: Path, install_root: Path) -> None:
         self.source_tree = source_tree
         self.install_root = install_root
         self.installed = False
         self.calls = []
 
-    def process(self, command, **options):
+    def process(
+        self, command: list[str | Path], **options: object
+    ) -> subprocess.CompletedProcess[str]:
         command = list(command)
         self.calls.append((tuple(command), options))
         for handler in (
@@ -103,7 +106,9 @@ class FakeLinuxTrial:
                 return result
         return subprocess.CompletedProcess(command, 0)
 
-    def _package_query(self, command):
+    def _package_query(
+        self, command: list[str | Path]
+    ) -> subprocess.CompletedProcess[str] | None:
         return (
             self._rpm_query(command)
             or self._debian_architecture(command)
@@ -111,7 +116,9 @@ class FakeLinuxTrial:
         )
 
     @staticmethod
-    def _rpm_query(command):
+    def _rpm_query(
+        command: list[str | Path],
+    ) -> subprocess.CompletedProcess[str] | None:
         if command[:3] == ["rpm", "-qp", "--qf"]:
             version = "1.0" if Path(command[-1]).name == "old.rpm" else "2.0"
             return subprocess.CompletedProcess(
@@ -120,19 +127,25 @@ class FakeLinuxTrial:
         return None
 
     @staticmethod
-    def _debian_architecture(command):
+    def _debian_architecture(
+        command: list[str | Path],
+    ) -> subprocess.CompletedProcess[str] | None:
         if command[:2] == ["dpkg-deb", "-f"]:
             return subprocess.CompletedProcess(command, 0, stdout="amd64\n")
         return None
 
-    def _installed_status(self, command):
+    def _installed_status(
+        self, command: list[str | Path]
+    ) -> subprocess.CompletedProcess[str] | None:
         if command and command[0] == "dpkg-query":
             status = 0 if self.installed else 1
             output = "install ok installed" if self.installed else ""
             return subprocess.CompletedProcess(command, status, stdout=output)
         return None
 
-    def _container_command(self, command):
+    def _container_command(
+        self, command: list[str | Path]
+    ) -> subprocess.CompletedProcess[str] | None:
         if command[:2] == ["docker", "create"]:
             return subprocess.CompletedProcess(command, 0, stdout="trial\n")
         if command[:2] == ["docker", "inspect"]:
@@ -141,7 +154,9 @@ class FakeLinuxTrial:
             shutil.copytree(self.source_tree, Path(command[3]), symlinks=True)
         return None
 
-    def _install_command(self, command):
+    def _install_command(
+        self, command: list[str | Path]
+    ) -> subprocess.CompletedProcess[str] | None:
         if command[:4] == ["sudo", "apt-get", "install", "--yes"]:
             if not Path(command[-1]).is_absolute():
                 raise AssertionError("APT needs an absolute local package path")
@@ -155,7 +170,9 @@ class FakeLinuxTrial:
         return subprocess.CompletedProcess(command, 0)
 
     @staticmethod
-    def _archive_command(command):
+    def _archive_command(
+        command: list[str | Path],
+    ) -> subprocess.CompletedProcess[str] | None:
         if command[:2] == ["tar", "-xzf"]:
             with tarfile.open(command[2]) as archive:
                 archive.extractall(command[4], filter="data")
@@ -163,25 +180,33 @@ class FakeLinuxTrial:
             return None
         return subprocess.CompletedProcess(command, 0)
 
-    def sandbox_stat(self, _path):
+    def sandbox_stat(self, _path: Path) -> SimpleNamespace:
         source = self.source_tree / "chrome-sandbox"
         return SimpleNamespace(st_mode=source.stat().st_mode, st_uid=0, st_gid=0)
 
 
 class LinuxTransactionTests(unittest.TestCase):
-    def test_rpm_transaction_exports_only_after_success_and_always_cleans_up(self):
+    def test_rpm_transaction_exports_only_after_success_and_always_cleans_up(
+        self,
+    ) -> None:
         for status in ("0", "1"):
             with self.subTest(status=status), TemporaryDirectory() as folder:
                 calls = []
 
-                def process(command, _calls=calls, _status=status, **options):
-                    _calls.append((tuple(command), options))
+                def record(
+                    calls: list[tuple],
+                    _status: str,
+                    command: list[str | Path],
+                    **options: object,
+                ) -> subprocess.CompletedProcess[str]:
+                    calls.append((tuple(command), options))
                     if command[:2] == ["docker", "create"]:
                         return subprocess.CompletedProcess(command, 0, stdout="trial\n")
                     if command[:2] == ["docker", "inspect"]:
                         return subprocess.CompletedProcess(command, 0, stdout=_status)
                     return subprocess.CompletedProcess(command, 0)
 
+                process = partial(record, calls, status)
                 request = linux.RpmTransaction(
                     Path("old.rpm"), Path("new.rpm"), ("one", "two")
                 )
@@ -201,14 +226,16 @@ class LinuxTransactionTests(unittest.TestCase):
                     self.assertNotIn("trial:/upgraded", str(calls))
                 self.assertEqual(calls[-1][0], ("docker", "rm", "--force", "trial"))
 
-    def test_rpm_rejects_wrong_architecture_before_installing(self):
-        def wrong_arch(command, **options):
+    def test_rpm_rejects_wrong_architecture_before_installing(self) -> None:
+        def wrong_arch(
+            command: list[str | Path], **options: object
+        ) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(command, 0, stdout="hyper aarch64 4.0")
 
         with self.assertRaisesRegex(ValueError, "RPM target"):
             linux.rpm_version(Path("previous.rpm"), CPU, wrong_arch)
 
-    def test_sandbox_requires_root_owned_setuid_helper(self):
+    def test_sandbox_requires_root_owned_setuid_helper(self) -> None:
         path = Path("chrome-sandbox")
         for mode, uid, gid, accepted in (
             (stat.S_IFREG | 0o4755, 0, 0, True),
@@ -231,7 +258,7 @@ class LinuxTransactionTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, expected):
                         linux._verify_sandbox(path, check)
 
-    def test_tree_comparison_checks_bytes_modes_and_symlink_targets(self):
+    def test_tree_comparison_checks_bytes_modes_and_symlink_targets(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)
             left, right = root / "left", root / "right"
@@ -250,7 +277,7 @@ class LinuxTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symlink differs"):
                 linux.compare_trees(left, right)
 
-    def test_local_and_root_processes_are_rejected_before_any_runner_call(self):
+    def test_local_and_root_processes_are_rejected_before_any_runner_call(self) -> None:
         calls = []
         ports = linux.LinuxTrialPorts(
             lambda command, **options: calls.append(command),
@@ -275,7 +302,9 @@ class LinuxTransactionTests(unittest.TestCase):
             )
         self.assertEqual(calls, [])
 
-    def test_export_uses_the_verified_installed_helper_and_restores_on_failure(self):
+    def test_export_uses_the_verified_installed_helper_and_restores_on_failure(
+        self,
+    ) -> None:
         with TemporaryDirectory() as folder:
             installed, exported = Path(folder) / "installed", Path(folder) / "exported"
             write_install_tree(installed)
@@ -284,21 +313,23 @@ class LinuxTransactionTests(unittest.TestCase):
             helper.chmod(0o755)
             original = helper.stat()
 
-            def launch(args, **kwargs):
+            def launch(args: list[str | Path], **kwargs: object) -> None:
                 if args[-1] == exported / "hyper":
                     self.assertTrue(helper.samefile(installed / "chrome-sandbox"))
                     raise RuntimeError("smoke failed")
 
             with self.assertRaisesRegex(RuntimeError, "smoke failed"):
-                linux._launch_payloads(launch, (installed, exported))
+                linux._swap_helpers_and_launch(
+                    launch, (installed, exported), linux.TrialIO()
+                )
             self.assertFalse(helper.is_symlink())
             self.assertEqual(original.st_ino, helper.stat().st_ino)
             self.assertEqual(original.st_mode, helper.stat().st_mode)
 
-    def test_qualification_compares_and_launches_all_three_trees(self):
-        with tempfile.TemporaryDirectory() as folder:
+    def test_qualification_compares_and_launches_all_three_trees(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             root = Path(folder)
-            dist = Path(os.path.relpath(root / "dist"))
+            dist = (root / "dist").relative_to(Path.cwd())
             dist.mkdir()
             install_root = root / "opt/Hyper"
             deb = dist / "Hyper-26.12.28-x64.deb"

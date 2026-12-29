@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from subprocess import CalledProcessError, TimeoutExpired
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import publish
 from publish import MovedTagError, check_tag_if_present
@@ -103,7 +103,7 @@ class PublicationRecovery(unittest.TestCase):
         publish.publish(self.api, self.root, TAG, self.context)
 
     def check_recovery(self, run, expected, message):
-        self.api.target = Github(run).target
+        self.enterContext(patch.object(self.api, "target", Github(run).target))
         with self.assertRaises(expected):
             self.publish()
         run.assert_called_once_with(
@@ -140,7 +140,7 @@ class PublicationRecovery(unittest.TestCase):
             (Mock(return_value="[]"), MissingTagError),
             (Mock(side_effect=CalledProcessError(1, "gh")), TagLookupUnavailable),
         ):
-            self.api.target = Github(run).target
+            self.enterContext(patch.object(self.api, "target", Github(run).target))
             with self.subTest(failure=failure), self.assertRaises(failure):
                 self.publish()
             self.assertTrue(self.api.items[0].published)
@@ -151,7 +151,9 @@ class PublicationRecovery(unittest.TestCase):
             self.api.items[0] = replace(self.api.items[0], identity=900)
             raise CalledProcessError(1, "gh")
 
-        self.api.target = Github(replace_and_fail).target
+        self.enterContext(
+            patch.object(self.api, "target", Github(replace_and_fail).target)
+        )
         with self.assertRaisesRegex(
             ValueError, "Cannot safely restore changed release"
         ):
@@ -165,7 +167,9 @@ class PublicationRecovery(unittest.TestCase):
             self.api.items[0] = replace(self.api.items[0], assets=())
             return "[]"
 
-        self.api.target = Github(change_assets).target
+        self.enterContext(
+            patch.object(self.api, "target", Github(change_assets).target)
+        )
         with self.assertRaisesRegex(ValueError, "Cannot safely restore changed assets"):
             self.publish()
         self.assertEqual(len(self.api.changes), 3)
@@ -173,10 +177,14 @@ class PublicationRecovery(unittest.TestCase):
 
     def test_read_outage_during_recovery_never_triggers_blind_write(self):
         def outage(*_args):
-            self.api.releases = Mock(side_effect=CalledProcessError(1, "gh"))
+            self.enterContext(
+                patch.object(
+                    self.api, "releases", Mock(side_effect=CalledProcessError(1, "gh"))
+                )
+            )
             raise CalledProcessError(1, "gh")
 
-        self.api.target = Github(outage).target
+        self.enterContext(patch.object(self.api, "target", Github(outage).target))
         with self.assertRaises(CalledProcessError):
             self.publish()
         self.api.releases.assert_called_once_with()
@@ -185,8 +193,14 @@ class PublicationRecovery(unittest.TestCase):
         self.assertIn("tag lookup unavailable", self.lines[-1])
 
     def test_uncertain_draft_write_is_never_retried(self):
-        self.api.target = Github(Mock(return_value="[]")).target
-        self.api.restore_draft = Mock(side_effect=TimeoutExpired("gh", 1200))
+        self.enterContext(
+            patch.object(self.api, "target", Github(Mock(return_value="[]")).target)
+        )
+        self.enterContext(
+            patch.object(
+                self.api, "restore_draft", Mock(side_effect=TimeoutExpired("gh", 1200))
+            )
+        )
         with self.assertRaises(TimeoutExpired):
             self.publish()
         self.api.restore_draft.assert_called_once_with(self.api.items[0].identity)

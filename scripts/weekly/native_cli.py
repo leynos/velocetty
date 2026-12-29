@@ -11,7 +11,32 @@ import native
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
-    """Read runner identity and delegate to the staged package workflow."""
+    """Build the native context and run the requested weekly package stage.
+
+    Parameters
+    ----------
+    arguments : Sequence[str] | None, default=None
+        Optional CLI arguments. When omitted, the process command line is used.
+
+    Returns
+    -------
+    None
+        The command writes a native receipt as its output.
+
+    Raises
+    ------
+    SystemExit
+        If the command line does not contain a tag, platform and architecture.
+    KeyError
+        If ``GITHUB_SHA`` is missing from the environment.
+    ValueError
+        If the runner identity or package target is invalid.
+
+    Examples
+    --------
+    ``main([tag, "linux", "x86_64"])`` stages and qualifies that Linux target.
+
+    """
     arguments = sys.argv[1:] if arguments is None else arguments
     if len(arguments) != 3:
         raise SystemExit("usage: native.py <tag> <platform> <arch>")

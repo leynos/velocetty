@@ -9,7 +9,34 @@ from native_types import NativeContext, PackageArchitectureReader, PackageMetada
 
 
 def run_package_smoke(binary: Path, context: "NativeContext") -> None:
-    """Launch the checked package through Bun and wait for a PTY command."""
+    """Launch a qualified package through Bun and run the PTY smoke test.
+
+    Parameters
+    ----------
+    binary : Path
+        Verified application executable from the extracted package.
+    context : NativeContext
+        Target platform and checked process adapter.
+
+    Returns
+    -------
+    None
+        Successful completion means the PTY smoke command exited successfully.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If the PTY smoke command exits unsuccessfully.
+    subprocess.TimeoutExpired
+        If the process adapter's configured timeout expires.
+    OSError
+        If ``bun`` or ``xvfb-run`` cannot be started.
+
+    Examples
+    --------
+    ``run_package_smoke(binary, context)`` runs the packaged PTY smoke case.
+
+    """
     prefix = ["xvfb-run", "-a"] if context.system == "linux" else []
     run_command(context.process, *prefix, "bun", "test/e2e/weekly-smoke.ts", binary)
 
@@ -19,7 +46,40 @@ def smoke(
     context: "NativeContext",
     pkg_reader: PackageArchitectureReader | None = None,
 ) -> None:
-    """Check a package and launch it except for Linux's installed-package trial."""
+    """Verify an extracted package and run its applicable native smoke test.
+
+    Parameters
+    ----------
+    package : Path
+        Installer or portable archive to extract and qualify.
+    context : NativeContext
+        Target platform, architecture, paths and checked process adapter.
+    pkg_reader : PackageArchitectureReader | None, default=None
+        Optional macOS package reader for declared architecture metadata.
+
+    Returns
+    -------
+    None
+        The package is accepted only after metadata, payload and snapshot checks;
+        non-Linux targets also complete the PTY smoke command.
+
+    Raises
+    ------
+    ValueError
+        If installer metadata, packaged files, architectures or snapshots fail
+        qualification.
+    subprocess.CalledProcessError
+        If extraction, metadata inspection or a PTY smoke command fails.
+    subprocess.TimeoutExpired
+        If a checked process exceeds its configured timeout.
+    OSError
+        If an installer or extracted payload cannot be accessed.
+
+    Examples
+    --------
+    ``smoke(package, context)`` verifies the payload before its native trial.
+
+    """
     with (
         tempfile.TemporaryDirectory() as folder,
         extract_package(package, Path(folder), context.process) as root,

@@ -1466,8 +1466,9 @@ Pass the initialized plugin to
 factory only assembles options. It calls
 `createRendererExternalsPlugin({snapshotDependencies: 'bundle'})` on Windows
 arm64 to bundle modules whose relative virtual paths would otherwise require
-the V8 snapshot. Other hosts use the default `external` policy. Both policies
-keep bare imports such as React shared with plug-ins.
+the V8 snapshot. Setting `SKIP_V8_SNAPSHOT_COPY=1` also selects `bundle` on any
+host. Other hosts use `external` by default when the override is absent. Both
+policies keep bare imports such as React shared with plug-ins.
 
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
@@ -1827,6 +1828,12 @@ Use Python 3.13 and the standard library. From the repository root, run
 headers, check every proper subset of the nine-package matrix and shuffle
 release records with a fixed seed. The cleanup CLI test restricts `PATH` to a
 local fake GitHub CLI and supplies no credentials.
+
+The Windows installer suite uses `unittest.TestCase.setUp` as its per-test
+fixture because the hosted job uses standard-library discovery without pytest.
+Each case registers temporary directory cleanup before creating its two MSI
+fixtures. The offline process adapter records Windows Installer queries, so the
+inspection test can check that no installation or log creation took place.
 
 The [weekly workflow](../.github/workflows/weekly.yml) runs these components
 under `scripts/weekly/`.

@@ -83,6 +83,11 @@ in an x64 MSI. The maintainer deferred that installer to
 [#470](https://github.com/leynos/velocetty/issues/470). Only the portable ZIP
 is eligible on Windows Arm64. Keep the MSI platform check strict.
 
+The Windows x64 trial allows 15 seconds per PowerShell inspection, 110 seconds
+per MSI transaction and 210 seconds for the terminal check. These limits leave
+time for removal and diagnostics within the 15-minute workflow step. A timeout
+fails qualification.
+
 Pull requests that change weekly automation have read-only permissions. The
 verification job checks all six records against the package files and existing
 `Package` receipts before a default-branch publication can start. To repeat
@@ -122,8 +127,8 @@ present; it does not verify a signature or run installers.
 Once enabled, look in
 [GitHub Releases](https://github.com/leynos/velocetty/releases) for a
 pre-release named `Velocetty weekly-YYYY-MM-DD`. Download `SHA256SUMS` and the
-package for your operating system and CPU. For example, run the following in a
-directory containing only the chosen download and the manifest.
+package for the target operating system and CPU. For example, run the following
+in a directory containing only the chosen download and the manifest.
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -131,7 +136,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 On Windows, compare the hexadecimal digest from `Get-FileHash` with the
 matching manifest line. Extract portable ZIP and tar archives into a new
-directory. Use your system installer for the RPM, MSI or PKG.
+directory. Use the system installer for the RPM, MSI or PKG.
 
 ## Publication and recovery
 

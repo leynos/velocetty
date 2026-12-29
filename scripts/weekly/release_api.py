@@ -149,16 +149,16 @@ def run_cli(*args: str) -> str:
 class Github:
     """The publication workflow supplies the real runner. Adapter tests inject a recorder."""
 
-    def __init__(self, run: Callable[..., str] = run_cli):
+    def __init__(self, run: Callable[..., str] = run_cli) -> None:
         self.run = run
 
-    def releases(self):
+    def releases(self) -> list[WeeklyRelease]:
         raw = self.run(
             "api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"
         )
         return [release_record(row) for page in json.loads(raw) for row in page]
 
-    def checksum_manifest(self, identity):
+    def checksum_manifest(self, identity: int) -> ChecksumManifest:
         assets = json.loads(
             self.run(
                 "api",
@@ -207,7 +207,7 @@ class Github:
             raise MissingTagError(f"Missing weekly tag: {tag}")
         return sha
 
-    def create_draft(self, tag, sha, notes):
+    def create_draft(self, tag: str, sha: str, notes: str) -> None:
         self.run(
             "release",
             "create",
@@ -223,15 +223,15 @@ class Github:
             notes,
         )
 
-    def upload(self, tag, files):
+    def upload(self, tag: str, files: tuple[Path, ...]) -> None:
         self.run("release", "upload", tag, *map(str, files), "--clobber")
 
-    def publish(self, tag):
+    def publish(self, tag: str) -> None:
         self.run(
             "release", "edit", tag, "--draft=false", "--prerelease", "--latest=false"
         )
 
-    def restore_draft(self, identity):
+    def restore_draft(self, identity: int) -> None:
         self.run(
             "api",
             "--method",
@@ -241,5 +241,5 @@ class Github:
             "draft=true",
         )
 
-    def delete(self, tag):
+    def delete(self, tag: str) -> None:
         self.run("release", "delete", tag, "--yes", "--cleanup-tag")

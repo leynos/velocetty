@@ -1,16 +1,12 @@
 """Generate native package evidence on a fresh GitHub-hosted machine."""
 
-import json
 import os
-import platform
-import subprocess
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple, TypeVar
 
 import native
-import policy
+import trial_cli as _trial_cli
 from artifacts import digest
 from native import NativeContext, NativePaths, ProcessRunner, Runner
 from policy import (
@@ -21,6 +17,11 @@ from policy import (
     require,
 )
 from runner_facts import hosted_runner_policy, runner_facts
+
+main = _trial_cli.main
+print_versions = _trial_cli.print_versions
+run_qualification = _trial_cli.run_qualification
+write_receipt = _trial_cli.write_receipt
 
 PlatformTrial = Callable[[Path, Path, str], dict[str, object]]
 PortableSmoke = Callable[[Path, NativeContext], None]
@@ -91,7 +92,35 @@ class PlatformTrialContext(NamedTuple):
 
 
 def qualified_package(tag: str, system: str, arch: str, folder: Path) -> Path:
-    """Select the installer or portable ZIP qualified for one native target."""
+    """Locate the package artifact selected for one native qualification.
+
+    Parameters
+    ----------
+    tag : str
+        Monday weekly release tag.
+    system : str
+        Supported target platform: ``linux``, ``macos`` or ``windows``.
+    arch : str
+        Target architecture, such as ``x86_64`` or ``aarch64``.
+    folder : Path
+        Directory containing the target's uploaded package artifacts.
+
+    Returns
+    -------
+    Path
+        The unique installer or portable ZIP path matching the target.
+
+    Raises
+    ------
+    ValueError
+        If the target is unsupported or no unique expected artifact name
+        matches its package suffix.
+
+    Examples
+    --------
+    >>> qualified_package("weekly-2026-12-28", "linux", "x86_64", Path("target/weekly")).name
+    'Velocetty-weekly-2026-12-28-linux-x86_64.rpm'
+    """
     suffix = package_suffix(system, arch)
     (filename,) = (name for name in names(tag, system, arch) if name.endswith(suffix))
     return folder / filename
@@ -129,13 +158,56 @@ def _portable_trial(
 def select_platform_trial(
     system: str, platform_trials: Mapping[str, PlatformTrial]
 ) -> PlatformTrial:
-    """Select the native install lifecycle registered by the CLI adapter."""
+    """Return the platform adapter that runs a native installer lifecycle.
+
+    Parameters
+    ----------
+    system : str
+        Native target platform to qualify.
+    platform_trials : Mapping[str, PlatformTrial]
+        Trial adapters keyed by platform name.
+
+    Returns
+    -------
+    PlatformTrial
+        The adapter registered for *system*.
+
+    Raises
+    ------
+    ValueError
+        If no installer trial is registered for *system*.
+
+    Examples
+    --------
+    >>> trial = select_platform_trial("linux", {"linux": lambda old, new, arch: {}})
+    >>> callable(trial)
+    True
+    """
     require(system in platform_trials, f"No installer trial registered for {system}")
     return platform_trials[system]
 
 
 def assemble_receipt(receipt: ReceiptInput) -> dict[str, object]:
-    """Build qualification evidence from the completed trial and verified package."""
+    """Add target identity and package digest to completed trial evidence.
+
+    Parameters
+    ----------
+    receipt : ReceiptInput
+        Trial result, target identity, package path, checksum and delivery
+        kind captured after native qualification succeeds.
+
+    Returns
+    -------
+    dict[str, object]
+        A JSON-ready evidence record with package or installer identity and
+        the SHA-256 digest.
+
+    Examples
+    --------
+    >>> receipt = ReceiptInput({}, "weekly-2026-12-28", "weekly-2026-12-21", "abc", "linux", "x86_64", Path("Hyper.rpm"), "digest", "installer")
+    >>> assemble_receipt(receipt)["delivery"]
+    'installer'
+    """
     package_kind = "package" if receipt.delivery == "portable" else "installer"
     return {
         **receipt.result,
@@ -149,20 +221,12 @@ def assemble_receipt(receipt: ReceiptInput) -> dict[str, object]:
     }
 
 
-def qualify(context: TrialContext) -> dict[str, object]:
-    """Run one platform trial and return its receipt without writing files."""
-    target, host, runtime, paths, adapters = context
-    tag, system, arch = target
-    hosted_runner_policy(
-        system, runner_facts(host.environment, host.host_system, host.uid)
-    )
-    previous_tag_value = previous_tag(tag)
-    old = qualified_package(previous_tag_value, system, arch, paths.previous)
-    current = qualified_package(tag, system, arch, paths.weekly)
-    old_path, current_path = old.resolve(strict=True), current.resolve(strict=True)
-    checksum = digest(current_path)
-    delivery_kind = delivery(system, arch)
-    result = (
+def _run_delivery_trial(
+    context: TrialContext, old_path: Path, current_path: Path, delivery_kind: str
+) -> dict[str, object]:
+    target, _, runtime, paths, adapters = context
+    _, system, arch = target
+    return (
         _portable_trial(
             old_path,
             current_path,
@@ -179,6 +243,62 @@ def qualify(context: TrialContext) -> dict[str, object]:
             old_path, current_path, arch
         )
     )
+
+
+def qualify(context: TrialContext) -> dict[str, object]:
+    """Run one target's hosted trial and return its qualification evidence.
+
+    Parameters
+    ----------
+    context : TrialContext
+        Target, runner identity, artifact directories and platform adapters.
+        The runner must be a disposable GitHub-hosted VM with matching host
+        and runner operating systems, ``CI`` and ``WEEKLY_INSTALL_TRIAL``
+        enabled, and GitHub run identity variables present. Linux trials must
+        run as an ordinary user rather than root.
+
+    Returns
+    -------
+    dict[str, object]
+        Evidence for the verified previous-to-current package trial, including
+        target, commit, delivery kind, package digest and platform observations.
+        The caller decides when to persist the receipt.
+
+    Raises
+    ------
+    ValueError
+        If the runner, target, package identity or trial result fails policy.
+    FileNotFoundError
+        If a required previous or current package artifact is absent.
+    OSError
+        If package artifacts or metadata cannot be read.
+
+    Notes
+    -----
+    The environment must identify GitHub Actions and CI, set
+    ``WEEKLY_RUNNER_ENVIRONMENT=github-hosted`` and
+    ``WEEKLY_INSTALL_TRIAL=true``, provide ``RUNNER_OS``, and include
+    ``GITHUB_RUN_ID``, ``GITHUB_WORKSPACE`` and ``RUNNER_TEMP``. Linux trials
+    additionally require a non-root user.
+
+    Examples
+    --------
+    >>> receipt = qualify(context)
+    >>> receipt["commit"] == context.runtime.identity.commit
+    True
+    """
+    target, host, runtime, paths, _ = context
+    tag, system, arch = target
+    hosted_runner_policy(
+        system, runner_facts(host.environment, host.host_system, host.uid)
+    )
+    previous_tag_value = previous_tag(tag)
+    old = qualified_package(previous_tag_value, system, arch, paths.previous)
+    current = qualified_package(tag, system, arch, paths.weekly)
+    old_path, current_path = old.resolve(strict=True), current.resolve(strict=True)
+    checksum = digest(current_path)
+    delivery_kind = delivery(system, arch)
+    result = _run_delivery_trial(context, old_path, current_path, delivery_kind)
     require(checksum == digest(current_path), "Package changed during qualification")
     return assemble_receipt(
         ReceiptInput(
@@ -250,91 +370,6 @@ def _windows_trial(context: PlatformTrialContext) -> PlatformTrial:
         context.host.host_system, context.host.environment, context.runtime.process
     )
     return _bind_trial(qualify, host)
-
-
-def _cli_host() -> TrialHost:
-    """Read the host environment and operating system at the CLI edge."""
-    host_system = platform.system()
-    uid = (
-        os.geteuid()
-        if host_system == "Linux"
-        else os.getuid()
-        if host_system == "Darwin"
-        else None
-    )
-    return TrialHost(os.environ, host_system, uid)
-
-
-def _cli_runtime(host: TrialHost) -> TrialRuntime:
-    """Bind commit, machine and process adapters for native qualification."""
-    return TrialRuntime(
-        Runner(host.environment["GITHUB_SHA"], platform.machine()), subprocess.run
-    )
-
-
-def print_versions(current: str) -> None:
-    """Print the previous and current package versions for the weekly lane."""
-    prior = previous_tag(current)
-    print(f"PREVIOUS_WEEK={prior}")
-    print(f"PREVIOUS_VERSION={policy.desktop_version(prior)}")
-    print(f"CURRENT_VERSION={policy.desktop_version(current)}")
-
-
-def run_qualification(
-    context: TrialContext,
-) -> tuple[Path, dict[str, object]]:
-    """Return receipt evidence from a composed trial without persisting it."""
-    evidence = qualify(context)
-    receipt = context.paths.qualification / (
-        f"{context.target.system}-{context.target.arch}.json"
-    )
-    return receipt, evidence
-
-
-def write_receipt(path: Path, evidence: dict[str, object]) -> None:
-    """Persist one complete qualification receipt after the trial succeeds."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(evidence), encoding="utf-8")
-
-
-def _cli_context(target: TrialTarget) -> TrialContext:
-    """Compose runner ports and paths once, after the CLI selects a target."""
-    host = _cli_host()
-    runtime = _cli_runtime(host)
-    root = Path.cwd()
-    paths = TrialPaths(
-        root / "target/previous",
-        root / "target/weekly",
-        root / "target/qualification",
-        NativePaths(
-            root / "cache",
-            root / "dist",
-            root / "target/weekly",
-            root / "node_modules/electron/dist",
-        ),
-    )
-    adapters = TrialAdapters(
-        _platform_trials(PlatformTrialContext(target, host, runtime, root)),
-        native.smoke,
-    )
-    return TrialContext(target, host, runtime, paths, adapters)
-
-
-def main(
-    arguments: list[str] | None = None,
-    context: TrialContext | None = None,
-) -> None:
-    """Dispatch version reporting or compose one installer qualification."""
-    arguments = sys.argv[1:] if arguments is None else arguments
-    if arguments[0] == "versions":
-        print_versions(arguments[1])
-        return
-    target = TrialTarget(*arguments)
-    if context is None:
-        context = _cli_context(target)
-    require(context.target == target, "Qualification target differs from CLI arguments")
-    receipt, evidence = run_qualification(context)
-    write_receipt(receipt, evidence)
 
 
 if __name__ == "__main__":

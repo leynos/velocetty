@@ -10,7 +10,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from policy import ARCHES, FORMATS, Package, names
-from qualification import installed_version_order, main, validate_qualification
+from qualification import (
+    TargetEvidence,
+    installed_version_order,
+    main,
+    validate_qualification,
+)
 from qualification_policy import PortableEvidence
 
 TAG = "weekly-2026-12-28"
@@ -21,7 +26,7 @@ COMMIT = "a" * 40
 class Qualification(unittest.TestCase):
     """Build six package-target fixtures without invoking an installer."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         self.temporary = TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -30,7 +35,7 @@ class Qualification(unittest.TestCase):
         self.evidence_root.mkdir()
         self.records = self._write_packages_and_evidence()
 
-    def _write_packages_and_evidence(self):
+    def _write_packages_and_evidence(self) -> dict[str, dict[str, object]]:
         self.package_root.mkdir()
         records = {}
         for platform in FORMATS:
@@ -60,7 +65,9 @@ class Qualification(unittest.TestCase):
         return records
 
     @staticmethod
-    def _fixture_record(platform, arch, installer):
+    def _fixture_record(
+        platform: str, arch: str, installer: dict[str, str]
+    ) -> dict[str, object]:
         package = {"name": installer["name"], "sha256": installer["checksum"]}
         common = {
             "tag": TAG,
@@ -96,32 +103,34 @@ class Qualification(unittest.TestCase):
         }
 
     @staticmethod
-    def _extension(platform, arch):
+    def _extension(platform: str, arch: str) -> str:
         if platform == "windows" and arch == "aarch64":
             return ".zip"
         return {"linux": ".rpm", "windows": ".msi", "macos": ".pkg"}[platform]
 
-    def _write_evidence(self, name, record):
+    def _write_evidence(self, name: str, record: dict[str, object]) -> None:
         (self.evidence_root / name).write_text(json.dumps(record), encoding="utf-8")
 
-    def _validate(self):
+    def _validate(self) -> tuple[TargetEvidence, ...]:
         return validate_qualification(
             TAG, COMMIT, self.package_root, self.evidence_root
         )
 
     @staticmethod
-    def _target_record(records, platform, arch=None):
+    def _target_record(
+        records: tuple[TargetEvidence, ...], platform: str, arch: str | None = None
+    ) -> TargetEvidence:
         return next(
             record
             for record in records
             if record.platform == platform and (arch is None or record.arch == arch)
         )
 
-    def _replace_record(self, filename, **changes):
+    def _replace_record(self, filename: str, **changes: object) -> None:
         changed = {**self.records[filename], **changes}
         self._write_evidence(filename, changed)
 
-    def test_receipts_cover_all_six_upload_targets(self):
+    def test_receipts_cover_all_six_upload_targets(self) -> None:
         records = self._validate()
         self.assertEqual(len(records), 6)
         self.assertEqual(
@@ -129,7 +138,7 @@ class Qualification(unittest.TestCase):
             {(platform, arch) for platform in FORMATS for arch in ARCHES},
         )
 
-    def test_linux_receipt_proves_installer_lifecycle_and_pty_smoke(self):
+    def test_linux_receipt_proves_installer_lifecycle_and_pty_smoke(self) -> None:
         linux = self._target_record(self._validate(), "linux")
         self.assertTrue(
             linux.installed
@@ -139,7 +148,9 @@ class Qualification(unittest.TestCase):
         )
         self.assertTrue(linux.installer_name.endswith(".rpm"))
 
-    def test_windows_arm64_receipt_proves_portable_smoke_without_installer_claims(self):
+    def test_windows_arm64_receipt_proves_portable_smoke_without_installer_claims(
+        self,
+    ) -> None:
         portable = self._target_record(self._validate(), "windows", "aarch64")
         self.assertIsInstance(portable, PortableEvidence)
         self.assertEqual(portable.delivery, "portable")
@@ -152,7 +163,7 @@ class Qualification(unittest.TestCase):
         self.assertTrue(portable.package_name.endswith(".zip"))
         self.assertFalse(hasattr(portable, "upgrade_succeeded"))
 
-    def test_cli_accepts_the_agreed_tag_commit_and_directory_arguments(self):
+    def test_cli_accepts_the_agreed_tag_commit_and_directory_arguments(self) -> None:
         output = StringIO()
         with redirect_stdout(output):
             main(
@@ -168,7 +179,7 @@ class Qualification(unittest.TestCase):
             f"Validated 6 package qualification targets for {TAG}\n",
         )
 
-    def test_signed_receipt_keeps_verification_details_in_disclosure(self):
+    def test_signed_receipt_keeps_verification_details_in_disclosure(self) -> None:
         filename = "macos-aarch64.json"
         self._replace_record(
             filename,
@@ -185,7 +196,7 @@ class Qualification(unittest.TestCase):
         self.assertEqual(record.signature_state, "signed")
         self.assertIn("codesign", record.disclosure)
 
-    def test_missing_or_extra_target_file_fails_closed(self):
+    def test_missing_or_extra_target_file_fails_closed(self) -> None:
         (self.evidence_root / "linux-x86_64.json").unlink()
         with self.assertRaisesRegex(ValueError, "exactly six target files"):
             self._validate()
@@ -194,7 +205,7 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly six target files"):
             self._validate()
 
-    def test_duplicate_json_keys_are_rejected(self):
+    def test_duplicate_json_keys_are_rejected(self) -> None:
         path = self.evidence_root / "linux-x86_64.json"
         path.write_text(
             path.read_text(encoding="utf-8").replace(
@@ -207,7 +218,7 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate JSON key: tag"):
             self._validate()
 
-    def test_wrong_target_commit_or_package_metadata_fails(self):
+    def test_wrong_target_commit_or_package_metadata_fails(self) -> None:
         filename = "windows-x86_64.json"
         for changes, message in (
             ({"tag": "weekly-2026-12-21"}, "Wrong weekly tag"),
@@ -233,7 +244,7 @@ class Qualification(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self._validate()
 
-    def test_previous_monday_and_upgrade_version_are_required(self):
+    def test_previous_monday_and_upgrade_version_are_required(self) -> None:
         filename = "linux-aarch64.json"
         self._replace_record(filename, previous_tag="weekly-2026-12-14")
         with self.assertRaisesRegex(ValueError, "previous Monday tag"):
@@ -243,7 +254,7 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "upgraded_from"):
             self._validate()
 
-    def test_observed_current_version_must_be_newer(self):
+    def test_observed_current_version_must_be_newer(self) -> None:
         filename = "linux-aarch64.json"
         self._replace_record(filename, upgraded_to="4.0.0-weekly-20261214")
         with self.assertRaisesRegex(ValueError, "not newer"):
@@ -257,7 +268,7 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not newer"):
             self._validate()
 
-    def test_installed_version_order_parses_each_native_format(self):
+    def test_installed_version_order_parses_each_native_format(self) -> None:
         for platform, old, current in (
             ("linux", "4.0.0~weekly.20261221", "4.0.0~weekly.20261228"),
             ("macos", "26.12.21", "26.12.28"),
@@ -269,7 +280,7 @@ class Qualification(unittest.TestCase):
                     installed_version_order(platform, current), (2026, 12, 28)
                 )
 
-    def test_install_remove_upgrade_and_pty_results_must_be_true_booleans(self):
+    def test_install_remove_upgrade_and_pty_results_must_be_true_booleans(self) -> None:
         filename = "linux-x86_64.json"
         for field in ("installed", "removed", "upgrade_succeeded", "pty_smoke"):
             for invalid in (False, "true"):
@@ -279,7 +290,7 @@ class Qualification(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Qualification failed"):
                         self._validate()
 
-    def test_portable_target_is_not_misreported_as_an_installer_upgrade(self):
+    def test_portable_target_is_not_misreported_as_an_installer_upgrade(self) -> None:
         filename = "windows-aarch64.json"
         original = self.records[filename]
         for changes, message in (
@@ -299,7 +310,7 @@ class Qualification(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self._validate()
 
-    def test_signature_state_and_nonempty_disclosure_are_required(self):
+    def test_signature_state_and_nonempty_disclosure_are_required(self) -> None:
         filename = "macos-x86_64.json"
         for signature in (
             {"state": "unknown", "disclosure": "details"},
@@ -312,7 +323,7 @@ class Qualification(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self._validate()
 
-    def test_package_changed_after_receipt_fails_exact_digest_check(self):
+    def test_package_changed_after_receipt_fails_exact_digest_check(self) -> None:
         package = next(self.package_root.rglob("*.rpm"))
         package.write_bytes(b"changed after receipt")
         with self.assertRaisesRegex(ValueError, "Checksum mismatch"):

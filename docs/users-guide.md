@@ -90,9 +90,13 @@ who signed a package.
 
 On an RPM-based Linux system with DNF, install the verified RPM using
 `sudo dnf install ./Velocetty-*.rpm`. For the portable build, extract
-`tar -xzf Velocetty-*.tar.gz` in a fresh directory and launch `./hyper`. On
-Windows, open the MSI and follow its prompts, or use **Extract All** on the ZIP
-and start `Hyper.exe`. On macOS, open the PKG and follow Installer. Respect
+`tar -xzf Velocetty-*.tar.gz` in a fresh directory and launch `./hyper`. The
+portable build may fail to start where unprivileged user namespaces are
+disabled. The hosted trial uses an installed sandbox helper. On RPM-based
+systems, install the RPM to provide that helper and keep the sandbox enabled.
+
+On Windows, open the MSI and follow its prompts, or use **Extract All** on the
+ZIP and start `Hyper.exe`. On macOS, open the PKG and follow Installer. Respect
 operating system warnings about unsigned builds.
 
 See [weekly qualification](weekly-packages.md) and the

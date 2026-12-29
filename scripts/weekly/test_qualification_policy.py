@@ -41,11 +41,11 @@ PORTABLE = PortableEvidence(
 
 
 class QualificationPolicy(unittest.TestCase):
-    def test_complete_installer_and_portable_observations_qualify(self):
+    def test_complete_installer_and_portable_observations_qualify(self) -> None:
         for record in (INSTALLER, PORTABLE):
             validate_target(TAG, record, DIGEST)
 
-    def test_each_lifecycle_observation_is_required(self):
+    def test_each_lifecycle_observation_is_required(self) -> None:
         for record, fields in (
             (INSTALLER, ("installed", "removed", "upgrade_succeeded", "pty_smoke")),
             (PORTABLE, ("extracted", "cleaned_up", "launch_succeeded", "pty_smoke")),
@@ -57,7 +57,7 @@ class QualificationPolicy(unittest.TestCase):
                 ):
                     validate_target(TAG, replace(record, **{field: False}), DIGEST)
 
-    def test_record_kind_and_architecture_must_agree_with_delivery(self):
+    def test_record_kind_and_architecture_must_agree_with_delivery(self) -> None:
         for record in (
             replace(PORTABLE, arch="x86_64"),
             replace(INSTALLER, delivery="portable", platform="windows", arch="aarch64"),
@@ -69,7 +69,7 @@ class QualificationPolicy(unittest.TestCase):
             ):
                 validate_target(TAG, record, DIGEST)
 
-    def test_signature_and_previous_week_cannot_be_inferred_from_success(self):
+    def test_signature_and_previous_week_cannot_be_inferred_from_success(self) -> None:
         for record in (INSTALLER, PORTABLE):
             for observation in (
                 replace(record, previous_tag="weekly-2026-12-14"),
@@ -81,7 +81,9 @@ class QualificationPolicy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "upgraded_from"):
             validate_target(TAG, replace(INSTALLER, upgraded_from=" "), DIGEST)
 
-    def test_installed_upgrade_requires_newer_version_and_changed_identity(self):
+    def test_installed_upgrade_requires_newer_version_and_changed_identity(
+        self,
+    ) -> None:
         for changes, expected in (
             ({"version_order": ((2026, 12, 28), (2026, 12, 21))}, "not newer"),
             ({"version_order": ((2026, 12, 21), (2026, 12, 21))}, "not newer"),
@@ -93,7 +95,7 @@ class QualificationPolicy(unittest.TestCase):
             ):
                 validate_target(TAG, replace(INSTALLER, **changes), DIGEST)
 
-    def test_package_identity_and_bare_lowercase_digest_are_both_required(self):
+    def test_package_identity_and_bare_lowercase_digest_are_both_required(self) -> None:
         for record in (INSTALLER, PORTABLE):
             for digest in (None, "c" * 64):
                 with (

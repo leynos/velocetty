@@ -2336,7 +2336,7 @@ flowchart LR
 | `e2e_comment.yml`     | Post E2E results to pull requests                  |
 
 The [weekly workflow](../.github/workflows/weekly.yml) uses six native jobs at
-one commit. It checks architecture and terminal startup for ten packages.
+one commit. It checks architecture and terminal startup for nine packages.
 Separate opt-in jobs publish the verified pre-release and keep the newest six
 complete managed weeklies. See [weekly qualification](weekly-packages.md).
 

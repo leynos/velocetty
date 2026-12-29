@@ -18,7 +18,7 @@ from installer_trial import (
     previous_tag,
     qualify,
 )
-from native import NativePaths, Runner
+from native import NativeContext, NativePaths, Runner
 from policy import names
 
 TAG = "weekly-2026-12-28"
@@ -35,8 +35,15 @@ HOSTED = {
 }
 
 
+def rpm_name(tag: str) -> str:
+    """Select the RPM fixture, for example the previous week's x86_64 build."""
+    return next(name for name in names(tag, "linux", "x86_64") if name.endswith(".rpm"))
+
+
 class InstallerBoundaryTests(unittest.TestCase):
-    def test_windows_arm64_uses_portable_zip_smoke_without_installer_claims(self):
+    def test_windows_arm64_uses_portable_zip_smoke_without_installer_claims(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             previous = (
@@ -52,12 +59,14 @@ class InstallerBoundaryTests(unittest.TestCase):
             windows_host = {**HOSTED, "RUNNER_OS": "Windows"}
             smoke_calls = []
 
-            def process(command, **options):
+            def process(
+                command: list[str | Path], **options: object
+            ) -> subprocess.CompletedProcess[str]:
                 raise AssertionError(
                     f"Portable smoke should not run process command {command}"
                 )
 
-            def smoke(package, context):
+            def smoke(package: Path, context: NativeContext) -> None:
                 smoke_calls.append((package, context))
 
             paths = TrialPaths(
@@ -106,21 +115,15 @@ class InstallerBoundaryTests(unittest.TestCase):
             )
             self.assertFalse(paths.qualification.exists())
 
-    def test_cli_injects_dependencies_and_persists_qualification_receipt(self):
+    def test_cli_injects_dependencies_and_persists_qualification_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             old_folder = root / "target/previous"
             current_folder = root / "target/weekly"
             old_folder.mkdir(parents=True)
             current_folder.mkdir(parents=True)
-            old_name = next(
-                name
-                for name in names(previous_tag(TAG), "linux", "x86_64")
-                if name.endswith(".rpm")
-            )
-            current_name = next(
-                name for name in names(TAG, "linux", "x86_64") if name.endswith(".rpm")
-            )
+            old_name = rpm_name(previous_tag(TAG))
+            current_name = rpm_name(TAG)
             old_package, current_package = (
                 old_folder / old_name,
                 current_folder / current_name,
@@ -129,7 +132,9 @@ class InstallerBoundaryTests(unittest.TestCase):
             current_package.write_bytes(b"current rpm")
             calls = []
 
-            def process(command, **options):
+            def process(
+                command: list[str | Path], **options: object
+            ) -> subprocess.CompletedProcess[str]:
                 calls.append((command, options))
                 return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 

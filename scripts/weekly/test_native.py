@@ -5,6 +5,7 @@ import sys
 import tarfile
 import unittest
 import zipfile
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -16,7 +17,9 @@ from macos_installer import pkg_architectures
 from test_policy import SHA, TAG
 
 
-def context(root: Path, system: str, arch: str, process):
+def context(
+    root: Path, system: str, arch: str, process: native.ProcessRunner
+) -> native.NativeContext:
     paths = native.NativePaths(
         root / "cache",
         root / "dist",
@@ -26,7 +29,9 @@ def context(root: Path, system: str, arch: str, process):
     return native.NativeContext(system, arch, native.Runner(SHA, arch), paths, process)
 
 
-def completed(command, stdout: str = ""):
+def completed(
+    command: list[str | Path], stdout: str = ""
+) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(command, 0, stdout=stdout)
 
 
@@ -57,7 +62,7 @@ def zip_tree(root: Path, archive: Path) -> None:
 
 
 class LinuxStaging(unittest.TestCase):
-    def test_native_archive_uses_matching_electron_builder_tree(self):
+    def test_native_archive_uses_matching_electron_builder_tree(self) -> None:
         for arch, expected in (("x86_64", "x64"), ("aarch64", "arm64")):
             with self.subTest(arch=arch), TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -76,7 +81,9 @@ class LinuxStaging(unittest.TestCase):
                     (tree / "hyper").write_text(label)
                 (paths.dist / f"Hyper-test-{expected}.rpm").write_text(expected)
 
-                def process(command, **options):
+                def process(
+                    command: list[str | Path], **options: object
+                ) -> subprocess.CompletedProcess[str]:
                     self.assertEqual(options, {"check": True, "timeout": 600})
                     archive = Path(command[2])
                     source = Path(command[4])
@@ -108,7 +115,7 @@ class LinuxStaging(unittest.TestCase):
                     self.assertEqual(item.checksum, digest(paths.weekly / item.name))
                     self.assertTrue(item.smoke)
 
-    def test_smoke_staged_binds_the_actual_job_and_file_contents(self):
+    def test_smoke_staged_binds_the_actual_job_and_file_contents(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)
             job = context(root, "linux", "x86_64", lambda *_a, **_k: None)
@@ -136,7 +143,7 @@ class LinuxStaging(unittest.TestCase):
                 self.assertEqual(item.checksum, digest(path))
                 self.assertTrue(item.smoke)
 
-    def test_receipt_is_not_written_when_any_staged_smoke_fails(self):
+    def test_receipt_is_not_written_when_any_staged_smoke_fails(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)
             app = context(root, "linux", "x86_64", lambda *_args, **_kwargs: None)
@@ -151,7 +158,7 @@ class LinuxStaging(unittest.TestCase):
                 native.stage(TAG, app)
             write_receipt.assert_not_called()
 
-    def test_weekly_workflow_passes_arch_without_renaming_linux_stage(self):
+    def test_weekly_workflow_passes_arch_without_renaming_linux_stage(self) -> None:
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/weekly.yml").read_text()
         self.assertNotIn("mv dist/linux-arm64-unpacked", workflow)
@@ -170,14 +177,14 @@ class LinuxPayloadChecks(unittest.TestCase):
         verify.assert_called_once_with(entry, app)
         return checked
 
-    def test_preflight_checks_both_layouts_without_launching_linux(self):
+    def test_preflight_checks_both_layouts_without_launching_linux(self) -> None:
         for wrapped in (False, True):
             with self.subTest(wrapped=wrapped), TemporaryDirectory() as folder:
                 self.assertEqual(
                     self.check_payload(Path(folder), wrapped).name, "hyper"
                 )
 
-    def test_malformed_or_incomplete_payload_fails_before_launch(self):
+    def test_malformed_or_incomplete_payload_fails_before_launch(self) -> None:
         cases = (
             ("hyper", "permissions", "inaccessible Linux file"),
             ("hyper", "content", "Unexpected Linux launcher"),
@@ -220,7 +227,9 @@ class LinuxPayloadChecks(unittest.TestCase):
 
 
 class NativePayloads(unittest.TestCase):
-    def test_discovers_platform_native_helpers_and_ignores_inactive_prebuilds(self):
+    def test_discovers_platform_native_helpers_and_ignores_inactive_prebuilds(
+        self,
+    ) -> None:
         signatures = {
             "linux": b"\x7fELF\x02\x01" + bytes(12) + (62).to_bytes(2, "little"),
             "macos": b"\xcf\xfa\xed\xfe" + (0x100000C).to_bytes(4, "little"),
@@ -247,7 +256,7 @@ class NativePayloads(unittest.TestCase):
 
 
 class BinaryHeaders(unittest.TestCase):
-    def test_native_machine_fields(self):
+    def test_native_machine_fields(self) -> None:
         with TemporaryDirectory() as folder:
             path = Path(folder, "helper")
             cases = (
@@ -269,7 +278,7 @@ class BinaryHeaders(unittest.TestCase):
 
 
 class InstallerArchitecture(unittest.TestCase):
-    def test_pkg_reader_is_an_explicit_native_boundary(self):
+    def test_pkg_reader_is_an_explicit_native_boundary(self) -> None:
         with self.assertRaisesRegex(ValueError, "Missing macOS PKG metadata reader"):
             native.installer_architectures(
                 Path("Velocetty.pkg"),
@@ -278,7 +287,7 @@ class InstallerArchitecture(unittest.TestCase):
                 native.PackageMetadataPorts(never_process),
             )
 
-    def test_linux_and_msi_metadata_are_named_and_checked_by_preflight(self):
+    def test_linux_and_msi_metadata_are_named_and_checked_by_preflight(self) -> None:
         cases = (
             (Path("Velocetty-weekly-x86_64.rpm"), "linux", "x86_64", "x86_64"),
             (Path("Velocetty-weekly-arm64.msi"), "windows", "aarch64", "Arm64;1033"),
@@ -287,10 +296,16 @@ class InstallerArchitecture(unittest.TestCase):
         for package, system, expected, reported in cases:
             calls = []
 
-            def process(command, value=reported, records=calls, **options):
-                records.append((command, options))
+            def record(
+                calls: list[tuple],
+                value: str,
+                command: list[str | Path],
+                **options: object,
+            ) -> subprocess.CompletedProcess[str]:
+                calls.append((command, options))
                 return completed(command, value + "\n")
 
+            process = partial(record, calls, reported)
             with self.subTest(package=package):
                 result = native.installer_architectures(
                     package,
@@ -312,7 +327,7 @@ class InstallerArchitecture(unittest.TestCase):
                     command[:3], ["powershell.exe", "-NoProfile", "-NonInteractive"]
                 )
 
-    def test_mismatches_unknown_labels_and_empty_pkg_metadata_fail_closed(self):
+    def test_mismatches_unknown_labels_and_empty_pkg_metadata_fail_closed(self) -> None:
         for package, system, expected, reported in (
             (Path("Velocetty.rpm"), "linux", "x86_64", "aarch64"),
             (Path("Velocetty.msi"), "windows", "aarch64", "x64;1033"),
@@ -363,7 +378,9 @@ class InstallerArchitecture(unittest.TestCase):
                     native.PackageMetadataPorts(never_process, pkg_architectures),
                 )
 
-    def test_pkg_without_host_architectures_leaves_binary_headers_authoritative(self):
+    def test_pkg_without_host_architectures_leaves_binary_headers_authoritative(
+        self,
+    ) -> None:
         with TemporaryDirectory() as folder:
             metadata = native.installer_architectures(
                 Path("Velocetty.pkg"),
@@ -374,7 +391,7 @@ class InstallerArchitecture(unittest.TestCase):
         self.assertIsNone(metadata.declared_architectures)
 
 
-def never_process(*args, **kwargs):
+def never_process(*args: object, **kwargs: object) -> None:
     raise AssertionError(f"Unexpected process execution: {args}")
 
 

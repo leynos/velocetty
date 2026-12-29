@@ -115,6 +115,25 @@ def stage_conpty(arch: str, root: Path) -> Path:
 
     Example: `stage_conpty("x64", Path.cwd())` retains `win10-x64` under
     `dist/app` and moves `win10-arm64` to `target/conpty-excluded/<version>`.
+
+    Parameters
+    ----------
+    arch : str
+        Electron Builder target, x64 or arm64.
+    root : Path
+        Worktree containing the staged Electron application.
+
+    Returns
+    -------
+    Path
+        Directory containing the quarantined foreign helpers.
+
+    Raises
+    ------
+    ValueError
+        The target, layout or a helper executable is invalid.
+    OSError
+        The quarantine directory cannot be created or populated.
     """
     host_name, host_arch, foreign_name, foreign_arch = architecture_layout(arch)
 

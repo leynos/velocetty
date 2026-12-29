@@ -2,10 +2,37 @@
 
 import struct
 from pathlib import Path
+from typing import BinaryIO
 
 
 def architecture(path: Path, system: str) -> str:
-    """Reject unknown machine codes and truncated headers consistently."""
+    """Read and normalize the machine architecture in a native executable.
+
+    Parameters
+    ----------
+    path : Path
+        Executable or shared library whose header should be inspected.
+    system : str
+        Target platform: ``linux``, ``macos`` or ``windows``.
+
+    Returns
+    -------
+    str
+        Canonical machine architecture, either ``x86_64`` or ``aarch64``.
+
+    Raises
+    ------
+    ValueError
+        If the file header is truncated, unsupported or does not match a
+        supported machine architecture.
+    OSError
+        If the file cannot be opened or read.
+
+    Examples
+    --------
+    For an x86_64 ELF, ``architecture(path, "linux")`` returns ``"x86_64"``.
+
+    """
     try:
         return decode_header(path, system)
     except (KeyError, struct.error) as error:
@@ -13,7 +40,37 @@ def architecture(path: Path, system: str) -> str:
 
 
 def decode_header(path: Path, system: str) -> str:
-    """Decode the machine field of a thin Electron, Bun or native PTY binary."""
+    """Decode a platform machine field from a thin native binary header.
+
+    Parameters
+    ----------
+    path : Path
+        Executable or shared library whose header should be inspected.
+    system : str
+        Target platform: ``linux``, ``macos`` or ``windows``.
+
+    Returns
+    -------
+    str
+        Canonical machine architecture, either ``x86_64`` or ``aarch64``.
+
+    Raises
+    ------
+    ValueError
+        If the file does not have a recognized executable signature.
+    KeyError
+        If the header contains an unsupported machine code.
+    struct.error
+        If a recognized header is too short to contain the machine field.
+    OSError
+        If the file cannot be opened or read.
+
+    Examples
+    --------
+    For an ARM64 Mach-O header, ``decode_header(path, "macos")`` returns
+    ``"aarch64"``.
+
+    """
     with path.open("rb") as stream:
         header = stream.read(64)
         if system == "linux" and header[:6] == b"\x7fELF\x02\x01":
@@ -29,8 +86,37 @@ def decode_header(path: Path, system: str) -> str:
     raise ValueError(f"Invalid executable {path}")
 
 
-def windows_architecture(stream, header: bytes) -> str:
-    """Check the PE signature before interpreting its machine field."""
+def windows_architecture(stream: BinaryIO, header: bytes) -> str:
+    """Read the machine architecture from a Windows PE header.
+
+    Parameters
+    ----------
+    stream : BinaryIO
+        Open binary stream for the executable, positioned at its beginning.
+    header : bytes
+        Initial executable bytes containing the PE header offset.
+
+    Returns
+    -------
+    str
+        Canonical machine architecture, either ``x86_64`` or ``aarch64``.
+
+    Raises
+    ------
+    ValueError
+        If the PE signature is missing.
+    KeyError
+        If the PE machine code is not supported.
+    struct.error
+        If the DOS header is too short to contain the PE offset.
+    OSError
+        If reading the stream fails.
+
+    Examples
+    --------
+    A PE machine field of ``0x8664`` returns ``"x86_64"``.
+
+    """
     stream.seek(struct.unpack_from("<I", header, 60)[0])
     if stream.read(4) != b"PE\0\0":
         raise ValueError("Missing PE header")
@@ -40,7 +126,32 @@ def windows_architecture(stream, header: bytes) -> str:
 
 
 def has_native_header(path: Path, system: str) -> bool:
-    """Identify a native executable or library by its platform file signature."""
+    """Check whether a file starts with a supported platform signature.
+
+    Parameters
+    ----------
+    path : Path
+        File to inspect.
+    system : str
+        Target platform: ``linux``, ``macos`` or ``windows``.
+
+    Returns
+    -------
+    bool
+        ``True`` when the file starts with that platform's native signature.
+
+    Raises
+    ------
+    KeyError
+        If ``system`` is not a supported platform.
+    OSError
+        If the file cannot be opened or read.
+
+    Examples
+    --------
+    ``has_native_header(path, "windows")`` returns ``True`` for an ``MZ`` file.
+
+    """
     signature = {
         "linux": b"\x7fELF",
         "macos": b"\xcf\xfa\xed\xfe",

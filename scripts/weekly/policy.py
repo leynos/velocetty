@@ -1,250 +1,65 @@
-"""Verify the complete weekly package set and select managed retention candidates."""
+"""Public import surface for the weekly package policy implementation.
 
-import re
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
-from datetime import date, timedelta
-from itertools import product
+Existing callers can continue importing policy functions and record types from
+this module while target and release-record concerns live in focused modules.
+"""
 
-FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
-ARCHES = ("x86_64", "aarch64")
+from release_records import (
+    ChecksumManifest,
+    Package,
+    ReleaseOwnership,
+    WeeklyRelease,
+    check_package,
+    complete,
+    managed,
+    managed_weeks,
+    manifest,
+    owned,
+    retention,
+    validate_owner,
+    verify_assets,
+    verify_complete,
+)
+from weekly_targets import (
+    ARCHES,
+    FORMATS,
+    delivery,
+    desktop_version,
+    expected_packages,
+    formats_for_target,
+    legacy_expected_packages,
+    names,
+    package_suffix,
+    previous_tag,
+    require,
+    week,
+)
 
-
-def require(condition, message: str) -> None:
-    """Reject incomplete release evidence even under optimized Python."""
-    if not condition:
-        raise ValueError(message)
-
-
-def week(tag: str) -> date:
-    """Parse a Monday tag such as weekly-2026-12-21 without accepting suffixes."""
-    require(re.fullmatch(r"weekly-\d{4}-\d{2}-\d{2}", tag), "Invalid weekly tag")
-    day = date.fromisoformat(tag[7:])
-    require(day.weekday() == 0, "Expected a Monday")
-    return day
-
-
-def previous_tag(tag: str) -> str:
-    """Return the Monday immediately before a weekly tag."""
-    return f"weekly-{week(tag) - timedelta(days=7)}"
-
-
-def desktop_version(tag: str) -> str:
-    """Encode the Monday in three package version fields, e.g. 26.12.28."""
-    day = week(tag)
-    require(2000 <= day.year < 2100, "Outside the weekly installer version range")
-    return f"{day.year - 2000}.{day.month}.{day.day}"
-
-
-def delivery(platform: str, arch: str) -> str:
-    """Select installer or portable delivery for one supported target."""
-    formats = formats_for_target(platform, arch)
-    return "portable" if platform == "windows" and "msi" not in formats else "installer"
-
-
-def package_suffix(platform: str, arch: str) -> str:
-    """Select the installer or portable file used by a native qualification."""
-    formats_for_target(platform, arch)
-    if platform == "linux":
-        return ".rpm"
-    if platform == "macos":
-        return ".pkg"
-    return ".zip" if delivery(platform, arch) == "portable" else ".msi"
-
-
-def formats_for_target(platform: str, arch: str) -> tuple[str, ...]:
-    """Return the supported upload formats for one native target."""
-    require(platform in FORMATS, f"Unsupported platform: {platform}")
-    require(arch in ARCHES, "Unsupported architecture")
-    if platform == "windows" and arch == "aarch64":
-        return ("zip",)
-    return FORMATS[platform]
-
-
-def names(tag: str, platform: str, arch: str) -> set[str]:
-    """Return the current package names for one native target."""
-    week(tag)
-    return {
-        f"Velocetty-{tag}-{platform}-{arch}.{extension}"
-        for extension in formats_for_target(platform, arch)
-    }
-
-
-@dataclass(frozen=True)
-class Package:
-    """The trusted native job records package identity after smoke checks."""
-
-    name: str
-    platform: str
-    arch: str
-    commit: str
-    checksum: str
-    smoke: bool
-
-
-def expected_packages(tag: str) -> set[str]:
-    """Return the exact nine-package matrix for a current weekly release."""
-    return set().union(*(names(tag, os, arch) for os, arch in product(FORMATS, ARCHES)))
-
-
-def legacy_expected_packages(tag: str) -> set[str]:
-    """Return the former ten-package matrix for verifying existing releases."""
-    arm_msi = f"Velocetty-{tag}-windows-aarch64.msi"
-    return expected_packages(tag) | {arm_msi}
-
-
-def check_package(item: Package, tag: str, sha: str, hashes: dict[str, str]):
-    """Reject receipts copied across jobs or changed after native smoke."""
-    require(item.platform in FORMATS, f"Invalid platform: {item.name}")
-    require(item.arch in ARCHES, f"Invalid architecture: {item.name}")
-    require(
-        item.name in names(tag, item.platform, item.arch),
-        f"Mislabelled package: {item.name}",
-    )
-    require(item.commit == sha, f"Wrong commit: {item.name}")
-    require(item.smoke is True, f"Missing smoke result: {item.name}")
-    require(item.name in hashes, f"Missing package: {item.name}")
-    require(hashes[item.name] == item.checksum, f"Checksum mismatch: {item.name}")
-
-
-def manifest(
-    packages: list[Package], hashes: dict[str, str], tag: str, sha: str
-) -> dict[str, str]:
-    """Return digests only for an exact set of nine verified receipts."""
-    require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid commit")
-    missing = expected_packages(tag)
-    extra = hashes.keys() - missing
-    require(not extra, f"Unexpected packages: {sorted(extra)}")
-    verified = {}
-    for item in packages:
-        require(item.name in missing, f"Unexpected or duplicate package: {item.name}")
-        check_package(item, tag, sha, hashes)
-        missing.remove(item.name)
-        verified[item.name] = item.checksum
-    require(not missing, f"Incomplete weekly matrix: {sorted(missing)}")
-    return verified
-
-
-@dataclass(frozen=True)
-class ReleaseOwnership:
-    """Evidence needed to distinguish automation from a manual weekly release."""
-
-    automated: bool
-    marker_present: bool
-    prerelease: bool
-
-
-@dataclass(frozen=True)
-class WeeklyRelease:
-    """Immutable publication state. Preserve duplicate names and incomplete uploads."""
-
-    identity: int
-    tag: str
-    commit: str
-    published: bool
-    ownership: ReleaseOwnership
-    assets: tuple[tuple[str, str], ...]
-
-
-def owned(release: WeeklyRelease) -> bool:
-    facts = release.ownership
-    return facts.automated and facts.marker_present and facts.prerelease
-
-
-def managed(release: WeeklyRelease) -> bool:
-    """Recognize only published weekly releases owned by automation."""
-    if not release.published or not owned(release):
-        return False
-    try:
-        week(release.tag)
-    except ValueError:
-        return False
-    return True
-
-
-def validate_owner(release: WeeklyRelease, sha: str):
-    """Protect manual drafts and retries with a different target."""
-    week(release.tag)
-    require(owned(release), f"Unmanaged release: {release.tag}")
-    require(release.commit == sha, f"Different weekly commit: {release.tag}")
-
-
-def verify_assets(release: WeeklyRelease, expected: dict[str, str]):
-    """Require exactly one uploaded asset per expected digest."""
-    actual = dict(release.assets)
-    added = sorted(actual.keys() - expected.keys())
-    missing = sorted(expected.keys() - actual.keys())
-    changed = sorted(
-        name
-        for name in actual.keys() & expected.keys()
-        if actual[name] != expected[name]
-    )
-    duplicates = sorted(
-        name for name in actual if sum(key == name for key, _ in release.assets) > 1
-    )
-    if actual != expected or duplicates:
-        raise ValueError(
-            f"Remote assets differ for {release.tag}: added {added}, missing {missing}, changed {changed}, duplicate {duplicates}"
-        )
-
-
-def complete(release: WeeklyRelease) -> bool:
-    """Recognize exact current or historical asset matrices for retention."""
-    current = expected_packages(release.tag) | {"SHA256SUMS"}
-    legacy = legacy_expected_packages(release.tag) | {"SHA256SUMS"}
-    valid = {
-        name for name, digest in release.assets if re.fullmatch("[0-9a-f]{64}", digest)
-    }
-    return len(release.assets) == len(valid) and valid in (current, legacy)
-
-
-@dataclass(frozen=True)
-class ChecksumManifest:
-    """Retain the original asset digest alongside its parsed entries."""
-
-    entries: Mapping[str, str]
-    digest: str
-
-
-def verify_complete(release: WeeklyRelease, sums: ChecksumManifest):
-    """Match the published checksum file to all uploaded asset digests."""
-    require(complete(release), f"Incomplete weekly: {release.tag}")
-    assets = dict(release.assets)
-    expected = {name: digest for name, digest in release.assets if name != "SHA256SUMS"}
-    require(len(sums.entries) == len(expected), f"Invalid SHA256SUMS: {release.tag}")
-    require(
-        sums.entries == expected,
-        f"SHA256SUMS differs from remote assets: {release.tag}",
-    )
-    require(
-        assets["SHA256SUMS"] == sums.digest,
-        f"SHA256SUMS asset digest mismatch: {release.tag}",
-    )
-
-
-def managed_weeks(releases: Iterable[WeeklyRelease]) -> dict[str, WeeklyRelease]:
-    """Coalesce repeated entries without conflating distinct releases."""
-    by_tag = {}
-    for release in releases:
-        if not managed(release):
-            continue
-        if by_tag.setdefault(release.tag, release) != release:
-            raise ValueError(f"Ambiguous weekly: {release.tag}")
-    return by_tag
-
-
-def retention(
-    releases: Iterable[WeeklyRelease], verified_tag: str | None
-) -> list[WeeklyRelease]:
-    """Only the newest verified week can initiate pruning of older complete weeks."""
-    if verified_tag is None:
-        return []
-    by_tag = managed_weeks(releases)
-    if max(by_tag, default=None) != verified_tag:
-        return []
-    ordered = [
-        by_tag[tag] for tag in sorted(by_tag, reverse=True) if complete(by_tag[tag])
-    ]
-    if not ordered or ordered[0].tag != verified_tag:
-        return []
-    return ordered[6:]
+__all__ = [
+    "ARCHES",
+    "FORMATS",
+    "ChecksumManifest",
+    "Package",
+    "ReleaseOwnership",
+    "WeeklyRelease",
+    "check_package",
+    "complete",
+    "delivery",
+    "desktop_version",
+    "expected_packages",
+    "formats_for_target",
+    "legacy_expected_packages",
+    "managed",
+    "managed_weeks",
+    "manifest",
+    "names",
+    "owned",
+    "package_suffix",
+    "previous_tag",
+    "require",
+    "retention",
+    "validate_owner",
+    "verify_assets",
+    "verify_complete",
+    "week",
+]

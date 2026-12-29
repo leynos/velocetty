@@ -98,6 +98,20 @@ def validate_target(
     """Reject a target whose lifecycle, signature disclosure or upload binding is incomplete.
 
     Example: validate_target(tag, portable, digest) rejects a ZIP that failed to launch.
+
+    Parameters
+    ----------
+    tag : str
+        Monday release identifier, for example weekly-2026-12-28.
+    record : TargetEvidence
+        Target lifecycle and signature evidence.
+    uploaded_digest : str | None
+        Digest of the matching upload, or None when absent.
+
+    Raises
+    ------
+    ValueError
+        Evidence fails the delivery, lifecycle or digest policy.
     """
     label = f"{record.platform}-{record.arch}"
     require_delivery(record.platform, record.arch, record.delivery)

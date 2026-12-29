@@ -3,13 +3,10 @@
 import os
 import stat
 import subprocess
-import sys
-import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from artifacts import digest
 from native import (
     PackageMetadataPorts,
     ProcessRunner,
@@ -20,6 +17,8 @@ from native import (
 )
 from policy import require
 from runner_facts import hosted_runner_policy, runner_facts
+from tree_compare import _compare_regular_file, compare_trees
+from trial_io import TrialIO
 
 IMAGE = "quay.io/fedora/fedora:43"
 INSTALL_ROOT = Path("/opt/Hyper")
@@ -60,6 +59,7 @@ class LinuxTrialPorts(NamedTuple):
     paths: LinuxPaths
     sandbox_stat: Callable[[Path], os.stat_result]
     host: "HostContext"
+    io: TrialIO = TrialIO()
 
 
 class HostContext(NamedTuple):
@@ -69,7 +69,38 @@ class HostContext(NamedTuple):
 
 
 def rpm_version(package: Path, arch: str, process: ProcessRunner) -> str:
-    """Check RPM name and architecture before passing a local package to Fedora."""
+    """Read an RPM version after checking its package name and architecture.
+
+    Parameters
+    ----------
+    package : Path
+        Local RPM artifact to inspect without installing it on the host.
+    arch : str
+        Expected RPM architecture label, such as ``x86_64`` or ``aarch64``.
+    process : ProcessRunner
+        Checked process adapter used for the ``rpm -qp`` metadata query.
+
+    Returns
+    -------
+    str
+        Version reported by the package after its name and architecture match.
+
+    Raises
+    ------
+    ValueError
+        If RPM metadata is empty, malformed or identifies another target.
+    subprocess.CalledProcessError
+        If the RPM metadata query exits unsuccessfully.
+    subprocess.TimeoutExpired
+        If the query exceeds the process adapter's timeout.
+    OSError
+        If the RPM executable or package cannot be accessed.
+
+    Examples
+    --------
+    >>> rpm_version(Path("current.rpm"), "x86_64", process)
+    '4.0.0'
+    """
     spec = "%{NAME} %{ARCH} %{VERSION}"
     name, cpu, version = command_output(
         process, "rpm", "-qp", "--qf", spec, package
@@ -93,7 +124,38 @@ def _current_debian_package(dist: Path, arch: str) -> Path:
 
 
 def transaction(request: RpmTransaction, folder: Path, process: ProcessRunner) -> None:
-    """Export only the verified upgraded RPM tree and always destroy Fedora."""
+    """Upgrade RPMs in Fedora and export the verified application tree.
+
+    Parameters
+    ----------
+    request : RpmTransaction
+        Previous and current RPM paths with their expected versions.
+    folder : Path
+        Existing output directory receiving the exported tree as ``Hyper``.
+    process : ProcessRunner
+        Process adapter used for Docker lifecycle, copy and inspection commands.
+
+    Returns
+    -------
+    None
+        The upgraded tree is copied into *folder* after the container reports
+        success. The Fedora container is removed on both success and failure.
+
+    Raises
+    ------
+    ValueError
+        If Docker returns no container ID or the Fedora transaction fails.
+    subprocess.CalledProcessError
+        If a Docker command exits unsuccessfully.
+    subprocess.TimeoutExpired
+        If a Docker command exceeds its timeout.
+    OSError
+        If Docker or one of the RPM artifacts cannot be accessed.
+
+    Examples
+    --------
+    >>> transaction(request, Path("target/rpm"), process)
+    """
     old, new = request.versions
     container = command_output(
         process,
@@ -143,7 +205,9 @@ def _installed(process: ProcessRunner) -> bool:
     )
 
 
-def _verify_sandbox(path: Path, stat_path=os.lstat) -> None:
+def _verify_sandbox(
+    path: Path, stat_path: Callable[[Path], os.stat_result] = os.lstat
+) -> None:
     """Require the installed helper to have the Chromium setuid contract."""
     info = stat_path(path)
     require(stat.S_ISREG(info.st_mode), f"Invalid installed sandbox helper: {path}")
@@ -153,90 +217,6 @@ def _verify_sandbox(path: Path, stat_path=os.lstat) -> None:
     )
 
 
-def _tree_nodes(root: Path) -> dict[Path, Path]:
-    require(not root.is_symlink() and root.is_dir(), f"Invalid package tree: {root}")
-    return {path.relative_to(root): path for path in root.rglob("*")}
-
-
-def _compare_regular_file(
-    relative: Path,
-    left: Path,
-    right: Path,
-    allow_installed_sandbox_mode: bool,
-) -> None:
-    left_mode = stat.S_IMODE(left.lstat().st_mode)
-    right_mode = stat.S_IMODE(right.lstat().st_mode)
-    sandbox_modes = (
-        allow_installed_sandbox_mode
-        and relative == Path("chrome-sandbox")
-        and left_mode in {0o755, 0o4755}
-        and right_mode == 0o4755
-    )
-    require(
-        left_mode == right_mode or sandbox_modes,
-        f"Package file mode differs: {relative}",
-    )
-    require(digest(left) == digest(right), f"Package file bytes differ: {relative}")
-
-
-def _compare_entry(
-    relative: Path,
-    left: Path,
-    right: Path,
-    allow_installed_sandbox_mode: bool,
-) -> None:
-    left_info, right_info = left.lstat(), right.lstat()
-    require(
-        stat.S_IFMT(left_info.st_mode) == stat.S_IFMT(right_info.st_mode),
-        f"Package entry type differs: {relative}",
-    )
-    if stat.S_ISLNK(left_info.st_mode):
-        require(
-            os.readlink(left) == os.readlink(right),
-            f"Package symlink differs: {relative}",
-        )
-        return
-    if stat.S_ISREG(left_info.st_mode):
-        _compare_regular_file(relative, left, right, allow_installed_sandbox_mode)
-        return
-    if stat.S_ISDIR(left_info.st_mode):
-        require(
-            stat.S_IMODE(left_info.st_mode) == stat.S_IMODE(right_info.st_mode),
-            f"Package directory mode differs: {relative}",
-        )
-        return
-    raise ValueError(f"Unsupported package entry type: {relative}")
-
-
-def compare_trees(
-    left: Path, right: Path, *, allow_installed_sandbox_mode: bool = False
-) -> None:
-    """Compare trees; only the portable sandbox may gain the installed setuid bit.
-
-    Debian and RPM metadata install chrome-sandbox root:root as 04755. The
-    portable archive preserves the builder's executable 0755 mode. All bytes,
-    links, other modes and entry types must still match.
-    """
-    left_nodes, right_nodes = _tree_nodes(left), _tree_nodes(right)
-    require(
-        stat.S_IMODE(left.stat().st_mode) == stat.S_IMODE(right.stat().st_mode),
-        "Package root directory modes differ",
-    )
-    if left_nodes.keys() != right_nodes.keys():
-        missing = sorted(str(path) for path in left_nodes.keys() - right_nodes.keys())
-        extra = sorted(str(path) for path in right_nodes.keys() - left_nodes.keys())
-        raise ValueError(
-            f"Package tree entries differ: missing={missing}, extra={extra}"
-        )
-    for relative, left_path in left_nodes.items():
-        _compare_entry(
-            relative,
-            left_path,
-            right_nodes[relative],
-            allow_installed_sandbox_mode,
-        )
-
-
 def _launch_terminal(process: ProcessRunner, root: Path) -> None:
     """Exercise a terminal through the normal sandboxed entry point."""
     run_command(
@@ -244,7 +224,9 @@ def _launch_terminal(process: ProcessRunner, root: Path) -> None:
     )
 
 
-def _launch_payloads(process: ProcessRunner, roots: tuple[Path, ...]) -> None:
+def _swap_helpers_and_launch(
+    process: ProcessRunner, roots: tuple[Path, ...], io: TrialIO
+) -> None:
     """Use the installed helper for byte-identical, user-owned extractions."""
     installed, *exports = roots
     _launch_terminal(process, installed)
@@ -254,7 +236,7 @@ def _launch_payloads(process: ProcessRunner, roots: tuple[Path, ...]) -> None:
         # Docker exports and ordinary tar extraction cannot preserve root
         # ownership. Never grant a new privilege to a user-owned file.
         _compare_regular_file(Path("chrome-sandbox"), helper, installed_helper, True)
-        with tempfile.TemporaryDirectory(dir=root.parent) as backup:
+        with io.workspace(root.parent) as backup:
             saved = helper.rename(Path(backup) / helper.name)
             try:
                 helper.symlink_to(installed_helper)
@@ -270,7 +252,7 @@ def _install_debian_trial(
     ports: LinuxTrialPorts,
 ) -> None:
     root = ports.paths.install_root
-    print("Debian trial: install", file=sys.stderr, flush=True)
+    ports.io.report("Debian trial: install", None)
     process = ports.process
     try:
         run_command(
@@ -282,35 +264,30 @@ def _install_debian_trial(
             "--no-install-recommends",
             package,
         )
-        print("Debian trial: verify", file=sys.stderr, flush=True)
+        ports.io.report("Debian trial: verify", None)
         require(_installed(process), "Debian package did not install")
         _verify_sandbox(root / "chrome-sandbox", ports.sandbox_stat)
         compare_trees(rpm_tree, root)
-        with tempfile.TemporaryDirectory() as folder:
+        with ports.io.workspace(None) as folder:
             portable_root = Path(folder) / "application"
             portable_root.mkdir()
             with extract_package(portable, portable_root, process) as portable_tree:
                 compare_trees(portable_tree, root, allow_installed_sandbox_mode=True)
-                print("Debian trial: check terminal", file=sys.stderr, flush=True)
-                _launch_payloads(process, (root, rpm_tree, portable_tree))
+                ports.io.report("Debian trial: check terminal", None)
+                _swap_helpers_and_launch(
+                    process, (root, rpm_tree, portable_tree), ports.io
+                )
     finally:
-        print("Debian trial: clean up", file=sys.stderr, flush=True)
+        ports.io.report("Debian trial: clean up", None)
         if _installed(process):
             run_command(process, "sudo", "apt-get", "purge", "--yes", "hyper")
     require(not _installed(process), "Debian package remains installed")
     require(not root.exists(), f"Installed application tree remains: {root}")
 
 
-def qualify(
-    previous: Path,
-    current: Path,
-    arch: str,
-    ports: LinuxTrialPorts,
-) -> dict[str, object]:
-    """Upgrade RPM in Fedora, compare Debian/portable trees, and smoke as a user."""
-    hosted_runner_policy(
-        "linux", runner_facts(ports.host.environment, ports.host.system, ports.host.uid)
-    )
+def _inspect_packages(
+    previous: Path, current: Path, arch: str, ports: LinuxTrialPorts
+) -> tuple[str, str, Path, Path]:
     require(not _installed(ports.process), "Existing Hyper Debian package")
     require(not ports.paths.install_root.exists(), "Existing /opt/Hyper tree")
     old = rpm_version(previous, arch, ports.process)
@@ -330,7 +307,67 @@ def qualify(
         portable.is_file() and not portable.is_symlink(),
         f"Missing portable package: {portable}",
     )
-    with tempfile.TemporaryDirectory() as folder:
+    return old, new, deb, portable
+
+
+def qualify(
+    previous: Path,
+    current: Path,
+    arch: str,
+    ports: LinuxTrialPorts,
+) -> dict[str, object]:
+    """Qualify Linux installers and sandboxed launches on a disposable runner.
+
+    Parameters
+    ----------
+    previous : Path
+        Verified previous-week RPM used as the upgrade starting point.
+    current : Path
+        Current-week RPM whose version, signature and installed result are
+        checked.
+    arch : str
+        Native Linux architecture expected in RPM and Debian metadata.
+    ports : LinuxTrialPorts
+        Process, package paths, sandbox stat reader and host identity adapters.
+
+    Returns
+    -------
+    dict[str, object]
+        Trial evidence with previous and current versions, install/removal and
+        upgrade observations, PTY smoke status, and signature disclosure.
+
+    Raises
+    ------
+    ValueError
+        If the runner or package is ineligible, a tree differs, or a required
+        install, removal, sandbox or launch check fails.
+    subprocess.CalledProcessError
+        If Docker, RPM, APT, Xvfb or the terminal smoke command fails.
+    subprocess.TimeoutExpired
+        If a checked host command exceeds its timeout.
+    OSError
+        If a package artifact, installation tree or process cannot be accessed.
+
+    Notes
+    -----
+    The trial requires a fresh GitHub-hosted Linux VM with matching ``RUNNER_OS``,
+    ``GITHUB_ACTIONS=true``, ``CI=true``, ``WEEKLY_INSTALL_TRIAL=true``,
+    ``WEEKLY_RUNNER_ENVIRONMENT=github-hosted`` and GitHub run identity values.
+    It must run as an ordinary user, with Docker, sudo APT, Xvfb and Bun
+    available. Previous/current RPMs, the current Debian package and portable
+    archive must be staged before qualification.
+
+    Examples
+    --------
+    >>> evidence = qualify(previous, current, "x86_64", ports)
+    >>> evidence["pty_smoke"]
+    True
+    """
+    hosted_runner_policy(
+        "linux", runner_facts(ports.host.environment, ports.host.system, ports.host.uid)
+    )
+    old, new, deb, portable = _inspect_packages(previous, current, arch, ports)
+    with ports.io.workspace(None) as folder:
         root = Path(folder)
         transaction(RpmTransaction(previous, current, (old, new)), root, ports.process)
         _install_debian_trial(deb, root / "Hyper", portable, ports)

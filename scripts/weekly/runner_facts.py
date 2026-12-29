@@ -24,7 +24,20 @@ class RunnerFacts:
 
 
 def hosted_runner_policy(system: str, facts: RunnerFacts) -> None:
-    """Reject mismatched CI hosts or privileged Linux sandbox trials."""
+    """Reject mismatched CI hosts or privileged Linux sandbox trials.
+
+    Parameters
+    ----------
+    system : str
+        Native operating system used to interpret the package.
+    facts : RunnerFacts
+        Observed runner identity and workflow flags.
+
+    Raises
+    ------
+    ValueError
+        The host is ineligible for a disposable install trial.
+    """
     require(system in HOST_SYSTEMS, f"Unsupported installer platform: {system}")
     require(facts.host_system == HOST_SYSTEMS[system], "Wrong host operating system")
     require(facts.actions, "Requires GitHub Actions")
@@ -43,7 +56,22 @@ def hosted_runner_policy(system: str, facts: RunnerFacts) -> None:
 def runner_facts(
     environment: Mapping[str, str], host_system: str, uid: int | None
 ) -> RunnerFacts:
-    """For example, an empty job environment provides no run identity."""
+    """For example, an empty job environment provides no run identity.
+
+    Parameters
+    ----------
+    environment : Mapping[str, str]
+        Job variables supplied by the runner.
+    host_system : str
+        Operating system observed on the machine.
+    uid : int | None
+        Effective user identity, absent on Windows.
+
+    Returns
+    -------
+    RunnerFacts
+        Host facts for the disposable runner policy.
+    """
     return RunnerFacts(
         actions=environment.get("GITHUB_ACTIONS", "").lower() == "true",
         hosted=environment.get("WEEKLY_RUNNER_ENVIRONMENT") == "github-hosted",

@@ -25,10 +25,12 @@ CPU = "x86_64"
 
 
 class MacInstallerTests(unittest.TestCase):
-    def test_qualification_uses_explicit_environment_and_host_identity(self):
+    def test_qualification_uses_explicit_environment_and_host_identity(self) -> None:
         calls = []
 
-        def process(command, **options):
+        def process(
+            command: list[str | Path], **options: object
+        ) -> subprocess.CompletedProcess[str]:
             calls.append((command, options))
             return subprocess.CompletedProcess(
                 command, 0, stdout="Status: no signature\n"
@@ -51,13 +53,15 @@ class MacInstallerTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 1)
 
-    def test_installed_version_uses_explicit_week_and_checks_architecture(self):
+    def test_installed_version_uses_explicit_week_and_checks_architecture(self) -> None:
         with TemporaryDirectory() as folder:
             app = Path(folder) / "Hyper.app"
             info = app / "Contents/Info.plist"
             info.parent.mkdir(parents=True)
 
-            def process(command, **options):
+            def process(
+                command: list[str | Path], **options: object
+            ) -> subprocess.CompletedProcess[str]:
                 return subprocess.CompletedProcess(command, 0, stdout="receipt info\n")
 
             ports = mac.MacPorts(
@@ -97,7 +101,7 @@ class MacInstallerTests(unittest.TestCase):
             ):
                 mac.read_back_version(TAG, CPU, ports)
 
-    def test_unsigned_is_distinct_from_unverifiable(self):
+    def test_unsigned_is_distinct_from_unverifiable(self) -> None:
         result = subprocess.CompletedProcess([], 1, "Status: no signature")
         process = lambda *_args, **_kwargs: result
         self.assertEqual(

@@ -33,7 +33,25 @@ HASH = "a" * 64
 
 
 def release(index: int, legacy: bool = False) -> WeeklyRelease:
-    """Index zero is the most recent release, with optional former asset matrix."""
+    """Build a release fixture; index zero is latest and legacy selects ten assets.
+
+    Parameters
+    ----------
+    index : int
+        Number of weeks before the fixed fixture date.
+    legacy : bool, default=False
+        Whether to include the former Windows ARM64 MSI asset.
+
+    Returns
+    -------
+    WeeklyRelease
+        Published automated release with deterministic package digests.
+
+    Raises
+    ------
+    OverflowError
+        If the requested week is outside the supported date range.
+    """
     day = date(2026, 12, 21) - timedelta(weeks=index)
     tag = f"weekly-{day}"
     package_names = legacy_expected_packages(tag) if legacy else expected_packages(tag)
@@ -52,7 +70,14 @@ def release(index: int, legacy: bool = False) -> WeeklyRelease:
     )
 
 
-def matrix():
+def matrix() -> list[Package]:
+    """Create the nine current native package receipts.
+
+    Returns
+    -------
+    list[Package]
+        One successful receipt per package in the current weekly matrix.
+    """
     return [
         Package(name, system, arch, SHA, HASH, True)
         for system in FORMATS
@@ -62,6 +87,18 @@ def matrix():
 
 
 def hosted_environment(runner_os: str) -> dict[str, str]:
+    """Build a representative hosted runner environment for one OS label.
+
+    Parameters
+    ----------
+    runner_os : str
+        GitHub Actions runner label, for example ``Linux`` or ``Windows``.
+
+    Returns
+    -------
+    dict[str, str]
+        Environment values accepted by the weekly runner-facts policy.
+    """
     return {
         "GITHUB_ACTIONS": "true",
         "CI": "true",
@@ -75,6 +112,8 @@ def hosted_environment(runner_os: str) -> dict[str, str]:
 
 
 class Policy(unittest.TestCase):
+    """Specification tests for weekly target, ownership and retention helpers."""
+
     def test_shared_runner_gate_rejects_the_same_environment_mutations(self):
         targets = (
             ("linux", "Linux", "Linux", 1000),
@@ -209,7 +248,23 @@ class Policy(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     week(wrong)
 
-    def shuffled_pages(self, items, rng):
+    def shuffled_pages(
+        self, items: list[WeeklyRelease], rng: random.Random
+    ) -> list[list[WeeklyRelease]]:
+        """Partition a shuffled release sequence into non-empty pages.
+
+        Parameters
+        ----------
+        items : list[WeeklyRelease]
+            Release snapshots to shuffle and partition.
+        rng : random.Random
+            Deterministic random generator used for ordering and page sizes.
+
+        Returns
+        -------
+        list[list[WeeklyRelease]]
+            Pages covering each input release exactly once.
+        """
         order = items.copy()
         rng.shuffle(order)
         pages = []

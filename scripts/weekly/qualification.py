@@ -163,6 +163,23 @@ def installed_version_order(platform: str, version: str) -> tuple[int, ...]:
     """Normalize observed installer versions without placing vendor syntax in policy.
 
     Example: a weekly RPM suffix ending in 20261228 orders after 20261221.
+
+    Parameters
+    ----------
+    platform : str
+        Target operating system in the weekly matrix.
+    version : str
+        Version reported by the installed application or package manager.
+
+    Returns
+    -------
+    tuple[int, ...]
+        Numeric ordering key for comparisons on the same platform.
+
+    Raises
+    ------
+    ValueError
+        The observed version cannot be ordered on this platform.
     """
     if platform == "linux":
         match = re.search(r"(?:^|[.~_-])(\d{8})$", version)
@@ -307,6 +324,27 @@ def validate_qualification(
 
     Example: `validate_qualification(tag, sha, artifacts, evidence)` returns six
     target records or raises `ValueError` before publication can use the evidence.
+
+    Parameters
+    ----------
+    tag : str
+        Monday release identifier, for example weekly-2026-12-28.
+    commit : str
+        Full source revision shared by all target jobs.
+    package_root : Path
+        Directory containing downloaded package artefacts.
+    evidence_root : Path
+        Directory containing the six qualification records.
+
+    Returns
+    -------
+    tuple[TargetEvidence, ...]
+        Verified evidence for all six targets.
+
+    Raises
+    ------
+    ValueError
+        A receipt, digest or target lifecycle fails validation.
     """
     uploaded = _validated_upload_set(package_root, tag, commit)
     paths = _qualification_paths(evidence_root)
@@ -314,7 +352,20 @@ def validate_qualification(
 
 
 def main(arguments: list[str]) -> None:
-    """Validate the weekly package and evidence directories from the CLI."""
+    """Validate the weekly package and evidence directories from the CLI.
+
+    Parameters
+    ----------
+    arguments : list[str]
+        Tag, commit, downloaded package root and evidence directory.
+
+    Raises
+    ------
+    ValueError
+        A receipt or its target binding fails validation.
+    SystemExit
+        The argument count is incorrect.
+    """
     if len(arguments) != 4:
         raise SystemExit(
             "usage: qualification.py <tag> <commit> <package-artifact-root> <evidence-dir>"

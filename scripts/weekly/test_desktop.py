@@ -17,7 +17,9 @@ from policy import names
 from test_policy import SHA, TAG
 
 
-def native_context(system: str, arch: str, process):
+def native_context(
+    system: str, arch: str, process: native.ProcessRunner
+) -> native.NativeContext:
     paths = native.NativePaths(
         Path("cache"),
         Path("dist"),
@@ -172,7 +174,9 @@ class ProcessRecorder:
     calls: list[tuple[tuple, dict]] = field(default_factory=list)
     runner_binary_exists: list[bool] = field(default_factory=list)
 
-    def run(self, command, **options):
+    def run(
+        self, command: list[str | Path], **options: object
+    ) -> subprocess.CompletedProcess[str]:
         self.calls.append((tuple(command), dict(options)))
         if command[0] == "pkgutil":
             write_payload(Path(command[3]), self.system, self.arch)
@@ -248,7 +252,9 @@ def assert_smoke_contract(
 
 
 class DesktopStaging(unittest.TestCase):
-    def test_pkg_msi_and_zip_stage_both_architectures_with_exact_smoke_inputs(self):
+    def test_pkg_msi_and_zip_stage_both_architectures_with_exact_smoke_inputs(
+        self,
+    ) -> None:
         cases = (
             ("macos", "x86_64", ("pkg",)),
             ("macos", "aarch64", ("pkg",)),
@@ -273,7 +279,7 @@ class DesktopStaging(unittest.TestCase):
 
 
 class DesktopPayloadRejections(unittest.TestCase):
-    def assert_zip_rejected(self, arch: str, **payload_options) -> list[tuple]:
+    def assert_zip_rejected(self, arch: str, **payload_options: object) -> list[tuple]:
         with TemporaryDirectory() as folder, chdir(folder):
             write_snapshot_sources("windows", arch)
             payload = Path("payload")
@@ -282,7 +288,9 @@ class DesktopPayloadRejections(unittest.TestCase):
             zip_payload(payload, package)
             calls = []
 
-            def process(command, **options):
+            def process(
+                command: list[str | Path], **options: object
+            ) -> subprocess.CompletedProcess[str]:
                 calls.append((tuple(command), options))
                 raise AssertionError("The zip preflight must not execute a process")
 
@@ -292,7 +300,7 @@ class DesktopPayloadRejections(unittest.TestCase):
                 )
             return [args for args, _ in calls]
 
-    def test_missing_and_malformed_desktop_components_fail_before_launch(self):
+    def test_missing_and_malformed_desktop_components_fail_before_launch(self) -> None:
         for options in (
             {"missing": frozenset({"binary"})},
             {"missing": frozenset({"pty"})},
@@ -308,11 +316,11 @@ class DesktopPayloadRejections(unittest.TestCase):
             with self.subTest(options=options):
                 self.assertEqual(self.assert_zip_rejected("x86_64", **options), [])
 
-    def test_bad_pe_signature_is_rejected_before_launch(self):
+    def test_bad_pe_signature_is_rejected_before_launch(self) -> None:
         calls = self.assert_zip_rejected("aarch64", malformed=frozenset({"binary"}))
         self.assertEqual(calls, [])
 
-    def test_pkg_without_metadata_still_checks_every_packaged_macho(self):
+    def test_pkg_without_metadata_still_checks_every_packaged_macho(self) -> None:
         system = "macos"
         arch = "aarch64"
         with TemporaryDirectory() as folder, chdir(folder):
@@ -330,7 +338,9 @@ class DesktopPayloadRejections(unittest.TestCase):
                     payload, native.InstallerMetadata(None), app
                 )
 
-    def test_native_header_decoding_covers_macos_and_windows_architectures(self):
+    def test_native_header_decoding_covers_macos_and_windows_architectures(
+        self,
+    ) -> None:
         with TemporaryDirectory() as folder:
             path = Path(folder, "binary")
             for system in ("macos", "windows"):
@@ -344,7 +354,7 @@ class DesktopPayloadRejections(unittest.TestCase):
 
 
 class DesktopCommandFailures(unittest.TestCase):
-    def test_failed_msi_smoke_does_not_write_receipts(self):
+    def test_failed_msi_smoke_does_not_write_receipts(self) -> None:
         system = "windows"
         arch = "x86_64"
         with TemporaryDirectory() as folder, chdir(folder):
@@ -352,7 +362,9 @@ class DesktopCommandFailures(unittest.TestCase):
             create_sources(system, arch)
             calls = []
 
-            def process(*args, **kwargs):
+            def process(
+                *args: object, **kwargs: object
+            ) -> subprocess.CompletedProcess[str]:
                 command = args[0]
                 calls.append((tuple(command), kwargs))
                 if command[0] == "msiexec":

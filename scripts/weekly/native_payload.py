@@ -10,13 +10,45 @@ from policy import require
 
 
 def require_file(path: Path, permission: int) -> None:
-    """Reject directories and inaccessible payload files before launching Electron."""
+    """Require an accessible file; ``require_file(binary, os.X_OK)`` checks a launcher.
+
+    Parameters
+    ----------
+    path, permission : Path, int
+        File path and access mask passed to :func:`os.access`.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError
+        If the path is not a file or lacks permission.
+
+    """
     if not path.is_file() or not os.access(path, permission):
         raise ValueError(f"Missing or inaccessible Linux file: {path}")
 
 
 def verify_launcher(entry: Path) -> None:
-    """Check the native launcher and the modules loaded only on WSLg."""
+    """Check WSLg helpers; ``verify_launcher(entry)`` validates files beside the Linux launcher.
+
+    Parameters
+    ----------
+    entry : Path
+        Packaged ``hyper`` launcher path.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError, OSError
+        If a helper is missing, differs from the launcher or cannot be read.
+
+    """
     helpers = entry.parent / "resources/bin"
     for name in ("hyper-launch", "hyper-start.mjs", "hyper-ozone.mjs"):
         require_file(helpers / name, os.R_OK)
@@ -26,7 +58,23 @@ def verify_launcher(entry: Path) -> None:
 
 
 def linux_runtime(entry: Path) -> Path:
-    """Find the ELF behind hyper. A WSLg launcher must match its packaged copy."""
+    """Resolve the ELF; ``linux_runtime(entry)`` follows a WSLg wrapper to its packaged runtime.
+
+    Parameters
+    ----------
+    entry : Path
+        Packaged Linux application entry point.
+
+    Returns
+    -------
+    Path
+
+    Raises
+    ------
+    ValueError, OSError
+        If a file is not executable or the WSLg launcher does not match.
+
+    """
     require_file(entry, os.X_OK)
     runtime = entry.with_name("hyper-electron")
     if not runtime.exists():
@@ -37,14 +85,46 @@ def linux_runtime(entry: Path) -> Path:
 
 
 def check_architectures(paths: list[Path], system: str, arch: str) -> None:
-    """Check the runtime, PTY and helper executables against the same target."""
+    """Check every binary; ``check_architectures(paths, system, arch)`` enforces one target.
+
+    Parameters
+    ----------
+    paths, system, arch : list[Path], str, str
+        Native files, target platform and expected architecture.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError, OSError
+        If a file is invalid, has the wrong architecture or cannot be read.
+
+    """
     for path in paths:
         if architecture(path, system) != arch:
             raise ValueError(f"Wrong architecture in {path}")
 
 
 def native_payloads(root: Path, system: str) -> list[Path]:
-    """Find packaged native helpers and libraries outside inactive prebuilds."""
+    """Find native files; ``native_payloads(root, "linux")`` returns sorted ELF paths.
+
+    Parameters
+    ----------
+    root, system : Path, str
+        Extracted package root and platform signature to scan.
+
+    Returns
+    -------
+    list[Path]
+
+    Raises
+    ------
+    KeyError, OSError
+        If ``system`` is unsupported or a candidate cannot be read.
+
+    """
     return sorted(
         (
             path
@@ -58,7 +138,23 @@ def native_payloads(root: Path, system: str) -> list[Path]:
 
 
 def require_linux_sandbox(root: Path) -> Path:
-    """Require the Chromium sandbox helper that Linux packaging promises to ship."""
+    """Find the helper; ``require_linux_sandbox(root)`` returns Chromium's sandbox binary.
+
+    Parameters
+    ----------
+    root : Path
+        Extracted Linux package root.
+
+    Returns
+    -------
+    Path
+
+    Raises
+    ------
+    ValueError, OSError
+        If the package lacks one valid helper or it cannot be read.
+
+    """
     helpers = sorted(root.rglob("chrome-sandbox"), key=str)
     if len(helpers) != 1 or not has_native_header(helpers[0], "linux"):
         raise ValueError("Missing or invalid packaged Chromium sandbox helper")
@@ -66,7 +162,23 @@ def require_linux_sandbox(root: Path) -> Path:
 
 
 def verify_snapshots(binary: Path, context: "NativeContext") -> None:
-    """Compare both packaged blobs with this native job's intended inputs."""
+    """Check V8 blobs; ``verify_snapshots(binary, context)`` validates both snapshots.
+
+    Parameters
+    ----------
+    binary, context : Path, NativeContext
+        Application executable and target snapshot input paths.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    KeyError, ValueError, OSError
+        If target mapping or source and installed snapshot checks fail.
+
+    """
     target = {"x86_64": "x64", "aarch64": "arm64"}[context.arch]
     source = context.paths.cache / target
     folder = binary.parent
@@ -86,7 +198,23 @@ def verify_snapshots(binary: Path, context: "NativeContext") -> None:
 
 
 def verify_blob(source: Path, installed: Path) -> None:
-    """A missing, empty or stale snapshot cannot qualify a package."""
+    """Compare blobs; ``verify_blob(source, installed)`` accepts equal snapshots.
+
+    Parameters
+    ----------
+    source, installed : Path
+        Intended snapshot and packaged copy.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError, OSError
+        If a file is missing, empty, mismatched or unreadable.
+
+    """
     if not source.is_file() or not installed.is_file():
         raise ValueError(f"Missing snapshot: {source} or {installed}")
     if not source.stat().st_size or digest(source) != digest(installed):
@@ -94,7 +222,23 @@ def verify_blob(source: Path, installed: Path) -> None:
 
 
 def packaged_binary(root: Path, system: str) -> Path:
-    """Find the single launch entry while excluding the separate CLI helper."""
+    """Find the app entry; ``packaged_binary(root, "windows")`` returns ``Hyper.exe``.
+
+    Parameters
+    ----------
+    root, system : Path, str
+        Package root and platform selecting the executable name.
+
+    Returns
+    -------
+    Path
+
+    Raises
+    ------
+    KeyError, ValueError
+        If the platform is unsupported or the entry is not unique.
+
+    """
     executable = {"linux": "hyper", "windows": "Hyper.exe", "macos": "Hyper"}[system]
     candidates = [
         path
@@ -107,7 +251,23 @@ def packaged_binary(root: Path, system: str) -> Path:
 
 
 def required_node_binaries(root: Path, system: str) -> list[Path]:
-    """Require the PTY and Bun even when their headers cannot be identified."""
+    """Find PTY and Bun files; Linux uses the ``bun`` executable name.
+
+    Parameters
+    ----------
+    root, system : Path, str
+        Package root and target platform; Windows uses ``bun.exe``.
+
+    Returns
+    -------
+    list[Path]
+
+    Raises
+    ------
+    ValueError
+        If the package lacks a PTY module or Bun executable.
+
+    """
     modules = [path for path in root.rglob("*.node") if "prebuilds" not in path.parts]
     helper_name = "bun.exe" if system == "windows" else "bun"
     helpers = list(root.rglob(helper_name))
@@ -122,7 +282,23 @@ def required_node_binaries(root: Path, system: str) -> list[Path]:
 def resolve_runtime(
     root: Path, binary: Path, system: str, payloads: list[Path]
 ) -> Path:
-    """Resolve the Linux wrapper only after confirming the sandbox is in the scan."""
+    """Resolve Linux's ELF; other platforms return the supplied ``binary``.
+
+    Parameters
+    ----------
+    root, binary, system, payloads : Path, Path, str, list[Path]
+        Package root, app entry, target platform and discovered native files.
+
+    Returns
+    -------
+    Path
+
+    Raises
+    ------
+    ValueError, OSError
+        If Linux's sandbox is missing, invalid or cannot be read.
+
+    """
     if system != "linux":
         return binary
     if require_linux_sandbox(root) not in payloads:
@@ -131,7 +307,26 @@ def resolve_runtime(
 
 
 def verify_native_payload(root: Path, binary: Path, system: str, arch: str) -> None:
-    """Check helper completeness, Linux sandbox presence and native headers."""
+    """Check helpers; ``verify_native_payload`` enforces target architecture.
+
+    Parameters
+    ----------
+    root, binary : Path
+        Extracted package root and application entry point.
+    system, arch : str
+        Target platform and canonical architecture.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError, KeyError, OSError
+        If payload is incomplete, mismatched, unreadable or uses an unsupported
+        platform.
+
+    """
     required = required_node_binaries(root, system)
     payloads = native_payloads(root, system)
     runtime = resolve_runtime(root, binary, system, payloads)
@@ -140,7 +335,23 @@ def verify_native_payload(root: Path, binary: Path, system: str, arch: str) -> N
 
 
 def check_installer_target(metadata: InstallerMetadata, arch: str) -> None:
-    """Reject installer metadata that disagrees with the requested architecture."""
+    """Check declarations; ``None`` metadata is accepted when a format omits it.
+
+    Parameters
+    ----------
+    metadata, arch : InstallerMetadata, str
+        Installer architecture declarations and expected canonical target.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError
+        If a present declaration excludes ``arch``.
+
+    """
     declared = metadata.declared_architectures
     if declared is not None and arch not in declared:
         raise ValueError(f"Wrong installer architecture: {sorted(declared)} not {arch}")
@@ -151,7 +362,25 @@ def verify_package_contents(
     metadata: InstallerMetadata,
     context: "NativeContext",
 ) -> Path:
-    """Validate extracted payloads, metadata, sandbox and snapshots without launching."""
+    """Check contents; ``verify_package_contents`` returns the verified executable.
+
+    Parameters
+    ----------
+    root, metadata : Path, InstallerMetadata
+        Extracted package root and installer architecture declarations, if present.
+    context : NativeContext
+        Target platform, architecture and snapshot input paths.
+
+    Returns
+    -------
+    Path
+
+    Raises
+    ------
+    ValueError, KeyError, OSError
+        If metadata, payload or snapshots fail validation or cannot be read.
+
+    """
     system, arch = context.system, context.arch
     check_installer_target(metadata, arch)
     binary = packaged_binary(root, system)
