@@ -686,7 +686,10 @@ exercise without Electron or a real clock.
 resolved path. No shell interprets the paths. Verbose launches and launches on
 other platforms use the injected `spawn` port. Verbose mode forwards both
 output streams. `test/unit/cli-launch.test.ts` supplies process ports to test
-these choices and runs the production adapter with a controlled child.
+these choices and runs the production adapter with a controlled child. The
+tests invoke `main` with existing directories. They cannot verify native Launch
+Services delivery because CI does not register the packaged app as the handler
+for its bundle identifier.
 
 ### Plugin loading
 

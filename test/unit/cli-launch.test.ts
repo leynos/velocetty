@@ -1,4 +1,8 @@
 /** @file Verify launch selection, argument boundaries and failures without opening the app. */
+import {mkdtempSync, mkdirSync, rmSync} from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {main} from '../../cli/main';
 import {PassThrough} from 'node:stream';
 import type {SpawnOptions} from 'node:child_process';
 import fc from 'fast-check';
@@ -184,4 +188,39 @@ test('Launch Services argument selection excludes verbose and other platform lau
   expect(macOpenArguments('darwin', true, ['/a'])).toBeUndefined();
   expect(macOpenArguments('linux', false, ['/a'])).toBeUndefined();
   expect(macOpenArguments('win32', false, [])).toBeUndefined();
+});
+
+test('the CLI parser passes resolved literal directories to Launch Services', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cli-launch-'));
+  try {
+    const directories = ['space here', 'a,b', "a'b", '$literal'].map((name) => path.join(root, name));
+    for (const directory of directories) mkdirSync(directory);
+    const calls: string[][] = [];
+    const ports = launchPorts({
+      executeFile: async (file, args) => {
+        calls.push([file, ...args]);
+        return {stdout: '', stderr: ''};
+      }
+    });
+    await main(['bun', 'hyper', ...directories], {platform: 'darwin', ports});
+    expect(calls).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', ...directories]]);
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+test('the verbose CLI forwards both output streams and rejects a failing exit', async () => {
+  const {child, stdout, stderr} = childProcessDouble();
+  const messages: string[] = [];
+  const ports = launchPorts({
+    spawn: () => child,
+    log: (text) => messages.push('out ' + text),
+    error: (text) => messages.push('err ' + text)
+  });
+  const launched = main(['bun', 'hyper', '--verbose', '.'], {platform: 'darwin', ports});
+  stdout.write('ready');
+  stderr.write('failure');
+  child.exit(2);
+  await expect(launched).rejects.toThrow();
+  expect(messages).toEqual(['out ready', 'err failure']);
 });

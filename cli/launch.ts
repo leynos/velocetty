@@ -1,4 +1,9 @@
-/** @file Select and run the process used to open the application. */
+/**
+ * @file Select and run the process that opens the application.
+ * Ordinary macOS launches use Launch Services through /usr/bin/open.
+ * Verbose launches and other platforms use direct execution. LaunchPorts
+ * lets CLI tests exercise both paths without starting the application.
+ */
 import {execFile, type ChildProcess, type SpawnOptions} from 'node:child_process';
 import type {Readable} from 'node:stream';
 import {promisify} from 'node:util';

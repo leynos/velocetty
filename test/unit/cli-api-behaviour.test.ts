@@ -594,7 +594,7 @@ test.each([
 });
 
 test('the not-found path names the Velocetty creation path', () => {
-  const cliIndexSource = readFileSync(path.join(CLI_DIRECTORY, 'index.ts'), 'utf8');
+  const cliIndexSource = readFileSync(path.join(CLI_DIRECTORY, 'main.ts'), 'utf8');
   const expectedPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
