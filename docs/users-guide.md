@@ -260,6 +260,26 @@ editor.
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.
 
+### Passing arguments to the shell
+
+Set `shellArgs` inside `config` in `config.json5`. Each string is one argument.
+For example, to start a Bash login shell through Windows Subsystem for Linux
+(WSL), use these settings:
+
+```json5
+{
+  config: {
+    shell: 'wsl.exe',
+    shellArgs: ['bash', '-l'],
+  },
+}
+```
+
+Use `shellArgs: []` to start the shell without arguments. Omitting `shellArgs`
+inherits the default `['--login']`. A profile's own list replaces the entire
+base list, including when the profile specifies an empty list. Restart
+Velocetty after changing the launch settings.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the
