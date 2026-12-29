@@ -9,17 +9,16 @@ import type {Evidence} from './evidence';
 import {observe, verdict, type Readers, type Step} from './observation';
 import {alternateBytes, fixtureDigest, primaryBytes, returnBytes} from './oracle';
 import {createReport} from './report';
-import {beginSplitter, type FittedGrid} from './splitter';
+import {beginSplitter, prepareSplitter, releasedFit, type FittedGrid} from './splitter';
 
 type Ports = {readers: Readers; evidence: Evidence; webGLRendererMaxContexts: number};
 type RecordStep = (step: Step) => Promise<void>;
 type Sequence = {
-  page: Page;
+  measure: (columns: number, stage: string) => Promise<FittedGrid | undefined>;
   record: RecordStep;
   cycle: number;
   expectedWrites: number;
   phase: Step['phase'];
-  move?: (columns: number) => Promise<FittedGrid>;
 };
 const widths = [
   ['original', 12],
@@ -29,12 +28,13 @@ const widths = [
 ] as const;
 
 async function widthCycle(sequence: Sequence, buffer: 'primary' | 'alternate') {
-  const {page, cycle, expectedWrites, phase, move, record} = sequence;
+  const {cycle, expectedWrites, phase, measure, record} = sequence;
+  let fit: FittedGrid | undefined;
   for (const [stage, columns] of widths) {
-    if (!move && stage !== 'original') await resize(page, columns);
-    const fit = await move?.(columns);
+    fit = await measure(columns, stage);
     await record({id: `${buffer}-${stage}`, phase, cycle, expectedWrites, fit});
   }
+  return fit;
 }
 
 async function traceBuffer(sequence: Sequence, buffer: 'primary' | 'alternate', retained: number) {
@@ -50,7 +50,15 @@ async function freshCycle(page: Page, record: RecordStep, cycle: number, cycles:
   await resetBuffer(page);
   const primary = await writeBytes(page, primaryBytes, schedule);
   await selectPrefix(page);
-  const sequence: Sequence = {page, record, cycle, expectedWrites: primary, phase: 'fresh'};
+  const sequence: Sequence = {
+    measure: async (columns, stage): Promise<undefined> => {
+      if (stage !== 'original') await resize(page, columns);
+    },
+    record,
+    cycle,
+    expectedWrites: primary,
+    phase: 'fresh'
+  };
   await traceBuffer(sequence, 'primary', retained);
   const alternate = primary + (await writeBytes(page, alternateBytes, schedule));
   await traceBuffer({...sequence, expectedWrites: alternate}, 'alternate', retained);
@@ -59,27 +67,64 @@ async function freshCycle(page: Page, record: RecordStep, cycle: number, cycles:
   return expectedWrites;
 }
 
-async function splitterCycle(page: Page, record: RecordStep, expectedWrites: number) {
-  const drag = await beginSplitter(page);
+type SplitterPorts = {
+  begin: () => ReturnType<typeof beginSplitter>;
+  releasedFit: () => Promise<FittedGrid>;
+  selectPrefix: () => Promise<void>;
+  record: RecordStep;
+  write: (bytes: Uint8Array) => Promise<number>;
+};
+
+async function dragBuffer(ports: SplitterPorts, buffer: 'primary' | 'alternate', expectedWrites: number) {
+  const drag = await ports.begin();
+  let heldFit: FittedGrid | undefined;
   try {
-    await drag.move(12);
-    await selectPrefix(page);
-    const sequence: Sequence = {page, record, cycle: 0, expectedWrites, phase: 'splitter', move: drag.move};
-    await widthCycle(sequence, 'primary');
-    const alternate = expectedWrites + (await writeBytes(page, alternateBytes));
-    await widthCycle({...sequence, expectedWrites: alternate}, 'alternate');
-    const returned = alternate + (await writeBytes(page, returnBytes));
-    await record({
-      id: 'primary-returned',
-      phase: 'splitter',
-      cycle: 0,
-      expectedWrites: returned,
-      fit: await drag.move(12)
-    });
-    return drag.before;
+    if (buffer === 'primary') {
+      await drag.move(12);
+      await ports.selectPrefix();
+    }
+    heldFit = await widthCycle(
+      {record: ports.record, cycle: 0, expectedWrites, phase: 'splitter', measure: drag.move},
+      buffer
+    );
   } finally {
     await drag.release();
   }
+  if (!heldFit) throw new Error('Missing fitted grid before release');
+  const fit = await ports.releasedFit();
+  await ports.record({phase: 'released', id: `${buffer}-restored`, cycle: 0, expectedWrites, heldFit, fit});
+  return heldFit;
+}
+
+/** Example: splitterCycle checks each release before the next buffer switch can hide a discrepancy. */
+export async function splitterCycle(ports: SplitterPorts, expectedWrites: number) {
+  await dragBuffer(ports, 'primary', expectedWrites);
+  const alternate = expectedWrites + (await ports.write(alternateBytes));
+  const heldFit = await dragBuffer(ports, 'alternate', alternate);
+  const returned = alternate + (await ports.write(returnBytes));
+  await ports.record({
+    id: 'primary-returned',
+    phase: 'released',
+    cycle: 0,
+    expectedWrites: returned,
+    heldFit,
+    fit: await ports.releasedFit()
+  });
+}
+
+async function runSplitter(page: Page, record: RecordStep, expectedWrites: number) {
+  const before = await prepareSplitter(page);
+  await splitterCycle(
+    {
+      begin: () => beginSplitter(page),
+      releasedFit: () => releasedFit(page),
+      selectPrefix: () => selectPrefix(page),
+      write: (bytes) => writeBytes(page, bytes),
+      record
+    },
+    expectedWrites
+  );
+  return before;
 }
 
 /** Example: runReflow(probe,ports) checks all observations before marking the replay complete. */
@@ -105,7 +150,7 @@ export async function runReflow(probe: Probe, {readers, evidence, webGLRendererM
   };
   let expectedWrites = 0;
   for (let cycle = 0; cycle < cycles; cycle++) expectedWrites = await freshCycle(page, record, cycle, cycles);
-  const before = await splitterCycle(page, record, expectedWrites).catch(async (error: unknown) => {
+  const before = await runSplitter(page, record, expectedWrites).catch(async (error: unknown) => {
     if (!mismatch) await report.splitterFailed(error);
     throw error;
   });

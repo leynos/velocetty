@@ -49,12 +49,22 @@ async function waitForPane(page: Page, phase: string) {
   await boundFit(phase, () => waitForFit(page, defaultPtyTimeouts.fitDebounceMs));
 }
 
-async function beginDrag(page: Page) {
+/** Example: prepareSplitter(page) creates one split for both buffer gestures. */
+export async function prepareSplitter(page: Page) {
   await page.keyboard.press('Control+Shift+D');
   await page.locator(divider).waitFor({state: 'attached', timeout: 10_000});
   await page.locator(`${originalPane} textarea.xterm-helper-textarea`).focus();
   await waitForPane(page, 'before drag');
-  const before = await readFit(page);
+  return readFit(page);
+}
+
+/** Example: releasedFit(page) waits for the release handler and measures without moving the divider. */
+export async function releasedFit(page: Page) {
+  await waitForPane(page, 'after release');
+  return readFit(page);
+}
+
+async function beginDrag(page: Page) {
   const handle = await page.locator(divider).evaluateHandle((element) => {
     if (element.getAttribute('aria-orientation') !== 'vertical') throw new Error('Expected a vertical divider');
     const box = element.getBoundingClientRect();
@@ -72,12 +82,12 @@ async function beginDrag(page: Page) {
     element.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, buttons: 1, clientX: x, clientY: box.y}));
     return {x, controller};
   });
-  return {before, handle};
+  return handle;
 }
 
-/** Example: beginSplitter(page) holds the same divider until release(), including the alternate buffer. */
+/** Example: beginSplitter(page) grabs the existing divider for one buffer's width cycle. */
 export async function beginSplitter(page: Page) {
-  const {before, handle} = await beginDrag(page);
+  const handle = await beginDrag(page);
   let x = await handle.evaluate((drag) => drag.x);
   const move = async (columns: number) => {
     let fit = await readFit(page);
@@ -102,5 +112,5 @@ export async function beginSplitter(page: Page) {
       await handle.dispose();
     }
   };
-  return {before, move, release};
+  return {move, release};
 }

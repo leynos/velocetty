@@ -2,7 +2,7 @@
 
 The #348 replay checks CJK wide cells at the right margin, a combining mark and
 explicit paragraphs. It compares both buffers across 12, 9, 16 and 12 columns
-at six rows. It repeats the cycle on both buffers while holding a splitter.
+at six rows. It repeats the cycle with a separate divider drag for each buffer.
 
 ## Running the probe
 
@@ -43,11 +43,12 @@ observation separately from text reflow.
   the input bytes. During the final cycle, each buffer also undergoes nine
   further `retained` cycles of four widths without resets or writes. These 72
   checks expose cumulative changes that a fresh fixture could hide.
-- The final `splitter` phase reuses the primary buffer, replays the alternate
-  and return portions of the input, and adds nine checks in both modes.
+- The `splitter` phase checks each buffer at four widths while the divider is
+  held. The `released` phase adds a settled check after each drag and a final
+  check after returning from the alternate screen to the primary buffer.
 
-The short run saves a screenshot for each of its 18 checkpoints. Stress mode
-checks 171 checkpoints and saves screenshots on failure. The file name records
+The short run saves a screenshot for each of its 20 checkpoints. Stress mode
+checks 173 checkpoints and saves screenshots on failure. The file name records
 the zero-based cycle, phase and checkpoint.
 
 `report.json` records the build, input digest, observed renderer and terminal
@@ -65,13 +66,18 @@ scrollback according to the checkpoint. The unit tests demonstrate failures for
 corrupted text, broken continuations and spurious output.
 
 A split can change geometry before any drag. The probe refocuses the original
-pane, waits for the fit to settle and records `beforeDrag`. It holds the
-divider through both cycles, checking the requested width and the mounted fit
-add-on's grid proposal against the terminal and PTY. Each sample includes the
-measured pane dimensions. The drag uses the production handler without calling
-the terminal resize method directly. The Xvfb divider can have a zero-height
-hit target. The probe dispatches synthetic mouse events and ignores unpressed
-pointer movement during capture. Physical hit testing remains unqualified.
+pane, waits for the fit to settle and records `beforeDrag`. Each drag checks
+the requested width and the mounted fit add-on's proposal against the terminal
+and PTY. After mouseup, the probe waits for quiet geometry and reads a fresh
+proposal without moving the divider. It checks the restored 12 columns and
+retained row count, then repeats the content and placement checks before
+switching buffers. Each released sample includes the held and settled fits.
+Earlier reports with 18 or 171 checkpoints covered only the held gesture.
+
+The drag uses the production handler without calling the terminal resize method
+directly. The Xvfb divider can have a zero-height hit target. The probe
+dispatches synthetic mouse events and ignores unpressed pointer movement during
+capture. Physical hit testing remains unqualified.
 
 Each fit wait and PTY size wait has a ten-second limit. A failed PTY wait
 records `pty-failed`, the expected size, last observed size, notification log,

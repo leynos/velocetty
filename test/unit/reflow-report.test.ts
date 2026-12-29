@@ -110,3 +110,39 @@ test('only the exact active final-line loss is a known gap', async () => {
   await persistControl(evidence, identity, after, after);
   expect(reports.map((r) => r.status)).toEqual(['known-baseline-gap', 'changed-baseline', 'changed-baseline']);
 });
+
+const fit = {columns: 12, rows: 20, paneHeight: 400, paneWidth: 120, cellWidth: 10};
+const released: Step = {...step, id: 'primary-restored', phase: 'released', heldFit: fit, fit};
+
+async function releasedPrimary() {
+  const ports = readers('20 12');
+  const state = await ports.snapshot();
+  return observe({...ports, snapshot: async () => ({...state, rows: 20, cursor: [8, 7], scrollback: 0})});
+}
+
+test('release rejects row drift even when the terminal, fit and PTY agree', async () => {
+  const sample = await releasedPrimary();
+  expect(verdict(released, sample, 'canvas')).toEqual([]);
+  const changed = {...released, heldFit: {...fit, rows: 21}};
+  expect(verdict(changed, sample, 'canvas')).toEqual(['row count changed on release']);
+  const missing: Step = {...step, id: 'primary-restored', phase: 'released', fit};
+  expect(verdict(missing, sample, 'canvas')).toEqual(['missing release geometry']);
+});
+
+test('a release-only mismatch preserves the sentinel, placement and size findings', async () => {
+  const {report, reports, images} = recording();
+  const {state, ...sample} = await releasedPrimary();
+  const altered = {
+    ...sample,
+    ptySize: '20 9',
+    state: {...state, lines: state.lines.slice(0, -1), cursor: [8, 5], scrollback: 2}
+  };
+  const differences = verdict(released, altered, 'canvas');
+  expect(differences).toEqual(['logical lines', 'PTY size notification', 'cursor', 'scrollback']);
+  await report.persist(released, altered, differences);
+  expect(reports[0]).toMatchObject({
+    status: 'mismatch',
+    samples: [{phase: 'released', fit, heldFit: fit, differences}]
+  });
+  expect(images).toEqual(['00-released-primary-restored.png']);
+});

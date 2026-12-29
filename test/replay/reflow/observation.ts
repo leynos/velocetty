@@ -59,7 +59,8 @@ export type Step = Readonly<{
   id: Checkpoint;
   cycle: number;
   expectedWrites: number;
-  phase: 'fresh' | 'retained' | 'splitter';
+  phase: 'fresh' | 'retained' | 'splitter' | 'released';
+  heldFit?: FittedGrid;
   fit?: FittedGrid;
 }>;
 
@@ -74,6 +75,10 @@ export function verdict(step: Step, sample: Observation, actual: Probe['actual']
     lastPtySize: ptySize ?? ''
   };
   const differences = compareReflow(step.id, frame, step.expectedWrites, step.fit);
+  if (step.phase === 'released') {
+    if (!step.heldFit || !step.fit) differences.push('missing release geometry');
+    else if (step.heldFit.rows !== step.fit.rows) differences.push('row count changed on release');
+  }
   if (ptyError) differences.push(ptyError);
   if (renderer !== actual) differences.push(`Renderer changed from ${actual} to ${renderer}`);
   return differences;
