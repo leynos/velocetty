@@ -2370,11 +2370,20 @@ In `test/replay/scrolling-region/oracle.ts`, `buildScrollingRegionTrace` models
 row movement, `traceDigest` fingerprints input bytes, `stressChunks` splits
 writes and `compareFrame` checks the resulting state. The manual gate uses
 `launch.ts` to own Electron and its isolated profile. The driver in `runner.ts`
-sends bytes through `channel.ts` and waits up to ten seconds for the terminal
-to parse and paint the readiness marker. The cycle in `verdict.ts` uses
-`checkpoint.ts` for cell and scrollback comparisons and `pixels.ts` for guard
-measurements. In `evidence.ts`, `writeCycle` saves `observations.json` for each
-cycle before `writeEvidenceOrThrowMismatch` saves available pictures and raises
+calls `delivery.deliver`. In `delivery.ts`, `createDelivery` builds the
+`Delivery` adapter around the `PtyChannel` from `channel.ts`. It sends PTY
+bytes and waits for the terminal to parse them. The driver allows ten seconds
+for the readiness marker to appear.
+
+In `report.ts`, `runReport` coordinates the cycles, writes their evidence and
+assembles the report for the identified build. At each checkpoint,
+`attributeDifferences` in `attributes.ts` compares cell attributes with the
+expected state. In `pixel-capture.ts`, `pixelCapture` supplies the
+`PixelCapture` adapter that captures the terminal screen and decodes PNG pixels
+for the guard measurements. The cycle in `verdict.ts` uses `checkpoint.ts` for
+cell and scrollback comparisons and `pixels.ts` for guard measurements. In
+`evidence.ts`, `writeCycle` saves `observations.json` for each cycle before
+`writeEvidenceOrThrowMismatch` saves available pictures and raises
 `ReplayMismatch` for an observed discrepancy. The `failureReport` function
 records this as `unclassified_mismatch`. A failed observation with no
 independent discrepancy remains an infrastructure failure. Inspect the cycle
