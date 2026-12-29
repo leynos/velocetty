@@ -49,12 +49,26 @@ class Snapshots(unittest.TestCase):
             system, cpu, Runner("a" * 40, cpu), paths, never_process
         )
         verify_snapshots(binary, native_context)
-        (folder / context_name).write_bytes(b"other runtime")
+        for name in (context_name, "snapshot_blob.bin"):
+            with self.subTest(blob=name):
+                self.check_invalid_blob(
+                    binary, native_context, expected / name, folder / name
+                )
+
+    def check_invalid_blob(self, binary, context, source, installed):
+        original = source.read_bytes()
+        installed.write_bytes(b"other runtime")
         with self.assertRaisesRegex(ValueError, "snapshot"):
-            verify_snapshots(binary, native_context)
-        (folder / context_name).unlink()
+            verify_snapshots(binary, context)
+        installed.unlink()
         with self.assertRaisesRegex(ValueError, "snapshot"):
-            verify_snapshots(binary, native_context)
+            verify_snapshots(binary, context)
+        for path in (source, installed):
+            path.write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "snapshot"):
+            verify_snapshots(binary, context)
+        for path in (source, installed):
+            path.write_bytes(original)
 
 
 def never_process(*args, **kwargs):

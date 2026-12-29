@@ -272,7 +272,7 @@ def _verify_installed(
 
 def _msiexec(runner: Runner, mode: str, value: Path | str, log: Path) -> None:
     runner(
-        ["msiexec.exe", mode, str(value), "/qn", "/norestart", "/L*v", str(log)],
+        ["msiexec.exe", mode, str(value), "/qn", "/norestart", "/Le!", str(log)],
         check=True,
         timeout=INSTALL_TIMEOUT,
     )
@@ -292,44 +292,40 @@ def _remove_installed_products(
             )
 
 
-def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, str, Path]:
-    with tempfile.TemporaryDirectory(prefix="velocetty-weekly-msi-") as temporary:
-        log_dir = Path(temporary)
-        try:
-            previous = packages.previous
-            current = packages.current
-            print("MSI trial: install previous", file=sys.stderr, flush=True)
-            _msiexec(
-                runner, "/i", packages.previous_path, log_dir / "install-previous.log"
-            )
-            print("MSI trial: verify previous", file=sys.stderr, flush=True)
-            upgraded_from, _ = _verify_installed(previous, packages.arch, runner)
-            print("MSI trial: upgrade", file=sys.stderr, flush=True)
-            _msiexec(
-                runner, "/i", packages.current_path, log_dir / "upgrade-current.log"
-            )
-            print("MSI trial: verify upgrade", file=sys.stderr, flush=True)
-            version, executable = _verify_installed(current, packages.arch, runner)
-            _require(
-                not _installed_product(previous, runner).installed,
-                "MSI upgrade left the previous ProductCode installed",
-            )
-            _require(
-                _version(version) > _version(upgraded_from),
-                "Installed current MSI is not newer than the previous version",
-            )
-            print("MSI trial: check terminal", file=sys.stderr, flush=True)
-            runner(
-                ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
-                check=True,
-                timeout=INSTALL_TIMEOUT,
-            )
-            return upgraded_from, version, executable
-        finally:
-            print("MSI trial: clean up", file=sys.stderr, flush=True)
-            _remove_installed_products(
-                (packages.current, packages.previous), runner, log_dir
-            )
+def _run_upgrade(
+    packages: PackagePair, runner: Runner, log_dir: Path
+) -> tuple[str, str, Path]:
+    try:
+        previous = packages.previous
+        current = packages.current
+        print("MSI trial: install previous", file=sys.stderr, flush=True)
+        _msiexec(runner, "/i", packages.previous_path, log_dir / "install-previous.log")
+        print("MSI trial: verify previous", file=sys.stderr, flush=True)
+        upgraded_from, _ = _verify_installed(previous, packages.arch, runner)
+        print("MSI trial: upgrade", file=sys.stderr, flush=True)
+        _msiexec(runner, "/i", packages.current_path, log_dir / "upgrade-current.log")
+        print("MSI trial: verify upgrade", file=sys.stderr, flush=True)
+        version, executable = _verify_installed(current, packages.arch, runner)
+        _require(
+            not _installed_product(previous, runner).installed,
+            "MSI upgrade left the previous ProductCode installed",
+        )
+        _require(
+            _version(version) > _version(upgraded_from),
+            "Installed current MSI is not newer than the previous version",
+        )
+        print("MSI trial: check terminal", file=sys.stderr, flush=True)
+        runner(
+            ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
+            check=True,
+            timeout=INSTALL_TIMEOUT,
+        )
+        return upgraded_from, version, executable
+    finally:
+        print("MSI trial: clean up", file=sys.stderr, flush=True)
+        _remove_installed_products(
+            (packages.current, packages.previous), runner, log_dir
+        )
 
 
 def _verify_removed(packages: PackagePair, runner: Runner, executable: Path) -> None:
@@ -377,7 +373,10 @@ def qualify(
         raise RuntimeError(
             "Disposable runner already has a related Hyper MSI installed"
         )
-    upgraded_from, upgraded_to, executable = _run_upgrade(packages, runner)
+    logs = Path(host.environment["GITHUB_WORKSPACE"]) / "target/msi-logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log_dir = Path(tempfile.mkdtemp(prefix="trial-", dir=logs))
+    upgraded_from, upgraded_to, executable = _run_upgrade(packages, runner, log_dir)
     print("MSI trial: verify removal", file=sys.stderr, flush=True)
     _verify_removed(packages, runner, executable)
     return {

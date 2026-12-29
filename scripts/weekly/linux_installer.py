@@ -3,6 +3,7 @@
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -25,13 +26,17 @@ INSTALL_ROOT = Path("/opt/Hyper")
 TRANSACTION = """
 set -euo pipefail
 dnf -y -q install gtk3 libnotify nss libXScrnSaver libXtst xdg-utils at-spi2-core libuuid alsa-lib mesa-libgbm
+echo "RPM trial: install previous" >&2
 rpm -i /previous.rpm
 test "$(rpm -q --qf '%{VERSION}' hyper)" = "$1"
 test -x /opt/Hyper/hyper
+echo "RPM trial: upgrade" >&2
 rpm -U /current.rpm
 test "$(rpm -q --qf '%{VERSION}' hyper)" = "$2"
+echo "RPM trial: verify upgrade" >&2
 rpm -V hyper
 cp -a /opt/Hyper /upgraded
+echo "RPM trial: clean up" >&2
 rpm -e hyper
 test ! -e /opt/Hyper/hyper
 test ! -e /usr/bin/hyper && test ! -L /usr/bin/hyper
@@ -265,6 +270,7 @@ def _install_debian_trial(
     ports: LinuxTrialPorts,
 ) -> None:
     root = ports.paths.install_root
+    print("Debian trial: install", file=sys.stderr, flush=True)
     process = ports.process
     try:
         run_command(
@@ -276,6 +282,7 @@ def _install_debian_trial(
             "--no-install-recommends",
             package,
         )
+        print("Debian trial: verify", file=sys.stderr, flush=True)
         require(_installed(process), "Debian package did not install")
         _verify_sandbox(root / "chrome-sandbox", ports.sandbox_stat)
         compare_trees(rpm_tree, root)
@@ -284,8 +291,10 @@ def _install_debian_trial(
             portable_root.mkdir()
             with extract_package(portable, portable_root, process) as portable_tree:
                 compare_trees(portable_tree, root, allow_installed_sandbox_mode=True)
+                print("Debian trial: check terminal", file=sys.stderr, flush=True)
                 _launch_payloads(process, (root, rpm_tree, portable_tree))
     finally:
+        print("Debian trial: clean up", file=sys.stderr, flush=True)
         if _installed(process):
             run_command(process, "sudo", "apt-get", "purge", "--yes", "hyper")
     require(not _installed(process), "Debian package remains installed")

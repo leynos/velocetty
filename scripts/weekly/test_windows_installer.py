@@ -293,6 +293,22 @@ class WindowsInstallerQualification(unittest.TestCase):
         self.assertFalse(runner.active)
         self.assertFalse(runner.executable.exists())
 
+    def test_upgrade_failure_preserves_the_installer_log_after_cleanup(self):
+        runner = self.runner()
+
+        def fail_upgrade(command, **options):
+            if command[:3] == ["msiexec.exe", "/i", str(self.current.resolve())]:
+                Path(command[-1]).write_text("offline error", encoding="utf-8")
+                raise subprocess.CalledProcessError(1603, command)
+            return runner(command, **options)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.qualify(fail_upgrade)
+        self.assertFalse(runner.active)
+        logs = list((self.root / "target/msi-logs").glob("*/upgrade-current.log"))
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].read_text(encoding="utf-8"), "offline error")
+
     def test_progress_on_failed_smoke_identifies_cleanup_without_paths(self):
         progress = StringIO()
         with (

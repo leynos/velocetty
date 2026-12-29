@@ -1865,6 +1865,12 @@ under `scripts/weekly/`.
   `native_cli.py` binds the command-line entry point in `native.py`.
   `policy.py` defines the package matrix, ownership and retention rules. It
   does not import these native adapters.
+- `release_fixtures.py` supplies shared offline receipts and a release double
+  for the publication tests. It does not contact GitHub.
+- Linux and macOS trials report installer phases on standard error. Windows
+  x64 flushes MSI errors to `target/msi-logs/` on the disposable runner. Only
+  failed jobs upload those logs, separately from packages and receipts, for one
+  day. Verbose MSI property dumps are disabled.
 - `native_architecture.py` translates CPU aliases. Each packaging adapter
   owns its build tree or installer labels.
 - `artifacts.py` reads the six downloaded jobs and writes the manifest.

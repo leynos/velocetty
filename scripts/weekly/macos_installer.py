@@ -1,6 +1,7 @@
 """Qualify a weekly PKG on a disposable GitHub-hosted macOS runner."""
 
 import plistlib
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -153,11 +154,16 @@ def qualify(
     require(not _has_receipt(ports), "Existing receipt")
     status = signature(current, ports.process, ports.host.environment)
     try:
+        print("PKG trial: install previous", file=sys.stderr, flush=True)
         install(previous, ports)
+        print("PKG trial: verify previous", file=sys.stderr, flush=True)
         old = read_back_version(previous_tag(ports.tag), arch, ports)
+        print("PKG trial: upgrade", file=sys.stderr, flush=True)
         install(current, ports)
+        print("PKG trial: verify upgrade", file=sys.stderr, flush=True)
         new = read_back_version(ports.tag, arch, ports)
         require(old != new, "Unchanged macOS bundle")
+        print("PKG trial: check terminal", file=sys.stderr, flush=True)
         run_command(
             ports.process,
             "bun",
@@ -165,6 +171,7 @@ def qualify(
             ports.paths.app / "Contents/MacOS/Hyper",
         )
     finally:
+        print("PKG trial: clean up", file=sys.stderr, flush=True)
         _remove_install(ports)
     require(not ports.paths.app.exists(), "Application still installed")
     require(not _has_receipt(ports), "Receipt retained")

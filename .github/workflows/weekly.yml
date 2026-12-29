@@ -172,6 +172,14 @@ jobs:
           WEEKLY_INSTALL_TRIAL: 'true'
           WEEKLY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python3 scripts/weekly/installer_trial.py "$WEEK" "$SYSTEM" "$CPU"
+      - name: Retain failed MSI trial error logs
+        if: failure() && matrix.system == 'windows' && matrix.cpu == 'x86_64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-errors-${{ matrix.system }}-${{ matrix.cpu }}-${{ github.run_attempt }}
+          path: target/msi-logs/*/*.log
+          if-no-files-found: warn
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: qualification-${{ matrix.system }}-${{ matrix.cpu }}
