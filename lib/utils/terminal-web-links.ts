@@ -48,7 +48,7 @@ function closingSurplus(candidate: string) {
   return counts;
 }
 
-function surroundingOpeners(text: string, index: number) {
+function surroundingOpeners({input: text, index}: RegExpExecArray) {
   let start = index;
   while (start > 0 && /[({['`]/u.test(text.charAt(start - 1))) start--;
   return text.slice(start, index);
@@ -59,7 +59,9 @@ function matchingOpener(last: string) {
   return delimiters.get(last);
 }
 
-function trimSurroundingPunctuation(candidate: string, preceding: string): string {
+function trimSurroundingPunctuation(match: RegExpExecArray): string {
+  const candidate = match[0];
+  const preceding = surroundingOpeners(match);
   // Without a matching opener, even a trailing ')' can be literal query data.
   if (!preceding) return candidate;
   const surplus = closingSurplus(candidate);
@@ -72,7 +74,8 @@ function trimSurroundingPunctuation(candidate: string, preceding: string): strin
     if (!opening) break;
     opener = preceding.indexOf(opening, opener);
     if (opener < 0) break;
-    const count = surplus.get(last) ?? 1;
+    // Symmetric quotes are bounded by the available preceding openers.
+    const count = surplus.get(last) ?? preceding.length;
     if (count <= 0) break;
     surplus.set(last, count - 1);
     opener++;
@@ -92,7 +95,7 @@ export function detectedWebLinks(terminal: Terminal, row: number, activate: Acti
   const {text, cells} = logicalRow(terminal, row);
   const links: ILink[] = [];
   for (const match of text.matchAll(/https?:\/\/[^\s<>"]+/giu)) {
-    const candidate = trimSurroundingPunctuation(match[0], surroundingOpeners(text, match.index));
+    const candidate = trimSurroundingPunctuation(match);
     const url = validWebUrl(candidate);
     if (!url) continue;
     const range = linkRange(cells, match.index, url.length);

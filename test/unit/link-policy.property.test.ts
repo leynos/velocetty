@@ -1,4 +1,6 @@
 /** @file Keep the separately packaged main and renderer link contracts aligned. */
+import {setupHappyDom} from '../testUtils/happy-dom';
+import {detectedWebLinks} from '../../lib/utils/terminal-web-links';
 import {linkAt} from '../../lib/utils/xterm-link-hit';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
@@ -74,4 +76,36 @@ test('visible labels omit complete CSI sequences across parameter and final byte
     }),
     options
   );
+});
+
+test('plain links preserve literal punctuation inside generated prose delimiters', async () => {
+  const cleanup = await setupHappyDom();
+  try {
+    const {Terminal} = await import('xterm');
+    const pairs = fc.array(fc.constantFrom('()', '[]', '{}', "''", '``'), {maxLength: 7});
+    const punctuation = fc.array(fc.constantFrom('.', ',', '!', '?', ';', ':'), {maxLength: 6});
+    await fc.assert(
+      fc.asyncProperty(pairs, punctuation, punctuation, async (wrappers, literal, sentence) => {
+        // Construct the destination first so the oracle never has to parse prose.
+        const target = url + 'a(b)?x=1' + literal.join('');
+        const prefix = wrappers.map((pair) => pair.charAt(0)).join('');
+        const suffix = wrappers
+          .map((pair) => pair.charAt(1))
+          .toReversed()
+          .join('');
+        const trailing = wrappers.length > 0 ? sentence.join('') : '';
+        const terminal = new Terminal({cols: 17});
+        try {
+          await new Promise<void>((resolve) => terminal.write(prefix + target + suffix + trailing, resolve));
+          const links = detectedWebLinks(terminal, 1, () => {});
+          expect(links.map((link) => link.text)).toEqual([target]);
+        } finally {
+          terminal.dispose();
+        }
+      }),
+      options
+    );
+  } finally {
+    cleanup();
+  }
 });

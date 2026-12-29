@@ -160,6 +160,7 @@ function registerLinkHandlers(
   rpc.on('open external', ({url}) => links.openExternal({url}));
   rpc.on('open context menu', ({selection, link}) => {
     const capturedLink = externalLinkTarget(link);
+    if (link != null && !capturedLink) console.warn('terminal-link', 'invalid-target');
     Menu.buildFromTemplate(
       contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
         rpc.emit('invoke link command', command)
