@@ -188,28 +188,40 @@ async function nativePaneGeometry(surface: Surface) {
   return {areas, native};
 }
 
-/** Capture one measured frame and score requested glyphs against stable Canvas references. */
-export async function captureTimedGlyphFrames(surface: Surface, probes: readonly SelectedGlyphProbe[]) {
-  if (probes.length === 0) return {frames: [], results: []};
-  const {areas, native} = await nativePaneGeometry(surface);
-  const requests = probes.map((probe) => {
+function referenceRequests(
+  probes: readonly SelectedGlyphProbe[],
+  {areas, native}: Awaited<ReturnType<typeof nativePaneGeometry>>
+) {
+  return probes.map((probe) => {
     const area = native.at(probe.pane);
     const screen = areas.at(probe.pane);
     if (!area || !screen) throw new Error(`Missing native pane geometry for pane ${probe.pane}`);
     return {probe, width: area.width, height: area.height, screenHeight: screen.height};
   });
+}
+
+/** Capture one measured frame and score requested glyphs against stable Canvas references. */
+export async function captureTimedGlyphFrames(surface: Surface, probes: readonly SelectedGlyphProbe[]) {
+  if (probes.length === 0) return {frames: [], results: []};
+  const {areas, native} = await nativePaneGeometry(surface);
+  const requests = referenceRequests(probes, {native, areas});
   const before = await surface.page.evaluate(renderExpectedGlyphCells, requests);
   const pixels = await captureNativeAreas(surface.app, native);
   const frames = pixels.map((png, index) => ({png, screen: areas[index]}));
-  const after = await surface.page.evaluate(renderExpectedGlyphCells, requests);
-  const references = before.map((reference, index) => (reference.valid ? after[index] : reference));
-  const {results} = await captureGlyphPixels(
-    (callback, panes) => surface.app.evaluate(callback, panes),
-    frames,
-    probes,
-    references
-  );
-  return {frames, results};
+  try {
+    const after = await surface.page.evaluate(renderExpectedGlyphCells, requests);
+    const references = before.map((reference, index) => (reference.valid ? after[index] : reference));
+    const {results} = await captureGlyphPixels(
+      (callback, panes) => surface.app.evaluate(callback, panes),
+      frames,
+      probes,
+      references
+    );
+    return {frames, results};
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new GlyphCaptureFailure(message, frames, []);
+  }
 }
 
 /** Example: retain the very same PNGs passed to captureGlyphPixels for a failed restore. */
@@ -230,7 +242,11 @@ export async function captureSelectedGlyphFrames(
     return {frames, evidence: scorePaneMarkers(selections, results)};
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    throw new GlyphCaptureFailure(error.message, frames, selections);
+    throw new GlyphCaptureFailure(
+      error.message,
+      error instanceof GlyphCaptureFailure ? error.frames : frames,
+      selections
+    );
   }
 }
 

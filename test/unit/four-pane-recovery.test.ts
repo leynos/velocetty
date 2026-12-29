@@ -1,6 +1,11 @@
 /** @file Keep recovery marker submission and delayed failures observable. */
 import {expect, test} from 'bun:test';
-import {recoverOnFailure, recoverBeforeReporting, submitRecoveryMarker} from '../replay/four-pane/recovery';
+import {
+  measureAndDispose,
+  recoverOnFailure,
+  recoverBeforeReporting,
+  submitRecoveryMarker
+} from '../replay/four-pane/recovery';
 import {persistTransitionFailure, validateRecordedTransition} from '../replay/four-pane/sample-evidence';
 
 test('recovery clears the marker row before submitting the return sentinel', async () => {
@@ -99,3 +104,17 @@ for (const minimized of [true, false]) {
     expect(events).toEqual([{recordType: 'transition-failure', ...input, error: {name: 'Error', message}}]);
   });
 }
+
+test('a missing pane during disposal cannot replace the original measurement error', async () => {
+  const first = new Error('sample failed');
+  const second = new Error('pane gone');
+  const result = measureAndDispose(
+    async () => {
+      throw first;
+    },
+    async () => {
+      throw second;
+    }
+  );
+  await expect(result).rejects.toMatchObject({cause: first, errors: [first, second]});
+});

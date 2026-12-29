@@ -15,6 +15,13 @@ export async function recoverOnFailure<T>(measurement: Promise<T>, recover: () =
   }
 }
 
+/** Example: dispose a meter on success or failure, retaining both errors if cleanup also fails. */
+export async function measureAndDispose<T>(measure: () => Promise<T>, dispose: () => Promise<void>): Promise<T> {
+  const result = await recoverOnFailure(Promise.resolve().then(measure), dispose);
+  await dispose();
+  return result;
+}
+
 export type RecoveryActions = Readonly<{
   type: (text: string, options: Readonly<{delay: number}>) => Promise<void>;
   submit: () => Promise<void>;

@@ -2,7 +2,7 @@
 import {createHash} from 'node:crypto';
 import type {Surface} from './captures';
 import type {GlyphPixelCapture} from './glyph-capture';
-import {captureTimedGlyphFrames, samplePanes} from './observe';
+import {captureTimedGlyphFrames, GlyphCaptureFailure, samplePanes} from './observe';
 import type {SelectedGlyphProbe} from './selected-glyph';
 import type {interact, InteractionClock} from './interaction';
 import type {CheckpointFailureAttempt, FirstIncomplete} from './checkpoint-failure-evidence';
@@ -67,7 +67,7 @@ export function checkpointPorts(surface: Surface, clock: InteractionClock): Chec
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return {
-          frames: [],
+          frames: error instanceof GlyphCaptureFailure ? error.frames.map(({png}) => png) : [],
           results: probes.map((probe) => ({pane: probe.pane, valid: false, cells: [], frameSha256: null, reason}))
         };
       }
