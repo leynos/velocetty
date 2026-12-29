@@ -6,8 +6,6 @@
  * over doubles and assert exactly which double a command called, so a command
  * that reaches around its dependencies — or stops performing its effect — fails
  * here rather than in a packaged application.
- *
- * Cross-links:
  * - Source: `app/commands.ts`, `app/commands/window-new.ts`
  * - Composition root: `app/start.ts`
  */
@@ -15,7 +13,7 @@ import {expect, mock, spyOn, test} from 'bun:test';
 
 import type {BrowserWindow} from 'electron';
 import type {CommandDependencies} from '../../app/commands';
-import {rendererCommand} from '../../app/commands/renderer-command';
+import {bindRendererCommands} from '../../app/commands/renderer-command';
 import {createCommandDispatcher, createCommandTable, createReloadableDispatcher} from '../../app/commands';
 import {GOLDEN_PATH_COMMAND_ID} from '../../app/runtime/golden-path-demo';
 import {asCommandId, asProfileId} from '../../app/utils/shared-ids';
@@ -254,7 +252,10 @@ test('an editor request stays with the requesting window through a focus change'
   const requester = createFocusedWindow();
   const other = createFocusedWindow();
   let current = requester.window;
-  const handle = rendererCommand(requester.window, () => current, createCommandDispatcher(harness.table));
+  const on = mock((_event: 'command', _handler: (command: string) => void) => {});
+  bindRendererCommands({on}, requester.window, () => current, createCommandDispatcher(harness.table));
+  const [[event, handle]] = on.mock.calls;
+  expect(event).toBe('command');
   current = other.window;
   handle('window:openConfigFile');
   await settleOpeners();
