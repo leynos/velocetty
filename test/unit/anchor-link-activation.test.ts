@@ -12,7 +12,7 @@ beforeEach(async () => {
 });
 afterEach(() => cleanup());
 
-function fixture() {
+function fixture(successfulCommand = false) {
   const anchor = document.createElement('a');
   anchor.href = 'https://example.org/private';
   anchor.textContent = 'hidden';
@@ -33,6 +33,7 @@ function fixture() {
     },
     invoke: async (command) => {
       invoked.push(command);
+      if (successfulCommand) return {status: 'ok'};
       return {
         status: 'error',
         error: {code: 'COMMAND_EXECUTION_FAILED', commandId: asCommandId(command.id), message: 'private'}
@@ -67,6 +68,38 @@ test('Control-click and hidden labels do not activate or expose hidden text', ()
   anchor.href = 'file:///private';
   anchor.click();
   expect(invoked).toEqual([]);
+  dispose();
+});
+
+test('primary click and context menu cancel navigation and stop at the document boundary', () => {
+  const {anchor, dispose} = fixture(true);
+  let clickReachedAnchor = false;
+  let contextMenuReachedAnchor = false;
+  anchor.addEventListener('click', () => {
+    clickReachedAnchor = true;
+  });
+  anchor.addEventListener('contextmenu', () => {
+    contextMenuReachedAnchor = true;
+  });
+
+  const click = new globalThis.window.MouseEvent('click', {button: 0, bubbles: true, cancelable: true});
+  anchor.dispatchEvent(click);
+  const contextMenu = new globalThis.window.MouseEvent('contextmenu', {button: 2, bubbles: true, cancelable: true});
+  anchor.dispatchEvent(contextMenu);
+
+  expect(click.defaultPrevented).toBe(true);
+  expect(contextMenu.defaultPrevented).toBe(true);
+  expect(clickReachedAnchor).toBe(false);
+  expect(contextMenuReachedAnchor).toBe(false);
+  dispose();
+});
+
+test('a focused anchor uses the same native click path for Enter activation', () => {
+  const {anchor, invoked, dispose} = fixture(true);
+  anchor.focus();
+  // Browsers turn Enter on a focused anchor into the native click event this document listener handles.
+  anchor.click();
+  expect(invoked).toEqual([{id: 'link.open', args: {url: anchor.href}}]);
   dispose();
 });
 

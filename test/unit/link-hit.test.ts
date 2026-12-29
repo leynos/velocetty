@@ -3,7 +3,7 @@ import {afterEach, beforeEach, expect, test} from 'bun:test';
 import type {IBufferRange, ILink, Terminal} from 'xterm';
 import xtermMetadata from 'xterm/package.json';
 import {validWebUrl} from '@shared/types/links';
-import {TerminalWebLinks} from '../../lib/utils/terminal-web-links';
+import {detectedWebLinks, TerminalWebLinks} from '../../lib/utils/terminal-web-links';
 import {anchorLinkTarget} from '../../lib/utils/dom-link';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -312,6 +312,67 @@ test('a generated wrapped anchor resolves from every row without changing the bu
       }
       expect(Array.from({length: buffer.length}, (_, i) => buffer.getLine(i)?.translateToString())).toEqual(original);
     }),
+    {numRuns: fastCheckRunCount()}
+  );
+});
+
+test('plain destinations retain literal apostrophes in paths and queries', async () => {
+  const url = "https://example.org/a'b?q=c'd";
+  expect(resolve(await createRealWrappedTerminal(url))).toEqual({kind: 'hit', target: {kind: 'plain', url}});
+});
+
+test('both cells of a final wide glyph belong to the plain link', async () => {
+  const prefix = 'https://example.org/';
+  const url = prefix + '界';
+  const terminal = await createRealWrappedTerminal(url, 40);
+  const core = terminalCore(terminal);
+  for (const x of [prefix.length + 1, prefix.length + 2]) {
+    core._mouseService = {getCoords: () => [x, 1]};
+    expect(resolve(terminal)).toEqual({kind: 'hit', target: {kind: 'plain', url}});
+  }
+  core._mouseService = {getCoords: () => [prefix.length + 3, 1]};
+  expect(resolve(terminal)).toEqual({kind: 'none'});
+});
+
+function rangeCharacters(buffer: Terminal['buffer']['active'], {start, end}: IBufferRange, cols: number) {
+  let actual = '';
+  for (let row = start.y; row <= end.y; row++) {
+    const line = buffer.getLine(row - 1);
+    for (let column = row === start.y ? start.x : 1; column <= (row === end.y ? end.x : cols); column++) {
+      actual += line?.getCell(column - 1)?.getChars() ?? '';
+    }
+  }
+  return actual;
+}
+
+test('detected ranges reproduce only the plain URL across generated wraps', async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      fc.integer({min: 6, max: 35}),
+      fc.nat(30),
+      fc.stringMatching(/^[a-zA-Z0-9]{1,10}$/),
+      async (cols, offset, part) => {
+        const plain = `https://example.org/${part}界`;
+        const prefix = labelled(destination, 'https://hidden.org/') + ' ' + 'x'.repeat(offset) + ' ';
+        const terminal = await createRealWrappedTerminal(prefix + plain, cols);
+        const buffer = terminal.buffer.active;
+        const links = detectedWebLinks(terminal, buffer.baseY + buffer.cursorY + 1, () => {});
+        expect(links.map((link) => link.text)).toEqual([plain]);
+        for (const {
+          range: {start, end},
+          text
+        } of links) {
+          const actual = rangeCharacters(buffer, {start, end}, cols);
+          expect(actual).toBe(text);
+          expect(
+            buffer
+              .getLine(end.y - 1)
+              ?.getCell(end.x - 1)
+              ?.getWidth()
+          ).toBe(0);
+        }
+      }
+    ),
     {numRuns: fastCheckRunCount()}
   );
 });

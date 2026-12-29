@@ -4,7 +4,7 @@ import {oscIdentity, wrappedWidth} from './terminal-link-cells';
 import {validWebUrl} from '@shared/types/links';
 
 type Position = {x: number; y: number};
-type RowText = {text: string; cells: Position[]};
+type RowText = {text: string; cells: {start: Position; end: Position}[]};
 
 function appendRow(terminal: Terminal, y: number, output: RowText) {
   const line = terminal.buffer.active.getLine(y - 1);
@@ -16,7 +16,8 @@ function appendRow(terminal: Terminal, y: number, output: RowText) {
     // An OSC label is never a source of automatic destinations.
     const text = oscIdentity(cell) ? ' ' : cell.getChars() || ' ';
     output.text += text;
-    for (let i = 0; i < text.length; i++) output.cells.push({x, y});
+    const span = {start: {x, y}, end: {x: x + cell.getWidth() - 1, y}};
+    for (let i = 0; i < text.length; i++) output.cells.push(span);
   }
 }
 
@@ -37,11 +38,11 @@ type Activate = (event: MouseEvent, url: string) => void;
 export function detectedWebLinks(terminal: Terminal, row: number, activate: Activate): ILink[] {
   const {text, cells} = logicalRow(terminal, row);
   const links: ILink[] = [];
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/giu)) {
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"]+/giu)) {
     const url = validWebUrl(match[0]);
     if (!url) continue;
-    const start = cells.at(match.index);
-    const end = cells.at(match.index + url.length - 1);
+    const start = cells.at(match.index)?.start;
+    const end = cells.at(match.index + url.length - 1)?.end;
     if (start && end) links.push({text: url, range: {start, end}, activate});
   }
   return links;

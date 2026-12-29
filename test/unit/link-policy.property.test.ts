@@ -62,3 +62,16 @@ test('wrapped link containment includes the endpoints in row-major order', () =>
     options
   );
 });
+
+const bytes = (min: number, max: number) => fc.integer({min, max}).map((code) => String.fromCodePoint(code));
+test('visible labels omit complete CSI sequences across parameter and final bytes', () => {
+  const parameters = fc.array(bytes(48, 63), {maxLength: 24});
+  fc.assert(
+    fc.property(parameters, bytes(64, 126), control, (params, final, character) => {
+      const label = visibleLinkText(`before\x1B[${params.join('')}${final}${character}after`);
+      expect(label).toBe('beforeafter');
+      expect(label).not.toMatch(/\p{Cc}/u);
+    }),
+    options
+  );
+});

@@ -140,15 +140,21 @@ export const linkAt = (range: IBufferRange, x: number, y: number, cols: number):
   return start <= position && position <= end;
 };
 
-const linkOnPointerRow = (provider: Provider, kind: LinkHit['kind'], cell: Cell, cols: number): SearchResult => {
+type Pointer = Cell & {cols: number};
+
+const linkOnPointerRow = (provider: Provider, kind: LinkHit['kind'], cell: Pointer): SearchResult => {
   const response = providerLinks(provider, cell.y);
   if (response.kind === 'unavailable') return response;
-  const link = response.links.find((candidate) => linkAt(candidate.range, cell.x, cell.y, cols));
+  const link = response.links.find((candidate) => linkAt(candidate.range, cell.x, cell.y, cell.cols));
   return link ? {kind: 'hit', hit: {kind, link, provider}} : {kind: 'none'};
 };
 
-const preferNamedAnchor = (hits: readonly LinkHit[]): LinkHit | null =>
-  hits.find((hit) => hit.kind === 'named-anchor') ?? hits.find((hit) => hit.kind === 'detected-url') ?? null;
+// A named anchor owns its cells even if the URL is not actionable.
+const pointerLink = (providers: LinkProviders, cell: Pointer): SearchResult => {
+  const anchor = linkOnPointerRow(providers.namedAnchor, 'named-anchor', cell);
+  if (anchor.kind !== 'none') return anchor;
+  return linkOnPointerRow(providers.detectedUrl, 'detected-url', cell);
+};
 
 const isLinkOnRow = (candidate: ILink, row: number, url: string): boolean => {
   if (candidate.text !== url) return false;
@@ -243,11 +249,6 @@ export const resolveTerminalLink = (terminal: Terminal, event: MouseEvent): Term
   if (cellResult.kind === 'unavailable') return cellResult;
   const cell = cellResult.cell;
 
-  const namedAnchor = linkOnPointerRow(source.providers.namedAnchor, 'named-anchor', cell, terminal.cols);
-  if (namedAnchor.kind === 'unavailable') return namedAnchor;
-  const detectedUrl = linkOnPointerRow(source.providers.detectedUrl, 'detected-url', cell, terminal.cols);
-  if (detectedUrl.kind === 'unavailable') return detectedUrl;
-  const hits = [namedAnchor, detectedUrl].flatMap((result) => (result.kind === 'hit' ? [result.hit] : []));
-  const preferred = preferNamedAnchor(hits);
-  return preferred ? targetForHit(terminal, preferred) : {kind: 'none'};
+  const result = pointerLink(source.providers, {...cell, cols: terminal.cols});
+  return result.kind === 'hit' ? targetForHit(terminal, result.hit) : result;
 };

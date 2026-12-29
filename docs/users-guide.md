@@ -314,6 +314,10 @@ keeps the full destination, while **Copy link text** copies the displayed
 label. Copying does not open the browser. The menu uses the link you clicked,
 even if you selected different terminal text.
 
+With `quickEdit` enabled, right-clicking a link opens the link menu. To paste
+while pointing at a link, use the default keyboard shortcut, Command+V on macOS
+or Ctrl+Shift+V on Linux and Windows.
+
 See the [4.0.0 terminal link migration note](migration-terminal-links.md) for
 changes to labelled links.
 

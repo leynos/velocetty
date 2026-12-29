@@ -1,4 +1,5 @@
 /** @file Exercises link activation and context actions through Electron. */
+import {hoverTerminalLink} from './hover-terminal-link';
 import {createRequire} from 'node:module';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
@@ -60,7 +61,12 @@ const waitForOpenCount = (electron: ElectronApplication, count: number): Promise
   );
 
 /** Writes through the mounted xterm and returns a pointer inside its new link. */
-const writeTerminalLink = (page: Page, output: string, pane = 0, select = false): Promise<{x: number; y: number}> =>
+const writeTerminalLink = (
+  page: Page,
+  output: string,
+  pane = 0,
+  select = false
+): Promise<{x: number; y: number; away: number}> =>
   page
     .locator('.term_wrapper')
     .nth(pane)
@@ -87,16 +93,24 @@ const writeTerminalLink = (page: Page, output: string, pane = 0, select = false)
         const buffer = terminal.buffer.active;
         const previousRow = buffer.baseY + buffer.cursorY;
         await new Promise<void>((resolve) => terminal.write(`\r\n${text}`, resolve));
+        const linkRow = buffer.baseY + buffer.cursorY;
         if (selectOther) {
           terminal.select(0, previousRow, 9);
           terminal.options.rightClickSelectsWord = true;
           Object.defineProperty(wrapper, 'readSelection', {value: () => terminal.getSelection(), configurable: true});
+        } else {
+          // Keep shell redraws and cursor repaints below the synthetic link.
+          await new Promise<void>((done) => terminal.write('\r\n\r\n', done));
         }
         // SAFETY: xterm 5.3.0 owns the same core used by the version-checked hit adapter.
         const core = (terminal as Terminal & {_core: Core})._core;
         const rect = core.screenElement.getBoundingClientRect();
         const cell = core._renderService.dimensions.css.cell;
-        return {x: rect.left + cell.width * 1.5, y: rect.top + (terminal.buffer.active.cursorY + 0.5) * cell.height};
+        return {
+          away: rect.top + rect.height / 2,
+          x: rect.left + cell.width * 1.5,
+          y: rect.top + (linkRow - buffer.viewportY + 0.5) * cell.height
+        };
       },
       {text: output, selectOther: select}
     );
@@ -121,6 +135,7 @@ const assertTerminalActions = async (app: ElectronApplication, page: Page, windo
   });
   await page.mouse.click(plainPointer.x, plainPointer.y, {button: 'right'});
   await waitForOpenCount(app, 2);
+  await hoverTerminalLink(page, plainPointer);
   await page.mouse.click(plainPointer.x, plainPointer.y);
   await waitForOpenCount(app, 3);
   const osc = `\u001B]8;;${destination}\u0007${label}\u001B]8;;\u0007`;
@@ -140,6 +155,7 @@ const assertTerminalActions = async (app: ElectronApplication, page: Page, windo
   });
   await page.mouse.click(oscPointer.x, oscPointer.y, {button: 'right'});
   await waitForOpenCount(app, 4);
+  await hoverTerminalLink(page, oscPointer);
   await page.mouse.click(oscPointer.x, oscPointer.y);
   await waitForOpenCount(app, 5);
   expect(await openedUrls(app)).toEqual([destination, destination, destination, destination, destination]);

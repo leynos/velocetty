@@ -1,4 +1,5 @@
 /** @file Check popup denial and activated OSC 8 links in an isolated packaged application. */
+import {hoverTerminalLink} from './hover-terminal-link';
 import {expect, test} from 'bun:test';
 import {_electron, type ElectronApplication, type Page} from 'playwright';
 import type {Terminal} from 'xterm';
@@ -76,27 +77,7 @@ async function mountLink(page: Page) {
 async function checkActivation(app: ElectronApplication, page: Page) {
   const opened = await recordBrowserRequests(app);
   const {x, y, secondRow, away} = await mountLink(page);
-  const hoverLink = async (row: number) => {
-    // A repaint invalidates xterm’s link cache. Reacquire the range before
-    // clicking, without ever repeating the activation itself.
-    await waitForCondition(
-      async () => {
-        await page.mouse.move(x, away);
-        await page.mouse.move(x, row, {steps: 3});
-        return page.evaluate(
-          () =>
-            new Promise<boolean>((resolve) => {
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => resolve(Boolean(document.querySelector('.xterm-cursor-pointer'))))
-              );
-            })
-        );
-      },
-      5000,
-      'Could not resolve OSC 8 link under pointer'
-    );
-  };
-  await hoverLink(y);
+  await hoverTerminalLink(page, {x, y, away});
   await page.mouse.click(x, y);
   expect(await opened()).toEqual([]);
   // A rapid out-and-back move can be coalesced on Windows. Use a separate
@@ -104,7 +85,7 @@ async function checkActivation(app: ElectronApplication, page: Page) {
   await page.mouse.move(x, (y + secondRow) / 2);
   await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'detached', timeout: 5000});
   await page.keyboard.down(activationKey);
-  await hoverLink(secondRow);
+  await hoverTerminalLink(page, {x, y: secondRow, away});
   await page.mouse.click(x, secondRow);
   await page.keyboard.up(activationKey);
   await waitForCondition(

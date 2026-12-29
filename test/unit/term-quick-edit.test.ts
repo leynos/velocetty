@@ -10,14 +10,19 @@
  * - Harness: `test/testUtils/term-harness.ts`
  */
 import {describe, expect, mock, spyOn, test} from 'bun:test';
+import {isFunction, isObject} from '@shared/types/guards';
+import type {LinkTarget, TerminalMenuArgs} from '@shared/types/links';
 
 import {withTermTestHarness} from '../testUtils/term-harness';
+import type {HyperDispatch, HyperState} from '../../typings/hyper';
 
 /** The slice of a React mouse event the quick-edit path reads. */
-type QuickEditMouseEvent = Pick<React.MouseEvent, 'button'>;
+type QuickEditMouseEvent = Pick<React.MouseEvent, 'button' | 'nativeEvent'>;
+type MouseDownCaptureEvent = Pick<React.MouseEvent, 'button' | 'ctrlKey' | 'nativeEvent' | 'stopPropagation'>;
+type ContextMenuCaptureEvent = Pick<React.MouseEvent, 'nativeEvent' | 'preventDefault' | 'stopPropagation'>;
 
 type QuickEditTerm = {
-  props: {quickEdit: boolean; copyOnSelect: boolean};
+  props: {quickEdit: boolean; copyOnSelect: boolean; onContextMenu: (...args: TerminalMenuArgs) => void};
   term: {
     hasSelection: () => boolean;
     getSelection: () => string;
@@ -25,19 +30,82 @@ type QuickEditTerm = {
     paste: (data: string) => void;
   };
   onMouseUp: (e: QuickEditMouseEvent) => void;
+  onMouseDownCapture: (event: MouseDownCaptureEvent) => void;
+  onContextMenuCapture: (event: ContextMenuCaptureEvent) => void;
 };
 
-/**
- * Minimal right-click event for the quick-edit mouse-up path.
- *
- * Quick edit reads only `button`, so the double supplies that single field
- * rather than a full React synthetic event with a live DOM target.
- */
-const rightClick = (): QuickEditMouseEvent => ({button: 2});
+type LinkScreenOptions = Readonly<{
+  type: 'mouseup' | 'mousedown' | 'contextmenu';
+  button?: number;
+  ctrlKey?: boolean;
+  hasLink?: boolean;
+  mouseTrackingMode?: string;
+}>;
+
+type LinkScreenFixture = Readonly<{event: MouseEvent; target: LinkTarget}>;
+
+type EffectAction = Readonly<{effect: () => void}>;
+
+// SAFETY: openContextMenu's effect reads only ui.quickEdit from this test state.
+const quickEditEnabledState = () => ({ui: {quickEdit: true}}) as HyperState;
+
+const hasEffect = (value: unknown): value is EffectAction =>
+  isObject(value) && 'effect' in value && isFunction(value.effect);
+
+const link = {text: 'https://example.org/', range: {start: {x: 1, y: 1}, end: {x: 20, y: 1}}};
+
+/** Build a real screen target and the pinned xterm provider shape for link hits. */
+function linkScreen(pane: QuickEditTerm, options: LinkScreenOptions): LinkScreenFixture {
+  const screen = document.createElement('div');
+  const event = new globalThis.window.MouseEvent(options.type, {
+    button: options.button ?? 0,
+    ctrlKey: options.ctrlKey ?? false,
+    bubbles: true,
+    cancelable: true
+  });
+  screen.dispatchEvent(event);
+  const providers = [
+    {
+      _bufferService: {},
+      _optionsService: {},
+      _oscLinkService: {},
+      provideLinks: (_row: number, done: (links: unknown[]) => void) => done([])
+    },
+    {
+      kind: 'velocetty-web',
+      provideLinks: (_row: number, done: (links: unknown[]) => void) => done(options.hasLink === false ? [] : [link])
+    }
+  ];
+  Object.assign(pane.term, {
+    cols: 80,
+    rows: 24,
+    modes: {mouseTrackingMode: options.mouseTrackingMode ?? 'none'},
+    buffer: {active: {viewportY: 0}},
+    _core: {screenElement: screen, _mouseService: {getCoords: () => [1, 1]}, linkifier2: {_linkProviders: providers}}
+  });
+  return {event, target: {kind: 'plain', url: link.text}};
+}
+
+function propagationFor(event: MouseEvent) {
+  let stopped = false;
+  return {
+    stop: mock(() => {
+      stopped = true;
+      event.stopPropagation();
+    }),
+    wasStopped: () => stopped
+  };
+}
+
+/** Minimal right-click event for the quick-edit mouse-up path. */
+const rightClick = (): QuickEditMouseEvent => ({
+  button: 2,
+  nativeEvent: new globalThis.window.MouseEvent('mouseup', {button: 2})
+});
 
 /** Builds a Term instance whose terminal reports `hasSelection`. */
 const buildQuickEditHarness = (termInstance: QuickEditTerm, hasSelection: boolean) => {
-  termInstance.props = {quickEdit: true, copyOnSelect: false};
+  termInstance.props = {quickEdit: true, copyOnSelect: false, onContextMenu: mock(() => {})};
   termInstance.term = {
     hasSelection: () => hasSelection,
     getSelection: () => 'selected text',
@@ -99,28 +167,98 @@ describe('Term quick-edit clipboard routing', () => {
 test('right-click over a link bypasses Quick Edit even when the selection is empty', () =>
   withTermTestHarness(async ({createTermInstance, transportMock}) => {
     const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('link-pane'), false);
-    const screen = document.createElement('div');
-    const event = new globalThis.window.MouseEvent('mouseup', {button: 2});
-    screen.dispatchEvent(event);
-    const link = {text: 'https://example.org/', range: {start: {x: 1, y: 1}, end: {x: 20, y: 1}}};
-    const providers = [
-      {
-        _bufferService: {},
-        _optionsService: {},
-        _oscLinkService: {},
-        provideLinks: (_row: number, done: (links: unknown[]) => void) => done([])
-      },
-      {kind: 'velocetty-web', provideLinks: (_row: number, done: (links: unknown[]) => void) => done([link])}
-    ];
-    Object.assign(pane.term, {
-      cols: 80,
-      rows: 24,
-      buffer: {active: {viewportY: 0}},
-      _core: {screenElement: screen, _mouseService: {getCoords: () => [1, 1]}, linkifier2: {_linkProviders: providers}}
-    });
-    const click = {button: 2, nativeEvent: event};
-    pane.onMouseUp(click);
+    const {event} = linkScreen(pane, {type: 'mouseup', button: 2});
+    pane.onMouseUp({button: 2, nativeEvent: event});
     await flushClipboardReads();
     expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
     expect(pane.term.paste).not.toHaveBeenCalled();
   }));
+
+test('macOS Control-click on a resolved terminal link stops propagation and preserves selection', () =>
+  withTermTestHarness(({createTermInstance}) => {
+    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('control-click-link'), true);
+    const {event} = linkScreen(pane, {type: 'mousedown', button: 0, ctrlKey: true});
+    const selectionBefore = pane.term.getSelection();
+    const propagation = propagationFor(event);
+
+    withPlatform('darwin', () =>
+      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
+    );
+
+    expect(propagation.wasStopped()).toBe(true);
+    expect(pane.term.getSelection()).toBe(selectionBefore);
+  }));
+
+test('macOS Control-click leaves mouse-tracked terminals to xterm', () =>
+  withTermTestHarness(({createTermInstance}) => {
+    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('tracked-control-click'), true);
+    const {event} = linkScreen(pane, {
+      type: 'mousedown',
+      button: 0,
+      ctrlKey: true,
+      mouseTrackingMode: 'x10'
+    });
+    const propagation = propagationFor(event);
+
+    withPlatform('darwin', () =>
+      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
+    );
+
+    expect(propagation.wasStopped()).toBe(false);
+  }));
+
+test('macOS Control-click without a link leaves xterm selection handling alone', () =>
+  withTermTestHarness(({createTermInstance}) => {
+    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('empty-control-click'), true);
+    const {event} = linkScreen(pane, {type: 'mousedown', button: 0, ctrlKey: true, hasLink: false});
+    const propagation = propagationFor(event);
+
+    withPlatform('darwin', () =>
+      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
+    );
+
+    expect(propagation.wasStopped()).toBe(false);
+  }));
+
+test('the terminal context-menu capture forwards a resolved link target', () =>
+  withTermTestHarness(({createTermInstance}) => {
+    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('context-menu-link'), true);
+    const {event, target} = linkScreen(pane, {type: 'contextmenu', button: 2});
+    const preventDefault = mock(() => event.preventDefault());
+    const propagation = propagationFor(event);
+
+    pane.onContextMenuCapture({nativeEvent: event, preventDefault, stopPropagation: propagation.stop});
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+    expect(propagation.wasStopped()).toBe(true);
+    expect(pane.props.onContextMenu).toHaveBeenCalledWith('selected text', target);
+  }));
+
+test('openContextMenu emits a link menu while Quick Edit is enabled', () =>
+  withTermTestHarness(async ({transportMock}) => {
+    const {openContextMenu} = await import('../../lib/actions/ui');
+    const dispatch = mock<HyperDispatch>(() => {});
+    const linkTarget: LinkTarget = {kind: 'plain', url: 'https://example.org/'};
+
+    openContextMenu('quick-edit-link', 'selected text', linkTarget)(dispatch, quickEditEnabledState);
+    const action = dispatch.mock.calls[0]?.[0];
+    if (!hasEffect(action)) throw new Error('Expected the context-menu action effect');
+    action.effect();
+
+    expect(transportMock.emit).toHaveBeenCalledWith('open context menu', {
+      selection: 'selected text',
+      link: linkTarget
+    });
+  }));
+
+function withPlatform(platform: NodeJS.Platform, run: () => void) {
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!descriptor) throw new Error('The Node platform descriptor is unavailable');
+  try {
+    Object.defineProperty(process, 'platform', {...descriptor, value: platform});
+    run();
+  } finally {
+    Object.defineProperty(process, 'platform', descriptor);
+  }
+}
