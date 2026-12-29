@@ -13,3 +13,4 @@ bin/* linguist-vendored
 *.dfy.gen text eol=lf
 test/fixtures/json5-config/crlf.json5 text eol=crlf
 test/replay/fixtures/**/*.bin binary
+test/replay/graphics/fixtures/chafa/*.ansi binary
