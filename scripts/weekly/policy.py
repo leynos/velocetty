@@ -4,7 +4,6 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from hashlib import sha256
 from itertools import chain, product
 
 FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
@@ -96,42 +95,33 @@ def desktop_version(tag: str) -> str:
     return f"{day.year - 2000}.{day.month}.{day.day}"
 
 
-def hosted_runner_policy(
-    system: str,
-    environment: Mapping[str, str],
-    host_system: str,
-    uid: int | None,
-) -> None:
-    """Require the native qualification job's hosted runner contract."""
+@dataclass(frozen=True)
+class RunnerFacts:
+    """Independent claims required to permit an installer trial."""
+
+    actions: bool
+    hosted: bool
+    runner_os: str
+    install_trial_enabled: bool
+    ci: bool
+    run_identity_present: bool
+    host_system: str
+    uid: int | None
+
+
+def hosted_runner_policy(system: str, facts: RunnerFacts) -> None:
+    """Reject a mismatched host, incomplete job identity or privileged Linux run."""
     require(system in HOST_SYSTEMS, f"Unsupported installer platform: {system}")
-    require(host_system == HOST_SYSTEMS[system], "Wrong host operating system")
-    require(
-        environment.get("GITHUB_ACTIONS", "").lower() == "true",
-        "Requires GitHub Actions",
-    )
-    require(
-        environment.get("WEEKLY_RUNNER_ENVIRONMENT") == "github-hosted",
-        "Requires a disposable GitHub-hosted VM",
-    )
-    require(
-        environment.get("RUNNER_OS") == RUNNER_SYSTEMS[system],
-        "Wrong operating system",
-    )
-    require(
-        environment.get("WEEKLY_INSTALL_TRIAL", "").lower() == "true",
-        "Installer trial not enabled",
-    )
-    require(environment.get("CI", "").lower() == "true", "Requires a CI runner")
-    require(
-        all(
-            environment.get(key)
-            for key in ("GITHUB_RUN_ID", "GITHUB_WORKSPACE", "RUNNER_TEMP")
-        ),
-        "Missing hosted-runner identity",
-    )
+    require(facts.host_system == HOST_SYSTEMS[system], "Wrong host operating system")
+    require(facts.actions, "Requires GitHub Actions")
+    require(facts.hosted, "Requires a disposable GitHub-hosted VM")
+    require(facts.runner_os == RUNNER_SYSTEMS[system], "Wrong operating system")
+    require(facts.install_trial_enabled, "Installer trial not enabled")
+    require(facts.ci, "Requires a CI runner")
+    require(facts.run_identity_present, "Missing hosted-runner identity")
     if system == "linux":
         require(
-            uid is not None and uid != 0,
+            facts.uid is not None and facts.uid != 0,
             "The sandbox qualification must run as an ordinary user",
         )
 
@@ -209,20 +199,20 @@ def check_package(item: Package, tag: str, sha: str, hashes: dict[str, str]):
 
 def manifest(
     packages: list[Package], hashes: dict[str, str], tag: str, sha: str
-) -> str:
-    """Return SHA256SUMS only for an exact set of nine verified receipts."""
+) -> dict[str, str]:
+    """Return digests only for an exact set of nine verified receipts."""
     require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid commit")
     missing = expected_packages(tag)
     extra = hashes.keys() - missing
     require(not extra, f"Unexpected packages: {sorted(extra)}")
-    lines = []
+    verified = {}
     for item in packages:
         require(item.name in missing, f"Unexpected or duplicate package: {item.name}")
         check_package(item, tag, sha, hashes)
         missing.remove(item.name)
-        lines.append(f"{item.checksum}  {item.name}\n")
+        verified[item.name] = item.checksum
     require(not missing, f"Incomplete weekly matrix: {sorted(missing)}")
-    return "".join(sorted(lines))
+    return verified
 
 
 @dataclass(frozen=True)
@@ -290,24 +280,26 @@ def complete(release: WeeklyRelease) -> bool:
     return len(release.assets) == len(valid) and valid in (current, legacy)
 
 
-def verify_complete(release: WeeklyRelease, sums: str):
+@dataclass(frozen=True)
+class ChecksumManifest:
+    """Retain the original asset digest alongside its parsed entries."""
+
+    entries: Mapping[str, str]
+    digest: str
+
+
+def verify_complete(release: WeeklyRelease, sums: ChecksumManifest):
     """Match the published checksum file to all uploaded asset digests."""
     require(complete(release), f"Incomplete weekly: {release.tag}")
     assets = dict(release.assets)
     expected = {name: digest for name, digest in release.assets if name != "SHA256SUMS"}
-    lines = sums.splitlines()
-    require(len(lines) == len(expected), f"Invalid SHA256SUMS: {release.tag}")
-    actual = {}
-    for line in lines:
-        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
-        require(match is not None, f"Invalid SHA256SUMS: {release.tag}")
-        digest, name = match.groups()
-        require(name not in actual, f"Duplicate SHA256SUMS entry: {name}")
-        actual[name] = "sha256:" + digest
-    require(actual == expected, f"SHA256SUMS differs from remote assets: {release.tag}")
-    expected_sums_digest = "sha256:" + sha256(sums.encode("utf-8")).hexdigest()
+    require(len(sums.entries) == len(expected), f"Invalid SHA256SUMS: {release.tag}")
     require(
-        assets["SHA256SUMS"] == expected_sums_digest,
+        sums.entries == expected,
+        f"SHA256SUMS differs from remote assets: {release.tag}",
+    )
+    require(
+        assets["SHA256SUMS"] == sums.digest,
         f"SHA256SUMS asset digest mismatch: {release.tag}",
     )
 

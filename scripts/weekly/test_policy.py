@@ -12,6 +12,7 @@ from policy import (
     ARCHITECTURE_LABELS,
     FORMATS,
     Package,
+    RunnerFacts,
     WeeklyRelease,
     architecture_for_label,
     architecture_labels,
@@ -27,6 +28,7 @@ from policy import (
     retention,
     week,
 )
+from runner_facts import runner_facts
 
 TAG = "weekly-2026-12-21"
 SHA = "a" * 40
@@ -80,16 +82,20 @@ class Policy(unittest.TestCase):
         for system, host, runner_os, uid in targets:
             environment = hosted_environment(runner_os)
             with self.subTest(system=system):
-                hosted_runner_policy(system, environment, host, uid)
+                facts = RunnerFacts(True, True, runner_os, True, True, True, host, uid)
+                self.assertEqual(runner_facts(environment, host, uid), facts)
+                hosted_runner_policy(system, facts)
                 for key in environment:
                     with self.subTest(key=key), self.assertRaises(ValueError):
                         hosted_runner_policy(
-                            system, {**environment, key: ""}, host, uid
+                            system, runner_facts({**environment, key: ""}, host, uid)
                         )
                 with self.assertRaisesRegex(ValueError, "host operating system"):
-                    hosted_runner_policy(system, environment, "local", uid)
+                    hosted_runner_policy(system, replace(facts, host_system="local"))
         with self.assertRaisesRegex(ValueError, "ordinary user"):
-            hosted_runner_policy("linux", hosted_environment("Linux"), "Linux", 0)
+            hosted_runner_policy(
+                "linux", runner_facts(hosted_environment("Linux"), "Linux", 0)
+            )
 
     def test_shared_delivery_suffix_and_previous_week_policies(self):
         self.assertEqual(delivery("windows", "aarch64"), "portable")
@@ -114,7 +120,7 @@ class Policy(unittest.TestCase):
         packages = matrix()
         first, *rest = packages
         hashes = {item.name: HASH for item in packages}
-        self.assertEqual(len(manifest(packages, hashes, TAG, SHA).splitlines()), 9)
+        self.assertEqual(len(manifest(packages, hashes, TAG, SHA)), 9)
         for invalid in (
             rest,
             packages + [first],

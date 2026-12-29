@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import native
+import native_payload
 from macos_installer import pkg_architectures
 from test_policy import SHA, TAG
 
@@ -121,7 +122,7 @@ class LinuxPayloadChecks(unittest.TestCase):
     def check_payload(self, root: Path, wrapped: bool) -> Path:
         entry = linux_payload(root, wrapped)
         app = context(root, "linux", "x86_64", never_process)
-        with patch.object(native, "verify_snapshots") as verify:
+        with patch.object(native_payload, "verify_snapshots") as verify:
             checked = native.verify_package_contents(
                 root, native.InstallerMetadata(None), app
             )
@@ -169,7 +170,7 @@ class LinuxPayloadChecks(unittest.TestCase):
                     target.write_text("#!/bin/sh\nexit 0\n")
                 app = context(root, "linux", "x86_64", never_process)
                 with (
-                    patch.object(native, "verify_snapshots"),
+                    patch.object(native_payload, "verify_snapshots"),
                     self.assertRaisesRegex(ValueError, reason),
                 ):
                     native.verify_package_contents(
@@ -196,10 +197,10 @@ class NativePayloads(unittest.TestCase):
                 helper.write_bytes(header)
                 inactive.write_bytes(header)
                 self.assertEqual(
-                    native.native_payloads(root / system, system), [helper]
+                    native_payload.native_payloads(root / system, system), [helper]
                 )
                 with self.assertRaisesRegex(ValueError, "Wrong architecture"):
-                    native.check_architectures(
+                    native_payload.check_architectures(
                         [helper], system, "aarch64" if system == "linux" else "x86_64"
                     )
 

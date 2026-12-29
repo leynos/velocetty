@@ -52,18 +52,25 @@ def report_transition(
     )
 
 
-def require_current_tag(
-    api: ReleaseApi,
-    release: WeeklyRelease,
-    context: PublicationContext,
-    *,
-    require_tag: bool,
+class MovedTagError(ValueError):
+    """The published or staged tag resolves to a different build."""
+
+
+def require_tag_target(
+    api: ReleaseReader, release: WeeklyRelease, context: PublicationContext
 ) -> None:
-    if require_tag and not api.tag_exists(release.tag):
-        return
+    """Require the build SHA. A missing tag propagates the reader's lookup error."""
     if api.target(release.tag) != context.build.sha:
         report_transition(context.notify, PublicationState.MOVED_TAG_REFUSED, release)
-        raise ValueError(f"Moved weekly tag: {release.tag}")
+        raise MovedTagError(f"Moved weekly tag: {release.tag}")
+
+
+def check_tag_if_present(
+    api: ReleaseReader, release: WeeklyRelease, context: PublicationContext
+) -> None:
+    """A draft can lack a tag until publication. Check any existing tag immediately."""
+    if api.tag_exists(release.tag):
+        require_tag_target(api, release, context)
 
 
 def find(api: ReleaseReader, tag: str) -> WeeklyRelease | None:
@@ -100,7 +107,7 @@ def ensure_draft(
     if created:
         report_transition(context.notify, PublicationState.DRAFT_CREATED, existing)
     if not existing.published:
-        require_current_tag(api, existing, context, require_tag=True)
+        check_tag_if_present(api, existing, context)
     return existing
 
 
@@ -155,7 +162,7 @@ def publish_draft(
     staged = checked_release(api, existing, upload.expected)
     require(not staged.published, f"Draft changed: {tag}")
     report_transition(context.notify, PublicationState.UPLOAD_VERIFIED, staged)
-    require_current_tag(api, staged, context, require_tag=True)
+    check_tag_if_present(api, staged, context)
     api.publish(tag)
 
 
@@ -173,11 +180,12 @@ def publish(
     final = checked_release(api, existing, upload.expected)
     if not existing.published and final.published:
         report_transition(context.notify, PublicationState.RELEASE_PUBLISHED, final)
-    if api.target(tag) != context.build.sha:
-        report_transition(context.notify, PublicationState.MOVED_TAG_REFUSED, final)
+    try:
+        require_tag_target(api, final, context)
+    except MovedTagError:
         if not existing.published:
             restore_published_release(api, existing, context)
-        raise ValueError(f"Moved weekly tag: {tag}")
+        raise
     require(managed(final), f"Publication not confirmed: {tag}")
 
 

@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from native import architecture
 from policy import architecture_for_label, hosted_runner_policy
+from runner_facts import runner_facts
 
 EXECUTABLE_NAME = "Hyper.exe"
 INSTALL_TIMEOUT = 600
@@ -343,7 +344,7 @@ def qualify(
     host: HostContext,
 ) -> dict[str, object]:
     """Qualify with an injected host, e.g. `qualify(old, new, arch, host)`."""
-    hosted_runner_policy("windows", host.environment, host.system, None)
+    hosted_runner_policy("windows", runner_facts(host.environment, host.system, None))
     runner = host.runner
     previous, current = (path.resolve(strict=True) for path in (previous, current))
     _require(

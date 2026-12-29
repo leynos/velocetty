@@ -7,12 +7,14 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import linux_installer as linux
 from policy import desktop_version, hosted_runner_policy, previous_tag
+from runner_facts import runner_facts
 
 HOSTED = {
     "GITHUB_ACTIONS": "true",
@@ -39,8 +41,31 @@ class TrialTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             desktop_version("weekly-2026-12-29")
 
+    def test_every_supported_monday_has_a_distinct_desktop_version(self):
+        first = date(2000, 1, 3)
+        last = date(2099, 12, 28)
+        week = timedelta(weeks=1)
+        versions = set()
+        monday = first
+        while monday <= last:
+            version = desktop_version(f"weekly-{monday}")
+            self.assertNotIn(version, versions, monday)
+            versions.add(version)
+            year, month, day = map(int, version.split("."))
+            self.assertEqual(date(2000 + year, month, day), monday)
+            monday += week
+        self.assertEqual(len(versions), 5218)
+        for outside in (first - week, last + week):
+            with (
+                self.subTest(outside=outside),
+                self.assertRaisesRegex(
+                    ValueError, "Outside the weekly installer version range"
+                ),
+            ):
+                desktop_version(f"weekly-{outside}")
+
     def test_workstation_is_not_a_trial_host(self):
-        hosted_runner_policy("linux", HOSTED, "Linux", 1000)
+        hosted_runner_policy("linux", runner_facts(HOSTED, "Linux", 1000))
         for key in (
             "GITHUB_ACTIONS",
             "WEEKLY_RUNNER_ENVIRONMENT",
@@ -48,9 +73,11 @@ class TrialTests(unittest.TestCase):
             "WEEKLY_INSTALL_TRIAL",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                hosted_runner_policy("linux", {**HOSTED, key: ""}, "Linux", 1000)
+                hosted_runner_policy(
+                    "linux", runner_facts({**HOSTED, key: ""}, "Linux", 1000)
+                )
         with self.assertRaises(ValueError):
-            hosted_runner_policy("macos", HOSTED, "Linux", 501)
+            hosted_runner_policy("macos", runner_facts(HOSTED, "Linux", 501))
 
 
 class FakeLinuxTrial:

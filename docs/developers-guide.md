@@ -1839,14 +1839,18 @@ under `scripts/weekly/`.
   machine with a display. Use `xvfb-run -a` before Bun on headless Linux.
 - `installer_trial.py` builds a record for each disposable installer trial.
   Run installer trials only on disposable GitHub-hosted runners.
-  `linux_installer.py` exercises a Fedora RPM upgrade and removal and verifies
-  a sandboxed terminal on the hosted VM. `macos_installer.py` checks PKG
-  receipts, signing status and removal. `windows_installer.py` checks x86-64
-  MSI upgrade, removal and Authenticode status. `stage_conpty.py` sets aside
-  the other architecture's ConPTY helpers before packaging. Windows Arm64 uses
-  a portable ZIP smoke test pending #470. `qualification.py` checks five
-  installer records and one portable record against the nine packages before
-  the publication job can start.
+  `runner_facts.py` translates the job environment into typed facts for
+  `policy.py`. The same policy checks the package and digest mappings.
+  `artifacts.py` serializes the manifest and `release_api.py` parses it,
+  retaining the digest of the original content. `linux_installer.py` exercises
+  a Fedora RPM upgrade and removal and verifies a sandboxed terminal on the
+  hosted VM. `macos_installer.py` checks PKG receipts, signing status and
+  removal. `windows_installer.py` checks x86-64 MSI upgrade, removal and
+  Authenticode status. `stage_conpty.py` sets aside the other architecture's
+  ConPTY helpers before packaging. Windows Arm64 uses a portable ZIP smoke test
+  pending #470. `qualification.py` checks five installer records and one
+  portable record against the nine packages before the publication job can
+  start.
 - `artifacts.py` reads the six downloaded jobs and hashes the packages.
   `policy.py` checks the receipts, builds the checksum manifest and selects
   older complete weeklies from immutable release records.

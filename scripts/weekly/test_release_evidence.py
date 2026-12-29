@@ -6,13 +6,28 @@ from unittest.mock import Mock
 
 from policy import complete, retention, verify_assets, verify_complete
 from publish import find
-from release_api import ReleaseReader
+from release_api import ReleaseReader, parse_manifest
 from retention import run_cleanup, verified_releases
 from test_policy import TAG, release
 from test_publication import FakeReleases, checksum_content
 
 
 class ReleaseEvidence(unittest.TestCase):
+    def test_manifest_rejects_ambiguous_or_malformed_records(self):
+        digest = "a" * 64
+        record = f"{digest}  package.rpm\n"
+        for content in (record * 2, f"{digest} package.rpm\n", "bad  package.rpm\n"):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                parse_manifest(content)
+
+    def test_manifest_binds_original_content_even_for_identical_entries(self):
+        record = "a" * 64 + "  package.rpm"
+        first = parse_manifest(record)
+        second = parse_manifest(record + "\n")
+        self.assertEqual(first.entries, {"package.rpm": "sha256:" + "a" * 64})
+        self.assertEqual(first.entries, second.entries)
+        self.assertNotEqual(first.digest, second.digest)
+
     def setUp(self):
         self.api = FakeReleases([release(index) for index in range(8)])
 
@@ -39,7 +54,7 @@ class ReleaseEvidence(unittest.TestCase):
         legacy = release(6, legacy=True)
         self.assertEqual(len(legacy.assets), 11)
         self.assertTrue(complete(legacy))
-        verify_complete(legacy, checksum_content(legacy))
+        verify_complete(legacy, parse_manifest(checksum_content(legacy)))
 
         removed_msi = replace(
             legacy,
@@ -51,14 +66,15 @@ class ReleaseEvidence(unittest.TestCase):
         )
         self.assertTrue(complete(removed_msi))
         with self.assertRaisesRegex(ValueError, "Invalid SHA256SUMS"):
-            verify_complete(removed_msi, checksum_content(legacy))
+            verify_complete(removed_msi, parse_manifest(checksum_content(legacy)))
 
         changed = dict(legacy.assets)
         arm_msi = next(name for name in changed if name.endswith("windows-aarch64.msi"))
         changed[arm_msi] = "sha256:" + "0" * 64
         with self.assertRaisesRegex(ValueError, "SHA256SUMS differs"):
             verify_complete(
-                replace(legacy, assets=tuple(changed.items())), checksum_content(legacy)
+                replace(legacy, assets=tuple(changed.items())),
+                parse_manifest(checksum_content(legacy)),
             )
 
     def test_duplicate_upload_blocks_cleanup_even_with_identical_digest(self):

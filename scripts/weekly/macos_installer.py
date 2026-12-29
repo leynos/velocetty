@@ -15,6 +15,7 @@ from native import (
     run_command,
 )
 from policy import desktop_version, hosted_runner_policy, previous_tag, require
+from runner_facts import runner_facts
 
 APP = Path("/Applications/Hyper.app")
 RECEIPT = "co.zeit.hyper"
@@ -142,7 +143,9 @@ def qualify(
     ports: MacPorts,
 ) -> dict[str, object]:
     """Upgrade, smoke and remove one fresh application using injected ports."""
-    hosted_runner_policy("macos", ports.host.environment, ports.host.system, ports.uid)
+    hosted_runner_policy(
+        "macos", runner_facts(ports.host.environment, ports.host.system, ports.uid)
+    )
     require(
         not ports.paths.app.exists() and not ports.paths.app.is_symlink(),
         "Existing application",

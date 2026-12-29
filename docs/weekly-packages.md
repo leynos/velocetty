@@ -5,6 +5,13 @@ For download and installation, see the
 [developers’ guide](developers-guide.md#weekly-package-tooling) explains how to
 verify the workflow offline.
 
+Publication and pruning remain disabled. Merging the packaging infrastructure
+does not authorize a release.
+[Issue #472](https://github.com/leynos/velocetty/issues/472) tracks installed
+Fedora and standalone tarball launches, upgrades from older commits,
+stable-channel transitions and public release evidence. The Arm64 MSI remains
+separate in [#470](https://github.com/leynos/velocetty/issues/470).
+
 The Weekly packages workflow is scheduled for 04:30 UTC each Monday. A manual
 dispatch from the default branch uses the Monday of the run's UTC creation
 week. Re-running a job retains the original run date and commit. Six native

@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import publish
 from artifacts import digest, upload_set
 from policy import verify_assets
-from release_api import MARKER, Github, release_record
+from release_api import MARKER, Github, parse_manifest, release_record
 from retention import run_cleanup as cleanup
 from test_policy import SHA, TAG, matrix, release
 
@@ -55,7 +55,7 @@ class FakeReleases:
         return [self.items[::2], self.items[1::2]]
 
     def checksum_manifest(self, identity):
-        return self.manifests[identity]
+        return parse_manifest(self.manifests[identity])
 
     def target(self, tag):
         return "b" * 40 if tag in self.moved else SHA
@@ -252,7 +252,7 @@ class Publication(unittest.TestCase):
                 content,
             ]
         )
-        self.assertEqual(Github(run).checksum_manifest(18), content)
+        self.assertEqual(Github(run).checksum_manifest(18), parse_manifest(content))
         base = "repos/{owner}/{repo}/releases"
         expected = [
             ("api", f"{base}/18/assets?per_page=100"),

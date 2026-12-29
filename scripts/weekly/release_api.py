@@ -4,13 +4,30 @@ Only this adapter knows the release payload shape and command syntax.
 """
 
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
-from policy import WeeklyRelease, week
+from policy import ChecksumManifest, WeeklyRelease, require, week
+
+
+def parse_manifest(content: str) -> ChecksumManifest:
+    """Parse exact two-space SHA256SUMS records and bind the original bytes."""
+    entries = {}
+    for line in content.splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        require(match is not None, "Invalid SHA256SUMS")
+        digest, name = match.groups()
+        require(name not in entries, f"Duplicate SHA256SUMS entry: {name}")
+        entries[name] = "sha256:" + digest
+    return ChecksumManifest(
+        entries, "sha256:" + sha256(content.encode("utf-8")).hexdigest()
+    )
+
 
 MARKER = "<!-- velocetty:weekly:v1 -->"
 
@@ -42,7 +59,7 @@ class ReleaseReader(Protocol):
     """Inspect releases, manifests and tags without publication privileges."""
 
     def pages(self) -> list[list[WeeklyRelease]]: ...
-    def checksum_manifest(self, identity: int) -> str: ...
+    def checksum_manifest(self, identity: int) -> ChecksumManifest: ...
     def tag_exists(self, tag: str) -> bool: ...
     def target(self, tag: str) -> str: ...
 
@@ -115,12 +132,14 @@ class Github:
         if len(manifests) != 1:
             raise ValueError(f"Expected one uploaded SHA256SUMS asset: {identity}")
         asset_id = manifests[0]["id"]
-        return self.run(
+        content = self.run(
             "api",
             "-H",
             "Accept: application/octet-stream",
             f"repos/{{owner}}/{{repo}}/releases/assets/{asset_id}",
         )
+
+        return parse_manifest(content)
 
     def tag_exists(self, tag):
         count = self.run(

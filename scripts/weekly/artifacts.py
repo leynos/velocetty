@@ -57,7 +57,10 @@ def upload_set(root: Path, tag: str, sha: str) -> Upload:
     """Calculate digests and the manifest without staging a second package copy."""
     files, receipts = collect_packages(root)
     hashes = {name: digest(path) for name, path in files.items()}
-    sums = manifest(receipts, hashes, tag, sha).encode()
+    entries = manifest(receipts, hashes, tag, sha)
+    sums = "".join(
+        sorted(f"{digest}  {name}\n" for name, digest in entries.items())
+    ).encode()
     hashes["SHA256SUMS"] = sha256(sums).hexdigest()
     return Upload(
         tuple(files.values()),

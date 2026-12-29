@@ -18,6 +18,7 @@ from native import (
     run_command,
 )
 from policy import architecture_labels, hosted_runner_policy, require
+from runner_facts import runner_facts
 
 IMAGE = "quay.io/fedora/fedora:43"
 INSTALL_ROOT = Path("/opt/Hyper")
@@ -299,7 +300,7 @@ def qualify(
 ) -> dict[str, object]:
     """Upgrade RPM in Fedora, compare Debian/portable trees, and smoke as a user."""
     hosted_runner_policy(
-        "linux", ports.host.environment, ports.host.system, ports.host.uid
+        "linux", runner_facts(ports.host.environment, ports.host.system, ports.host.uid)
     )
     require(not _installed(ports.process), "Existing Hyper Debian package")
     require(not ports.paths.install_root.exists(), "Existing /opt/Hyper tree")

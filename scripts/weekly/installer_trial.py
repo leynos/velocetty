@@ -21,6 +21,7 @@ from policy import (
     previous_tag,
     require,
 )
+from runner_facts import runner_facts
 
 PlatformTrial = Callable[[Path, Path, str], dict[str, object]]
 PortableSmoke = Callable[[Path, NativeContext], None]
@@ -153,7 +154,9 @@ def qualify(context: TrialContext) -> dict[str, object]:
     """Run one platform trial and return its receipt without writing files."""
     target, host, runtime, paths, adapters = context
     tag, system, arch = target
-    hosted_runner_policy(system, host.environment, host.host_system, host.uid)
+    hosted_runner_policy(
+        system, runner_facts(host.environment, host.host_system, host.uid)
+    )
     previous_tag_value = previous_tag(tag)
     old = qualified_package(previous_tag_value, system, arch, paths.previous)
     current = qualified_package(tag, system, arch, paths.weekly)
