@@ -88,11 +88,35 @@ export function atlasSweep() {
   return Array.from({length: 96}, (_, index) => glyphPage(pressurePages + 1 + index));
 }
 
-type RemovalCount = Readonly<{removed: number; tracksRemoval: boolean}>;
+type AtlasTurnoverEvents = Readonly<{
+  changed: number;
+  removed: number;
+  tracksRemoval: boolean;
+  observable: boolean;
+}>;
+export type NaturalTurnoverEvidence = 'removal-event' | 'atlas-change-only';
 
-/** Example: a count of three before and after pressure gives no evidence of new turnover. */
-export function verifyNaturalTurnover(initial: RemovalCount, current: RemovalCount) {
+function verifyEventCapabilities(initial: AtlasTurnoverEvents, current: AtlasTurnoverEvents) {
   if (initial.tracksRemoval !== current.tracksRemoval) throw new Error('Atlas removal tracking changed');
-  if (initial.tracksRemoval && !(current.removed > initial.removed))
-    throw new Error('No natural atlas removal observed after the reference');
+  if (initial.observable !== current.observable) throw new Error('Atlas event observability changed');
+  if (!initial.observable) throw new Error('Atlas change events are unavailable');
+}
+
+function verifyRemovalCount(initial: AtlasTurnoverEvents, current: AtlasTurnoverEvents): NaturalTurnoverEvidence {
+  if (!(current.removed > initial.removed)) throw new Error('No natural atlas removal observed after the reference');
+  return 'removal-event';
+}
+
+function verifyChangeCount(initial: AtlasTurnoverEvents, current: AtlasTurnoverEvents): NaturalTurnoverEvidence {
+  if (!(current.changed > initial.changed)) throw new Error('No natural atlas change observed after the reference');
+  return 'atlas-change-only';
+}
+
+/** Example: older WebGL APIs can use atlas changes when they have no removal event. */
+export function verifyNaturalTurnover(
+  initial: AtlasTurnoverEvents,
+  current: AtlasTurnoverEvents
+): NaturalTurnoverEvidence {
+  verifyEventCapabilities(initial, current);
+  return initial.tracksRemoval ? verifyRemovalCount(initial, current) : verifyChangeCount(initial, current);
 }

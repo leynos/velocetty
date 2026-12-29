@@ -28,7 +28,7 @@ async function main() {
   const destination = `${options.destination}-fallback-reference`;
   await runProbe(
     {...options, renderer, destination},
-    (probe) => compareReference(probe, atlasEvidence(destination), observed, evidence),
+    (probe) => compareReference(probe, atlasEvidence(destination), observed, {trialEvidence: evidence}),
     filmstripLaunch
   );
 }

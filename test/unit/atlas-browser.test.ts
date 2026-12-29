@@ -7,10 +7,16 @@ import {expect, test} from 'bun:test';
 import type {Rectangle} from 'electron';
 import type {Page, ElectronApplication} from 'playwright';
 import {z} from 'zod';
-import {observeAtlasEvents, stopObserving} from '../replay/atlas-observer';
+import {
+  AtlasObserverError,
+  readAtlasEventSnapshot,
+  stopObserving,
+  subscribeAtlasEvents
+} from '../replay/atlas-observer';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {digest} from '../replay/digest';
+import {atlasControlDigest} from '../testUtils/atlas-digest-controls';
 import {atlasWindow} from '../testUtils/atlas-window';
 import {fallbackReferenceRenderer} from '../replay/atlas-fallback';
 import {compareReference, turnover} from '../replay/atlas-trial';
@@ -93,10 +99,10 @@ function observerPage() {
   const page = z
     .custom<Pick<Page, 'evaluateHandle'>>((value) => z.object({evaluateHandle: z.function()}).safeParse(value).success)
     .parse({
-      evaluateHandle: async <T>(read: () => T) => {
-        const state = read();
+      evaluateHandle: async <Input, Output>(read: (arg: Input) => Output, arg: Input) => {
+        const state = read(arg);
         return {
-          evaluate: async <U>(action: (value: T) => U) => action(state),
+          evaluate: async <U>(action: (value: Output) => U) => action(state),
           dispose: async () => {
             disposed++;
           }
@@ -106,7 +112,7 @@ function observerPage() {
   return {page, disposals: () => disposed};
 }
 
-test('observe distinct atlas counters and dispose all three subscriptions and the handle', async () => {
+test('detect runtime removal events despite the legacy 5.3 declaration gap', async () => {
   const changed = eventSource();
   const added = eventSource();
   const removed = eventSource();
@@ -119,25 +125,111 @@ test('observe distinct atlas counters and dispose all three subscriptions and th
   const restore = installAtlasGlobals(term);
   try {
     const browser = observerPage();
-    const handle = await observeAtlasEvents(browser.page);
-    const events = await handle.evaluate((state) => state.events);
-    expect(events).toEqual({changed: 0, added: 0, removed: 0, tracksRemoval: true, observable: true});
+    const handle = await subscribeAtlasEvents(browser.page, 'webgl');
+    expect(await readAtlasEventSnapshot(handle)).toEqual({
+      changed: 0,
+      added: 0,
+      removed: 0,
+      tracksRemoval: true,
+      observable: true
+    });
     changed.fire();
     added.fire();
     added.fire();
     for (let i = 0; i < 3; i++) removed.fire();
-    expect(events).toEqual({changed: 1, added: 2, removed: 3, tracksRemoval: true, observable: true});
+    expect(await readAtlasEventSnapshot(handle)).toEqual({
+      changed: 1,
+      added: 2,
+      removed: 3,
+      tracksRemoval: true,
+      observable: true
+    });
     await stopObserving(handle);
     for (const source of [changed, added, removed]) {
       expect(source.disposals()).toBe(1);
       source.fire();
     }
-    expect(events).toMatchObject({changed: 1, added: 2, removed: 3});
+    expect(await readAtlasEventSnapshot(handle)).toMatchObject({changed: 1, added: 2, removed: 3});
     expect(browser.disposals()).toBe(1);
   } finally {
     restore();
   }
 });
+
+test('WebGL without runtime removal events stays observable through atlas changes', async () => {
+  const changed = eventSource();
+  const restore = installAtlasGlobals({
+    _addonManager: {_addons: [{instance: {onChangeTextureAtlas: changed.subscribe}}]}
+  });
+  try {
+    const browser = observerPage();
+    const handle = await subscribeAtlasEvents(browser.page, 'webgl');
+    expect(await readAtlasEventSnapshot(handle)).toEqual({
+      changed: 0,
+      added: 0,
+      removed: 0,
+      tracksRemoval: false,
+      observable: true
+    });
+    changed.fire();
+    expect(await readAtlasEventSnapshot(handle)).toMatchObject({changed: 1, tracksRemoval: false});
+    await stopObserving(handle);
+    expect(changed.disposals()).toBe(1);
+  } finally {
+    restore();
+  }
+});
+
+test('WebGL requires an atlas change event and reports its absence with a typed code', async () => {
+  const restore = installAtlasGlobals({
+    _addonManager: {
+      _addons: [{instance: {onRemoveTextureAtlasCanvas: () => ({dispose() {}})}}]
+    }
+  });
+  try {
+    const browser = observerPage();
+    const failure = await subscribeAtlasEvents(browser.page, 'webgl').catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AtlasObserverError);
+    expect(failure).toMatchObject({code: 'missing-atlas-change-event'});
+    expect(browser.disposals()).toBe(1);
+  } finally {
+    restore();
+  }
+});
+
+test('WebGL without an atlas add-on reports its absence with a typed code', async () => {
+  const restore = installAtlasGlobals({});
+  try {
+    const browser = observerPage();
+    await expect(subscribeAtlasEvents(browser.page, 'webgl')).rejects.toMatchObject({
+      name: 'AtlasObserverError',
+      code: 'missing-webgl-addon'
+    });
+    expect(browser.disposals()).toBe(1);
+  } finally {
+    restore();
+  }
+});
+
+for (const renderer of ['dom', 'canvas']) {
+  test(`${renderer} observation needs no WebGL atlas events`, async () => {
+    const restore = installAtlasGlobals({});
+    try {
+      const browser = observerPage();
+      const handle = await subscribeAtlasEvents(browser.page, renderer);
+      expect(await readAtlasEventSnapshot(handle)).toEqual({
+        changed: 0,
+        added: 0,
+        removed: 0,
+        tracksRemoval: false,
+        observable: false
+      });
+      await stopObserving(handle);
+    } finally {
+      restore();
+    }
+  });
+}
 
 test('generated crops retain full height and clamp sixty rounded cells to the screen', async () => {
   const inputs = fc.record({
@@ -209,7 +301,7 @@ test('compareReference transfers the initial dimensions to the control and verif
   const trial = atlasWindow();
   const observed = await turnover(trial);
   const {probe, evidence, events, reports} = atlasWindow({control: true, renderer: 'canvas'});
-  await compareReference(probe, evidence, observed, trial.evidence);
+  await compareReference(probe, evidence, observed, {trialEvidence: trial.evidence});
   expect(events).toEqual(['Control+Shift+E', {cols: 104, rows: 22}, glyphCycle().start, 'yielded']);
   expect(trial.reports.get('comparison')).toMatchObject({
     reference: {state: reports.get('reference'), artifact: 'matching'}
@@ -227,14 +319,18 @@ for (const name of ['initial', 'returned'] as const) {
       if (!observed.fallback) throw new Error('Missing fallback observation');
       const fallback = {...observed.fallback, [name]: {...observed.fallback[name], ...patch}};
       const {probe, evidence, events} = atlasWindow({control: true, renderer: 'canvas'});
-      await expect(compareReference(probe, evidence, {...observed, fallback}, trial.evidence)).rejects.toThrow(message);
+      await expect(
+        compareReference(probe, evidence, {...observed, fallback}, {trialEvidence: trial.evidence})
+      ).rejects.toThrow(message);
       expect(events[1]).toEqual({cols: 104, rows: fallback.initial.rows});
     });
   }
 }
 
 test('different crop bytes survive identical full-frame inputs and fail comparison', async () => {
-  const trial = atlasWindow({crops: ['first', 'second']});
+  const digestControl = process.env.ATLAS_CONTROL;
+  const digestCrop = digestControl ? atlasControlDigest(digestControl) : undefined;
+  const trial = atlasWindow({crops: ['first', 'second'], digestCrop: digestCrop ?? ((crop) => digest(crop))});
   const observed = await turnover(trial);
   if (!observed.fallback) throw new Error('Expected two fallback captures');
   const {initial, returned} = observed.fallback;
@@ -242,8 +338,8 @@ test('different crop bytes survive identical full-frame inputs and fail comparis
   expect(initial.glyphHash).toBe(digest(Buffer.from('first')));
   expect(returned.glyphHash).toBe(digest(Buffer.from('second')));
   const control = atlasWindow({control: true, renderer: 'canvas', crops: ['first']});
-  await expect(compareReference(control.probe, control.evidence, observed, trial.evidence)).rejects.toThrow(
-    'Returning page differs'
-  );
+  await expect(
+    compareReference(control.probe, control.evidence, observed, {trialEvidence: trial.evidence})
+  ).rejects.toThrow('Returning page differs');
   expect(trial.reports.get('turnover')).toEqual(observed);
 });

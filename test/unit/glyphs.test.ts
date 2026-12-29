@@ -45,19 +45,26 @@ test('the extended colour sweep preserves the reference row and reaches 96 uniqu
   const sweep = atlasSweep();
   expect(new Set(sweep).size).toBe(96);
   expect(sweep.every((page) => page.startsWith('\x1B[2;1H'))).toBe(true);
-  const initial = {tracksRemoval: true, removed: 0};
+  const initial = {changed: 0, removed: 0, tracksRemoval: true, observable: true};
   expect(() => verifyNaturalTurnover(initial, initial)).toThrow('No natural atlas removal');
-  verifyNaturalTurnover(initial, {...initial, removed: 1});
-  const unavailable = {tracksRemoval: false, removed: 0};
-  verifyNaturalTurnover(unavailable, unavailable);
+  expect(verifyNaturalTurnover(initial, {...initial, removed: 1})).toBe('removal-event');
 });
 
 test('only removals after the reference count as natural turnover', () => {
-  const initial = {tracksRemoval: true, removed: 3};
+  const initial = {changed: 0, tracksRemoval: true, removed: 3, observable: true};
   for (const removed of [0, 2, 3])
     expect(() => verifyNaturalTurnover(initial, {...initial, removed})).toThrow('after the reference');
-  verifyNaturalTurnover(initial, {...initial, removed: 4});
+  expect(verifyNaturalTurnover(initial, {...initial, removed: 4})).toBe('removal-event');
   expect(() => verifyNaturalTurnover(initial, {...initial, tracksRemoval: false})).toThrow('tracking changed');
+});
+
+test('WebGL APIs without removal events require a later atlas change and report that limitation', () => {
+  const initial = {changed: 4, removed: 0, tracksRemoval: false, observable: true};
+  expect(verifyNaturalTurnover(initial, {...initial, changed: 5})).toBe('atlas-change-only');
+  expect(() => verifyNaturalTurnover(initial, initial)).toThrow('No natural atlas change');
+  expect(() => verifyNaturalTurnover({...initial, observable: false}, {...initial, observable: false})).toThrow(
+    'Atlas change events are unavailable'
+  );
 });
 
 test('the effective platform fonts must cover the complete pressure sample', () => {

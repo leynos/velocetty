@@ -15,6 +15,7 @@ import type {AtlasObservation} from '../replay/atlas-observer';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {verifyEnvironment, verifyFallback, verifyState, verifyMemory, rejectStale} from '../replay/atlas-checks';
 import {atlasEvidence} from '../replay/atlas-evidence';
+import {digest} from '../replay/digest';
 import {mountMeasureAndRemoveSamples, type Environment} from '../replay/atlas-fonts';
 import {readState, snapshot, type AtlasReader} from '../replay/atlas-queries';
 import type {Probe} from '../replay/launch';
@@ -258,9 +259,13 @@ test('reading the mounted buffer issues a single query with no writes or frame r
   const {page, events, restore} = instrumentedPage();
   try {
     const observation = z
-      .custom<AtlasObservation>((value) => z.object({events: z.object({})}).safeParse(value).success)
+      .custom<AtlasObservation>(
+        (value) => z.object({evaluate: z.function(), dispose: z.function()}).safeParse(value).success
+      )
       .parse({
-        events: {changed: 0, added: 0, removed: 0, tracksRemoval: false, observable: false}
+        evaluate: async <Output>(operation: (state: {events: object}) => Output) =>
+          operation({events: {changed: 0, added: 0, removed: 0, tracksRemoval: false, observable: false}}),
+        dispose: async () => {}
       });
     const state = await readState(page, observation);
     expect(state).toMatchObject(expectedGlyphs);
@@ -316,21 +321,24 @@ function cycleFixture(removed = 4, returned = 'original', fault = '') {
     contexts: async () => (invalid('contexts') ? 0 : 1),
     state: async () => {
       const state = await source.state();
-      return {...state, events: {...state.events, tracksRemoval: true, removed: index === 0 ? 3 : removed}};
+      return {
+        ...state,
+        events: {...state.events, observable: true, tracksRemoval: true, removed: index === 0 ? 3 : removed}
+      };
     },
     image: async () => {
       const images = ['original', 'stale'];
       return Buffer.from(images.at(index++) ?? returned);
     }
   };
-  return {probe, reader, evidence, files, calls};
+  return {probe, reader, evidence, files, calls, digestCrop: (crop: Buffer) => digest(crop)};
 }
 
 async function exerciseAtlas(trial: ReturnType<typeof cycleFixture>) {
   const term = {clearTextureAtlas: () => trial.calls.push('clear')};
   const restore = installAtlasGlobals(term);
   try {
-    await runCycles(trial, environment());
+    await runCycles(trial, environment(), trial.probe.rounds);
   } finally {
     restore();
   }
@@ -368,7 +376,7 @@ test('a fallback from a different artifact fails before the comparison launch is
   const {state} = await snapshot(reader);
   const initial = {...state, glyphHash: 'matching'};
   const observation = {before: state, restored: state, fallback: {initial, returned: initial}, artifact: 'other'};
-  await expect(compareReference(probe, evidence, observation, evidence)).rejects.toThrow(
+  await expect(compareReference(probe, evidence, observation, {trialEvidence: evidence})).rejects.toThrow(
     'Missing matching fallback trial'
   );
 });

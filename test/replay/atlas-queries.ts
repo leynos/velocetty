@@ -9,7 +9,7 @@ import {digest} from './digest';
 import {detectRenderer} from './filmstrip-queries';
 import {expectedGlyphs} from './glyphs';
 import type {Probe} from './launch';
-import type {AtlasObservation} from './atlas-observer';
+import {readAtlasEventSnapshot, type AtlasObservation} from './atlas-observer';
 
 const inactivePane = '.term_fit:not(.term_active) > .term_wrapper';
 
@@ -21,9 +21,10 @@ export async function inactiveRenderer(page: Page) {
 }
 
 /** Example: readState(page, observer) reads the active buffer without issuing any terminal commands. */
-export function readState(page: Pick<Page, 'evaluate'>, observation: AtlasObservation) {
+export async function readState(page: Pick<Page, 'evaluate'>, observation: AtlasObservation) {
+  const events = await readAtlasEventSnapshot(observation);
   return page.evaluate(
-    ({lengths, observer}) => {
+    ({lengths, events}) => {
       const {term} = globalThis.__baudProbe;
       const buffer = term.buffer.active;
       const lines = lengths.map((_, y) => buffer.getLine(y)?.translateToString(true) ?? '');
@@ -36,11 +37,11 @@ export function readState(page: Pick<Page, 'evaluate'>, observation: AtlasObserv
         lines,
         widths,
         cursor: [buffer.cursorX, buffer.cursorY],
-        events: observer.events,
+        events,
         scale: devicePixelRatio
       };
     },
-    {lengths: expectedGlyphs.widths.map((row) => row.length), observer: observation}
+    {lengths: expectedGlyphs.widths.map((row) => row.length), events}
   );
 }
 
