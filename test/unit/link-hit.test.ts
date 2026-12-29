@@ -5,6 +5,7 @@ import xtermMetadata from 'xterm/package.json';
 import {validWebUrl} from '@shared/types/links';
 import {detectedWebLinks, TerminalWebLinks} from '../../lib/utils/terminal-web-links';
 import {anchorLinkTarget} from '../../lib/utils/dom-link';
+import {destinations} from '../testUtils/link-destinations';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {resolveTerminalLink} from '../../lib/utils/xterm-link-hit';
@@ -322,16 +323,7 @@ test('plain destinations retain literal apostrophes in paths and queries', async
 });
 
 test('plain destinations exclude surrounding sentence and shell delimiters', async () => {
-  const cases = [
-    ["['https://example.org/a'b'].", "https://example.org/a'b"],
-    ["https://example.org/ends'", "https://example.org/ends'"],
-    ['See (https://example.org/docs).', 'https://example.org/docs'],
-    ["curl 'https://example.org/a(b)'", 'https://example.org/a(b)'],
-    ["curl 'https://example.org/a'b?q=c'd'", "https://example.org/a'b?q=c'd"],
-    ['https://example.org/a(b)).', 'https://example.org/a(b)']
-  ] as const;
-
-  for (const [row, expected] of cases) {
+  for (const [row, expected] of destinations) {
     const terminal = await createRealWrappedTerminal(row, 13);
     const buffer = terminal.buffer.active;
     const links = detectedWebLinks(terminal, buffer.baseY + buffer.cursorY + 1, () => {});

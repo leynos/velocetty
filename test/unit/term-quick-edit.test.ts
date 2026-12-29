@@ -105,11 +105,14 @@ const rightClick = (): QuickEditMouseEvent => ({
 
 /** Builds a Term instance whose terminal reports `hasSelection`. */
 const buildQuickEditHarness = (termInstance: QuickEditTerm, hasSelection: boolean) => {
+  let selection = hasSelection ? 'selected text' : '';
   termInstance.props = {quickEdit: true, copyOnSelect: false, onContextMenu: mock(() => {})};
   termInstance.term = {
-    hasSelection: () => hasSelection,
-    getSelection: () => 'selected text',
-    clearSelection: mock(() => {}),
+    hasSelection: () => selection.length > 0,
+    getSelection: () => selection,
+    clearSelection: mock(() => {
+      selection = '';
+    }),
     paste: mock(() => {})
   };
   return termInstance;
@@ -192,6 +195,7 @@ for (const {scenario, options, shouldStop} of [
 
       expect(propagation.wasStopped()).toBe(shouldStop);
       expect(pane.term.getSelection()).toBe(selectionBefore);
+      expect(pane.term.clearSelection).not.toHaveBeenCalled();
     }));
 }
 

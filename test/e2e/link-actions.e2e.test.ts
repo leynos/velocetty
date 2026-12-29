@@ -93,7 +93,9 @@ const writeTerminalLink = (
         const buffer = terminal.buffer.active;
         const previousRow = buffer.baseY + buffer.cursorY;
         await new Promise<void>((resolve) => terminal.write(`\r\n${text}`, resolve));
-        const linkRow = buffer.baseY + buffer.cursorY;
+        // The write can switch to the alternate screen.
+        const activeBuffer = terminal.buffer.active;
+        const linkRow = activeBuffer.baseY + activeBuffer.cursorY;
         if (selectOther) {
           terminal.select(0, previousRow, 9);
           terminal.options.rightClickSelectsWord = true;
@@ -109,7 +111,7 @@ const writeTerminalLink = (
         return {
           away: rect.top + rect.height / 2,
           x: rect.left + cell.width * 1.5,
-          y: rect.top + (linkRow - buffer.viewportY + 0.5) * cell.height
+          y: rect.top + (linkRow - activeBuffer.viewportY + 0.5) * cell.height
         };
       },
       {text: output, selectOther: select}

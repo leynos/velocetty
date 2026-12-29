@@ -1408,10 +1408,12 @@ correlated measurements in an isolated test session.
 ### Link hit resolution
 
 `TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
-that preserves parentheses and percent escapes. It masks OSC 8 labels before
-looking for plain URLs, even when the labelled destination is unsupported.
-`lib/utils/terminal-link-cells.ts` reads OSC identities and distinguishes
-wide-cell wrap padding from a space in the label.
+that preserves balanced parentheses, percent escapes and literal trailing
+punctuation. In `(https://example.org/path;).`, the unmatched closing bracket
+marks the end of the URL. The semicolon stays in the destination. It masks OSC
+8 labels before looking for plain URLs, even when the labelled destination is
+unsupported. `lib/utils/terminal-link-cells.ts` reads OSC identities and
+distinguishes wide-cell wrap padding from a space in the label.
 
 `lib/utils/xterm-link-hit.ts` is the only reader of xterm 5.3.0's private
 linkifier providers and mouse service. It checks the pinned version and private

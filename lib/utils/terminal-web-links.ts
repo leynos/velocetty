@@ -51,17 +51,28 @@ function closingSurplus(candidate: string) {
 function trimSurroundingPunctuation(candidate: string, preceding: string | undefined): string {
   // Count once so a long run of trailing brackets takes linear time.
   const surplus = closingSurplus(candidate);
+  // Bare punctuation is legal in paths and queries. Only discard it when
+  // it follows an actual closing delimiter, as in "(https://example.org).".
   let end = candidate.length;
+  let confirmedEnd = end;
   let quote = preceding;
   while (end > 0) {
     const last = candidate.charAt(end - 1);
+    end--;
+    if (/[.,!?;:]/u.test(last)) continue;
     const count = surplus.get(last) ?? 0;
     if (count > 0) surplus.set(last, count - 1);
     else if (last === quote && /['`]/u.test(last)) quote = undefined;
-    else if (!/[.,!?;:]/u.test(last)) break;
-    end--;
+    else break;
+    confirmedEnd = end;
   }
-  return candidate.slice(0, end);
+  return candidate.slice(0, confirmedEnd);
+}
+
+function linkRange(cells: RowText['cells'], index: number, length: number) {
+  const start = cells.at(index)?.start;
+  const end = cells.at(index + length - 1)?.end;
+  return start && end ? {start, end} : undefined;
 }
 
 /** Example: a wrapped https://example.org/a(b)%20c retains the parentheses and escape. */
@@ -72,9 +83,8 @@ export function detectedWebLinks(terminal: Terminal, row: number, activate: Acti
     const candidate = trimSurroundingPunctuation(match[0], text[match.index - 1]);
     const url = validWebUrl(candidate);
     if (!url) continue;
-    const start = cells.at(match.index)?.start;
-    const end = cells.at(match.index + url.length - 1)?.end;
-    if (start && end) links.push({text: url, range: {start, end}, activate});
+    const range = linkRange(cells, match.index, url.length);
+    if (range) links.push({text: url, range, activate});
   }
   return links;
 }
