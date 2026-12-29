@@ -6,7 +6,8 @@ import path from 'node:path';
 import type {Probe} from './launch';
 import type {TextFileWriter} from './filmstrip-persistence';
 import type {PalettePorts} from './palette-replay';
-import {paletteInput, standaloneReplay, type RawCapture} from './palette-policy';
+import {paletteInput, standaloneReplay} from './palette-input';
+import type {RawCapture} from './palette-policy';
 import {digest} from './digest';
 
 export type PaletteWriter = Readonly<{

@@ -10,23 +10,18 @@ import {captureAndJournalPalette} from '../replay/palette';
 import {paletteReport} from '../replay/palette-evidence';
 import {replayPalette, type PalettePorts} from '../replay/palette-replay';
 import {digest} from '../replay/digest';
+import {recordPaletteRestore, requireStableRestore, type RestoreSample} from '../replay/palette-restore';
+import {reset, frames, image, paletteInput, standaloneReplay} from '../replay/palette-input';
+import {sampleGrid} from '../replay/palette-grid';
 import {
-  recordPaletteRestore,
-  reset,
-  frames,
-  image,
   type Frame,
-  type RestoreSample,
   type Reading,
   type RawCapture,
-  requireStableRestore,
-  paletteInput,
-  standaloneReplay,
   retainSample,
   verifyPalette,
-  sampleGrid,
   verifyReference
 } from '../replay/palette-policy';
+import {referenceFrame, sampleRow} from './palette-fixtures';
 
 const make = (colour: number[]) => ({
   cells: [[' ', 42, -1, 0, 0]],
@@ -55,13 +50,13 @@ test('the control locates shifted cells and rejects absent or clipped grids', ()
     [16, 32, 48]
   ];
   const row = Buffer.from(pixels.flatMap(([r, g, b]) => [b, g, r, 255]));
-  expect(sampleGrid(row, 5, 1)).toEqual(pixels);
+  expect(sampleGrid(row, 5, 1)).toEqual({ok: true, pixels});
   const shifted = Buffer.concat([Buffer.alloc(8), row]);
-  expect(sampleGrid(shifted, 7, 1)).toEqual(pixels);
-  expect(sampleGrid(Buffer.alloc(20), 5, 1)).toBeNull();
-  expect(sampleGrid(row.subarray(4), 5, 1)).toBeNull();
+  expect(sampleGrid(shifted, 7, 1)).toEqual({ok: true, pixels});
+  expect(sampleGrid(Buffer.alloc(20), 5, 1)).toEqual({ok: false, reason: 'control-absent'});
+  expect(sampleGrid(row.subarray(4), 5, 1)).toEqual({ok: false, reason: 'invalid-size'});
   const clipped = Buffer.concat([row.subarray(4), Buffer.alloc(4)]);
-  expect(sampleGrid(clipped, 5, 1)).toBeNull();
+  expect(sampleGrid(clipped, 5, 1)).toEqual({ok: false, reason: 'control-clipped'});
 });
 
 test('fixture pins for short and stress replays retain the reviewed image and OSC terminators', () => {
@@ -70,21 +65,6 @@ test('fixture pins for short and stress replays retain the reviewed image and OS
   const stress = Buffer.from(paletteInput(20));
   expect(digest(stress)).toBe('b5833571ac03bf5677308f93ac6780eb22f9dc4287b217264e1efa39d784b12b');
 });
-
-function referenceFrame() {
-  const green = [0, 215, 135];
-  const frame = {
-    cells: [
-      [' ', 42, -1, false, false, true, false, false],
-      [' ', 42, -1, true, false, true, false, false],
-      [' ', -1, 42, false, true, false, true, false],
-      [' ', -1, -1, false, false, false, false, false],
-      [' ', 1_056_816, -1, false, false, false, false, true]
-    ],
-    pixels: [green, green, green, [0, 0, 0], [16, 32, 48]]
-  };
-  return frame;
-}
 
 test('the reference must use actual palette entries and the two fixed controls', () => {
   const frame = referenceFrame();
@@ -112,12 +92,12 @@ test('the reference must use actual palette entries and the two fixed controls',
 
 const blue = {cells: [[' ', 42]], pixels: [[34, 85, 204]]};
 const current = {...blue, hash: 'blue'};
-const blank = {...blue, hash: 'blank', pixels: null};
+const blank = {...blue, hash: 'blank', pixels: null, reason: 'control-absent' as const};
 const stale = {...blue, hash: 'green', pixels: [[0, 215, 135]]};
 
 function journalled(reading: Reading) {
-  const {pixels, ...raw} = reading;
-  return {reading: {...raw, pixels}, journalled: {reading: raw, picture: Buffer.from(raw.hash)}};
+  const {cells, id, hash, captureCompletedAtMs} = reading;
+  return {reading, journalled: {reading: {cells, id, hash, captureCompletedAtMs}, picture: Buffer.from(hash)}};
 }
 
 async function restoration(...frames: (typeof current | typeof blank)[]) {
@@ -130,7 +110,7 @@ async function restoration(...frames: (typeof current | typeof blank)[]) {
       return journalled({...frame, id, captureCompletedAtMs: start + index * 250});
     },
     blue,
-    {startedAtMs: start, persist: async () => {}}
+    {sink: {samples: []}, startedAtMs: start, persist: async () => {}}
   );
 }
 
@@ -141,6 +121,7 @@ test('a blank first frame stays visible in the evidence after a delayed restorat
     id: 'restored-first',
     hash: 'blank',
     pixels: null,
+    reason: 'control-absent',
     comparison: 'missing-control',
     captureCompletedAtMs: 250
   });
@@ -188,7 +169,14 @@ test('standalone playback restores palette, defaults, attributes and cursor', ()
 
 test('a missing reference control leaves the exact observation available', async () => {
   const received: unknown[] = [];
-  const frame = {id: 'reference', cells: [], pixels: null, hash: 'blank', captureCompletedAtMs: 24};
+  const frame = {
+    id: 'reference',
+    cells: [],
+    pixels: null,
+    reason: 'control-absent' as const,
+    hash: 'blank',
+    captureCompletedAtMs: 24
+  };
   await expect(
     retainSample(frame, async (reading) => {
       received.push(reading);
@@ -198,7 +186,9 @@ test('a missing reference control leaves the exact observation available', async
 });
 
 test('interruption of the second capture leaves a classified first sample', async () => {
-  const saved: unknown[] = [];
+  const saved: RestoreSample[] = [];
+  const samples: RestoreSample[] = [];
+  const sink = {samples};
   const first = {...blank, id: 'restored-first', captureCompletedAtMs: 1040};
   await expect(
     recordPaletteRestore(
@@ -208,6 +198,7 @@ test('interruption of the second capture leaves a classified first sample', asyn
       },
       blue,
       {
+        sink,
         startedAtMs: 1000,
         persist: async (sample) => {
           saved.push(sample);
@@ -215,12 +206,9 @@ test('interruption of the second capture leaves a classified first sample', asyn
       }
     )
   ).rejects.toThrow('capture interrupted');
+  expect(sink.samples).toEqual(saved);
   expect(saved).toEqual([{...first, captureCompletedAtMs: 40, comparison: 'missing-control'}]);
 });
-
-function sampleRow(rgb: number[][]) {
-  return Buffer.from(rgb.flatMap(([r, g, b]) => [b, g, r, 255]));
-}
 
 for (const height of [3, 5]) {
   test(`sample two rows below the control with a bottom clamp at height ${height}`, () => {
@@ -228,7 +216,7 @@ for (const height of [3, 5]) {
     const rows = Array.from({length: height}, (_, r) => sampleRow(Array.from({length: 5}, () => [210, r, 130])));
     rows[1] = sampleRow(make([1, 2, 3]).pixels);
     rows[Math.min(3, height - 1)] = sampleRow(target);
-    expect(sampleGrid(Buffer.concat(rows), 5, height)).toEqual(target);
+    expect(sampleGrid(Buffer.concat(rows), 5, height)).toEqual({ok: true, pixels: target});
   });
 }
 
@@ -249,7 +237,7 @@ test('each restore poll journals its raw capture before writing the classified s
     now: () => 1400
   };
   const capture = (id: string) => captureAndJournalPalette(reader, id, save);
-  const recorded = await recordPaletteRestore(capture, expected, {startedAtMs: 1000, persist});
+  const recorded = await recordPaletteRestore(capture, expected, {sink: {samples: []}, startedAtMs: 1000, persist});
   const ids = ['restored-first', 'restored-2'];
   expect(effects).toEqual([
     'raw restored-first',

@@ -3,24 +3,26 @@
  * The restore poll uses the final ST frame and never sends terminal input.
  */
 import assert from 'node:assert/strict';
+import {image, frames, reset} from './palette-input';
 import {
-  image,
-  frames,
-  reset,
   verifyPalette,
   verifyReference,
-  requireStableRestore,
   retainSample,
+  MissingControl,
   type Frame,
   type Reading,
+  type JournalledCapture
+} from './palette-policy';
+import {
+  requireStableRestore,
   type RestoreSample,
-  type JournalledCapture,
   type RecordedRestoration,
   type recordPaletteRestore
-} from './palette-policy';
+} from './palette-restore';
 
 type Evidence = {
   reference?: Frame;
+  samplingFailure?: MissingControl['reading'];
   results: {red: Frame; blue: Frame}[];
   checkpoints: Record<string, Frame>;
   restoration: RecordedRestoration | {interrupted: true; samples: RestoreSample[]};
@@ -71,13 +73,10 @@ async function checkReturn(ports: PalettePorts, evidence: Evidence, reference: F
   await restore();
   const expected = evidence.results.at(-1)?.blue;
   assert.ok(expected, 'Missing ST palette checkpoint');
-  const retained = evidence.restoration.samples;
   const observation = await ports.recordRestore(ports.captureAndJournal, expected, {
     startedAtMs: ports.now(),
-    persist: async (sample, picture) => {
-      retained.push(sample);
-      await ports.persist(sample, picture);
-    }
+    sink: evidence.restoration,
+    persist: ports.persist
   });
   evidence.restoration = observation;
   const restored = requireStableRestore(observation);
@@ -97,6 +96,9 @@ export async function replayPalette(ports: PalettePorts, passes: number) {
   try {
     const reference = await animate(ports, evidence, passes);
     await checkReturn(ports, evidence, reference);
+  } catch (error) {
+    if (error instanceof MissingControl) evidence.samplingFailure = error.reading;
+    throw error;
   } finally {
     try {
       await ports.paint(reset);

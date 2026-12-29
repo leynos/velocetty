@@ -2239,18 +2239,29 @@ actual renderers. Software WebGL uses SwiftShader.
 - `test/testUtils/terminal-observer.ts` resolves the mounted component by
   selector through `resolveComponent`. Its `activeTerminalHandle` returns a
   handle to the active xterm. The caller disposes each handle after use.
-- `palette-policy.ts` constructs the OSC 4 input with `paletteInput`.
-  `sampleGrid` reads five cell centres. `verifyReference` checks the initial
-  cells and controls. `verifyPalette` checks each changed colour independently
-  of the saved cell indices.
+- `palette-input.ts` constructs the OSC 4 input with `paletteInput`.
+  `sampleGrid` in `palette-grid.ts` reads five cell centres. Failed readings
+  carry a reason for an invalid size, absent control or clipped control. In
+  `palette-policy.ts`, `verifyReference` checks the initial cells and controls.
+  `verifyPalette` checks each changed colour independently of the saved cell
+  indices.
+- `test/replay/palette-evidence.ts` exports `evidencePorts`, `paletteReport`
+  and the `PaletteWriter` type. It supplies the file-writing and copying
+  adapters used by `runPalette`.
+- `test/replay/palette-switch.ts` exports `switchAndRecordSibling` and the
+  `PaletteTimer` type. It switches panes or tabs and records the sibling pane.
+- `palette-browser.ts` binds terminal handles, screenshots, image decoding
+  and renderer queries to the active Electron session.
 - `test/replay/palette-replay.ts` drives `replayPalette` through injected
   `PalettePorts` for terminal writes, timed captures, pane switching and
   evidence storage. Each checkpoint uses `paintAndRecordCheckpoint` to paint
   the input, journal the raw capture before decoding and save the reading. The
   restore poll sends no terminal input.
-- `recordPaletteRestore` records successive images without recovery writes.
-  `requireStableRestore` rejects a missing or unstable final pair. Inspect
-  `palette.json` and checkpoint images for pane isolation and return timing.
+- `recordPaletteRestore` in `palette-restore.ts` records successive images
+  without recovery writes. It retains classified samples in the report even if
+  a subsequent capture or file write fails. `requireStableRestore` rejects a
+  missing or unstable final pair. Inspect `palette.json` and checkpoint images
+  for pane isolation and return timing.
 
 ### Synchronized update probe
 

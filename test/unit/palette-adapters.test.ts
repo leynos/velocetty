@@ -6,7 +6,9 @@ import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {digest} from '../replay/digest';
 import {evidencePorts} from '../replay/palette-evidence';
-import {paletteInput, standaloneReplay} from '../replay/palette-policy';
+import {paletteInput, standaloneReplay, image, frames, reset} from '../replay/palette-input';
+import {runPalette, type PaletteBrowser} from '../replay/palette';
+import {referenceFrame, sampleRow} from './palette-fixtures';
 import {paintAndRecordCheckpoint} from '../replay/palette-replay';
 import {switchAndRecordSibling} from '../replay/palette-switch';
 
@@ -113,4 +115,160 @@ test('the original pane must recover its renderer within the return deadline', a
   const {restore} = await switchAndRecordSibling(ports, 'webgl');
   await expect(restore()).rejects.toThrow('Renderer did not return');
   expect(ports.now()).toBe(20_000);
+});
+
+const probe = {
+  actual: 'webgl',
+  rounds: 1,
+  destination: 'output',
+  build: {
+    packaged: true,
+    artifact: {kind: 'app.asar', path: 'test', sha256: 'a'.repeat(64)},
+    xterm: {generation: '5.3', capabilities: {hasInput: false, hasSynchronizedOutputMode: false}}
+  }
+} as const;
+
+function recordingBrowser() {
+  const events: string[] = [];
+  const {cells, pixels} = referenceFrame();
+  const colours = {[frames[0]]: [204, 34, 51], [frames[1]]: [34, 85, 204]};
+  const screens = new Map<string, Buffer>();
+  let active = 'original';
+  const browser: PaletteBrowser<string> = {
+    activeTerminalHandle: async () => {
+      events.push(`handle ${active}`);
+      return active;
+    },
+    sameTerminal: async (term, original) => {
+      events.push(`compare ${term} ${original}`);
+      return term === original;
+    },
+    dispose: async (term) => {
+      events.push(`dispose ${term}`);
+    },
+    liveContexts: async () => {
+      events.push('contexts');
+      return 1;
+    },
+    hide: async (mode) => {
+      events.push(mode);
+      active = 'other';
+      return async () => {
+        events.push('return');
+        active = 'original';
+      };
+    },
+    detectRenderer: async () => {
+      events.push(`detect ${active}`);
+      return 'webgl';
+    },
+    paint: async (term, input) => {
+      events.push(`paint ${term} ${input}`);
+      const rgb = colours[input] ?? pixels[0];
+      screens.set(term, sampleRow([rgb, rgb, rgb, ...pixels.slice(3)]));
+    },
+    readCells: async (term) => {
+      events.push(`cells ${term}`);
+      return cells;
+    },
+    screenshot: async () => {
+      events.push(`image ${active}`);
+      const screen = screens.get(active);
+      if (!screen) throw new Error('No painted screen');
+      return screen;
+    },
+    decode: async (picture) => {
+      events.push('decode');
+      return {width: 5, height: 1, bitmap: picture.toString('base64')};
+    }
+  };
+  return {browser, events};
+}
+
+function recordingRun() {
+  const files = new Map<string, string>();
+  const {browser, events} = recordingBrowser();
+  const writer = {
+    write: async (file: string, data: string | Buffer) => {
+      files.set(path.basename(file), data.toString());
+    },
+    copy: async (from: string, to: string) => {
+      events.push(`copy ${path.basename(from)} ${path.basename(to)}`);
+    }
+  };
+  const timer = {
+    now: () => 200,
+    wait: async () => {
+      throw new Error('Unexpected wait');
+    }
+  };
+  const read = (file: string) => JSON.parse(files.get(file) ?? 'null');
+  return {events, browser, writer, read, run: () => runPalette(probe, {writer, timer, browser})};
+}
+
+const capture = (term: string) => [`cells ${term}`, `image ${term}`, 'decode'];
+const checkpoint = (term: string, text: string) => [`paint ${term} ${text}`, ...capture(term)];
+
+test('runPalette reads the original renderer twice after the sibling without recovery input', async () => {
+  const {events, run, read} = recordingRun();
+  await run();
+  expect(events).toEqual([
+    'handle original',
+    'contexts',
+    ...checkpoint('original', image),
+    ...checkpoint('original', frames[0]),
+    ...checkpoint('original', frames[1]),
+    'over-pool',
+    'detect other',
+    'handle other',
+    'compare other original',
+    ...checkpoint('other', image),
+    'dispose other',
+    'return',
+    'detect original',
+    ...capture('original'),
+    ...capture('original'),
+    'copy restored-2.png restored.png',
+    ...checkpoint('original', reset),
+    `paint original ${reset}`,
+    'dispose original'
+  ]);
+  expect(read('palette.json')).toMatchObject({contexts: 1, restoration: {stable: true}});
+});
+
+test('a reused terminal handle cannot masquerade as an independent sibling', async () => {
+  const {browser, events, run} = recordingRun();
+  browser.sameTerminal = async () => true;
+  await expect(run()).rejects.toThrow('Expected another pane');
+  expect(events.slice(-3)).toEqual(['dispose other', `paint original ${reset}`, 'dispose original']);
+});
+
+for (const [reason, width, bitmap] of [
+  ['invalid-size', 4, Buffer.alloc(16)],
+  ['control-absent', 5, Buffer.alloc(20)],
+  ['control-clipped', 5, Buffer.concat([Buffer.from([48, 32, 16, 255]), Buffer.alloc(16)])]
+] as const) {
+  test(`a sample flagged ${reason} retains the same diagnostic in the checkpoint and final report`, async () => {
+    const {browser, read, run} = recordingRun();
+    browser.decode = async () => ({width, height: 1, bitmap: bitmap.toString('base64')});
+    await expect(run()).rejects.toThrow(`Missing true-colour control (${reason}) at reference`);
+    const failed = read('reference.json');
+    expect(failed).toMatchObject({pixels: null, reason, id: 'reference'});
+    expect(read('palette.json')).toMatchObject({samplingFailure: failed});
+  });
+}
+
+test('a failed classified sidecar write preserves its sample in the interrupted report', async () => {
+  const {writer, run, read} = recordingRun();
+  const save = writer.write;
+  writer.write = async (file, data) => {
+    if (path.basename(file) === 'restored-first.json' && data.toString().includes('"comparison"'))
+      throw new Error('sidecar failed');
+    await save(file, data);
+  };
+  await expect(run()).rejects.toThrow('sidecar failed');
+  expect(read('restored-first.json')).toMatchObject({pendingDecode: true});
+  expect(read('palette.json')).toMatchObject({
+    restoration: {interrupted: true, samples: [{id: 'restored-first', comparison: 'current'}]}
+  });
 });

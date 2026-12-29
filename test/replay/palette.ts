@@ -2,55 +2,30 @@
  * @file Bind the mounted terminals and evidence directory to the indexed palette replay.
  * The browser read path returns pixels and PNG bytes to the filmstrip-based restoration poll.
  */
-import {liveContexts} from './contexts';
-import {activeTerminalHandle} from '../testUtils/terminal-observer';
-import {detectRenderer} from './filmstrip-queries';
 import {digest} from './digest';
 import {evidencePorts, paletteReport, type PaletteWriter} from './palette-evidence';
 import {switchAndRecordSibling, type PaletteTimer} from './palette-switch';
 import type {Probe} from './launch';
-import {hide} from './surfaces';
-
-import {image, recordPaletteRestore, sampleGrid, type RawCapture, type JournalledCapture} from './palette-policy';
+import {image} from './palette-input';
+import {sampleGrid} from './palette-grid';
+import {recordPaletteRestore} from './palette-restore';
+import type {Frame, RawCapture, JournalledCapture} from './palette-policy';
 import {replayPalette, paintAndRecordCheckpoint, type PalettePorts} from './palette-replay';
-type TerminalHandle = Awaited<ReturnType<typeof activeTerminalHandle>>;
-type Session = Pick<Probe, 'page' | 'app'> &
-  Pick<PaletteTimer, 'now'> & {term: TerminalHandle; saveRaw: (raw: RawCapture) => Promise<void>};
 
-async function paint(handle: TerminalHandle, data: string) {
-  return handle.evaluate(async (mounted, text) => {
-    // SAFETY: activeTerminalHandle resolves the mounted xterm, including its write and cell APIs.
-    const term = mounted as typeof globalThis.__baudProbe.term & typeof mounted;
-    await new Promise<void>((resolve) => term.write(text, resolve));
-  }, data);
-}
-
-async function readCells(handle: TerminalHandle) {
-  return handle.evaluate(async (mounted) => {
-    // SAFETY: The mounted handle exposes xterm's public cell API.
-    const term = mounted as typeof globalThis.__baudProbe.term & typeof mounted;
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    const line = term.buffer.active.getLine(term.buffer.active.baseY);
-    const cells = Array.from({length: 5}, (_, index) => {
-      const cell = line?.getCell(index);
-      if (!cell) throw new Error('Missing palette cell');
-      return [
-        cell.getChars(),
-        cell.getBgColor(),
-        cell.getFgColor(),
-        Boolean(cell.isBold()),
-        Boolean(cell.isInverse()),
-        cell.isBgPalette(),
-        cell.isFgPalette(),
-        cell.isBgRGB()
-      ];
-    });
-    return cells;
-  });
-}
+export type PaletteBrowser<T> = Pick<PaletteReader, 'screenshot' | 'decode'> & {
+  activeTerminalHandle: () => Promise<T>;
+  sameTerminal: (active: T, original: T) => Promise<boolean>;
+  dispose: (term: T) => Promise<void>;
+  liveContexts: () => Promise<number>;
+  hide: (mode: 'hidden' | 'over-pool') => Promise<() => Promise<void>>;
+  detectRenderer: () => Promise<Probe['actual']>;
+  paint: (term: T, data: string) => Promise<void>;
+  readCells: (term: T) => Promise<Frame['cells']>;
+};
+type Session<T> = {browser: PaletteBrowser<T>; term: T; now: () => number; saveRaw: (raw: RawCapture) => Promise<void>};
 
 type PaletteReader = {
-  cells: () => ReturnType<typeof readCells>;
+  cells: () => Promise<Frame['cells']>;
   screenshot: () => Promise<Buffer>;
   decode: (picture: Buffer) => Promise<{width: number; height: number; bitmap: string}>;
   now: () => number;
@@ -72,49 +47,48 @@ export async function captureAndJournalPalette(
   const raw = await readPalette(reader, id);
   await save(raw);
   const {width, height, bitmap} = await reader.decode(raw.picture);
-  const pixels = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
-  return {journalled: raw, reading: {...raw.reading, pixels}};
+  const grid = sampleGrid(Buffer.from(bitmap, 'base64'), width, height);
+  const reading = grid.ok ? {...raw.reading, pixels: grid.pixels} : {...raw.reading, pixels: null, reason: grid.reason};
+  return {journalled: raw, reading};
 }
 
-function terminalPorts({term, page, app, now, saveRaw}: Session) {
+function terminalPorts<T>({term, browser, now, saveRaw}: Session<T>) {
   const reader: PaletteReader = {
-    cells: () => readCells(term),
-    screenshot: () => page.locator('.term_active .xterm-screen').first().screenshot(),
-    now,
-    decode: (picture) =>
-      app.evaluate(({nativeImage}, encoded) => {
-        const decoded = nativeImage.createFromBuffer(Buffer.from(encoded, 'base64'));
-        return {...decoded.getSize(), bitmap: decoded.toBitmap().toString('base64')};
-      }, picture.toString('base64'))
+    cells: () => browser.readCells(term),
+    screenshot: browser.screenshot,
+    decode: browser.decode,
+    now
   };
   return {
-    paint: (data: string) => paint(term, data),
+    paint: (data: string) => browser.paint(term, data),
     captureAndJournal: (id: string) => captureAndJournalPalette(reader, id, saveRaw)
   };
 }
 
-async function otherPane(session: Session, persist: PalettePorts['persist']) {
-  const term = await activeTerminalHandle(session.page);
+async function otherPane<T>(session: Session<T>, persist: PalettePorts['persist']) {
+  const term = await session.browser.activeTerminalHandle();
   try {
-    if (await term.evaluate((active, original) => active === original, session.term))
-      throw new Error('Expected another pane');
+    if (await session.browser.sameTerminal(term, session.term)) throw new Error('Expected another pane');
     const {frame} = await paintAndRecordCheckpoint({...terminalPorts({...session, term}), persist}, 'other', image);
     return frame;
   } finally {
-    await term.dispose();
+    await session.browser.dispose(term);
   }
 }
 
 /** Example: runPalette(probe, effects) records both terminators on the measured renderer. */
-export async function runPalette(probe: Probe, {writer, timer}: {writer: PaletteWriter; timer: PaletteTimer}) {
+export async function runPalette<T>(
+  probe: Pick<Probe, 'actual' | 'rounds' | 'build' | 'destination'>,
+  {writer, timer, browser}: {writer: PaletteWriter; timer: PaletteTimer; browser: PaletteBrowser<T>}
+) {
   const evidence = evidencePorts(probe.destination, writer);
-  const term = await activeTerminalHandle(probe.page);
+  const term = await browser.activeTerminalHandle();
   try {
-    const {page, app, actual, rounds, build, destination} = probe;
-    const session = {page, app, term, now: timer.now, saveRaw: evidence.saveRaw};
+    const {actual, rounds, build, destination} = probe;
+    const session = {browser, term, now: timer.now, saveRaw: evidence.saveRaw};
     const passes = rounds === 1 ? 1 : rounds * 2;
     const sha256 = await evidence.writeInputs(passes);
-    const contexts = await liveContexts(page);
+    const contexts = await browser.liveContexts();
     await replayPalette(
       {
         ...terminalPorts(session),
@@ -126,8 +100,8 @@ export async function runPalette(probe: Probe, {writer, timer}: {writer: Palette
           switchAndRecordSibling(
             {
               ...timer,
-              hide: (mode) => hide(page, app, mode),
-              renderer: () => detectRenderer(page),
+              hide: browser.hide,
+              renderer: browser.detectRenderer,
               recordOther: () => otherPane(session, evidence.persist)
             },
             actual
@@ -137,6 +111,6 @@ export async function runPalette(probe: Probe, {writer, timer}: {writer: Palette
       passes
     );
   } finally {
-    await term.dispose();
+    await browser.dispose(term);
   }
 }
