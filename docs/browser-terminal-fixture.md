@@ -67,11 +67,12 @@ input handler and host contract.
 ## P-1 trace record
 
 The reference fixture was `90fb1224be0982212b832d97fcbaf8d5aa0dc611`. The
-scoped comparison used dependencies from
-`eff7f5cbf917ff0109b2f72ef238dc5fb6951a27` with xterm 6.0.0, Fit 0.11.0 and
-WebGL 0.19.0. On Ibara WSL2 under Xvfb, Chrome for Testing 145.0.7632.6 and
-Electron 45.2.1 produced the following initial measurements. The final lines
-after input and resize were `A-79` and `B-79xyz` in all four runs.
+scoped comparison ran fixture `fcb0909ec2132ba210d90f94546f320a901a675d` with
+dependencies from `eff7f5cbf917ff0109b2f72ef238dc5fb6951a27` with xterm 6.0.0,
+Fit 0.11.0 and WebGL 0.19.0. On Ibara WSL2 under Xvfb, Chrome for Testing
+145.0.7632.6 and Electron 45.2.1 produced the following initial measurements.
+The final lines after input and resize were `A-79` and `B-79xyz` in all four
+runs.
 
 | Host     | Renderer   | Columns | Rows | Scrollback | Cursor row |
 | -------- | ---------- | ------: | ---: | ---------: | ---------: |
