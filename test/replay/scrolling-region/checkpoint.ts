@@ -40,7 +40,7 @@ type Comparison = Readonly<{
   observedBytes: Buffer;
   delivered: Buffer;
   guardBaseline: Record<number, string>;
-  guards?: Record<number, string> | undefined;
+  guards: Record<number, string>;
 }>;
 
 /** Example: the baseline step establishes new guard hashes while still checking its cursor. */
@@ -51,7 +51,7 @@ export function compareCheckpoint(input: Comparison) {
     differences.push(`terminal geometry changed to ${columns}x${rows}`);
   }
   if (!observedBytes.equals(delivered)) differences.push('delivered bytes differ from the fixture prefix');
-  if (guards && !step.baseline) differences.push(...changedGuards(guards, guardBaseline));
+  if (!step.baseline) differences.push(...changedGuards(guards, guardBaseline));
   return differences;
 }
 

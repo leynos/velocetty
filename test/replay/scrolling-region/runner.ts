@@ -2,6 +2,7 @@
  * @file Replay the region oracle through a real Electron PTY across selected renderers.
  * The CLI owns run-level reports. Checkpoint comparisons remain independent of evidence writes.
  */
+import {type BuildIdentity, writeEvidenceOrThrowMismatch} from './evidence';
 import {guardHashes, scaledScreen, measureVisualRows, type VisualRows, inkRows} from './pixels';
 import {compareCheckpoint, observedFrame, attributeDifferences} from './checkpoint';
 import {createHash} from 'node:crypto';
@@ -18,13 +19,6 @@ import type {TraceStep} from './oracle';
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const steps = buildScrollingRegionTrace();
-
-export class ReplayMismatch extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ReplayMismatch';
-  }
-}
 
 async function twoFrames(page: Page) {
   await page.evaluate(
@@ -135,19 +129,17 @@ type CheckpointOptions = Readonly<{
   page: Page;
   step: TraceStep;
   delivered: Buffer;
-  capturePictures: boolean;
   visualMetrics?: VisualRows;
   guardBaseline: Record<number, string>;
 }>;
 
 async function captureCheckpoint(options: CheckpointOptions) {
-  const {page, step, delivered, capturePictures, visualMetrics, guardBaseline} = options;
+  const {page, step, delivered, visualMetrics, guardBaseline} = options;
   await twoFrames(page);
   const state = await snapshot(page);
   const observedBytes = Buffer.from(state.writes.map((sample) => sample.data).join(''));
   const actual = observedFrame(state);
-  const image = capturePictures ? await pictureEvidence(page, step, visualMetrics) : null;
-  const visual = image?.visual ?? null;
+  const {png, visual} = await pictureEvidence(page, step, visualMetrics);
   const differences = compareCheckpoint({
     step,
     actual,
@@ -155,7 +147,7 @@ async function captureCheckpoint(options: CheckpointOptions) {
     rows: state.rows,
     observedBytes,
     delivered,
-    guards: visual?.guards,
+    guards: visual.guards,
     guardBaseline
   });
   differences.push(...attributeDifferences(state, step.expected));
@@ -170,23 +162,13 @@ async function captureCheckpoint(options: CheckpointOptions) {
       visual,
       differences
     },
-    png: image?.png ?? (differences.length > 0 ? await captureScreen(page) : undefined)
+    png
   };
 }
 
-async function writeEvidenceOrThrowMismatch(
-  {checkpoint, png}: Awaited<ReturnType<typeof captureCheckpoint>>,
-  evidenceDir: string
-) {
-  if (png) await writeFile(path.join(evidenceDir, `${checkpoint.id}.png`), png);
-  if (checkpoint.differences.length === 0) return;
-  await writeFile(path.join(evidenceDir, 'mismatch.json'), JSON.stringify(checkpoint, null, 2));
-  throw new ReplayMismatch(`${checkpoint.id}: ${checkpoint.differences.join('; ')}`);
-}
+type ReplayOptions = Readonly<{page: Page; home: string; cycle: number; evidenceDir: string; build: BuildIdentity}>;
 
-type ReplayOptions = Readonly<{page: Page; home: string; cycle: number; evidenceDir: string; capturePictures: boolean}>;
-
-async function replay({page, home, cycle, evidenceDir, capturePictures}: ReplayOptions) {
+async function replay({page, home, cycle, evidenceDir, build}: ReplayOptions) {
   await resetTerminal(page);
   let delivered: Buffer = Buffer.alloc(0);
   let guardBaseline: Record<number, string> = {};
@@ -198,15 +180,14 @@ async function replay({page, home, cycle, evidenceDir, capturePictures}: ReplayO
       page,
       step,
       delivered,
-      capturePictures,
       visualMetrics,
       guardBaseline
     });
-    await writeEvidenceOrThrowMismatch(capture, evidenceDir);
+    await writeEvidenceOrThrowMismatch(capture, evidenceDir, build);
     const {checkpoint} = capture;
     const {visual} = checkpoint;
-    if (visual) visualMetrics = visual.metrics;
-    if (visual && step.baseline) guardBaseline = visual.guards;
+    visualMetrics = visual.metrics;
+    if (step.baseline) guardBaseline = visual.guards;
     checkpoints.push(checkpoint);
   }
   return checkpoints;
@@ -234,28 +215,35 @@ type RegionRun = Readonly<{
   gpuFlags: readonly string[];
 }>;
 
+async function seedProfile(
+  profile: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>,
+  requestedRenderer: RegionRun['requestedRenderer']
+) {
+  await profile.seedFile({
+    configDir: profile.velocettyConfigDir,
+    fileName: 'config.json5',
+    contents: JSON.stringify({
+      config: {
+        shell: '/bin/bash',
+        shellArgs: ['--noprofile', '--norc'],
+        fontFamily: 'DejaVu Sans Mono',
+        fontSize: 14,
+        cursorBlink: false,
+        webGLRenderer: requestedRenderer === 'webgl',
+        webGLRendererMaxContexts: 1
+      },
+      plugins: [],
+      localPlugins: []
+    })
+  });
+}
+
 /** Example: the CLI passes a fresh evidence directory and a prebuilt, read-only application root. */
 export async function runScrollingRegion({destination, buildRoot, requestedRenderer, isStress, gpuFlags}: RegionRun) {
   const profile = await createIsolatedE2EEnvironment();
   let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
   try {
-    await profile.seedFile({
-      configDir: profile.velocettyConfigDir,
-      fileName: 'config.json5',
-      contents: JSON.stringify({
-        config: {
-          shell: '/bin/bash',
-          shellArgs: ['--noprofile', '--norc'],
-          fontFamily: 'DejaVu Sans Mono',
-          fontSize: 14,
-          cursorBlink: false,
-          webGLRenderer: requestedRenderer === 'webgl',
-          webGLRendererMaxContexts: 1
-        },
-        plugins: [],
-        localPlugins: []
-      })
-    });
+    await seedProfile(profile, requestedRenderer);
     app = await _electron.launch({
       executablePath: path.join(buildRoot, 'node_modules/electron/dist/electron'),
       cwd: buildRoot,
@@ -271,6 +259,14 @@ export async function runScrollingRegion({destination, buildRoot, requestedRende
     await prepare(page, profile.tempHome);
     const backend = await rendererBackend(page);
     if (backend !== requestedRenderer) throw new Error(`Requested ${requestedRenderer}, actual backend ${backend}`);
+    const versionPath = await xtermVersionPath(buildRoot);
+    const build: BuildIdentity = {
+      buildRoot,
+      requestedRenderer,
+      backend,
+      xterm: await dependencyVersion(buildRoot, versionPath),
+      electron: await dependencyVersion(buildRoot, 'node_modules/electron/package.json')
+    };
     const cycles = isStress ? stressCycles : 1;
     const samples = [];
     for (let cycle = 0; cycle < cycles; cycle++) {
@@ -282,18 +278,13 @@ export async function runScrollingRegion({destination, buildRoot, requestedRende
           home: profile.tempHome,
           cycle: isStress ? cycle : -1,
           evidenceDir,
-          capturePictures: !isStress
+          build
         })
       );
     }
-    const versionPath = await xtermVersionPath(buildRoot);
     return {
       status: 'pass',
-      buildRoot,
-      requestedRenderer,
-      backend,
-      xterm: await dependencyVersion(buildRoot, versionPath),
-      electron: await dependencyVersion(buildRoot, 'node_modules/electron/package.json'),
+      ...build,
       trace: {sha256: traceDigest(steps), checkpoints: steps.map((step) => step.id), cycles},
       samples
     };

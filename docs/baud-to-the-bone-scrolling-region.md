@@ -29,9 +29,9 @@ check manually worked rows and deliberately change the stationary `OUT7` guard.
 A separate negative control changes a pixel on the bottom guard's last scanline
 while keeping the terminal state correct.
 
-The short run captures all 13 intermediate screens. It converts the terminal's
-CSS bounds to device pixels using the measured zoom, then divides a single PNG
-into eight complete row bands. The setup image supplies an independent stride
+Both modes capture all 13 intermediate screens per cycle. The harness converts
+CSS bounds to device pixels using the measured zoom and divides one PNG into
+eight complete row bands. The setup image supplies an independent stride
 estimate from the text. A clipped grid fails measurement. Each region setup
 establishes its own reference hashes for all guard bands. The cursor is hidden
 to avoid changing guard pixels, but its location is still checked.
@@ -82,14 +82,14 @@ BAUD_APP_ROOT="$CANDIDATE" \
 
 Each `report.json` names the actual backend, package versions, input digest,
 expected and observed state, per-checkpoint delivery digest and screenshot
-hashes. The short case keeps one PNG per checkpoint. A mismatch in either mode
-saves the expected and observed state in `mismatch.json` and the corresponding
-PNG in the same cycle directory. The runner reports `unclassified_mismatch`
-until triage. Repeat the same input, renderer and chunk schedule on the
-preceding revision. Record a shared failure as pre-existing and identify a
-regression only when the matching control passes. Keep unmatched renderer
-comparisons unclassified. Launch or measurement errors are infrastructure
-failures.
+hashes. Both modes keep one PNG per checkpoint. A mismatch in either mode saves
+the expected and observed state in `mismatch.json` alongside the picture. Both
+`mismatch.json` and `failure.json` identify the build root, actual backend and
+package versions. The runner reports `unclassified_mismatch` until triage.
+Repeat the same input, renderer and chunk schedule on the preceding revision.
+Record a shared failure as pre-existing and identify a regression only when the
+matching control passes. Keep unmatched renderer comparisons unclassified.
+Launch or measurement errors are infrastructure failures.
 
 ## Comparison on the pinned Linux host
 
@@ -108,9 +108,8 @@ except for the 121 by 160 DOM capture.
 All 12 runs passed again with zoom-aware capture. Across the six short runs and
 six stress runs, all 1,014 checkpoints matched the previous reports on every
 nonvisual field, including the delivered byte digest. Independently decoding
-the 78 short-run images confirmed that all 216 expected guard bands matched
-their setup hashes. Stress runs check terminal state on every step and save a
-picture only on mismatch.
+all 1,014 short and stress images confirmed that all 2,808 expected guard bands
+matched their setup hashes, including the segmented checkpoints.
 
 The results qualify parser state and the pixels sampled on this Xvfb display.
 They do not establish physical GPU behaviour, hardware timing or atomic

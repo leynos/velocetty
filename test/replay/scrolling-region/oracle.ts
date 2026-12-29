@@ -20,6 +20,8 @@ export type ExpectedFrame = Readonly<{
 
 export type TraceStep = Readonly<{id: string; baseline: boolean; bytes: Uint8Array; expected: ExpectedFrame}>;
 
+type Checkpoint = Pick<ExpectedFrame, 'cursor' | 'guardRows'> & Readonly<{baseline?: boolean}>;
+
 const position = (row: number) => `${CSI}${row};1H`;
 
 function initialScreen(): string {
@@ -42,13 +44,7 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
   const rows = ['TOP', '02', '03', '04', '05', '06', '07', 'BOT'];
   const steps: TraceStep[] = [];
   let scrollback = 0;
-  const record = (
-    id: string,
-    input: string,
-    cursor: readonly [number, number],
-    guardRows: readonly number[],
-    baseline = false
-  ) => {
+  const record = (id: string, input: string, {cursor, guardRows, baseline = false}: Checkpoint) => {
     const redBoldRow = rows.indexOf('03');
     const expected: ExpectedFrame = {
       id,
@@ -71,36 +67,42 @@ export function buildScrollingRegionTrace(): readonly TraceStep[] {
   const outerGuards = [0, 7];
   const innerGuards = [0, 1, 5, 6, 7];
 
-  record('outer-setup', initialScreen(), [0, 1], outerGuards, true);
+  record('outer-setup', initialScreen(), {cursor: [0, 1], guardRows: outerGuards, baseline: true});
   up(1, 6);
-  record('outer-ind', `${position(6)}${ESC}D`, [0, 6], outerGuards);
+  record('outer-ind', `${position(6)}${ESC}D`, {cursor: [0, 6], guardRows: outerGuards});
   down(1, 6);
-  record('outer-ri', `${position(1)}${ESC}M`, [0, 1], outerGuards);
+  record('outer-ri', `${position(1)}${ESC}M`, {cursor: [0, 1], guardRows: outerGuards});
   rows.splice(6, 1);
   rows.splice(3, 0, '');
-  record('outer-il', `${position(3)}${CSI}L`, [0, 3], outerGuards);
+  record('outer-il', `${position(3)}${CSI}L`, {cursor: [0, 3], guardRows: outerGuards});
   rows.splice(4, 1);
   rows.splice(6, 0, '');
-  record('outer-dl', `${position(4)}${CSI}M`, [0, 4], outerGuards);
+  record('outer-dl', `${position(4)}${CSI}M`, {cursor: [0, 4], guardRows: outerGuards});
   up(1, 6);
-  record('outer-scroll-up', `${CSI}S`, [0, 4], outerGuards);
+  record('outer-scroll-up', `${CSI}S`, {cursor: [0, 4], guardRows: outerGuards});
   down(1, 6);
-  record('outer-scroll-down', `${CSI}T`, [0, 4], outerGuards);
+  record('outer-scroll-down', `${CSI}T`, {cursor: [0, 4], guardRows: outerGuards});
 
   rows.splice(1, 6, 'OUT2', 'IN3', 'IN4', 'IN5', 'OUT6', 'OUT7');
-  record('inner-setup', innerScreen(), [0, 2], innerGuards, true);
+  record('inner-setup', innerScreen(), {cursor: [0, 2], guardRows: innerGuards, baseline: true});
   up(2, 4);
-  record('inner-ind', `${position(3)}${ESC}D`, [0, 4], innerGuards);
+  record('inner-ind', `${position(3)}${ESC}D`, {cursor: [0, 4], guardRows: innerGuards});
   down(2, 4);
-  record('inner-ri', `${position(1)}${ESC}M`, [0, 2], innerGuards);
+  record('inner-ri', `${position(1)}${ESC}M`, {cursor: [0, 2], guardRows: innerGuards});
 
   rows[2] = '┌──┐';
-  record('dec-graphics', `${CSI}?6l${CSI}2;7r${CSI}?6h${position(2)}${ESC}(0lqqk${ESC}(B`, [4, 2], innerGuards);
+  record('dec-graphics', `${CSI}?6l${CSI}2;7r${CSI}?6h${position(2)}${ESC}(0lqqk${ESC}(B`, {
+    cursor: [4, 2],
+    guardRows: innerGuards
+  });
   rows[2] = 'ascii';
-  record('restore-full-screen', `${CSI}r${CSI}?6l${ESC}(B${position(3)}${CSI}0mascii${position(1)}`, [0, 0], [0, 7]);
+  record('restore-full-screen', `${CSI}r${CSI}?6l${ESC}(B${position(3)}${CSI}0mascii${position(1)}`, {
+    cursor: [0, 0],
+    guardRows: [0, 7]
+  });
   up(0, 7);
   scrollback = 1;
-  record('next-full-screen-scroll', `${position(8)}${ESC}D`, [0, 7], []);
+  record('next-full-screen-scroll', `${position(8)}${ESC}D`, {cursor: [0, 7], guardRows: []});
   return steps;
 }
 

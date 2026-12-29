@@ -4,7 +4,8 @@
  */
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {ReplayMismatch, runScrollingRegion} from './runner';
+import {failureReport} from './evidence';
+import {runScrollingRegion} from './runner';
 
 const destination = process.argv[2];
 if (!destination) throw new Error('Pass a scratch evidence directory');
@@ -24,16 +25,6 @@ try {
     `${report.xterm} ${report.backend}: ${report.trace.cycles} cycles, ${report.trace.checkpoints.length} checkpoints each`
   );
 } catch (error) {
-  await writeFile(
-    path.join(destination, 'failure.json'),
-    JSON.stringify(
-      {
-        status: error instanceof ReplayMismatch ? 'unclassified_mismatch' : 'infrastructure_failure',
-        error: String(error)
-      },
-      null,
-      2
-    )
-  );
+  await writeFile(path.join(destination, 'failure.json'), JSON.stringify(failureReport(error), null, 2));
   throw error;
 }
