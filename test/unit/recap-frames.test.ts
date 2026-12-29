@@ -80,7 +80,38 @@ test('reject a stale colour in the last quadrant and a changed caption', () => {
   expect(() => checkState(fixture[8], stale, true)).toThrow('Glyph');
 });
 
+test('reject a painted quadrant with only its foreground changed', () => {
+  const state = checkpoint();
+  state.rows[5].cells[9].fg = 0;
+  expect(() => checkState(fixture[8], state, true)).toThrow('RGB mismatch at 9,5');
+});
+
+test('reject a double-width quadrant even when the glyph matches', () => {
+  const state = checkpoint();
+  state.rows[5].cells[9].width = 2;
+  expect(() => checkState(fixture[8], state, true)).toThrow('Glyph mismatch at 9,5');
+});
+
+test('reject a wrapped row even when its cells match', () => {
+  const state = checkpoint();
+  state.rows[5].wrapped = true;
+  expect(() => checkState(fixture[8], state, true)).toThrow('Invalid geometry on row 5');
+});
+
+test('reject a short row even when all remaining cells match', () => {
+  const state = checkpoint();
+  state.rows[5].cells.pop();
+  expect(() => checkState(fixture[8], state, true)).toThrow('Invalid geometry on row 5');
+});
+
+test('reject a truncated viewport even when all remaining rows match', () => {
+  const state = checkpoint();
+  state.rows.pop();
+  expect(() => checkState(fixture[8], state, true)).toThrow('Unexpected viewport height');
+});
+
 for (const [change, message] of [
+  [{type: 'normal'}, 'Unexpected buffer'],
   [{cursorX: 0}, 'Unexpected cursor'],
   [{cursorY: 2}, 'Unexpected cursor'],
   [{baseY: 1}, 'Unexpected scroll'],
