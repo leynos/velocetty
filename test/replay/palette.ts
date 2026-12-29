@@ -19,6 +19,7 @@ import {
   verifyPalette,
   verifyReference,
   observePaletteRestore,
+  type RestoreSample,
   requireStableRestore,
   retainSample,
   standaloneReplay,
@@ -58,7 +59,7 @@ async function captureAndSave({page, app, destination, term, now}: Session, id: 
   const {cells} = await paint(term, data);
   const picture = await page.locator('.term_active .xterm-screen').first().screenshot();
   const captureCompletedAtMs = now();
-  await writeFile(path.join(destination, id + '.png'), picture);
+  await writeFile(path.join(destination, `${id}.png`), picture);
   const {width, height, bitmap} = await app.evaluate(({nativeImage}, encoded) => {
     const decoded = nativeImage.createFromBuffer(Buffer.from(encoded, 'base64'));
     return {...decoded.getSize(), bitmap: decoded.toBitmap().toString('base64')};
@@ -70,7 +71,7 @@ async function captureAndSave({page, app, destination, term, now}: Session, id: 
 async function saveCheckpoint(session: Session, id: string, data: string) {
   const reading = await captureAndSave(session, id, data);
   return retainSample(reading, (frame) =>
-    writeFile(path.join(session.destination, frame.id + '.json'), JSON.stringify(frame))
+    writeFile(path.join(session.destination, `${frame.id}.json`), JSON.stringify(frame))
   );
 }
 
@@ -95,8 +96,30 @@ export async function runPalette(probe: Probe, now: () => number) {
   }
 }
 
+async function checkSiblingAndRestore(
+  session: Session,
+  actual: Probe['actual'],
+  checkpoints: Record<string, Frame>,
+  reference: Frame
+) {
+  const {page, app} = session;
+  const restore = await hide(page, app, actual === 'webgl' ? 'over-pool' : 'hidden');
+  if (actual === 'webgl') {
+    await waitForCondition(
+      async () => (await detectRenderer(page)) === 'webgl',
+      15_000,
+      'New split did not take WebGL'
+    );
+  }
+  const other = await otherPane(session);
+  checkpoints.other = other;
+  assert.deepEqual(other, reference);
+  await restore();
+  await waitForCondition(async () => (await detectRenderer(page)) === actual, 20_000, 'Renderer did not return');
+}
+
 async function replay({actual, rounds, build}: Probe, session: Session) {
-  const {page, app, destination} = session;
+  const {page, destination} = session;
   const passes = rounds === 1 ? 1 : rounds * 2;
   const input = paletteInput(passes);
   await writeFile(path.join(destination, 'palette.ansi'), input);
@@ -107,6 +130,7 @@ async function replay({actual, rounds, build}: Probe, session: Session) {
   const contexts = await liveContexts(page);
   const sha256 = digest(Buffer.from(input));
   const checkpoints: Record<string, Frame> = {};
+  const retained: RestoreSample[] = [];
   let restoration: Awaited<ReturnType<typeof observePaletteRestore>> | undefined;
   try {
     const reference = await capture('reference', image);
@@ -120,22 +144,16 @@ async function replay({actual, rounds, build}: Probe, session: Session) {
       verifyPalette(reference, blue, [34, 85, 204]);
     }
     assert.throws(() => verifyPalette(reference, reference, [204, 34, 51]));
-    const restore = await hide(page, app, actual === 'webgl' ? 'over-pool' : 'hidden');
-    if (actual === 'webgl') {
-      await waitForCondition(
-        async () => (await detectRenderer(page)) === 'webgl',
-        15_000,
-        'New split did not take WebGL'
-      );
-    }
-    const other = await otherPane(session);
-    checkpoints.other = other;
-    assert.deepEqual(other, reference);
-    await restore();
-    await waitForCondition(async () => (await detectRenderer(page)) === actual, 20_000, 'Renderer did not return');
+    await checkSiblingAndRestore(session, actual, checkpoints, reference);
     const expected = results.at(-1)?.blue;
     assert.ok(expected, 'Missing ST palette checkpoint');
-    restoration = await observePaletteRestore((id) => captureAndSave(session, id, ''), expected, session.now());
+    restoration = await observePaletteRestore((id) => captureAndSave(session, id, ''), expected, {
+      startedAtMs: session.now(),
+      persist: async (sample) => {
+        retained.push(sample);
+        await writeFile(path.join(destination, `${sample.id}.json`), JSON.stringify(sample));
+      }
+    });
     const restored = requireStableRestore(restoration);
     const last = restoration.samples.at(-1);
     assert.ok(last);
@@ -151,7 +169,16 @@ async function replay({actual, rounds, build}: Probe, session: Session) {
     } finally {
       await writeFile(
         path.join(destination, 'palette.json'),
-        JSON.stringify({build, actual, sha256, contexts, reference: initial, results, checkpoints, restoration})
+        JSON.stringify({
+          build,
+          actual,
+          sha256,
+          contexts,
+          reference: initial,
+          results,
+          checkpoints,
+          restoration: restoration ?? {interrupted: true, samples: retained}
+        })
       );
     }
   }

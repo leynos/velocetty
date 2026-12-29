@@ -35,6 +35,8 @@ function compareRestore(expected: Frame, reading: Reading) {
   return isDeepStrictEqual(reading.pixels, expected.pixels) ? 'current' : 'changed-pixels';
 }
 
+export type RestoreSample = Reading & {comparison: ReturnType<typeof compareRestore>};
+
 /**
  * Observe the returning pane without sending more input. For example, a blank
  * frame followed by two identical blue frames is delayed and then stable.
@@ -42,9 +44,9 @@ function compareRestore(expected: Frame, reading: Reading) {
 export async function observePaletteRestore(
   read: (id: string) => Promise<Reading>,
   expected: Frame,
-  startedAtMs: number
+  {startedAtMs, persist}: {startedAtMs: number; persist: (sample: RestoreSample) => Promise<void>}
 ) {
-  const samples: (Reading & {comparison: ReturnType<typeof compareRestore>})[] = [];
+  const samples: RestoreSample[] = [];
   const capture = async () => {
     const reading = await read(samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`);
     const sample = {
@@ -52,6 +54,7 @@ export async function observePaletteRestore(
       captureCompletedAtMs: reading.captureCompletedAtMs - startedAtMs,
       comparison: compareRestore(expected, reading)
     } as const;
+    await persist(sample);
     samples.push(sample);
     return sample;
   };

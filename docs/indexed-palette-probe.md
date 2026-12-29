@@ -80,8 +80,15 @@ colours without further input. The first matching pair began at 353 ms. The
 earlier observation predates the xterm.js migration and cannot establish a
 regression in 5.5 or 6.0.
 
-Across seven packaged configurations, all fourteen short and stress runs
-matched the expected cells and colours on the first return sample. Six needed
-another sample before the complete image was stable. The first frames of the
-matching pairs arrived between 122 and 398 ms after renderer detection. These
-are software-rendered observations on this host.
+In the first instrumented series across seven packaged configurations, all
+fourteen short and stress runs matched the expected cells and colours on the
+first return sample. Six needed another sample before the complete image was
+stable. The first frames of the matching pairs arrived between 122 and 398 ms
+after renderer detection. These are software-rendered observations on this host.
+
+The [subsequent series](evidence/indexed-palette/runs.json) used explicit
+terminal handles. Eight of its fourteen runs needed a third capture. Matching
+pairs began between 120.07 and 484.95 ms. These are separate runs on the same
+host. Each restoration reading now has a JSON file alongside its image. If a
+subsequent capture throws, the final report marks the observation interrupted
+and includes the readings already collected.

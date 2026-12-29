@@ -106,7 +106,7 @@ async function restoration(...frames: (typeof current | typeof blank)[]) {
       return {...frame, id, captureCompletedAtMs: start + index * 250};
     },
     blue,
-    start
+    {startedAtMs: start, persist: async () => {}}
   );
 }
 
@@ -171,4 +171,25 @@ test('a missing reference control leaves the exact observation available', async
     })
   ).rejects.toThrow('Missing true-colour control');
   expect(received).toEqual([frame]);
+});
+
+test('interruption of the second capture leaves a classified first sample', async () => {
+  const saved: unknown[] = [];
+  const first = {...blank, id: 'restored-first', captureCompletedAtMs: 1040};
+  await expect(
+    observePaletteRestore(
+      async (id) => {
+        if (id !== first.id) throw new Error('capture interrupted');
+        return first;
+      },
+      blue,
+      {
+        startedAtMs: 1000,
+        persist: async (sample) => {
+          saved.push(sample);
+        }
+      }
+    )
+  ).rejects.toThrow('capture interrupted');
+  expect(saved).toEqual([{...first, captureCompletedAtMs: 40, comparison: 'missing-control'}]);
 });
