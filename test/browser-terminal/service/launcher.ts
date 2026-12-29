@@ -20,6 +20,9 @@ export async function launch(origin: string) {
   http.setTimeout(3000);
   const server = new WebSocketServer({noServer: true, maxPayload: maxPayload + 3, perMessageDeflate: false});
   const permits = new Map(['A', 'B'].map((session) => [session, 'v1.' + randomBytes(32).toString('hex')]));
+  const sessionStops = new Set<() => Promise<void>>();
+  const sessionStopFailures: unknown[] = [];
+  let stopping: Promise<void> | undefined;
   const expiry = setTimeout(() => permits.clear(), 30_000);
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
@@ -29,16 +32,53 @@ export async function launch(origin: string) {
     protocol,
     url: 'ws://' + host + '/' + session
   }));
-  bindSockets({http, server, host, origin, permits});
-  function stop() {
-    clearTimeout(expiry);
-    permits.clear();
-    for (const client of server.clients) client.terminate();
-    server.close();
-    http.close();
-    http.closeAllConnections();
+  bindSockets({http, server, host, origin, permits, sessionStops, sessionStopFailures});
+  function stop(): Promise<void> {
+    if (stopping) return stopping;
+    stopping = stopLauncher({http, server, permits, expiry, sessionStops, sessionStopFailures});
+    return stopping;
   }
   return {bootstrap, stop};
+}
+
+async function stopLauncher({
+  http,
+  server,
+  permits,
+  expiry,
+  sessionStops,
+  sessionStopFailures
+}: {
+  http: Server;
+  server: WebSocketServer;
+  permits: Map<string, string>;
+  expiry: NodeJS.Timeout;
+  sessionStops: Set<() => Promise<void>>;
+  sessionStopFailures: unknown[];
+}): Promise<void> {
+  clearTimeout(expiry);
+  permits.clear();
+
+  const pending = [
+    ...[...sessionStops].map((stopSession) => Promise.resolve().then(stopSession)),
+    closeWebSocketServer(server),
+    closeHttpServer(http)
+  ];
+  http.closeAllConnections();
+  const failures = [...sessionStopFailures, ...rejectionReasons(await Promise.allSettled(pending))];
+  if (failures.length > 0) throw new AggregateError(failures, 'Failed to stop the local PTY service');
+}
+
+function closeWebSocketServer(server: WebSocketServer): Promise<void> {
+  return new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+}
+
+function closeHttpServer(http: Server): Promise<void> {
+  return new Promise((resolve, reject) => http.close((error) => (error ? reject(error) : resolve())));
+}
+
+function rejectionReasons(results: readonly PromiseSettledResult<unknown>[]): unknown[] {
+  return results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
 }
 
 function validateOrigin(origin: string) {
@@ -56,13 +96,17 @@ function bindSockets({
   server,
   host,
   origin,
-  permits
+  permits,
+  sessionStops,
+  sessionStopFailures
 }: {
   http: Server;
   server: WebSocketServer;
   host: string;
   origin: string;
   permits: Map<string, string>;
+  sessionStops: Set<() => Promise<void>>;
+  sessionStopFailures: unknown[];
 }) {
   http.on('upgrade', (req, socket, head) => {
     const session = req.url?.slice(1) ?? '';
@@ -70,6 +114,12 @@ function bindSockets({
     if (req.headers.origin !== origin || req.headers.host !== host) return socket.destroy();
     if (!permit || !authorize(permit, req.headers['sec-websocket-protocol'])) return socket.destroy();
     permits.delete(session);
-    server.handleUpgrade(req, socket, head, (client) => attachSession(client, session));
+    server.handleUpgrade(req, socket, head, (client) => {
+      const stopSession = attachSession(client, session);
+      sessionStops.add(stopSession);
+      client.once('close', () => {
+        void stopSession().catch((error: unknown) => sessionStopFailures.push(error));
+      });
+    });
   });
 }

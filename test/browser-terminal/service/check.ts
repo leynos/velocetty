@@ -3,15 +3,46 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {WebSocket} from 'ws';
 import {launch} from './launcher';
-import {decode, encode} from './protocol';
+import {decode, encode, initialCredit} from './protocol';
+import {inputWindow} from './input';
+import {trace} from './trace';
 
 const origin = 'http://127.0.0.1:4173';
 const {bootstrap, stop} = await launch(origin);
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 const [a, b] = bootstrap;
+type BarrierPredicate = (output: string) => boolean;
+
+function isMissingProcess(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  if (!('code' in error)) return false;
+  return error.code === 'ESRCH';
+}
+
+async function waitForBarrier(isReached: BarrierPredicate, readOutput: () => string) {
+  for (let tick = 0; tick < 300; tick += 1) {
+    if (isReached(readOutput())) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('Missing fixture barrier');
+}
+
 function connect(grant: typeof a, source = origin) {
   return new WebSocket(grant.url, grant.protocol, {origin: source});
+}
+async function waitForExit(pid: number) {
+  // Allow both the graceful interval and the forced shutdown deadline.
+  for (let tick = 0; tick < 100; tick++) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (isMissingProcess(error)) return;
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail(`Fixture shell ${pid} still running after disconnect`);
 }
 async function terminal(grant: typeof a) {
   const socket = connect(grant);
@@ -19,32 +50,62 @@ async function terminal(grant: typeof a) {
   let output = '';
   const decoder = new TextDecoder();
   let credit = true;
-  const waitFor = async (value: string) => {
-    for (let tick = 0; tick < 300; tick += 1) {
-      if (value === 'pid' ? /PID=(\d+)!/.test(output) : output.includes(value)) return;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    throw new Error('Missing fixture barrier');
+  let outstanding = 0;
+  let exit: number | undefined;
+  const writer = inputWindow((bytes) => socket.send(encode({type: 'input', session, bytes})));
+  const release = () => {
+    credit = true;
+    if (outstanding === 0) return;
+    socket.send(encode({type: 'credit', session, bytes: outstanding}));
+    outstanding = 0;
+  };
+  const waitFor = (value: string) => {
+    if (value === 'pid')
+      return waitForBarrier(
+        (current) => /PID=(\d+)!/.test(current),
+        () => output
+      );
+    return waitForBarrier(
+      (current) => current.includes(value),
+      () => output
+    );
   };
   socket.on('message', (bytes: Buffer) => {
     const message = decode(session, bytes);
+    if (message.type === 'credit') return writer.acknowledge(message.bytes);
+    if (message.type === 'exit') {
+      exit = message.code;
+      return;
+    }
     if (message.type !== 'data') return;
+    assert.equal(exit, undefined);
+    outstanding += message.bytes.length;
     output += decoder.decode(message.bytes, {stream: true});
-    if (credit) socket.send(encode({type: 'credit', session, bytes: message.bytes.length}));
+    if (credit) release();
   });
   await once(socket, 'open');
   socket.send(encode({type: 'open', session, size: {cols: 80, rows: 24}}));
   await waitFor('fixture> ');
-  socket.send(encode({type: 'input', session, bytes: new TextEncoder().encode('echo PID=$$!\n')}));
+  const input = (text: string) => writer.enqueue(new TextEncoder().encode(text));
+  input('echo PID=$$!\n');
   await waitFor('pid');
   const pid = Number(/PID=(\d+)!/.exec(output)?.[1]);
   assert.ok(pid > 1);
-  const input = (text: string) => socket.send(encode({type: 'input', session, bytes: new TextEncoder().encode(text)}));
+
   return {
     socket,
     pid,
     input,
     waitFor,
+    release,
+    text: () => output,
+    status: () => exit,
+    async waitForStall() {
+      for (let tick = 0; tick < 300 && outstanding < initialCredit; tick++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(outstanding, initialCredit);
+    },
     stall: () => {
       credit = false;
     },
@@ -58,18 +119,33 @@ try {
   const second = await terminal(b);
   await assert.rejects(once(connect(a), 'open'));
   first.stall();
-  first.input("printf '%090000d' 1\n");
+  first.input("printf '%090000d' 1; exit 7\n");
+  await first.waitForStall();
   second.resize();
-  second.input("stty size; printf '\\303'; sleep 0.1; printf '\\251\\033['; sleep 0.1; printf '31mDONE'\n");
+  second.input(`stty size; ${trace.command}\n`);
   await second.waitFor('31 97');
-  await second.waitFor('é\x1B[31mDONE');
-  first.socket.terminate();
-  const closed = once(second.socket, 'close');
-  second.input('exit\n');
+  await second.waitFor(trace.raw);
+  // Exceed node-pty's exit timeout while withholding the final output credit.
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert.equal(first.status(), undefined);
+  const closed = once(first.socket, 'close');
+  first.release();
   await closed;
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  for (const {pid} of [first, second]) assert.throws(() => process.kill(pid, 0), {code: 'ESRCH'});
+  assert.equal(first.status(), 7);
+  assert.ok(first.text().includes(`${'0'.repeat(89_999)}1`));
+  // Exercise cumulative input beyond a single window without replaying bytes.
+  for (const suffix of ['A', 'B']) {
+    second.input(
+      `stty raw -echo; printf 'READY\\055${suffix}'; head -c 40000 | wc -c; stty sane; printf 'END\\055${suffix}\\n'\n`
+    );
+    await second.waitFor(`READY-${suffix}`);
+    second.input('x'.repeat(40_000));
+    await second.waitFor(`END-${suffix}`);
+    assert.ok(second.text().includes(`READY-${suffix}40000`));
+  }
+  second.socket.terminate();
+  await Promise.all([first, second].map(({pid}) => waitForExit(pid)));
   console.log('Two PTYs, origin, single-use admission, resize, split output, stalled peer and exit passed');
 } finally {
-  stop();
+  await stop();
 }

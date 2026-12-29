@@ -4,7 +4,7 @@
  * and delivers exit after the final batch is flushed.
  */
 import {EventEmitter} from 'node:events';
-import {createRequire} from 'node:module';
+import {loadPtySpawn} from './pty-spawn';
 import path from 'node:path';
 
 import {app} from 'electron';
@@ -29,7 +29,7 @@ const createNodePtyError = () =>
 
 let spawn: typeof npSpawn;
 try {
-  spawn = createRequire(path.resolve(app.getAppPath(), 'session.js'))('node-pty').spawn;
+  spawn = loadPtySpawn(app.getAppPath());
 } catch {
   throw createNodePtyError();
 }

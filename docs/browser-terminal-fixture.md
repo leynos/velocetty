@@ -124,18 +124,20 @@ because this probe measures the Node PTY host.
 
 ```bash
 bun test/browser-terminal/build.ts
-for probe in check browser; do
+for probe in check live-session-stop browser; do
   bun build --target=node --packages=external "test/browser-terminal/service/$probe.ts" --outfile "target/$probe.mjs"
   node "target/$probe.mjs"
 done
 node target/browser.mjs --interactive
 ```
 
-The shared trace in `service/check.ts` stalls A with 90,000 digits while B
-resizes to 97 by 31 and prints a split UTF-8 character and colour sequence. It
-checks both shell PIDs after disconnect and exit. The browser probe waits for
-two real prompts. Close its window to stop both sessions. Set `CHROMIUM_BIN` to
-select a local browser executable.
+The Node client withholds output credit from A for at least 350 ms while B
+resizes to 97 by 31 and runs the shared `service/trace.ts` command. The command
+splits a UTF-8 character and a colour sequence across writes. The client
+verifies 90,000 digits before exit status 7, sends two 40,000-byte inputs to B
+and checks both shell PIDs after disconnect and exit. The browser probe waits
+for two real prompts and the rendered trace sentinel. Close its window to stop
+both sessions. Set `CHROMIUM_BIN` to select a local browser executable.
 
 ### Wire version 1
 
@@ -149,9 +151,24 @@ replayed.
 - Open (1) and resize (3) carry unsigned 16-bit columns and rows, limited to
   500 by 250.
 - Input (2) and output (6) carry 1 to 16,384 bytes in order. Each pane accepts
-  at most 64 KiB of input over its lifetime.
-- Credit (4) returns an unsigned 32-bit byte count after xterm completes a
-  write. Each shell starts with 64 KiB of output credit and can hold a further
-  64 KiB pending. The host pauses the PTY when credit runs out. Excess credit
-  or queue overflow disconnects the pane.
+  up to 64 KiB in flight in each direction, with at most a further 64 KiB
+  pending per direction. The two panes have independent budgets.
+- Credit (4) carries an unsigned 32-bit count. The browser acknowledges
+  output when xterm completes its write. The host acknowledges input after the
+  Linux PTY accepts the bytes. Excess credit or queue overflow ends the
+  affected connection. Shell exit waits for pending output to drain.
 - Close (5) has no payload. Exit (7) carries an unsigned 32-bit status.
+
+The fixture and Electron use `app/pty-spawn.ts` to load the application’s
+native PTY binding. The fixture keeps the shell, environment and flow control
+separate from Electron’s profile and fallback policy. On Linux the fixture uses
+the master descriptor exposed by node-pty 1.1 to count accepted bytes. A
+non-blocking write retries on `EAGAIN`. Recheck that adapter when updating
+node-pty. The input credit measures kernel acceptance, not shell processing.
+
+The live shutdown probe keeps a shell and a foreground child running through a
+graceful stop. The launcher waits 400 ms before escalation and up to a further
+second for exit. It checks the Linux session, terminal and start time before
+signalling. The identity check and signal are separate operations. Processes
+that detach from the session or controlling terminal are outside this cleanup
+boundary. A shutdown timeout is reported as a failure.

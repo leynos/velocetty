@@ -1,16 +1,18 @@
 /** @file A bounded PTY session for the opt-in local fixture. No Electron dependency. */
-import {createRequire} from 'node:module';
+import {loadPtySpawn} from '../../../app/pty-spawn';
 import path from 'node:path';
 import type {WebSocket} from 'ws';
 import type {IPty} from 'node-pty';
 import type {TerminalSize} from '../../../lib/transport';
-import {decode, encode, initialCredit, maxPayload} from './protocol';
+import {ptyInput} from './pty-input';
+import {stopPty} from './shutdown';
+import {outputWindow} from './output';
+import {decode, encode} from './protocol';
 
-const requireApp = createRequire(path.resolve('app/package.json'));
-const native: typeof import('node-pty') = requireApp('node-pty');
+const spawn = loadPtySpawn(path.resolve('app'));
 
 function openShell(size: TerminalSize) {
-  return native.spawn('/bin/bash', ['--noprofile', '--norc'], {
+  return spawn('/bin/bash', ['--noprofile', '--norc'], {
     ...size,
     encoding: null,
     name: 'xterm-256color',
@@ -21,60 +23,36 @@ function openShell(size: TerminalSize) {
 /** Example: one admitted socket gets one fresh shell only after its open frame. */
 export function attachSession(socket: WebSocket, session: string) {
   let terminal: IPty | undefined;
-  let available = initialCredit;
-  let pending = Buffer.alloc(0);
-  let remainingInput = initialCredit;
-  let exitCode: number | undefined;
+  let opened = false;
+  let writer: ReturnType<typeof ptyInput> | undefined;
+  let stopped: Promise<void> | undefined;
+
   function stop() {
+    if (stopped) return stopped;
+    writer?.close();
+    writer = undefined;
     const child = terminal;
     terminal = undefined;
-    child?.kill();
-    child?.resume();
+    stopped = child ? stopPty(child) : Promise.resolve();
     socket.terminate();
+    return stopped;
   }
-  function drain() {
-    while (available > 0 && pending.length > 0) {
-      if (socket.bufferedAmount > initialCredit) return stop();
-      const bytes = pending.subarray(0, Math.min(available, maxPayload));
-      socket.send(encode({type: 'data', session, bytes}));
-      available -= bytes.length;
-      pending = pending.subarray(bytes.length);
-    }
-    updateFlow();
-  }
-  function updateFlow() {
-    if (pending.length > 0 || !available) terminal?.pause();
-    else terminal?.resume();
-    if (exitCode !== undefined && pending.length === 0) {
-      socket.send(encode({type: 'exit', session, code: exitCode}));
-      socket.close();
-    }
-  }
+  const output = outputWindow({socket, session, current: () => terminal, stop});
   function start(size: TerminalSize) {
-    if (terminal || exitCode !== undefined) throw new Error('Duplicate open');
+    if (opened) throw new Error('Duplicate open');
+    opened = true;
     terminal = openShell(size);
+    writer = ptyInput(terminal, (bytes) => socket.send(encode({type: 'credit', session, bytes})), stop);
     terminal.onData((chunk) => {
-      if (!terminal) return;
-      if (!Buffer.isBuffer(chunk) || pending.length + chunk.length > initialCredit) return stop();
-      pending = Buffer.concat([pending, chunk]);
-      drain();
+      if (terminal) void output.append(chunk);
     });
     terminal.onExit((event) => {
       if (!terminal) return;
+      writer?.close();
+      writer = undefined;
       terminal = undefined;
-      exitCode = event.exitCode;
-      drain();
+      void output.finish(event.exitCode);
     });
-  }
-  function input(bytes: Uint8Array) {
-    remainingInput -= bytes.length;
-    if (!terminal || remainingInput < 0) return stop();
-    return terminal.write(Buffer.from(bytes));
-  }
-  function credit(bytes: number) {
-    if (!bytes || bytes > initialCredit - available) return stop();
-    available += bytes;
-    return drain();
   }
   function dispatch(bytes: Buffer) {
     const message = decode(session, bytes);
@@ -86,14 +64,15 @@ export function attachSession(socket: WebSocket, session: string) {
         return stop();
       }
       case 'credit': {
-        return credit(message.bytes);
+        return output.credit(message.bytes);
       }
       case 'resize': {
         if (!terminal) return stop();
         return terminal.resize(message.size.cols, message.size.rows);
       }
       case 'input': {
-        return input(message.bytes);
+        if (!writer) return stop();
+        return writer.enqueue(message.bytes);
       }
       default: {
         return stop();
@@ -103,11 +82,12 @@ export function attachSession(socket: WebSocket, session: string) {
   socket.on('error', stop);
   socket.once('close', stop);
   socket.on('message', (data, binary) => {
+    if (stopped) return;
     if (!binary || !Buffer.isBuffer(data)) return stop();
     try {
-      dispatch(data);
+      return dispatch(data);
     } catch {
-      stop();
+      return stop();
     }
   });
   return stop;
