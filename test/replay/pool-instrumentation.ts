@@ -26,7 +26,6 @@ export function installPoolCapture(mounted: Mounted[], {uid, patch}: {uid: strin
 
   const state: PoolCaptureState = {pool: null};
   const ensure = pane.ensureWebGLRenderer;
-  let active = true;
 
   const restore = patch(pane, 'ensureWebGLRenderer', (pool) => {
     state.pool = pool;
@@ -44,14 +43,6 @@ export function installPoolCapture(mounted: Mounted[], {uid, patch}: {uid: strin
     else owner.ensureWebGLRenderer(pool, 'request');
   }
 
-  // Restore path: pool-commands.ts invokes stop() from its nested finally.
-  // Coverage: pool-lifecycle.test.ts checks restoration after a sync failure.
-  function stop() {
-    if (!active) return;
-    active = false;
-    restore();
-  }
-
   const ports: RendererRequestPorts = {
     synchronizeOwnerAndReadPool,
     requestAcquisition,
@@ -63,5 +54,6 @@ export function installPoolCapture(mounted: Mounted[], {uid, patch}: {uid: strin
     }
   };
 
-  return {uid: pane.props.uid, ports, read: () => ({...state}), stop};
+  // The descriptor patcher already guarantees idempotent restoration.
+  return {uid: pane.props.uid, ports, read: () => ({...state}), stop: restore};
 }
