@@ -24,7 +24,7 @@ import notify from '../notify';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
-import {SessionOutputRouter} from '../session-output-router';
+import {createSessionOutputExhaustionHandler, SessionOutputRouter} from '../session-output-router';
 import type {SessionOutputExhaustionHandler} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
@@ -128,12 +128,13 @@ function createOutputRouter(
     ({uid, token, bytes}) => rpc.emit('session output barrier', {uid: asSessionId(uid), token, bytes}),
     (transition) => diagnostics.recordBackpressure(transition),
     diagnostics,
-    onOutputOffsetExhausted
+    {onOutputOffsetExhausted}
   );
   router.register(rpc);
   return router;
 }
 
+/** Exits only the matching live session. Example: a replaced session stays running when an old callback fires. */
 /** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
 function launchWorkingDirectory(configuredDirectory: string | undefined): string {
   return selectLaunchDirectory(
@@ -201,10 +202,7 @@ export function newWindow(
 
   const rpc = createRPC(window, markerSink);
   const sessions = new Map<string, Session>();
-  const outputRouter = createOutputRouter(rpc, outputDependencies, (uid, expectedSession) => {
-    const session = sessions.get(uid);
-    if (session === expectedSession) session.exit();
-  });
+  const outputRouter = createOutputRouter(rpc, outputDependencies, createSessionOutputExhaustionHandler(sessions));
 
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);

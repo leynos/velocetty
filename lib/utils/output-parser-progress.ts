@@ -9,6 +9,13 @@ export type OutputParserInitialOffsets = {receivedBytes: number; completedBytes:
 
 export const scheduleOutputAcknowledgement: OutputAcknowledgementScheduler = (callback) => queueMicrotask(callback);
 
+/** Checks the offset pair before it seeds parser state. Example: received 2 and completed 1 is valid. */
+function hasValidInitialOffsets(offsets: OutputParserInitialOffsets): boolean {
+  if (!isOutputByteOffset(offsets.receivedBytes)) return false;
+  if (!isOutputByteOffset(offsets.completedBytes)) return false;
+  return offsets.completedBytes <= offsets.receivedBytes;
+}
+
 /** Maintains cumulative source offsets while terminal chunks are parsed.
  * Example: recordReceivedBytes(2) reserves two UTF-8 bytes.
  */
@@ -24,13 +31,7 @@ export class OutputParserProgress {
     initialOffsets?: OutputParserInitialOffsets
   ) {
     const offsets = initialOffsets ?? {receivedBytes: 0, completedBytes: 0};
-    if (
-      !isOutputByteOffset(offsets.receivedBytes) ||
-      !isOutputByteOffset(offsets.completedBytes) ||
-      offsets.completedBytes > offsets.receivedBytes
-    ) {
-      throw new RangeError('Invalid initial parser output offsets');
-    }
+    if (!hasValidInitialOffsets(offsets)) throw new RangeError('Invalid initial parser output offsets');
     this.receivedBytes = offsets.receivedBytes;
     this.completedBytes = offsets.completedBytes;
   }

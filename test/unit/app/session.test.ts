@@ -226,14 +226,10 @@ test('offset exhaustion while flushing a failed shell prevents fallback', () => 
   const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
   const session = new Session({uid, profile: 'work', shell: '/custom-shell', shellArgs: ['--broken']}, f.ports);
   const frames: string[] = [];
-  const router = new SessionOutputRouter(
-    (frame) => frames.push(frame),
-    noop,
-    undefined,
-    undefined,
-    (_sessionUid, owner) => owner.exit(),
-    createOffsetSeededChannelFactory(uid, Number.MAX_SAFE_INTEGER)
-  );
+  const router = new SessionOutputRouter((frame) => frames.push(frame), noop, undefined, undefined, {
+    onOutputOffsetExhausted: (_sessionUid, owner) => owner.exit(),
+    channelFactory: createOffsetSeededChannelFactory(uid, Number.MAX_SAFE_INTEGER)
+  });
   router.attach(uid, session);
   session.on('exit', () => f.order.push('exit'));
   f.order.length = 0;

@@ -78,8 +78,7 @@ const createRouter = (
     (payload) => rpc.emit('session output barrier', payload),
     (transition) => transitions.push(transition),
     options.diagnostics,
-    options.onExhausted,
-    options.channelFactory
+    {onOutputOffsetExhausted: options.onExhausted, channelFactory: options.channelFactory}
   );
   router.register(rpc);
   return router;

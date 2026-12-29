@@ -25,6 +25,9 @@ import {
 const limit = Number.MAX_SAFE_INTEGER;
 const ownerUid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
 const peerUid = '1324d240-5712-49d5-936e-a35b9896629e';
+type HarnessOptions = {mainInitialOffset?: number; rendererInitialOffset?: number};
+type HarnessLifecycle = {events: string[]; warnings: unknown[]};
+type HarnessOutputBoundary = {outputs: OutputRegistry; diagnostics: OutputWriteDiagnosticsPort};
 
 class BoundarySession implements SessionOutputSession {
   readonly pty = {pause: () => {}, resume: () => {}};
@@ -78,15 +81,17 @@ const addSessionData: typeof import('../../lib/actions/sessions').addSessionData
     dispatch({type: SESSION_PTY_DATA, uid: asSessionId(uid), data, outputBytes, now: 0});
   };
 
-function createHarness(options: {mainInitialOffset?: number; rendererInitialOffset?: number} = {}) {
-  resetFixture();
-  const {transportMock} = createTransportMock();
-  const reports = new Map<string, RestoreReportEvent[]>();
-  const writes = new Map<string, Array<() => void>>();
-  const acknowledgements: unknown[] = [];
-  const barriers: unknown[] = [];
-  const cancellations = new Map<string, number>();
-  const lifecycle = {events: new Array<string>(), warnings: new Array<unknown>()};
+function createOutputBoundary({
+  options,
+  reports,
+  cancellations,
+  lifecycle
+}: {
+  options: HarnessOptions;
+  reports: Map<string, RestoreReportEvent[]>;
+  cancellations: Map<string, number>;
+  lifecycle: HarnessLifecycle;
+}): HarnessOutputBoundary {
   const outputs = new OutputRegistry((uid) => {
     const terminalOptions: TerminalOutputOptions = {
       report: (event) => reports.get(uid)?.push(event),
@@ -97,7 +102,7 @@ function createHarness(options: {mainInitialOffset?: number; rendererInitialOffs
     }
     return new TerminalOutput(() => () => cancellations.set(uid, (cancellations.get(uid) ?? 0) + 1), terminalOptions);
   });
-  const outputDiagnostics: OutputWriteDiagnosticsPort = {
+  const diagnostics: OutputWriteDiagnosticsPort = {
     reportPluginFailure: () => {},
     rejectOutputOffset: () => lifecycle.events.push('renderer-invalid-offset'),
     reportOffsetExhaustion: () => {
@@ -105,6 +110,19 @@ function createHarness(options: {mainInitialOffset?: number; rendererInitialOffs
       lifecycle.events.push('renderer-exhausted');
     }
   };
+  return {outputs, diagnostics};
+}
+
+function createHarness(options: HarnessOptions = {}) {
+  resetFixture();
+  const {transportMock} = createTransportMock();
+  const reports = new Map<string, RestoreReportEvent[]>();
+  const writes = new Map<string, Array<() => void>>();
+  const acknowledgements: unknown[] = [];
+  const barriers: unknown[] = [];
+  const cancellations = new Map<string, number>();
+  const lifecycle: HarnessLifecycle = {events: [], warnings: []};
+  const {outputs, diagnostics: outputDiagnostics} = createOutputBoundary({options, reports, cancellations, lifecycle});
 
   const writer = createStore(
     (state = 0) => state,
@@ -151,15 +169,17 @@ function createHarness(options: {mainInitialOffset?: number; rendererInitialOffs
       },
       beginSessionOutputBarrier: () => () => {}
     },
-    (_uid, session) => {
-      const before = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
-      if (session instanceof BoundarySession) session.emitOutput('late-after-close');
-      const after = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
-      expect(after).toBe(before);
-      lifecycle.events.push('main-channel-closed', 'main-exit');
-      session.exit();
-    },
-    createOffsetSeededChannelFactory(ownerUid, options.mainInitialOffset ?? 0)
+    {
+      onOutputOffsetExhausted: (_uid, session) => {
+        const before = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
+        if (session instanceof BoundarySession) session.emitOutput('late-after-close');
+        const after = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
+        expect(after).toBe(before);
+        lifecycle.events.push('main-channel-closed', 'main-exit');
+        session.exit();
+      },
+      channelFactory: createOffsetSeededChannelFactory(ownerUid, options.mainInitialOffset ?? 0)
+    }
   );
   router.register(transportMock);
   transportMock.on('session output ack', (payload) => acknowledgements.push(payload));

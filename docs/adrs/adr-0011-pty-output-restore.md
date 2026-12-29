@@ -70,12 +70,14 @@ distinguish invalid input, a closed owner and exhausted safe-integer range.
 Zero-byte production is an accepted no-op, and an acknowledgement equal to the
 current acknowledged offset remains valid.
 
-The arithmetic proof remains in `advanceOffsetTotal`; its caller validates the
-non-negative safe-integer operands first. Invalid input does not close a
-session. Genuine exhaustion preserves the last valid counters and closes only
-the affected output owner before any further output is published or parser
-acknowledgement is scheduled. Offsets are never rounded, wrapped, saturated or
-reset to make an overflowing write appear valid.
+The arithmetic proof remains in `advanceOffset`; `isSafeOffset` in
+`shared/src/offset-policy.ts` is the single production guard for non-negative
+safe-integer offsets. `isOutputByteOffset` delegates to that guard to narrow
+values at adapter boundaries. Invalid input does not close a session. Genuine
+exhaustion preserves the last valid counters and closes only the affected
+output owner before any further output is published or parser acknowledgement
+is scheduled. Offsets are never rounded, wrapped, saturated or reset to make an
+overflowing write appear valid.
 
 The main router closes its channel, records the bounded
 `output-offset-exhausted` warning with `side: main`, then asks the window's

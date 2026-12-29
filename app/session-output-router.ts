@@ -42,6 +42,19 @@ export type SessionOutputRouterDiagnostics = Pick<
 >;
 export type SessionOutputChannelFactory = (uid: string, ports: SessionOutputChannelPorts) => SessionOutputChannel;
 export type SessionOutputExhaustionHandler = (uid: string, session: SessionOutputSession) => void;
+export type SessionOutputRouterOptions = {
+  onOutputOffsetExhausted?: SessionOutputExhaustionHandler | undefined;
+  channelFactory?: SessionOutputChannelFactory | undefined;
+};
+
+/** Creates a stale-safe exit callback. Example: replacing a session keeps the replacement alive. */
+export function createSessionOutputExhaustionHandler(
+  sessions: ReadonlyMap<string, SessionOutputSession>
+): SessionOutputExhaustionHandler {
+  return (uid, expectedSession) => {
+    if (sessions.get(uid) === expectedSession) expectedSession.exit();
+  };
+}
 
 const noopDiagnostics: SessionOutputRouterDiagnostics = {
   recordRejectedIpc: () => {},
@@ -62,15 +75,19 @@ const noopDiagnostics: SessionOutputRouterDiagnostics = {
  */
 export class SessionOutputRouter {
   private readonly channels = new Map<string, SessionOutputChannel>();
+  private readonly onOutputOffsetExhausted: SessionOutputExhaustionHandler;
+  private readonly channelFactory: SessionOutputChannelFactory;
 
   constructor(
     private readonly emitData: (data: string) => void,
     private readonly emitBarrier: (payload: {uid: SessionId; token: number; bytes: number}) => void,
     private readonly reportTransition?: (transition: SessionOutputTransition) => void,
     private readonly diagnostics: SessionOutputRouterDiagnostics = noopDiagnostics,
-    private readonly onOutputOffsetExhausted: SessionOutputExhaustionHandler = () => {},
-    private readonly channelFactory: SessionOutputChannelFactory = (_uid, ports) => new SessionOutputChannel(ports)
-  ) {}
+    options: SessionOutputRouterOptions = {}
+  ) {
+    this.onOutputOffsetExhausted = options.onOutputOffsetExhausted ?? (() => {});
+    this.channelFactory = options.channelFactory ?? ((_uid, ports) => new SessionOutputChannel(ports));
+  }
 
   register(rpc: SessionOutputRpc): void {
     rpc.on('session output ack', (payload) => this.handleAcknowledgement(payload));

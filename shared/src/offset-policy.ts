@@ -5,6 +5,9 @@ export type OffsetDecision =
   | {kind: 'accepted'; total: number}
   | {kind: 'refused'; reason: OffsetRefusalReason; total: number};
 
+/** Example: isSafeOffset(12) accepts an exact non-negative integer offset. */
+export const isSafeOffset = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
+
 /** Example: decideOffsetAdvance(8, 4) accepts total 12. */
 export function decideOffsetAdvance(current: number, delta: number): OffsetDecision {
   if (!isSafeOffset(current) || !isSafeOffset(delta)) return {kind: 'refused', reason: 'invalid', total: current};
@@ -12,8 +15,6 @@ export function decideOffsetAdvance(current: number, delta: number): OffsetDecis
   if (delta > 0 && total === current) return {kind: 'refused', reason: 'exhausted', total};
   return {kind: 'accepted', total};
 }
-
-const isSafeOffset = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 
 /** Proved integer arithmetic for validated offsets. */
 //@ requires current >= 0 && current <= 9007199254740991

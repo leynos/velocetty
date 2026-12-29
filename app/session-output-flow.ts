@@ -18,6 +18,13 @@ export type OutputFlowState = {
 };
 export type OutputFlowInitialOffsets = {producedBytes: number; acknowledgedBytes: number};
 
+/** Checks the offset pair before it seeds a flow. Example: produced 2 and acknowledged 1 is valid. */
+function hasValidInitialOffsets(offsets: OutputFlowInitialOffsets): boolean {
+  if (!isOutputByteOffset(offsets.producedBytes)) return false;
+  if (!isOutputByteOffset(offsets.acknowledgedBytes)) return false;
+  return offsets.acknowledgedBytes <= offsets.producedBytes;
+}
+
 /** Backpressure and restore barriers for one terminal stream.
  *
  * @example
@@ -45,13 +52,7 @@ export class SessionOutputFlow {
     initialOffsets?: OutputFlowInitialOffsets
   ) {
     const offsets = initialOffsets ?? {producedBytes: 0, acknowledgedBytes: 0};
-    if (
-      !isOutputByteOffset(offsets.producedBytes) ||
-      !isOutputByteOffset(offsets.acknowledgedBytes) ||
-      offsets.acknowledgedBytes > offsets.producedBytes
-    ) {
-      throw new RangeError('Invalid initial PTY output offsets');
-    }
+    if (!hasValidInitialOffsets(offsets)) throw new RangeError('Invalid initial PTY output offsets');
     this.producedBytes = offsets.producedBytes;
     this.acknowledgedBytes = offsets.acknowledgedBytes;
   }
