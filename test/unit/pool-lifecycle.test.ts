@@ -372,3 +372,10 @@ test('the recency challenge checks a passive retry before requesting eviction', 
   verifyRecency(await challenge);
   expect(calls).toEqual(['retry', 'request']);
 });
+
+test('the recency verdict rejects a passive retry that claimed a slot before the explicit request', async () => {
+  const {mounted, contender, pool} = environment();
+  contender.syncRendererForVisibility = () => contender.ensureWebGLRenderer(pool, 'retry');
+  const result = await challengeRecency(mounted);
+  expect(() => verifyRecency(result)).toThrow('Passive retry evicted an owner');
+});

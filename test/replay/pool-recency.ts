@@ -17,6 +17,7 @@ export type Recency = {
   contender: string;
   released: boolean;
   reinserted: boolean;
+  passive?: {attached: boolean; member: boolean};
   members: string[];
   attached: string[];
 };
@@ -61,11 +62,13 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
     timeout = setTimeout(() => reject(new Error('No eligible retry for recency pressure')), 5000);
     retry.ensureWebGLRenderer = (pool, intent) => {
       try {
+        restore();
+        let passive: Recency['passive'];
         if (intent === 'retry') {
           acquire.call(retry, pool, intent);
-          if (retry.webglAddon || pool.has(retry.props.uid)) throw new Error('Passive retry evicted an owner');
+          passive = {attached: Boolean(retry.webglAddon), member: pool.has(retry.props.uid)};
         }
-        resolve(pressure(pool));
+        resolve({...pressure(pool), passive});
       } catch (error) {
         reject(error);
       }
@@ -81,6 +84,9 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
 
 /** For example, FIFO would drop the refreshed owner and leave the newest insertion in the pool. */
 export function verifyRecency(result: Recency) {
+  if (result.passive) {
+    assert.deepEqual(result.passive, {attached: false, member: false}, 'Passive retry evicted an owner');
+  }
   assert.ok(result.released, 'Could not release newer owner');
   assert.ok(result.reinserted, 'Could not reinsert newer owner');
   const expected = [result.refreshed, result.contender].toSorted();
