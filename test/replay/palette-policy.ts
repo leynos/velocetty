@@ -1,8 +1,19 @@
 /** @file Validate indexed cell attributes and colours against the reference and fixed controls. */
 import assert from 'node:assert/strict';
-import type {SamplingFailure} from './palette-grid';
 
-export type Frame = {cells: (number | string | boolean)[][]; pixels: number[][]};
+export type SamplingFailure = 'invalid-size' | 'control-absent' | 'control-clipped';
+export type PaletteCell = Readonly<{
+  chars: string;
+  background: number;
+  foreground: number;
+  bold: boolean;
+  inverse: boolean;
+  isBgPalette: boolean;
+  isFgPalette: boolean;
+  isBgRGB: boolean;
+}>;
+
+export type Frame = {cells: PaletteCell[]; pixels: number[][]};
 export type PaletteCells = Pick<Frame, 'cells'> & {cellWidth: number};
 type RawReading = PaletteCells & {id: string; hash: string; captureCompletedAtMs: number};
 type FailedReading = RawReading & {pixels: null; reason: SamplingFailure};
@@ -41,11 +52,22 @@ export function verifyPalette(reference: Frame, frame: Frame, colour: number[]) 
 export function verifyReference(frame: Frame) {
   const green = [0, 215, 135];
   assert.deepEqual(frame.pixels, [green, green, green, [0, 0, 0], [16, 32, 48]]);
+  const blank: PaletteCell = {
+    chars: ' ',
+    background: -1,
+    foreground: -1,
+    bold: false,
+    inverse: false,
+    isBgPalette: false,
+    isFgPalette: false,
+    isBgRGB: false
+  };
+  const indexed = {...blank, background: 42, isBgPalette: true};
   assert.deepEqual(frame.cells, [
-    [' ', 42, -1, false, false, true, false, false],
-    [' ', 42, -1, true, false, true, false, false],
-    [' ', -1, 42, false, true, false, true, false],
-    [' ', -1, -1, false, false, false, false, false],
-    [' ', 1_056_816, -1, false, false, false, false, true]
+    indexed,
+    {...indexed, bold: true},
+    {...blank, foreground: 42, inverse: true, isFgPalette: true},
+    blank,
+    {...blank, background: 1_056_816, isBgRGB: true}
   ]);
 }

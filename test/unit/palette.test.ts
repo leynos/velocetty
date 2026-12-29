@@ -7,10 +7,10 @@ import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import path from 'node:path';
 import {captureAndJournalPalette} from '../replay/palette';
-import {paletteReport, recordPaletteRestore, InterruptedRestore} from '../replay/palette-evidence';
+import {paletteReport, recordPaletteRestore} from '../replay/palette-evidence';
 import {replayPalette, type PalettePorts} from '../replay/palette-replay';
 import {digest} from '../replay/digest';
-import {requireStableRestore, type RestoreSample} from '../replay/palette-restore';
+import {InterruptedRestore, requireStableRestore, type RestoreSample} from '../replay/palette-restore';
 import {reset, frames, image, paletteInput, standaloneReplay} from '../replay/palette-input';
 import {sampleGrid} from '../replay/palette-grid';
 import {
@@ -24,7 +24,7 @@ import {
 import {referenceFrame, sampleRow} from './palette-fixtures';
 
 const make = (colour: number[]) => ({
-  cells: [[' ', 42, -1, 0, 0]],
+  cells: referenceFrame().cells,
   pixels: [colour, colour, colour, [0, 0, 0], [16, 32, 48]]
 });
 
@@ -85,7 +85,7 @@ test('the reference must use actual palette entries and the two fixed controls',
         expect(() => verifyReference(changed)).toThrow();
         expect(() => verifyPalette(frame, changed, green)).toThrow();
         const reindexed = structuredClone(frame);
-        reindexed.cells[cell][1] = 42 + difference;
+        reindexed.cells[cell].background = 42 + difference;
         expect(() => verifyPalette(frame, reindexed, green)).toThrow();
       }
     ),
@@ -93,7 +93,7 @@ test('the reference must use actual palette entries and the two fixed controls',
   );
 });
 
-const blue = {cells: [[' ', 42]], pixels: [[34, 85, 204]]};
+const blue = {cells: referenceFrame().cells, pixels: [[34, 85, 204]]};
 const current = {...blue, hash: 'blue'};
 const blank = {...blue, hash: 'blank', pixels: null, reason: 'control-absent' as const};
 const stale = {...blue, hash: 'green', pixels: [[0, 215, 135]]};
@@ -160,7 +160,7 @@ test('persistent missing controls fail at the deadline', async () => {
 });
 
 test('matching pixels with different cells never count as restored', async () => {
-  const changed = {...current, cells: [[' ', 43]]};
+  const changed = {...current, cells: [{...blue.cells[0], background: 43}, ...blue.cells.slice(1)]};
   const observation = await restoration(changed, changed, changed, changed);
   expect(() => requireStableRestore(observation)).toThrow('changed-cells');
 });

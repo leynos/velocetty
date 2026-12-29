@@ -80,7 +80,7 @@ test('only consecutive current images with identical hashes and a timely first f
 test('changed cells always override missing, matching or stale pixels', () => {
   fc.assert(
     fc.property(fc.array(generated, {minLength: 1, maxLength: 12}), fc.integer({min: 0, max: 4}), (sequence, index) => {
-      const cells = expected.cells.map((cell, i) => (i === index ? ['changed', ...cell.slice(1)] : cell));
+      const cells = expected.cells.map((cell, i) => (i === index ? {...cell, chars: 'changed'} : cell));
       for (const item of sequence) {
         const source = reading({...item, time: 100});
         expect(compareRestore(expected, {...source, cells})).toBe('changed-cells');

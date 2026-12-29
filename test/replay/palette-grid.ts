@@ -1,5 +1,6 @@
 /** @file Locate the true-colour control and sample the five BGRA cell centres or explain why that failed. */
-export type SamplingFailure = 'invalid-size' | 'control-absent' | 'control-clipped';
+import type {SamplingFailure} from './palette-policy';
+
 type GridSample = {ok: true; pixels: number[][]} | {ok: false; reason: SamplingFailure};
 
 type Grid = Readonly<{width: number; height: number; cellWidth: number}>;

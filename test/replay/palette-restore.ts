@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import {pollForStableFinal, type FinalCaptureResult} from './filmstrip-capture';
-import {requireControl, type Frame, type Reading} from './palette-policy';
+import {requireControl, type Frame, type Reading, type JournalledCapture, type MissingControl} from './palette-policy';
 
 const restoreDeadlineMs = 1000;
 
@@ -26,6 +26,31 @@ export type RecordedRestoration = {
   stableFromMs: number | null;
   samples: RestoreSample[];
 };
+
+/** A failed capture or write still leaves the replay with all classified readings. */
+export class InterruptedRestore extends Error {
+  constructor(
+    readonly samples: RestoreSample[],
+    cause: unknown
+  ) {
+    super(`Palette restoration interrupted: ${String(cause)}`, {cause});
+    this.name = 'InterruptedRestore';
+  }
+}
+
+export type Evidence = {
+  reference?: Frame;
+  samplingFailure?: MissingControl['reading'];
+  results: {red: Frame; blue: Frame}[];
+  checkpoints: Record<string, Frame>;
+  restoration: RecordedRestoration | {interrupted: true; samples: RestoreSample[]};
+};
+
+export type RecordRestore = (
+  captureAndJournal: (id: string) => Promise<JournalledCapture>,
+  expected: Frame,
+  options: {startedAtMs: number; persist: (sample: RestoreSample, picture: Buffer) => Promise<void>}
+) => Promise<RecordedRestoration>;
 
 /** Example: normalize a capture at 1040 ms to 40 ms after the pane returned. */
 export function classifyRestore(expected: Frame, reading: Reading, startedAtMs: number): RestoreSample {

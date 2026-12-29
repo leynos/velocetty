@@ -8,15 +8,15 @@ import {mkdir, mkdtemp, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {z} from 'zod';
+import {archivedCell} from '../replay/palette-archive';
 import {digest} from '../replay/digest';
 import {verifyPalette, verifyReference} from '../replay/palette-policy';
 
 const replayTest = process.env.RUN_E2E === '1' && process.platform === 'linux' ? test : test.skip;
-const cell = z.array(z.union([z.string(), z.number(), z.boolean()]));
 const pixel = z.array(z.number()).length(3);
 const xterm = z.object({generation: z.literal('5.3')});
 const frame = z.object({
-  cells: z.array(cell).length(5),
+  cells: z.array(archivedCell).length(5),
   pixels: z.array(pixel).length(5)
 });
 const sample = z.object({id: z.string(), hash: z.string(), comparison: z.string(), captureCompletedAtMs: z.number()});

@@ -3,7 +3,6 @@
  * The restore poll uses the final ST frame and never sends terminal input.
  */
 import assert from 'node:assert/strict';
-import {InterruptedRestore, type recordPaletteRestore} from './palette-evidence';
 import {image, frames, reset} from './palette-input';
 import {
   verifyPalette,
@@ -14,15 +13,13 @@ import {
   type Reading,
   type JournalledCapture
 } from './palette-policy';
-import {requireStableRestore, type RestoreSample, type RecordedRestoration} from './palette-restore';
-
-type Evidence = {
-  reference?: Frame;
-  samplingFailure?: MissingControl['reading'];
-  results: {red: Frame; blue: Frame}[];
-  checkpoints: Record<string, Frame>;
-  restoration: RecordedRestoration | {interrupted: true; samples: RestoreSample[]};
-};
+import {
+  requireStableRestore,
+  type RestoreSample,
+  InterruptedRestore,
+  type Evidence,
+  type RecordRestore
+} from './palette-restore';
 
 export type PalettePorts = {
   now: () => number;
@@ -30,7 +27,7 @@ export type PalettePorts = {
   captureAndJournal: (id: string) => Promise<JournalledCapture>;
   persist: (sample: Reading | RestoreSample, picture: Buffer) => Promise<void>;
   sibling: () => Promise<{other: Frame; restore: () => Promise<void>}>;
-  recordRestore: typeof recordPaletteRestore;
+  recordRestore: RecordRestore;
   saveRestored: (id: string) => Promise<void>;
   report: (evidence: Evidence) => Promise<void>;
 };

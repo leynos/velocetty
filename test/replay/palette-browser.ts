@@ -25,16 +25,16 @@ async function readCells(handle: TerminalHandle) {
     const cells = Array.from({length: 5}, (_, index) => {
       const cell = line?.getCell(index);
       if (!cell) throw new Error('Missing palette cell');
-      return [
-        cell.getChars(),
-        cell.getBgColor(),
-        cell.getFgColor(),
-        Boolean(cell.isBold()),
-        Boolean(cell.isInverse()),
-        cell.isBgPalette(),
-        cell.isFgPalette(),
-        cell.isBgRGB()
-      ];
+      return {
+        chars: cell.getChars(),
+        background: cell.getBgColor(),
+        foreground: cell.getFgColor(),
+        bold: Boolean(cell.isBold()),
+        inverse: Boolean(cell.isInverse()),
+        isBgPalette: cell.isBgPalette(),
+        isFgPalette: cell.isFgPalette(),
+        isBgRGB: cell.isBgRGB()
+      };
     });
     // The screenshot can be cropped. Measure the entire mounted surface
     // independently, in device pixels, for this pane and this capture.

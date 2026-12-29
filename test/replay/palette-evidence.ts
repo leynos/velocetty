@@ -5,14 +5,16 @@
 import path from 'node:path';
 import type {Probe} from './launch';
 import type {TextFileWriter} from './filmstrip-persistence';
-import type {PalettePorts} from './palette-replay';
+import {serializeEvidence} from './palette-archive';
 import {paletteInput, standaloneReplay} from './palette-input';
-import type {Frame, RawCapture, JournalledCapture} from './palette-policy';
+import type {Reading, RawCapture, JournalledCapture} from './palette-policy';
 import {
   classifyRestore,
   pollPaletteRestore,
   restoreReport,
-  type RecordedRestoration,
+  InterruptedRestore,
+  type Evidence,
+  type RecordRestore,
   type RestoreSample
 } from './palette-restore';
 import {digest} from './digest';
@@ -27,8 +29,8 @@ export function paletteReport(
   destination: string,
   metadata: Pick<Probe, 'actual' | 'build'> & {sha256: string; contexts: number},
   write: TextFileWriter
-): PalettePorts['report'] {
-  return (samples) => write(path.join(destination, 'palette.json'), JSON.stringify({...metadata, ...samples}));
+): (samples: Evidence) => Promise<void> {
+  return (samples) => write(path.join(destination, 'palette.json'), serializeEvidence({...metadata, ...samples}));
 }
 
 /** Example: the pending-decode JSON survives a failed native image conversion. */
@@ -41,11 +43,11 @@ export function evidencePorts(destination: string, {write, copy}: PaletteWriter)
   }
   async function saveRaw({picture, reading}: RawCapture) {
     await write(path.join(destination, `${reading.id}.png`), picture);
-    await write(path.join(destination, `${reading.id}.json`), JSON.stringify({...reading, pendingDecode: true}));
+    await write(path.join(destination, `${reading.id}.json`), serializeEvidence({...reading, pendingDecode: true}));
   }
 
-  const persist: PalettePorts['persist'] = async (sample) => {
-    await write(path.join(destination, `${sample.id}.json`), JSON.stringify(sample));
+  const persist = async (sample: Reading | RestoreSample) => {
+    await write(path.join(destination, `${sample.id}.json`), serializeEvidence(sample));
   };
   return {
     writeInputs,
@@ -55,27 +57,21 @@ export function evidencePorts(destination: string, {write, copy}: PaletteWriter)
   };
 }
 
-/** A failed capture or write still leaves the replay with all classified readings. */
-export class InterruptedRestore extends Error {
-  constructor(
-    readonly samples: RestoreSample[],
-    cause: unknown
-  ) {
-    super(`Palette restoration interrupted: ${String(cause)}`, {cause});
-    this.name = 'InterruptedRestore';
-  }
+// Each restoration owns its numbering, independent of which samples are retained.
+function restorationReader(captureAndJournal: (id: string) => Promise<JournalledCapture>) {
+  let ordinal = 0;
+  return () => {
+    ordinal += 1;
+    return captureAndJournal(ordinal === 1 ? 'restored-first' : `restored-${ordinal}`);
+  };
 }
 
 /** Example: a failed second poll carries the first classified sample to the report writer. */
-export async function recordPaletteRestore(
-  captureAndJournal: (id: string) => Promise<JournalledCapture>,
-  expected: Frame,
-  {startedAtMs, persist}: {startedAtMs: number; persist: (sample: RestoreSample, picture: Buffer) => Promise<void>}
-): Promise<RecordedRestoration> {
+export const recordPaletteRestore: RecordRestore = async (captureAndJournal, expected, {startedAtMs, persist}) => {
+  const readNext = restorationReader(captureAndJournal);
   const samples: RestoreSample[] = [];
   const capture = async () => {
-    const id = samples.length === 0 ? 'restored-first' : `restored-${samples.length + 1}`;
-    const {reading, journalled} = await captureAndJournal(id);
+    const {reading, journalled} = await readNext();
     const sample = classifyRestore(expected, reading, startedAtMs);
     // Retain the failed sidecar's contents as well as earlier successful readings.
     samples.push(sample);
@@ -88,4 +84,4 @@ export async function recordPaletteRestore(
   } catch (error) {
     throw new InterruptedRestore(samples, error);
   }
-}
+};

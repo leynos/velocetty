@@ -5,13 +5,26 @@
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {digest} from '../replay/digest';
+import {archivedCell, serializeEvidence} from '../replay/palette-archive';
 import {evidencePorts} from '../replay/palette-evidence';
 import {paletteInput, standaloneReplay, image, frames, reset} from '../replay/palette-input';
 import {runPalette, type PaletteBrowser} from '../replay/palette';
 import {sampleGrid} from '../replay/palette-grid';
-import {referenceFrame, sampleRow} from './palette-fixtures';
+import {archivedCells, referenceFrame, sampleRow} from './palette-fixtures';
 import {paintAndRecordCheckpoint} from '../replay/palette-replay';
 import {switchAndRecordSibling} from '../replay/palette-switch';
+
+test('archived cells survive report and sidecar round trips without swapping attributes', () => {
+  const {cells} = referenceFrame();
+  expect(archivedCells.map((tuple) => archivedCell.parse(tuple))).toEqual(cells);
+  const empty = {results: [], checkpoints: {}, restoration: {interrupted: true as const, samples: []}};
+  const reference = referenceFrame();
+  expect(serializeEvidence({...empty, reference})).toBe(
+    JSON.stringify({...empty, reference: {...reference, cells: archivedCells}})
+  );
+  expect(archivedCell.safeParse(archivedCells[0].slice(1)).success).toBe(false);
+  expect(archivedCell.safeParse([...archivedCells[0].slice(0, 7), 1]).success).toBe(false);
+});
 
 test('checkpoint stores raw evidence before replacing the pending reading and copying the restored PNG', async () => {
   const writes: [string, string | Buffer][] = [];
@@ -27,7 +40,13 @@ test('checkpoint stores raw evidence before replacing the pending reading and co
   const expectedDigest = digest(Buffer.from(paletteInput(1)));
   expect(await evidence.writeInputs(1)).toBe(expectedDigest);
   const picture = Buffer.from('png');
-  const reading = {id: 'bel', cellWidth: 1, cells: [[' ', 42]], hash: digest(picture), captureCompletedAtMs: 17};
+  const reading = {
+    id: 'bel',
+    cellWidth: 1,
+    cells: referenceFrame().cells,
+    hash: digest(picture),
+    captureCompletedAtMs: 17
+  };
   const pixels = [[204, 34, 51]];
   const journalled = {reading, picture};
   const commands: string[] = [];
@@ -53,8 +72,8 @@ test('checkpoint stores raw evidence before replacing the pending reading and co
     [path.join('out', 'palette.ansi'), paletteInput(1)],
     [path.join('out', 'standalone.ansi'), standaloneReplay(1)],
     [path.join('out', 'bel.png'), picture],
-    [path.join('out', 'bel.json'), JSON.stringify({...reading, pendingDecode: true})],
-    [path.join('out', 'bel.json'), JSON.stringify({...reading, pixels})]
+    [path.join('out', 'bel.json'), JSON.stringify({...reading, cells: archivedCells, pendingDecode: true})],
+    [path.join('out', 'bel.json'), JSON.stringify({...reading, cells: archivedCells, pixels})]
   ]);
   expect(copies).toEqual([[path.join('out', 'bel.png'), path.join('out', 'restored.png')]]);
 });
@@ -234,7 +253,9 @@ test('runPalette reads the original renderer twice after the sibling without rec
     `paint original ${reset}`,
     'dispose original'
   ]);
-  expect(read('palette.json')).toMatchObject({contexts: 1, restoration: {stable: true}});
+  const report = read('palette.json');
+  expect(report).toMatchObject({contexts: 1, restoration: {stable: true}});
+  expect(report.restoration.samples[0].cells).toEqual(archivedCells);
 });
 
 test('a reused terminal handle cannot masquerade as an independent sibling', async () => {
