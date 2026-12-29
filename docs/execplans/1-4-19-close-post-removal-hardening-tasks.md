@@ -227,8 +227,10 @@ After this change, a user or maintainer can observe the following:
 - [x] On 28 December 2026 the maintainer approved the six-issue scope
   limits and caller-owned delivery. The final review remains with #443.
 - [x] EP-M7: compatibility clean-up and supported-hook check.
-- [x] EP-M8: users' guide, developers' guide, corrections, and roadmap
-  closure.
+- [x] EP-M8: update the users' guide, developers' guide and technical
+      references.
+- [ ] EP-M8: close roadmap item 1.4.19 after whole-plan review and the final
+  sandbox integration with #441.
 
 ## Surprises & discoveries
 
@@ -526,8 +528,8 @@ Trace links:
 
 ```plaintext
 RM-1.4.19-a -> ADR2-CSP -> D-2 -> EP-M3 -> test/unit/renderer-csp-contract.test.ts
-RM-1.4.19-a -> ADR5-FAST -> D-2 -> EP-M3 -> test/e2e/post-removal-hardening.e2e.test.ts::CSP
-RM-1.4.19-a -> D-8 -> EP-M0, EP-M3 -> test/e2e/post-removal-hardening.e2e.test.ts::sixel
+RM-1.4.19-a -> ADR5-FAST -> D-2 -> EP-M3 -> test/e2e/renderer-csp.e2e.test.ts::CSP
+RM-1.4.19-a -> D-8 -> EP-M0, EP-M3 -> test/e2e/renderer-csp.e2e.test.ts::sixel
 RM-1.4.19-a -> D-3 -> EP-M1 -> docs/adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md
 RM-1.4.19-a -> D-3 -> EP-M2 -> docs/tracking-issues.md::CSP-001, CSP-002, XTERM-001
 RM-1.4.19-b -> PRD-STANCE, TDD-PLUGIN-GOALS -> D-4 -> EP-M4, EP-M5 -> app/config/custom-css/*
@@ -752,8 +754,8 @@ that a bug in the specification cannot pass unnoticed:
 - Obligation CSP-RUNTIME: a fast-lane launch yields no
   `[e2e][renderer-error]` line mentioning "Content Security Policy" from launch
   until two seconds after `[e2e][renderer-ready]`. Method: E2E over spawn
-  output. Artefact: `test/e2e/post-removal-hardening.e2e.test.ts`, with spawn
-  helpers moved into `test/e2e/spawn-launch.ts` and the detector in
+  output. Artefact: `test/e2e/renderer-csp.e2e.test.ts`, with spawn helpers
+  moved into `test/e2e/spawn-launch.ts` and the detector in
   `test/e2e/csp-violation-detection.ts` (unit-tested in
   `test/unit/csp-violation-detection.test.ts` with the captured real line).
   Non-vacuity: the seeded fault (an inline `<script>` under the tightened
@@ -914,11 +916,11 @@ roadmap item.
   Add `test/e2e/csp-violation-detection.ts` and its unit test, move the spawn
   helpers from `test/e2e/electron.e2e.test.ts` into `test/e2e/spawn-launch.ts`
   (the existing file then imports them), and add
-  `test/e2e/post-removal-hardening.e2e.test.ts` with CSP-RUNTIME (and SIXEL if
-  D-8 applies). Set the `test:e2e:run` script in `package.json` to:
+  `test/e2e/renderer-csp.e2e.test.ts` with CSP-RUNTIME (and SIXEL if D-8
+  applies). Set the `test:e2e:run` script in `package.json` to:
 
   ```json
-  "test:e2e:run": "bunx cross-env RUN_E2E=1 bun test test/e2e/electron.e2e.test.ts test/e2e/post-removal-hardening.e2e.test.ts"
+  "test:e2e:run": "bunx cross-env RUN_E2E=1 bun test test/e2e/electron.e2e.test.ts test/e2e/renderer-csp.e2e.test.ts"
   ```
 
 - Green: add `app/utils/renderer-console-forwarding.ts` and use it in
@@ -1207,12 +1209,14 @@ The item is accepted when all of the following hold:
 2. `bun test test/unit/renderer-csp-contract.test.ts` failed before EP-M3
    (recorded) and passes after.
 3. `bun run test:e2e:fast` passes, including
-   `test/e2e/post-removal-hardening.e2e.test.ts`, and the recorded seeded-fault
-   runs show the CSP check failing under both drivers.
+   `test/e2e/renderer-csp.e2e.test.ts`, and the recorded seeded-fault runs show
+   the CSP check failing under both drivers.
 4. The isolated desktop notification sink captures one configuration warning
    naming `.tab_tab` for retired CSS and none for supported `.term_term` CSS.
-   Saving unchanged configuration does not repeat the warning. Verification
-   requires no message content in logs.
+   The debounced reload test in
+   `test/unit/term-css-warning.integration.test.ts` verifies that saving
+   unchanged `.tab_tab` CSS reloads the configuration without repeating the
+   warning. Verification requires no message content in logs.
 5. `make proofs` passes locally and in the `proofs` CI job, and each seeded
    fault was rejected (recorded).
 6. `docs/tracking-issues.md` contains `CSP-001`, `CSP-002`, `XTERM-001`,

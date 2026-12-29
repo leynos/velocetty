@@ -106,3 +106,24 @@ test.serial('a throwing subscriber cannot suppress or prevent rearming an applie
     mock.restore();
   }
 });
+
+test.serial('saving unchanged retired CSS reloads the configuration without repeating the warning', async () => {
+  const harness = await createWatchHarness();
+  try {
+    const seed = () => {
+      const parsed = makeParsedConfig({});
+      harness.setConfig({...parsed, config: {...parsed.config, css: '.tab_tab {color:red}'}});
+    };
+    seed();
+    harness.configModule.setup();
+    expect(warnings(harness)).toHaveLength(1);
+    expect(warnings(harness)[0]?.[1]).toContain('.tab_tab');
+    seed();
+    harness.emit({event: 'change', eventPath: '/tmp/config.json5'});
+    await settle();
+    expect(harness.importMock.mock.calls.map(([phase]) => phase)).toEqual(['startup', 'reload']);
+    expect(warnings(harness)).toHaveLength(1);
+  } finally {
+    mock.restore();
+  }
+});
