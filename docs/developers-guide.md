@@ -89,6 +89,12 @@ Runtime modules still live primarily in `lib/` (frontend) and `app/` (backend).
 Treat those folders as the active implementation roots until follow-on
 migration work moves modules under `frontend/src` and `backend/src`.
 
+The standalone `app/` may use the generated copies made by
+`bin/sync-output-runtime.ts`. In `shared/src/output-byte-accounting.ts`,
+`addSourceBytes` accumulates each encoder step for the renderer counter. Its
+generated counterpart serves the main-process batcher and frame counter. See
+[PTY byte accounting](#pty-byte-accounting) for the synchronization check.
+
 Dependency direction must remain one-way:
 
 - `frontend -> shared`
@@ -1198,6 +1204,8 @@ fragment parsed. A successful invocation must forward at least one write. Each
 drain acknowledges only the last offset of that prefix. Repeated offsets cannot
 advance progress. Closing the session invalidates outstanding callbacks.
 
+#### PTY byte accounting
+
 Both the development and production variants of `configureStore(wiring)` in
 `lib/store/configure-store.ts` require an `OutputWiring` object containing the
 registry, an acknowledgement callback and an `OutputWriteDiagnosticsPort`. Pass
@@ -1264,7 +1272,9 @@ builds limit the use of these observations for performance qualification.
 
 The offline #335 fixture at `90fb1224` also ran in Chromium and sandboxed
 Electron with the shared counter checking replay output lengths. Both hosts
-reported identical selection, grid, scrollback, cursor and final lines. The
+selected `A-79` and returned final lines `A-79` and `B-79xyz`. Chromium fitted
+108 columns and 35 rows with 45 scrollback rows and cursor row 34. Electron
+fitted 85 columns and 27 rows with 53 scrollback rows and cursor row 26. The
 browser build required no Node polyfill.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
