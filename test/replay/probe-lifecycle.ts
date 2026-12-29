@@ -34,22 +34,30 @@ declare global {
 /**
  * Example: `const uninstall = await installProbe(page); await uninstall()`
  * restores the xterm writer and stops frame sampling.
+ * Use `installProbe(page, null, undefined, 'preserve')` for the context pool's
+ * real PTY records and mounted grid. Other callers start with a clean buffer.
  */
 export async function installProbe(
   page: Page,
   size: {columns: number; rows: number} | null = manifest.geometry,
-  clock: ProbeClock = DEFAULT_CLOCK
+  clock: ProbeClock = DEFAULT_CLOCK,
+  buffer: 'reset' | 'preserve' = 'reset'
 ): Promise<ProbeUninstall> {
   await installTerminalObserver(page);
-  await prepareProbe(page, size, clock);
+  await prepareProbe(page, size, clock, buffer);
   return createUninstaller(page);
 }
 
-async function prepareProbe(page: Page, size: {columns: number; rows: number} | null, clock: ProbeClock) {
+async function prepareProbe(
+  page: Page,
+  size: {columns: number; rows: number} | null,
+  clock: ProbeClock,
+  buffer: 'reset' | 'preserve'
+) {
   try {
     await page.evaluate(publishProbeInPage, clock);
     if (size) await page.evaluate(resizeProbeInPage, size);
-    await resetProbe(page);
+    if (buffer === 'reset') await resetProbe(page);
   } catch (error) {
     await cleanUpFailedSetup(page, error);
   }

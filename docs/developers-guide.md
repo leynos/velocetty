@@ -2154,6 +2154,24 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+### WebGL context pool probe
+
+Use the manual [context pool replay](baud-to-the-bone-context-pool.md) to check
+PTY ownership and selection across splits, context loss and tab changes. The
+procedure covers packaged and development launches, SwiftShader, GPU-disabled
+startup and the six-cycle stress variant.
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/context-pool.ts "$OUT/pool" packaged "$APP" webgl 5.3
+```
+
+Under `test/replay/`, `pool-launch.ts` adapts the shared launcher. It uses
+`installProbe(page, null, undefined, 'preserve')` from `probe-lifecycle.ts` to
+keep real PTY records and the mounted geometry. Other probes still reset the
+buffer by default. `pool-mounted.ts` and `pool-probe.ts` inspect each pane.
+`context-pool.ts` runs the scenario and records evidence. The checks live in
+`pool-checks.ts` with coverage in `test/unit/pool-replay.test.ts`.
+
 ### Synchronized update probe
 
 `test/replay/synchronized.ts` records parser checkpoints and screenshots for
