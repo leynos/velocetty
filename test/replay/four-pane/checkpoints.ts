@@ -5,12 +5,7 @@ import type {GlyphPixelCapture} from './glyph-capture';
 import {captureTimedGlyphFrames, samplePanes} from './observe';
 import type {SelectedGlyphProbe} from './selected-glyph';
 import type {interact, InteractionClock} from './interaction';
-import {
-  retainOnlyIncompleteEvidence,
-  type CheckpointFailureAttempt,
-  type FirstIncomplete,
-  type RetainFirstIncomplete
-} from './checkpoint-failure-evidence';
+import type {CheckpointFailureAttempt, FirstIncomplete} from './checkpoint-failure-evidence';
 import {
   assessDashboardRaster,
   assessPaneRaster,
@@ -35,7 +30,6 @@ type CheckpointRun = {
 
 export type CheckpointPorts = Readonly<{
   clock: InteractionClock;
-  retainFirstIncomplete: RetainFirstIncomplete;
   sample: () => Promise<PaneCheckpointState[]>;
   captureGlyphs: (
     states: readonly PaneCheckpointState[],
@@ -43,15 +37,10 @@ export type CheckpointPorts = Readonly<{
   ) => Promise<Readonly<{frames: readonly Buffer[]; results: readonly GlyphPixelCapture[]}>>;
 }>;
 
-/** Example: checkpointPorts(run, clock, retain) binds the screen and buffer reads to one runtime. */
-export function checkpointPorts(
-  surface: Surface,
-  clock: InteractionClock,
-  retainFirstIncomplete: RetainFirstIncomplete
-): CheckpointPorts {
+/** Example: checkpointPorts(run, clock) binds the screen and buffer reads to one runtime. */
+export function checkpointPorts(surface: Surface, clock: InteractionClock): CheckpointPorts {
   return {
     clock,
-    retainFirstIncomplete,
     sample: () => samplePanes(surface.page),
     captureGlyphs: async (states, checkpoints) => {
       const probes: SelectedGlyphProbe[] = checkpoints.flatMap((assessment) => {
@@ -154,21 +143,19 @@ function assessAttempt(
 
 /** Example: a restarting workload retries reads and retains failed evidence through an injected port. */
 export async function waitForWorkloadRasterChanges(initial: CheckpointRun, ports: CheckpointPorts) {
-  const {clock, retainFirstIncomplete} = ports;
+  const {clock} = ports;
   let input = initial;
   const start = clock.now();
   const rasterAttempts: FirstIncomplete['rasterAttempts'][number][] = [];
   const checkpointAttempts: CheckpointFailureAttempt[] = [];
   let presentedCheckpoints: AttemptedPanePresentationEvidence[] = [];
   let attempt = 0;
-  const finish = async (afterState: PaneCheckpointState[]) => {
-    await retainOnlyIncompleteEvidence({
-      presentedCheckpoints,
-      failure: {attempts: checkpointAttempts, rasterAttempts, interaction: initial.response},
-      retain: retainFirstIncomplete
-    });
-    return {afterState, presentedCheckpoints, rasterAttempts};
-  };
+  const finish = (afterState: PaneCheckpointState[]) => ({
+    afterState,
+    presentedCheckpoints,
+    rasterAttempts,
+    checkpointAttempts
+  });
   while (attempt === 0 || clock.now() - start < workloadRasterWaitMs) {
     const checkpoint = await captureCheckpoint(input, ports);
     const {after, afterFrames, invalid} = checkpoint;

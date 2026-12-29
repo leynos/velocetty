@@ -95,6 +95,18 @@ export function rasterChangedCells(evidence: readonly CellRasterEvidence[]) {
   return evidence.flatMap(({column, before, after}) => (hasMaterialRasterChange(before, after) ? [column] : []));
 }
 
+function sameBannerGrid(before: Banner, after: Banner) {
+  return (
+    before.columns === after.columns &&
+    before.screenWidth === after.screenWidth &&
+    isDeepStrictEqual(before.area, after.area)
+  );
+}
+
+function matchesEveryGlyph(expected: readonly number[], changed: readonly number[], matched: readonly number[]) {
+  return expected.length > 0 && expected.every((column) => changed.includes(column) && matched.includes(column));
+}
+
 /** Example: only changed raster cells at all expected progress glyphs confirm a visible slide. */
 export function observedChange(
   before: Banner,
@@ -102,15 +114,11 @@ export function observedChange(
   changedCells: readonly number[],
   matchedGlyphCells: readonly number[]
 ) {
-  const stable = isDeepStrictEqual(before.area, after.area);
-  const stableGrid = before.columns === after.columns && before.screenWidth === after.screenWidth;
   return (
-    stable &&
-    stableGrid &&
+    sameBannerGrid(before, after) &&
     !before.sliding &&
     after.sliding &&
-    after.progressCells.length > 0 &&
-    after.progressCells.every((column) => changedCells.includes(column) && matchedGlyphCells.includes(column))
+    matchesEveryGlyph(after.progressCells, changedCells, matchedGlyphCells)
   );
 }
 

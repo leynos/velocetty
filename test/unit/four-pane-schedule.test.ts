@@ -1,7 +1,7 @@
 /** @file Check the four-pane schedule's deadline and deferred marker failures. */
 import {expect, test} from 'bun:test';
 import {markerFailures, scheduledSampleFailures} from '../replay/four-pane/sample-policy';
-import {nextSampleDeadline, waitUntil} from '../replay/four-pane/schedule';
+import {assessFinalState, assembleSoakSummary, nextSampleDeadline, waitUntil} from '../replay/four-pane/schedule';
 import {sampleDue, workloadMarkerStatus} from '../replay/four-pane/qualification';
 
 const workloadLines = ['▘▝▖▗', 'notcurses-demo', 'BAUD-CHAFA-2', 'EffectRegistry Demo'];
@@ -61,4 +61,60 @@ test('a scheduled step keeps restore, workload and presentation failures in orde
   expect(failures[1]).toEqual({step: 6, reason: 'sample workload markers missing: Notcurses'});
   expect(failures[2]).toMatchObject({step: 6});
   expect(failures[2]?.reason).toContain('four');
+});
+
+function finalPanes(missing: number[] = []) {
+  return workloadLines.map((line, index) => ({
+    uid: `pane-${index}`,
+    generation: 1,
+    lines: missing.includes(index) ? [] : [line],
+    cols: 80,
+    rows: 24,
+    webgl: true,
+    dom: false,
+    canvas: false
+  }));
+}
+
+test('final assessment returns marker failures without changing pane state', () => {
+  const state = finalPanes([3]);
+  const before = structuredClone(state);
+  const result = assessFinalState({state, contexts: 2, step: 6});
+  expect(result.stateMarkers).toEqual({status: 'incomplete', missing: ['dashboard']});
+  expect(result.failures).toEqual([{step: 6, reason: 'final workload markers missing: dashboard'}]);
+  expect(state).toEqual(before);
+});
+
+test('summary assembly preserves explicit final state and does not mutate collections', () => {
+  const incompleteSamples = [{step: 2, reason: 'sample incomplete'}];
+  const timings = [10, 20];
+  const presentations = [10];
+  const paneReturnToViewportMs = [30];
+  const hashes = ['capture-hash'];
+  const final = {stateMarkers: workloadMarkerStatus(finalPanes()), state: finalPanes()};
+  const result = assembleSoakSummary({
+    duration: 60_000,
+    incompleteSamples,
+    points: [],
+    presentations,
+    timings,
+    paneReturnToViewportMs,
+    hashes,
+    final
+  });
+  expect(result).toMatchObject({
+    duration: 60_000,
+    incompleteSamples,
+    presentation: {count: 1, p50: 10, p95: 10, p99: 10},
+    unobserved: 1,
+    inputToTwoFrames: {count: 2, p50: 10, p95: 20, p99: 20},
+    paneReturnToViewportMs: {count: 1, p50: 30, p95: 30, p99: 30},
+    hashes,
+    final
+  });
+  expect(incompleteSamples).toEqual([{step: 2, reason: 'sample incomplete'}]);
+  expect(timings).toEqual([10, 20]);
+  expect(presentations).toEqual([10]);
+  expect(paneReturnToViewportMs).toEqual([30]);
+  expect(hashes).toEqual(['capture-hash']);
 });

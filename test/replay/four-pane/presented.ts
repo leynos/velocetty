@@ -260,6 +260,11 @@ export function hasVisibleRasterInk(...args: readonly [encoded: string]) {
   return pixels !== null && hasContrastingInk(pixels);
 }
 
+function checkpointFailure(before: PaneCheckpointState, after: PaneCheckpointState) {
+  if (before.cols !== after.cols || before.rows !== after.rows) return 'Terminal grid changed';
+  return terminalIdentityFailure(before, after);
+}
+
 /** Locate a pane's existing marker and identify real terminal cells that changed. */
 export function inspectPaneDelta(
   before: PaneCheckpointState,
@@ -273,9 +278,7 @@ export function inspectPaneDelta(
   const workload = requirePaneIndex({pane});
   const markerPattern = workloadMarkers[pane];
   const witnessPattern = paneWitnesses[pane];
-  if (before.cols !== after.cols) return incomplete({pane, workload, reason: 'Terminal grid changed'});
-  if (before.rows !== after.rows) return incomplete({pane, workload, reason: 'Terminal grid changed'});
-  const identityFailure = terminalIdentityFailure(before, after);
+  const identityFailure = checkpointFailure(before, after);
   if (identityFailure) return incomplete({pane, workload, reason: identityFailure});
 
   const previousLines = lineText(before.lines);

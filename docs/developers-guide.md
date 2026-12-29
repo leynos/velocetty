@@ -2575,7 +2575,23 @@ registering terminals, sampling state and writing evidence are separate steps.
 intact. An explicit reset advances the interval for pending bytes and write
 callbacks. `summary.ts` combines the bounded counter samples.
 
+To test the packaged runner, set `FOUR_PANE_APP` to the executable and
+`FOUR_PANE_OUTPUT` to an empty directory. Run `bun run test:e2e:four-pane`
+under Xvfb with IceWM as described in the
+[four-pane comparison](four-pane-comparison.md), which also lists the
+SwiftShader prerequisites. The test runs a sentinel check and a failed
+measurement. It verifies all four shell returns and checks the image hashes in
+each event log.
+
 The four-pane modules separate observations from the verdict.
+
+- `dashboard-glyphs.ts` defines the banner and cell raster evidence.
+  `referenceProgress` samples the expected glyphs while the screenshot starts.
+  `matchingProgressGlyphs` checks captured pixels from that same attempt.
+- `presented-glyphs.ts` exports `assessPaneRaster`, which checks a pane
+  checkpoint against the captured glyph cells.
+- `retain-first.ts` exports `retainFirst`. It wraps the evidence writer so
+  later failures cannot replace the first failing input.
 
 - `workload-ui.ts` launches workloads and drives window transitions.
   `startup-checkpoint.ts` checks pane state and glyph evidence before sampling.

@@ -185,7 +185,8 @@ async function recover(surface: Surface, context: RunContext) {
   requireRecovery(recovered);
 }
 
-async function runConfigured(config: FourPaneConfig) {
+/** Example: a zero-second run verifies four PTYs and their return to the shell. */
+export async function runConfigured(config: FourPaneConfig, measure = soak) {
   await mkdir(config.folder);
   const profile = await createIsolatedE2EEnvironment();
   const clock = systemClock();
@@ -213,7 +214,7 @@ async function runConfigured(config: FourPaneConfig) {
         if (config.seconds > 0) {
           if (!config.baudDir) throw new Error('Set BAUD_DIR to the reviewed workload directory');
           const result = await recoverOnFailure(
-            soak({
+            measure({
               ...surface,
               folder: config.folder,
               seconds: config.seconds,
@@ -227,6 +228,8 @@ async function runConfigured(config: FourPaneConfig) {
           );
           context.events.push(result);
           await recoverBeforeReporting(result.incompleteSamples, () => recover(surface, context));
+        } else {
+          await recover(surface, context);
         }
         context.events.push({complete: true});
       } catch (error) {
@@ -246,4 +249,4 @@ async function runConfigured(config: FourPaneConfig) {
   }
 }
 
-await runConfigured(parseRunConfig(process.argv.slice(2), process.env));
+if (import.meta.main) await runConfigured(parseRunConfig(process.argv.slice(2), process.env));

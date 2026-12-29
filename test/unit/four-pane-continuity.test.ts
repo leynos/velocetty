@@ -1,42 +1,41 @@
-/** @file Check per-pane output progress across repeated four-workload samples. */
+/** @file Check immutable output continuity across repeated four-workload samples. */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {
   createWorkloadContinuity,
-  recordWorkloadProgress,
+  nextWorkloadContinuity,
+  requireWorkloadProgress,
   workloadIdleLimitMs,
   workloadNames
 } from '../replay/four-pane/continuity';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
-test('a workload that stops output while its shell stays alive becomes stalled', () => {
-  const tracker = createWorkloadContinuity();
-  expect(recordWorkloadProgress(tracker, [10, 20, 30, 40], 0)).toEqual([]);
-  expect(recordWorkloadProgress(tracker, [10, 0, 0, 0], 10_000)).toEqual([]);
-  expect(recordWorkloadProgress(tracker, [10, 0, 0, 0], 20_000)).toEqual([]);
-  expect(recordWorkloadProgress(tracker, [10, 0, 0, 0], workloadIdleLimitMs)).toEqual([
-    'Notcurses',
-    'Chafa',
-    'dashboard'
-  ]);
-});
-
 test('new output resets only that workload idle timer', () => {
-  const tracker = createWorkloadContinuity();
-  recordWorkloadProgress(tracker, [1, 1, 1, 1], 0);
-  expect(recordWorkloadProgress(tracker, [4, 0, 0, 0], workloadIdleLimitMs)).toEqual([
-    'Notcurses',
-    'Chafa',
-    'dashboard'
-  ]);
-  expect(recordWorkloadProgress(tracker, [0, 1, 0, 0], workloadIdleLimitMs + 10_000)).toEqual(['Chafa', 'dashboard']);
+  const initial = createWorkloadContinuity();
+  const first = nextWorkloadContinuity(initial, [1, 1, 1, 1], 0);
+  const second = nextWorkloadContinuity(first.tracker, [4, 0, 0, 0], workloadIdleLimitMs);
+  expect(second.stalled).toEqual(['Notcurses', 'Chafa', 'dashboard']);
+  const third = nextWorkloadContinuity(second.tracker, [0, 1, 0, 0], workloadIdleLimitMs + 10_000);
+  expect(third.stalled).toEqual(['Chafa', 'dashboard']);
+  expect(third.tracker.lastOutputAtMs).toEqual([workloadIdleLimitMs, workloadIdleLimitMs + 10_000, 0, 0]);
 });
 
-test('continuity rejects malformed pane samples', () => {
+test('the stalled-name query leaves its input tracker unchanged', () => {
+  const tracker = {lastOutputAtMs: [1000, 2000, 3000, 4000]};
+  const before = structuredClone(tracker);
+  const result = nextWorkloadContinuity(tracker, [8, 0, 0, 0], 32_000);
+  expect(result.stalled).toEqual(['Notcurses']);
+  expect(tracker).toEqual(before);
+  expect(result.tracker.lastOutputAtMs).toEqual([32_000, 2000, 3000, 4000]);
+});
+
+test('continuity rejects malformed pane samples and trackers', () => {
   const tracker = createWorkloadContinuity();
-  expect(() => recordWorkloadProgress(tracker, [1, 2, 3], 0)).toThrow('four workloads');
-  expect(() => recordWorkloadProgress(tracker, [1, -1, 3, 4], 0)).toThrow('byte count');
-  expect(() => recordWorkloadProgress(tracker, [1, 2, 3, 4], Number.NaN)).toThrow('observation time');
+  expect(() => nextWorkloadContinuity(tracker, [1, 2, 3], 0)).toThrow('four workloads');
+  expect(() => nextWorkloadContinuity(tracker, [1, -1, 3, 4], 0)).toThrow('byte count');
+  expect(() => nextWorkloadContinuity(tracker, [1, 2, 3, 4], Number.NaN)).toThrow('observation time');
+  expect(() => nextWorkloadContinuity({...tracker, lastOutputAtMs: [0]}, [1, 2, 3, 4], 0)).toThrow('one output time');
+  expect(() => nextWorkloadContinuity(tracker, [1, 2, 3, 4], 0, [0, 0, Number.NaN, 0])).toThrow('idle duration');
 });
 
 test('generated output histories reset only the workloads that produced bytes', () => {
@@ -49,34 +48,42 @@ test('generated output histories reset only the workloads that produced bytes', 
 
   fc.assert(
     fc.property(histories, (history) => {
-      const timeline: {bytes: readonly number[]; elapsedMs: number}[] = [];
       let elapsedMs = 0;
-      for (const next of history) {
-        elapsedMs += next.elapsedDeltaMs;
-        timeline.push({bytes: next.bytes, elapsedMs});
-      }
-      const tracker = createWorkloadContinuity();
-
-      for (const [sampleIndex, observation] of timeline.entries()) {
-        const expected = workloadNames.filter((_name, workloadIndex) => {
-          let lastOutputMs = 0;
-          for (const previous of timeline.slice(0, sampleIndex + 1)) {
-            if ((previous.bytes[workloadIndex] ?? 0) > 0) lastOutputMs = previous.elapsedMs;
-          }
-          return observation.elapsedMs - lastOutputMs >= workloadIdleLimitMs;
+      let tracker = createWorkloadContinuity();
+      const expectedLastOutputAtMs = workloadNames.map(() => 0);
+      for (const observation of history) {
+        elapsedMs += observation.elapsedDeltaMs;
+        const previous = tracker;
+        const expectedStalled = workloadNames.filter((_name, workloadIndex) => {
+          if ((observation.bytes[workloadIndex] ?? 0) > 0) expectedLastOutputAtMs[workloadIndex] = elapsedMs;
+          const lastOutput = expectedLastOutputAtMs[workloadIndex] ?? 0;
+          return elapsedMs - lastOutput >= workloadIdleLimitMs;
         });
-
-        expect(recordWorkloadProgress(tracker, observation.bytes, observation.elapsedMs)).toEqual(expected);
+        const result = nextWorkloadContinuity(tracker, observation.bytes, elapsedMs);
+        expect(result.stalled).toEqual(expectedStalled);
+        expect(previous).toBe(tracker);
+        expect(result.tracker.lastOutputAtMs).toEqual(expectedLastOutputAtMs);
+        tracker = result.tracker;
       }
     }),
     {numRuns: fastCheckRunCount()}
   );
 });
 
-test('a late write does not hide a stall inside a long observation interval', () => {
+test('a late write cannot hide a stall inside a long observation interval', () => {
+  const result = nextWorkloadContinuity(createWorkloadContinuity(), [1, 2, 3, 4], 35_000, [30_000, 29_999, 0, 31_000]);
+  expect(result.stalled).toEqual(['recap', 'dashboard']);
+  const next = nextWorkloadContinuity(result.tracker, [0, 0, 0, 0], 40_000);
+  expect(next.stalled).toEqual([]);
+});
+
+test('the command returns the next tracker so callers store the state transition', () => {
   const tracker = createWorkloadContinuity();
-  const bytes = [1, 2, 3, 4];
-  expect(recordWorkloadProgress(tracker, bytes, 35_000, [30_000, 29_999, 0, 31_000])).toEqual(['recap', 'dashboard']);
-  expect(recordWorkloadProgress(tracker, bytes, 40_000, [0, 0, 0, 0])).toEqual([]);
-  expect(() => recordWorkloadProgress(tracker, bytes, 41_000, [0, 0, Number.NaN, 0])).toThrow('idle duration');
+  const next = requireWorkloadProgress(
+    tracker,
+    workloadNames.map((_name, index) => ({bytesSubmitted: index === 0 ? 1 : 0, peakIdleMs: 0})),
+    10_000
+  );
+  expect(tracker.lastOutputAtMs).toEqual([0, 0, 0, 0]);
+  expect(next.lastOutputAtMs).toEqual([10_000, 0, 0, 0]);
 });

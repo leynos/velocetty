@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import {createHash} from 'node:crypto';
 import {waitForWorkloadRasterChanges, type CheckpointPorts} from '../replay/four-pane/checkpoints';
-import type {FirstIncomplete} from '../replay/four-pane/checkpoint-failure-evidence';
+import {retainOnlyIncompleteEvidence, type FirstIncomplete} from '../replay/four-pane/checkpoint-failure-evidence';
 import type {GlyphPixelCapture} from '../replay/four-pane/glyph-capture';
 import type {CapturedGlyphCell} from '../replay/four-pane/glyph-mask';
 import {beforePanes, afterPanes} from '../testUtils/four-pane-raster';
@@ -118,9 +118,15 @@ function runAttempts(
   samples: (typeof beforePanes)[],
   {
     presented = true,
+    retainEvidence = true,
     captureMs = 0,
     captureFailure
-  }: {presented?: boolean; captureMs?: number; captureFailure?: Readonly<{pane: number; reason: string}>} = {}
+  }: {
+    presented?: boolean;
+    retainEvidence?: boolean;
+    captureMs?: number;
+    captureFailure?: Readonly<{pane: number; reason: string}>;
+  } = {}
 ) {
   let now = 100;
   let attempt = 0;
@@ -140,15 +146,23 @@ function runAttempts(
     captureGlyphs: async (_states, checkpoints) => {
       now += captureMs;
       return {frames: frames(attempt), results: glyphResults(checkpoints, captureFailure)};
-    },
-    retainFirstIncomplete: async (failure) => {
-      retainedFailures.push(failure);
     }
   };
-  return waitForWorkloadRasterChanges(
-    {before: beforePanes, beforeFrames: frames(0), response: interaction(presented)},
-    ports
-  ).then((result) => ({...result, retainedFailures, sampleCalls: attempt}));
+  const response = interaction(presented);
+  return waitForWorkloadRasterChanges({before: beforePanes, beforeFrames: frames(0), response}, ports).then(
+    async (result) => {
+      if (retainEvidence) {
+        await retainOnlyIncompleteEvidence({
+          presentedCheckpoints: result.presentedCheckpoints,
+          failure: {attempts: result.checkpointAttempts, rasterAttempts: result.rasterAttempts, interaction: response},
+          retain: async (failure) => {
+            retainedFailures.push(failure);
+          }
+        });
+      }
+      return {...result, retainedFailures, sampleCalls: attempt};
+    }
+  );
 }
 
 test('a moving glyph reference failure keeps its reason and retries only to the existing deadline', async () => {
@@ -239,3 +253,14 @@ for (const captureMs of [2500, 2501]) {
     expect(presentedCheckpoints[1]).toMatchObject({status: 'incomplete', attempt: 1, elapsedMs: captureMs});
   });
 }
+
+test('the polling result returns incomplete evidence for its caller to retain', async () => {
+  const {presentedCheckpoints, checkpointAttempts, retainedFailures} = await runAttempts([afterPanes], {
+    captureFailure: {pane: 0, reason: 'synthetic capture failure'},
+    captureMs: 2501,
+    retainEvidence: false
+  });
+  expect(presentedCheckpoints[0]).toMatchObject({status: 'incomplete', reason: 'synthetic capture failure'});
+  expect(checkpointAttempts[0]?.evidence[0]).toMatchObject({status: 'incomplete', reason: 'synthetic capture failure'});
+  expect(retainedFailures).toEqual([]);
+});

@@ -16,8 +16,10 @@ import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
 import {capturePaneScreens, samplePanes, capturePaneCrops} from './observe';
 import {waitForWorkloadRasterChanges, checkpointPorts} from './checkpoints';
+import {retainOnlyIncompleteEvidence} from './checkpoint-failure-evidence';
 import {type readIntervalSnapshot, drainInterval, instrument, type InstrumentHandle} from './telemetry';
 import {createWorkloadContinuity, requireWorkloadProgress} from './continuity';
+import type {WorkloadContinuity} from './continuity';
 import {createRestoreRecorder} from './restore-failure-evidence';
 import {launchWorkloads, exercise, type WorkloadSurface} from './workload-ui';
 import {persistTransitionFailure, type SampleEvidence} from './sample-evidence';
@@ -65,6 +67,58 @@ export function nextSampleDeadline({start, step, seconds}: Readonly<{start: numb
   return start + Math.min((step + 1) * sampleIntervalMs, seconds * 1000);
 }
 
+type FinalAssessment = Readonly<{stateMarkers: WorkloadMarkerStatus; failures: IncompleteSample[]}>;
+
+/** Example: assessFinalState({state, contexts: 1, step: 6}) reports missing final markers. */
+export function assessFinalState({
+  state,
+  contexts,
+  step
+}: Readonly<{state: PaneCheckpointState[]; contexts: number; step: number}>): FinalAssessment {
+  requirePanes(state, contexts);
+  const stateMarkers = workloadMarkerStatus(state);
+  return {
+    stateMarkers,
+    failures: markerFailures({step, checkpoint: 'final', markers: stateMarkers})
+  };
+}
+
+type SoakSummaryInput<Final extends Readonly<{stateMarkers: WorkloadMarkerStatus}>> = Readonly<{
+  duration: number;
+  incompleteSamples: readonly IncompleteSample[];
+  points: ReturnType<typeof counters>[];
+  presentations: number[];
+  timings: number[];
+  paneReturnToViewportMs: number[];
+  hashes: string[];
+  final: Final;
+}>;
+
+/** Example: assembleSoakSummary copies results without changing the collected observations. */
+export function assembleSoakSummary<Final extends Readonly<{stateMarkers: WorkloadMarkerStatus}>>({
+  duration,
+  incompleteSamples,
+  points,
+  presentations,
+  timings,
+  paneReturnToViewportMs,
+  hashes,
+  final
+}: SoakSummaryInput<Final>) {
+  const aggregate = summarizeSamples(points, presentations, timings, paneReturnToViewportMs);
+  return {
+    duration,
+    incompleteSamples: [...incompleteSamples],
+    summary: aggregate.summary,
+    hashes: [...hashes],
+    presentation: aggregate.presentation,
+    unobserved: aggregate.unobserved,
+    inputToTwoFrames: aggregate.inputToTwoFrames,
+    paneReturnToViewportMs: aggregate.paneReturnToViewportMs,
+    final
+  };
+}
+
 // Bun timers can wake just before the requested interval. Keep the deadline
 // independent of work duration and avoid adding a spurious final interaction.
 export async function waitUntil({deadline, clock}: Readonly<{deadline: number; clock: InteractionClock}>) {
@@ -74,7 +128,7 @@ export async function waitUntil({deadline, clock}: Readonly<{deadline: number; c
   }
 }
 
-async function measureInteraction({
+async function dispatchAndMeasureInteraction({
   retainFirstIncomplete,
   run,
   step,
@@ -91,14 +145,19 @@ async function measureInteraction({
   const before = await samplePanes(page);
   const beforeFrames = await capturePaneScreens(run);
   const response = await interact({surface: run, step, evidence, instrument: meter, clock});
-  const {afterState, presentedCheckpoints, rasterAttempts} = await waitForWorkloadRasterChanges(
+  const {afterState, presentedCheckpoints, rasterAttempts, checkpointAttempts} = await waitForWorkloadRasterChanges(
     {
       before,
       beforeFrames,
       response
     },
-    checkpointPorts(run, clock, retainFirstIncomplete)
+    checkpointPorts(run, clock)
   );
+  await retainOnlyIncompleteEvidence({
+    presentedCheckpoints,
+    failure: {attempts: checkpointAttempts, rasterAttempts, interaction: response},
+    retain: retainFirstIncomplete
+  });
   const readings = await readSample(run, afterState);
   const metrics = await drainInterval(meter);
   const sample = {...readings, metrics};
@@ -140,7 +199,7 @@ async function measureStep({
       throw error;
     }
   }
-  const measured = await measureInteraction({retainFirstIncomplete, run, step, instrument: meter, clock});
+  const measured = await dispatchAndMeasureInteraction({retainFirstIncomplete, run, step, instrument: meter, clock});
   const crops = step % 6 === 0 ? await capturePaneCrops(run) : [];
   return {step, elapsed, transition, crops, ...measured};
 }
@@ -169,7 +228,7 @@ async function persistStep({
 }: Readonly<{
   run: Run;
   assessed: ReturnType<typeof assessStep>;
-  continuity: ReturnType<typeof createWorkloadContinuity>;
+  continuity: WorkloadContinuity;
   clock: InteractionClock;
   start: number;
 }>) {
@@ -189,8 +248,8 @@ async function persistStep({
     ...sample
   };
   await run.evidence.writeSample(record);
-  requireWorkloadProgress(continuity, sample.metrics.panes, clock.now() - start);
-  return record;
+  const nextContinuity = requireWorkloadProgress(continuity, sample.metrics.panes, clock.now() - start);
+  return {record, continuity: nextContinuity};
 }
 
 async function collectSamples({
@@ -204,7 +263,7 @@ async function collectSamples({
   run: Run;
   start: number;
   clock: InteractionClock;
-  continuity: ReturnType<typeof createWorkloadContinuity>;
+  continuity: WorkloadContinuity;
   instrument: InstrumentHandle;
   logSample: (step: number) => void;
 }>): Promise<CollectedSamples> {
@@ -221,7 +280,8 @@ async function collectSamples({
     const assessed = assessStep(
       await measureStep({run, step, start, clock, meter, retainFirstIncomplete, retainRestore})
     );
-    const record = await persistStep({run, assessed, continuity, clock, start});
+    const {record, continuity: nextContinuity} = await persistStep({run, assessed, continuity, clock, start});
+    continuity = nextContinuity;
     if (assessed.transition) paneReturnToViewportMs.push(assessed.transition.paneReturnToViewportMs);
     if (record.response.presentationMs !== null) presentations.push(record.response.presentationMs);
     timings.push(record.input);
@@ -235,7 +295,7 @@ async function collectSamples({
 /** Example: pass seconds=1800 after the startup checks for a reference run. */
 export async function soak(run: Run) {
   const {page, clock} = run;
-  const continuity = createWorkloadContinuity();
+  let continuity = createWorkloadContinuity();
   const meter = await instrument(page);
   await launchWorkloads(run);
   await waitForCondition(
@@ -257,33 +317,23 @@ export async function soak(run: Run) {
   const finalReadings = await readSample(run);
   const finalMetrics = await drainInterval(meter);
   const finalState = {...finalReadings, metrics: finalMetrics};
-  requirePanes(finalState.state, finalState.contexts);
-  const finalStateMarkers = workloadMarkerStatus(finalState.state);
-  collected.incompleteSamples.push(
-    ...markerFailures({
-      step: collected.timings.length,
-      checkpoint: 'final',
-      markers: finalStateMarkers
-    })
-  );
-  const final = {...finalState, stateMarkers: finalStateMarkers};
-  requireWorkloadProgress(continuity, final.metrics.panes, clock.now() - start);
+  const finalAssessment = assessFinalState({
+    state: finalState.state,
+    contexts: finalState.contexts,
+    step: collected.timings.length
+  });
+  const incompleteSamples = [...collected.incompleteSamples, ...finalAssessment.failures];
+  const final = {...finalState, stateMarkers: finalAssessment.stateMarkers};
+  continuity = requireWorkloadProgress(continuity, final.metrics.panes, clock.now() - start);
   const hashes = await run.evidence.writeCaptureEvidence('final', await capturePaneCrops(run));
-  const aggregate = summarizeSamples(
-    collected.points,
-    collected.presentations,
-    collected.timings,
-    collected.paneReturnToViewportMs
-  );
-  return {
+  return assembleSoakSummary({
     duration,
-    incompleteSamples: collected.incompleteSamples,
-    summary: aggregate.summary,
+    incompleteSamples,
+    points: collected.points,
+    presentations: collected.presentations,
+    timings: collected.timings,
+    paneReturnToViewportMs: collected.paneReturnToViewportMs,
     hashes,
-    presentation: aggregate.presentation,
-    unobserved: aggregate.unobserved,
-    inputToTwoFrames: aggregate.inputToTwoFrames,
-    paneReturnToViewportMs: aggregate.paneReturnToViewportMs,
     final
-  };
+  });
 }
