@@ -42,3 +42,23 @@ export const createTemporaryOwnerResolver = (
     return {isRunning: () => processIsRunning(processId)};
   };
 };
+
+/**
+ * Select only recognized files with a confirmed dead publisher.
+ * Example: createStaleTemporaryPredicate('.keys.', () => false)('.keys.1.2.tmp') returns true.
+ */
+export function createStaleTemporaryPredicate(
+  prefix: string,
+  isRunning: (owner: KeybindingsTemporaryOwner) => boolean = (owner) => owner.isRunning()
+) {
+  const resolve = createTemporaryOwnerResolver(prefix);
+  return (name: string) => {
+    const owner = resolve(name);
+    if (!owner) return false;
+    try {
+      return !isRunning(owner);
+    } catch {
+      return false;
+    }
+  };
+}
