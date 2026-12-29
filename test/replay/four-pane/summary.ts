@@ -56,3 +56,19 @@ export function summarize(points: ReturnType<typeof counters>[]) {
     }))
   };
 }
+
+/** Example: summarizeSamples(points, [20], [30], []) reports one observed presentation. */
+export function summarizeSamples(
+  points: ReturnType<typeof counters>[],
+  presentations: number[],
+  timings: number[],
+  paneReturnToViewportMs: number[]
+) {
+  return {
+    summary: summarize(points),
+    presentation: distribution(presentations),
+    unobserved: timings.length - presentations.length,
+    inputToTwoFrames: distribution(timings),
+    paneReturnToViewportMs: distribution(paneReturnToViewportMs)
+  };
+}

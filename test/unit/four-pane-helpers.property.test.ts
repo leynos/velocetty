@@ -85,12 +85,18 @@ test('counter totals are absent exactly when an input member is absent', () => {
   );
 });
 
-test('sample deadline is a monotone boundary in step and elapsed time', () => {
+test('sample deadlines exclude both boundaries independently', () => {
+  const runs = fc.constantFrom(
+    {seconds: 1, lastStep: 0, lastMs: 999},
+    {seconds: 10, lastStep: 0, lastMs: 9999},
+    {seconds: 11, lastStep: 1, lastMs: 10_999},
+    {seconds: 1800, lastStep: 179, lastMs: 1_799_999}
+  );
   fc.assert(
-    fc.property(fc.nat({max: 1800}), fc.nat({max: 200}), fc.nat({max: 2_000_000}), (seconds, step, elapsed) => {
-      const current = sampleDue({seconds, step, elapsed});
-      expect(current).toBe(step * 10 < seconds && elapsed < seconds * 1000);
-      if (!current) expect(sampleDue({seconds, step: step + 1, elapsed})).toBe(false);
+    fc.property(runs, fc.nat({max: 500}), ({seconds, lastStep, lastMs}, offset) => {
+      expect(sampleDue({seconds, step: lastStep, elapsed: lastMs})).toBe(true);
+      expect(sampleDue({seconds, step: lastStep + 1 + offset, elapsed: 0})).toBe(false);
+      expect(sampleDue({seconds, step: 0, elapsed: lastMs + 1 + offset})).toBe(false);
     }),
     options
   );

@@ -1,8 +1,8 @@
 /** @file Check complete paired samples across active workloads within the observation budget. */
 import {createHash} from 'node:crypto';
-import {captureRasterCellPairs, type Surface} from './captures';
+import {captureRasterCellPairs, type Surface, type RasterCellRequest, type RasterCellCapture} from './captures';
 import {capturePaneScreens, samplePanes} from './observe';
-import type {interact} from './interaction';
+import type {interact, InteractionClock} from './interaction';
 import {
   retainOnlyIncompleteEvidence,
   type CheckpointFailureAttempt,
@@ -25,21 +25,43 @@ const rasterCheckedPanes = [0, 1, 2] as const;
 const workloadRasterWaitMs = 2500;
 
 type CheckpointRun = {
-  run: Surface;
   before: PaneCheckpointState[];
   beforeFrames: Buffer[];
   response: Awaited<ReturnType<typeof interact>>;
 };
 
-async function captureCheckpoint(input: CheckpointRun) {
-  const {run, before} = input;
-  const after = await samplePanes(run.page);
+export type CheckpointPorts = Readonly<{
+  clock: InteractionClock;
+  retainFirstIncomplete: RetainFirstIncomplete;
+  sample: () => Promise<PaneCheckpointState[]>;
+  captureFrames: () => Promise<Buffer[]>;
+  captureCells: (requests: readonly RasterCellRequest[]) => Promise<readonly RasterCellCapture[]>;
+}>;
+
+/** Example: checkpointPorts(run, clock, retain) binds the screen and buffer reads to one runtime. */
+export function checkpointPorts(
+  surface: Surface,
+  clock: InteractionClock,
+  retainFirstIncomplete: RetainFirstIncomplete
+): CheckpointPorts {
+  return {
+    clock,
+    retainFirstIncomplete,
+    sample: () => samplePanes(surface.page),
+    captureFrames: () => capturePaneScreens(surface),
+    captureCells: (requests) => captureRasterCellPairs(surface, requests)
+  };
+}
+
+async function captureCheckpoint(input: CheckpointRun, ports: CheckpointPorts) {
+  const {before} = input;
+  const after = await ports.sample();
   const deltas = rasterCheckedPanes.map((pane) =>
     inspectPaneDelta(paneStateAt(before, pane), paneStateAt(after, pane), pane)
   );
-  const afterFrames = await capturePaneScreens(run);
+  const afterFrames = await ports.captureFrames();
   const dashboardIdentityFailure = terminalIdentityFailure(paneStateAt(before, 3), paneStateAt(after, 3));
-  const evidence = await presentedCheckpointEvidence(input, deltas, afterFrames);
+  const evidence = await presentedCheckpointEvidence(input, deltas, afterFrames, ports.captureCells);
   if (dashboardIdentityFailure) {
     const dashboard = evidence.findIndex((item) => item.pane === 3);
     const item = evidence.at(dashboard);
@@ -97,21 +119,19 @@ function assessAttempt(
 }
 
 /** Example: a restarting workload retries reads and retains failed evidence through an injected port. */
-export async function waitForWorkloadRasterChanges(
-  initial: CheckpointRun,
-  retainFirstIncomplete: RetainFirstIncomplete
-) {
+export async function waitForWorkloadRasterChanges(initial: CheckpointRun, ports: CheckpointPorts) {
+  const {clock, retainFirstIncomplete} = ports;
   let input = initial;
-  const start = performance.now();
+  const start = clock.now();
   const rasterAttempts: FirstIncomplete['rasterAttempts'][number][] = [];
   const checkpointAttempts: CheckpointFailureAttempt[] = [];
   let presentedCheckpoints: AttemptedPanePresentationEvidence[] = [];
   let attempt = 0;
   for (;;) {
-    const checkpoint = await captureCheckpoint(input);
+    const checkpoint = await captureCheckpoint(input, ports);
     const {after, afterFrames, invalid} = checkpoint;
     attempt++;
-    const elapsedMs = performance.now() - start;
+    const elapsedMs = clock.now() - start;
     const {identityFailures, current} = assessAttempt(initial.before, input, checkpoint, {attempt, elapsedMs});
     const sampleInvalid = invalid || identityFailures.length > 0;
     presentedCheckpoints = sampleInvalid ? current : retainVerifiedPaneCheckpoints(presentedCheckpoints, current);
@@ -139,8 +159,8 @@ export async function waitForWorkloadRasterChanges(
       return {afterState: after, presentedCheckpoints, rasterAttempts};
     }
     // Retry only reads within this sample; the caller's one input is never repeated.
-    input = {run: initial.run, response: initial.response, before: after, beforeFrames: afterFrames};
-    await Bun.sleep(40);
+    input = {response: initial.response, before: after, beforeFrames: afterFrames};
+    await clock.sleep(40);
   }
 }
 
@@ -157,9 +177,10 @@ function incompletePaneEvidence(pane: number, workload: WorkloadName, reason: st
 }
 
 async function presentedCheckpointEvidence(
-  {run, before, beforeFrames, response}: CheckpointRun,
+  {before, beforeFrames, response}: CheckpointRun,
   deltas: ReturnType<typeof inspectPaneDelta>[],
-  afterFrames: Buffer[]
+  afterFrames: Buffer[],
+  captureCells: CheckpointPorts['captureCells']
 ): Promise<PanePresentationEvidence[]> {
   const requests = deltas.flatMap((assessment) => {
     if (assessment.status !== 'ready') return [];
@@ -180,7 +201,7 @@ async function presentedCheckpointEvidence(
       }
     ];
   });
-  const captures = await captureRasterCellPairs(run, requests);
+  const captures = await captureCells(requests);
   const observed = deltas.map((assessment) => {
     if (assessment.status !== 'ready') {
       return incompletePaneEvidence(assessment.pane, assessment.workload, assessment.reason);

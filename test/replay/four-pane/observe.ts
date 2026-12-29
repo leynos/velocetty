@@ -1,8 +1,6 @@
 /** @file Pair a screenshot with each pane's independent xterm buffer and renderer. */
 import type {Terminal} from '@xterm/xterm';
 import type {Locator, Page} from 'playwright';
-import path from 'node:path';
-import {writeFile} from 'node:fs/promises';
 import {renderExpectedGlyphCells} from './glyph-reference';
 import {
   captureNativeAreas,
@@ -12,7 +10,6 @@ import {
   type PaneFrame,
   type Surface
 } from './captures';
-import {createHash} from 'node:crypto';
 import {insetCaptureArea} from './geometry';
 import {failedSelections, scorePaneMarkers, selectPaneMarkers} from './pane-markers';
 import type {GlyphState, SelectedGlyphEvidence} from './selected-glyph';
@@ -66,7 +63,6 @@ function requireMounted(host: Element) {
 
 /** Example: registerPaneTerminals(page) returns stable, visible handles for mounted terminals. */
 export async function registerPaneTerminals(page: Page): Promise<readonly PaneRegistration[]> {
-  await page.evaluate(installPaneReaders);
   const panes = await page.locator('.term_wrapper:visible').all();
   const registered: PaneRegistration[] = [];
   for (const [index, pane] of panes.entries()) {
@@ -83,7 +79,7 @@ export async function registerPaneTerminals(page: Page): Promise<readonly PaneRe
 export const isOnScreen = (area: {x: number} | null): area is {x: number} => area !== null && area.x >= 0;
 
 // Install in the page realm because evaluate cannot capture the runner's WeakMap.
-function installPaneReaders() {
+function installReadersInPage() {
   globalThis.fourPaneMount = (host: Element) => {
     const key = Object.getOwnPropertyNames(host).find((name) => name.startsWith('__reactFiber$'));
     if (!key) throw new Error('Terminal fibre missing');
@@ -98,21 +94,28 @@ function installPaneReaders() {
     }
     throw new Error('No mounted terminal');
   };
-  globalThis.fourPaneGeneration = (view: Mounted) => {
-    globalThis.fourPaneTerminalGenerations ??= new WeakMap();
-    let generation = globalThis.fourPaneTerminalGenerations.get(view);
-    if (generation === undefined) {
-      generation = (globalThis.nextFourPaneTerminalGeneration ?? 0) + 1;
-      globalThis.nextFourPaneTerminalGeneration = generation;
-      globalThis.fourPaneTerminalGenerations.set(view, generation);
-    }
-    return generation;
-  };
+  // A mount outside the registered set must differ from every original generation.
+  globalThis.fourPaneGeneration = (view: Mounted) => globalThis.fourPaneTerminalGenerations?.get(view) ?? -1;
+}
+
+function registerGeneration(host: Element) {
+  const {view} = globalThis.fourPaneMount(host);
+  globalThis.fourPaneTerminalGenerations ??= new WeakMap();
+  const generations = globalThis.fourPaneTerminalGenerations;
+  if (generations.has(view)) return;
+  const generation = (globalThis.nextFourPaneTerminalGeneration ?? 0) + 1;
+  globalThis.nextFourPaneTerminalGeneration = generation;
+  generations.set(view, generation);
+}
+
+/** Example: await installPaneReaders(page) registers the four original mounts before any sampling. */
+export async function installPaneReaders(page: Page) {
+  await page.evaluate(installReadersInPage);
+  for (const {host} of await registerPaneTerminals(page)) await host.evaluate(registerGeneration);
 }
 
 /** Example: samplePanes(page) checks the original terminals after returning from an over-cap tab. */
 export async function samplePanes(page: Page) {
-  await page.evaluate(installPaneReaders);
   const panes = await page.locator('.term_wrapper:visible').all();
   const active = await Promise.all(
     panes.map(async (pane) => {
@@ -173,8 +176,7 @@ export async function captureSelectedGlyphFrames(
   try {
     const [areas, zoom] = await Promise.all([
       visibleScreenAreas(surface.page),
-      surface.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor()),
-      surface.page.evaluate(installPaneReaders)
+      surface.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor())
     ]);
     if (areas.length !== 4) throw new Error('Expected four visible terminal raster frames');
     const native = areas.map((area) => nativeArea(area, zoom));
@@ -204,8 +206,8 @@ export async function captureSelectedGlyphFrames(
   }
 }
 
-/** Example: captureEvidence(run, folder, 'initial') writes only on-screen pane crops. */
-export async function captureEvidence(surface: Surface, folder: string, label: string) {
+/** Example: await capturePaneCrops(run) returns four PNGs for the evidence writer. */
+export async function capturePaneCrops(surface: Surface) {
   const areas = await surface.page.locator('.term_wrapper:visible').evaluateAll((elements) =>
     elements.map((element) => {
       const {x, y, width, height} = element.getBoundingClientRect();
@@ -215,11 +217,5 @@ export async function captureEvidence(surface: Surface, folder: string, label: s
   // Keep rounded splitter borders out of the pane raster evidence.
   const visibleAreas = areas.map((area) => insetCaptureArea(area)).filter((area) => isOnScreen(area));
   if (visibleAreas.length !== 4) throw new Error('Expected four capture areas');
-  const images = await captureAreas(surface, visibleAreas);
-  return Promise.all(
-    images.map(async (png, index) => {
-      await writeFile(path.join(folder, `${label}-${index}.png`), png);
-      return createHash('sha256').update(png).digest('hex');
-    })
-  );
+  return captureAreas(surface, visibleAreas);
 }

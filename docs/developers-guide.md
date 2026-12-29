@@ -2541,8 +2541,17 @@ already exist.
 ### Four-pane replay comparison
 
 Run `test/replay/four-pane/run.ts` to compare four live terminal workloads in a
-disposable profile. Run `test/unit/four-pane-summary.test.ts` and the adjacent
-four-pane unit suites to check its measurement helpers without Electron.
+disposable profile. Run `bun test --isolate test/unit/four-pane-*.test.ts` to
+check the measurement helpers without Electron.
+
+Pass the executable, a new evidence directory, either `gpu-off` or
+`swiftshader`, and an optional integer duration from 0 to 1800 seconds. The
+default of zero runs the sentinel smoke. Positive durations require an exported
+`BAUD_DIR` containing the reviewed workload scripts. The reproduction recipe
+uses `PACKAGE` and `OUT` for the first two positional arguments. Preparing the
+scripts for a timed run also requires `RECAP` and `GRAPHICS` for the two
+fixture worktrees and `DATA` for the Notcurses data directory. Only `BAUD_DIR`
+is read directly by the runner's configuration parser.
 
 1. Use Linux x64, Xvfb, Bun, and a packaged Electron build.
 2. Prepare the pinned recap input from #422 and graphics fixtures from #354.
@@ -2565,6 +2574,28 @@ registering terminals, sampling state and writing evidence are separate steps.
 `telemetry.ts` returns an instrument handle. Reading a snapshot leaves it
 intact. An explicit reset advances the interval for pending bytes and write
 callbacks. `summary.ts` combines the bounded counter samples.
+
+The four-pane modules separate observations from the verdict.
+
+- `workload-ui.ts` launches workloads and drives window transitions.
+  `startup-checkpoint.ts` checks pane state and glyph evidence before sampling.
+  `sample-policy.ts` evaluates progress and presentation failures.
+  `sample-evidence.ts` writes samples and images. The scheduler receives the
+  clock, load reader and evidence writer from the driver.
+
+- `continuity.ts` identifies each workload and its progress markers.
+  `checkpoints.ts` coordinates repeated observations. `presented.ts` decides
+  whether changed dashboard cells have sufficient raster evidence.
+- `selected-glyph.ts` identifies marker cells and sets the acceptance rule.
+  `pane-markers.ts` associates each pane with its probe and capture result.
+  `glyph-reference.ts` draws independent reference cells. `raster-geometry.ts`
+  maps cells to image bounds, `glyph-capture.ts` reads the actual pixels and
+  `glyph-mask.ts` compares the ink masks.
+- `restore-evidence.ts` checks marker identity and returned content.
+  `restore-failure-evidence.ts` preserves the exact frames used for the first
+  incomplete restore. `checkpoint-failure-evidence.ts` retains the first
+  incomplete interaction separately. `recovery.ts` coordinates shell recovery
+  before reporting a stall or a failed run.
 
 ### Proofs
 

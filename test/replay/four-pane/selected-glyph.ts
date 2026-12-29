@@ -226,7 +226,7 @@ export function requireGlyphIdentity({evidence, baseline}: GlyphIdentityInput): 
   if (!baseline) return {...evidence, status: 'incomplete', reason: 'No baseline pane identity for restore'};
   if (evidence.uid !== baseline.uid)
     return {...evidence, status: 'incomplete', reason: 'Terminal UID changed during restore'};
-  if (evidence.generation !== baseline.generation) {
+  if (baseline.generation < 0 || evidence.generation !== baseline.generation) {
     return {...evidence, status: 'incomplete', reason: 'Terminal generation changed during restore'};
   }
   return evidence;

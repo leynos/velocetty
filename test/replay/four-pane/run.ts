@@ -6,23 +6,27 @@
 import type {Surface} from './captures';
 import {parseRunConfig, type FourPaneConfig} from './configuration';
 import {workloadCommands} from './continuity';
-import {requirePanes, requireRecovery} from './qualification';
+import {requireRecovery} from './qualification';
 import {soak} from './schedule';
 import {mkdir, writeFile} from 'node:fs/promises';
+import {loadavg} from 'node:os';
 import path from 'node:path';
 import {_electron, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
-import {samplePanes, captureEvidence, captureSelectedGlyphEvidence} from './observe';
+import {samplePanes, installPaneReaders, capturePaneCrops, captureSelectedGlyphEvidence} from './observe';
 import {recoverOnStall, recoverBeforeReporting, submitRecoveryMarker} from './recovery';
 import type {InteractionClock} from './interaction';
-import {allPanesReturnedToViewport, requireCompleteSelectedGlyphs, requireGlyphIdentity} from './selected-glyph';
+import {allPanesReturnedToViewport} from './selected-glyph';
+import {sampleEvidence, type SampleEvidence} from './sample-evidence';
+import {assessStartup, assertStartup} from './startup-checkpoint';
 
 type Profile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
 type RunContext = Readonly<{
   config: FourPaneConfig;
   profile: Profile;
+  evidence: SampleEvidence;
   events: object[];
   startedAt: number;
   clock: InteractionClock;
@@ -69,14 +73,6 @@ async function mark(page: Page, index: number, context: RunContext) {
   );
 }
 
-function checkedMarkers(state: Awaited<ReturnType<typeof samplePanes>>) {
-  return state.map((pane, index) => {
-    const marker = `PANE-${index}-OK`;
-    if (!pane.lines.includes(marker)) throw new Error(`Lost sentinel: ${index}`);
-    return marker;
-  });
-}
-
 async function checkpoint(
   surface: Surface,
   label: string,
@@ -87,16 +83,20 @@ async function checkpoint(
   const state = await samplePanes(page);
   if (state.length !== 4) throw new Error('Expected exactly four on-screen PTYs');
   const contexts = await liveContexts(page);
-  const hashes = await captureEvidence(surface, context.config.folder, label);
-  requirePanes(state, contexts);
-  const markers = checkedMarkers(state);
-  let glyphs = await captureSelectedGlyphEvidence(surface, state, markers);
-  if (baseline) {
-    glyphs = glyphs.map((evidence) => requireGlyphIdentity({evidence, baseline: baseline.at(evidence.pane)}));
-  }
-  const glyphFailure = requireCompleteSelectedGlyphs(glyphs);
-  context.events.push({label, at: context.clock.now() - context.startedAt, contexts, hashes, state, glyphs});
-  if (glyphFailure) throw new Error(`Selected marker raster incomplete: ${glyphFailure}`);
+  const images = await capturePaneCrops(surface);
+  const markers = state.map((_, index) => `PANE-${index}-OK`);
+  const captured = await captureSelectedGlyphEvidence(surface, state, markers);
+  const assessment = assessStartup({state, contexts, captured, baseline});
+  const hashes = await context.evidence.writeCaptureEvidence(label, images);
+  context.events.push({
+    label,
+    at: context.clock.now() - context.startedAt,
+    contexts,
+    hashes,
+    state,
+    glyphs: assessment.glyphs
+  });
+  assertStartup(assessment);
   return state;
 }
 
@@ -143,6 +143,7 @@ async function run(surface: Surface, context: RunContext) {
   await split(page, 'Control+Shift+E', 3, context);
   await panes(page).first().click();
   await split(page, 'Control+Shift+E', 4, context);
+  await installPaneReaders(page);
   for (let index = 0; index < workloadCommands.length; index += 1) await mark(page, index, context);
   const initial = await checkpoint(surface, 'initial', context);
   for (const index of [1, 2, 3, 0]) await panes(page).nth(index).click();
@@ -176,7 +177,11 @@ async function recover(surface: Surface, context: RunContext) {
   await context.clock.sleep(1000);
   const state = await samplePanes(page);
   const recovered = state.map((pane, index) => pane.lines.includes(`RETURN-${index}-OK`));
-  context.events.push({recovered, state, hashes: await captureEvidence(surface, context.config.folder, 'recovery')});
+  context.events.push({
+    recovered,
+    state,
+    hashes: await context.evidence.writeCaptureEvidence('recovery', await capturePaneCrops(surface))
+  });
   requireRecovery(recovered);
 }
 
@@ -184,7 +189,14 @@ async function runConfigured(config: FourPaneConfig) {
   await mkdir(config.folder);
   const profile = await createIsolatedE2EEnvironment();
   const clock = systemClock();
-  const context: RunContext = {config, profile, events: [], startedAt: clock.now(), clock};
+  const context: RunContext = {
+    config,
+    profile,
+    evidence: sampleEvidence(config.folder),
+    events: [],
+    startedAt: clock.now(),
+    clock
+  };
   try {
     await theme(context, false);
     const mode = config.backend === 'gpu-off' ? '--disable-gpu' : '--use-angle=swiftshader';
@@ -207,6 +219,8 @@ async function runConfigured(config: FourPaneConfig) {
               seconds: config.seconds,
               baudDir: config.baudDir,
               theme: (alternate) => theme(context, alternate),
+              evidence: context.evidence,
+              readLoadAverage: loadavg,
               clock: context.clock
             }),
             () => recover(surface, context)

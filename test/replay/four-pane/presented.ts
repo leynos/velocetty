@@ -59,7 +59,7 @@ export type AttemptedPanePresentationEvidence = PanePresentationEvidence &
 /** Return the first identity change between two observations of one pane. */
 export function terminalIdentityFailure(before: PaneCheckpointState, after: PaneCheckpointState) {
   if (before.uid !== after.uid) return 'Terminal UID changed';
-  if (before.generation !== after.generation) return 'Terminal generation changed';
+  if (before.generation < 0 || before.generation !== after.generation) return 'Terminal generation changed';
   return null;
 }
 

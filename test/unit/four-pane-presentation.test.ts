@@ -1,6 +1,7 @@
 /** @file Prove per-pane raster checks reject swapped, stale, blank, and wrong content. */
 import {expect, test} from 'bun:test';
 
+import {beforePanes, afterPanes, pixels} from '../testUtils/four-pane-raster';
 import {rasterCellArea} from '../replay/four-pane/captures';
 import {readPngDimensions} from '../replay/four-pane/raster-geometry';
 import {
@@ -16,82 +17,6 @@ import {
 } from '../replay/four-pane/presented';
 
 const workloadNames = ['recap', 'Notcurses', 'Chafa', 'dashboard'] as const;
-
-const beforePanes: PaneCheckpointState[] = [
-  {uid: 'pane-0', generation: 1, lines: ['▘▗▖▘'], cols: 80, rows: 24, webgl: false, dom: true, canvas: false},
-  {
-    uid: 'pane-1',
-    generation: 2,
-    lines: ['notcurses-demo', '║22═══════3.83s═box═════║'],
-    cols: 80,
-    rows: 24,
-    webgl: false,
-    dom: true,
-    canvas: false
-  },
-  {
-    uid: 'pane-2',
-    generation: 3,
-    lines: ['BAUD-CHAFA-2-SEXTANT'],
-    cols: 80,
-    rows: 24,
-    webgl: false,
-    dom: true,
-    canvas: false
-  },
-  {
-    uid: 'pane-3',
-    generation: 4,
-    lines: ['EffectRegistry Demo', 'Status                 '],
-    cols: 80,
-    rows: 24,
-    webgl: false,
-    dom: true,
-    canvas: false
-  }
-];
-
-const afterPanes: PaneCheckpointState[] = [
-  {uid: 'pane-0', generation: 1, lines: ['▝▘▗▖'], cols: 80, rows: 24, webgl: false, dom: true, canvas: false},
-  {
-    uid: 'pane-1',
-    generation: 2,
-    lines: ['notcurses-demo', '║58══════10.37s═box═════║'],
-    cols: 80,
-    rows: 24,
-    webgl: false,
-    dom: true,
-    canvas: false
-  },
-  {
-    uid: 'pane-2',
-    generation: 3,
-    lines: ['BAUD-CHAFA-0-BRAILLE'],
-    cols: 80,
-    rows: 24,
-    webgl: false,
-    dom: true,
-    canvas: false
-  },
-  {
-    uid: 'pane-3',
-    generation: 4,
-    lines: ['EffectRegistry Demo', 'Status               ▉▊▋▌'],
-    cols: 80,
-    rows: 24,
-    webgl: false,
-    dom: true,
-    canvas: false
-  }
-];
-
-function pixels(ink: boolean) {
-  const bytes = Buffer.alloc(10 * 10 * 4);
-  if (ink) {
-    for (let pixel = 0; pixel < 4; pixel++) bytes.fill(255, pixel * 4, pixel * 4 + 4);
-  }
-  return bytes.toString('base64');
-}
 
 function paneAt(panes: readonly PaneCheckpointState[], index: number) {
   const pane = panes.at(index);
@@ -306,3 +231,18 @@ test('captured PNG dimensions are read only from a valid image header', () => {
   expect(readPngDimensions(image.subarray(0, 23))).toBeNull();
   expect(readPngDimensions(Buffer.alloc(24))).toBeNull();
 });
+
+for (const [scenario, override] of [
+  ['missing timing', {presentationMs: null}],
+  ['empty target', {expectedCells: []}],
+  ['partial progress', {visibleChangedCells: [6, 7]}]
+] as const) {
+  test(`dashboard rejects ${scenario}`, () => {
+    const complete = {presentationMs: 120, expectedCells: [6, 7, 8], visibleChangedCells: [6, 7, 8]};
+    const verdict = assessDashboardRaster({...complete, ...override});
+    expect(verdict).toMatchObject({
+      status: 'incomplete',
+      reason: 'Dashboard progress glyphs lack complete raster evidence'
+    });
+  });
+}

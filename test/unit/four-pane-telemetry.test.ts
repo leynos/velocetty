@@ -8,7 +8,22 @@ import type {Terminal} from '@xterm/xterm';
 import type {Locator, Page} from 'playwright';
 import {z} from 'zod';
 import {attach, instrument, readIntervalSnapshot, drainInterval} from '../replay/four-pane/telemetry';
-import {isOnScreen, registerPaneTerminals, samplePanes} from '../replay/four-pane/observe';
+import * as disk from 'node:fs/promises';
+import {installPaneReaders, isOnScreen, registerPaneTerminals, samplePanes} from '../replay/four-pane/observe';
+
+async function withoutEvidenceWrites<T>(read: () => Promise<T>) {
+  const png = spyOn(disk, 'writeFile').mockImplementation(async () => {});
+  const jsonl = spyOn(disk, 'appendFile').mockImplementation(async () => {});
+  try {
+    const result = await read();
+    expect(png).not.toHaveBeenCalled();
+    expect(jsonl).not.toHaveBeenCalled();
+    return result;
+  } finally {
+    png.mockRestore();
+    jsonl.mockRestore();
+  }
+}
 
 function terminalWithWrites(callbacks: Array<() => void>) {
   return z
@@ -47,26 +62,60 @@ function fakePage(panes: readonly Locator[]) {
     });
 }
 
+function preserveReaders() {
+  const oldMount = globalThis.fourPaneMount;
+  const oldReader = globalThis.fourPaneGeneration;
+  const oldGenerations = globalThis.fourPaneTerminalGenerations;
+  const oldGenerationCounter = globalThis.nextFourPaneTerminalGeneration;
+  return () => {
+    globalThis.fourPaneMount = oldMount;
+    globalThis.fourPaneGeneration = oldReader;
+    globalThis.fourPaneTerminalGenerations = oldGenerations;
+    globalThis.nextFourPaneTerminalGeneration = oldGenerationCounter;
+  };
+}
+
+function suspendAnimation() {
+  const previousFrameRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {value: () => 0, configurable: true});
+  return () => {
+    if (previousFrameRequest) Object.defineProperty(globalThis, 'requestAnimationFrame', previousFrameRequest);
+    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+  };
+}
+
+// Freeze the installed meter itself, not a parsed copy, to detect even writes of the same value.
+function freezeMeter(terminal: Terminal) {
+  const timings = z.array(z.number());
+  const installed = z.object({__fourPaneMeter: z.object({callbackMs: timings, frames: timings})});
+  const {__fourPaneMeter: meter} = z
+    .custom<z.infer<typeof installed>>((value) => installed.safeParse(value).success)
+    .parse(terminal);
+  Object.freeze(meter.callbackMs);
+  Object.freeze(meter.frames);
+  Object.freeze(meter);
+  Object.freeze(terminal);
+}
+
 test('the next interval retains writes and callbacks during snapshot delivery', async () => {
   const callbacks: Array<() => void> = [];
   const terms = Array.from({length: 4}, (_value, index) => terminalWithWrites(index === 0 ? callbacks : []));
   const panes = terms.map((term, index) => paneLocator(hostWithTerminal(term, `pane-${index}`)));
   const page = fakePage(panes);
-  const oldMount = globalThis.fourPaneMount;
-  const previousFrameRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
-  Object.defineProperty(globalThis, 'requestAnimationFrame', {value: () => 0, configurable: true});
+  const restoreReaders = preserveReaders();
+  const restoreAnimation = suspendAnimation();
   let now = 100;
   const clock = spyOn(performance, 'now').mockImplementation(() => now);
-  let handle: Awaited<ReturnType<typeof instrument>> | undefined;
   try {
-    handle = await instrument(page);
+    await installPaneReaders(page);
+    const handle = await instrument(page);
     expect(handle.panes.map(({index}) => index)).toEqual([0, 1, 2, 3]);
     let completed = 0;
     terms[0]?.write('é', () => completed++);
     terms[0]?.write(Uint8Array.of(1, 2, 3), () => completed++);
 
     const first = await readIntervalSnapshot(handle);
-    const repeatedRead = await readIntervalSnapshot(handle);
+    const repeatedRead = await withoutEvidenceWrites(() => readIntervalSnapshot(handle));
     expect(first).toEqual(repeatedRead);
     expect(first.panes[0]).toMatchObject({
       pendingParserBytes: 5,
@@ -102,11 +151,13 @@ test('the next interval retains writes and callbacks during snapshot delivery', 
     const measured = await readIntervalSnapshot(handle);
     expect(measured.panes[0]).toMatchObject({pendingParserBytes: 1, peakIdleMs: 500, callbackLatencyMs: {count: 0}});
     expect(completed).toBe(2);
+
+    for (const terminal of terms) freezeMeter(terminal);
+    expect(await withoutEvidenceWrites(() => readIntervalSnapshot(handle))).toEqual(measured);
   } finally {
     clock.mockRestore();
-    globalThis.fourPaneMount = oldMount;
-    if (previousFrameRequest) Object.defineProperty(globalThis, 'requestAnimationFrame', previousFrameRequest);
-    else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    restoreReaders();
+    restoreAnimation();
   }
 });
 
@@ -118,10 +169,7 @@ test('instrument operations reject a missing typed handle clearly', async () => 
 });
 
 test('pane sampling excludes off-screen terminals and returns explicit pane registrations', async () => {
-  const oldMount = globalThis.fourPaneMount;
-  const oldReader = globalThis.fourPaneGeneration;
-  const oldGenerations = globalThis.fourPaneTerminalGenerations;
-  const oldGenerationCounter = globalThis.nextFourPaneTerminalGeneration;
+  const restoreReaders = preserveReaders();
   const oldDpr = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio');
   const mountedTerm = z
     .custom<Terminal>((candidate) => z.object({buffer: z.object({active: z.object({})})}).safeParse(candidate).success)
@@ -153,15 +201,29 @@ test('pane sampling excludes off-screen terminals and returns explicit pane regi
     expect(isOnScreen(null)).toBe(false);
     expect(isOnScreen({x: -1})).toBe(false);
     expect(isOnScreen({x: 0})).toBe(true);
-    expect(await samplePanes(page)).toMatchObject([{cols: 2, rows: 1, lines: ['ok']}]);
+    await installPaneReaders(page);
+    const mount = globalThis.fourPaneMount;
+    const generation = globalThis.fourPaneGeneration;
+    const counter = globalThis.nextFourPaneTerminalGeneration;
+    const registered = globalThis.fourPaneTerminalGenerations;
+    const view = mount(host).view;
+    const expectedGeneration = generation(view);
+    expect(expectedGeneration).toBeGreaterThan(0);
+    expect(generation({term: mountedTerm})).toBe(-1);
+    Object.freeze(mountedTerm);
+    Object.freeze(view);
+    Object.freeze(host);
+    const sample = await withoutEvidenceWrites(() => samplePanes(page));
+    expect(sample).toMatchObject([{cols: 2, rows: 1, lines: ['ok'], generation: expectedGeneration}]);
+    expect(globalThis.fourPaneMount).toBe(mount);
+    expect(globalThis.fourPaneGeneration).toBe(generation);
+    expect(globalThis.fourPaneTerminalGenerations).toBe(registered);
+    expect(globalThis.nextFourPaneTerminalGeneration).toBe(counter);
     const registrations = await registerPaneTerminals(page);
     expect(registrations.map(({index}) => index)).toEqual([0]);
     expect(registrations[0]?.host).toBe(active);
   } finally {
-    globalThis.fourPaneMount = oldMount;
-    globalThis.fourPaneGeneration = oldReader;
-    globalThis.fourPaneTerminalGenerations = oldGenerations;
-    globalThis.nextFourPaneTerminalGeneration = oldGenerationCounter;
+    restoreReaders();
     if (oldDpr) Object.defineProperty(globalThis, 'devicePixelRatio', oldDpr);
     else Reflect.deleteProperty(globalThis, 'devicePixelRatio');
   }
