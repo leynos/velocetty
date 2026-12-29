@@ -2245,6 +2245,11 @@ actual renderers. Software WebGL uses SwiftShader.
   `palette-policy.ts`, `verifyReference` checks the initial cells and controls.
   `verifyPalette` checks each changed colour independently of the saved cell
   indices.
+- In `test/replay/palette-archive.ts`, `archivedCell` maps each stored
+  eight-value tuple to named `PaletteCell` fields. `serializeEvidence` writes
+  nested `cells` arrays as tuples to preserve the report and sidecar layouts.
+  The consumers are `palette-evidence.ts`, `test/unit/palette-adapters.test.ts`
+  and `test/e2e/indexed-palette.e2e.test.ts`.
 - `test/replay/palette-evidence.ts` exports `evidencePorts`, `paletteReport`
   and the `PaletteWriter` type. It supplies the file-writing and copying
   adapters used by `runPalette`.
