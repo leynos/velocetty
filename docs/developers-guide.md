@@ -1980,8 +1980,9 @@ tests set their own run counts and per-test timeouts.
 
 Run `bun test --isolate test/unit/graphics/` to verify the pinned recordings
 and their xterm screens. On Linux, `make test` also sets `RUN_CHAFA_PTY=1`.
-This requires Python 3 to compare a real PTY with the modelled line endings. To
-repeat the comparison or play the Chafa zoom sequence in a terminal, run
+This requires Python 3, Bash and `stty` to compare a real PTY with the modelled
+line endings. To repeat the comparison or play the Chafa zoom sequence in a
+terminal, run
 
 ```bash
 RUN_CHAFA_PTY=1 bun test --isolate test/unit/graphics/
@@ -1991,9 +1992,15 @@ bun test/replay/graphics/play.ts chafa --duration=1800
 
 The period defaults to 700 ms and must be at least 50 ms. A duration of zero
 plays one pass. Positive durations repeat the sequence for the given number of
-seconds. Only regeneration needs Chafa. Set `CHAFA_BIN` to the pinned
-executable before running `bun test/replay/graphics/generate-chafa.ts`, which
-overwrites the Chafa fixtures and manifest.
+seconds. Playback uses the committed fixtures. Regeneration requires the pinned
+Chafa 1.18.3 executable and ImageMagick `convert` on `PATH`. Set `CHAFA_BIN` to
+the pinned Chafa executable if it is outside `PATH`. Running
+`bun test/replay/graphics/generate-chafa.ts` overwrites the Chafa fixtures and
+manifest.
+
+Keep the rule `test/replay/graphics/fixtures/chafa/*.ansi binary` in
+`.gitattributes` so Windows checkouts preserve every byte. Line ending
+conversion would invalidate trace digests before playback.
 
 Consult the [graphics workload guide](baud-to-the-bone-graphics.md) for pinned
 revisions, licences and evidence limits. Put those source checkouts under
@@ -2009,10 +2016,12 @@ CARGO_TARGET_DIR="$PWD/target/vtebench" \
   cargo build --locked --release --manifest-path "$SCRATCH/vtebench/Cargo.toml"
 ```
 
-For live Linux captures, build Notcurses with FFmpeg so Keller can decode
-images. Install Xvfb and the FFmpeg, ncurses and libunistring development
-headers. Pass a fresh evidence directory, the absolute packaged executable
-path, the build directory and the pinned data directory to the driver.
+The unit suite checks recorded Notcurses screens and summaries. Only manual
+runs verify the live capture loop and the demo exit status. For live Linux
+captures, build Notcurses with FFmpeg so Keller can decode images. Install Xvfb
+and the FFmpeg, ncurses and libunistring development headers. Pass a fresh
+evidence directory, the absolute packaged executable path, the build directory
+and the pinned data directory to the driver.
 
 ```bash
 cmake -S "$SCRATCH/notcurses" -B target/notcurses-ffmpeg \
