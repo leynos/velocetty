@@ -1,4 +1,9 @@
-/** @file Exercise mounted pool recency, retained resources, GPU gating and failed observations. */
+/**
+ * @file Test eviction, resource release and GPU qualification without Electron.
+ * Drive pool-recency.ts with the real WebGLContextPool and mounted doubles. Exercise
+ * pool-acquisition.ts, pool-cleanup.ts and pool-retry.ts with controlled timings
+ * and check pool-driver.ts and pool-recorder.ts against unavailable observations.
+ */
 import {expect, test} from 'bun:test';
 import {WebGLContextPool} from '../../lib/utils/webgl-context-pool';
 import {

@@ -1,4 +1,9 @@
-/** @file Keep a temporary reference across unmount to inspect resources independently of the DOM query. */
+/**
+ * @file Inspect retained resources after a pane disappears from the DOM.
+ * context-pool.ts closes the pane while this module retains the component and pool
+ * from pool-mounted.ts. Compare slots, add-ons and canvas attachment independently.
+ * Use pool-retry.ts to check cancellation when the closing pane has a pending retry.
+ */
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {watchUnmount, traceClose, removedDuringUnmount} from './pool-retry';

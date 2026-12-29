@@ -1,4 +1,9 @@
-/** @file Scope private mounted terminal access to one version-checked browser handle. */
+/**
+ * @file Scope private terminal access to the lifetime of a Playwright handle.
+ * Mounted describes the React component and xterm fields used by pool-probe.ts and
+ * pool-commands.ts. Pool exposes the membership check shared by pool-cleanup.ts
+ * and pool-recency.ts so both can compare slots with attached renderers.
+ */
 import type {Page} from 'playwright';
 
 export type Pool = {has: (uid: string) => boolean};

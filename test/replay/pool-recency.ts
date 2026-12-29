@@ -1,4 +1,9 @@
-/** @file Exercise a real retry with a recency order that contradicts insertion order. */
+/**
+ * @file Distinguish recency-based eviction from insertion order during a real retry.
+ * context-pool.ts passes owners from pool-mounted.ts to the challenge. Refreshing
+ * the older owner before admitting the contender gives the two policies distinct
+ * victims. Compare both attached add-ons and actual pool membership.
+ */
 import assert from 'node:assert/strict';
 import type {Mounted, Pool} from './pool-mounted';
 

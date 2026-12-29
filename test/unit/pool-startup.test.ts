@@ -1,4 +1,9 @@
-/** @file Exercise the pool's startup evidence before a renderer or observer is guaranteed. */
+/**
+ * @file Check startup evidence before a renderer or probe is guaranteed.
+ * Drive launch.ts through pool-launch.ts with disposable directories and Electron
+ * doubles. Read the files produced by pool-evidence.ts to distinguish a missing
+ * page from an empty observation, even when subsequent cleanup fails.
+ */
 import {expect, spyOn, test} from 'bun:test';
 import {z} from 'zod';
 import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';

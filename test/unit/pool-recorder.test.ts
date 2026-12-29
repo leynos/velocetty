@@ -1,10 +1,15 @@
-/** @file Exercise the context pool observation and evidence boundaries without Electron or disk writes. */
-import {expect, test} from 'bun:test';
+/**
+ * @file Exercise checkpoint recording and evidence failures without Electron or disk writes.
+ * Pass deterministic pool-probe.ts samples and a pool-evidence.ts writer double to
+ * pool-recorder.ts. Check that pool-checks.ts rejects invalid ownership and that
+ * a secondary write failure cannot conceal the original scenario error.
+ */
+import {expect, spyOn, test} from 'bun:test';
 import type {Page} from 'playwright';
 import {expectedPane, verifyCheckpoint} from '../replay/pool-checks';
 import type {PoolWriter} from '../replay/pool-evidence';
 import {panes, type PaneState} from '../replay/pool-probe';
-import {waitForCapacityPanes, createRecorder, saveOutcome} from '../replay/pool-recorder';
+import {waitForCapacityPanes, createRecorder, runWithEvidence, saveOutcome} from '../replay/pool-recorder';
 
 function pageDouble(value: unknown): Page {
   // SAFETY: this fake exposes only the Playwright operations required for read-only observation.
@@ -147,4 +152,62 @@ test('the scenario validates pinned owners and routes all evidence through its w
     'failure.png',
     ['failure.json', {checkpoints: [dropped], observed: dropped.panes, error: 'Error: lost'}]
   ]);
+});
+
+test.serial('a failed report warns without replacing the original selection failure', async () => {
+  const primary = new Error('Lost selection in a');
+  const secondary = new Error('disk full');
+  const writes: unknown[] = [];
+  const writer: PoolWriter = {
+    screenshot: async (name) => {
+      writes.push(name);
+    },
+    json: async (name, data) => {
+      writes.push([name, data]);
+      throw secondary;
+    }
+  };
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    await expect(
+      runWithEvidence({
+        writer,
+        run: async () => {
+          throw primary;
+        },
+        read: async () => [fallback],
+        report: () => ({checkpoints: []})
+      })
+    ).rejects.toBe(primary);
+    expect(writes).toEqual([
+      'failure.png',
+      ['failure.json', {checkpoints: [], observed: [fallback], error: 'Error: Lost selection in a'}]
+    ]);
+    expect(warn).toHaveBeenCalledWith('Secondary replay failure', {step: 'write report'}, secondary);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test('a successful scenario still fails if its report cannot be saved', async () => {
+  const primary = new Error('report unavailable');
+  const writes: string[] = [];
+  const writer: PoolWriter = {
+    screenshot: async (name) => {
+      writes.push(name);
+    },
+    json: async (name) => {
+      writes.push(name);
+      if (name === 'report.json') throw primary;
+    }
+  };
+  await expect(
+    runWithEvidence({
+      writer,
+      run: async () => {},
+      read: async () => [live],
+      report: () => ({checkpoints: []})
+    })
+  ).rejects.toBe(primary);
+  expect(writes).toEqual(['report.json', 'failure.png', 'failure.json']);
 });

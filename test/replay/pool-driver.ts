@@ -1,4 +1,9 @@
-/** @file Identify the active WebGL context without allocating a second one. */
+/**
+ * @file Identify the active WebGL context without allocating an extra pool slot.
+ * context-pool.ts combines Electron feature status from the launch.ts probe with
+ * the live device exposed through pool-mounted.ts. Reject software and unknown
+ * drivers before an opt-in hardware trial can count as physical GPU evidence.
+ */
 import assert from 'node:assert/strict';
 import type {Probe} from './launch';
 import {withMounted} from './pool-mounted';

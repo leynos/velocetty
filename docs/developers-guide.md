@@ -2159,24 +2159,46 @@ The harness in `test/replay/` uses these contracts.
 Use the manual [context pool replay](baud-to-the-bone-context-pool.md) to check
 PTY ownership and selection across splits, context loss and tab changes. The
 procedure covers packaged and development launches, SwiftShader, GPU-disabled
-startup and the six-cycle stress variant.
+startup, `--hardware-gpu` and the six-cycle stress variant. Use a physical
+display session and a recognized GPU driver for
+[hardware runs](baud-to-the-bone-context-pool.md#opt-in-to-a-hardware-run).
+Xvfb and SwiftShader cannot qualify physical hardware. Use the following
+command for the software baseline.
 
 ```sh
 xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/context-pool.ts "$OUT/pool" packaged "$APP" webgl 5.3
 ```
 
-Under `test/replay/`, `pool-launch.ts` adapts the shared launcher. It uses
+Start with `test/replay/context-pool.ts` for the scenario and
+`test/replay/pool-checks.ts` for checkpoint assertions. In the same directory,
+`pool-launch.ts` adapts the shared launcher. It uses
 `installProbe(page, {size: null, buffer: 'preserve'})` to keep real PTY records
 and the mounted geometry. Other probes still reset the buffer by default.
-`pool-mounted.ts` and `pool-probe.ts` inspect each pane. `pool-commands.ts`
-selects new owners and triggers context loss. `pool-recency.ts` checks the
-victim of a real retry after refreshing an older owner. `pool-cleanup.ts`
-retains the closing pane and pool across unmount. `pool-driver.ts` inspects the
-active context for `--hardware-gpu` runs. `context-pool.ts` runs the scenario
-and validates each checkpoint with `pool-checks.ts`. The injected recorder in
-`pool-recorder.ts` samples capacity and delegates file writes to
-`pool-evidence.ts`. Run `bun test test/unit/pool-*.test.ts` to check these
-boundaries without launching Electron.
+
+Review `test/replay/pool-mounted.ts` and `test/replay/pool-probe.ts` whenever
+the xterm.js version changes. The replay reads React fibre and xterm add-on
+internals. Keep that access in the replay adapter. Use `pool-driver.ts` to
+check the existing WebGL context and `pool-commands.ts` to select new owners
+and trigger simulated context loss.
+
+Check the timing of these transitions separately.
+
+- Use `test/replay/pool-acquisition.ts` to observe the first successful WebGL
+  acquisition after simulated loss. It timestamps entry to
+  `ensureWebGLRenderer` and restores the original method after observation.
+- Use `pool-recency.ts` to check which owner a real retry evicts after a
+  recency change. It restores the contender's acquisition method before
+  proceeding with the retry or when the wait expires.
+- Use `pool-cleanup.ts` to retain the closing pane and pool across unmount.
+  `test/replay/pool-retry.ts` marks the synchronous unmount and checks the
+  Chromium trace for a matching `TimerRemove` event on the same renderer thread
+  between the marks. This verifies pending retry cancellation without replacing
+  application timers.
+
+Inspect `pool-recorder.ts` for capacity sampling and `pool-evidence.ts` for
+file writes. If saving `failure.json` fails, check the secondary warning
+alongside the original scenario error. Run `bun test test/unit/pool-*.test.ts`
+to check these boundaries without launching Electron.
 
 ### Synchronized update probe
 

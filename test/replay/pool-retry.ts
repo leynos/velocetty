@@ -1,4 +1,9 @@
-/** @file Observe pending retry teardown without replacing the application clock. */
+/**
+ * @file Observe pending retry cancellation without replacing the application clock.
+ * pool-cleanup.ts brackets the mounted component's synchronous unmount with timing
+ * marks. Match Chromium TimerRemove events to the retained timer and renderer
+ * thread so an expired timer cannot be mistaken for cancellation.
+ */
 import type {Page} from 'playwright';
 import type {Mounted} from './pool-mounted';
 

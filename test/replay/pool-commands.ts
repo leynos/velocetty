@@ -1,4 +1,9 @@
-/** @file Mutate only the requested mounted pane during initial selection or a deliberate context loss. */
+/**
+ * @file Target one mounted pane during initial selection or deliberate context loss.
+ * context-pool.ts supplies the pinned owner and uses these commands once per transition.
+ * pool-mounted.ts scopes access to the requested terminal so that changing focus or
+ * reselecting another pane cannot conceal lost output.
+ */
 import type {Page} from 'playwright';
 import {withMounted, type Mounted, type SelectionTarget, type MountedTarget} from './pool-mounted';
 

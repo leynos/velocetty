@@ -1,4 +1,9 @@
-/** @file Inspect mounted terminal panes without allocating extra WebGL contexts. */
+/**
+ * @file Read pane geometry, ownership, ordered output and selection without writing.
+ * Use pool-mounted.ts to inspect the existing terminals and their live contexts.
+ * context-pool.ts supplies these observations to pool-recorder.ts so each checkpoint
+ * can be compared with the original PTY owners even after a resize.
+ */
 import type {Acquisition} from './pool-acquisition';
 import {clock} from '../../lib/utils/clock';
 import type {Page} from 'playwright';

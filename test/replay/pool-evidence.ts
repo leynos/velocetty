@@ -1,4 +1,9 @@
-/** @file Confine context pool screenshot and report writes to the run directory. */
+/**
+ * @file Confine screenshots and JSON reports to one context pool run directory.
+ * pool-launch.ts can provide a writer before a page is available. context-pool.ts
+ * uses the same adapter with a live page. pool-recorder.ts depends on the writer
+ * interface so tests can exercise disk failures without starting Electron.
+ */
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Page} from 'playwright';

@@ -10,7 +10,7 @@ import {closeAndInspectPane, verifyCleanup, verifyPendingClose, type Cleanup} fr
 import {challengeRecency, verifyRecency, type Recency} from './pool-recency';
 import {readDriver, requireHardware, type Driver} from './pool-driver';
 import {poolWriter, type PoolWriter} from './pool-evidence';
-import {createRecorder, type Checkpoint, type Recorder, observeFailure, saveOutcome} from './pool-recorder';
+import {createRecorder, type Checkpoint, type Recorder, runWithEvidence} from './pool-recorder';
 import {loseContext, selectRecord} from './pool-commands';
 import type {Page} from 'playwright';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
@@ -297,15 +297,13 @@ async function driveScenario(probe: Probe, capture: Recorder, state: RunState) {
 async function runPool(probe: Probe, capture: Recorder, writer: PoolWriter) {
   const state: RunState = {cleanup: [], checkpoints: [], expected: new Map()};
   const {page, actual} = probe;
-  try {
-    await driveScenario(probe, capture, state);
-    await saveOutcome(writer, poolReport(probe, state));
-    console.log(JSON.stringify({actual, cap, checkpoints: state.checkpoints.map(({name, webgl}) => ({name, webgl}))}));
-  } catch (error) {
-    const observation = await observeFailure(() => panes(page));
-    await saveOutcome(writer, poolReport(probe, state), {...observation, error});
-    throw error;
-  }
+  await runWithEvidence({
+    writer,
+    run: () => driveScenario(probe, capture, state),
+    read: () => panes(page),
+    report: () => poolReport(probe, state)
+  });
+  console.log(JSON.stringify({actual, cap, checkpoints: state.checkpoints.map(({name, webgl}) => ({name, webgl}))}));
 }
 
 await runProbe(

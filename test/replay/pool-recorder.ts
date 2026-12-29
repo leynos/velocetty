@@ -1,7 +1,13 @@
-/** @file Observe the first sample at capacity and delegate all evidence writes to the run's writer. */
+/**
+ * @file Retain the first sample at capacity and preserve the primary failure.
+ * context-pool.ts supplies live pane reads from pool-probe.ts and the writer from
+ * pool-evidence.ts. pool-launch.ts reuses the failure format for startup errors.
+ * Use replay-profile.ts to report secondary errors without hiding the failed check.
+ */
 import type {waitForCondition} from '../e2e/terminal-restore-probe';
 import type {Observation, PoolWriter, PoolReport} from './pool-evidence';
 import type {PaneState} from './pool-probe';
+import {afterFailure} from './replay-profile';
 
 export type Checkpoint = {name: string; mounted?: PaneState[]; panes: PaneState[]; webgl: number; picture: string};
 
@@ -61,4 +67,25 @@ export async function saveOutcome(writer: PoolWriter, report: PoolReport, failur
   if (!failure) return writer.json('report.json', {...report, negativeCaught: true});
   await writer.screenshot('failure.png').catch(() => {});
   await writer.json('failure.json', {...report, ...failure, error: String(failure.error)});
+}
+
+type Scenario = {
+  writer: PoolWriter;
+  run: () => Promise<void>;
+  read: Source['read'];
+  report: () => PoolReport;
+};
+
+/** For example, propagate a lost selection even when the disk fills while saving failure.json. */
+export async function runWithEvidence({writer, run, read, report}: Scenario) {
+  try {
+    await run();
+    await saveOutcome(writer, report());
+  } catch (error) {
+    await afterFailure('write report', async () => {
+      const observation = await observeFailure(read);
+      await saveOutcome(writer, report(), {...observation, error});
+    });
+    throw error;
+  }
 }
