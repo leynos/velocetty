@@ -57,11 +57,11 @@
     }
   ],
   "imageSha256": {
-    "5.3-canvas-original.png": "490d7803fc798f48e8c8c10d7f1a9d93e581e12b549f618f3dac21c18a09fde2",
-    "5.3-canvas-narrowed.png": "300afa48dc4168b18ccb6c42c5ffc07066dc5fedf756af9b0e6bb68ea6ff98b5",
-    "5.5-canvas-original.png": "3edf015a521e677331c38efdee848b3198024292b21f6e392c1f8121d42aedb1",
-    "5.5-canvas-narrowed.png": "d0b8a3fcdc4c5d2fb736eb70a38c36751fabedadf24c603039dd2d4ffa2369fd",
-    "5.5-dom-original.png": "bf77cc0c55d6886f0ebb2f5d1c314954baeca640e4e38fddd81934b1e51c9e58",
-    "5.5-dom-narrowed.png": "23dca4fa79a01062f63c76bb102f15aee5c69a21e2f4898d676095150f5836b4"
+    "5.3-canvas-original.png": "653921631bfb6cf400dfb5020a46ceb3a58fcb21f8abbe1f76e50a70ee32e1a2",
+    "5.3-canvas-narrowed.png": "0dbd99c121ca45311258c6b108a3d92017d21e024a4a113a9523001cb1c857b6",
+    "5.5-canvas-original.png": "664294a79e87d90ae34037cd051136b9b3e25368179970961f958a5051c49a2b",
+    "5.5-canvas-narrowed.png": "7fe50c5c666888dcc56b5587681f32bfa2b0b5c17d32136af0250f657d544f20",
+    "5.5-dom-original.png": "2aea47039acdad5b2fd2e1750821ab04844efee466eb6449a8f1af31aadecafd",
+    "5.5-dom-narrowed.png": "d20db1157c044b4e56b1e7dd330f46f5ce00db7f8230d4b5c35618e872438c9c"
   }
 }

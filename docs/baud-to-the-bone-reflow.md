@@ -99,10 +99,12 @@ against the matching earlier revision before classifying a regression.
 
 The [packaged control reports](evidence/issue-348/observations.json) include
 the escaped UTF-8 replay, shared logical lines, application archive digests and
-image hashes for seven Linux runs. The table groups byte-identical images.
-These captures show the synthetic viewport only. The lower edge clips part of
-the text under Xvfb, so use the recorded logical lines to inspect the exact
-missing characters. WebGL used SwiftShader.
+image hashes for seven Linux runs. The table groups byte-identical images. The
+earlier captures clipped the final line because the locator used CSS
+coordinates at 1.2× page zoom. These captures use the scaled screen edges on
+the same 12 × 6 and 9 × 6 grids. Compare the final two rows. The original ends
+with `TAIL12345678` and then `9`. The narrowed screen ends with `TAIL12345` and
+then `9`. The missing characters are `678`. WebGL used SwiftShader.
 
 | xterm.js and renderer           | 12 columns                                             | 9 columns                                              |
 | ------------------------------- | ------------------------------------------------------ | ------------------------------------------------------ |

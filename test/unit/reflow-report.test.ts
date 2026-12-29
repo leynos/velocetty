@@ -1,6 +1,6 @@
 /** @file Verify diagnostic persistence independently of Electron, the PTY and disk. */
 import {expect, test} from 'bun:test';
-import type {Evidence, Status} from '../replay/reflow/evidence';
+import {screenClip, type Evidence, type Status} from '../replay/reflow/evidence';
 import {persistControl} from '../replay/reflow/no-sentinel';
 import {lastPtySize, observe, verdict, type Readers, type Step} from '../replay/reflow/observation';
 import {fixtureDigest, primaryParagraphs} from '../replay/reflow/oracle';
@@ -145,4 +145,10 @@ test('a release-only mismatch preserves the sentinel, placement and size finding
     samples: [{phase: 'released', fit, heldFit: fit, differences}]
   });
   expect(images).toEqual(['00-released-primary-restored.png']);
+});
+
+test('capture includes all six rows at the packaged page zoom', () => {
+  const screen = {x: 13.997, y: 45.989, width: 160, height: 105};
+  expect(screenClip(screen, 1.2)).toEqual({x: 17, y: 55, width: 192, height: 126});
+  expect(screenClip({...screen, width: 120}, 1.2)).toEqual({x: 17, y: 55, width: 144, height: 126});
 });
