@@ -37,13 +37,18 @@ export function challengeRecency(mounted: Owner[]): Promise<Recency> {
   const retry = candidate;
   const acquire = retry.ensureWebGLRenderer;
   const retryWhenAvailable = retry.retryWebGLRenderer;
-  const previousRetry = Object.getOwnPropertyDescriptor(retry, 'retryWebGLRenderer');
-  const previous = Object.getOwnPropertyDescriptor(retry, 'ensureWebGLRenderer');
+  function remember(method: 'retryWebGLRenderer' | 'ensureWebGLRenderer') {
+    const previous = Object.getOwnPropertyDescriptor(retry, method);
+    return () => {
+      if (previous) Object.defineProperty(retry, method, previous);
+      else Reflect.deleteProperty(retry, method);
+    };
+  }
+  const restoreRetry = remember('retryWebGLRenderer');
+  const restoreAcquire = remember('ensureWebGLRenderer');
   function restore() {
-    if (previousRetry) Object.defineProperty(retry, 'retryWebGLRenderer', previousRetry);
-    else Reflect.deleteProperty(retry, 'retryWebGLRenderer');
-    if (previous) Object.defineProperty(retry, 'ensureWebGLRenderer', previous);
-    else Reflect.deleteProperty(retry, 'ensureWebGLRenderer');
+    restoreRetry();
+    restoreAcquire();
   }
   // Keep normal cooldown and visibility checks. Run all four operations in
   // the same renderer turn only when the contender actually qualifies.
