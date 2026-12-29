@@ -13,6 +13,7 @@ function fixture() {
   const next = {...line};
   const buffer = {
     type: 'normal',
+    length: 38,
     baseY: 20,
     cursorY: 10,
     getLine: (y: number) => {
@@ -79,7 +80,7 @@ const ambiguous = {
   'trimmed line': ({marker}) => {
     marker.line = -1;
   },
-  'moved line': ({marker}) => {
+  'moved marker with missing destination': ({marker}) => {
     marker.line--;
   },
   'reflow from previous line': ({line}) => {
@@ -121,14 +122,11 @@ const excluded = {
   'alternate buffer': ({buffer}) => {
     buffer.type = 'alternate';
   },
-  'multiple lines': ({range}) => {
+  'multiple lines with inconsistent selected text': ({range}) => {
     range.end.y++;
   },
-  'wrapped line': ({line}) => {
+  'wrapped line without a prefix': ({line}) => {
     line.isWrapped = true;
-  },
-  'wrapped continuation': ({next}) => {
-    next.isWrapped = true;
   }
 } satisfies ChangeSet;
 
@@ -171,7 +169,7 @@ function wrappedFixture() {
     }
   }));
   const range = {start: {x: 0, y: 0}, end: {x: 1, y: 1}};
-  const buffer = {type: 'normal', baseY: 0, cursorY: 6, getLine: (y: number) => lines[y]};
+  const buffer = {type: 'normal', length: lines.length, baseY: 0, cursorY: 6, getLine: (y: number) => lines[y]};
   const markers = lines.map((_, line) => ({
     line,
     disposeCount: 0,

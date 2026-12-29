@@ -1,13 +1,19 @@
-/** @file Preserve a stable logical-line selection when a vertical xterm resize clears it. */
+/** @file Preserve a stable normal-buffer selection when a vertical xterm resize clears it. */
 
-import {capture, unchangedRecord, type Marker, type Saved, type SelectionTerminal} from './resize-selection-record';
+import {
+  capture,
+  cellLength,
+  restoredRange,
+  type Marker,
+  type Saved,
+  type SelectionTerminal
+} from './resize-selection-record';
 
 function restore(term: SelectionTerminal, saved: Saved, markers: Marker[]) {
   if (term.rows === saved.rows || term.hasSelection()) return;
-  const {x, y} = saved.range.start;
-  // An identical neighbouring record cannot establish identity after a trim.
-  if (!unchangedRecord(term, saved, markers)) return;
-  term.select(x, y, saved.length);
+  const range = restoredRange(term, saved, markers);
+  if (!range) return;
+  term.select(range.start.x, range.start.y, cellLength(range, term.cols));
   if (term.getSelection() !== saved.selected) term.clearSelection();
 }
 
@@ -20,7 +26,7 @@ export function resizeWithSelection(term: SelectionTerminal, resize: () => void)
   if (!saved) return resize();
   const markers: Marker[] = [];
   try {
-    const offset = saved.range.start.y - saved.buffer.baseY - saved.buffer.cursorY;
+    const offset = saved.first - saved.buffer.baseY - saved.buffer.cursorY;
     for (let i = 0; i < saved.lines.length; i++) {
       const marker = term.registerMarker(offset + i);
       if (!marker) break;

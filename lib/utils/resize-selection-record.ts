@@ -1,5 +1,5 @@
 /**
- * @file Match a selected logical record across a synchronous xterm resize.
+ * @file Match a selected normal-buffer range across a synchronous xterm resize.
  * The resize adapter owns all markers and any change to the selection.
  */
 type Point = {x: number; y: number};
@@ -9,6 +9,7 @@ type Line = {
 };
 type Screen = {
   type: string;
+  length: number;
   baseY: number;
   cursorY: number;
   getLine(row: number): Line | undefined;
@@ -28,73 +29,171 @@ export type SelectionTerminal = {
 
 type Range = {start: Point; end: Point};
 
-function validRange({start, end}: Range, columns: number) {
-  if (start.y > end.y) return false;
-  if (end.x <= 0 || end.x > columns) return false;
-  return start.y !== end.y || start.x < end.x;
+/** For example, a 7-column row and one continuation cell span 8 cells regardless of UTF-16 length. */
+export function cellLength({start, end}: Range, columns: number) {
+  return (end.y - start.y) * columns + end.x - start.x;
 }
 
-// Reject hard breaks and partial wrap chains before allocating any markers.
-// The ordinary vertical resize path compares every row at its original width.
-function logicalLine(buffer: Screen, {start, end}: Range, columns: number) {
-  if (buffer.getLine(end.y + 1)?.isWrapped) return;
-  const lines: string[] = [];
-  const parts: string[] = [];
-  for (let row = start.y; row <= end.y; row++) {
+function validColumn(x: number, columns: number) {
+  return x >= 0 && x < columns;
+}
+
+function validRange(range: Range, columns: number) {
+  if (!validColumn(range.start.x, columns)) return false;
+  if (!validColumn(range.end.x - 1, columns)) return false;
+  return cellLength(range, columns) > 0;
+}
+
+function continuation(buffer: Screen, row: number) {
+  return buffer.getLine(row)?.isWrapped;
+}
+
+// Anchor whole logical lines even when the selected cells cover only the
+// middle of a wrap chain. A missing prefix cannot establish the boundary.
+function enclosingRows(buffer: Screen, {start, end}: Range) {
+  let first = start.y;
+  while (first > 0 && continuation(buffer, first)) first--;
+  let last = end.y;
+  while (last + 1 < buffer.length && continuation(buffer, last + 1)) last++;
+  return {first, last};
+}
+
+type Span = {range: Range; columns: number; rows: Line[]};
+
+function selectedCells(line: Line, row: number, {range: {start, end}, columns}: Span) {
+  const from = row === start.y ? start.x : 0;
+  const to = row === end.y ? end.x : columns;
+  const separator = row !== start.y && !line.isWrapped ? '\n' : '';
+  return separator + line.translateToString(true, from, to);
+}
+
+function readRows(buffer: Screen, range: Range) {
+  if (range.start.y < 0 || range.end.y >= buffer.length) return;
+  const {first, last} = enclosingRows(buffer, range);
+  const rows = [];
+  for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row);
-    if (!line || line.isWrapped !== (row !== start.y)) return;
-    const from = row === start.y ? start.x : 0;
-    const to = row === end.y ? end.x : columns;
-    // Ignore new trailing padding only on the legacy single-row path, where
-    // column changes are allowed. Wrapped rows must match in full.
-    lines.push(line.translateToString(start.y === end.y));
-    parts.push(line.translateToString(false, from, to));
+    if (!line) return;
+    rows.push(line);
   }
-  return {lines, selected: parts.join('')};
+  if (rows[0].isWrapped) return;
+  return {first, rows};
 }
 
-/** Example: capture(term) records a normal-buffer selection before a fit. */
+function recordLine(line: Line) {
+  return {wrapped: line.isWrapped, text: line.translateToString(false), trimmed: line.translateToString(true)};
+}
+
+// The public API does not expose column-selection mode. If a rectangle
+// produces the same text with different cells, the range is ambiguous.
+function ambiguousRectangle({rows, range: {start, end}, columns}: Span, text: string) {
+  if (rows.length === 1 || start.x === end.x) return false;
+  if (start.x === 0 && end.x === columns) return false;
+  const left = Math.min(start.x, end.x);
+  const right = Math.max(start.x, end.x);
+  return rows.map((row) => row.translateToString(true, left, right)).join('\n') === text;
+}
+
+function linearText(span: Span) {
+  return span.rows.map((line, i) => selectedCells(line, span.range.start.y + i, span)).join('');
+}
+
+function snapshot(term: SelectionTerminal, range: Range) {
+  const block = readRows(term.buffer.active, range);
+  if (!block) return;
+  const {first, rows} = block;
+  const selected = rows.slice(range.start.y - first, range.end.y - first + 1);
+  const span = {range, columns: term.cols, rows: selected};
+  const text = linearText(span);
+  if (ambiguousRectangle(span, text)) return;
+  return {first, lines: rows.map((row) => recordLine(row)), text};
+}
+
+/** Example: capture(term) pins every physical row enclosing the selected cells. */
 export function capture(term: SelectionTerminal) {
   const range = term.getSelectionPosition();
   if (!range || !validRange(range, term.cols)) return;
   const buffer = term.buffer.active;
   if (buffer.type !== 'normal') return;
-  const line = logicalLine(buffer, range, term.cols);
-  if (!line || line.selected !== term.getSelection()) return;
-  const {start, end} = range;
-  // xterm counts cells, not UTF-16 units. Wide and combining characters differ.
-  const length = (end.y - start.y) * term.cols + end.x - start.x;
-  return {buffer, range, length, cols: term.cols, rows: term.rows, ...line};
+  const selected = term.getSelection();
+  const record = snapshot(term, range);
+  if (!record || record.text !== selected.replaceAll('\r\n', '\n')) return;
+  return {buffer, range, selected, cols: term.cols, rows: term.rows, ...record};
 }
 
 export type Saved = NonNullable<ReturnType<typeof capture>>;
 
-function sameLine(term: SelectionTerminal, saved: Saved) {
-  if (term.buffer.active !== saved.buffer || saved.buffer.type !== 'normal') return false;
-  if (saved.lines.length > 1 && term.cols !== saved.cols) return false;
-  if (term.cols < saved.range.end.x) return false;
-  const current = logicalLine(saved.buffer, saved.range, term.cols);
-  if (current?.selected !== saved.selected) return false;
-  return saved.lines.every((text, index) => current.lines[index] === text);
+function moveRange({start, end}: Range, delta: number) {
+  return {start: {x: start.x, y: start.y + delta}, end: {x: end.x, y: end.y + delta}};
+}
+
+function matchingRows(saved: Saved, current: Saved['lines'], columns: number) {
+  if (current.length !== saved.lines.length) return false;
+  // A change in width may change only the unoccupied cells at the right.
+  const field = columns === saved.cols ? 'text' : 'trimmed';
+  return saved.lines.every((line, index) => {
+    const now = current[index];
+    return line.wrapped === now.wrapped && line[field] === now[field];
+  });
+}
+
+function sameRows(term: SelectionTerminal, saved: Saved, first: number) {
+  const range = moveRange(saved.range, first - saved.first);
+  if (!validRange(range, term.cols)) return;
+  const current = snapshot(term, range);
+  if (current?.first !== first || current.text !== saved.text) return;
+  if (matchingRows(saved, current.lines, term.cols)) return range;
+}
+
+function completeRecord({range, lines, selected, first}: Saved) {
+  if (range.start.x !== 0 || range.start.y !== first) return false;
+  if (range.end.y !== first + lines.length - 1) return false;
+  if (lines.slice(1).some((line) => !line.wrapped)) return false;
+  return (
+    lines
+      .map((line) => line.text)
+      .join('')
+      .trimEnd() === selected
+  );
 }
 
 // Widening can remove continuation rows and their markers. Only the start
 // marker can anchor a complete record that now fits on one physical row.
-function matchesUnwrappedRecord(term: SelectionTerminal, saved: Saved) {
-  const {buffer, range, length, selected} = saved;
-  if (term.buffer.active !== buffer || buffer.type !== 'normal') return false;
-  if (range.start.x !== 0 || length > term.cols) return false;
-  if (saved.lines.join('').trimEnd() !== selected) return false;
-  const end = {x: length, y: range.start.y};
-  const current = logicalLine(buffer, {start: range.start, end}, term.cols);
-  return current?.selected === selected && current.lines[0] === selected;
+function singleRecordMatches(term: SelectionTerminal, saved: Saved, target: Range) {
+  const current = snapshot(term, target);
+  if (current?.lines.length !== 1) return false;
+  return current.text === saved.selected && current.lines[0].trimmed === saved.selected;
 }
 
-/** Example: reject a matching record when its first marker has been trimmed. */
-export function unchangedRecord(term: SelectionTerminal, saved: Saved, markers: Marker[]) {
-  const {y} = saved.range.start;
-  if (markers.length !== saved.lines.length || markers[0]?.line !== y) return false;
-  if (saved.lines.length > 1 && term.cols > saved.cols) return matchesUnwrappedRecord(term, saved);
-  if (markers.some((marker, index) => marker.line !== y + index)) return false;
-  return sameLine(term, saved);
+function unwrappedRecord(term: SelectionTerminal, saved: Saved, first: number) {
+  if (term.cols <= saved.cols || first !== saved.first) return;
+  if (!completeRecord(saved)) return;
+  const length = cellLength(saved.range, saved.cols);
+  if (length > term.cols) return;
+  const target = {start: saved.range.start, end: {x: length, y: first}};
+  if (singleRecordMatches(term, saved, target)) return target;
+}
+
+function anchorOf(saved: Saved, markers: Marker[]) {
+  if (markers.length !== saved.lines.length) return;
+  const first = markers[0].line;
+  if (first >= 0) return first;
+}
+
+function changedWrapWidth(term: SelectionTerminal, saved: Saved) {
+  return term.cols !== saved.cols && saved.lines.some((line) => line.wrapped);
+}
+
+function contiguous(markers: Marker[], first: number) {
+  return markers.every((marker, index) => marker.line === first + index);
+}
+
+/** Example: follow a moved block only when all of its surviving markers still agree. */
+export function restoredRange(term: SelectionTerminal, saved: Saved, markers: Marker[]) {
+  if (term.buffer.active !== saved.buffer || saved.buffer.type !== 'normal') return;
+  const first = anchorOf(saved, markers);
+  if (first === undefined) return;
+  if (changedWrapWidth(term, saved)) return unwrappedRecord(term, saved, first);
+  if (!contiguous(markers, first)) return;
+  return sameRows(term, saved, first);
 }
