@@ -137,8 +137,8 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
       {
         label: 'Preferences...',
         accelerator: commandKeys['window:preferences'],
-        click() {
-          execWithBrowserWindow(asCommandId('window:preferences'));
+        click(_item, focusedWindow) {
+          execWithBrowserWindow(asCommandId('window:preferences'), focusedWindow);
         }
       }
     );

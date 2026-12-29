@@ -199,6 +199,22 @@ test('window:preferences asks the focused window to show the settings tab', () =
   expect(harness.markerLines).toEqual([]);
 });
 
+test('window:preferences keeps two target windows and their sessions separate', () => {
+  const harness = createHarness();
+  const first = createFocusedWindow();
+  const second = createFocusedWindow();
+
+  harness.table['window:preferences']?.(second.window);
+  harness.table['window:preferences']?.(second.window);
+
+  expect(first.emit).not.toHaveBeenCalled();
+  expect(second.emit.mock.calls).toEqual([
+    ['settings open req', {keepThroughInitialSession: false}],
+    ['settings open req', {keepThroughInitialSession: false}]
+  ]);
+  expect(harness.effects).toEqual([]);
+});
+
 test('window:preferences opens a settings window when none has focus', () => {
   const harness = createHarness();
 

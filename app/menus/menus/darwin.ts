@@ -4,12 +4,15 @@ import {app} from 'electron';
 import type {BrowserWindow, MenuItemConstructorOptions} from 'electron';
 import type {CommandId} from '@shared/types/commands';
 import {asCommandId} from '../../utils/shared-ids';
+import {makeMenuCommandExecutor} from './utils';
 
 const darwinMenu = (
   commandKeys: Record<string, string>,
   execCommand: (command: CommandId, focusedWindow?: BrowserWindow) => void,
   showAbout: () => void
 ): MenuItemConstructorOptions => {
+  const execWithBrowserWindow = makeMenuCommandExecutor(execCommand);
+
   return {
     label: `${app.name}`,
     submenu: [
@@ -25,8 +28,8 @@ const darwinMenu = (
       {
         label: 'Preferences...',
         accelerator: commandKeys['window:preferences'],
-        click() {
-          execCommand(asCommandId('window:preferences'));
+        click(_item, focusedWindow) {
+          execWithBrowserWindow(asCommandId('window:preferences'), focusedWindow);
         }
       },
       {
