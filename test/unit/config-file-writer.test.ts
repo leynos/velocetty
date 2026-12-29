@@ -371,3 +371,15 @@ describe('config writer', () => {
     );
   });
 });
+
+test('the writer admits source bytes before UTF-8 replacement expansion', async () => {
+  const harness = createHarness();
+  harness.port.setFile(CONFIG_PATH, '{}');
+  const raw = Buffer.alloc(USER_FILE_MAX_BYTES.config, 255);
+  const fileSystem = {
+    ...harness.port,
+    readText: () => ({kind: 'text' as const, text: raw.toString('utf8'), bytes: raw.length})
+  };
+  const dependencies = {...harness.dependencies, ports: {...harness.dependencies.ports, fileSystem}};
+  expect(await set({...harness, dependencies}, 16)).toEqual({kind: 'refused', reason: 'user-config-unparseable'});
+});

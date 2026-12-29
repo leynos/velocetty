@@ -7,7 +7,7 @@ import path from 'node:path';
 import fc from 'fast-check';
 
 import {admitSourceBytes, USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
-import {readBoundedUtf8, type BoundedReadFileSystem} from '@shared/config/bounded-utf8-reader';
+import {readBoundedUtf8, type BoundedReadFileSystem, type BoundedUtf8Read} from '../../app/config/bounded-utf8-reader';
 
 const workspaces: string[] = [];
 
@@ -43,6 +43,77 @@ test('short reads match Node decoding for arbitrary source bytes', () => {
     }),
     {numRuns: 60}
   );
+});
+
+test('near-limit short reads stay within both ceilings with one backing buffer', () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom('config' as const, 'keybindings' as const),
+      fc.integer({min: -32, max: 32}),
+      fc.integer({min: 1, max: 257}),
+      (kind, distanceFromLimit, maximumRead) => {
+        const limit = USER_FILE_MAX_BYTES[kind];
+        const source = Buffer.alloc(limit + distanceFromLimit, 97);
+        let position = 0;
+        let largestReadWindow = 0;
+        const backingBuffers = new Set<ArrayBufferLike>();
+        const shortReads: BoundedReadFileSystem = {
+          openSync: () => 7,
+          closeSync: () => {},
+          readSync: (_descriptor, buffer) => {
+            backingBuffers.add(buffer.buffer);
+            largestReadWindow = Math.max(largestReadWindow, buffer.length);
+            const read = Math.min(maximumRead, buffer.length, source.length - position);
+            if (read === 0) return 0;
+            buffer.set(source.subarray(position, position + read));
+            position += read;
+            return read;
+          }
+        };
+
+        const result = readBoundedUtf8('source.json5', kind, shortReads);
+        const expected: BoundedUtf8Read =
+          source.length > limit
+            ? {kind: 'too-large', observedBytes: limit + 1}
+            : {kind: 'text', text: source.toString('utf8'), bytes: source.length};
+
+        expect(result).toEqual(expected);
+        expect(position).toBe(Math.min(source.length, limit + 1));
+        expect(backingBuffers.size).toBe(1);
+        expect([...backingBuffers][0]?.byteLength).toBe(limit + 1);
+        expect(largestReadWindow).toBeLessThanOrEqual(65_536);
+      }
+    ),
+    {numRuns: 40}
+  );
+});
+
+test('one-byte reads retain one bounded allocation near both limits', () => {
+  for (const kind of ['config', 'keybindings'] as const) {
+    const limit = USER_FILE_MAX_BYTES[kind];
+    const source = Buffer.alloc(limit + 1, 97);
+    const backingBuffers = new Set<ArrayBufferLike>();
+    let position = 0;
+    const singleByteReads: BoundedReadFileSystem = {
+      openSync: () => 11,
+      closeSync: () => {},
+      readSync: (_descriptor, buffer) => {
+        backingBuffers.add(buffer.buffer);
+        if (position === source.length) return 0;
+        buffer[0] = source[position] ?? 0;
+        position += 1;
+        return 1;
+      }
+    };
+
+    expect(readBoundedUtf8('source.json5', kind, singleByteReads)).toEqual({
+      kind: 'too-large',
+      observedBytes: limit + 1
+    });
+    expect(position).toBe(limit + 1);
+    expect(backingBuffers.size).toBe(1);
+    expect([...backingBuffers][0]?.byteLength).toBe(limit + 1);
+  }
 });
 
 test('accepts the exact ceiling and reads only one byte beyond it', () => {

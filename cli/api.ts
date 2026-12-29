@@ -24,7 +24,7 @@ import {isNumber, isObject, isString} from '@shared/types/guards';
 import type {JsonValue} from '@shared/types/json';
 import {parseJson5StrictWithSchema, stringifyJson5} from '@shared/config/json5-config';
 import {admitSourceBytes} from '@shared/config/bounded-file-policy';
-import {readBoundedUtf8, type ReadUserFile} from '@shared/config/bounded-utf8-reader';
+import {readBoundedUtf8, utf8ByteCount, type ReadUserFile} from '../app/config/bounded-utf8-reader';
 import {
   type ConfigInspection,
   type ConfigLocations,
@@ -527,7 +527,7 @@ export const createCliApi = (options: CliApiOptions = {}): CliApi => {
 
   const save = (config: JsonValue) => {
     const text = stringifyJson5(config);
-    if (admitSourceBytes(Buffer.byteLength(text, 'utf8'), 'config') === 'too-large') {
+    if (admitSourceBytes(utf8ByteCount(text), 'config') === 'too-large') {
       throw new Error('Plugin edit would exceed the 1 MiB config source byte limit.');
     }
     return context.fsModule.writeFileSync(configPath, text, 'utf8');

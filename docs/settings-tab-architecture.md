@@ -298,3 +298,10 @@ The full list is in ADR 010. The ones that matter when changing this code:
 `rename` is atomic on one file system after `fsync`; Electron preserves IPC
 order; chokidar reports a rename replacement within the debounce; and the
 writer's critical section cannot interleave with other main-process JavaScript.
+
+## User-file byte accounting
+
+Keep filesystem access and Node buffer operations outside `shared/src`. The
+Node adapter in `app/config/bounded-utf8-reader.ts` measures proposed writes
+and reads the original bytes. The shared policy admits a count or refuses it.
+The projection test checks this boundary and the policy copies.

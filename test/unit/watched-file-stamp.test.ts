@@ -181,11 +181,12 @@ describe('settleWatchedFileStamps', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'watched-bounded-'));
     try {
       const filePath = path.join(directory, 'keybindings.json5');
-      fs.writeFileSync(filePath, ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1));
+      const text = ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1);
+      fs.writeFileSync(filePath, text);
       const stat: StatFile = () => reading(2, USER_FILE_MAX_BYTES.keybindings + 1);
       const settled = settleWatchedFileStamps(
         new Map([[filePath, {kind: 'absent'}]]),
-        [{path: filePath, text: '{}\n', kind: 'keybindings'}],
+        [{path: filePath, text, kind: 'keybindings'}],
         undefined,
         stat
       );

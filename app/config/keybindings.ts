@@ -5,6 +5,8 @@
  * writes, no unreadable file is overwritten, import is verbatim) are testable
  * without a filesystem and without any presentation dependency.
  */
+import {admitSourceBytes} from './bounded-file-policy';
+import {utf8ByteCount} from './bounded-utf8-reader';
 import type {configValidationDiagnostic} from '@shared/types/config';
 import {
   activeKeymaps,
@@ -273,6 +275,10 @@ export const createKeybindingsService = (dependencies: {
    * session in a state that disagrees with the file on disk.
    */
   const importKeybindings = ({sourceLabel, text}: KeybindingsImportRequest): KeybindingsImportOutcome => {
+    if (admitSourceBytes(utf8ByteCount(text), 'keybindings') === 'too-large') {
+      report({failure: 'too-large', kind: 'import-failed'});
+      return {kind: 'failed', failure: 'too-large'};
+    }
     const parsed = codec.parse(text, sourceLabel);
     if (parsed.kind === 'invalid') {
       return {diagnostics: parsed.diagnostics, kind: 'invalid'};

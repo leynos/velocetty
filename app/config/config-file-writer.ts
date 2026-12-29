@@ -15,6 +15,7 @@
 
 import JSON5 from 'json5';
 import {admitSourceBytes} from './bounded-file-policy';
+import {utf8ByteCount} from './bounded-utf8-reader';
 
 import {
   asConfigFilePath,
@@ -147,7 +148,7 @@ export const lastPathSegment = (segments: readonly string[]): string => {
  */
 const loadConfigDocument = (source: ConfigDocumentSource): StepOutcome<Json5Document> => {
   const read = source.fileSystem.readText(source.targetPath);
-  if (read.kind === 'too-large' || admitSourceBytes(Buffer.byteLength(read.text, 'utf8'), 'config') === 'too-large') {
+  if (read.kind === 'too-large' || admitSourceBytes(read.bytes, 'config') === 'too-large') {
     return {kind: 'refused', reason: 'source-too-large'};
   }
   const text = json5Document(read.text);
@@ -206,7 +207,7 @@ const attemptWrite = (
   if (edited.kind === 'refused') {
     return attemptRefused(edited.reason, edited.diagnostics);
   }
-  if (admitSourceBytes(Buffer.byteLength(edited.text, 'utf8'), 'config') === 'too-large') {
+  if (admitSourceBytes(utf8ByteCount(edited.text), 'config') === 'too-large') {
     return attemptRefused('source-too-large');
   }
   const durability = writeFileAtomically({

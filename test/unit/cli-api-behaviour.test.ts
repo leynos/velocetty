@@ -1,4 +1,5 @@
 /** @file Covers install, uninstall, and listing branches in CLI plugin APIs. */
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import {expect, test} from 'bun:test';
 import {isObject, isString} from '@shared/types/guards';
 
@@ -208,7 +209,7 @@ const createCliHarness = (options: CliHarnessOptions = {}): CliHarness => {
     readUserFile: (_target, kind) => {
       const text = readConfigContents(state);
       const bytes = Buffer.byteLength(text, 'utf8');
-      const maxBytes = kind === 'config' ? 1_048_576 : 262_144;
+      const maxBytes = USER_FILE_MAX_BYTES[kind];
       return bytes > maxBytes ? {kind: 'too-large', observedBytes: maxBytes + 1} : {kind: 'text', text, bytes};
     },
     gotClient: buildGotClient(state),
@@ -404,7 +405,7 @@ test('exists(), list(), and isInstalled() handle empty or malformed plugin array
 });
 
 test('plugin commands refuse an oversized config without writing', async () => {
-  const oversized = JSON.stringify({plugins: [], localPlugins: []}) + ' '.repeat(1_048_576);
+  const oversized = JSON.stringify({plugins: [], localPlugins: []}) + ' '.repeat(USER_FILE_MAX_BYTES.config);
   const {api, state} = createCliHarness({hasReadFileSyncOverride: true, fsReadFileSyncValue: oversized});
 
   expect(() => api.list()).toThrow('source byte limit');
@@ -641,4 +642,13 @@ test('createCliApi() keeps request and config state isolated per instance', asyn
     plugins: ['plugin-beta', 'plugin-gamma'],
     localPlugins: ['local-beta']
   });
+});
+
+test('a CLI install refuses a serialized edit beyond the config ceiling', async () => {
+  const template = JSON.stringify({config: {padding: ''}, plugins: [], localPlugins: []});
+  const source = template.replace('""', '"' + 'x'.repeat(USER_FILE_MAX_BYTES.config - template.length) + '"');
+  const {api, state} = createCliHarness({hasReadFileSyncOverride: true, fsReadFileSyncValue: source});
+  expect(Buffer.byteLength(source)).toBe(USER_FILE_MAX_BYTES.config);
+  await expect(api.install('plugin-alpha')).rejects.toThrow('would exceed the 1 MiB config source byte limit');
+  expect(state.savedConfigs).toEqual([]);
 });

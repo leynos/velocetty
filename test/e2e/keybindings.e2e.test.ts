@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import {expect} from 'bun:test';
 
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import {E2E_PROBE_SHORTCUT} from '../../app/config/e2e-keymap-probe';
 import {createIsolatedE2EEnvironment} from './electron-e2e-helpers';
 import {
@@ -213,6 +214,46 @@ e2eTest(
         await pressWithoutCommand({app, shortcuts: [E2E_PROBE_SHORTCUT]});
         await pressUntilExecuted({app, command, shortcut: editedShortcut});
         expect(app.count(commandExecutedMarker(command)) - executedBeforeInvalidReload).toBe(1);
+      } finally {
+        await app.stop();
+      }
+    } finally {
+      await environment.cleanup();
+    }
+  },
+  scenarioTimeoutMs
+);
+
+e2eTest(
+  'E2E-KB-6 an oversized keybindings reload keeps the accepted keymap and file bytes',
+  async () => {
+    const environment = await createIsolatedE2EEnvironment();
+    const keybindingsPath = path.join(environment.velocettyConfigDir, 'keybindings.json5');
+    const replacement = `{'window:new': 'ctrl+alt+shift+m'}\n`;
+    const oversized = `${replacement}${' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1 - Buffer.byteLength(replacement))}`;
+    try {
+      await environment.seedFile({
+        configDir: environment.hyperConfigDir,
+        contents: legacyHyperConfig({keymaps: `{'window:new': '${E2E_PROBE_SHORTCUT}'}`}),
+        fileName: 'config.json5'
+      });
+
+      const app = await launchApp(environment);
+      try {
+        await app.waitFor({description: 'the config watcher', matcher: /\[e2e\] config-watcher-ready/});
+        await app.waitFor({
+          description: 'the initially accepted keymap',
+          matcher: probeMarker({shortcut: E2E_PROBE_SHORTCUT, status: 'applied'})
+        });
+
+        await replaceFileAtomically({contents: oversized, filePath: keybindingsPath});
+        await app.waitFor({
+          description: 'the last-known-good keymap after oversized reload',
+          matcher: probeMarker({shortcut: E2E_PROBE_SHORTCUT, status: 'kept'})
+        });
+
+        const fileAfterReload = await fs.readFile(keybindingsPath);
+        expect(fileAfterReload.equals(Buffer.from(oversized))).toBe(true);
       } finally {
         await app.stop();
       }

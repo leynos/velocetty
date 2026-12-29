@@ -1,4 +1,5 @@
 /** @file Verifies oversized user config is neither applied nor overwritten. */
+import * as fsExtra from 'fs-extra';
 import {expect, test} from 'bun:test';
 import {readFileSync, writeFileSync} from 'node:fs';
 
@@ -44,6 +45,32 @@ test('oversized reload retains the accepted config and never acknowledges its by
     expect(refused.config).toEqual(accepted.config);
     expect(refused.writtenFiles).toEqual([]);
     expect(readFileSync(harness.mockPaths.cfgPath, 'utf8')).toBe(oversized);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('a competing config created after the absence check survives bootstrap', async () => {
+  let target = '';
+  const winner = ' '.repeat(USER_FILE_MAX_BYTES.config + 1);
+  const harness = await createConfigImportHarness({
+    fs: {
+      ...fsExtra,
+      existsSync(file) {
+        const exists = fsExtra.existsSync(file);
+        if (file === target && !exists) writeFileSync(target, winner);
+        return exists;
+      }
+    }
+  });
+  try {
+    target = harness.mockPaths.cfgPath;
+    writeFileSync(harness.mockPaths.defaultCfg, sharedDefaultConfigFixture);
+    writeFileSync(harness.mockPaths.defaultPlatformKeyPath(), '{}');
+    writeFileSync(harness.mockPaths.schemaPath, '{}');
+    const result = harness._import('startup');
+    expect(readFileSync(target).equals(Buffer.from(winner))).toBe(true);
+    expect(result.writtenFiles.some((file) => file.kind === 'config')).toBe(false);
   } finally {
     harness.cleanup();
   }

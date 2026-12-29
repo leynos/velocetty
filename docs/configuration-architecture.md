@@ -23,17 +23,18 @@ watcher, and the user interface. The policy is the only part that is formally
 verified, so the untrusted parts stay small enough to test by example and
 property.
 
-| Layer         | Modules                                                                                  | Depends on                     |
-| ------------- | ---------------------------------------------------------------------------------------- | ------------------------------ |
-| Policy        | `app/config/keybindings-policy.ts`                                                       | nothing (pure functions)       |
-| Codec         | `app/config/keybindings-codec.ts`                                                        | `json5`, `zod`                 |
-| Service       | `app/config/keybindings.ts`                                                              | codec, policy, store port      |
-| Importer      | `app/config/import.ts`, `import-keybindings.ts`, `import-report.ts`, `import-sources.ts` | service, legacy config         |
-| Paths         | `app/config/config-tree.ts`, `app/config/paths.ts`                                       | injected filesystem predicates |
-| Store         | `app/config/keybindings-store.ts`                                                        | `node:fs`                      |
-| Watcher       | `app/config/watcher.ts`                                                                  | injected scheduler and handle  |
-| Observability | `config-metrics.ts`, `config-observability.ts`, `config-spans.ts`, `e2e-keymap-probe.ts` | injected sink and clock        |
-| Composition   | `app/config.ts`, `app/config/init.ts`, `app/config/reload-handler.ts`                    | all of the above, Electron     |
+| Layer         | Modules                                                                                  | Depends on                         |
+| ------------- | ---------------------------------------------------------------------------------------- | ---------------------------------- |
+| Policy        | `app/config/keybindings-policy.ts`                                                       | nothing (pure functions)           |
+| Codec         | `app/config/keybindings-codec.ts`                                                        | `json5`, `zod`                     |
+| Service       | `app/config/keybindings.ts`                                                              | codec, policy, store port          |
+| Importer      | `app/config/import.ts`, `import-keybindings.ts`, `import-report.ts`, `import-sources.ts` | service, legacy config             |
+| Paths         | `app/config/config-tree.ts`, `app/config/paths.ts`                                       | injected filesystem predicates     |
+| Store         | `app/config/keybindings-store.ts`                                                        | `node:fs`                          |
+| Store         | `app/config/bounded-utf8-reader.ts`                                                      | bounded Node reads and byte counts |
+| Watcher       | `app/config/watcher.ts`                                                                  | injected scheduler and handle      |
+| Observability | `config-metrics.ts`, `config-observability.ts`, `config-spans.ts`, `e2e-keymap-probe.ts` | injected sink and clock            |
+| Composition   | `app/config.ts`, `app/config/init.ts`, `app/config/reload-handler.ts`                    | all of the above, Electron         |
 
 _Table 1: Configuration components._
 
@@ -86,18 +87,19 @@ executable check covers only its finite generated examples.
 
 ### Bounded user-file source bytes
 
-`shared/src/config/bounded-utf8-reader.ts` is the one Node byte reader for user
+`app/config/bounded-utf8-reader.ts` is the one Node byte reader for user
 `config.json5` and `keybindings.json5` paths. The importer, settings writer,
 keybindings store, watcher, and CLI call it through injectable ports.
-`bin/sync-config-runtime.ts` projects the authored shared modules into
+`bin/sync-config-runtime.ts` projects the pure policy and proof modules into
 `app/config` for the standalone Electron application; an exact-source parity
 test guards the projection. The reader opens a handle and reads at most 64 KiB
 per call, stopping after at most one byte beyond the source ceiling. The
 ceilings are 1 MiB for config and 256 KiB for keybindings, measured in UTF-8
-bytes before JSON5 parsing or schema checks. These exceed the shipped config
-template and platform keymaps by two orders of magnitude. A file of exactly the
-limit is admitted; a larger file returns an explicit `too-large` outcome
-without decoding a prefix. The source-byte policy is LemmaScript-verified in
+bytes before JSON5 parsing or schema checks. The shipped config template is
+1,973 bytes. The macOS, Linux and Windows keymap fixtures are 1,552, 1,521 and
+1,408 bytes respectively. A file of exactly the limit is admitted; a larger
+file returns an explicit `too-large` outcome without decoding a prefix. The
+source-byte policy is LemmaScript-verified in
 `shared/src/config/bounded-file-proof.ts`; the Node I/O and UTF-8 decoding
 remain trusted and are exercised against Node's own decoding in property tests.
 

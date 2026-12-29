@@ -1,7 +1,7 @@
 /** @file Project the shared bounded user-file reader into the standalone Electron app. */
 import {readFile, writeFile} from 'node:fs/promises';
 
-const modules = ['bounded-file-proof', 'bounded-file-policy', 'bounded-utf8-reader'];
+const modules = ['bounded-file-proof', 'bounded-file-policy'];
 
 for (const name of modules) {
   const sourcePath = `shared/src/config/${name}.ts`;

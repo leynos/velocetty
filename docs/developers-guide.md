@@ -489,6 +489,15 @@ in `bun test` without Electron, a real clock, or a real filesystem. See
 
 ### Configuration health signals
 
+The config importer, writer, watcher, CLI and keybindings store use the
+`ReadUserFile` port in `app/config/bounded-utf8-reader.ts`. Its Node adapter
+reads chunks of at most 64 KiB and probes one byte beyond the limit.
+`shared/src/config/bounded-file-policy.ts` sets the limits at 1 MiB for
+configuration and 256 KiB for keybindings. A `too-large` result carries no
+text. Count original bytes before decoding and check proposed edits separately
+before writing. Run `bun test --isolate test/unit/*bounded*.test.ts` for
+reader, reload and refusal examples.
+
 Each import attempt emits one attempt line and exactly one bounded record on
 `console.info`. An attempt that throws instead emits its bounded
 `import failure` record on `console.warn`, so a reader filtering for
