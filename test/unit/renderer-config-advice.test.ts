@@ -1,10 +1,12 @@
 /** @file Verify warnings from the decoration delivered to each renderer profile. */
-import {loadRemotePluginsModule} from '../../lib/utils/remote-plugins';
+import {EventEmitter} from 'node:events';
+import {subscribeToConfig} from '../../lib/utils/config-subscription';
+import {deliverProfile, getElectronRemoteApi} from '../../lib/utils/remote-plugins';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {loadConfig, reloadConfig} from '../../lib/actions/config';
 import {initializeRendererConfig} from '../../lib/bootstrap/renderer-bootstrap';
-import {expect, spyOn, test} from 'bun:test';
+import {expect, test} from 'bun:test';
 import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import {createPluginCssAdvice, type CssPlugin, type RendererConfigPreparation} from '../../app/plugin-css-advice';
 import {
@@ -129,21 +131,24 @@ test('delivery replaces inspection for its profile and survives inspection of a 
 });
 
 test('renderer loads and reloads the prepared CSS without reading the cached query', async () => {
-  using warning = spyOn(console, 'warn').mockImplementation(() => {});
+  const warnings: unknown[] = [];
   const base = makeParsedConfig({}).config;
   const delivered: string[] = [];
   const changes = new Set<() => void>();
   let preparations = 0;
   const notices: string[] = [];
-  const command = createRendererConfigCommand((profile) => ({
-    config: {
-      ...base,
-      css: 'delivery-' + ++preparations,
-      bell: 'SOUND',
-      bellSoundURL: preparations === 2 ? null : 'test.wav'
-    },
-    observation: {profile, base, decorations: []}
-  }));
+  const command = createRendererConfigCommand(
+    (profile) => ({
+      config: {
+        ...base,
+        css: 'delivery-' + ++preparations,
+        bell: 'SOUND',
+        bellSoundURL: preparations === 2 ? null : 'test.wav'
+      },
+      observation: {profile, base, decorations: []}
+    }),
+    (details) => warnings.push(details)
+  );
   command.bindRendererConfigObserver(({profile}) => {
     notices.push(profile);
     throw new Error('unavailable notification sink');
@@ -175,13 +180,15 @@ test('renderer loads and reloads the prepared CSS without reading the cached que
       getState: () => ({ui: {bellSound: null}, settingsTab: {isActive: false}})
     }
   });
-  for (const change of changes) change();
-  for (const change of changes) change();
+  const [pluginChange] = changes;
+  pluginChange();
+  pluginChange();
   await new Promise<void>((resolve) => setImmediate(resolve));
   dispose();
+  pluginChange(); // A listener may already have been copied into the current event dispatch.
   expect(changes.size).toBe(0);
   const diagnostic = {operation: 'renderer-config-delivery', category: 'observer-failure'};
-  expect(warning.mock.calls).toEqual(Array.from({length: 3}, () => ['[plugin-css]', diagnostic]));
+  expect(warnings).toEqual([diagnostic, diagnostic, diagnostic]);
   expect(notices).toEqual(['default', 'default', 'default']);
   expect(delivered).toEqual(['load delivery-1', 'reload delivery-2', 'reload delivery-3']);
 });
@@ -293,10 +300,15 @@ test('renderer preparation binds once and reports the same decoration it returns
   const config = {...base, css: '.tab_tab{}'};
   const observations: RendererConfigPreparation[] = [];
   const decorations = [{name: 'theme', before: base, after: config}];
-  const {deliverRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => ({
-    config,
-    observation: {profile, base, decorations}
-  }));
+  const {deliverRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand(
+    (profile) => ({
+      config,
+      observation: {profile, base, decorations}
+    }),
+    () => {
+      throw new Error('Unexpected diagnostic');
+    }
+  );
   expect(() => deliverRendererConfig('default')).toThrow('Renderer config observer is not bound');
   bindRendererConfigObserver((value) => observations.push(value));
   expect(() => bindRendererConfigObserver(() => {})).toThrow('Renderer config observer already bound');
@@ -307,22 +319,16 @@ test('renderer preparation binds once and reports the same decoration it returns
 
 const remoteStub = () => null;
 
-test('the remote module must expose the renderer delivery command', () => {
+test('the running app owns the delivery command and receives the requested profile', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  const partial = {
-    getLoadedPluginVersions: remoteStub,
-    getPaths: remoteStub,
-    getBasePaths: remoteStub,
-    getDeprecatedConfig: remoteStub,
-    getDecoratedConfig: remoteStub,
-    getDecoratedKeymaps: remoteStub
-  };
-  const remote = {getGlobal: remoteStub, getCurrentWindow: remoteStub, require: () => partial};
+  const plugins = {};
+  const remote = {app: {plugins}, getGlobal: remoteStub, getCurrentWindow: remoteStub, require: remoteStub};
   try {
     Object.defineProperty(globalThis, 'window', {configurable: true, value: {require: () => remote}});
-    expect(() => loadRemotePluginsModule()).toThrow('Unable to resolve main-process plugins module');
-    Object.assign(partial, {deliverRendererConfig: remoteStub});
-    expect(Object.is(loadRemotePluginsModule(), partial)).toBe(true);
+    expect(() => deliverProfile(getElectronRemoteApi(), 'work')).toThrow('Renderer delivery command unavailable');
+    const config = makeParsedConfig({}).config;
+    Object.assign(plugins, {deliverRendererConfig: (profile: string) => ({...config, css: profile})});
+    expect(deliverProfile(getElectronRemoteApi(), 'work').css).toBe('work');
   } finally {
     if (original) Object.defineProperty(globalThis, 'window', original);
     else Reflect.deleteProperty(globalThis, 'window');
@@ -361,4 +367,18 @@ test('delivery metrics count the published hooks and failures without including 
     {trigger: 'renderer', runs: 1, failures: 0, retiredHooks: 1, durationMs: 1},
     {trigger: 'renderer', runs: 2, failures: 1, retiredHooks: 1, durationMs: 1}
   ]);
+});
+
+test('disposing a renderer removes both event listeners while other subscriptions stay live', () => {
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Electron IPC uses EventEmitter listener semantics.
+  const ipc = new EventEmitter();
+  const calls: string[] = [];
+  const dispose = subscribeToConfig(ipc, () => calls.push('disposed'));
+  const stop = subscribeToConfig(ipc, () => calls.push('live'));
+  for (const event of ['config change', 'plugins change']) ipc.emit(event);
+  dispose();
+  for (const event of ['plugins change', 'config change']) ipc.emit(event);
+  expect(calls).toEqual(['disposed', 'live', 'disposed', 'live', 'live', 'live']);
+  stop();
+  expect(ipc.eventNames()).toEqual([]);
 });

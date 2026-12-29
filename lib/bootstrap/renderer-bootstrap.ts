@@ -499,6 +499,7 @@ export const initializeRendererConfig = ({
   store: Pick<StoreLike, 'getState'> & {dispatch(action: ReturnType<BootstrapActionModules['loadConfig']>): void};
 }): (() => void) => {
   let activeBellSoundRequest = 0;
+  let disposed = false;
 
   const fetchFileData = (configData: configOptions) => {
     const requestId = activeBellSoundRequest;
@@ -528,6 +529,7 @@ export const initializeRendererConfig = ({
 
   const unsubscribe =
     config.subscribe(() => {
+      if (disposed) return;
       // Every delivery supersedes pending audio, including a switch to silence.
       activeBellSoundRequest += 1;
       const currentUi = store.getState().ui;
@@ -548,6 +550,7 @@ export const initializeRendererConfig = ({
     }) ?? (() => {});
 
   return () => {
+    disposed = true;
     activeBellSoundRequest += 1;
     unsubscribe();
   };

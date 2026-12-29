@@ -4,7 +4,9 @@ declare global {
   namespace Electron {
     interface App {
       config: typeof import('../app/config');
-      plugins: typeof import('../app/plugins');
+      plugins: typeof import('../app/plugins') & {
+        deliverRendererConfig(profile: string): import('@shared/types/config').configOptions;
+      };
       getWindows: () => Set<BrowserWindow>;
       getLastFocusedWindow: () => BrowserWindow | null;
       windowCallback?: (win: BrowserWindow) => void;

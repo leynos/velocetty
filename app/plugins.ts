@@ -21,7 +21,7 @@ import {createPluginSettingsPersistence} from './runtime/plugin-settings-persist
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
-import {createRemoteCssBinding, createRendererConfigCommand} from './plugin-css-composition';
+import {createRemoteCssBinding} from './plugin-css-composition';
 import type {CssDecorationSnapshot, PluginCssPorts, RuntimeCssDecoration} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import {createPluginLoader} from './plugins-load';
@@ -586,8 +586,8 @@ export const getDecoratedConfig = (profile: string) => {
   return config.htermConfigTranslate(fixedConfig);
 };
 
-/** Example: deliverRendererConfig('default') reports only the CSS actually delivered to a renderer. */
-export const {deliverRendererConfig, bindRendererConfigObserver} = createRendererConfigCommand((profile) => {
+/** Example: prepareRendererConfig('default') captures the same decoration it returns. */
+export function prepareRendererConfig(profile: string) {
   const decorations: RuntimeCssDecoration[] = [];
   let base: CssDecorationSnapshot | undefined;
   const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) => {
@@ -599,7 +599,7 @@ export const {deliverRendererConfig, bindRendererConfigObserver} = createRendere
   const prepared = config.htermConfigTranslate(fixedConfig);
   if (!base) throw new Error('Renderer config preparation did not capture its profile');
   return {config: prepared, observation: {profile, base, decorations}};
-});
+}
 
 export const getDecoratedKeymaps = () => {
   const baseKeymaps = config.getKeymaps();

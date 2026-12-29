@@ -124,7 +124,10 @@ type PreparedConfig = Readonly<{config: configOptions; observation: RendererConf
  * configuration. Intermediate CSS from individual decorators stays local.
  * Example: bindRendererConfigObserver(report) before deliverRendererConfig('default').
  */
-export function createRendererConfigCommand(prepare: (profile: string) => PreparedConfig) {
+export function createRendererConfigCommand(
+  prepare: (profile: string) => PreparedConfig,
+  reportFailure: (details: {operation: 'renderer-config-delivery'; category: 'observer-failure'}) => void
+) {
   let publish: ConfigObserver | undefined;
   return {
     bindRendererConfigObserver(observer: ConfigObserver) {
@@ -134,7 +137,7 @@ export function createRendererConfigCommand(prepare: (profile: string) => Prepar
           observer(observation);
         } catch {
           // Even reading properties of a thrown plug-in value can throw or disclose private text.
-          console.warn('[plugin-css]', {operation: 'renderer-config-delivery', category: 'observer-failure'});
+          reportFailure({operation: 'renderer-config-delivery', category: 'observer-failure'});
         }
       };
     },

@@ -3,7 +3,6 @@ import path from 'node:path';
 
 import type * as ElectronRemote from '@electron/remote';
 import type {IpcCommands} from '@shared/types/common';
-import type {configOptions} from '@shared/types/config';
 import {isFunction, isObject, isString} from '@shared/types/guards';
 export type {VelocettyRuntimeGlobals} from '../../typings/runtime-globals';
 
@@ -15,9 +14,9 @@ export type RemotePluginsModule = Pick<
   | 'getDeprecatedConfig'
   | 'getDecoratedConfig'
   | 'getDecoratedKeymaps'
-> & {deliverRendererConfig(profile: string): configOptions};
+>;
 
-type ElectronRemoteApi = Pick<typeof ElectronRemote, 'getCurrentWindow' | 'getGlobal' | 'require'>;
+type ElectronRemoteApi = Pick<typeof ElectronRemote, 'getCurrentWindow' | 'getGlobal' | 'require' | 'app'>;
 type RuntimeGlobalScope = Omit<typeof globalThis, 'window'> & {window?: Window};
 const isRemoteMethodCandidate = (candidate: unknown): candidate is Partial<RemotePluginsModule> =>
   isObject(candidate) && !Array.isArray(candidate);
@@ -47,6 +46,16 @@ export const getElectronRemoteApi = (): ElectronRemoteApi => {
   return remote;
 };
 
+/**
+ * Resolve the command owned by the running application, not a second module instance.
+ * Example: deliverProfile(getElectronRemoteApi(), 'work') returns the decorated work profile.
+ */
+export function deliverProfile(remote: ElectronRemoteApi, profile: string) {
+  const plugins = remote.app.plugins;
+  if (!isFunction(plugins.deliverRendererConfig)) throw new TypeError('Renderer delivery command unavailable');
+  return plugins.deliverRendererConfig(profile);
+}
+
 const hasMethods = (candidate: unknown, methods: readonly (keyof RemotePluginsModule)[]) =>
   isRemoteMethodCandidate(candidate) && methods.every((method) => isFunction(candidate[method]));
 
@@ -57,7 +66,6 @@ const isRemotePluginsModule = (candidate: unknown): candidate is RemotePluginsMo
     'getBasePaths',
     'getDeprecatedConfig',
     'getDecoratedConfig',
-    'deliverRendererConfig',
     'getDecoratedKeymaps'
   ]);
 

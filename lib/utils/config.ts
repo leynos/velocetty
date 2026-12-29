@@ -1,8 +1,9 @@
 /** @file Exposes renderer access to decorated config and config-change events. */
 // TODO: Should be updates to new async API https://medium.com/@nornagon/electrons-remote-module-considered-harmful-70d69500f31
 
+import {subscribeToConfig} from './config-subscription';
 import {ipcRenderer} from './ipc';
-import {getElectronRemoteApi, loadRemotePluginsModule} from './remote-plugins';
+import {deliverProfile, getElectronRemoteApi, loadRemotePluginsModule} from './remote-plugins';
 
 let plugins: ReturnType<typeof loadRemotePluginsModule> | undefined;
 const getPlugins = () => {
@@ -13,9 +14,7 @@ const getPlugins = () => {
 const getProfileName = () => getElectronRemoteApi().getCurrentWindow().profileName;
 
 Object.defineProperty(globalThis, 'profileName', {
-  get() {
-    return getProfileName();
-  },
+  get: getProfileName,
   set() {
     throw new Error('profileName is readonly');
   }
@@ -27,13 +26,10 @@ export function getConfig() {
 
 /** Example: deliverRendererConfig() reports CSS from the config the renderer receives. */
 export function deliverRendererConfig() {
-  return getPlugins().deliverRendererConfig(globalThis.profileName);
+  const remote = getElectronRemoteApi();
+  return deliverProfile(remote, remote.getCurrentWindow().profileName);
 }
 
-export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
-  ipcRenderer.on('config change', fn);
-  ipcRenderer.on('plugins change', fn);
-  return () => {
-    ipcRenderer.removeListener('config change', fn);
-  };
+export function subscribe(fn: Parameters<typeof subscribeToConfig>[1]) {
+  return subscribeToConfig(ipcRenderer, fn);
 }

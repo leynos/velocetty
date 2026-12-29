@@ -106,6 +106,38 @@ test.serial('a later bundled-file read fault cannot change the decorated colours
   }
 });
 
+test.serial('CSS inspection keeps each named profile paired with its config once', async () => {
+  const harness = await createWatchHarness();
+  try {
+    const parsed = makeParsedConfig({});
+    harness.setConfig({
+      ...parsed,
+      config: {
+        ...parsed.config,
+        defaultProfile: 'default',
+        profiles: [
+          {name: 'default', config: {css: '.default{}'}},
+          {name: 'other', config: {css: '.other{}'}}
+        ]
+      }
+    });
+    harness.configModule.setup();
+    const ports = createPluginCssPorts({
+      config: harness.configModule,
+      getModules: () => [],
+      notify: () => {},
+      onPluginChange: () => {}
+    });
+
+    expect(ports.getProfileConfigs().map(({name, config}) => [name, config.css])).toEqual([
+      ['default', '.default{}'],
+      ['other', '.other{}']
+    ]);
+  } finally {
+    mock.restore();
+  }
+});
+
 test.serial('a decorator that edits a nested setting in place cannot change the applied configuration', async () => {
   const harness = await createWatchHarness();
   try {

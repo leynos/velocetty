@@ -114,13 +114,12 @@ After this change, a user or maintainer can observe the following:
   their respective issues and milestones. Require a further whole-plan
   assessment on #443 before marking it ready. The waiver for roadmap 9.2.4
   removes only the ordering constraint. All proof obligations remain.
-- Scope: if #431 needs more than 45 counted files, #443 needs more than 32
+- Scope: if #431 needs more than 45 counted files, #443 needs more than 36
   counted files (approved 29 December 2026), any other PR needs more than 25
-  counted files, or the six issues together need more than 100 files or 5,000
-  net lines of code and other documentation, as agreed with the maintainer on
-  28 December 2026, stop and escalate. This ExecPlan file, `bun.lock`, generated
-  `*.dfy.gen` files, and a regenerated `typos.toml` are excluded from both
-  counts.
+  counted files, or the six issues together need more than 100 files or 5,300
+  net lines of code and other documentation, stop and escalate. This ExecPlan
+  file, `bun.lock`, generated `*.dfy.gen` files, and a regenerated `typos.toml`
+  are excluded from both counts.
 - Interface: the only pre-authorized interface changes are the new modules
   under `app/config/custom-css/`, an additional optional `retiredHooks` field
   on the `getDeprecatedConfig` record (`shared/src/types/common.ts:192`,
@@ -1433,14 +1432,21 @@ export const detectCspViolations: (output: string) => string[];
 export const detectSpawnCspViolations: (tracker: {getDiagnosticOutput(): string}) => string[];
 ```
 
-In `app/plugin-css-composition.ts`, `createRendererConfigCommand(prepare)`
-accepts a function from profile name to `PreparedConfig`. Bind its
+In `app/plugin-css-composition.ts`, the factory
+`createRendererConfigCommand(prepare, reportFailure)` accepts a function from
+profile name to `PreparedConfig` and a bounded diagnostic sink. Bind its
 `bindRendererConfigObserver(observer)` once before calling
 `deliverRendererConfig(profile)`. A second binding or delivery before binding
 throws. Observer failures produce a bounded diagnostic and delivery still
 returns the decorated configuration.
 
 ## Revision note
+
+- On 29 December 2026 the maintainer approved 36 counted files on #443 and
+  5,300 net lines across the six issues for the delivery command, diagnostics
+  and regression tests. The 100-file total and all proof obligations remain.
+  The composition root supplies the command through the running application's
+  plug-in adapter. The renderer passes the current window profile explicitly.
 
 - 2026-12-29: reconciled EP-M5 with the inherited Proofs workflow, pinned
   tools and selector comments. Corrected the console marker and CSP detector

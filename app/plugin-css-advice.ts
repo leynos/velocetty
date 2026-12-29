@@ -188,6 +188,8 @@ function createDelivery(reporter: ReturnType<typeof createCustomCssAdvisoryRepor
 /** Example: read() reports pending, then returns a fresh snapshot after inspect(ports). */
 export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCssAdvisoryReporter>) {
   const {read, publish} = createDelivery(reporter);
+  // Inspection and delivery share one lifetime. Prune removed profiles before
+  // merging each snapshot so a later reload cannot revive stale observations.
   let inspection: ProfileInspections = new Map();
   const profiles = new Map<string, ProfileHooks>();
   function inspect(ports: PluginCssInspectionPorts): PluginCssInspectionResult {
