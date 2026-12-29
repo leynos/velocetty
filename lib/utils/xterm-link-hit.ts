@@ -70,14 +70,16 @@ const hasProviderFields = (candidate: unknown, requiredFields: readonly string[]
   return requiredFields.every((field) => Object.hasOwn(candidate, field));
 };
 
+const isWebProvider = (candidate: unknown): candidate is Provider =>
+  hasProviderFields(candidate, ['kind']) && 'kind' in candidate && candidate.kind === 'velocetty-web';
+
 const linkProviders = (candidate: unknown): LinkProviders | null => {
   if (!Array.isArray(candidate) || candidate.length !== 2) return null;
   const [osc, web] = candidate;
   // These fields and order are the pinned 5.3.0 OscLinkProvider and the
   // application provider registered by TerminalWebLinks.
   if (!hasProviderFields(osc, ['_bufferService', '_optionsService', '_oscLinkService'])) return null;
-  if (!hasProviderFields(web, ['kind'])) return null;
-  if (!('kind' in web) || web.kind !== 'velocetty-web') return null;
+  if (!isWebProvider(web)) return null;
   return {namedAnchor: osc, detectedUrl: web};
 };
 

@@ -1,5 +1,5 @@
 /** @file Exercises link activation and context actions through Electron. */
-import {hoverTerminalLink} from './hover-terminal-link';
+import {hoverTerminalLink, waitForLinkLayout} from './hover-terminal-link';
 import {createRequire} from 'node:module';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
@@ -88,7 +88,7 @@ const writeTerminalLink = (
         const terminal = terminalChain.map((node) => node.stateNode?.term).find((candidate) => candidate !== undefined);
         if (!terminal) throw new Error('Missing mounted xterm instance');
         if (selectOther) {
-          await new Promise<void>((resolve) => terminal.write('\r\nunrelated', resolve));
+          await new Promise<void>((resolve) => terminal.write('\u001B[?1049l\r\nunrelated', resolve));
         }
         const buffer = terminal.buffer.active;
         const previousRow = buffer.baseY + buffer.cursorY;
@@ -119,7 +119,9 @@ const assertTerminalActions = async (app: ElectronApplication, page: Page, windo
   await app.evaluate(() => {
     process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy URL';
   });
-  const plainPointer = await writeTerminalLink(page, destination);
+  await waitForLinkLayout(page);
+  // Put synthetic links in the alternate buffer, clear of the shell prompt.
+  const plainPointer = await writeTerminalLink(page, `\u001B[?1049h\u001B[2J\u001B[3;1H${destination}`);
   await page.mouse.click(plainPointer.x, plainPointer.y, {button: 'right'});
   await waitForCondition(
     async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === destination,

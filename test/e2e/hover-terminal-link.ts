@@ -24,3 +24,26 @@ export async function hoverTerminalLink(page: Page, {x, y, away}: {x: number; y:
     'Could not resolve terminal link under pointer'
   );
 }
+
+/** Example: await waitForLinkLayout(page) before measuring a terminal cell. */
+export async function waitForLinkLayout(page: Page) {
+  await page
+    .locator('.xterm-screen')
+    .first()
+    .evaluate(async (element) => {
+      // Wait out the initial fit so xterm does not invalidate the hovered link
+      // between pointer down and pointer up. Keep the cursor off the link row.
+      await document.fonts.ready;
+      await new Promise<void>((resolve) => {
+        let timer: ReturnType<typeof globalThis.setTimeout>;
+        const observer = new ResizeObserver(() => {
+          globalThis.clearTimeout(timer);
+          timer = globalThis.setTimeout(() => {
+            observer.disconnect();
+            requestAnimationFrame(() => resolve());
+          }, 500);
+        });
+        observer.observe(element);
+      });
+    });
+}

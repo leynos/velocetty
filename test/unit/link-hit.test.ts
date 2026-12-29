@@ -321,6 +321,26 @@ test('plain destinations retain literal apostrophes in paths and queries', async
   expect(resolve(await createRealWrappedTerminal(url))).toEqual({kind: 'hit', target: {kind: 'plain', url}});
 });
 
+test('plain destinations exclude surrounding sentence and shell delimiters', async () => {
+  const cases = [
+    ["['https://example.org/a'b'].", "https://example.org/a'b"],
+    ["https://example.org/ends'", "https://example.org/ends'"],
+    ['See (https://example.org/docs).', 'https://example.org/docs'],
+    ["curl 'https://example.org/a(b)'", 'https://example.org/a(b)'],
+    ["curl 'https://example.org/a'b?q=c'd'", "https://example.org/a'b?q=c'd"],
+    ['https://example.org/a(b)).', 'https://example.org/a(b)']
+  ] as const;
+
+  for (const [row, expected] of cases) {
+    const terminal = await createRealWrappedTerminal(row, 13);
+    const buffer = terminal.buffer.active;
+    const links = detectedWebLinks(terminal, buffer.baseY + buffer.cursorY + 1, () => {});
+    expect(links.map((detected) => detected.text)).toEqual([expected]);
+    const range = links.at(0)?.range;
+    expect(range && rangeCharacters(buffer, range, terminal.cols)).toBe(expected);
+  }
+});
+
 test('both cells of a final wide glyph belong to the plain link', async () => {
   const prefix = 'https://example.org/';
   const url = prefix + '界';
@@ -353,8 +373,8 @@ test('detected ranges reproduce only the plain URL across generated wraps', asyn
       fc.stringMatching(/^[a-zA-Z0-9]{1,10}$/),
       async (cols, offset, part) => {
         const plain = `https://example.org/${part}界`;
-        const prefix = labelled(destination, 'https://hidden.org/') + ' ' + 'x'.repeat(offset) + ' ';
-        const terminal = await createRealWrappedTerminal(prefix + plain, cols);
+        const prefix = `${labelled(destination, 'https://hidden.org/')} ${'x'.repeat(offset)} `;
+        const terminal = await createRealWrappedTerminal(`${prefix}(${plain}).`, cols);
         const buffer = terminal.buffer.active;
         const links = detectedWebLinks(terminal, buffer.baseY + buffer.cursorY + 1, () => {});
         expect(links.map((link) => link.text)).toEqual([plain]);

@@ -174,51 +174,26 @@ test('right-click over a link bypasses Quick Edit even when the selection is emp
     expect(pane.term.paste).not.toHaveBeenCalled();
   }));
 
-test('macOS Control-click on a resolved terminal link stops propagation and preserves selection', () =>
-  withTermTestHarness(({createTermInstance}) => {
-    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('control-click-link'), true);
-    const {event} = linkScreen(pane, {type: 'mousedown', button: 0, ctrlKey: true});
-    const selectionBefore = pane.term.getSelection();
-    const propagation = propagationFor(event);
+for (const {scenario, options, shouldStop} of [
+  {scenario: 'a resolved link', options: {}, shouldStop: true},
+  {scenario: 'a mouse-tracked terminal', options: {mouseTrackingMode: 'x10'}, shouldStop: false},
+  {scenario: 'a cell without a link', options: {hasLink: false}, shouldStop: false}
+] as const) {
+  test(`macOS Control-click preserves selection on ${scenario} (stop propagation: ${shouldStop})`, () =>
+    withTermTestHarness(({createTermInstance}) => {
+      const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('control-click'), true);
+      const {event} = linkScreen(pane, {type: 'mousedown', button: 0, ctrlKey: true, ...options});
+      const selectionBefore = pane.term.getSelection();
+      const propagation = propagationFor(event);
 
-    withPlatform('darwin', () =>
-      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
-    );
+      withPlatform('darwin', () =>
+        pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
+      );
 
-    expect(propagation.wasStopped()).toBe(true);
-    expect(pane.term.getSelection()).toBe(selectionBefore);
-  }));
-
-test('macOS Control-click leaves mouse-tracked terminals to xterm', () =>
-  withTermTestHarness(({createTermInstance}) => {
-    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('tracked-control-click'), true);
-    const {event} = linkScreen(pane, {
-      type: 'mousedown',
-      button: 0,
-      ctrlKey: true,
-      mouseTrackingMode: 'x10'
-    });
-    const propagation = propagationFor(event);
-
-    withPlatform('darwin', () =>
-      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
-    );
-
-    expect(propagation.wasStopped()).toBe(false);
-  }));
-
-test('macOS Control-click without a link leaves xterm selection handling alone', () =>
-  withTermTestHarness(({createTermInstance}) => {
-    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('empty-control-click'), true);
-    const {event} = linkScreen(pane, {type: 'mousedown', button: 0, ctrlKey: true, hasLink: false});
-    const propagation = propagationFor(event);
-
-    withPlatform('darwin', () =>
-      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
-    );
-
-    expect(propagation.wasStopped()).toBe(false);
-  }));
+      expect(propagation.wasStopped()).toBe(shouldStop);
+      expect(pane.term.getSelection()).toBe(selectionBefore);
+    }));
+}
 
 test('the terminal context-menu capture forwards a resolved link target', () =>
   withTermTestHarness(({createTermInstance}) => {

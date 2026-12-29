@@ -1,5 +1,5 @@
 /** @file Check popup denial and activated OSC 8 links in an isolated packaged application. */
-import {hoverTerminalLink} from './hover-terminal-link';
+import {hoverTerminalLink, waitForLinkLayout} from './hover-terminal-link';
 import {expect, test} from 'bun:test';
 import {_electron, type ElectronApplication, type Page} from 'playwright';
 import type {Terminal} from 'xterm';
@@ -33,25 +33,7 @@ async function checkPopups(app: ElectronApplication, page: Page) {
 }
 
 async function mountLink(page: Page) {
-  await page
-    .locator('.xterm-screen')
-    .first()
-    .evaluate(async (element) => {
-      // Wait out the initial fit so xterm does not invalidate the hovered link
-      // between pointer down and pointer up. Keep the cursor off the link row.
-      await document.fonts.ready;
-      await new Promise<void>((resolve) => {
-        let timer: ReturnType<typeof globalThis.setTimeout>;
-        const observer = new ResizeObserver(() => {
-          globalThis.clearTimeout(timer);
-          timer = globalThis.setTimeout(() => {
-            observer.disconnect();
-            requestAnimationFrame(() => resolve());
-          }, 500);
-        });
-        observer.observe(element);
-      });
-    });
+  await waitForLinkLayout(page);
   await capture.install(page);
   return page.evaluate(async () => {
     // SAFETY: The mounted terminal returned by the existing restore probe is xterm's public instance.
