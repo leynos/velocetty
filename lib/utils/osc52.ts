@@ -1,86 +1,279 @@
-/** @file Pane-scoped OSC 52 clipboard policy. No clipboard payload enters diagnostics. */
+/**
+ * @file Apply the per-pane OSC 52 clipboard policy.
+ * `paneClipboard` checks mode, activity and lifetime around protocol work;
+ * `promptLimiter` owns the shared consent cooldown and overlap guard. Narrow
+ * ports are composed here and wired by `lib/components/term.tsx`. Protocol
+ * parsing and bounded UTF-8/base64 conversion live in `osc52-protocol.ts`,
+ * while the consent port is implemented by `osc52-prompt.ts`. No clipboard
+ * payload is included in failure reports.
+ */
+import {
+  decode,
+  encode,
+  parseRequest,
+  type ClipboardFailure,
+  type ClipboardRequest,
+  type ClipboardResult
+} from './osc52-protocol';
+
+export type {ClipboardFailure, ClipboardRequest, ClipboardResult} from './osc52-protocol';
+
 export type ClipboardMode = 'off' | 'write' | 'ask';
-export type ClipboardPorts = Readonly<{
-  mode: () => ClipboardMode;
-  confirmRead: (signal: AbortSignal) => Promise<boolean>;
-  read: () => Promise<string>;
-  write: (text: string) => Promise<void>;
-  reply: (data: string) => void;
-  now: () => number;
-}>;
-const maxBytes = 65_536;
-const maxEncoded = Math.ceil(maxBytes / 3) * 4;
 
-type ClipboardRequest = Readonly<{selector: '' | 'c'; payload: string}>;
+/** Reads the current mode for the pane that received the protocol request. */
+export type ClipboardModePort = Readonly<{mode: () => Promise<ClipboardMode>}>;
 
-function decode({payload}: ClipboardRequest) {
-  if (!payload || payload.length > maxEncoded) return;
-  const binary = atob(payload);
-  if (binary.length > maxBytes || btoa(binary) !== payload) return;
-  return new TextDecoder('utf-8', {fatal: true}).decode(
-    Uint8Array.from(binary, (character) => character.codePointAt(0) ?? 0)
-  );
+/** Presents one explicit consent request. */
+export type ClipboardConsentPort = Readonly<{confirmRead: (signal: AbortSignal) => Promise<boolean>}>;
+
+/** Supplies monotonic time to the shared prompt limiter. */
+export type ClipboardClockPort = Readonly<{now: () => number}>;
+
+/** Reports whether the requesting pane may still act. */
+export type ClipboardActivityPort = Readonly<{isActive?: () => boolean}>;
+
+/** Reports only fixed, payload-free clipboard failure codes. */
+export type ClipboardReporterPort = Readonly<{report?: (reason: ClipboardFailure) => void}>;
+
+/** Reads host clipboard text after the pane has been approved. */
+export type ClipboardReadPort = Readonly<{read: () => Promise<string>}>;
+
+/** Writes decoded terminal text to the host clipboard. */
+export type ClipboardWritePort = Readonly<{write: (text: string) => Promise<void>}>;
+
+/** Sends a private OSC response to the requesting pane. */
+export type ClipboardReplyPort = Readonly<{reply: (data: string) => void}>;
+
+/** Ports composed at the pane boundary; policy helpers accept narrower subsets. */
+export type ClipboardPorts = ClipboardModePort &
+  ClipboardConsentPort &
+  ClipboardClockPort &
+  ClipboardActivityPort &
+  ClipboardReporterPort &
+  ClipboardReadPort &
+  ClipboardWritePort &
+  ClipboardReplyPort;
+
+type PromptLimiterPorts = ClipboardConsentPort & ClipboardClockPort & ClipboardActivityPort & ClipboardReporterPort;
+type PromptLimiter = (ports: PromptLimiterPorts, signal: AbortSignal) => Promise<boolean>;
+type CooldownState = {nextAllowedAt: number; isPending: boolean};
+type PromptDecision = Readonly<{accepted: boolean; failed: boolean}>;
+
+const cooldownMs = 10_000;
+
+function reportFailure(ports: Pick<ClipboardPorts, 'report'>, reason: ClipboardFailure): void {
+  try {
+    ports.report?.(reason);
+  } catch {
+    // Diagnostics must not interrupt a clipboard permission decision.
+  }
 }
 
-function encode(text: string) {
-  if (text.length > maxBytes) return;
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length > maxBytes) return;
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCodePoint(byte);
-  return btoa(binary);
+function isPaneActive(ports: Pick<ClipboardPorts, 'isActive' | 'report'>): boolean {
+  if (!ports.isActive) return true;
+  try {
+    if (ports.isActive()) return true;
+    reportFailure(ports, 'pane-inactive');
+  } catch {
+    reportFailure(ports, 'port-failure');
+  }
+  return false;
 }
 
-/** Share the prompt limit across panes. Example: a second prompt within ten seconds is dropped. */
-export function promptLimiter() {
-  let next = -Infinity;
-  return (now: number) => {
-    if (now < next) return false;
-    next = now + 10_000;
-    return true;
-  };
+function isDisposed(signal: AbortSignal, ports: Pick<ClipboardPorts, 'report'>): boolean {
+  if (!signal.aborted) return false;
+  reportFailure(ports, 'pane-disposed');
+  return true;
+}
+
+function isClipboardMode(value: unknown): value is ClipboardMode {
+  return value === 'off' || value === 'write' || value === 'ask';
+}
+
+async function readMode(ports: Pick<ClipboardPorts, 'mode' | 'report'>): Promise<ClipboardMode | undefined> {
+  try {
+    const value: unknown = await ports.mode();
+    if (isClipboardMode(value)) return value;
+    reportFailure(ports, 'mode-denied');
+  } catch {
+    reportFailure(ports, 'port-failure');
+  }
+}
+
+/** A pure cooldown check; only an explicit accepted prompt records a new window. */
+function canPrompt(state: CooldownState, now: number): boolean {
+  return !state.isPending && now >= state.nextAllowedAt;
+}
+
+/** Records the next eligible prompt after the current decision has closed. */
+function recordPrompt(state: CooldownState, now: number): void {
+  state.nextAllowedAt = now + cooldownMs;
+}
+
+function readClock(ports: ClipboardClockPort & ClipboardReporterPort): number | undefined {
+  try {
+    return ports.now();
+  } catch {
+    reportFailure(ports, 'port-failure');
+    return undefined;
+  }
+}
+
+async function presentPrompt(
+  state: CooldownState,
+  ports: PromptLimiterPorts,
+  signal: AbortSignal
+): Promise<PromptDecision> {
+  state.isPending = true;
+  let accepted = false;
+  let failed = false;
+  try {
+    accepted = await ports.confirmRead(signal);
+  } catch {
+    failed = true;
+    reportFailure(ports, 'port-failure');
+  } finally {
+    state.isPending = false;
+    if (!signal.aborted && isPaneActive(ports)) {
+      const completedAt = readClock(ports);
+      if (completedAt !== undefined) recordPrompt(state, completedAt);
+    }
+  }
+  return {accepted, failed};
+}
+
+function canBeginPrompt(state: CooldownState, ports: PromptLimiterPorts, signal: AbortSignal): boolean {
+  if (isDisposed(signal, ports) || !isPaneActive(ports)) return false;
+  const now = readClock(ports);
+  if (now === undefined) return false;
+  if (canPrompt(state, now)) return true;
+  reportFailure(ports, 'prompt-rate-limited');
+  return false;
+}
+
+function finishDecision(decision: PromptDecision, ports: PromptLimiterPorts, signal: AbortSignal): boolean {
+  if (isDisposed(signal, ports) || !isPaneActive(ports)) return false;
+  if (!decision.accepted && !decision.failed) reportFailure(ports, 'prompt-refused');
+  return decision.accepted;
+}
+
+async function runPromptLimiter(
+  state: CooldownState,
+  ports: PromptLimiterPorts,
+  signal: AbortSignal
+): Promise<boolean> {
+  if (!canBeginPrompt(state, ports, signal)) return false;
+  return finishDecision(await presentPrompt(state, ports, signal), ports, signal);
+}
+
+/** Shares a ten-second prompt cooldown while refusing overlapping pane prompts. */
+export function promptLimiter(): PromptLimiter {
+  const state: CooldownState = {nextAllowedAt: Number.NEGATIVE_INFINITY, isPending: false};
+  return (ports, signal) => runPromptLimiter(state, ports, signal);
+}
+
+async function canContinueQuery(ports: ClipboardPorts, signal: AbortSignal): Promise<boolean> {
+  if (isDisposed(signal, ports) || !isPaneActive(ports)) return false;
+  const mode = await readMode(ports);
+  if (mode === 'ask') return true;
+  if (mode !== undefined) reportFailure(ports, 'mode-denied');
+  return false;
+}
+
+async function canReadClipboard(
+  ports: ClipboardPorts,
+  signal: AbortSignal,
+  allowPrompt: PromptLimiter
+): Promise<boolean> {
+  if (!(await canContinueQuery(ports, signal))) return false;
+  if (!(await allowPrompt(ports, signal))) return false;
+  return canContinueQuery(ports, signal);
+}
+
+async function readEncodedClipboard(
+  ports: ClipboardPorts,
+  signal: AbortSignal
+): Promise<ClipboardResult<string> | undefined> {
+  if (isDisposed(signal, ports) || !isPaneActive(ports)) return;
+  try {
+    return encode(await ports.read());
+  } catch {
+    reportFailure(ports, 'port-failure');
+  }
+}
+
+async function sendReply(
+  ports: ClipboardPorts,
+  signal: AbortSignal,
+  request: ClipboardRequest,
+  encoded: string
+): Promise<void> {
+  if (!(await canContinueQuery(ports, signal))) return;
+  if (isDisposed(signal, ports) || !isPaneActive(ports)) return;
+  try {
+    ports.reply(`\x1B]52;${request.selector};${encoded}\x1B\\`);
+  } catch {
+    reportFailure(ports, 'port-failure');
+  }
 }
 
 async function query(
   ports: ClipboardPorts,
   signal: AbortSignal,
-  allowPrompt: (now: number) => boolean,
-  {selector}: ClipboardRequest
-) {
-  const canRead = () => !signal.aborted && ports.mode() === 'ask';
-  if (!canRead() || !allowPrompt(ports.now())) return;
-  if (!(await ports.confirmRead(signal)) || !canRead()) return;
-  const result = encode(await ports.read());
-  if (result !== undefined && canRead()) ports.reply('\x1B]52;' + selector + ';' + result + '\x1B\\');
+  allowPrompt: PromptLimiter,
+  request: ClipboardRequest
+): Promise<void> {
+  if (!(await canReadClipboard(ports, signal, allowPrompt))) return;
+  const encoded = await readEncodedClipboard(ports, signal);
+  if (encoded === undefined) return;
+  if (!encoded.ok) {
+    reportFailure(ports, encoded.reason);
+    return;
+  }
+  await sendReply(ports, signal, request, encoded.value);
 }
 
-function parseRequest(data: string): ClipboardRequest | undefined {
-  if (data.length > maxEncoded + 2) return;
-  const separator = data.indexOf(';');
-  if (separator !== 0 && !data.startsWith('c;')) return;
-  return {payload: data.slice(separator + 1), selector: separator === 0 ? '' : 'c'};
+async function writeClipboard(ports: ClipboardPorts, signal: AbortSignal, request: ClipboardRequest): Promise<void> {
+  if (isDisposed(signal, ports)) return;
+  const mode = await readMode(ports);
+  if (isDisposed(signal, ports)) return;
+  if (mode !== 'write' && mode !== 'ask') {
+    if (mode !== undefined) reportFailure(ports, 'mode-denied');
+    return;
+  }
+
+  const decoded = decode(request);
+  if (!decoded.ok) {
+    reportFailure(ports, decoded.reason);
+    return;
+  }
+
+  try {
+    if (isDisposed(signal, ports)) return;
+    await ports.write(decoded.value);
+  } catch {
+    reportFailure(ports, 'port-failure');
+  }
 }
 
-const windowLimit = promptLimiter();
-
-/** Example: pass handle to registerOscHandler(52, handle) and dispose on pane teardown. */
-export function paneClipboard(ports: ClipboardPorts, allowPrompt = windowLimit) {
+/** Registers one pane's OSC 52 policy and aborts pending consent on disposal. */
+export function paneClipboard(ports: ClipboardPorts, allowPrompt: PromptLimiter) {
   const lifetime = new AbortController();
   const {signal} = lifetime;
-  async function handle(data: string) {
-    try {
-      const request = parseRequest(data);
-      if (signal.aborted || !request) return true;
-      const {payload} = request;
-      if (payload === '?') await query(ports, signal, allowPrompt, request);
-      else if (ports.mode() === 'write' || ports.mode() === 'ask') {
-        const text = decode(request);
-        if (text !== undefined) await ports.write(text);
-      }
-    } catch {
-      // Bad base64, invalid UTF-8 and clipboard errors all fail closed.
+
+  async function handle(data: string): Promise<boolean> {
+    if (isDisposed(signal, ports)) return true;
+    const parsed = parseRequest(data);
+    if (!parsed.ok) {
+      reportFailure(ports, parsed.reason);
+      return true;
     }
+
+    await (parsed.value.payload === '?'
+      ? query(ports, signal, allowPrompt, parsed.value)
+      : writeClipboard(ports, signal, parsed.value));
     return true;
   }
+
   return {handle, dispose: () => lifetime.abort()};
 }

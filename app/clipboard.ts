@@ -1,7 +1,8 @@
 /** @file Registers privileged clipboard commands used by the renderer. */
-import {clipboard, ipcMain as _ipcMain} from 'electron';
+import {app, BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
+import type {Osc52Mode} from '@shared/types/clipboard';
 import type {IpcMainWithCommands} from '@shared/types/common';
 import {isString} from './utils/runtime-guards';
 
@@ -65,4 +66,33 @@ export const registerClipboardIpcHandlers = () => {
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());
   ipcMain.handle('clipboard.writeText', (_event, text) => clipboard.writeText(text));
+  ipcMain.handle('clipboard.getSessionOsc52Mode', (event, uid) => {
+    try {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      if (!window) return 'off';
+      if (!isString(uid) || uid.length === 0) {
+        return 'off';
+      }
+
+      const session = window.sessions.get(uid);
+      if (!session || !isString(session.profile)) {
+        return 'off';
+      }
+
+      const profileExists = app.config.getConfig().profiles.some((profile) => profile.name === session.profile);
+      if (!profileExists) {
+        return 'off';
+      }
+
+      const mode = app.plugins.getDecoratedConfig(session.profile).osc52;
+      return isOsc52Mode(mode) ? mode : 'off';
+    } catch {
+      // Clipboard access fails closed if a window, session, profile, or plug-in
+      // cannot be resolved while the renderer is asking for permission.
+      return 'off';
+    }
+  });
 };
+
+/** Accepts only values the restricted renderer bridge may return. */
+const isOsc52Mode = (mode: unknown): mode is Osc52Mode => mode === 'off' || mode === 'write' || mode === 'ask';

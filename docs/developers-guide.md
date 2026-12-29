@@ -150,6 +150,15 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
   in `lib/transport/ipc-schemas.ts`. When adding a new `IpcCommands` entry, add
   a corresponding schema to the registry so responses are validated before
   reaching application code.
+- A restricted renderer bridge exposes narrow operations rather than the
+  complete profile configuration. For OSC 52, renderer code requests
+  `clipboard.getSessionOsc52Mode(uid)`, which returns only `'off'`, `'write'`,
+  or `'ask'`. The main process resolves the profile from the invoking window's
+  session registry and returns `'off'` when the session or profile is missing
+  or configuration cannot be resolved. Keep this lookup session-scoped; do not
+  widen it into arbitrary profile reads. Renderer plug-ins that rely on Node
+  integration or remote access must migrate to dedicated bridge commands when
+  renderer isolation is enabled; this is a breaking compatibility change.
 - Add or update transport adapter tests when changing invocation or
   subscription paths (for example, `test/unit/electron-ipc-transport.test.ts`).
   For component-level transport usage, mock
@@ -677,6 +686,26 @@ These modules are the seams a test drives directly rather than through the
 whole application. Their collaborators — module resolution, filesystem
 inspection, sinks, and applied state — differ, but each seam is small enough to
 exercise without Electron or a real clock.
+
+### OSC 52 remote clipboard
+
+`lib/components/term.tsx` registers one handler per mounted terminal and
+disposes it with the pane. Inject the same `promptLimiter()` and presenter into
+panes in one window. Pass the originating session ID to the mode query and the
+reply transport. Never route a reply through the currently selected session or
+the Redux action log.
+
+`shared/src/types/clipboard.ts` defines the typed IPC commands.
+`lib/utils/osc52-protocol.ts` validates bounded base64 and UTF-8.
+`lib/utils/osc52.ts` checks the live mode and pane lifetime across asynchronous
+operations. `lib/utils/osc52-prompt.ts` accepts a cancellable timer. Use fake
+ports and a manual clock to check overlap, expiry, disposal and mode changes.
+Diagnostics receive fixed reasons only. Keep text and exception data private.
+
+Run `bun test --isolate test/unit/osc52*.test.ts` for policy and parser tests.
+The deep Electron suite replaces clipboard handlers in its isolated app before
+the shell emits any requests. Run it on Linux under Xvfb to verify approval,
+denial and pending pane closure. See [remote clipboard access](osc52.md).
 
 ### Plugin loading
 

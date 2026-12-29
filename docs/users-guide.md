@@ -303,7 +303,7 @@ instructions for plugin authors.
 
 ## Remote clipboard access
 
-Velocetty disables remote clipboard reads and writes by default. See
+Set `config.osc52` to `"off"` (the default), `"write"` or `"ask"`. See
 [remote clipboard access](osc52.md) for write-only mode, per-query consent, and
 how to revoke access.
 

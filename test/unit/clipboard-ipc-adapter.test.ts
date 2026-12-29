@@ -112,6 +112,7 @@ test('registers a handler for each clipboard command', () => {
   registerClipboardIpcHandlers();
 
   expect([...handlers.keys()].toSorted()).toEqual([
+    'clipboard.getSessionOsc52Mode',
     'clipboard.readFilePaths',
     'clipboard.readText',
     'clipboard.writeText'

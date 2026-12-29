@@ -5,6 +5,7 @@ import type {IpcMain, IpcRenderer} from 'electron';
 
 import type parseUrl from 'parse-url';
 
+import type {ClipboardIpcCommands} from './clipboard';
 import type {CommandDefinition, CommandId} from './commands';
 import type {configOptions} from './config';
 import type {SettingsIpcCommands} from '../settings/protocol';
@@ -191,27 +192,25 @@ export interface TypedEmitter<Events> {
 type OptionalPromise<T> = T | Promise<T>;
 
 /** IPC command signatures available over Electron invoke handlers. */
-export type IpcCommands = SettingsIpcCommands & {
-  'child_process.exec': (command: string, options: ExecOptions) => {stdout: string | Buffer; stderr: string | Buffer};
-  'child_process.execFile': (
-    file: string,
-    args: string[],
-    options: ExecFileOptions
-  ) => {
-    stdout: string | Buffer;
-    stderr: string | Buffer;
+export type IpcCommands = SettingsIpcCommands &
+  ClipboardIpcCommands & {
+    'child_process.exec': (command: string, options: ExecOptions) => {stdout: string | Buffer; stderr: string | Buffer};
+    'child_process.execFile': (
+      file: string,
+      args: string[],
+      options: ExecFileOptions
+    ) => {
+      stdout: string | Buffer;
+      stderr: string | Buffer;
+    };
+    getLoadedPluginVersions: () => {name: string; version: string}[];
+    getPaths: () => {plugins: string[]; localPlugins: string[]};
+    getBasePaths: () => {path: string; localPath: string};
+    getDeprecatedConfig: () => Record<string, {css: string[]}>;
+    getDecoratedConfig: (profile: string) => configOptions;
+    getDecoratedKeymaps: () => Record<string, string[]>;
+    getRuntimePluginCommands: () => CommandDefinition[];
   };
-  getLoadedPluginVersions: () => {name: string; version: string}[];
-  getPaths: () => {plugins: string[]; localPlugins: string[]};
-  getBasePaths: () => {path: string; localPath: string};
-  getDeprecatedConfig: () => Record<string, {css: string[]}>;
-  getDecoratedConfig: (profile: string) => configOptions;
-  getDecoratedKeymaps: () => Record<string, string[]>;
-  getRuntimePluginCommands: () => CommandDefinition[];
-  'clipboard.readFilePaths': () => string[];
-  'clipboard.readText': () => string;
-  'clipboard.writeText': (text: string) => void;
-};
 
 /**
  * Any value a renderer IPC channel can answer with.

@@ -9,7 +9,7 @@ function fixture(mode: ClipboardMode = 'off', confirm = async (_signal: AbortSig
   let now = 0;
   const pane = paneClipboard(
     {
-      mode: () => mode,
+      mode: async () => mode,
       now: () => now,
       confirmRead: confirm,
       read: async () => {
@@ -47,7 +47,7 @@ test('disabled and write-only terminals never return clipboard data', async () =
 
 test('ignore malformed, oversized and unsupported data', async () => {
   const pane = fixture('write');
-  for (const value of ['c;', 'c;!', 'c;/w==', 'c;Zg', 'c;Zh==', 'p;YQ==', 'c;' + 'AAAA'.repeat(21_846)])
+  for (const value of ['c;', 'c;!', 'c;/w==', 'c;Zg', 'c;Zh==', 'p;YQ==', `c;${'AAAA'.repeat(21_846)}`])
     await pane.handle(value);
   expect(pane.writes).toEqual([]);
 });
@@ -55,23 +55,120 @@ test('ignore malformed, oversized and unsupported data', async () => {
 test('only the requesting pane receives an approved reply and prompts are rate limited', async () => {
   const limit = promptLimiter();
   const first = fixture('ask', async () => true, limit);
-  const second = fixture('ask', async () => false, limit);
+  let prompts = 0;
+  const second = fixture(
+    'ask',
+    async () => {
+      prompts++;
+      return false;
+    },
+    limit
+  );
   await Promise.all([first.handle('c;?'), second.handle(';?')]);
   expect(first.replies).toEqual(['\x1B]52;c;w6k=\x1B\\']);
+  expect(prompts).toBe(0);
   second.advance();
   await second.handle(';?');
+  expect(prompts).toBe(1);
   expect(second.replies).toEqual([]);
   expect(second.reads()).toBe(0);
 });
 
 test('pane disposal cancels pending consent before reading', async () => {
+  const started = Promise.withResolvers<void>();
   const pane = fixture(
     'ask',
-    (signal) => new Promise((resolve) => signal.addEventListener('abort', () => resolve(true)))
+    (signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve(true));
+        started.resolve();
+      })
   );
   const pending = pane.handle('c;?');
+  await started.promise;
   pane.dispose();
   await pending;
   expect(pane.reads()).toBe(0);
   expect(pane.replies).toEqual([]);
+});
+
+test('the cooldown starts after consent closes, including slow decisions', async () => {
+  const started = Promise.withResolvers<void>();
+  const decision = Promise.withResolvers<boolean>();
+  let prompts = 0;
+  const pane = fixture('ask', () => {
+    prompts++;
+    started.resolve();
+    return decision.promise;
+  });
+  const pending = pane.handle('c;?');
+  await started.promise;
+  pane.advance();
+  decision.resolve(false);
+  await pending;
+  await pane.handle('c;?');
+  expect(prompts).toBe(1);
+  pane.advance();
+  await pane.handle('c;?');
+  expect(prompts).toBe(2);
+});
+
+for (const action of ['revoke', 'dispose'] as const) {
+  test(`${action} during a pending read suppresses its reply`, async () => {
+    const started = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<string>();
+    let mode: ClipboardMode = 'ask';
+    const replies: string[] = [];
+    const pane = paneClipboard(
+      {
+        mode: async () => mode,
+        now: () => 0,
+        confirmRead: async () => true,
+        read: () => {
+          started.resolve();
+          return result.promise;
+        },
+        write: async () => {},
+        reply: (data) => replies.push(data)
+      },
+      promptLimiter()
+    );
+    const pending = pane.handle('c;?');
+    await started.promise;
+    if (action === 'dispose') pane.dispose();
+    else mode = 'off';
+    result.resolve('fixture');
+    await pending;
+    expect(replies).toEqual([]);
+  });
+}
+
+test('inactive requests leave the window budget available and diagnostics omit port data', async () => {
+  const failures: string[] = [];
+  let active = false;
+  let prompts = 0;
+  const pane = paneClipboard(
+    {
+      mode: async () => 'ask',
+      isActive: () => active,
+      now: () => 0,
+      confirmRead: async () => {
+        prompts++;
+        return true;
+      },
+      read: async () => {
+        throw new Error('private fixture');
+      },
+      reply: () => failures.push('unexpected reply'),
+      write: async () => {},
+      report: (reason) => failures.push(reason)
+    },
+    promptLimiter()
+  );
+  await pane.handle('c;?');
+  expect(prompts).toBe(0);
+  active = true;
+  await pane.handle('c;?');
+  expect(prompts).toBe(1);
+  expect(failures).toEqual(['pane-inactive', 'port-failure']);
 });

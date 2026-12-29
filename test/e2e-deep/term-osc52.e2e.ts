@@ -1,0 +1,114 @@
+/**
+ * @file Exercise mounted OSC 52 consent and disposal with synthetic clipboard IPC.
+ * Run under Linux Xvfb. No sequence is emitted before both fake ports are bound.
+ */
+import {_electron, type ElectronApplication, type Page} from 'playwright';
+import {expect, test} from 'playwright/test';
+import {
+  createIsolatedE2EEnvironment,
+  readActiveTerminalBuffer,
+  resolveLaunchConfig,
+  waitForRendererReady
+} from '../e2e/electron-e2e-helpers';
+
+const shell = String.raw`
+  stty raw -echo
+  printf 'PANE_READY\r\n'
+  IFS= read -r -n 1 trigger
+  printf '\033]52;c;YQ==\007\033]52;c;?\007PARSED\r\n'
+  while IFS= read -r -n 1 input; do
+    printf '%02x' "'$input"
+  done
+`;
+
+type Decision = 'off' | 'write' | 'approve' | 'refuse' | 'close';
+
+async function syntheticClipboard(app: ElectronApplication) {
+  return app.evaluateHandle(({ipcMain}) => {
+    const calls: string[] = [];
+    ipcMain.removeHandler('clipboard.readText');
+    ipcMain.removeHandler('clipboard.writeText');
+    ipcMain.handle('clipboard.readText', () => {
+      calls.push('read');
+      return 'b';
+    });
+    ipcMain.handle('clipboard.writeText', (_event, text: string) => {
+      calls.push(text);
+    });
+    return calls;
+  });
+}
+
+async function exercise(app: ElectronApplication, decision: Decision) {
+  const page = await app.firstWindow();
+  await waitForRendererReady(page, 15_000);
+  const calls = await syntheticClipboard(app);
+  try {
+    await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PANE_READY');
+    await page.keyboard.press('Control+Shift+D');
+    await expect(page.locator('.term_wrapper')).toHaveCount(2);
+    await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PANE_READY');
+    await page.locator('.term_active .xterm').click();
+    await page.keyboard.type('x');
+    if (decision !== 'off' && decision !== 'write') await decide(page, decision);
+    if (decision !== 'close') await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PARSED');
+    await expect(page.locator('dialog[data-osc52]')).toHaveCount(0);
+    if (decision === 'approve') {
+      const reply = Buffer.from('\x1B]52;c;Yg==\x1B\\').toString('hex');
+      await expect
+        .poll(async () => {
+          const lines = await readActiveTerminalBuffer(page);
+          return lines.join('');
+        })
+        .toContain(reply);
+    }
+    const expected = {off: [], write: ['a'], approve: ['a', 'read'], refuse: ['a'], close: ['a']};
+    expect(await calls.jsonValue()).toEqual(expected[decision]);
+  } finally {
+    await calls.dispose();
+  }
+}
+
+async function decide(page: Page, decision: 'approve' | 'refuse' | 'close') {
+  const dialog = page.locator('.term_active dialog[data-osc52]');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('dialog[data-osc52]')).toHaveCount(1);
+  if (decision === 'close') {
+    await page.keyboard.press('Control+Shift+W');
+    await expect(page.locator('.term_wrapper')).toHaveCount(1);
+    return;
+  }
+  await dialog.getByRole('button', {name: decision === 'approve' ? 'Send once' : 'Deny'}).click();
+}
+
+for (const decision of ['off', 'write', 'approve', 'refuse', 'close'] as const) {
+  test(`OSC 52 pane decision: ${decision}`, async () => {
+    test.skip(process.platform !== 'linux', 'Uses Bash and Linux shortcuts');
+    const profile = await createIsolatedE2EEnvironment();
+    try {
+      const osc52 = decision === 'off' || decision === 'write' ? decision : 'ask';
+      await profile.seedFile({
+        configDir: profile.velocettyConfigDir,
+        fileName: 'config.json5',
+        contents: JSON.stringify({
+          config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc', '-c', shell], webGLRenderer: false, osc52},
+          plugins: [],
+          localPlugins: []
+        })
+      });
+      const {pathToBinary, launchArgs} = resolveLaunchConfig();
+      const app = await _electron.launch({
+        executablePath: pathToBinary,
+        args: [...launchArgs, '--lang=en-US'],
+        env: profile.env
+      });
+      try {
+        await exercise(app, decision);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await profile.cleanup();
+    }
+  });
+}

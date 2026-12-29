@@ -227,6 +227,7 @@ export const ipcResponseSchemas = {
   'clipboard.readFilePaths': z.array(z.string()),
   'clipboard.readText': z.string(),
   'clipboard.writeText': z.void(),
+  'clipboard.getSessionOsc52Mode': z.enum(['off', 'write', 'ask']),
   'settings:getSnapshot': settingsSnapshotSchema,
   'settings:setValue': settingsWriteOutcomeSchema,
   'settings:resetValue': settingsWriteOutcomeSchema
