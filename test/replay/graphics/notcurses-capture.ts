@@ -1,4 +1,7 @@
-/** @file Validate the short, inspectable Notcurses screen capture from kmug. */
+/**
+ * @file Validate the changing kmug screens captured by notcurses.ts.
+ * The notcurses-capture.test.ts suite checks geometry, timing and completion.
+ */
 
 export const notcursesSampleIntervalMs = 500;
 

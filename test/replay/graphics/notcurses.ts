@@ -1,4 +1,7 @@
-/** @file Run the four seeded Notcurses demos in a packaged Linux PTY and save the actual summary. */
+/**
+ * @file Run the four seeded Notcurses demos in a packaged Linux PTY.
+ * Save the sampled screens and the summary checked by notcurses-summary.ts.
+ */
 import {mkdir, symlink, writeFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
 import path from 'node:path';

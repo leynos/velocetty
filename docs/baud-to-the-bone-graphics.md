@@ -84,6 +84,11 @@ aborted and failed demos, zero frames and reported render or raster failures. A
 synthetic PTY without capability replies stalled, and a 75-column pane fell
 below the 76-column minimum. Neither qualifies the selection.
 
+The fixture `fixtures/notcurses-kmug.json` retains samples 0, 2 and 32
+(zero-based) from the xterm.js 5.3 capture under Xvfb. These include the
+initial prompt, an intermediate screen and the final report. The tests check
+the recorded counts only for that run.
+
 The sequence selects Keller, Mojibake, Uniblock and Grid in order. The seed
 fixes random choices. Wall-clock scheduling can still change frame counts, so
 the harness requires a positive count for each demo. The frame counts describe
@@ -147,7 +152,7 @@ hashes and actual input times for retrospective comparison.
 
 ## Evidence boundaries and budgets
 
-Run `bun test --isolate test/replay/graphics/` to check the captured bytes,
+Run `bun test --isolate test/unit/graphics/` to check the captured bytes,
 screen comparisons and terminal sentinels. The Chafa test runs the executable
 player and feeds its output with Linux PTY newline processing into a single 40
 × 22 xterm 5.3 buffer. It reads the top-left 36 × 16 crop from that same

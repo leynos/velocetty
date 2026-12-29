@@ -1976,6 +1976,53 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Graphics workload replay
+
+Run `bun test --isolate test/unit/graphics/` to verify the pinned recordings
+and their xterm screens. On Linux, `make test` also sets `RUN_CHAFA_PTY=1`.
+This requires Python 3 to compare a real PTY with the modelled line endings. To
+repeat the comparison or play the Chafa zoom sequence in a terminal, run
+
+```bash
+RUN_CHAFA_PTY=1 bun test --isolate test/unit/graphics/
+bun test/replay/graphics/play.ts chafa --period-ms=50
+bun test/replay/graphics/play.ts chafa --duration=1800
+```
+
+The period defaults to 700 ms and must be at least 50 ms. A duration of zero
+plays one pass. Positive durations repeat the sequence for the given number of
+seconds. Only regeneration needs Chafa. Set `CHAFA_BIN` to the pinned
+executable before running `bun test/replay/graphics/generate-chafa.ts`, which
+overwrites the Chafa fixtures and manifest.
+
+Consult the [graphics workload guide](baud-to-the-bone-graphics.md) for pinned
+revisions, licences and evidence limits. Put those source checkouts under
+`$SCRATCH` in an expiring scratch task. Build inside this worktree.
+
+```bash
+CARGO_TARGET_DIR="$PWD/target/termflix" \
+  cargo build --locked --release --manifest-path "$SCRATCH/termflix/Cargo.toml"
+CARGO_TARGET_DIR="$PWD/target/external-tachyonfx" \
+  cargo build --locked --release --manifest-path "$SCRATCH/tachyonfx/Cargo.toml" \
+  -p effect-registry
+CARGO_TARGET_DIR="$PWD/target/vtebench" \
+  cargo build --locked --release --manifest-path "$SCRATCH/vtebench/Cargo.toml"
+```
+
+For live Linux captures, build Notcurses with FFmpeg so Keller can decode
+images. Install Xvfb and the FFmpeg, ncurses and libunistring development
+headers. Pass a fresh evidence directory, the absolute packaged executable
+path, the build directory and the pinned data directory to the driver.
+
+```bash
+cmake -S "$SCRATCH/notcurses" -B target/notcurses-ffmpeg \
+  -DUSE_MULTIMEDIA=ffmpeg -DUSE_PANDOC=off -DUSE_DOCTEST=off \
+  -DUSE_DEFLATE=off -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build target/notcurses-ffmpeg --target notcurses-demo
+xvfb-run -a bun test/replay/graphics/notcurses.ts "$OUT" "$APP" \
+  target/notcurses-ffmpeg "$SCRATCH/notcurses/data"
+```
+
 ### Real Electron terminal replay
 
 The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0

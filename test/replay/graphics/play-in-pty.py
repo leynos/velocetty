@@ -1,4 +1,8 @@
-"""Capture a graphics player through a Linux PTY with its default line flags."""
+"""Capture the Chafa player through a Linux PTY to check line processing.
+
+Set BAUD_BUN to the Bun executable and BAUD_PLAY to the path to play.ts.
+Both variables are required to run the same player as the pipe comparison.
+"""
 
 import fcntl
 import os

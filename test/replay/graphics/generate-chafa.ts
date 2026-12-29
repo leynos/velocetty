@@ -1,4 +1,7 @@
-/** @file Generate fixed Mandelbrot zoom images and Chafa terminal traces. */
+/**
+ * @file Generate fixed Mandelbrot zoom images and terminal traces.
+ * Write fixtures/chafa/ and its manifest for play.ts to verify and replay.
+ */
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {mkdir, writeFile} from 'node:fs/promises';

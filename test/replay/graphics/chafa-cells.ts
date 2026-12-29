@@ -1,4 +1,7 @@
-/** @file Hash visible terminal cell content and rendering attributes. */
+/**
+ * @file Hash visible terminal cells and their rendering attributes.
+ * Both fixtures.test.ts and termflix.test.ts use these hashes for xterm snapshots.
+ */
 import {createHash} from 'node:crypto';
 import type {IBufferCell, Terminal} from 'xterm';
 

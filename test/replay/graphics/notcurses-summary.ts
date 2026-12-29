@@ -1,4 +1,7 @@
-/** @file Check the seeded kmug summary, including demos silently skipped by minimal builds. */
+/**
+ * @file Parse the seeded kmug summary for fixtures.test.ts and the live runner.
+ * Reject skipped demos even when a minimal build exits successfully.
+ */
 const demos = ['keller', 'mojibake', 'uniblock', 'grid'];
 
 function readCount(name: string, row?: string[]) {

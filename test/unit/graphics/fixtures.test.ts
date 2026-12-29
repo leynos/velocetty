@@ -1,15 +1,18 @@
-/** @file Guard the reviewed graphics workload bytes and their provenance manifests. */
+/**
+ * @file Pin Chafa, Termflix, TTE and TachyonFX bytes to their reviewed recordings.
+ * Check the player with chafa-cells and incomplete demo reports with notcurses-summary.
+ */
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {expect, test} from 'bun:test';
 import type {Terminal as XtermTerminal} from 'xterm';
 import {setupHappyDom} from '../../testUtils/happy-dom';
-import {terminalCellDigest} from './chafa-cells';
-import {demoFrames} from './notcurses-summary';
+import {terminalCellDigest} from '../../replay/graphics/chafa-cells';
+import {demoFrames} from '../../replay/graphics/notcurses-summary';
 import {createHash} from 'node:crypto';
 
-const base = path.resolve(import.meta.dir, 'fixtures');
+const base = path.resolve(import.meta.dir, '../../replay/graphics/fixtures');
 
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -27,23 +30,26 @@ function onlcr(bytes: Uint8Array) {
 }
 
 async function runPlayer() {
-  const executable = Bun.spawn([process.execPath, path.join(import.meta.dir, 'play.ts'), 'chafa', '--period-ms=50'], {
-    stdout: 'pipe',
-    stderr: 'inherit'
-  });
+  const executable = Bun.spawn(
+    [process.execPath, path.join(import.meta.dir, '../../replay/graphics', 'play.ts'), 'chafa', '--period-ms=50'],
+    {
+      stdout: 'pipe',
+      stderr: 'inherit'
+    }
+  );
   const [output, exitCode] = await Promise.all([new Response(executable.stdout).arrayBuffer(), executable.exited]);
   expect(exitCode).toBe(0);
   return Buffer.from(output);
 }
 
 async function runPlayerThroughLinuxPty() {
-  const executable = Bun.spawn(['python3', path.join(import.meta.dir, 'play-in-pty.py')], {
+  const executable = Bun.spawn(['python3', path.join(import.meta.dir, '../../replay/graphics', 'play-in-pty.py')], {
     stdout: 'pipe',
     stderr: 'inherit',
     env: {
       ...process.env,
       BAUD_BUN: process.execPath,
-      BAUD_PLAY: path.join(import.meta.dir, 'play.ts')
+      BAUD_PLAY: path.join(import.meta.dir, '../../replay/graphics', 'play.ts')
     }
   });
   const [output, exitCode] = await Promise.all([new Response(executable.stdout).arrayBuffer(), executable.exited]);
@@ -108,6 +114,7 @@ test('TachyonFX dashboard trace retains its timed key sequence and visible contr
   expect(digest(raw)).toBe(schedule.rawSha256);
   expect(raw.byteLength).toBe(schedule.rawBytes);
   expect(schedule.events.map((event: {key: string}) => event.key)).toEqual(['1', '2', '3', 'c', 'q']);
+  expect(schedule.events.map((event: {elapsedMs: number}) => event.elapsedMs)).toEqual([515, 1008, 1508, 2008, 2508]);
   expect(schedule.exitCode).toBe(0);
   const output = raw.toString();
   for (const label of ['EffectRegistry Demo', 'Button 1', 'Button 2', 'Button 3']) {
@@ -115,7 +122,7 @@ test('TachyonFX dashboard trace retains its timed key sequence and visible contr
   }
 });
 
-test('the executable Chafa sequence retains full cells, crops and its final sentinel', async () => {
+test.serial('the executable Chafa sequence retains full cells, crops and its final sentinel', async () => {
   const cleanup = await setupHappyDom();
   const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
@@ -154,7 +161,7 @@ test('the executable Chafa sequence retains full cells, crops and its final sent
   }
 });
 
-test.skipIf(process.platform !== 'linux' || !Bun.which('python3') || process.env.RUN_CHAFA_PTY !== '1')(
+test.skipIf(process.platform !== 'linux' || process.env.RUN_CHAFA_PTY !== '1')(
   'Linux PTY output matches the OPOST and ONLCR model',
   async () => {
     const pipeOutput = onlcr(await runPlayer());
