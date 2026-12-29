@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 /** @file Enforces one-way imports across frontend, backend, and shared layers. */
+import {diagnosticField} from './boundary-diagnostic.ts';
 import {lstatSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {readBoundaryImports} from './boundary-import-parser.ts';
@@ -207,7 +208,7 @@ const getImportViolation = ({rootDir, filePath, layer, rules, importEntry}) => {
   const relativePath = toNormalizedRelativePath(rootDir, filePath);
   const dispatcherViolation = findDispatcherViolation(relativePath, importSpecifier, isTypeOnly);
   if (dispatcherViolation) {
-    return {file: relativePath, importSpecifier, layer: dispatcherViolation};
+    return {file: path.relative(rootDir, filePath), importSpecifier, layer: dispatcherViolation, reason: null};
   }
 
   if (isAllowedImportException(rootDir, filePath, importSpecifier)) {
@@ -257,12 +258,6 @@ export const checkPackageBoundaries = ({rootDir, identityOf = physicalIdentity, 
     roots.flatMap((root) => collectRootViolations(rootDir, root, readImports))
   );
 };
-
-/** Keep literal escapes distinct from invisible characters in each record. */
-const diagnosticField = (value) =>
-  value.replaceAll(/[\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (character) =>
-    character === '\\' ? String.raw`\\` : `\\u{${character.codePointAt(0).toString(16)}}`
-  );
 
 const main = (args = process.argv.slice(2)) => {
   const onParse = args.includes('--trace-parses') ? () => console.log('Parsing boundary source') : undefined;

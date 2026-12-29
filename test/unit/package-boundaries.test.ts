@@ -150,7 +150,9 @@ test(
         );
         const result = runChecker(rootDir);
         expect(result.status).toBe(status);
-        expect(result.stderr).toContain(`[frontend] ${path.normalize(file)}: ${specifier}`);
+        expect(result.stderr).toContain(
+          `[frontend] ${path.normalize(file).replaceAll('\\', String.raw`\\`)}: ${specifier}`
+        );
       } finally {
         await rm(rootDir, {recursive: true, force: true});
       }
@@ -306,6 +308,30 @@ test(
     const result = await checkAppFixture('marks.ts', String.raw`import '@frontend/a\u034Fb\\u{34f}';`);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(String.raw`@frontend/a\u{34f}b\\u{34f}`);
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test.skipIf(process.platform === 'win32')(
+  'dispatcher paths and field delimiters retain distinct spellings',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      for (const file of [String.raw`a\b.ts`, 'a/b.ts']) {
+        await writeFixture(root, 'lib/command-dispatch/' + file, "import 'react';");
+      }
+      await writeFixture(root, 'app/a.ts', "import '@frontend/foo.ts: @frontend/x';");
+      await writeFixture(root, 'app/a.ts: @frontend/foo.ts', "import '@frontend/x';");
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      const records = result.stderr.trim().split('\n').slice(1);
+      expect(new Set(records).size).toBe(4);
+      expect(result.stderr).toContain(String.raw`lib/command-dispatch/a\\b.ts: react`);
+      expect(result.stderr).toContain('lib/command-dispatch/a/b.ts: react');
+      expect(records.every((record) => record.split(': ').length === 2)).toBe(true);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
   },
   CHECKER_TIMEOUT_MS
 );
