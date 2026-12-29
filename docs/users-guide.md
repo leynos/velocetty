@@ -101,6 +101,9 @@ If neither executable is available, plugin installation is disabled. Restore
 the bundled runtime or set `BUN_PATH` to the full path of a trusted Bun
 executable, then restart Velocetty and retry the installation.
 
+For upgrades, see the
+[Windows plugin runtime migration note](migration-windows-plugin-runtime.md).
+
 ### Moving an existing configuration
 
 1. Quit Velocetty.
