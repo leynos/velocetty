@@ -177,20 +177,17 @@ const keybindingsFileName = 'keybindings.json5';
 const platformPath = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix);
 
 /**
- * Resolves the Velocetty tree.
- *
- * An absolute, non-empty `XDG_CONFIG_HOME` wins on every platform, as the XDG
- * Base Directory specification requires. A relative or empty value falls back
- * to `~/.config` on Linux and macOS and to Electron's `appData` on Windows.
+ * Windows always uses the roaming directory. On Linux and macOS, an
+ * absolute XDG_CONFIG_HOME takes priority over ~/.config.
  */
 const resolveVelocettyDirectory = (input: ConfigLocationInput, paths: typeof path.posix): string => {
+  if (input.platform === 'win32') {
+    return paths.join(input.appDataDirectory, 'Velocetty');
+  }
+
   const xdgConfigHome = input.xdgConfigHome;
   if (xdgConfigHome && paths.isAbsolute(xdgConfigHome)) {
     return paths.join(xdgConfigHome, 'Velocetty');
-  }
-
-  if (input.platform === 'win32') {
-    return paths.join(input.appDataDirectory, 'Velocetty');
   }
 
   return paths.join(input.homeDirectory, '.config', 'Velocetty');
@@ -219,7 +216,7 @@ const resolveHyperDirectory = (input: ConfigLocationInput, paths: typeof path.po
 /**
  * Lists the configuration candidates in priority order.
  *
- * The development directory comes first when it is active, then the Velocetty
+ * On Unix the development directory comes first when active, then the Velocetty
  * tree, then the Hyper tree's two historical names. Listing is pure: existence
  * is probed by the caller, so the same order serves both the resolver and the
  * "every candidate is shadowed" check.
@@ -230,6 +227,14 @@ const listCandidates = (
   velocettyDirectory: string,
   hyperDirectory: string
 ): Candidate[] => {
+  // A missing or unreadable roaming file must never revive another profile.
+  const primary: Candidate = {
+    path: configPath(paths.join(velocettyDirectory, configFileName)),
+    tree: 'velocetty',
+    isConfigFile: true
+  };
+  if (input.platform === 'win32') return [primary];
+
   const candidates: Candidate[] = [];
 
   if (input.development.enabled) {
@@ -248,7 +253,7 @@ const listCandidates = (
   }
 
   candidates.push(
-    {path: configPath(paths.join(velocettyDirectory, configFileName)), tree: 'velocetty', isConfigFile: true},
+    primary,
     {path: configPath(paths.join(hyperDirectory, configFileName)), tree: 'hyper', isConfigFile: true},
     {path: configPath(paths.join(hyperDirectory, legacyConfigFileName)), tree: 'hyper', isConfigFile: false}
   );
@@ -327,7 +332,8 @@ const listShadowed = ({
 /**
  * Resolves the active configuration file and the paths around it.
  *
- * Priority is development mode, then the Velocetty tree, then the Hyper tree's
+ * Windows checks only the roaming Velocetty file. Elsewhere, priority is
+ * development mode, then the Velocetty tree, then the Hyper tree's
  * existing rules. When nothing exists, the Velocetty creation path is returned
  * with `exists: false`, so a fresh install never writes under the old name. A
  * candidate that could not be inspected is selected at its priority and

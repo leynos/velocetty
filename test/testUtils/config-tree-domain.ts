@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import {resolveLegacyHyperConfigPath} from './legacy-hyper-paths-oracle';
 
-/** The three `XDG_CONFIG_HOME` shapes KB-PATH-1 enumerates. */
+/** The four `XDG_CONFIG_HOME` shapes KB-PATH-1 enumerates. */
 export type XdgState = 'absolute' | 'empty' | 'relative' | 'unset';
 
 /** Which candidate files exist on the simulated filesystem. */
@@ -109,16 +109,15 @@ export const xdgValue = (state: XdgState, fixture: PlatformFixture): string | un
 /**
  * Computes the Velocetty directory independently of the implementation.
  *
- * This is the XDG Base Directory rule from ADR-008: an absolute, non-empty
- * `XDG_CONFIG_HOME` wins on every platform; otherwise Linux and macOS use
- * `~/.config`, and Windows uses Electron's `appData`.
+ * Windows always uses the roaming directory. Linux and macOS prefer an
+ * absolute XDG directory and otherwise use `~/.config`.
  */
 export const expectedVelocettyDirectory = (fixture: PlatformFixture, xdgConfigHome: string | undefined): string => {
   const paths = platformPath(fixture.platform);
-  if (xdgConfigHome && paths.isAbsolute(xdgConfigHome)) {
-    return paths.join(xdgConfigHome, 'Velocetty');
-  }
-  return defaultTreeDirectory(fixture, 'Velocetty', paths.join(fixture.appDataDirectory, 'Velocetty'));
+  if (fixture.platform === 'win32') return paths.join(fixture.appDataDirectory, 'Velocetty');
+  const base =
+    xdgConfigHome && paths.isAbsolute(xdgConfigHome) ? xdgConfigHome : paths.join(fixture.homeDirectory, '.config');
+  return paths.join(base, 'Velocetty');
 };
 
 /** Computes the Hyper tree exactly as the legacy oracle does. */
@@ -126,14 +125,10 @@ const hyperDirectoryFor = (fixture: PlatformFixture, xdgConfigHome: string | und
   if (xdgConfigHome) {
     return platformPath(fixture.platform).join(xdgConfigHome, 'Hyper');
   }
-  return defaultTreeDirectory(fixture, 'Hyper', fixture.hyperUserDataDirectory);
+  return fixture.platform === 'win32'
+    ? fixture.hyperUserDataDirectory
+    : path.posix.join(fixture.homeDirectory, '.config', 'Hyper');
 };
-
-/** Windows uses the Electron data directory; Linux and macOS use `~/.config`. */
-const defaultTreeDirectory = (fixture: PlatformFixture, treeName: string, windowsDirectory: string): string =>
-  fixture.platform === 'win32'
-    ? windowsDirectory
-    : platformPath(fixture.platform).join(fixture.homeDirectory, '.config', treeName);
 
 const flagsForMask = (mask: number): ExistenceFlags => ({
   velocettyConfig: (mask & 1) !== 0,

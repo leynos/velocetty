@@ -54,7 +54,8 @@ const locations = resolveConfigLocations({
   platform: process.platform,
   xdgConfigHome: process.env.XDG_CONFIG_HOME,
   homeDirectory,
-  appDataDirectory: app.getPath('appData'),
+  appDataDirectory:
+    process.platform === 'win32' && process.env.APPDATA?.trim() ? process.env.APPDATA : app.getPath('appData'),
   hyperUserDataDirectory: app.getPath('userData'),
   development: {enabled: isDev, directory: devDir},
   probe,

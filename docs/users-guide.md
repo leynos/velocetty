@@ -19,35 +19,36 @@
 
 ## Where configuration lives
 
-Velocetty reads configuration from a Velocetty-named directory. A Hyper-named
-directory is still read as a fallback, so an existing Hyper configuration keeps
-working without being moved.
+On Windows, the app and CLI read only `%APPDATA%\Velocetty\config.json5`. This
+also applies to development builds. Copy any settings you want to retain from a
+Hyper or preview directory into that file. The app leaves those other copies
+alone. Electron's private `config.json` stores window state separately.
 
 | Platform | Velocetty directory                                   | Hyper directory (legacy fallback)             |
 | -------- | ----------------------------------------------------- | --------------------------------------------- |
 | Linux    | `$XDG_CONFIG_HOME/Velocetty` or `~/.config/Velocetty` | `$XDG_CONFIG_HOME/Hyper` or `~/.config/Hyper` |
 | macOS    | `$XDG_CONFIG_HOME/Velocetty` or `~/.config/Velocetty` | `$XDG_CONFIG_HOME/Hyper` or `~/.config/Hyper` |
-| Windows  | `%APPDATA%\Velocetty`                                 | `%APPDATA%\Hyper`                             |
+| Windows  | `%APPDATA%\Velocetty`                                 | None                                          |
 
 _Table 1: Configuration directories._
 
-For the Velocetty directory, `XDG_CONFIG_HOME` wins when it is set to an
-absolute path; an empty or relative value is ignored, as the XDG Base Directory
-specification requires. The Hyper fallback keeps its historical rule, which is
-laxer: any non-empty `XDG_CONFIG_HOME` counts, even a relative one. On Linux
-the directory name is case-sensitive: `~/.config/velocetty` is not consulted.
+On Linux and macOS, `XDG_CONFIG_HOME` wins when it is set to an absolute path;
+an empty or relative value is ignored, as the XDG Base Directory specification
+requires. The Hyper fallback keeps its historical rule, which is laxer: any
+non-empty `XDG_CONFIG_HOME` counts, even a relative one. On Linux the directory
+name is case-sensitive: `~/.config/velocetty` is not consulted.
 
-`config.json5` is resolved in this order:
+Linux and macOS resolve `config.json5` in this order:
 
 1. a development-mode file beside the build output, when running a development
    build;
 2. `Velocetty/config.json5`;
 3. the Hyper directory's `config.json5`, then its older `hyper.json`.
 
-When no configuration file exists anywhere, Velocetty creates `config.json5` in
-the Velocetty directory. An existing legacy `hyper.json` counts, so Velocetty
-leaves that tree alone rather than adding a Velocetty-named file that would
-shadow the configuration already in use. If both directories hold a
+When the active file is missing, Velocetty creates `config.json5` in the
+Velocetty directory. On Linux and macOS a legacy `hyper.json` counts, so
+Velocetty leaves that tree alone rather than adding a Velocetty-named file that
+would shadow the configuration already in use. If both directories hold a
 `config.json5`, the Velocetty copy wins and a notification names the ignored
 copy.
 
