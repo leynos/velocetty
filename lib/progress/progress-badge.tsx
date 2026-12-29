@@ -68,6 +68,9 @@ export function ProgressBadge({progress, placement}: Props) {
 
 /** Example: show the lone split tab's summary beside its window title. */
 export function SingleTabProgress({tabs}: {tabs: readonly {progress?: TabProgress | null}[]}) {
-  const report = tabs.length === 1 ? tabs[0]?.progress : null;
-  return <ProgressBadge placement="tab" progress={report && report.paneCount > 1 ? report : null} />;
+  // Moving the summary to the tab strip must not announce a clear.
+  if (tabs.length !== 1) return null;
+  const report = tabs[0]?.progress;
+  if (report && report.paneCount <= 1) return null;
+  return <ProgressBadge placement="tab" progress={report ?? null} />;
 }

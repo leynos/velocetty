@@ -21,7 +21,7 @@ export type ProgressDependencies = Readonly<{
   createAddon(): ProgressAddonPort;
   scheduler: ProgressScheduler;
 }>;
-/** Reject missing fields before the add-on converts empty strings to zero. */
+/** Reject a missing state before the add-on converts empty strings to zero. */
 class CheckedProgressAddon extends ProgressAddon {
   private validation?: IDisposable;
 
@@ -31,7 +31,7 @@ class CheckedProgressAddon extends ProgressAddon {
     // reports and leave other OSC 9 protocols to their registered handlers.
     this.validation = terminal.parser.registerOscHandler(
       9,
-      (data) => data.startsWith('4;') && !/^4;(?:1;[0-9]+|[0234](?:;[0-9]*)?)$/.test(data)
+      (data) => data.startsWith('4;') && !/^4;[0-4](?:;[0-9]*)?$/.test(data)
     );
   }
 

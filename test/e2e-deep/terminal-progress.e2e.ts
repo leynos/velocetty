@@ -57,6 +57,7 @@ async function checkProgress(page: Page) {
   await expect(page.locator('nav li')).toHaveCount(2);
   await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PROGRESS_READY');
   await checkBadge(tab, 20, '; 2 of 2 panes reporting');
+  await expect(page.getByText('Progress cleared', {exact: true})).toHaveCount(0);
   await tab.click();
   await expect(panes.filter({hasText: '20%'})).toBeInViewport();
   await page.locator('.term_fit:has(> output)').filter({hasText: '20%'}).locator('.xterm').click();

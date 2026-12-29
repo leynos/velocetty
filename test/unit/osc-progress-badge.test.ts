@@ -2,7 +2,7 @@
 import {afterAll, beforeAll, expect, test} from 'bun:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ProgressBadge} from '../../lib/progress/progress-badge';
+import {ProgressBadge, SingleTabProgress} from '../../lib/progress/progress-badge';
 import Tab from '../../lib/components/tab';
 import type {ProgressReport} from '../../shared/src/types/progress';
 
@@ -65,4 +65,12 @@ test('the tab passes the split-pane summary into its accessible output', () => {
   );
   expect(markup).toContain('35% (1/2)</output>');
   expect(markup).toContain('aria-label="Progress: 35%; 1 of 2 panes reporting"');
+});
+
+test('moving a split summary into the tab strip unmounts the title live region', () => {
+  const tab = {progress: {kind: 'normal', value: 20, paneCount: 2, reportedCount: 2}} as const;
+  const title = (multiple: boolean) =>
+    renderToStaticMarkup(createElement(SingleTabProgress, {tabs: multiple ? [tab, tab] : [tab]}));
+  expect(title(false)).toContain('20% (2/2)');
+  expect(title(true)).toBe('');
 });
