@@ -1,6 +1,6 @@
 /** @file Check the four-pane schedule's deadline and deferred marker failures. */
 import {expect, test} from 'bun:test';
-import {markerFailures} from '../replay/four-pane/sample-policy';
+import {markerFailures, scheduledSampleFailures} from '../replay/four-pane/sample-policy';
 import {nextSampleDeadline, waitUntil} from '../replay/four-pane/schedule';
 import {sampleDue, workloadMarkerStatus} from '../replay/four-pane/qualification';
 
@@ -47,4 +47,18 @@ test('sample and final marker misses are recorded without weakening structure ch
   incomplete.push(...markerFailures({step: 3, checkpoint: 'final', markers: finalMissingState}));
   expect(incomplete[1]).toEqual({step: 3, reason: 'final workload markers missing: dashboard'});
   expect(() => workloadMarkerStatus(workloadState().slice(0, 3))).toThrow('four visible');
+});
+
+test('a scheduled step keeps restore, workload and presentation failures in order', () => {
+  const failures = scheduledSampleFailures({
+    step: 6,
+    restoreGlyphFailure: 'Notcurses glyph missing',
+    markers: workloadMarkerStatus(workloadState([1])),
+    presented: []
+  });
+  expect(failures).toHaveLength(3);
+  expect(failures[0]).toEqual({step: 6, reason: 'Restore selected glyphs incomplete: Notcurses glyph missing'});
+  expect(failures[1]).toEqual({step: 6, reason: 'sample workload markers missing: Notcurses'});
+  expect(failures[2]).toMatchObject({step: 6});
+  expect(failures[2]?.reason).toContain('four');
 });

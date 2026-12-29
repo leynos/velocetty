@@ -9,6 +9,7 @@ import {
   type FirstIncomplete
 } from '../replay/four-pane/checkpoint-failure-evidence';
 import type {PaneCheckpointState} from '../replay/four-pane/presented';
+import {sampleEvidence} from '../replay/four-pane/sample-evidence';
 
 function paneState(pane: number, generation: number): PaneCheckpointState {
   return {
@@ -125,7 +126,7 @@ test('an unresolved pane checkpoint passes its retry history to the evidence wri
 
 test('the run-scoped recorder writes every retry frame and state for only its first failure', async () => {
   await withTemporaryDirectory(async (folder) => {
-    const recorder = createFailureRecorder(folder);
+    const recorder = createFailureRecorder(sampleEvidence(folder));
     const first = failure('first', 2);
     const later = failure('later', 1);
 

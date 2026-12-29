@@ -26,3 +26,25 @@ export function markerFailures({
   if (markers.status === 'complete') return [];
   return [{step, reason: `${checkpoint} workload markers missing: ${markers.missing.join(', ')}`}];
 }
+
+/** Example: a restore miss is reported beside marker and presentation misses. */
+export function scheduledSampleFailures({
+  step,
+  restoreGlyphFailure,
+  markers,
+  presented
+}: Readonly<{
+  step: number;
+  restoreGlyphFailure: string | null;
+  markers: WorkloadMarkerStatus;
+  presented: readonly PanePresentationEvidence[];
+}>): IncompleteSample[] {
+  const restore = restoreGlyphFailure
+    ? [{step, reason: `Restore selected glyphs incomplete: ${restoreGlyphFailure}`}]
+    : [];
+  return [
+    ...restore,
+    ...markerFailures({step, checkpoint: 'sample', markers}),
+    ...presentationFailures({step, evidence: presented})
+  ];
+}

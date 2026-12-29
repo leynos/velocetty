@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {inspectRestoredGlyphs} from '../replay/four-pane/restore-evidence';
 import {createRestoreRecorder} from '../replay/four-pane/restore-failure-evidence';
+import {sampleEvidence} from '../replay/four-pane/sample-evidence';
 import {missingGlyphEvidence, type SelectedGlyphEvidence} from '../replay/four-pane/selected-glyph';
 
 const state = (label: string) =>
@@ -49,7 +50,7 @@ const moving = 'Buffer marker changed before raster comparison';
 
 test('the first incomplete restore keeps the scored pane and the independently retried frame', async () => {
   await inFolder(async (folder) => {
-    const retain = createRestoreRecorder(folder);
+    const retain = createRestoreRecorder(sampleEvidence(folder));
     const first = observation('scored', [moving, 'wrong glyph']);
     const retry = observation('retry', ['second mismatch']);
     const captures = [first, retry, observation('later', ['later failure'])];
@@ -96,7 +97,7 @@ test('a recovered marker creates no diagnostic files', async () => {
     const result = await inspectRestoredGlyphs(
       {step: 0, before: state('before'), after: state('first')},
       {
-        retain: createRestoreRecorder(folder),
+        retain: createRestoreRecorder(sampleEvidence(folder)),
         sample: async () => state('retry'),
         capture: async () => (count++ === 0 ? observation('first', [moving]) : observation('retry', []))
       }
@@ -113,12 +114,12 @@ test('a substituted capture cannot be published as the scored image', async () =
     const result = inspectRestoredGlyphs(
       {step: 0, before: state('before'), after: state('scored')},
       {
-        retain: createRestoreRecorder(folder),
+        retain: createRestoreRecorder(sampleEvidence(folder)),
         sample: async () => state('retry'),
         capture: async () => ({evidence: scored.evidence, frames: later.frames})
       }
     );
     await expect(result).rejects.toThrow('Restore frame mismatch for pane 0 in attempt 0');
-    expect(await readdir(path.join(folder, 'first-incomplete-restore'))).toEqual([]);
+    expect(await readdir(folder)).toEqual([]);
   });
 });

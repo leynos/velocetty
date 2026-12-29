@@ -20,8 +20,18 @@ export type InstrumentHandle = Readonly<{
   page: Page;
   panes: readonly PaneRegistration[];
   attachPane: (pane: PaneRegistration) => Promise<void>;
-  sample: (operation: 'inspect' | 'drain' | 'begin') => Promise<RawSnapshot>;
+  inspect: () => Promise<RawSnapshot>;
+  drain: () => Promise<RawSnapshot>;
+  startMeasuring: () => Promise<void>;
 }>;
+
+async function collectPageMeters(panes: readonly PaneRegistration[], operation: 'inspect' | 'drain' | 'begin') {
+  const snapshots = await Promise.all(panes.map(({host}) => host.evaluate(pageMeter, operation)));
+  return {
+    frames: snapshots[0]?.frames ?? [],
+    meters: snapshots.map(({frames: _frames, ...meter}) => meter)
+  };
+}
 
 async function attachRegisteredPane(panes: readonly PaneRegistration[], pane: PaneRegistration) {
   const registeredPane = panes.find(({index}) => index === pane.index);
@@ -38,12 +48,10 @@ export async function instrument(page: Page): Promise<InstrumentHandle> {
     page,
     panes,
     attachPane: (pane) => attachRegisteredPane(panes, pane),
-    sample: async (operation) => {
-      const snapshots = await Promise.all(panes.map(({host}) => host.evaluate(samplePageMeter, operation)));
-      return {
-        frames: snapshots[0]?.frames ?? [],
-        meters: snapshots.map(({frames: _frames, ...meter}) => meter)
-      };
+    inspect: () => collectPageMeters(panes, 'inspect'),
+    drain: () => collectPageMeters(panes, 'drain'),
+    startMeasuring: async () => {
+      await collectPageMeters(panes, 'begin');
     }
   };
   for (const pane of panes) await attach(handle, pane);
@@ -59,7 +67,7 @@ export async function attach(handle: InstrumentHandle | null, pane: PaneRegistra
 /** Example: readIntervalSnapshot(handle) copies interval values without resetting any counters. */
 export async function readIntervalSnapshot(handle: InstrumentHandle | null) {
   const instrument = requireInstrument(handle);
-  return summarizeInterval(instrument, await instrument.sample('inspect'));
+  return summarizeInterval(instrument, await instrument.inspect());
 }
 
 function summarizeInterval(instrument: InstrumentHandle, snapshot: RawSnapshot) {
@@ -83,7 +91,7 @@ function summarizeInterval(instrument: InstrumentHandle, snapshot: RawSnapshot) 
  */
 export async function drainInterval(handle: InstrumentHandle | null) {
   const instrument = requireInstrument(handle);
-  return summarizeInterval(instrument, await instrument.sample('drain'));
+  return summarizeInterval(instrument, await instrument.drain());
 }
 
 function requireInstrument(handle: InstrumentHandle | null): InstrumentHandle {
@@ -146,7 +154,7 @@ function recordFrames(host: Element) {
   requestAnimationFrame(tick);
 }
 
-function samplePageMeter(host: Element, operation: 'inspect' | 'drain' | 'begin') {
+function pageMeter(host: Element, operation: 'inspect' | 'drain' | 'begin') {
   const {term} = globalThis.fourPaneMount(host);
   // SAFETY: attachPageMeter installs this field before the instrument handle is returned.
   const meter = (term as typeof term & {__fourPaneMeter?: PageMeter}).__fourPaneMeter;

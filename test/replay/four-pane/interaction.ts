@@ -1,7 +1,5 @@
 /** @file Confirm the dashboard status animation in both terminal state and captured raster. */
 import {createHash} from 'node:crypto';
-import {writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright';
 import {captureAreas, type Surface, type Area} from './captures';
@@ -10,6 +8,7 @@ import {hasMaterialRasterChange} from './presented';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import type {InstrumentHandle} from './telemetry';
 import type {PaneRegistration} from './observe';
+import type {SampleEvidence} from './sample-evidence';
 type Banner = {area: Area; columns: number; screenWidth: number; sliding: boolean; progressCells: readonly number[]};
 export type InteractionClock = Readonly<{now: () => number; sleep: (milliseconds: number) => Promise<void>}>;
 
@@ -154,22 +153,17 @@ async function pressDashboard(page: Page, dashboard: PaneRegistration, key: stri
   return {begin, input: clock.now() - begin};
 }
 
-async function persistInputEvidence(folder: string, step: number, before: Buffer, after: Buffer) {
-  const prefix = path.join(folder, `input-${step}`);
-  await Promise.all([writeFile(`${prefix}-before.png`, before), writeFile(`${prefix}-after.png`, after)]);
-}
-
 /** Example: step zero presses 1 and waits for the status banner to start sliding. */
 export async function interact({
   surface,
   step,
-  folder,
+  evidence,
   instrument,
   clock
 }: Readonly<{
   surface: Surface;
   step: number;
-  folder: string;
+  evidence: SampleEvidence;
   instrument: InstrumentHandle | undefined;
   clock: InteractionClock;
 }>) {
@@ -187,7 +181,7 @@ export async function interact({
     () => clock.sleep(15)
   );
   const {after, last, elapsed, visibleChangedCells, observed} = frame;
-  await persistInputEvidence(folder, step, first, last);
+  await evidence.writeInputPair(step, first, last);
   return {
     step,
     input,

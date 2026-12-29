@@ -35,6 +35,15 @@ async function rendererHeap(page: Page) {
   }
 }
 
+/** Example: a failed CDP heap query retains a null reading and the error. */
+export async function readRendererHeap(page: Page) {
+  try {
+    return {usedBytes: await rendererHeap(page), error: null};
+  } catch (error) {
+    return {usedBytes: null, error: error instanceof Error ? error.message : String(error)};
+  }
+}
+
 /** Example: resources(app,page) distinguishes main-process PTY batches from pending xterm callbacks. */
 export async function resources(app: ElectronApplication, page: Page) {
   const data = await app.evaluate(({app: main, BrowserWindow}) => {
@@ -52,10 +61,12 @@ export async function resources(app: ElectronApplication, page: Page) {
   });
   const rss = await Promise.all(data.processes.map(({pid}) => readRss(pid)));
   const rssErrors = rss.flatMap(({pid, error}) => (error ? [{pid, error}] : []));
-  return {
+  const heap = await readRendererHeap(page);
+  const reading = {
     ...data,
     residentKiB: rss.map(({residentKiB}) => residentKiB),
     rssErrors,
-    rendererHeap: await rendererHeap(page)
+    rendererHeap: heap.usedBytes
   };
+  return heap.error === null ? reading : {...reading, rendererHeapError: heap.error};
 }

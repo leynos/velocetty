@@ -21,7 +21,7 @@ import {createWorkloadContinuity, requireWorkloadProgress} from './continuity';
 import {createRestoreRecorder} from './restore-failure-evidence';
 import {launchWorkloads, exercise, type WorkloadSurface} from './workload-ui';
 import type {SampleEvidence} from './sample-evidence';
-import {markerFailures, presentationFailures} from './sample-policy';
+import {markerFailures, scheduledSampleFailures} from './sample-policy';
 import type {IncompleteSample} from './recovery';
 
 type Run = WorkloadSurface & {
@@ -87,10 +87,10 @@ async function measureInteraction({
   clock: InteractionClock;
   retainFirstIncomplete: RetainFirstIncomplete;
 }>) {
-  const {page, folder} = run;
+  const {page, evidence} = run;
   const before = await samplePanes(page);
   const beforeFrames = await capturePaneScreens(run);
-  const response = await interact({surface: run, step, folder, instrument: meter, clock});
+  const response = await interact({surface: run, step, evidence, instrument: meter, clock});
   const {afterState, presentedCheckpoints, rasterAttempts} = await waitForWorkloadRasterChanges(
     {
       before,
@@ -113,68 +113,112 @@ type CollectedSamples = Readonly<{
   incompleteSamples: IncompleteSample[];
 }>;
 
+async function measureStep({
+  run,
+  step,
+  start,
+  clock,
+  meter,
+  retainFirstIncomplete,
+  retainRestore
+}: Readonly<{
+  run: Run;
+  step: number;
+  start: number;
+  clock: InteractionClock;
+  meter: InstrumentHandle;
+  retainFirstIncomplete: RetainFirstIncomplete;
+  retainRestore: ReturnType<typeof createRestoreRecorder>;
+}>) {
+  const elapsed = clock.now() - start;
+  const transition = step % 6 === 0 ? await exercise(run, step, retainRestore) : null;
+  const measured = await measureInteraction({retainFirstIncomplete, run, step, instrument: meter, clock});
+  const crops = step % 6 === 0 ? await capturePaneCrops(run) : [];
+  return {step, elapsed, transition, crops, ...measured};
+}
+
+type MeasuredStep = Awaited<ReturnType<typeof measureStep>>;
+
+function assessStep(measured: MeasuredStep) {
+  const {step, transition, sample, presentedCheckpoints} = measured;
+  validateSample({sample, transition});
+  const stateMarkers = workloadMarkerStatus(sample.state);
+  const failures = scheduledSampleFailures({
+    step,
+    restoreGlyphFailure: transition?.restoreGlyphFailure ?? null,
+    markers: stateMarkers,
+    presented: presentedCheckpoints
+  });
+  return {...measured, stateMarkers, failures};
+}
+
+async function persistStep({
+  run,
+  assessed,
+  continuity,
+  clock,
+  start
+}: Readonly<{
+  run: Run;
+  assessed: ReturnType<typeof assessStep>;
+  continuity: ReturnType<typeof createWorkloadContinuity>;
+  clock: InteractionClock;
+  start: number;
+}>) {
+  const {step, elapsed, transition, response, sample, presentedCheckpoints, rasterAttempts, stateMarkers, crops} =
+    assessed;
+  const hashes = crops.length > 0 ? await run.evidence.writeCaptureEvidence(`sample-${step}`, crops) : [];
+  const record: SampleRecord = {
+    step,
+    elapsed,
+    input: response.input,
+    response,
+    transition,
+    hashes,
+    presentedCheckpoints,
+    stateMarkers,
+    rasterAttempts,
+    ...sample
+  };
+  await run.evidence.writeSample(record);
+  requireWorkloadProgress(continuity, sample.metrics.panes, clock.now() - start);
+  return record;
+}
+
 async function collectSamples({
   run,
   start,
   clock,
   continuity,
-  instrument: meter
+  instrument: meter,
+  logSample
 }: Readonly<{
   run: Run;
   start: number;
   clock: InteractionClock;
   continuity: ReturnType<typeof createWorkloadContinuity>;
   instrument: InstrumentHandle;
+  logSample: (step: number) => void;
 }>): Promise<CollectedSamples> {
-  const {folder, seconds} = run;
-  const retainFirstIncomplete = createFailureRecorder(folder);
-  const retainRestore = createRestoreRecorder(folder);
+  const {seconds} = run;
+  const retainFirstIncomplete = createFailureRecorder(run.evidence);
+  const retainRestore = createRestoreRecorder(run.evidence);
   const timings: number[] = [];
   const paneReturnToViewportMs: number[] = [];
   const presentations: number[] = [];
   const points: ReturnType<typeof counters>[] = [];
   const incompleteSamples: IncompleteSample[] = [];
   for (let step = 0; sampleDue({step, elapsed: clock.now() - start, seconds}); step++) {
-    console.log('Sampling', step);
-    const elapsed = clock.now() - start;
-    const transition = step % 6 === 0 ? await exercise(run, step, retainRestore) : null;
-    if (transition) paneReturnToViewportMs.push(transition.paneReturnToViewportMs);
-    if (transition?.restoreGlyphFailure) {
-      incompleteSamples.push({step, reason: `Restore selected glyphs incomplete: ${transition.restoreGlyphFailure}`});
-    }
-    const {response, sample, presentedCheckpoints, rasterAttempts} = await measureInteraction({
-      retainFirstIncomplete,
-      run,
-      step,
-      instrument: meter,
-      clock
-    });
-    const {input, presentationMs} = response;
-    if (presentationMs !== null) presentations.push(presentationMs);
-    timings.push(input);
-    points.push(counters(sample));
-    const hashes =
-      step % 6 === 0 ? await run.evidence.writeCaptureEvidence(`sample-${step}`, await capturePaneCrops(run)) : [];
-    validateSample({sample, transition});
-    const stateMarkers = workloadMarkerStatus(sample.state);
-    const record = {
-      step,
-      elapsed,
-      input,
-      response,
-      transition,
-      hashes,
-      presentedCheckpoints,
-      stateMarkers,
-      rasterAttempts,
-      ...sample
-    };
-    await run.evidence.writeSample(record);
-    incompleteSamples.push(
-      ...markerFailures({step, checkpoint: 'sample', markers: stateMarkers}),
-      ...presentationFailures({step, evidence: presentedCheckpoints})
+    logSample(step);
+    const assessed = assessStep(
+      await measureStep({run, step, start, clock, meter, retainFirstIncomplete, retainRestore})
     );
-    requireWorkloadProgress(continuity, sample.metrics.panes, clock.now() - start);
+    const record = await persistStep({run, assessed, continuity, clock, start});
+    if (assessed.transition) paneReturnToViewportMs.push(assessed.transition.paneReturnToViewportMs);
+    if (record.response.presentationMs !== null) presentations.push(record.response.presentationMs);
+    timings.push(record.input);
+    points.push(counters(assessed.sample));
+    incompleteSamples.push(...assessed.failures);
     await waitUntil({deadline: nextSampleDeadline({start, step, seconds}), clock});
   }
   return {timings, paneReturnToViewportMs, presentations, points, incompleteSamples};
@@ -191,9 +235,16 @@ export async function soak(run: Run) {
     45_000,
     'Waiting for all four workload markers'
   );
-  await meter.sample('begin');
+  await meter.startMeasuring();
   const start = clock.now();
-  const collected = await collectSamples({run, start, clock, continuity, instrument: meter});
+  const collected = await collectSamples({
+    run,
+    start,
+    clock,
+    continuity,
+    instrument: meter,
+    logSample: (step) => console.log('Sampling', step)
+  });
   const duration = clock.now() - start;
   const finalReadings = await readSample(run);
   const finalMetrics = await drainInterval(meter);

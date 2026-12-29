@@ -143,7 +143,7 @@ test('the next interval retains writes and callbacks during snapshot delivery', 
     expect(completed).toBe(1);
 
     now += 35_000;
-    await handle.sample('begin');
+    await handle.startMeasuring();
     const ready = await readIntervalSnapshot(handle);
     expect(ready.panes[0]).toMatchObject({pendingParserBytes: 4, peakParserBytes: 4, bytesSubmitted: 0, peakIdleMs: 0});
     now += 500;

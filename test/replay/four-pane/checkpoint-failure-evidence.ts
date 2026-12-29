@@ -1,8 +1,8 @@
 /** @file Retain one failed pane checkpoint with its retry frames and states. */
-import {mkdir, writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import type {interact} from './interaction';
 import type {AttemptedPanePresentationEvidence, PaneCheckpointState} from './presented';
+import type {SampleEvidence} from './sample-evidence';
+import {retainFirst} from './retain-first';
 
 const paneCount = 4;
 
@@ -64,7 +64,7 @@ function requirePaneFrames(attempt: CheckpointFailureAttempt) {
   }
 }
 
-async function persistAttempt(folder: string, attempt: CheckpointFailureAttempt): Promise<PersistedAttempt> {
+async function persistAttempt(writer: SampleEvidence, attempt: CheckpointFailureAttempt): Promise<PersistedAttempt> {
   requirePaneFrames(attempt);
   const frames: PersistedFramePair[] = [];
   for (const pane of Array.from({length: paneCount}, (_, index) => index)) {
@@ -73,8 +73,8 @@ async function persistAttempt(folder: string, attempt: CheckpointFailureAttempt)
     const beforeFrame = attempt.beforeFrames.at(pane);
     const afterFrame = attempt.afterFrames.at(pane);
     if (!beforeFrame || !afterFrame) throw new Error(`Missing frame pair for pane ${pane}`);
-    await writeFile(path.join(folder, before), beforeFrame);
-    await writeFile(path.join(folder, after), afterFrame);
+    await writer.writeFailureFrame('checkpoint', before, beforeFrame);
+    await writer.writeFailureFrame('checkpoint', after, afterFrame);
     frames.push({pane, before, after});
   }
   const details: Omit<CheckpointFailureAttempt, 'beforeFrames' | 'afterFrames'> = {
@@ -87,11 +87,9 @@ async function persistAttempt(folder: string, attempt: CheckpointFailureAttempt)
   return {...details, frames};
 }
 
-async function writeFailureBundle(folder: string, input: FirstIncomplete) {
-  const outputFolder = path.join(folder, 'first-incomplete-checkpoint');
-  await mkdir(outputFolder, {recursive: true});
+async function writeFailureBundle(writer: SampleEvidence, input: FirstIncomplete) {
   const attempts: PersistedAttempt[] = [];
-  for (const attempt of input.attempts) attempts.push(await persistAttempt(outputFolder, attempt));
+  for (const attempt of input.attempts) attempts.push(await persistAttempt(writer, attempt));
   const bundle: FailureBundle = {
     schemaVersion: 2,
     dashboardCapture: {
@@ -105,29 +103,12 @@ async function writeFailureBundle(folder: string, input: FirstIncomplete) {
     attempts,
     rasterAttempts: input.rasterAttempts
   };
-  await writeFile(path.join(outputFolder, 'metadata.json'), `${JSON.stringify(bundle, null, 2)}\n`);
+  await writer.writeFailureReport('checkpoint', bundle);
 }
 
-/** Example: repeated failed samples retain only the first failure bundle for a run. */
-export function createFailureRecorder(folder: string): RetainFirstIncomplete {
-  return retainFirst((input: FirstIncomplete) => writeFailureBundle(folder, input));
-}
-
-/** Example: retainFirst(write) shares one pending write and permits a retry after an I/O failure. */
-export function retainFirst<T>(write: (input: T) => Promise<void>): (input: T) => Promise<void> {
-  let hasRecorded = false;
-  let pendingWrite: Promise<void> | undefined;
-  return async (input) => {
-    if (hasRecorded) return;
-    if (pendingWrite) return pendingWrite;
-    pendingWrite = write(input);
-    try {
-      await pendingWrite;
-      hasRecorded = true;
-    } finally {
-      pendingWrite = undefined;
-    }
-  };
+/** Example: createFailureRecorder(writer) retains only the first failed bundle. */
+export function createFailureRecorder(writer: SampleEvidence): RetainFirstIncomplete {
+  return retainFirst((input: FirstIncomplete) => writeFailureBundle(writer, input));
 }
 
 /** Do not create evidence files for checkpoints that recover before the retry budget ends. */

@@ -1,6 +1,7 @@
 /** @file Keep restore raster checks separate from the scheduled interaction. */
 import type {Surface} from './captures';
-import {captureSelectedGlyphFrames, samplePanes} from './observe';
+import {captureSelectedGlyphFrames, GlyphCaptureFailure, samplePanes} from './observe';
+import {failedSelections} from './pane-markers';
 import type {RestoreAttempt, RestoreFailure} from './restore-failure-evidence';
 import {
   requireCompleteSelectedGlyphs,
@@ -26,7 +27,14 @@ export function restorePorts(surface: Surface, retain: RestorePorts['retain']): 
   return {
     retain,
     sample: () => samplePanes(surface.page),
-    capture: (state) => captureSelectedGlyphFrames(surface, state)
+    capture: async (state) => {
+      try {
+        return await captureSelectedGlyphFrames(surface, state);
+      } catch (error) {
+        if (!(error instanceof GlyphCaptureFailure)) throw error;
+        return {frames: error.frames, evidence: failedSelections(error.selections, error.message)};
+      }
+    }
   };
 }
 

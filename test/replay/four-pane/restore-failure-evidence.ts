@@ -1,9 +1,8 @@
 /** @file Persist the first incomplete restore independently of later interaction failures. */
 import {createHash} from 'node:crypto';
-import {mkdir, writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import type {PaneFrame} from './captures';
-import {retainFirst} from './checkpoint-failure-evidence';
+import {retainFirst} from './retain-first';
+import type {SampleEvidence} from './sample-evidence';
 import type {GlyphState, SelectedGlyphEvidence} from './selected-glyph';
 
 export type RestoreAttempt = Readonly<{
@@ -20,12 +19,7 @@ export type RestoreFailure = Readonly<{
   selected: readonly SelectedGlyphEvidence[];
 }>;
 
-async function persistAttempt(
-  folder: string,
-  attempt: RestoreAttempt,
-  index: number,
-  selected: RestoreFailure['selected']
-) {
+function validateRestoreAttempt(attempt: RestoreAttempt, index: number, selected: RestoreFailure['selected']) {
   const {state, evidence} = attempt;
   // A retry replaces only moving markers. Other panes keep the result from
   // their original observation, even if a later capture has identical scores.
@@ -40,19 +34,20 @@ async function persistAttempt(
       throw new Error(`Restore frame mismatch for pane ${pane} in attempt ${index}`);
     }
   }
-  await Promise.all(frames.map(({file, pane}) => writeFile(path.join(folder, file), attempt.frames[pane].png)));
   return {state, evidence, selectedPanes, frames};
 }
 
-/** Example: createRestoreRecorder(folder) saves only the first failed restore of this run. */
-export function createRestoreRecorder(folder: string) {
-  const directory = path.join(folder, 'first-incomplete-restore');
+/** Example: createRestoreRecorder(writer) saves only the first failed restore of this run. */
+export function createRestoreRecorder(writer: SampleEvidence) {
   return retainFirst(async ({step, before, attempts, failure, selected}: RestoreFailure) => {
-    await mkdir(directory, {recursive: true});
-    const saved = await Promise.all(
-      attempts.map((attempt, index) => persistAttempt(directory, attempt, index, selected))
+    // Verify every scored hash before persisting any frame or metadata.
+    const saved = attempts.map((attempt, index) => validateRestoreAttempt(attempt, index, selected));
+    await Promise.all(
+      attempts.flatMap((attempt, index) =>
+        saved[index].frames.map(({file, pane}) => writer.writeFailureFrame('restore', file, attempt.frames[pane].png))
+      )
     );
     const report = {schemaVersion: 1, step, before, failure, attempts: saved};
-    await writeFile(path.join(directory, 'metadata.json'), `${JSON.stringify(report, null, 2)}\n`);
+    await writer.writeFailureReport('restore', report);
   });
 }

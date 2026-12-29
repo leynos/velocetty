@@ -13,6 +13,7 @@ import {
 import {insetCaptureArea} from './geometry';
 import {failedSelections, scorePaneMarkers, selectPaneMarkers} from './pane-markers';
 import type {GlyphState, SelectedGlyphEvidence} from './selected-glyph';
+import type {GlyphProbeSelection} from './selected-glyph';
 
 declare global {
   var fourPaneMount: (host: Element) => {view: Mounted; term: Terminal};
@@ -158,8 +159,24 @@ export async function captureSelectedGlyphEvidence(
   states: readonly GlyphState[],
   requestedMarkers?: readonly (string | undefined)[]
 ): Promise<SelectedGlyphEvidence[]> {
-  const {evidence} = await captureSelectedGlyphFrames(surface, states, requestedMarkers);
-  return evidence;
+  try {
+    const {evidence} = await captureSelectedGlyphFrames(surface, states, requestedMarkers);
+    return evidence;
+  } catch (error) {
+    if (!(error instanceof GlyphCaptureFailure)) throw error;
+    return failedSelections(error.selections, error.message);
+  }
+}
+
+/** An environmental capture failure retains frames and probe identity for the caller. */
+export class GlyphCaptureFailure extends Error {
+  constructor(
+    message: string,
+    readonly frames: readonly PaneFrame[],
+    readonly selections: readonly GlyphProbeSelection[]
+  ) {
+    super(message);
+  }
 }
 
 /** Example: retain the very same PNGs passed to captureGlyphPixels for a failed restore. */
@@ -202,7 +219,7 @@ export async function captureSelectedGlyphFrames(
     return {frames, evidence: scorePaneMarkers(selections, results)};
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return {frames, evidence: failedSelections(selections, error.message)};
+    throw new GlyphCaptureFailure(error.message, frames, selections);
   }
 }
 

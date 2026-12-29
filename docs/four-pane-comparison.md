@@ -73,6 +73,15 @@ restores the window and replaces a split in an auxiliary tab. Compare
 ratios and add-on flags in `state`. The recorded global context count excludes
 lost contexts. These snapshots can miss transient peaks.
 
+The Playwright transition commands and restore viewport wait in
+`workload-ui.ts` rely on the packaged runs below. Their `samples.jsonl` records
+contain each `transition`, `paneReturnToViewportMs` and returned `state`. The
+`events.json` and `first-incomplete-restore/metadata.json` artefacts capture
+launch and failed restore paths. The timed loop in `schedule.ts` is exercised
+by these same runs. Unit tests cover its deadline, marker policy and evidence
+boundaries. Live-run evidence remains required for window movement, focus and
+captured rasters.
+
 The revised runner starts at most 180 samples in 1,800 seconds. A timer waking
 fractionally early at the deadline cannot start an extra transition. Late
 samples retain their elapsed times and can bunch up after a stall. Recovery
