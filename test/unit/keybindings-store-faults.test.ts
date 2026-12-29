@@ -157,6 +157,20 @@ describe('rename retries', () => {
     ]);
   });
 
+  test('succeeds on the fifth and final rename attempt', () => {
+    const {attempts, events, filePath, sleep, store, workspace} = setupRenameFailure(4, 'EBUSY');
+
+    expect(store.write('replacement')).toEqual({kind: 'written'});
+
+    expect(attempts()).toBe(5);
+    expect(sleep).toHaveBeenCalledTimes(4);
+    expect(fs.readFileSync(filePath, 'utf8')).toBe('replacement');
+    expect(temporaryNames(workspace)).toEqual([]);
+    expect(events).toEqual(
+      Array.from({length: 4}, (_, index) => ({attempt: index + 1, category: 'busy', exhausted: false}))
+    );
+  });
+
   test('gives up after five transient rename failures', () => {
     const {attempts, events, filePath, sleep, store, workspace} = setupRenameFailure(Number.POSITIVE_INFINITY, 'EPERM');
 

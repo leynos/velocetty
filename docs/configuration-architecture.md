@@ -118,6 +118,23 @@ contracts prove that only transient refusals with budget remaining retry, the
 next number advances by one, and waits follow the caller's bounded schedule.
 Generated traces compare both wrappers with an independent raw-errno oracle.
 
+The formal proof covers the pure classifier and decision under integer
+preconditions. Its callers use fixed values of three attempts with 50 ms linear
+gaps and five attempts with 40 ms fixed gaps; these values are exactly
+representable JavaScript integers, but the proof does not establish that the
+adapter constants and loops correspond to its integer model. The adapters also
+return directly when an operation succeeds, before calling `decideRetry`, so
+the wrapper's success exit remains trusted. Executable traces through both
+wrappers cover immediate success, each final-attempt outcome, missing and
+unknown errors, exact reports and counters in
+`test/unit/transient-retry-traces.test.ts`; run them with
+`bun test --isolate test/unit/transient-retry-traces.test.ts`. Its negative
+control,
+`the trace oracle rejects a mutant that retries after budget exhaustion`,
+rejects an unbounded retry decision. The separate formal obligation to prove
+the wrapper loops and their terminal-operation behaviour remains open under
+[#356](https://github.com/leynos/velocetty/issues/356).
+
 The existing `async-retry` package is used by the updater. Replacing this
 single decision with it would require an asynchronous keybindings rename or a
 second synchronous retry path, and would obscure the whole-edit versus
