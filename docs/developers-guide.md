@@ -1432,6 +1432,9 @@ opening either kind of URL. xterm can deliver an activation on mouse release
 even after a drag. The Electron probe in `test/e2e/terminal-link-probe.ts`
 checks drag selection and both SGR mouse reports without opening a browser.
 
+`shared/src/types/web-link-candidates.ts` finds URLs and their UTF-16 offsets.
+The xterm adapter maps those offsets to the cells of each logical row.
+
 `TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
 that preserves balanced parentheses, percent escapes and literal trailing
 punctuation. Only a matching opener immediately before the URL identifies a

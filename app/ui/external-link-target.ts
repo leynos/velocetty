@@ -2,7 +2,8 @@
  * @file Main-process validation for URLs received from the renderer.
  *
  * App packaging cannot import shared TypeScript at runtime, so this boundary
- * checks the external destination again before Electron sees it.
+ * mirrors shared/src/types/links.ts, the canonical destination policy.
+ * test/unit/link-policy.property.test.ts checks both validators together.
  */
 import type {LinkTarget} from '@shared/types/links';
 import {z} from 'zod';

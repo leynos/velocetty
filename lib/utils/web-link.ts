@@ -19,30 +19,27 @@ type PointerOwner = {
   hasSelection(): boolean;
 };
 
-const terminalOwnsPointer = (terminal: PointerOwner | undefined, shiftClick: boolean): boolean => {
-  if (!terminal) return false;
-  if (terminal.modes.mouseTrackingMode !== 'none') return true;
-  // xterm can activate a link when a drag ends over its starting URL.
+type Pointer = {terminal: PointerOwner; stationaryShiftPress: () => boolean};
+
+function terminalOwnsPointer(pointer: Pointer | undefined, modifier: Modifier): boolean {
+  if (!pointer) return false;
+  if (pointer.terminal.modes.mouseTrackingMode !== 'none') return true;
   // Shift-click extends a previous selection before xterm calls the handler.
-  return !shiftClick && terminal.hasSelection();
-};
+  // A drag ending on its starting URL remains a selection gesture.
+  if (modifier === 'shift' && pointer.stationaryShiftPress()) return false;
+  return pointer.terminal.hasSelection();
+}
 
 /** Example: createWebLinkHandler(() => 'ctrl', open, false) requires Ctrl for either link type. */
 export const createWebLinkHandler =
-  (
-    key: ModifierSource,
-    open: (url: string) => Promise<void>,
-    isMac: boolean,
-    pointer?: {terminal: PointerOwner; stationaryShiftPress: () => boolean}
-  ) =>
+  (key: ModifierSource, open: (url: string) => Promise<void>, isMac: boolean, pointer?: Pointer) =>
   (event: Pick<MouseEvent, 'button' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, uri: string): void => {
     // xterm invokes link handlers on every mouse button. A platform context
     // click must only open a menu, even when Ctrl is the activation modifier.
     if (!isPrimaryLinkActivation(event, isMac)) return;
     const requiredKey = isFunction(key) ? key() : key;
     if (requiredKey && !event[`${requiredKey}Key`]) return;
-    if (pointer && terminalOwnsPointer(pointer.terminal, requiredKey === 'shift' && pointer.stationaryShiftPress()))
-      return;
+    if (terminalOwnsPointer(pointer, requiredKey)) return;
     const destination = validWebUrl(uri);
     if (!destination) return;
     void open(destination).catch(() => console.warn('link.open', 'dispatch-failed'));
