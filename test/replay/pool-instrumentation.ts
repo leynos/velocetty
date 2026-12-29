@@ -32,6 +32,18 @@ export function installPoolCapture(mounted: Mounted[], {uid, patch}: {uid: strin
     state.pool = pool;
   });
 
+  function synchronizeOwnerAndReadPool(owner: Mounted): Pool | null {
+    if (owner.props.uid !== pane.props.uid) throw new Error('Pool capture is installed for another owner');
+    if (!owner.isPaneVisible()) throw new Error('Cannot synchronize a hidden owner');
+    owner.syncRendererForVisibility();
+    return state.pool;
+  }
+
+  function requestAcquisition(owner: Mounted, pool: Pool) {
+    if (owner.props.uid === pane.props.uid) ensure.call(owner, pool, 'request');
+    else owner.ensureWebGLRenderer(pool, 'request');
+  }
+
   // Restore path: pool-commands.ts invokes stop() from its nested finally.
   // Coverage: pool-lifecycle.test.ts checks restoration after a sync failure.
   function stop() {
@@ -41,16 +53,8 @@ export function installPoolCapture(mounted: Mounted[], {uid, patch}: {uid: strin
   }
 
   const ports: RendererRequestPorts = {
-    synchronizeOwnerAndReadPool(owner) {
-      if (owner.props.uid !== pane.props.uid) throw new Error('Pool capture is installed for another owner');
-      if (!owner.isPaneVisible()) throw new Error('Cannot synchronize a hidden owner');
-      owner.syncRendererForVisibility();
-      return state.pool;
-    },
-    requestAcquisition(owner, pool) {
-      if (owner.props.uid === pane.props.uid) ensure.call(owner, pool, 'request');
-      else owner.ensureWebGLRenderer(pool, 'request');
-    },
+    synchronizeOwnerAndReadPool,
+    requestAcquisition,
     detach(owner) {
       owner.detachWebGLRenderer();
     },
