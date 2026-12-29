@@ -1409,9 +1409,11 @@ correlated measurements in an isolated test session.
 
 `TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
 that preserves balanced parentheses, percent escapes and literal trailing
-punctuation. In `(https://example.org/path;).`, the unmatched closing bracket
-marks the end of the URL. The semicolon stays in the destination. It masks OSC
-8 labels before looking for plain URLs, even when the labelled destination is
+punctuation. Only a matching opener immediately before the URL identifies a
+surrounding delimiter. In `(https://example.org/path;).`, the semicolon stays
+in the destination. In `https://example.org/?q=hello)`, the closing parenthesis
+stays too. Use OSC 8 for unambiguous explicit destinations. It masks OSC 8
+labels before looking for plain URLs, even when the labelled destination is
 unsupported. `lib/utils/terminal-link-cells.ts` reads OSC identities and
 distinguishes wide-cell wrap padding from a space in the label.
 

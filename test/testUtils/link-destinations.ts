@@ -8,5 +8,7 @@ export const destinations = [
   ['See (https://example.org/docs).', 'https://example.org/docs'],
   ["curl 'https://example.org/a(b)'", 'https://example.org/a(b)'],
   ["curl 'https://example.org/a'b?q=c'd'", "https://example.org/a'b?q=c'd"],
-  ['https://example.org/a(b)).', 'https://example.org/a(b)']
+  ['(https://example.org/a(b)).', 'https://example.org/a(b)'],
+  ['https://example.org/?q=hello)', 'https://example.org/?q=hello)'],
+  ['https://example.org/a(b)).', 'https://example.org/a(b)).']
 ] as const;

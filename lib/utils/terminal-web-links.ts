@@ -48,22 +48,34 @@ function closingSurplus(candidate: string) {
   return counts;
 }
 
-function trimSurroundingPunctuation(candidate: string, preceding: string | undefined): string {
-  // Count once so a long run of trailing brackets takes linear time.
+function surroundingOpeners(text: string, index: number) {
+  let start = index;
+  while (start > 0 && /[({['`]/u.test(text.charAt(start - 1))) start--;
+  return text.slice(start, index);
+}
+
+function matchingOpener(last: string) {
+  if (last === "'" || last === '`') return last;
+  return delimiters.get(last);
+}
+
+function trimSurroundingPunctuation(candidate: string, preceding: string): string {
+  // Without a matching opener, even a trailing ')' can be literal query data.
+  if (!preceding) return candidate;
   const surplus = closingSurplus(candidate);
-  // Bare punctuation is legal in paths and queries. Only discard it when
-  // it follows an actual closing delimiter, as in "(https://example.org).".
-  let end = candidate.length;
-  let confirmedEnd = end;
-  let quote = preceding;
-  while (end > 0) {
-    const last = candidate.charAt(end - 1);
-    end--;
+  let confirmedEnd = candidate.length;
+  let opener = 0;
+  for (let end = candidate.length - 1; end >= 0; end--) {
+    const last = candidate.charAt(end);
     if (/[.,!?;:]/u.test(last)) continue;
-    const count = surplus.get(last) ?? 0;
-    if (count > 0) surplus.set(last, count - 1);
-    else if (last === quote && /['`]/u.test(last)) quote = undefined;
-    else break;
+    const opening = matchingOpener(last);
+    if (!opening) break;
+    opener = preceding.indexOf(opening, opener);
+    if (opener < 0) break;
+    const count = surplus.get(last) ?? 1;
+    if (count <= 0) break;
+    surplus.set(last, count - 1);
+    opener++;
     confirmedEnd = end;
   }
   return candidate.slice(0, confirmedEnd);
@@ -80,7 +92,7 @@ export function detectedWebLinks(terminal: Terminal, row: number, activate: Acti
   const {text, cells} = logicalRow(terminal, row);
   const links: ILink[] = [];
   for (const match of text.matchAll(/https?:\/\/[^\s<>"]+/giu)) {
-    const candidate = trimSurroundingPunctuation(match[0], text[match.index - 1]);
+    const candidate = trimSurroundingPunctuation(match[0], surroundingOpeners(text, match.index));
     const url = validWebUrl(candidate);
     if (!url) continue;
     const range = linkRange(cells, match.index, url.length);
