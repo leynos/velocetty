@@ -1,6 +1,6 @@
 # xterm.js 6 qualification
 
-**Release decision on 28 December 2026 — hold.** The package upgrade is a
+**Release decision on 29 December 2026 — hold.** The package upgrade is a
 draft. The last scoped build before 6 is #423. Revert to #418 if the DOM
 fallback itself is at fault. Keep the original 5.3 package for investigating
 changes introduced at #418. These checkpoints are review branches.
@@ -42,6 +42,30 @@ on the median of three paired idle-host p95 measurements. The separate
 restores took 203 and 244 ms respectively in single runs. Three forced losses
 retained selection, scrollback and cursor. Repeat restore and soak measurements
 on every candidate. Keep #316 open regardless of synchronized updates.
+
+### Historical cleanup mismatch on scoped 5.5
+
+The first 5.5 cleanup capture and its retry showed the previous synchronized
+redraw. The parser already reported `BAUD-FINAL-6` and `D2F84A1` in the normal
+buffer. The three images were byte-identical. The original run did not record
+an elapsed one-second wait after the final write.
+
+| Historical 5.5 cleanup                                                   | Repeated 5.5 cleanup after one second                                     |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| ![Previous redraw with READY](evidence/issue-319/historical-cleanup.png) | ![Current BAUD-FINAL-6 sentinel](evidence/issue-319/repeated-cleanup.png) |
+
+On 29 December, six launches each of 5.3 (`f0dedce1`) and 5.5 (`62b142ac`)
+alternated under Xvfb. The first `.xterm-screen` locator captured 161 × 71
+pixels on 5.3 and 161 × 68 on 5.5. The 5.5 redraw matched the historical PNG
+byte for byte. All 12 first cleanup pictures showed the expected sentinel.
+Repeating the capture after 1,114 to 1,145 ms with no new writes or geometry
+changes yielded identical bytes within each pair.
+
+This
+[investigation](https://github.com/leynos/velocetty/pull/418#issuecomment-8172857482)
+leaves the original failure unexplained. Preserve the settled-picture stop
+condition in [the baseline](baud-to-the-bone-baseline.md) on any recurrence.
+The evidence does not establish a version-specific regression.
 
 ## Coverage and blockers
 
