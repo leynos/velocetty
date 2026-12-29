@@ -149,7 +149,7 @@ per build. Timing and timestamps are omitted.
 | Capability                                | 5.3    | 5.5    | 6.0   |
 | ----------------------------------------- | ------ | ------ | ----- |
 | Renderer with WebGL disabled              | Canvas | Canvas | DOM   |
-| Intermediate cell checks across all rates | 48/48  | 48/48  | 48/48 |
+| Intermediate cell checks across all rates | 66/66  | 66/66  | 66/66 |
 | DECRQCRA reply within one second          | None   | None   | None  |
 | Double-width line wraps after 40 columns  | No     | No     | No    |
 | Narrow width differences against wcwidth  | 5/12   | 0/12   | 0/12  |

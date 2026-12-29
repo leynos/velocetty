@@ -924,6 +924,30 @@
     {
       "name": "mode-boundaries",
       "rows": ["\u2500END"]
+    },
+    {
+      "name": "cursor-up-default",
+      "rows": ["", "", "   Y", "  X"]
+    },
+    {
+      "name": "cursor-up-explicit",
+      "rows": ["", "   Y", "", "  X"]
+    },
+    {
+      "name": "erase-below-seed",
+      "rows": ["ABOVE", "KEEPold", "BELOW"]
+    },
+    {
+      "name": "erase-below",
+      "rows": ["ABOVE", "KEEP!"]
+    },
+    {
+      "name": "standalone-terminator",
+      "rows": ["INOUT"]
+    },
+    {
+      "name": "device-string-zero",
+      "rows": ["AB"]
     }
   ],
   "screens": {

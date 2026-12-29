@@ -4,6 +4,8 @@
  * verifyFrames rejects a missing effect even when the final screen matches.
  */
 import {expect, test} from 'bun:test';
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {frames, verifyFrames} from '../replay/vt-frames';
 import {setupHappyDom} from '../testUtils/happy-dom';
 import type {Terminal} from 'xterm';
@@ -135,33 +137,90 @@ for (const {name, wrong} of boundaryChecks) {
   });
 }
 
-async function checkParser(term: Terminal) {
-  for (const frame of frames) {
-    await new Promise<void>((resolve) => term.write(new TextEncoder().encode(frame.bytes), resolve));
-    const buffer = term.buffer.active;
-    const rows = Array.from({length: 24}, (_, y) => buffer.getLine(buffer.baseY + y)?.translateToString(true));
-    while (rows.at(-1) === '') rows.pop();
-    expect(rows).toEqual(frame.rows);
-    const check = boundaryChecks.find((item) => item.name === frame.name);
-    if (check) expect([buffer.cursorX, buffer.cursorY]).toEqual(check.cursor);
-  }
+function parserState(term: Terminal) {
+  const buffer = term.buffer.active;
+  const rows = Array.from({length: term.rows}, (_, y) => buffer.getLine(buffer.baseY + y)?.translateToString(true));
+  while (rows.at(-1) === '') rows.pop();
+  return {rows, cursor: [buffer.cursorX, buffer.cursorY]};
 }
 
-test('xterm parses every synthetic row and retains the expected cursor after each boundary probe', async () => {
+const write = (term: Terminal, bytes: Uint8Array) => new Promise<void>((resolve) => term.write(bytes, resolve));
+
+type CreateTerminal = () => Terminal;
+
+async function withXterm(run: (create: CreateTerminal) => Promise<void>) {
   const cleanup = await setupHappyDom();
   const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
   try {
     const {Terminal} = await import('xterm');
-    const term = new Terminal({cols: 80, rows: 24, allowProposedApi: true});
-    try {
-      await checkParser(term);
-    } finally {
-      term.dispose();
-    }
+    await run(() => new Terminal({cols: 80, rows: 24, allowProposedApi: true}));
   } finally {
     if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
     else Reflect.deleteProperty(globalThis, 'self');
     cleanup();
   }
+}
+
+test('xterm parses every synthetic row and retains the expected cursor after each boundary probe', async () => {
+  await withXterm(async (create) => {
+    const term = create();
+    try {
+      for (const frame of frames) {
+        await write(term, new TextEncoder().encode(frame.bytes));
+        const {rows, cursor} = parserState(term);
+        expect(rows).toEqual(frame.rows);
+        const check = boundaryChecks.find((item) => item.name === frame.name);
+        if (check) expect(cursor).toEqual(check.cursor);
+      }
+    } finally {
+      term.dispose();
+    }
+  });
 });
+
+async function parseChunks(create: CreateTerminal, ...chunks: Uint8Array[]) {
+  const term = create();
+  try {
+    for (const chunk of chunks) await write(term, chunk);
+    return parserState(term);
+  } finally {
+    term.dispose();
+  }
+}
+
+function frameBytes(name: string) {
+  const frame = frames.find((item) => item.name === name);
+  if (!frame) throw new Error(`Missing parser boundary frame ${name}`);
+  return frame.bytes;
+}
+
+// The closing backslash in device-string-end needs the preceding DCS and ESC.
+// Join the two fixtures so every offset, including that seam, is a legal split.
+for (const [name, text, column] of [
+  ['device-string-open', 'PRE', 3],
+  ['device-string-end', 'PREPOST', 7],
+  ['device-string-zero', 'AB', 2],
+  ['standalone-terminator', 'INOUT', 5]
+] as const) {
+  test(`${name} preserves rows and cursor across arbitrary byte splits`, async () => {
+    const prefix = name === 'device-string-end' ? frameBytes('device-string-open') : '';
+    const bytes = new TextEncoder().encode(prefix + frameBytes(name));
+    await withXterm(async (create) => {
+      const expected = await parseChunks(create, bytes);
+      expect(expected).toEqual({rows: [text], cursor: [column, 0]});
+      const max = bytes.length - 1;
+      await fc.assert(
+        fc.asyncProperty(fc.integer({min: 1, max}), async (offset) => {
+          const observed = await parseChunks(create, bytes.subarray(0, offset), bytes.subarray(offset));
+          expect(observed).toEqual(expected);
+        }),
+        {
+          seed: 419_353,
+          numRuns: fastCheckRunCount(),
+          examples: Array.from({length: max}, (_, i): [number] => [i + 1])
+        }
+      );
+    });
+  }, 60_000);
+}
