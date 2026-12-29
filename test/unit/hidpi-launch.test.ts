@@ -27,3 +27,13 @@ test('measurement failure closes Electron before removing its isolated profile',
   expect(events).toEqual(['measuring', 'closed']);
   await expect(access(profile.tempHome)).rejects.toMatchObject({code: 'ENOENT'});
 });
+
+const trialArgs = (env: Record<string, string | undefined>) => configuration(['out', 'x11', 'dom'], env).args;
+
+test('only synthetic CI launches inherit the Linux test sandbox policy', () => {
+  const synthetic = {CI: 'true', HIDPI_E2E: '1'};
+  expect(trialArgs(synthetic)).toContain('--no-sandbox');
+  for (const env of [{CI: 'true'}, {HIDPI_E2E: '1'}, {...synthetic, HIDPI_EXECUTABLE: 'hyper'}]) {
+    expect(trialArgs(env)).not.toContain('--no-sandbox');
+  }
+});

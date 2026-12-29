@@ -2,7 +2,7 @@
 import path from 'node:path';
 import {z} from 'zod';
 import type {_electron, ElectronApplication} from 'playwright';
-import type {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
+import {type createIsolatedE2EEnvironment, resolveLaunchConfig} from '../../e2e/electron-e2e-helpers';
 
 const trial = z.tuple([z.string().min(1), z.enum(['default', 'x11', 'wayland']), z.enum(['canvas', 'webgl', 'dom'])]);
 const supportedScale = z.enum(['1', '2']).optional();
@@ -13,6 +13,13 @@ function readScale(value: string | undefined) {
   return parsed.data;
 }
 
+// Only the synthetic Linux CI fixture uses the shared E2E launch policy.
+function syntheticLaunchArgs(env: Readonly<Record<string, string | undefined>>) {
+  if (env.HIDPI_EXECUTABLE !== undefined) return [];
+  if (env.CI !== 'true' || env.HIDPI_E2E !== '1') return [];
+  return resolveLaunchConfig({platform: 'linux', ci: env.CI}).launchArgs;
+}
+
 /** Example: configuration(['out', 'default', 'canvas'], {}) selects the unforced launch. */
 export function configuration(argv: string[], env: Readonly<Record<string, string | undefined>>) {
   const options = trial.safeParse(argv);
@@ -21,6 +28,7 @@ export function configuration(argv: string[], env: Readonly<Record<string, strin
   const scale = readScale(env.HIDPI_FORCE_SCALE);
   const binary = env.HIDPI_EXECUTABLE;
   const args = [
+    ...syntheticLaunchArgs(env),
     ...(backend === 'default' ? [] : [`--ozone-platform=${backend}`]),
     ...(scale ? [`--force-device-scale-factor=${scale}`] : []),
     ...(env.HIDPI_SWIFTSHADER === '1' ? ['--use-angle=swiftshader'] : []),

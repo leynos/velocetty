@@ -13,6 +13,7 @@ test('HiDPI capture settles after fit and writes the three reported frames', asy
   await promisify(execFile)('bun', ['test/replay/hidpi/run.ts', out, 'x11', 'dom'], {
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('HIDPI_'))),
+      HIDPI_E2E: '1',
       HIDPI_FORCE_SCALE: '1',
       HIDPI_SWIFTSHADER: '1',
       HIDPI_FONT: 'DejaVu Sans Mono'
