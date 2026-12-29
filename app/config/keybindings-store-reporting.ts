@@ -146,9 +146,10 @@ export const withReporting = (
 
   /** Reports either publication route, preserving its distinct outcome. */
   const reportWrite = <Outcome extends KeybindingsWriteOutcome | KeybindingsCreateOutcome>(
-    attempt: Readonly<{outcome: Outcome; warning?: KeybindingsWriteWarning | undefined}>
+    publish: () => Readonly<{outcome: Outcome; warning?: KeybindingsWriteWarning | undefined}>
   ): Outcome => {
     const finishSpan = spans?.begin('keybindings-write');
+    const attempt = publish();
     if (attempt.warning !== undefined) {
       reportWriteWarning(attempt.warning);
     }
@@ -158,10 +159,10 @@ export const withReporting = (
   };
 
   /** Writes the document, reporting the attempt before the span closes. */
-  const write = (text: string): KeybindingsWriteOutcome => reportWrite(store.write(text));
+  const write = (text: string): KeybindingsWriteOutcome => reportWrite(() => store.write(text));
 
   /** Records a create attempt without treating an existing file as a failure. */
-  const createIfAbsent = (text: string): KeybindingsCreateOutcome => reportWrite(store.createIfAbsent(text));
+  const createIfAbsent = (text: string): KeybindingsCreateOutcome => reportWrite(() => store.createIfAbsent(text));
 
   /** Removes stale temporary files, reporting each failed step in order. */
   const removeStaleTemporaryFiles = (): void => {

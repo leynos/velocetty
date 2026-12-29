@@ -87,6 +87,8 @@ export type RenameRetryEvent = {
 export type FileKeybindingsStoreOptions = {
   readonly filePath: string;
   readonly fs?: KeybindingsFileSystem;
+  /** Supplies a fresh sibling basename for every exclusive creation attempt. */
+  readonly temporaryName?: (fileName: string) => string;
   /** Checks whether a temporary file's recorded publisher process still runs. */
   readonly isProcessRunning?: (owner: KeybindingsTemporaryOwner) => boolean;
   /**

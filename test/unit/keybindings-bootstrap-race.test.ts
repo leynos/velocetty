@@ -251,3 +251,68 @@ describe('keybindings service bootstrap race', () => {
     expect(notices.some((notice) => notice.kind === 'invalid-file')).toBe(true);
   });
 });
+
+for (const occupied of [1, 7, 8]) {
+  test(`exclusive publication with ${occupied} occupied sibling names`, () => {
+    const root = createWorkspace();
+    const filePath = targetPathIn(root);
+    const sibling = (index: number) => `.${path.basename(filePath)}.123.${index}.tmp`;
+    const existing = Array.from({length: occupied}, (_, index) => path.join(root, sibling(index)));
+    for (const name of existing) fs.writeFileSync(name, 'other publisher');
+    let attempts = 0;
+    const store = createFileKeybindingsStore({filePath, temporaryName: () => sibling(attempts++)});
+    const result = store.createIfAbsent('seed');
+    expect(attempts).toBe(Math.min(8, occupied + 1));
+    expect(result.kind).toBe(occupied === 8 ? 'failed' : 'written');
+    if (occupied === 8) expect(fs.existsSync(filePath)).toBe(false);
+    else expect(fs.readFileSync(filePath, 'utf8')).toBe('seed');
+    for (const name of existing) expect(fs.readFileSync(name, 'utf8')).toBe('other publisher');
+    expect(temporaryNames(root).toSorted()).toEqual(existing.map((name) => path.basename(name)).toSorted());
+  });
+}
+
+for (const operation of ['write', 'createIfAbsent'] as const) {
+  test(`${operation} reports a failed name source without removing any sibling`, () => {
+    const root = createWorkspace();
+    const filePath = targetPathIn(root);
+    const occupied = '.keybindings.json5.42.1.tmp';
+    fs.writeFileSync(path.join(root, occupied), 'other publisher');
+    let calls = 0;
+    const store = createFileKeybindingsStore({
+      filePath,
+      temporaryName: () => {
+        if (++calls === 1) return occupied;
+        throw new Error('Name source unavailable');
+      }
+    });
+    expect(store[operation]('seed').kind).toBe('failed');
+    expect(calls).toBe(2);
+    expect(fs.readFileSync(path.join(root, occupied), 'utf8')).toBe('other publisher');
+    expect(fs.existsSync(filePath)).toBe(false);
+  });
+
+  test(`${operation} span includes the time spent flushing bytes`, () => {
+    let now = 0;
+    const completed: string[] = [];
+    const store = createFileKeybindingsStore({
+      filePath: targetPathIn(createWorkspace()),
+      fs: {
+        ...realFileSystem(),
+        fsyncSync(fd) {
+          fs.fsyncSync(fd);
+          now += 37;
+        }
+      },
+      spans: {
+        begin(operationName) {
+          const start = now;
+          return (outcome) => {
+            completed.push(`${operationName}:${outcome}:${now - start}`);
+          };
+        }
+      }
+    });
+    expect(store[operation]('seed').kind).toBe('written');
+    expect(completed).toEqual(['keybindings-write:written:37']);
+  });
+}

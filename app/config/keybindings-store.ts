@@ -61,9 +61,11 @@ type ReplacementPlan = Readonly<{
   readonly temporaryPath: TargetPath;
 }>;
 
+type PublicationTarget = Omit<ReplacementPlan, 'temporaryPath'>;
+
 /** A vetted replacement target, or the refused attempt the caller must report. */
 type PreparedWrite =
-  | Readonly<{kind: 'ready'; plan: ReplacementPlan}>
+  | Readonly<{kind: 'ready'; plan: PublicationTarget}>
   | Readonly<{attempt: KeybindingsWriteAttempt; kind: 'refused'}>;
 
 /**
@@ -96,6 +98,7 @@ export const createFileKeybindingsStore = (
   options: FileKeybindingsStoreOptions
 ): KeybindingsStore & {readonly removeStaleTemporaryFiles: () => void} => {
   const fileSystem = options.fs ?? fs;
+  const temporaryName = options.temporaryName ?? temporarySiblingName;
   const fileName = path.basename(options.filePath);
   const temporaryPrefix = `.${fileName}.`;
   const isStale = createStaleTemporaryPredicate(temporaryPrefix, options.isProcessRunning);
@@ -177,11 +180,7 @@ export const createFileKeybindingsStore = (
     }
   };
 
-  /** Only exclusive open establishes ownership even if a generated name collides. */
-  const planReplacement = (target: TargetPath): ReplacementPlan => {
-    const temporaryPath = targetPath(path.join(path.dirname(target), temporarySiblingName(fileName)));
-    return {mode: modeOf(target), target, temporaryPath};
-  };
+  const planReplacement = (target: TargetPath): PublicationTarget => ({mode: modeOf(target), target});
 
   /**
    * Whether an existing target may be replaced.
@@ -191,7 +190,7 @@ export const createFileKeybindingsStore = (
    * target's own permission must be checked before the temporary file is made;
    * otherwise KB-STORE-1's "read-only target reports failed" would not hold.
    */
-  const canReplaceTarget = ({target}: ReplacementPlan): boolean => {
+  const canReplaceTarget = ({target}: PublicationTarget): boolean => {
     try {
       fileSystem.accessSync(target, fileSystem.constants.W_OK);
       return true;
@@ -274,27 +273,27 @@ export const createFileKeybindingsStore = (
       : fileSystem.openSync(plan.temporaryPath, 'wx', plan.mode);
 
   /** Reports a failed publication without deleting a colliding temporary file. */
-  const failedCommit = (plan: ReplacementPlan, error: unknown, hasTemporaryFile = true): KeybindingsWriteAttempt => {
-    if (hasTemporaryFile) removeQuietly(plan);
+  const failedCommit = (plan: ReplacementPlan | undefined, error: unknown): KeybindingsWriteAttempt => {
+    if (plan) removeQuietly(plan);
     const failure = storageFailure(errorCode(error));
     return {outcome: {failure, kind: 'failed'}, warning: {failure, kind: 'commit-failed'}};
   };
 
   /** Skip occupied names without deleting another publisher's file. */
-  const reserveTemporary = (initial: ReplacementPlan) => {
-    let plan = initial;
+  const reserveTemporary = (initial: PublicationTarget) => {
     for (let attempt = 1; ; attempt++) {
       try {
+        const temporaryPath = targetPath(path.join(path.dirname(initial.target), temporaryName(fileName)));
+        const plan = {...initial, temporaryPath};
         return {plan, descriptor: openTemporary(plan)};
       } catch (error) {
-        if (errorCode(error) !== 'EEXIST' || attempt >= 8) return failedCommit(plan, error, false);
-        plan = planReplacement(initial.target);
+        if (errorCode(error) !== 'EEXIST' || attempt >= 8) return failedCommit(undefined, error);
       }
     }
   };
 
   /** Prepares complete bytes before either atomic publication operation. */
-  const writeTemporary = (initial: ReplacementPlan, text: string): KeybindingsWriteAttempt | ReplacementPlan => {
+  const writeTemporary = (initial: PublicationTarget, text: string): KeybindingsWriteAttempt | ReplacementPlan => {
     const result = reserveTemporary(initial);
     if ('outcome' in result) return result;
     const {plan, descriptor} = result;
@@ -315,7 +314,7 @@ export const createFileKeybindingsStore = (
   };
 
   /** Fills, flushes, and renames the temporary file over the resolved target. */
-  const commitWrite = (initial: ReplacementPlan, text: string): KeybindingsWriteAttempt => {
+  const commitWrite = (initial: PublicationTarget, text: string): KeybindingsWriteAttempt => {
     const plan = writeTemporary(initial, text);
     if ('outcome' in plan) return plan;
     try {
@@ -327,14 +326,14 @@ export const createFileKeybindingsStore = (
   };
 
   /** Publishes complete bytes only if the target has stayed absent. */
-  const commitCreate = (initial: ReplacementPlan, text: string): KeybindingsCreateAttempt => {
+  const commitCreate = (initial: PublicationTarget, text: string): KeybindingsCreateAttempt => {
     const plan = writeTemporary(initial, text);
     if ('outcome' in plan) return plan;
     try {
       fileSystem.linkSync(plan.temporaryPath, plan.target);
       removeQuietly(plan);
       if (!configuredPathStillTargets(plan.target)) {
-        return failedCommit(plan, new Error('Configured keybindings path changed during creation.'), false);
+        return failedCommit(undefined, new Error('Configured keybindings path changed during creation.'));
       }
       return {outcome: {kind: 'written'}};
     } catch (error) {
