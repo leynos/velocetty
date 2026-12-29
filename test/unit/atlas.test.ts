@@ -2,6 +2,7 @@
  * @file Check atlas evidence ordering and independent renderer, memory and coverage failures.
  * The reader and writer fakes keep Playwright and disk access outside these tests.
  */
+import {setupHappyDom} from '../testUtils/happy-dom';
 import {installAtlasGlobals} from '../testUtils/atlas-globals';
 import {verifyCoverage} from '../replay/atlas-coverage';
 import {expect, test} from 'bun:test';
@@ -15,7 +16,7 @@ import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {verifyEnvironment, verifyFallback, verifyState, verifyMemory, rejectStale} from '../replay/atlas-checks';
 import {mountMeasureAndRemoveSamples} from '../replay/atlas-fonts';
 import {captureAndPersist} from '../replay/atlas-capture';
-import {readState, readWorkingSets, snapshot, type AtlasReader} from '../replay/atlas-queries';
+import {atlasReader, readState, readWorkingSets, snapshot, type AtlasReader} from '../replay/atlas-queries';
 import {expectedGlyphs} from '../replay/glyphs';
 import {atlasEnvironmentFixture, atlasFixture, atlasFontSample} from '../testUtils/atlas-test-fixtures';
 import type {Probe} from '../replay/launch';
@@ -196,9 +197,11 @@ test('hexadecimal singletons and inclusive ranges cover exactly the expected cod
 function instrumentedPage() {
   const events: string[] = [];
   const commands: string[] = [];
+  const screen = {screenshot: async () => Buffer.from('pane')};
   const page = z
-    .custom<Pick<Page, 'evaluate'>>((value) => z.object({evaluate: z.function()}).safeParse(value).success)
+    .custom<Page>((value) => z.object({evaluate: z.function(), locator: z.function()}).safeParse(value).success)
     .parse({
+      locator: () => ({locator: () => screen, count: async () => 1}),
       evaluate: async <Input, Output>(operation: (argument: Input) => Output, argument: Input) => {
         events.push('evaluate');
         return operation(argument);
@@ -222,6 +225,7 @@ function instrumentedPage() {
       done();
     },
     clearTextureAtlas: () => commands.push('clear'),
+    loadAddon: () => commands.push('renderer addon'),
     resize: (cols: number, rows: number) => commands.push(`resize ${cols} ${rows}`)
   };
   const frames: Array<() => void> = [];
@@ -234,7 +238,7 @@ function instrumentedPage() {
     if (!next) throw new Error('Missing animation frame');
     next();
   };
-  const restore = installAtlasGlobals(term, {devicePixelRatio: 1.2, requestAnimationFrame: frame});
+  const restore = installAtlasGlobals(Object.freeze(term), {devicePixelRatio: 1.2, requestAnimationFrame: frame});
   return {page, events, commands, restore, advance};
 }
 
@@ -260,8 +264,7 @@ test('reading the mounted buffer issues a single query with no writes or frame r
 });
 
 test('atlas snapshot, state, and working-set queries issue no commands or evidence writes', async () => {
-  const fixture = atlasFixture();
-  await snapshot(fixture.reader);
+  const restoreDom = await setupHappyDom();
 
   const {page, events, commands, restore} = instrumentedPage();
   const app = z
@@ -286,15 +289,18 @@ test('atlas snapshot, state, and working-set queries issue no commands or eviden
       dispose: async () => {}
     });
   try {
-    const state = await readState(page, observation);
+    const reader = atlasReader(page, observation);
+    const {state, png} = await snapshot(reader);
+    expect(png).toEqual(Buffer.from('pane'));
+    expect(state).toMatchObject({actual: 'dom', contexts: 0});
     const workingSets = await readWorkingSets(app);
     expect(state).toMatchObject(expectedGlyphs);
     expect(workingSets).toEqual([['Browser', 42]]);
-    expect(events).toEqual(['evaluate', 'working-sets']);
+    expect(events).toEqual(['evaluate', 'evaluate', 'evaluate', 'working-sets']);
     expect(commands).toEqual([]);
-    expect(fixture.files.size).toBe(0);
   } finally {
     restore();
+    restoreDom();
   }
 });
 

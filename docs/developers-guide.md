@@ -2263,7 +2263,12 @@ The shared helpers in `test/testUtils/` separate measurements from browser
 control. `atlas-window.ts` scripts the original and reference windows for tests.
 `atlas-globals.ts` installs a fake mounted probe for unit tests and restores
 the original property descriptors. `terminal-observer.ts` locates the mounted
-terminal for observation.
+terminal for observation. `terminal-active.ts` reads its active state and
+`wait-for-condition.ts` bounds polling. `atlas-window-types.ts` describes the
+window fixtures. `atlas-window-ports.ts` supplies terminal, pane and renderer
+doubles, while `atlas-window-reader.ts` returns scripted measurements.
+`atlas-test-fixtures.ts` supplies reference states and in-memory evidence.
+`atlas-digest-controls.ts` checks whether digest mutations are detected.
 
 In `browser-fonts.ts`, `mountMeasureAndRemoveFontSample(page, text?, style?)`
 passes the workload through `FontOptions.text` in `font-sample.ts`. The
