@@ -682,9 +682,10 @@ exercise without Electron or a real clock.
 
 The executable entry point in `cli/index.ts` calls `run()` from `cli/main.ts`.
 `cli/commands.ts` registers the plugin and informational commands and parses
-launch flags. `cli/main.ts` composes one invocation: it resets the prior
-command result before parsing, then either awaits the selected command or
-prepares a launch request. The parser itself does not reset command state.
+launch flags. Each invocation selects a command or a launch request without
+storing a shared promise. `cli/main.ts` supplies the configuration, search,
+presentation and documentation services to `cli/plugin-command.ts`. The search
+adapter validates responses before the output adapter formats them.
 
 The `Invocation` passed to `main` carries `LaunchInputs` (`cwd`, `env`, and an
 `exists` function) and a launcher with a platform and `LaunchPorts`. `run()` is

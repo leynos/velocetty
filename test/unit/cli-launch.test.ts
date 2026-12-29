@@ -6,7 +6,7 @@ import type {SpawnOptions} from 'node:child_process';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
-import {currentCommandPromise, parseLaunchFlags} from '../../cli/commands';
+import {parseLaunchFlags} from '../../cli/commands';
 import {main} from '../../cli/main';
 import {executeFile, launchApplication, macOpenArguments, type LaunchInputs, type LaunchPorts} from '../../cli/launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -263,7 +263,7 @@ test('launch path and environment come from the invocation ports', async () => {
   child.child.exit();
   await launched;
 
-  expect(checked).toEqual(['/injected/work/nested']);
+  expect(checked).toEqual([path.resolve('/injected/work', 'nested')]);
   expect(received[0]?.env).toEqual({
     CUSTOM_VALUE: 'caller',
     HYPER_CLI: '1',
@@ -289,21 +289,18 @@ test('a missing launch path reports the injected absolute path', () => {
       launchInputs: inputs,
       launcher: {platform: 'darwin', ports}
     })
-  ).toThrow('Error! Directory or file does not exist: /injected/work/missing');
-  expect(checked).toEqual(['/injected/work/missing']);
+  ).toThrow('Error! Directory or file does not exist: ' + path.resolve('/injected/work', 'missing'));
+  expect(checked).toEqual([path.resolve('/injected/work', 'missing')]);
 });
 
-test('flag parsing leaves command state untouched and each main call resets it', async () => {
+test('each invocation independently selects a command or launch', async () => {
   const priorCommand = main({
     argv: ['bun', 'hyper', 'version'],
     launchInputs: launchInputs(),
     launcher: {platform: 'darwin', ports: launchPorts()}
   });
-  const previousResult = currentCommandPromise();
-  expect(previousResult).toBeDefined();
-
-  expect(parseLaunchFlags(['bun', 'hyper', 'nested'])).toEqual({verbose: false, positional: ['nested']});
-  expect(currentCommandPromise()).toBe(previousResult);
+  expect(parseLaunchFlags(['bun', 'hyper', 'version']).command?.name).toBe('version');
+  expect(parseLaunchFlags(['bun', 'hyper', 'nested'])).toEqual({flags: {verbose: false, positional: ['nested']}});
 
   const opened: string[][] = [];
   const nextInvocation = main({
@@ -321,7 +318,7 @@ test('flag parsing leaves command state untouched and each main call resets it',
   });
 
   await Promise.all([priorCommand, nextInvocation]);
-  expect(opened).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', '/second/invocation/nested']]);
+  expect(opened).toEqual([['/usr/bin/open', '-b', 'co.zeit.hyper', path.resolve('/second/invocation', 'nested')]]);
 });
 
 test('the verbose CLI forwards both output streams and rejects a failing exit', async () => {

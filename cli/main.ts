@@ -5,23 +5,40 @@ import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 
 import {ExpectedFailureError} from './errors';
-import {currentCommandPromise, parseLaunchFlags, resetCommandPromise} from './commands';
+import got from 'got';
+import open from 'open';
+import {version} from '../app/package.json';
+import * as plugins from './api';
+import {commandOutput} from './command-output';
+import {dispatchCommand, type CommandPorts} from './plugin-command';
+import {searchPlugins} from './plugin-search';
+import {parseLaunchFlags} from './commands';
 import {executeFile, launchApplication, prepareLaunchRequest, type LaunchInputs, type LaunchPorts} from './launch';
+
+const commandPorts: CommandPorts = {
+  plugins,
+  version,
+  output: commandOutput,
+  search: searchPlugins(async (url) => {
+    const response = await got(url);
+    return response.body;
+  }),
+  openDocs: async (name) => {
+    await open(`http://ghub.io/${name}`, {wait: false});
+  }
+};
 
 type Invocation = Readonly<{
   argv: string[];
+  commands?: CommandPorts;
   launchInputs: LaunchInputs;
   launcher: Readonly<{platform: NodeJS.Platform; ports: LaunchPorts}>;
 }>;
 
 /** Run one invocation. Example: main({argv, launchInputs, launcher}) opens its paths. */
-export const main = ({argv, launchInputs, launcher}: Invocation): Promise<void> => {
-  resetCommandPromise();
-  const flags = parseLaunchFlags(argv);
-  const commandPromise = currentCommandPromise();
-  if (commandPromise) {
-    return commandPromise;
-  }
+export const main = ({argv, launchInputs, launcher, commands = commandPorts}: Invocation): Promise<void> => {
+  const {flags, command} = parseLaunchFlags(argv);
+  if (command) return dispatchCommand(command, commands);
 
   const request = prepareLaunchRequest(flags, launchInputs);
   return launchApplication({...launcher, ...request, isVerbose: flags.verbose});

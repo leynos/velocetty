@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {isObject, isString} from '@shared/types/guards';
 
 import JSON5 from 'json5';
-import {readFileSync} from 'node:fs';
+import {checkConfig} from '../../cli/plugin-command';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -594,16 +594,13 @@ test.each([
 });
 
 test('the not-found path names the Velocetty creation path', () => {
-  const commandsSource = readFileSync(path.join(CLI_DIRECTORY, 'commands.ts'), 'utf8');
   const expectedPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set()
   });
 
-  // `checkConfig` interpolates `api.configPath`, so the message the user sees
-  // is only correct while the resolver's creation path stays in Velocetty.
-  expect(commandsSource).toMatch(/Config file not found: \$\{api\.configPath\}/);
+  expect(() => checkConfig(api)).toThrow('Config file not found: ' + expectedPath);
   expect(api.exists()).toBe(false);
   expect(api.configPath).toBe(expectedPath);
 });
