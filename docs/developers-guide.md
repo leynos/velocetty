@@ -2221,13 +2221,28 @@ Choose the actual renderer (`webgl`, `canvas` or `dom`) and matching xterm
 generation (`5.3`, `5.5` or `6.0`). Use `--stress` for ten cycles instead of
 two.
 
-Under `test/replay/`, `atlas.ts` launches the trial and `glyphs.ts` generates
-the workload and verifies returns. `atlas-trial.ts` coordinates commands,
-read-only queries, checks and evidence writers. In `browser-fonts.ts`,
-`mountMeasureAndRemoveFontSample(page, text?, style?)` passes the workload
-through `FontOptions.text` in `font-sample.ts`. The optional style selects
-normal, bold or italic text. Unit coverage lives in `test/unit/glyphs.test.ts`,
-`test/unit/atlas.test.ts` and `test/unit/replay-font-sample.test.ts`.
+In `test/replay/`, `atlas.ts` calls `runProbe` from `launch.ts` and runs
+`compareReference` for the WebGL fallback. The workload and return checks live
+in `glyphs.ts`. The coordinator in `atlas-trial.ts` exports `turnover` so tests
+can inject both the browser and the reader.
+
+- `atlas-commands.ts` sizes the window, paints glyphs and switches panes.
+- `atlas-queries.ts` exposes read-only measurements through `atlasReader`.
+- `atlas-checks.ts` provides `verifyState`, `verifyEnvironment` and
+  `rejectStale` for the trial's assertions.
+- `atlas-observer.ts` manages counters and disposes of subscriptions.
+- `atlas-evidence.ts` saves observations through the filmstrip ports.
+- `atlas-fonts.ts` measures styled text and checks pinned font digests.
+
+The shared helpers in `test/testUtils/` separate measurements from browser
+control. `atlas-window.ts` scripts the original and reference windows for tests.
+`terminal-observer.ts` locates the mounted terminal for observation.
+
+In `browser-fonts.ts`, `mountMeasureAndRemoveFontSample(page, text?, style?)`
+passes the workload through `FontOptions.text` in `font-sample.ts`. The
+optional style selects normal, bold or italic text. Unit coverage lives in
+`test/unit/glyphs.test.ts`, `test/unit/atlas.test.ts`,
+`test/unit/atlas-browser.test.ts` and `test/unit/replay-font-sample.test.ts`.
 
 ### End-to-end (E2E) tests (layered strategy)
 
