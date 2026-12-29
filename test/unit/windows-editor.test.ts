@@ -196,3 +196,10 @@ test('only drive-absolute SystemRoot values can launch an editor', async () => {
     numRuns: fastCheckRunCount()
   });
 });
+
+test('the default process adapter reports a missing executable', async () => {
+  const {diagnostics, report} = diagnosticSink();
+  const root = path.win32.join('C:/', crypto.randomUUID());
+  expect(await launchEditor(file, () => root, undefined, report)).toBe(false);
+  expect(diagnostics).toEqual([{operation: 'launch-editor', reason: 'child-error'}]);
+});

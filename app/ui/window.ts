@@ -38,6 +38,8 @@ import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
 
+const focusedWindow = () => BrowserWindow.getFocusedWindow();
+
 class InvalidSessionExtraOptionsError extends Error {
   readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
 
@@ -390,10 +392,7 @@ export function newWindow(
   rpc.on('close', () => {
     window.close();
   });
-  rpc.on(
-    'command',
-    rendererCommand(window, () => BrowserWindow.getFocusedWindow(), execCommand)
-  );
+  rpc.on('command', rendererCommand(window, focusedWindow, execCommand));
   // pass on the full screen events from the window to react
   rpc.win.on('enter-full-screen', () => {
     rpc.emit('enter full screen');
