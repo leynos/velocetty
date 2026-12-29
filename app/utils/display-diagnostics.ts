@@ -16,7 +16,7 @@ import {z} from 'zod';
 type DisplayBackend = 'x11' | 'wayland' | 'headless' | 'auto';
 export type DisplayDiagnosticPorts<Window> = Readonly<{
   onceFirstWindow(listener: (window: Window) => void): void;
-  onceLoaded(window: Window, listener: () => void): void;
+  watchWindow(window: Window, listeners: Readonly<{loaded: () => void; destroyed: () => void}>): () => void;
   backend(): string;
   scale(window: Window): number;
   zoom(window: Window): number;
@@ -73,13 +73,37 @@ export function parseDevicePixelRatio(value: unknown): number | null {
 export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnosticPorts<Window>): () => void {
   return () => {
     ports.onceFirstWindow((window) => {
-      const reportUnavailable = () => ports.log('[velocetty-display] unavailable');
+      const lifecycle = {hasSettled: false, hasStartedSampling: false, cleanupRequested: false};
+      let removeListeners: (() => void) | undefined;
+
+      const releaseListeners = () => {
+        if (!removeListeners) {
+          lifecycle.cleanupRequested = true;
+          return;
+        }
+
+        const remove = removeListeners;
+        removeListeners = undefined;
+        remove();
+      };
+      const reportUnavailable = () => {
+        if (lifecycle.hasSettled) return;
+        lifecycle.hasSettled = true;
+        releaseListeners();
+        ports.log('[velocetty-display] unavailable');
+      };
       const observeLoadedWindow = () => {
+        if (lifecycle.hasSettled || lifecycle.hasStartedSampling) return;
+        lifecycle.hasStartedSampling = true;
+
         try {
           const backend = displayBackend(ports.backend());
           const scale = ports.scale(window);
           const zoom = ports.zoom(window);
           void ports.devicePixelRatio(window).then((dpr) => {
+            if (lifecycle.hasSettled) return;
+            lifecycle.hasSettled = true;
+            releaseListeners();
             ports.log('[velocetty-display]', JSON.stringify({backend, scale, zoom, dpr}));
           }, reportUnavailable);
         } catch {
@@ -89,7 +113,11 @@ export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnostic
       };
 
       try {
-        ports.onceLoaded(window, observeLoadedWindow);
+        removeListeners = ports.watchWindow(window, {
+          loaded: observeLoadedWindow,
+          destroyed: reportUnavailable
+        });
+        if (lifecycle.cleanupRequested) releaseListeners();
       } catch {
         // A destroyed window can also reject the listener registration itself.
         reportUnavailable();
@@ -102,7 +130,22 @@ export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnostic
 export function observeFirstDisplay() {
   const observe = createDisplayDiagnosticObserver<BrowserWindow>({
     onceFirstWindow: (listener) => app.once('browser-window-created', (_event, window) => listener(window)),
-    onceLoaded: (window, listener) => window.webContents.once('did-finish-load', listener),
+    watchWindow: (window, listeners) => {
+      const {webContents} = window;
+      webContents.once('did-finish-load', listeners.loaded);
+      try {
+        webContents.once('destroyed', listeners.destroyed);
+      } catch (error) {
+        webContents.removeListener('did-finish-load', listeners.loaded);
+        webContents.removeListener('destroyed', listeners.destroyed);
+        throw error;
+      }
+
+      return () => {
+        webContents.removeListener('did-finish-load', listeners.loaded);
+        webContents.removeListener('destroyed', listeners.destroyed);
+      };
+    },
     backend: () => app.commandLine.getSwitchValue('ozone-platform'),
     scale: (window) => screen.getDisplayMatching(window.getBounds()).scaleFactor,
     zoom: (window) => window.webContents.getZoomFactor(),
