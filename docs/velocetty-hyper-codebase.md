@@ -1966,15 +1966,15 @@ Root Dependencies (package.json):
 ├── react-redux: 9.2.0
 ├── redux: 5.0.1
 ├── redux-thunk: 3.1.0
-├── @xterm/xterm: 5.5.0
-├── @xterm/addon-canvas: 0.7.0
-├── @xterm/addon-fit: 0.10.0
-├── @xterm/addon-image: 0.8.0
-├── @xterm/addon-ligatures: 0.9.0
-├── @xterm/addon-search: 0.15.0
-├── @xterm/addon-unicode11: 0.8.0
-├── @xterm/addon-web-links: 0.11.0
-└── @xterm/addon-webgl: 0.18.0
+├── @xterm/xterm: ^5.5.0
+├── @xterm/addon-canvas: ^0.7.0
+├── @xterm/addon-fit: ^0.10.0
+├── @xterm/addon-image: ^0.8.0
+├── @xterm/addon-ligatures: ^0.9.0
+├── @xterm/addon-search: ^0.15.0
+├── @xterm/addon-unicode11: ^0.8.0
+├── @xterm/addon-web-links: ^0.11.0
+└── @xterm/addon-webgl: ^0.18.0
 ```
 
 #### 3.3.3 Runtime package dependencies
@@ -2004,11 +2004,10 @@ Optional Dependencies:
 
 #### 3.3.4 Dependency version policy
 
-| Policy             | Description                                                                                        |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| **Exact Versions** | Critical dependencies (Electron, React, xterm.js) use exact versions to ensure reproducible builds |
-| **Caret Ranges**   | Utility libraries use caret (`^`) ranges for automatic patch updates                               |
-| **Lock File**      | `bun.lock` ensures consistent dependency resolution across environments                            |
+| Policy           | Description                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| **Caret Ranges** | Electron, React and `@xterm` packages use caret (`^`) ranges for compatible updates        |
+| **Lock File**    | `bun.lock` records the resolved versions and ensures consistent builds across environments |
 
 #### 3.3.5 Security considerations
 
@@ -11537,7 +11536,7 @@ versions used in Velocetty:
 | TypeScript       | 5.4.5          | Primary development language   | `package.json`     |
 | React            | 19.2.4         | UI component framework         | `package.json`     |
 | Redux            | 5.0.1          | State management library       | `package.json`     |
-| @xterm/xterm     | 5.5.0          | Terminal emulation library     | `package.json`     |
+| @xterm/xterm     | ^5.5.0         | Terminal emulation library     | `package.json`     |
 | esbuild          | 0.25.12        | Module bundler                 | `package.json`     |
 | electron-builder | 24.13.3        | Application packaging tool     | `package.json`     |
 
