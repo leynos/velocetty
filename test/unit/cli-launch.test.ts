@@ -1,4 +1,5 @@
 /** @file Verify launch selection, argument boundaries and failures without opening the app. */
+import {EventEmitter} from 'node:events';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
 import type {SpawnOptions} from 'node:child_process';
@@ -26,17 +27,18 @@ function childProcessDouble() {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
   let wasUnreferenced = false;
-  let exitListener: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
+  // ChildProcess emits positional exit arguments and an unhandled error throws.
+  // oxlint-disable-next-line unicorn/prefer-event-target
+  const events = new EventEmitter();
   const child = {
     stdout,
     stderr,
     unref: () => {
       wasUnreferenced = true;
     },
-    once: (_event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void) => {
-      exitListener = listener;
-    },
-    exit: (code: number | null = 0, signal: NodeJS.Signals | null = null) => exitListener?.(code, signal)
+    once: events.once.bind(events),
+    fail: (error: Error) => events.emit('error', error),
+    exit: (code: number | null = 0, signal: NodeJS.Signals | null = null) => events.emit('exit', code, signal)
   };
   return {child, stdout, stderr, wasUnreferenced: () => wasUnreferenced};
 }
@@ -350,4 +352,18 @@ test('an inaccessible launch path is distinguished from a missing file', async (
       launcher: {platform: 'darwin', ports: launchPorts()}
     })
   ).rejects.toThrow('Directory or file could not be read: ' + path.resolve('/launch-root', 'unreadable'));
+});
+
+test('a verbose child error rejects even when spawn returns normally', async () => {
+  const {child} = childProcessDouble();
+  const failure = new Error('child unavailable');
+  const running = launchApplication({
+    platform: 'darwin',
+    isVerbose: true,
+    paths,
+    env: environment,
+    ports: launchPorts({spawn: () => child})
+  });
+  child.fail(failure);
+  await expect(running).rejects.toBe(failure);
 });

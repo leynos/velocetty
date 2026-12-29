@@ -1,9 +1,4 @@
-/**
- * @file Verifies the real CLI entry point preserves macOS launch arguments.
- *
- * This is the only end-to-end launch check. It skips non-Darwin platforms
- * because those platforms do not use the Launch Services argument path.
- */
+/** @file Verify real CLI path diagnostics and macOS Launch Services arguments. */
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -45,6 +40,26 @@ test.skipIf(process.platform !== 'darwin')('passes each CLI path as one literal 
       file: '/usr/bin/open',
       args: ['-b', 'co.zeit.hyper', ...filePaths]
     });
+  } finally {
+    rmSync(workspace, {force: true, recursive: true});
+  }
+});
+
+test('real CLI distinguishes a missing path from a failed inspection', () => {
+  const workspace = mkdtempSync(path.join(tmpdir(), 'velocetty-inspect-'));
+  try {
+    const regular = path.join(workspace, 'file');
+    writeFileSync(regular, '');
+    const cases = [
+      [path.join(workspace, 'missing'), 'does not exist'],
+      [path.join(regular, 'child'), 'could not be read']
+    ] as const;
+    for (const [candidate, message] of cases) {
+      const result = spawnSync('bun', [cliEntryPoint, candidate], {cwd: repositoryRoot, encoding: 'utf8'});
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Directory or file ${message}: ${candidate}`);
+    }
   } finally {
     rmSync(workspace, {force: true, recursive: true});
   }

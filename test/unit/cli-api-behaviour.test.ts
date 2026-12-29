@@ -535,6 +535,7 @@ test('configPath reports an inaccessible Velocetty config instead of falling thr
   // instead would read a different configuration than the application does.
   expect(api.configPath).toBe(velocettyPath);
   expect(api.configInspection).toBe('inaccessible');
+  expect(() => checkConfig(api)).toThrow(`Config file could not be read: ${velocettyPath}`);
 });
 
 test('a config path whose inspection fails for another reason is inaccessible, not absent', () => {
