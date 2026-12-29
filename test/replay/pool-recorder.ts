@@ -4,7 +4,7 @@
  * pool-evidence.ts. pool-launch.ts reuses the failure format for startup errors.
  * Use replay-profile.ts to report secondary errors without hiding the failed check.
  */
-import type {waitForCondition} from '../e2e/terminal-restore-probe';
+import type {waitForCondition} from '../testUtils/wait-for-condition';
 import type {Observation, PoolWriter, PoolReport} from './pool-evidence';
 import type {PaneState} from './pool-probe';
 import {afterFailure} from './replay-profile';
@@ -17,10 +17,11 @@ type Source = {
   wait: typeof waitForCondition;
   actual: string;
   cap: number;
+  capacityMs: number;
 };
 
 /** For example, retain the first context-lost sample even while the slot is empty. */
-export async function waitForCapacityPanes({read, wait, actual, cap}: Source, name: string) {
+export async function waitForCapacityPanes({read, wait, actual, cap, capacityMs}: Source, name: string) {
   let state = await read();
   if (actual !== 'webgl' || name === 'context-lost') return state;
   // Visibility updates precede renderer retries. Keep the exact first sample
@@ -36,7 +37,7 @@ export async function waitForCapacityPanes({read, wait, actual, cap}: Source, na
         state = await read();
         return ready();
       },
-      5000,
+      capacityMs,
       `WebGL capacity did not recover at ${name}`
     );
   return state;

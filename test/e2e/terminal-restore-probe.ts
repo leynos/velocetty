@@ -110,11 +110,4 @@ export const capture = {
   hasLine: (page: Page, expected: 'RESTORE-END' | 'KEY-OK') => page.evaluate(hasSentinel, expected)
 } satisfies RestoreProbe;
 
-export const waitForCondition = async (condition: () => Promise<boolean>, timeout: number, message: string) => {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(message);
-};
+export {waitForCondition} from '../testUtils/wait-for-condition';

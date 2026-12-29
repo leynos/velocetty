@@ -1,7 +1,12 @@
 /** @file Exercise recency, eligibility and stale ownership with injected renderer ports. */
 import {expect, test} from 'bun:test';
 import {environment} from '../testUtils/pool-environment';
-import {forceRecencyChallenge, verifyRecency} from '../replay/pool-recency';
+import {
+  eligibleRecencyParticipants,
+  forceRecencyChallenge,
+  performRecencyChallenge,
+  verifyRecency
+} from '../replay/pool-recency';
 import {installPoolCapture, type RendererRequestPorts} from '../replay/pool-instrumentation';
 import {installPassiveRetry} from '../replay/pool-passive-retry';
 
@@ -50,11 +55,87 @@ for (const fifo of [false, true]) {
   });
 }
 
-test('the recency challenge respects public eligibility without passively retrying the contender', () => {
+test('read-only eligibility can be polled before one recency command executes', () => {
+  const {mounted, pool} = environment();
+  const calls: string[] = [];
+  const participants = {older: 'A', newer: 'B', contender: 'C'};
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    expect(eligibleRecencyParticipants(mounted)).toEqual(participants);
+    expect(calls).toEqual([]);
+    expect(pool.has('A')).toBe(true);
+    expect(pool.has('B')).toBe(true);
+    expect(pool.has('C')).toBe(false);
+  }
+
+  const result = performRecencyChallenge(mounted, {
+    participants,
+    instrumentation: {uid: 'B', ports: recencyPorts(pool, calls)},
+    passiveRetry: installPassiveRetry()
+  });
+
+  if (!result) throw new Error('Eligible recency challenge did not execute');
+  verifyRecency(result);
+  expect(calls).toEqual(['synchronize:B', 'detach:B', 'request:B', 'synchronize:A', 'request:C']);
+  expect(calls.filter((call) => call === 'synchronize:B')).toHaveLength(1);
+});
+
+test('read-only structural eligibility preserves cooldown state', () => {
+  const {mounted, contender} = environment();
+  Object.assign(contender, {
+    webglFailureCount: 1,
+    webglLastFailureAt: 1000,
+    webglCooldownMs: 500,
+    webglFailureThreshold: 3,
+    webglFailureDecayMs: 15_000
+  });
+
+  expect(eligibleRecencyParticipants(mounted)).toEqual({
+    older: 'A',
+    newer: 'B',
+    contender: 'C'
+  });
+  expect(contender.webglFailureCount).toBe(1);
+  expect(contender.webglLastFailureAt).toBe(1000);
+});
+
+test('a cooldown-blocked passive retry is reported as skipped, not attempted', () => {
   const {mounted, contender, pool} = environment();
-  let isEligible = false;
-  contender.webglFailureCount = 1;
-  contender.canUseWebGLRenderer = () => isEligible;
+  const calls: string[] = [];
+  Object.assign(contender, {
+    webglFailureCount: 1,
+    webglLastFailureAt: 1000,
+    webglCooldownMs: 500,
+    webglFailureThreshold: 3,
+    webglFailureDecayMs: 15_000,
+    webglRetryState: {pending: true}
+  });
+  contender.canUseWebGLRenderer = () => false;
+  contender.retryWebGLRenderer = () => {
+    calls.push('retry');
+  };
+  contender.syncRendererForVisibility = () => {
+    calls.push('passive-sync');
+  };
+
+  const result = forceRecencyChallenge(mounted, {
+    instrumentation: {uid: 'B', ports: recencyPorts(pool)},
+    passiveRetry: installPassiveRetry()
+  });
+
+  if (!result) throw new Error('Visible panes should remain structurally eligible during cooldown');
+  expect(result.passive).toMatchObject({
+    supported: true,
+    attempted: false,
+    reason: 'not-eligible'
+  });
+  expect(calls).toEqual([]);
+});
+
+test('the recency challenge respects visibility without passively retrying the contender', () => {
+  const {mounted, contender, pool} = environment();
+  let isVisible = false;
+  contender.isPaneVisible = () => isVisible;
   const syncCalls: string[] = [];
   contender.syncRendererForVisibility = function () {
     syncCalls.push('retry');
@@ -64,11 +145,13 @@ test('the recency challenge respects public eligibility without passively retryi
   const challenge = {instrumentation, passiveRetry: installPassiveRetry()};
 
   try {
+    expect(eligibleRecencyParticipants(mounted)).toBeUndefined();
     expect(forceRecencyChallenge(mounted, challenge)).toBeUndefined();
     expect(pool.has('C')).toBe(false);
     expect(syncCalls).toEqual([]);
 
-    isEligible = true;
+    isVisible = true;
+    expect(eligibleRecencyParticipants(mounted)).toEqual({older: 'A', newer: 'B', contender: 'C'});
     const result = forceRecencyChallenge(mounted, challenge);
     expect(result).toBeDefined();
     if (!result) throw new Error('Eligible recency challenge did not run');
@@ -112,9 +195,42 @@ test('a stale owner selection leaves all panes untouched until capture is reboun
   const calls: string[] = [];
   const ports = recencyPorts(pool, calls);
   const passiveRetry = installPassiveRetry();
+  const participants = eligibleRecencyParticipants(mounted);
+  if (!participants) throw new Error('Expected eligible owners before stale capture check');
+  expect(
+    performRecencyChallenge(mounted, {
+      participants,
+      instrumentation: {uid: 'A', ports},
+      passiveRetry
+    })
+  ).toBeUndefined();
+  expect(calls).toEqual([]);
   expect(forceRecencyChallenge(mounted, {instrumentation: {uid: 'A', ports}, passiveRetry})).toBeUndefined();
   expect(calls).toEqual([]);
   const result = forceRecencyChallenge(mounted, {instrumentation: {uid: 'B', ports}, passiveRetry});
   if (!result) throw new Error('Fresh owner was not challenged');
   verifyRecency(result);
+});
+
+test('a missing pool after owner synchronization fails without another command', () => {
+  const {mounted, pool} = environment();
+  const calls: string[] = [];
+  const ports = recencyPorts(pool, calls);
+  const probe = () =>
+    performRecencyChallenge(mounted, {
+      participants: {older: 'A', newer: 'B', contender: 'C'},
+      instrumentation: {
+        uid: 'B',
+        ports: {
+          ...ports,
+          synchronizeOwnerAndReadPool() {
+            calls.push('capture');
+            return null;
+          }
+        }
+      },
+      passiveRetry: installPassiveRetry()
+    });
+  expect(probe).toThrow('Pool capture failed');
+  expect(calls).toEqual(['capture']);
 });

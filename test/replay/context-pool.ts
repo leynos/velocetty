@@ -8,7 +8,7 @@
 import {createRecorder} from './pool-recorder';
 import {poolWriter} from './pool-evidence';
 import {panes} from './pool-probe';
-import {waitForCondition} from '../e2e/terminal-restore-probe';
+import {waitForCondition} from '../testUtils/wait-for-condition';
 import {runProbe} from './launch';
 import {poolLaunch, poolOptions} from './pool-launch';
 import {runPoolScenario} from './pool-scenario';
@@ -20,10 +20,19 @@ await runProbe(
   async (probe) => {
     const writer = poolWriter(probe.page, probe.destination);
     const capture = createRecorder(
-      {read: () => panes(probe.page), wait: waitForCondition, cap: options.cap, actual: probe.actual},
+      {
+        read: () => panes(probe.page),
+        wait: waitForCondition,
+        cap: options.cap,
+        actual: probe.actual,
+        capacityMs: options.timeouts.conditionMs
+      },
       writer
     );
-    const state = await runPoolScenario(probe, capture, writer, options);
+    const state = await runPoolScenario(probe, capture, writer, {
+      ...options,
+      timeouts: {...options.timeouts, wait: waitForCondition}
+    });
     console.log(
       JSON.stringify({
         actual: probe.actual,

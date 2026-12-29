@@ -16,7 +16,7 @@ function pageDouble(value: unknown): Page {
   return value as Page;
 }
 const now = () => 1234;
-const policy = {cap: 2, actual: 'webgl', fallback: 'dom'};
+const policy = {capacityMs: 4321, cap: 2, actual: 'webgl', fallback: 'dom'};
 const fallback: PaneState = {
   uid: 'a',
   cap: 2,
@@ -100,7 +100,7 @@ test('capacity wait retains the first ready sample, including an invalid excess'
       ...policy,
       read: async () => samples.shift() ?? [],
       wait: async (poll, timeout) => {
-        expect(timeout).toBe(5000);
+        expect(timeout).toBe(policy.capacityMs);
         expect([await poll(), await poll()]).toEqual([false, true]);
       }
     },
@@ -116,7 +116,7 @@ test('a missing slot fails at the named checkpoint deadline', async () => {
       ...policy,
       read: async () => [fallback],
       wait: async (poll, timeout, message) => {
-        expect(timeout).toBe(5000);
+        expect(timeout).toBe(policy.capacityMs);
         expect(await poll()).toBe(false);
         throw new Error(message);
       }
