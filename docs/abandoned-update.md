@@ -28,15 +28,22 @@ picture, incorrect text and incorrect mode transitions.
 
 The controlled clock starts from the first buffered refresh in xterm 6.0.0's
 render service. DEC mode 2026 must remain set at 999 ms and clear at 1,001 ms.
-The probe then ends a frame early and holds the next across the cancelled
-frame's deadline to catch a stale timer. It checks no unrelated modes. The
-clock runs once per invocation and records results in `boundary.json`.
+The probe ends a frame early and holds the next across the cancelled frame's
+deadline. The new frame must still be synchronized 1,100 ms after the previous
+timer started and less than 1,000 ms after its own timer started. The probe
+repeats both checks with the tab shown, hidden and restored. It arms each timer
+while visible because a paused renderer can skip refreshes. For the hidden
+checks it switches away before advancing to each deadline. `boundary.json`
+records elapsed times, mode and active tab state.
 
-In a separate application the active shell exits after emitting an unclosed
-update. The sibling tab must accept and present a synchronized SURVIVOR frame.
-The output directory with the `-exit` suffix records the surviving pane and its
-reference screenshot. The test makes no claim about whether the exiting pane
-paints before it closes.
+In a separate application both shells accept commands through keyboard input
+with echo disabled. The probe waits for the first active terminal to parse EXIT
+with synchronization still armed before instructing its shell to exit. It then
+asks the surviving shell to start and release a synchronized SURVIVOR frame.
+The shell clears the line to RESET before repainting the reference so the probe
+can distinguish new output from the previous response. The output directory
+with the `-exit` suffix records both handshakes and the survivor's screenshots.
+The test makes no claim about whether the exiting pane paints before it closes.
 
 Use `bun test --isolate test/unit/recovery-policy.test.ts` for the timing,
 fixture and image checks without Electron. Keep discrepancies unclassified
@@ -51,3 +58,28 @@ stress cycles under Xvfb. All 88 shown and hidden cases matched their expected
 mode transitions and reference repaints. The four separate process-exit checks
 preserved the surviving terminal. The controlled renderer clock tests timeout
 policy and does not measure physical presentation latency.
+
+### Identifying the tested package
+
+The runtime mode probe identifies the 6.0 generation. To establish the patch
+version separately, I compared the source map in the tested Linux archive with
+the [6.0.0 npm tarball][tarball]. Its SHA-512 matched the integrity entry in
+the [migration lockfile][lock]. All 120 mapped sources under
+`node_modules/@xterm/xterm/` matched the corresponding files under `package/`
+byte for byte. This comparison applies to these artefacts only.
+
+| File                     | SHA-256                                                            |
+| ------------------------ | ------------------------------------------------------------------ |
+| `app.asar`               | `0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c` |
+| `renderer/bundle.js`     | `341c946b89de65a2af7bb2020e3dfd7227bdb903761c09403e45cb3cdd19c867` |
+| `renderer/bundle.js.map` | `109f7959af8e340b246642a7ab7ad5a0bc27afc9b9b0cc530069a1bde9c3a9be` |
+
+To repeat the comparison, check `build.artifact.sha256` in the trial and exit
+reports against the archive. Extract the two renderer files from that archive
+with `@electron/asar`. For each matching entry in the map's `sources` array,
+compare the UTF-8 bytes of `sourcesContent` at the same index with the tar
+member after replacing the path through `@xterm/xterm/` with `package/`. Repeat
+the version check for a new build even if the mode probe still passes.
+
+[tarball]: https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz
+[lock]: https://github.com/leynos/velocetty/blob/5ab00c5528fcca0a55187bef8070ebf7482e8dbf/bun.lock

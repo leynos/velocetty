@@ -8,6 +8,8 @@ import {requireRendererMatch} from './filmstrip';
 import {detectRenderer} from './filmstrip-queries';
 import {
   checkBoundary,
+  checkTimedBoundary,
+  matchesPtyState,
   checkFrames,
   boundaryExpectation,
   expectedLines,
@@ -17,27 +19,39 @@ import {
   clear,
   exitScript
 } from './recovery-policy';
+import {capture, installTerminalObserver, waitForCondition} from '../e2e/terminal-restore-probe';
 import {hide} from './surfaces';
 
 async function send(page: Page, text: string) {
   await page.evaluate((data) => new Promise<void>((done) => globalThis.__baudProbe.term.write(data, done)), text);
 }
 
-async function mode(page: Page) {
-  return page.evaluate(() => {
-    // SAFETY: The cross-version harness is compiled against 5.3. This public mode arrived in 6.
-    const modes = globalThis.__baudProbe.term.modes as {readonly synchronizedOutputMode?: boolean};
+async function paneState(page: Page) {
+  const active = await capture.isActive(page);
+  return page.evaluate((active) => {
+    const capture = globalThis.__velocettyRestoreCapture;
+    if (!capture) throw new Error('Missing observed terminal');
+    const term = capture.terminal;
+    // SAFETY: The shared observer predates this public xterm 6 mode.
+    const {modes} = term as typeof term & {modes: {readonly synchronizedOutputMode?: boolean}};
     if (modes.synchronizedOutputMode === undefined) throw new Error('Expected xterm 6');
-    return modes.synchronizedOutputMode;
-  });
+    return {
+      armed: modes.synchronizedOutputMode,
+      active,
+      text: term.buffer.active.getLine(0)?.translateToString(true) ?? null
+    };
+  }, active);
+}
+
+async function mode(page: Page) {
+  const {armed} = await paneState(page);
+  return armed;
 }
 
 async function picture({page, actual}: Probe, file: string) {
   await page.waitForTimeout(250);
   const image = await page.locator('.term_active .xterm-screen').first().screenshot({path: file});
-  const text = await page.evaluate(
-    () => globalThis.__baudProbe.term.buffer.active.getLine(0)?.translateToString(true) ?? null
-  );
+  const {text} = await paneState(page);
   const backend = await detectRenderer(page);
   requireRendererMatch(actual, backend);
   return {text, backend, hash: createHash('sha256').update(image).digest('hex')};
@@ -78,28 +92,82 @@ async function refreshTiming(page: Page) {
   });
 }
 
+type Visibility = 'shown' | 'hidden';
+
+async function switchTab(page: Page, target: Visibility) {
+  const hidden = target === 'hidden';
+  await page.keyboard.press(hidden ? 'Control+2' : 'Control+1');
+  await page.clock.runFor(100);
+  await waitForCondition(async () => (await capture.isActive(page)) !== hidden, 5000, 'Clock tab switch failed');
+}
+
+async function cancelledDeadline(page: Page, visibility: Visibility) {
+  const hidden = visibility === 'hidden';
+  await observeFirstRefresh(page);
+  await clockWrite(page, `${begin + clear}CANCEL`, 250);
+  const cancelled = await refreshTiming(page);
+  if (hidden) await switchTab(page, 'hidden');
+  await clockWrite(page, end, 50);
+  const cancelledState = await paneState(page);
+  if (hidden) await switchTab(page, 'shown');
+  await observeFirstRefresh(page);
+  await clockWrite(page, `${begin + clear}NEXT`, 50);
+  if (hidden) await switchTab(page, 'hidden');
+  const timing = await refreshTiming(page);
+  await page.clock.runFor(cancelled.origin + 1100 - timing.origin - timing.elapsed);
+  const nextTiming = await refreshTiming(page);
+  const next = await paneState(page);
+  await clockWrite(page, end, 50);
+  const closed = await mode(page);
+  if (hidden) await switchTab(page, 'shown');
+  return {
+    cancelledOrigin: cancelled.origin,
+    cancelledClosed: !cancelledState.armed,
+    activeCancelled: cancelledState.active,
+    cancelledElapsed: nextTiming.origin + nextTiming.elapsed - cancelled.origin,
+    nextElapsed: nextTiming.elapsed,
+    activeNext: next.active,
+    next: next.armed,
+    closed
+  };
+}
+
+async function timedCycle(page: Page, visibility: Visibility) {
+  const hidden = visibility === 'hidden';
+  // A paused renderer may skip refreshes. Arm while shown, then hide before advancing to the deadline.
+  await observeFirstRefresh(page);
+  await clockWrite(page, `${begin + clear}HELD`, 25);
+  if (hidden) await switchTab(page, 'hidden');
+  const timing = await refreshTiming(page);
+  await page.clock.runFor(999 - timing.elapsed);
+  const before = await paneState(page);
+  const {elapsed: beforeElapsed} = await refreshTiming(page);
+  await page.clock.runFor(2);
+  const after = await paneState(page);
+  const {elapsed: afterElapsed} = await refreshTiming(page);
+  if (hidden) await switchTab(page, 'shown');
+  return {
+    before: before.armed,
+    after: after.armed,
+    activeBefore: before.active,
+    activeAfter: after.active,
+    beforeElapsed,
+    afterElapsed,
+    origin: timing.origin,
+    ...(await cancelledDeadline(page, visibility))
+  };
+}
+
 async function boundary(page: Page) {
   const epoch = new Date('2026-01-01T00:00:00Z');
   await page.clock.install({time: epoch});
   await page.clock.pauseAt(new Date(epoch.getTime() + 5000));
   try {
-    await observeFirstRefresh(page);
-    await clockWrite(page, `${begin + clear}HELD`, 25);
-    const timing = await refreshTiming(page);
-    await page.clock.runFor(999 - timing.elapsed);
-    const before = await mode(page);
-    await page.clock.runFor(2);
-    const after = await mode(page);
-    // A cancelled deadline must not fire in a later, still-buffered frame.
-    await observeFirstRefresh(page);
-    await clockWrite(page, `${begin + clear}CANCEL`, 250);
-    const cancelled = await refreshTiming(page);
-    await clockWrite(page, end, 50);
-    await clockWrite(page, `${begin + clear}NEXT`, 800);
-    const next = await mode(page);
-    await clockWrite(page, end, 50);
-    const closed = await mode(page);
-    return {before, after, next, closed, origin: timing.origin, cancelledOrigin: cancelled.origin};
+    return {
+      result: await timedCycle(page, 'shown'),
+      hidden: await timedCycle(page, 'hidden'),
+      restored: await timedCycle(page, 'shown')
+    };
   } finally {
     await page.clock.resume();
   }
@@ -150,34 +218,84 @@ async function runRecovery(probe: Probe) {
       await trial(probe, cycle, hidden, true);
     }
   }
-  const result = await boundary(page);
+  const samples = await boundary(page);
   await writeFile(
     path.join(destination, 'boundary.json'),
-    JSON.stringify({actual, build, expected: boundaryExpectation, result}, null, 2)
+    JSON.stringify({actual, build, expected: boundaryExpectation, ...samples}, null, 2)
   );
-  checkBoundary(result);
+  checkTimedBoundary(samples.result, false);
+  checkTimedBoundary(samples.hidden, true);
+  checkTimedBoundary(samples.restored, false);
+}
+
+async function command(page: Page, input: string) {
+  await page.keyboard.type(input);
+  await page.keyboard.press('Enter');
+}
+
+const responses = {
+  'arm-exit': {text: 'EXIT', armed: true},
+  'arm-survivor': {text: 'SURVIVOR', armed: true},
+  release: {text: 'SURVIVOR', armed: false},
+  reset: {text: 'RESET', armed: false},
+  reference: {text: 'SURVIVOR', armed: false}
+} as const;
+
+async function handshake(page: Page, input: keyof typeof responses) {
+  const {text: expected, armed} = responses[input];
+  await command(page, input);
+  let state = await paneState(page);
+  await waitForCondition(
+    async () => {
+      state = await paneState(page);
+      return matchesPtyState(state, expected, armed);
+    },
+    5000,
+    `Missing PTY response to ${input}`
+  );
+  return state;
 }
 
 async function runExit(probe: Probe) {
   const {page, app, destination, actual, build} = probe;
   const restore = await hide(page, app, 'hidden');
-  await page.keyboard.press('Enter');
-  await page.locator('nav ul li').nth(1).waitFor({state: 'detached', timeout: 15_000});
   await restore();
   await page.waitForTimeout(1500);
-  await send(page, `${begin + clear}SURVIVOR`);
-  const armed = await mode(page);
-  await send(page, end);
+  const exiting = await handshake(page, 'arm-exit');
+  await command(page, 'finish-exit');
+  await page.locator('nav ul li').nth(1).waitFor({state: 'detached', timeout: 15_000});
+  await page.locator('.term_wrapper').nth(1).waitFor({state: 'detached'});
+  await page.waitForTimeout(1500);
+  await installTerminalObserver(page);
+  const survivorArmed = await handshake(page, 'arm-survivor');
+  await handshake(page, 'release');
   const survivor = await picture(probe, path.join(destination, 'survivor.png'));
   const pending = await mode(page);
-  await send(page, `${clear}SURVIVOR`);
+  await handshake(page, 'reset');
+  await handshake(page, 'reference');
   const reference = await picture(probe, path.join(destination, 'reference.png'));
   await writeFile(
     path.join(destination, 'exit.json'),
-    JSON.stringify({actual, build, exitScript, expected: 'SURVIVOR', survivor, reference, armed, pending}, null, 2)
+    JSON.stringify(
+      {
+        actual,
+        build,
+        exitScript,
+        expected: 'SURVIVOR',
+        exiting,
+        survivorArmed,
+        survivor,
+        reference,
+        armed: survivorArmed.armed,
+        pending
+      },
+      null,
+      2
+    )
   );
-  if (!armed || pending) throw new Error('Surviving pane failed to synchronize');
-  if (survivor.text !== 'SURVIVOR' || survivor.hash !== reference.hash) throw new Error('Surviving pane failed');
+  if (pending) throw new Error('Surviving pane failed to synchronize');
+  if ([survivor, reference].some((frame) => frame.text !== 'SURVIVOR')) throw new Error('Missing survivor text');
+  if (survivor.hash !== reference.hash) throw new Error('Surviving pane failed');
 }
 
 const options = parseProbeArguments(process.argv.slice(2));

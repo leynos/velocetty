@@ -1,4 +1,6 @@
 /** @file Define the xterm 6 timeout trace and its independent presentation and timing checks. */
+import {strictEqual} from 'node:assert';
+
 export const begin = '\x1B[?2026h';
 export const end = '\x1B[?2026l';
 export const clear = '\x1B[?25l\x1B[2J\x1B[H';
@@ -10,7 +12,17 @@ export const expectedLines = {
   next: 'NEXT',
   final: 'NEXT'
 };
-export const exitScript = String.raw`read -r; printf '\033[?2026hEXIT'; exit 0`;
+export const exitScript = String.raw`stty -echo -opost
+while read -r command; do
+  case "$command" in
+    arm-exit) printf '\033[?2026h\033[?25l\033[2J\033[HEXIT' ;;
+    finish-exit) exit 0 ;;
+    arm-survivor) printf '\033[?2026h\033[?25l\033[2J\033[HSURVIVOR' ;;
+    release) printf '\033[?2026l' ;;
+    reset) printf '\033[2J\033[HRESET' ;;
+    reference) printf '\033[2J\033[HSURVIVOR' ;;
+  esac
+done`;
 
 /** Example: only the late case sends a terminator after the abandoned frame times out. */
 export function recoveryTrace(late: boolean) {
@@ -48,4 +60,38 @@ export function checkFrames(frames: Observations) {
   }
   checkProgress(frames.before.hash, frames.recovered.hash, frames.reference.hash);
   checkProgress(frames.reference.hash, frames.next.hash, frames.final.hash);
+}
+
+type TimedBoundary = Boundary & {
+  activeBefore: boolean;
+  activeAfter: boolean;
+  activeNext: boolean;
+  activeCancelled: boolean;
+  beforeElapsed: number;
+  afterElapsed: number;
+  cancelledClosed: boolean;
+  cancelledElapsed: number;
+  nextElapsed: number;
+};
+
+/** Example: the hidden frame must outlive the old deadline while its own deadline is still ahead. */
+export function checkTimedBoundary(sample: TimedBoundary, hidden: boolean) {
+  checkBoundary(sample);
+  for (const key of ['activeBefore', 'activeAfter', 'activeCancelled', 'activeNext'] as const) {
+    strictEqual(sample[key], !hidden, `Wrong tab at ${key}`);
+  }
+  strictEqual(sample.beforeElapsed, 999, 'Missing pre-timeout sample');
+  strictEqual(sample.afterElapsed, 1001, 'Missing post-timeout sample');
+  strictEqual(sample.cancelledClosed, true, 'Cancelled frame remained open');
+  strictEqual(sample.cancelledElapsed, 1100, 'Missing cancelled deadline crossing');
+  if (!(sample.nextElapsed > 0 && sample.nextElapsed < 1000)) throw new Error('Outside the next frame window');
+}
+
+/** Example: only an active, armed terminal showing EXIT can be allowed to exit. */
+export function matchesPtyState(
+  state: {active: boolean; armed: boolean; text: string | null},
+  expected: string,
+  armed: boolean
+) {
+  return state.active && state.armed === armed && state.text === expected;
 }

@@ -1,7 +1,14 @@
 /** @file Reject early release, stuck updates, stale timers and stale screenshots. */
 import {expect, test} from 'bun:test';
 import {createHash} from 'node:crypto';
-import {checkBoundary, checkProgress, checkFrames, recoveryTrace} from '../replay/recovery-policy';
+import {
+  checkBoundary,
+  checkTimedBoundary,
+  matchesPtyState,
+  checkProgress,
+  checkFrames,
+  recoveryTrace
+} from '../replay/recovery-policy';
 const valid = {before: true, after: false, next: true, closed: false};
 test('accept a single release followed by a new synchronized update', () => {
   checkBoundary(valid);
@@ -33,3 +40,56 @@ test('reject stale next-frame pixels even after visible timeout recovery', () =>
   expect(() => checkFrames({...frames, next: {...next, hash: 'b'}})).toThrow('Missing visible recovery');
   expect(() => checkFrames({...frames, recovered: {...recovered, text: 'OLD'}})).toThrow('Unexpected parser state');
 });
+
+const hiddenSample = {
+  ...valid,
+  activeBefore: false,
+  activeAfter: false,
+  activeNext: false,
+  activeCancelled: false,
+  beforeElapsed: 999,
+  afterElapsed: 1001,
+  cancelledClosed: true,
+  cancelledElapsed: 1100,
+  nextElapsed: 800
+};
+for (const hidden of [true, false]) {
+  const sample = {
+    ...hiddenSample,
+    activeBefore: !hidden,
+    activeAfter: !hidden,
+    activeCancelled: !hidden,
+    activeNext: !hidden
+  };
+  test(`accept complete timing evidence when hidden is ${hidden}`, () => {
+    checkTimedBoundary(sample, hidden);
+  });
+  for (const key of ['activeBefore', 'activeAfter', 'activeCancelled', 'activeNext'] as const) {
+    test(`reject wrong tab at ${key} when hidden is ${hidden}`, () => {
+      expect(() => checkTimedBoundary({...sample, [key]: hidden}, hidden)).toThrow('Wrong tab');
+    });
+  }
+}
+for (const patch of [
+  {beforeElapsed: 998},
+  {afterElapsed: 1000},
+  {cancelledClosed: false},
+  {cancelledElapsed: 1000},
+  {nextElapsed: 1000},
+  {nextElapsed: 0},
+  {next: false}
+]) {
+  test(`reject incomplete hidden timing evidence ${JSON.stringify(patch)}`, () => {
+    expect(() => checkTimedBoundary({...hiddenSample, ...patch}, true)).toThrow();
+  });
+}
+for (const text of ['EXIT', 'SURVIVOR']) {
+  test(`require an armed active PTY with the parsed ${text} marker`, () => {
+    const state = {active: true, armed: true, text};
+    expect(matchesPtyState(state, text, true)).toBe(true);
+    for (const patch of [{active: false}, {armed: false}, {text: 'arm-exit'}, {text: null}]) {
+      expect(matchesPtyState({...state, ...patch}, text, true)).toBe(false);
+    }
+    expect(matchesPtyState(state, text, false)).toBe(false);
+  });
+}
