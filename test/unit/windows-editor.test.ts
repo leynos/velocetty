@@ -203,3 +203,20 @@ test('the default process adapter reports a missing executable', async () => {
   expect(await launchEditor(file, () => root, undefined, report)).toBe(false);
   expect(diagnostics).toEqual([{operation: 'launch-editor', reason: 'child-error'}]);
 });
+
+test('registry read failures do not attempt to launch an editor', async () => {
+  const {diagnostics, report} = diagnosticSink();
+  let launched = false;
+  const result = await launchEditor(
+    file,
+    () => ({kind: 'read-error'}),
+    () => {
+      launched = true;
+      return emitSpawn();
+    },
+    report
+  );
+  expect(result).toBe(false);
+  expect(launched).toBe(false);
+  expect(diagnostics).toEqual([{operation: 'launch-editor', reason: 'registry-read-error'}]);
+});

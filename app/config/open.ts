@@ -5,7 +5,7 @@ import {shell} from 'electron';
 import * as Registry from 'native-reg';
 import {isString} from '../utils/runtime-guards';
 
-import {launchEditor} from './windows-editor';
+import {launchEditor, type MachineRoot} from './windows-editor';
 import {cfgPath} from './paths';
 
 const getUserChoiceKey = () => {
@@ -57,15 +57,20 @@ const hasDefaultSet = () => {
   }
 };
 
-const openNotepad = (file: string) =>
-  launchEditor(file, () => {
+const readMachineRoot = (): MachineRoot => {
+  try {
     const value = Registry.getValue(
       Registry.HKLM,
       String.raw`SOFTWARE\Microsoft\Windows NT\CurrentVersion`,
       'SystemRoot'
     );
     return isString(value) ? value : null;
-  });
+  } catch {
+    return {kind: 'read-error'};
+  }
+};
+
+const openNotepad = (file: string) => launchEditor(file, readMachineRoot);
 
 const openConfig = () => {
   // If the user has no default editor for .json5 files, fallback to notepad.

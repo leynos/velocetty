@@ -6,8 +6,7 @@ import {asCommandId} from '../utils/shared-ids';
 /** Example: an editor request from window A still reports to A after B takes focus. */
 const rendererCommand =
   (requester: BrowserWindow, focused: () => BrowserWindow | null, dispatch: CommandDispatcher) => (command: string) => {
-    const target = command === 'window:openConfigFile' ? requester : focused();
-    dispatch(asCommandId(command), target ?? undefined);
+    dispatch(asCommandId(command), focused() ?? undefined, requester);
   };
 
 type CommandSource = {on(event: 'command', handler: (command: string) => void): void};

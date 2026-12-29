@@ -863,7 +863,8 @@ The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
   through `bindRendererCommands` in `app/commands/renderer-command.ts`. Its
-  `rendererCommand` handler routes commands by origin. The
+  `rendererCommand` handler passes the requester and the current focus to the
+  dispatcher. The command table declares the target. The
   `window:openConfigFile` command targets the requesting window. Other commands
   use the focused window. The editor result is discarded if its recipient is
   missing or has closed. The context menu uses the same dispatcher. The required

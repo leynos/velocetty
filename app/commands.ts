@@ -14,8 +14,8 @@ import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import {GOLDEN_PATH_COMMAND_ID} from './runtime/golden-path-demo';
 import {asProfileId} from './utils/shared-ids';
 
-/** One handler: it runs against the window that had focus, when there was one. */
-export type CommandHandler = (focusedWindow?: BrowserWindow) => void;
+/** Handlers use the focused window unless they explicitly request the sender. */
+export type CommandHandler = ((window?: BrowserWindow) => void) & {readonly target?: 'requester'};
 
 /**
  * The command identifiers the application answers, and the handlers behind them.
@@ -29,7 +29,7 @@ export interface CommandTable {
 }
 
 /** Runs one named command against the focused window when there is one. */
-export type CommandDispatcher = (command: CommandId, focusedWindow?: BrowserWindow) => void;
+export type CommandDispatcher = (command: CommandId, focusedWindow?: BrowserWindow, requester?: BrowserWindow) => void;
 
 /**
  * Everything the command table reaches outside itself.
@@ -128,18 +128,21 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
       }
       openSettingsWindow();
     },
-    'window:openConfigFile': (focusedWindow) => {
-      const report = (opened: boolean) => {
-        if (!focusedWindow || focusedWindow.isDestroyed()) return;
-        focusedWindow.rpc.emit('config editor result', {opened});
-      };
-      void Promise.resolve()
-        .then(openConfig)
-        .then(report, () => {
-          console.error('open-config-editor', {reason: 'launch-rejected'});
-          report(false);
-        });
-    },
+    'window:openConfigFile': Object.assign(
+      (requester?: BrowserWindow) => {
+        const report = (opened: boolean) => {
+          if (!requester || requester.isDestroyed()) return;
+          requester.rpc.emit('config editor result', {opened});
+        };
+        void Promise.resolve()
+          .then(openConfig)
+          .then(report, () => {
+            console.error('open-config-editor', {reason: 'launch-rejected'});
+            report(false);
+          });
+      },
+      {target: 'requester' as const}
+    ),
     'editor:clearBuffer': (focusedWindow) => {
       focusedWindow?.rpc.emit('session clear req');
     },
@@ -300,8 +303,10 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
  */
 export const createCommandDispatcher =
   (table: CommandTable): CommandDispatcher =>
-  (command: CommandId, focusedWindow?: BrowserWindow): void => {
-    table[command]?.(focusedWindow);
+  (command, focusedWindow, requester) => {
+    const handler = table[command];
+    const target = handler?.target === 'requester' ? (requester ?? focusedWindow) : focusedWindow;
+    handler?.(target);
   };
 
 /** A dispatcher over a command table the composition root can replace. */
@@ -334,14 +339,12 @@ export interface ReloadableDispatcher {
  * ```
  */
 export const createReloadableDispatcher = (initialTable: CommandTable): ReloadableDispatcher => {
-  let table = initialTable;
+  let dispatch = createCommandDispatcher(initialTable);
 
   return {
-    dispatch: (command, focusedWindow) => {
-      table[command]?.(focusedWindow);
-    },
+    dispatch: (command, focusedWindow, requester) => dispatch(command, focusedWindow, requester),
     refresh: (nextTable) => {
-      table = nextTable;
+      dispatch = createCommandDispatcher(nextTable);
     }
   };
 };

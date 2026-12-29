@@ -1,8 +1,16 @@
 /** @file Launch the Windows configuration editor without shell or PATH lookup. */
 import {type ChildProcess, execFile} from 'node:child_process';
+import {isString} from '../utils/runtime-guards';
 import path from 'node:path';
 
-export type LaunchEditorFailure = 'missing-system-root' | 'invalid-system-root' | 'child-error' | 'unexpected-error';
+export type MachineRoot = string | null | Readonly<{kind: 'read-error'}>;
+
+export type LaunchEditorFailure =
+  | 'registry-read-error'
+  | 'missing-system-root'
+  | 'invalid-system-root'
+  | 'child-error'
+  | 'unexpected-error';
 
 export type LaunchEditorDiagnostic = Readonly<{
   operation: 'launch-editor';
@@ -23,7 +31,7 @@ const logDiagnostic: LaunchEditorDiagnosticSink = ({operation, reason}) => {
  */
 export const launchEditor = async (
   file: string,
-  readMachineRoot: () => string | null,
+  readMachineRoot: () => MachineRoot,
   launch = (editor: string, args: string[]): ChildProcess => execFile(editor, args),
   reportDiagnostic: LaunchEditorDiagnosticSink = logDiagnostic
 ): Promise<boolean> => {
@@ -39,6 +47,10 @@ export const launchEditor = async (
     const root = readMachineRoot();
     if (root === null) {
       report('missing-system-root');
+      return false;
+    }
+    if (!isString(root)) {
+      report('registry-read-error');
       return false;
     }
     if (!/^[a-z]:[\\/]/i.test(root)) {
