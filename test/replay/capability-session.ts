@@ -4,7 +4,7 @@
  * screen until the read succeeds and the checkpoint is acknowledged.
  */
 import type {Probe} from './launch';
-import type {createEvidence} from './capability-files';
+import {createEvidence, type CapabilityPorts} from './capability-files';
 import {collectCheckpoints, readScreen, verifyScreens} from './pty-screens';
 import {writeFramesAndCapture, verifyFrames} from './vt-frames';
 import {verifyCursor, verifySamples, verifyWidths} from './width-policy';
@@ -46,16 +46,33 @@ async function setUpGrid(page: Probe['page']) {
   };
 }
 
-async function persistIdentity({page, revision, build}: Probe, files: Evidence) {
-  await page.waitForTimeout(1000);
-  const runtime = await page.evaluate(() => ({
-    unicode: globalThis.__baudProbe.term.unicode.activeVersion,
-    renderer: document.querySelector('.term_active .xterm-rows') ? 'dom' : 'canvas'
-  }));
+type IdentityPorts = Readonly<{
+  settle: () => Promise<void>;
+  read: () => Promise<{unicode: string; renderer: string}>;
+}>;
 
+function identityPorts(page: Probe['page']): IdentityPorts {
+  return {
+    settle: () => page.waitForTimeout(1000),
+    read: () =>
+      page.evaluate(() => ({
+        unicode: globalThis.__baudProbe.term.unicode.activeVersion,
+        renderer: document.querySelector('.term_active .xterm-rows') ? 'dom' : 'canvas'
+      }))
+  };
+}
+
+/** Example: an unsupported Unicode version aborts before publishing runtime.json. */
+export async function persistIdentity(
+  {revision, build}: Pick<Probe, 'revision' | 'build'>,
+  files: Pick<Evidence, 'write'>,
+  ports: IdentityPorts
+) {
+  await ports.settle();
+  const runtime = await ports.read();
+  if (runtime.unicode !== '11') throw new Error('Expected Unicode 11');
   const {kind, sha256} = build.artifact;
   await files.write('runtime.json', {revision, ...runtime, artifact: {kind, sha256}, xterm: build.xterm});
-  if (runtime.unicode !== '11') throw new Error('Expected Unicode 11');
 }
 
 async function captureAnimation(page: Probe['page'], files: Evidence) {
@@ -90,26 +107,36 @@ type Operations = {
 
 /** Example: runCapture(operations) restores the grid even when a frame fails verification. */
 export async function runCapture(operations: Operations) {
-  const restore = await operations.prepare();
   try {
-    await operations.identify();
-    await operations.animate();
-    await operations.measure();
-  } finally {
+    const restore = await operations.prepare();
     try {
-      await restore();
+      await operations.identify();
+      await operations.animate();
+      await operations.measure();
     } finally {
-      await operations.retain();
+      await restore();
     }
+  } finally {
+    await operations.retain();
   }
   await operations.verify();
 }
 
-/** Example: captureCapabilities(probe, files) records live observations for one revision. */
-export function captureCapabilities(probe: Probe, files: Evidence) {
+type CapabilityProbe = Probe & Readonly<{files: Evidence}>;
+
+/** Example: each callback binds its own launcher-provided profile directory. */
+export function capabilityWork(
+  ports: CapabilityPorts,
+  work: (probe: CapabilityProbe) => Promise<void> = captureCapabilities
+) {
+  return (probe: Probe) => work({...probe, files: createEvidence(probe, ports)});
+}
+
+function captureCapabilities(probe: CapabilityProbe) {
+  const {files} = probe;
   return runCapture({
     prepare: () => setUpGrid(probe.page),
-    identify: () => persistIdentity(probe, files),
+    identify: () => persistIdentity(probe, files, identityPorts(probe.page)),
     animate: () => captureAnimation(probe.page, files),
     measure: () => capturePty(probe, files),
     retain: files.retain,

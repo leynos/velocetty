@@ -244,6 +244,7 @@ test('runProbe passes the identified probe through the renderer guard', async ()
   await runProbe(
     options,
     async (probe) => {
+      expect(probe.home).toBe('/fake/home');
       observed = {actual: probe.actual, revision: probe.revision, rounds: probe.rounds};
     },
     ports

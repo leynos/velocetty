@@ -14,10 +14,13 @@ test('every sample field is significant, including successful measurements', () 
   verifySamples('6.0', scoped);
   fc.assert(
     fc.property(fc.integer({min: 0, max: original.length - 1}), fc.integer({min: 0, max: 4}), (row, field) => {
-      const observation = [...original[row]];
-      const value = observation[field];
-      observation[field] = field >= 2 ? Number(value) + 1 : `${value}!`;
-      expect(() => verifySamples('5.3', original.with(row, observation))).toThrow();
+      for (const revision of ['5.3', '5.5', '6.0']) {
+        const baseline = revision === '5.3' ? original : scoped;
+        const observation = [...baseline[row]];
+        const value = observation[field];
+        observation[field] = field >= 2 ? Number(value) + 1 : `${value}!`;
+        expect(() => verifySamples(revision, baseline.with(row, observation))).toThrow();
+      }
     }),
     {seed: 353_101, numRuns: fastCheckRunCount()}
   );

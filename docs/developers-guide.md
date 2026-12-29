@@ -2169,11 +2169,20 @@ export RUN_E2E=1 RUN_CAPABILITIES=1 CAPABILITY_REVISION=5.3
 bun test test/e2e/capabilities.e2e.test.ts
 ```
 
-The driver in `test/replay/capabilities.ts` uses the filmstrip launcher.
-`capability-files.ts` seeds the profile and retains evidence.
-`capability-session.ts` checks the live renderer, VT frames, PTY screens and
-widths. The unit tests exercise the comparison rules and acknowledgement order
-without launching Electron.
+The driver in `test/replay/capabilities.ts` supplies file operations and the
+PTY wait function. The filmstrip launcher passes each run its own temporary
+home. `capability-files.ts` uses that directory to seed the profile and retain
+only the named reports and diagnostics. `capability-session.ts` checks Unicode
+11 before writing `runtime.json`, then checks VT frames, PTY screens and
+widths. A failed read stops acknowledgement at that checkpoint. The driver
+restores the original resize method before retaining available evidence.
+
+Run the generated checkpoint and width checks without Electron. Both suites use
+fixed seeds. Omit `FAST_CHECK_NUM_RUNS` for the default count.
+
+```bash
+FAST_CHECK_NUM_RUNS=1000 bun test --isolate test/unit/{checkpoint,width-samples}.property.test.ts
+```
 
 Prepare a Python 3 virtual environment in `target/width` with
 `ucs-detect==2.3.13` and `wcwidth==0.9.6`. The Linux run also needs Bash, Bun,

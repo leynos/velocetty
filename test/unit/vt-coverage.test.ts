@@ -2,38 +2,31 @@
 import {expect, test} from 'bun:test';
 import {frames, verifyFrames} from '../replay/vt-frames';
 
-test('the original fixture checks both double-height halves', () => {
-  expect(frames.find(({name}) => name === 'double-height-top')).toMatchObject({
-    bytes: '\x1B[2J\x1B[H\x1B#3TOP',
-    rows: ['TOP']
-  });
-  expect(frames.find(({name}) => name === 'double-height-bottom')).toMatchObject({
-    bytes: '\x1B[2;1H\x1B#4BOTTOM',
-    rows: ['TOP', 'BOTTOM']
-  });
-});
+function reports() {
+  const expected = frames.map(({name, rows, cells}) => (cells ? {name, rows, cells} : {name, rows}));
+  return structuredClone({'0': expected, '120': structuredClone(expected), '960': structuredClone(expected)});
+}
 
-test('the original fixture checks blink and mixed emphasis combinations', () => {
-  const blinkFrame = frames.find(({name}) => name === 'blink-combinations');
-  expect(blinkFrame?.rows).toEqual(['ABCDEFGHIJKLMNOP']);
-  expect(blinkFrame?.bytes.split('\x1B[0m')).toHaveLength(17);
-  expect(
-    blinkFrame?.cells?.map(({chars, bold, underline, blink, inverse}) => ({
-      chars,
-      bold,
-      underline,
-      blink,
-      inverse
-    }))
-  ).toEqual(
-    Array.from({length: 16}, (_, mask) => ({
-      chars: String.fromCodePoint(65 + mask),
-      bold: (mask & 1) !== 0,
-      underline: (mask & 2) !== 0,
-      blink: (mask & 4) !== 0,
-      inverse: (mask & 8) !== 0
-    }))
-  );
+for (const name of ['double-height-top', 'double-height-bottom']) {
+  test(`verifyFrames rejects a lost ${name} row at 960 bytes per second`, () => {
+    const observed = reports();
+    verifyFrames(observed);
+    const frame = observed['960'].find((item) => item.name === name);
+    if (!frame) throw new Error('Missing double-height frame');
+    frame.rows.pop();
+    expect(() => verifyFrames(observed)).toThrow();
+  });
+}
+
+test('verifyFrames rejects each changed blink or emphasis combination', () => {
+  for (let column = 0; column < 16; column++) {
+    const observed = reports();
+    const frame = observed['120'].find((item) => item.name === 'blink-combinations');
+    const cell = frame?.cells?.[column];
+    if (!cell) throw new Error('Missing emphasis cell');
+    cell.blink = !cell.blink;
+    expect(() => verifyFrames(observed)).toThrow();
+  }
 });
 
 test('replay verification catches a lost SGR attribute or colour', () => {
