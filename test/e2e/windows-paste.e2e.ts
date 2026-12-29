@@ -5,9 +5,10 @@
  * packaged Electron process on Windows. The menu assertion covers the native
  * accelerator path that Playwright's renderer keystrokes do not exercise.
  */
+import {once} from 'node:events';
 import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {_electron} from 'playwright';
+import {_electron, type ElectronApplication} from 'playwright';
 import {expect} from 'playwright/test';
 
 import {
@@ -18,15 +19,34 @@ import {
 } from './electron-e2e-helpers';
 
 const probe = `
-import {appendFileSync, existsSync} from 'node:fs';
+import {appendFileSync, existsSync, writeFileSync} from 'node:fs';
 const file = process.argv[2];
 process.stdin.setRawMode?.(true);
 process.stdin.on('data', data => appendFileSync(file, data));
-const timer = setInterval(() => {
-  if (existsSync(file + '.done')) clearInterval(timer);
+writeFileSync(file + '.ready', 'ready');
+setInterval(() => {
+  if (existsSync(file + '.done')) process.exit(0);
 }, 100);
-setTimeout(() => clearInterval(timer), 60_000).unref();
+setTimeout(() => process.exit(1), 60_000).unref();
 `;
+
+async function releaseRecorder(app: ElectronApplication, record: string) {
+  const child = app.process();
+  if (child.exitCode !== null) return;
+  const exited = once(child, 'exit');
+  await writeFile(`${record}.done`, '');
+  // Allow the final PTY to exit before asking Electron to close its window.
+  try {
+    await withTimeout(exited, 5000);
+  } catch {
+    try {
+      await withTimeout(app.close(), 5000);
+    } finally {
+      if (app.process().exitCode === null) child.kill();
+      await withTimeout(exited, 5000);
+    }
+  }
+}
 
 async function checkPasteOnce() {
   const profile = await createIsolatedE2EEnvironment();
@@ -48,7 +68,7 @@ async function checkPasteOnce() {
     const app = await _electron.launch({
       executablePath: process.env.VELOCETTY_E2E_BINARY ?? pathToBinary,
       args: [...launchArgs, `--user-data-dir=${path.join(profile.tempHome, 'state')}`],
-      env: profile.env,
+      env: {...profile.env, APPDATA: path.dirname(profile.velocettyConfigDir)},
       timeout: 25_000
     });
     try {
@@ -61,19 +81,30 @@ async function checkPasteOnce() {
             ?.submenu?.items.find((item) => item.role === 'paste')?.registerAccelerator
       );
       expect(menuPaste).toBe(false);
+      console.log('Verified the Paste menu registration');
+      await expect.poll(() => readFile(`${record}.ready`, 'utf8').catch(() => null)).toBe('ready');
+      await page.bringToFront();
       await page.locator('.xterm textarea').first().focus();
       const marker = 'paste-once-42';
-      await app.evaluate(({clipboard}, text) => clipboard.writeText(text), marker);
+      const hasMarker = await app.evaluate(async ({clipboard}, text) => {
+        await clipboard.writeText(text);
+        return (await clipboard.readText()) === text;
+      }, marker);
+      expect(hasMarker).toBe(true);
+      console.log('Recorder and clipboard ready');
       await page.keyboard.press('Control+Shift+V');
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker);
+      console.log('Verified the first shortcut');
       await page.keyboard.press('Control+Shift+V');
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker + marker);
       // A later platform callback must not append a third copy.
       await page.waitForTimeout(200);
       expect(await readFile(record, 'utf8')).toBe(marker + marker);
+    } catch (error) {
+      console.error('Windows paste assertion failed', error);
+      throw error;
     } finally {
-      await writeFile(`${record}.done`, '');
-      if (app.process().exitCode === null) await withTimeout(app.close(), 10_000);
+      await releaseRecorder(app, record);
     }
   } finally {
     await profile.cleanup();
@@ -81,6 +112,9 @@ async function checkPasteOnce() {
 }
 
 if (process.platform === 'win32') {
+  if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') {
+    throw new Error('This test replaces the clipboard and requires a disposable GitHub-hosted runner');
+  }
   const deadline = setTimeout(() => {
     throw new Error('Windows paste probe timed out after 90 seconds');
   }, 90_000);
