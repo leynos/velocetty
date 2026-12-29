@@ -701,10 +701,13 @@ the Redux action log.
 operations. `lib/utils/osc52-prompt.ts` accepts a cancellable timer. Use fake
 ports and a manual clock to check overlap, expiry, disposal and mode changes.
 In development, `includeDevToolsAction` in `lib/store/devtools-actions.ts`
-excludes both `SESSION_ADD_DATA` and `SESSION_PTY_DATA` from Redux DevTools. An
-OSC sequence can span arbitrary writes. Filtering whole actions avoids
-recording even partial payloads and leaves the terminal stream unchanged.
-Diagnostics receive fixed reasons only. Keep text and exception data private.
+filters both `SESSION_ADD_DATA` and `SESSION_PTY_DATA` from the DevTools
+display. A display filter alone cannot protect history exports. After plug-in
+middleware and terminal delivery, `stripOutputForHistory` passes only action
+types and the PTY activity fields to instrumentation and development reducers.
+Output fragments and effect closures stay out of the recorded actions. Plug-ins
+that need terminal bytes should consume them in middleware. Diagnostics receive
+fixed reasons only. Keep text and exception data private.
 
 See the
 [design boundary for OSC 52](velocetty-design.md#osc-52-remote-clipboard) for

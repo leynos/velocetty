@@ -36,7 +36,8 @@ clipboard adapter.
 - Each response is sent through the originating pane's transport UID. It does
   not follow the selected session.
 - The renderer policy uses narrow mode, consent, clipboard, activity,
-  diagnostic, and reply ports. Protocol parsing, encoding, and reply framing
+  diagnostic, and reply ports and accepts semantic reads and writes over plain
+  text. OSC selectors, base64 conversion, reply framing, and protocol rejection
   stay in the protocol adapter.
 - Diagnostics use fixed reason codes and bounded counters. They exclude
   clipboard text, session identifiers, profile names, and exception messages.

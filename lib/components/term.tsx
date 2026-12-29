@@ -37,10 +37,10 @@ import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
 import {useTranslation} from '../hooks/use-translation';
-import {paneClipboard, promptLimiter, OSC52_PROMPT_TIMEOUT_MS} from '../utils/osc52';
+import {createWindowClipboardConsentLimiter, paneClipboard, OSC52_PROMPT_TIMEOUT_MS} from '../utils/osc52';
 import {createClipboardPresenter} from '../utils/osc52-prompt';
 import {createClipboardDiagnostics} from '../utils/osc52-diagnostics';
-import {decode, encode, formatReply, parseRequest} from '../utils/osc52-protocol';
+import {createOsc52ProtocolHandler} from '../utils/osc52-protocol';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
@@ -62,20 +62,8 @@ import * as styles from './term.module.css';
 import '@xterm/xterm/css/xterm.css';
 
 const {shell} = electron;
-// One renderer owns the consent budget across all its panes.
-const requestClipboardConsent = promptLimiter();
-const clipboardDiagnostics = createClipboardDiagnostics((reason, count) => {
-  console.warn('OSC 52', reason, count);
-});
-const confirmClipboardRead = createClipboardPresenter(
-  {
-    schedule: (deny, delay) => {
-      const id = globalThis.setTimeout(deny, delay);
-      return () => globalThis.clearTimeout(id);
-    }
-  },
-  OSC52_PROMPT_TIMEOUT_MS
-);
+// The renderer owns one cross-pane consent budget per application window.
+const windowClipboardConsentLimiter = createWindowClipboardConsentLimiter();
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
 type TerminalSize = Readonly<{cols: number; rows: number}>;
@@ -415,24 +403,37 @@ export default class Term extends React.PureComponent<
     this.setupDataHandler();
     const isActive = () =>
       this.props.isTermActive && this.props.isActiveRootGroup && !this.props.isSettingsSurfaceActive;
+    const clipboardDiagnostics = createClipboardDiagnostics((reason, count) => {
+      console.warn('OSC 52', reason, count);
+    });
+    const confirmClipboardRead = createClipboardPresenter(
+      {
+        schedule: (deny, delay) => {
+          const id = globalThis.setTimeout(deny, delay);
+          return () => globalThis.clearTimeout(id);
+        }
+      },
+      OSC52_PROMPT_TIMEOUT_MS
+    );
     const clipboard = paneClipboard(
       {
-        parseRequest,
-        decode,
-        encode,
         mode: () => transport.invoke('clipboard.getSessionOsc52Mode', asSessionId(props.uid)),
         now: () => clock.now(),
         isActive,
         report: clipboardDiagnostics.report,
         confirmRead: (signal) => confirmClipboardRead({container: this.termWrapperRef, isActive}, signal),
         read: () => transport.invoke('clipboard.readText'),
-        write: (text) => transport.invoke('clipboard.writeText', text),
-        // Keep private replies out of Redux action history and never target a fallback session.
-        reply: (reply) => transport.emit('data', {uid: asSessionId(props.uid), data: formatReply(reply)})
+        write: (text) => transport.invoke('clipboard.writeText', text)
       },
-      requestClipboardConsent
+      windowClipboardConsentLimiter
     );
-    this.disposableListeners.push(clipboard, this.term.parser.registerOscHandler(52, clipboard.handle));
+    const clipboardHandler = createOsc52ProtocolHandler({
+      policy: clipboard,
+      report: clipboardDiagnostics.report,
+      // Keep private replies out of Redux action history and never target a fallback session.
+      reply: (data) => transport.emit('data', {uid: asSessionId(props.uid), data})
+    });
+    this.disposableListeners.push(clipboard, this.term.parser.registerOscHandler(52, clipboardHandler));
 
     this.term.onBell(() => {
       this.ringBell();

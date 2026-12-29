@@ -1,38 +1,45 @@
-/** @file Clipboard consent, bounds and pane ownership using in-memory ports. */
+/** @file Exercise clipboard policy through semantic read and write operations. */
 import {expect, test} from 'bun:test';
-import {paneClipboard, promptLimiter, type ClipboardMode} from '../../lib/utils/osc52';
-import {decode, encode, parseRequest} from '../../lib/utils/osc52-protocol';
-import type {ClipboardDiagnostic, ClipboardReply} from '../../lib/utils/osc52-types';
+import {
+  paneClipboard,
+  createWindowClipboardConsentLimiter,
+  type ClipboardDiagnostic,
+  type ClipboardMode
+} from '../../lib/utils/osc52';
 
-const protocol = {decode, encode, parseRequest};
-
-function fixture(mode: ClipboardMode = 'off', confirm = async (_signal: AbortSignal) => true, limit = promptLimiter()) {
-  const replies: ClipboardReply[] = [];
+function fixture(
+  mode: ClipboardMode = 'off',
+  confirm = async (_signal: AbortSignal) => true,
+  limit = createWindowClipboardConsentLimiter()
+) {
+  const replies: string[] = [];
   const writes: string[] = [];
+  const diagnostics: ClipboardDiagnostic[] = [];
   let reads = 0;
   let now = 0;
   const pane = paneClipboard(
     {
-      ...protocol,
       mode: async () => mode,
       now: () => now,
       confirmRead: confirm,
       read: async () => {
         reads++;
-        return 'é';
+        return 'synthetic text';
       },
       write: async (text) => {
         writes.push(text);
       },
-      reply: (reply) => replies.push(reply)
+      report: (reason) => diagnostics.push(reason)
     },
     limit
   );
   return {
     ...pane,
+    diagnostics,
     replies,
     writes,
     reads: () => reads,
+    query: () => pane.query((text) => replies.push(text)),
     advance: () => {
       now += 10_000;
     }
@@ -42,24 +49,24 @@ function fixture(mode: ClipboardMode = 'off', confirm = async (_signal: AbortSig
 test('disabled and write-only terminals never return clipboard data', async () => {
   for (const mode of ['off', 'write'] as const) {
     const pane = fixture(mode);
-    await pane.handle('c;w6k=');
-    await pane.handle('c;?');
-    expect(pane.writes).toEqual(mode === 'write' ? ['é'] : []);
+    await pane.write('synthetic write');
+    await pane.query();
+    expect(pane.writes).toEqual(mode === 'write' ? ['synthetic write'] : []);
     expect(pane.reads()).toBe(0);
     expect(pane.replies).toEqual([]);
   }
 });
 
-test('ignore malformed, oversized and unsupported data', async () => {
-  const pane = fixture('write');
-  for (const value of ['c;', 'c;!', 'c;/w==', 'c;Zg', 'c;Zh==', 'p;YQ==', `c;${'AAAA'.repeat(21_846)}`])
-    await pane.handle(value);
-  expect(pane.writes).toEqual([]);
+test('an approved query returns plain text only through its supplied reply port', async () => {
+  const pane = fixture('ask');
+  await pane.query();
+  expect(pane.replies).toEqual(['synthetic text']);
+  expect(pane.diagnostics).toContain('granted');
 });
 
 test('only the requesting pane receives an approved reply and prompts are rate limited', async () => {
-  const limit = promptLimiter();
-  const first = fixture('ask', async () => true, limit);
+  const limiter = createWindowClipboardConsentLimiter();
+  const first = fixture('ask', async () => true, limiter);
   let prompts = 0;
   const second = fixture(
     'ask',
@@ -67,13 +74,15 @@ test('only the requesting pane receives an approved reply and prompts are rate l
       prompts++;
       return false;
     },
-    limit
+    limiter
   );
-  await Promise.all([first.handle('c;?'), second.handle(';?')]);
-  expect(first.replies).toEqual([{selector: 'c', payload: 'w6k='}]);
+  await Promise.all([first.query(), second.query()]);
+  expect(first.replies).toEqual(['synthetic text']);
   expect(prompts).toBe(0);
+  expect(second.replies).toEqual([]);
+  expect(second.diagnostics).toContain('prompt-rate-limited');
   second.advance();
-  await second.handle(';?');
+  await second.query();
   expect(prompts).toBe(1);
   expect(second.replies).toEqual([]);
   expect(second.reads()).toBe(0);
@@ -89,7 +98,7 @@ test('pane disposal cancels pending consent before reading', async () => {
         started.resolve();
       })
   );
-  const pending = pane.handle('c;?');
+  const pending = pane.query();
   await started.promise;
   pane.dispose();
   await pending;
@@ -106,15 +115,15 @@ test('the cooldown starts after consent closes, including slow decisions', async
     started.resolve();
     return decision.promise;
   });
-  const pending = pane.handle('c;?');
+  const pending = pane.query();
   await started.promise;
   pane.advance();
   decision.resolve(false);
   await pending;
-  await pane.handle('c;?');
+  await pane.query();
   expect(prompts).toBe(1);
   pane.advance();
-  await pane.handle('c;?');
+  await pane.query();
   expect(prompts).toBe(2);
 });
 
@@ -123,10 +132,9 @@ for (const action of ['revoke', 'dispose'] as const) {
     const started = Promise.withResolvers<void>();
     const result = Promise.withResolvers<string>();
     let mode: ClipboardMode = 'ask';
-    const replies: ClipboardReply[] = [];
+    const replies: string[] = [];
     const pane = paneClipboard(
       {
-        ...protocol,
         mode: async () => mode,
         now: () => 0,
         confirmRead: async () => true,
@@ -134,29 +142,27 @@ for (const action of ['revoke', 'dispose'] as const) {
           started.resolve();
           return result.promise;
         },
-        write: async () => {},
-        reply: (reply) => replies.push(reply)
+        write: async () => {}
       },
-      promptLimiter()
+      createWindowClipboardConsentLimiter()
     );
-    const pending = pane.handle('c;?');
+    const pending = pane.query((text) => replies.push(text));
     await started.promise;
     if (action === 'dispose') pane.dispose();
     else mode = 'off';
-    result.resolve('fixture');
+    result.resolve('synthetic fixture');
     await pending;
     expect(replies).toEqual([]);
   });
 }
 
-test('inactive requests leave the window budget available and diagnostics omit port data', async () => {
-  const failures: ClipboardDiagnostic[] = [];
-  let replies = 0;
+test('inactive queries do not consume the window budget and failures contain no clipboard text', async () => {
+  const diagnostics: ClipboardDiagnostic[] = [];
   let active = false;
   let prompts = 0;
+  let replies = 0;
   const pane = paneClipboard(
     {
-      ...protocol,
       mode: async () => 'ask',
       isActive: () => active,
       now: () => 0,
@@ -165,21 +171,22 @@ test('inactive requests leave the window budget available and diagnostics omit p
         return true;
       },
       read: async () => {
-        throw new Error('private fixture');
-      },
-      reply: () => {
-        replies++;
+        throw new Error('private synthetic text');
       },
       write: async () => {},
-      report: (reason) => failures.push(reason)
+      report: (reason) => diagnostics.push(reason)
     },
-    promptLimiter()
+    createWindowClipboardConsentLimiter()
   );
-  await pane.handle('c;?');
+  await pane.query(() => {
+    replies++;
+  });
   expect(prompts).toBe(0);
   active = true;
-  await pane.handle('c;?');
+  await pane.query(() => {
+    replies++;
+  });
   expect(prompts).toBe(1);
-  expect(failures).toEqual(['pane-inactive', 'granted', 'port-failure']);
+  expect(diagnostics).toEqual(['pane-inactive', 'granted', 'port-failure']);
   expect(replies).toBe(0);
 });

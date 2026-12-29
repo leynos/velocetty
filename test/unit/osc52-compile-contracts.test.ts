@@ -2,21 +2,21 @@
  * @file Pin the profile OSC 52 configuration to the runtime policy mode.
  * The TypeScript gate checks the positive and negative assignments below.
  */
-import {expect, expectTypeOf, test} from 'bun:test';
+import {expectTypeOf, test} from 'bun:test';
 
+import type {IpcCommands, SessionId} from '@shared/types/common';
+import type {Osc52Mode} from '@shared/types/clipboard';
 import type {configOptions} from '@shared/types/config';
 import type {ClipboardMode} from '../../lib/utils/osc52';
 
 type ProfileConfig = configOptions['profiles'][number]['config'];
 type ProfileOsc52Mode = NonNullable<ProfileConfig['osc52']>;
 
-const supportedModes = ['off', 'write', 'ask'] as const satisfies readonly ProfileOsc52Mode[];
-
 // @ts-expect-error Unknown OSC 52 permissions must not reach the clipboard policy.
 const invalidMode: ProfileOsc52Mode = 'always';
 
-test('profile OSC 52 values match the runtime policy type', () => {
+test('profile, policy, and clipboard IPC mode contracts stay aligned', () => {
   expectTypeOf<ProfileOsc52Mode>().toEqualTypeOf<ClipboardMode>();
-  expect(supportedModes).toEqual(['off', 'write', 'ask']);
-  expect(String(invalidMode)).toBe('always');
+  expectTypeOf<IpcCommands['clipboard.getSessionOsc52Mode']>().toEqualTypeOf<(uid: SessionId) => Osc52Mode>();
+  void invalidMode;
 });

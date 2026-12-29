@@ -1,21 +1,19 @@
-/** @file Drive pane clipboard policy through the packaged xterm OSC parser. */
+/** @file Drive the OSC 52 adapter and pane policy through xterm's real parser. */
 import type {Terminal} from '@xterm/xterm';
 import {expect, test} from 'bun:test';
 
-import {paneClipboard, promptLimiter, type ClipboardMode} from '../../lib/utils/osc52';
-import {decode, encode, formatReply, parseRequest} from '../../lib/utils/osc52-protocol';
-import type {ClipboardReply} from '../../lib/utils/osc52-types';
+import {createWindowClipboardConsentLimiter, paneClipboard, type ClipboardMode} from '../../lib/utils/osc52';
+import {createOsc52ProtocolHandler, encodeReply, type ClipboardProtocolFailure} from '../../lib/utils/osc52-protocol';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
-const protocol = {decode, encode, parseRequest};
-
-test('formats a domain reply as OSC 52 only at the protocol boundary', () => {
-  expect(formatReply({selector: 'c', payload: 'Zml4dHVyZQ=='})).toBe('\x1B]52;c;Zml4dHVyZQ==\x1B\\');
+test('frames a semantic clipboard read only at the protocol boundary', () => {
+  expect(encodeReply('c', 'fixture')).toEqual({ok: true, value: '\x1B]52;c;Zml4dHVyZQ==\x1B\\'});
 });
 
 type ParserHarness = Readonly<{
   writes: string[];
-  replies: ClipboardReply[];
+  replies: string[];
+  reports: ClipboardProtocolFailure[];
   readCount: () => number;
   confirmCount: () => number;
   writeOsc: (request: string) => Promise<void>;
@@ -37,12 +35,12 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
   const {Terminal: XtermTerminal} = await import('@xterm/xterm');
   const terminal: Terminal = new XtermTerminal({cols: 20, rows: 2, allowProposedApi: true});
   const writes: string[] = [];
-  const replies: ClipboardReply[] = [];
+  const replies: string[] = [];
+  const reports: ClipboardProtocolFailure[] = [];
   let reads = 0;
   let confirmations = 0;
-  const pane = paneClipboard(
+  const policy = paneClipboard(
     {
-      ...protocol,
       mode: async () => mode(),
       confirmRead: (signal) => {
         confirmations++;
@@ -55,12 +53,16 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
       write: async (text) => {
         writes.push(text);
       },
-      reply: (reply) => replies.push(reply),
       now: () => 0
     },
-    promptLimiter()
+    createWindowClipboardConsentLimiter()
   );
-  const registration = terminal.parser.registerOscHandler(52, pane.handle);
+  const handler = createOsc52ProtocolHandler({
+    policy,
+    report: (reason) => reports.push(reason),
+    reply: (data) => replies.push(data)
+  });
+  const registration = terminal.parser.registerOscHandler(52, handler);
   let paneDisposed = false;
   let cleaned = false;
 
@@ -68,7 +70,7 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
     if (paneDisposed) return;
     paneDisposed = true;
     registration.dispose();
-    pane.dispose();
+    policy.dispose();
   };
   const cleanup = () => {
     if (cleaned) return;
@@ -82,6 +84,7 @@ async function createParserHarness({mode, confirmRead, readText = 'synthetic cli
   const harness: ParserHarness = {
     writes,
     replies,
+    reports,
     readCount: () => reads,
     confirmCount: () => confirmations,
     writeOsc: (request) => new Promise<void>((resolve) => terminal.write(`\x1B]52;${request}\x1B\\`, resolve)),
@@ -117,7 +120,7 @@ const consentScenarios = [
     readText: 'fixture',
     expectedConfirmations: 1,
     expectedReads: 1,
-    expectedReplies: [{selector: 'c', payload: 'Zml4dHVyZQ=='}]
+    expectedReplies: ['\x1B]52;c;Zml4dHVyZQ==\x1B\\']
   }
 ] as const;
 
@@ -138,6 +141,19 @@ for (const scenario of consentScenarios) {
     }
   });
 }
+
+test('malformed and unsupported requests stop at the protocol boundary', async () => {
+  const harness = await createParserHarness({mode: () => 'write', confirmRead: async () => true});
+  try {
+    await harness.writeOsc('p;YQ==');
+    await harness.writeOsc('c;');
+    await harness.writeOsc('c;Zg');
+    expect(harness.writes).toEqual([]);
+    expect(harness.reports).toEqual(['unsupported-selector', 'empty-payload', 'non-canonical-base64']);
+  } finally {
+    harness.cleanup();
+  }
+});
 
 test('disposing a pane unregisters its OSC handler and cancels pending consent', async () => {
   const promptStarted = Promise.withResolvers<void>();

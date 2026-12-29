@@ -15,6 +15,14 @@ const shell = String.raw`
   stty raw -echo
   printf 'PANE_READY\r\n'
   IFS= read -r -n 1 trigger
+  if [[ "$trigger" == z ]]; then
+    printf 'OTHER_PANE_CLEAN\r\n'
+    exec cat
+  fi
+  if [[ "$trigger" != x ]]; then
+    printf 'UNEXPECTED_INPUT\r\n'
+    exec cat
+  fi
   printf '\033]52;c;YQ==\007\033]52;c;?\007PARSED\r\n'
   while IFS= read -r -n 1 input; do
     printf '%02x' "'$input"
@@ -61,6 +69,11 @@ async function exercise(app: ElectronApplication, decision: Decision) {
           return lines.join('');
         })
         .toContain(reply);
+      // The first byte received by the other shell must be our marker.
+      // A duplicated reply starts with ESC and takes the failure branch.
+      await page.locator('.term_fit:not(.term_active) > .term_wrapper .xterm').click();
+      await page.keyboard.type('z');
+      await expect.poll(() => readActiveTerminalBuffer(page)).toContain('OTHER_PANE_CLEAN');
     }
     const expected = {off: [], write: ['a'], approve: ['a', 'read'], refuse: ['a'], close: ['a']};
     expect(await calls.jsonValue()).toEqual(expected[decision]);

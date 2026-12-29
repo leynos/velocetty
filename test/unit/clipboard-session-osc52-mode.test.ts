@@ -3,8 +3,8 @@ import {beforeAll, beforeEach, expect, test} from 'bun:test';
 import defaultConfiguration from '../../app/config/config-default.json';
 
 import type {Osc52Mode} from '@shared/types/clipboard';
-import {paneClipboard, promptLimiter} from '../../lib/utils/osc52';
-import {decode, encode, parseRequest} from '../../lib/utils/osc52-protocol';
+import {createWindowClipboardConsentLimiter, paneClipboard} from '../../lib/utils/osc52';
+import {createOsc52ProtocolHandler} from '../../lib/utils/osc52-protocol';
 import {ipcResponseSchemas} from '../../lib/transport/ipc-schemas';
 import type {IpcHandleListener} from '../testUtils/electron-path';
 import {getElectronMock, registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
@@ -170,28 +170,29 @@ test('the bundled default keeps a profile without an override off through IPC an
   setConfiguration();
 
   const writes: string[] = [];
-  const pane = paneClipboard(
+  const policy = paneClipboard(
     {
-      parseRequest,
-      decode,
-      encode,
       mode: async () => invoke(senderOne, 'default-session'),
       confirmRead: async () => true,
       now: () => 0,
       read: async () => 'synthetic clipboard text',
       write: async (text) => {
         writes.push(text);
-      },
-      reply: () => {}
+      }
     },
-    promptLimiter()
+    createWindowClipboardConsentLimiter()
   );
+  const handle = createOsc52ProtocolHandler({
+    policy,
+    report: () => {},
+    reply: () => {}
+  });
   try {
     expect(invoke(senderOne, 'default-session')).toBe('off');
-    await pane.handle('c;YQ==');
+    await handle('c;YQ==');
     expect(writes).toEqual([]);
   } finally {
-    pane.dispose();
+    policy.dispose();
   }
 });
 

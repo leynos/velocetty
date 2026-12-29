@@ -1,5 +1,9 @@
 /** @file Count OSC 52 outcomes and emit bounded, payload-free diagnostics. */
-import type {ClipboardDiagnostic} from './osc52-types';
+import type {ClipboardFailure} from './osc52-types';
+import type {ClipboardProtocolFailure} from './osc52-protocol';
+
+/** The fixed reason vocabulary accepted by the renderer's diagnostic sink. */
+export type ClipboardDiagnostic = ClipboardFailure | ClipboardProtocolFailure | 'granted';
 
 /** Fixed process-local outcome counters with no user-provided labels. */
 export type ClipboardOutcome = 'granted' | 'refused' | 'rate-limited' | 'mode-denied' | 'port-failure';

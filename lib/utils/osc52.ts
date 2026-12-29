@@ -1,40 +1,15 @@
-/**
- * @file Apply the per-pane OSC 52 clipboard policy.
- * `paneClipboard` checks mode, activity and lifetime around protocol work;
- * `promptLimiter` owns the shared consent cooldown and overlap guard. Narrow
- * ports are composed here and wired by `lib/components/term.tsx`. Protocol
- * parsing and bounded UTF-8/base64 conversion live in `osc52-protocol.ts`,
- * while the consent port is implemented by `osc52-prompt.ts`. No clipboard
- * payload is included in diagnostic reports.
- */
+/** @file Apply permission, consent, and lifetime rules to clipboard operations. */
 import type {
-  ClipboardDiagnostic,
-  ClipboardMode,
-  ClipboardReply,
-  ClipboardRequest,
-  ClipboardResult
-} from './osc52-types';
-
-export type {
   ClipboardDiagnostic,
   ClipboardFailure,
   ClipboardMode,
-  ClipboardReply,
-  ClipboardRequest,
+  ClipboardReadReplyPort,
   ClipboardResult
 } from './osc52-types';
 
-/** Owns request parsing and bounded clipboard text conversion. */
-export type ClipboardProtocolPort = Readonly<{
-  decode: (request: ClipboardRequest) => ClipboardResult<string>;
-  encode: (text: string) => ClipboardResult<string>;
-  parseRequest: (data: string) => ClipboardResult<ClipboardRequest>;
-}>;
+export type {ClipboardDiagnostic, ClipboardFailure, ClipboardMode, ClipboardResult} from './osc52-types';
 
-/** How long a consent dialog may remain open before it is denied. */
-export const OSC52_PROMPT_TIMEOUT_MS = 10_000;
-
-/** Reads the current mode for the pane that received the protocol request. */
+/** Reads the current mode for a clipboard operation. */
 export type ClipboardModePort = Readonly<{mode: () => Promise<ClipboardMode>}>;
 
 /** Presents one explicit consent request. */
@@ -46,37 +21,38 @@ export type ClipboardClockPort = Readonly<{now: () => number}>;
 /** Reports whether the requesting pane may still act. */
 export type ClipboardActivityPort = Readonly<{isActive?: () => boolean}>;
 
-/** Reports only fixed, payload-free clipboard outcome codes. */
+/** Reports fixed, payload-free domain outcomes. */
 export type ClipboardReporterPort = Readonly<{report?: (reason: ClipboardDiagnostic) => void}>;
 
 /** Reads host clipboard text after the pane has been approved. */
 export type ClipboardReadPort = Readonly<{read: () => Promise<string>}>;
 
-/** Writes decoded terminal text to the host clipboard. */
+/** Writes plain text from the terminal to the host clipboard. */
 export type ClipboardWritePort = Readonly<{write: (text: string) => Promise<void>}>;
 
-/** Sends a private OSC response to the requesting pane. */
-export type ClipboardReplyPort = Readonly<{reply: (reply: ClipboardReply) => void}>;
-
-/** Ports composed at the pane boundary; policy helpers accept narrower subsets. */
+/** All policy collaborators, combined only at the pane composition boundary. */
 export type ClipboardPorts = ClipboardModePort &
-  ClipboardProtocolPort &
   ClipboardConsentPort &
   ClipboardClockPort &
   ClipboardActivityPort &
   ClipboardReporterPort &
   ClipboardReadPort &
-  ClipboardWritePort &
-  ClipboardReplyPort;
+  ClipboardWritePort;
 
 type PromptLimiterPorts = ClipboardConsentPort & ClipboardClockPort & ClipboardActivityPort & ClipboardReporterPort;
-type PromptLimiter = (ports: PromptLimiterPorts, signal: AbortSignal) => Promise<boolean>;
+type PromptLimiter = (ports: PromptLimiterPorts, signal: AbortSignal) => Promise<ClipboardResult<boolean>>;
 type CooldownState = {nextAllowedAt: number; isPending: boolean};
-type PromptDecision = Readonly<{accepted: boolean; failed: boolean}>;
+type GateResult = ClipboardResult<void>;
+type PromptDecision = Readonly<{accepted: boolean; consentFailed: boolean; clockFailed: boolean}>;
+
+/** How long a consent dialog may remain open before it is denied. */
+export const OSC52_PROMPT_TIMEOUT_MS = 10_000;
 
 const cooldownMs = 10_000;
+const allowed = (): GateResult => ({ok: true, value: undefined});
+const denied = (reason: ClipboardFailure): GateResult => ({ok: false, reason});
 
-function reportOutcome(ports: Pick<ClipboardPorts, 'report'>, reason: ClipboardDiagnostic): void {
+function reportClipboardOutcome(ports: ClipboardReporterPort, reason: ClipboardDiagnostic): void {
   try {
     ports.report?.(reason);
   } catch {
@@ -84,34 +60,26 @@ function reportOutcome(ports: Pick<ClipboardPorts, 'report'>, reason: ClipboardD
   }
 }
 
-function isPaneActive(ports: Pick<ClipboardPorts, 'isActive' | 'report'>): boolean {
-  if (!ports.isActive) return true;
-  try {
-    if (ports.isActive()) return true;
-    reportOutcome(ports, 'pane-inactive');
-  } catch {
-    reportOutcome(ports, 'port-failure');
-  }
-  return false;
+/** Reads pane activity without reporting or changing policy state. */
+function isPaneActive(ports: ClipboardActivityPort): boolean {
+  return ports.isActive?.() ?? true;
 }
 
-function isDisposed(signal: AbortSignal, ports: Pick<ClipboardPorts, 'report'>): boolean {
-  if (!signal.aborted) return false;
-  reportOutcome(ports, 'pane-disposed');
-  return true;
+/** Reads pane lifetime without reporting or changing policy state. */
+function isDisposed(signal: AbortSignal): boolean {
+  return signal.aborted;
 }
 
 function isClipboardMode(value: unknown): value is ClipboardMode {
   return value === 'off' || value === 'write' || value === 'ask';
 }
 
-async function readMode(ports: Pick<ClipboardPorts, 'mode' | 'report'>): Promise<ClipboardMode | undefined> {
+async function readMode(ports: ClipboardModePort): Promise<ClipboardResult<ClipboardMode>> {
   try {
     const value: unknown = await ports.mode();
-    if (isClipboardMode(value)) return value;
-    reportOutcome(ports, 'mode-denied');
+    return isClipboardMode(value) ? {ok: true, value} : {ok: false, reason: 'mode-denied'};
   } catch {
-    reportOutcome(ports, 'port-failure');
+    return {ok: false, reason: 'port-failure'};
   }
 }
 
@@ -125,166 +93,213 @@ function recordPrompt(state: CooldownState, now: number): void {
   state.nextAllowedAt = now + cooldownMs;
 }
 
-function readClock(ports: ClipboardClockPort & ClipboardReporterPort): number | undefined {
+function readClock(ports: ClipboardClockPort): ClipboardResult<number> {
   try {
-    return ports.now();
+    const now = ports.now();
+    return Number.isFinite(now) ? {ok: true, value: now} : {ok: false, reason: 'port-failure'};
   } catch {
-    reportOutcome(ports, 'port-failure');
-    return undefined;
+    return {ok: false, reason: 'port-failure'};
   }
+}
+
+function paneActivity(ports: ClipboardActivityPort): GateResult {
+  try {
+    return isPaneActive(ports) ? allowed() : denied('pane-inactive');
+  } catch {
+    return denied('port-failure');
+  }
+}
+
+/** Checks prompt eligibility and returns the reason without reporting it. */
+function canBeginPrompt(
+  state: CooldownState,
+  ports: ClipboardActivityPort & ClipboardClockPort,
+  signal: AbortSignal
+): GateResult {
+  if (isDisposed(signal)) return denied('pane-disposed');
+  const activity = paneActivity(ports);
+  if (!activity.ok) return activity;
+
+  const now = readClock(ports);
+  if (!now.ok) return now;
+  return canPrompt(state, now.value) ? allowed() : denied('prompt-rate-limited');
 }
 
 async function presentPrompt(
   state: CooldownState,
-  ports: PromptLimiterPorts,
+  ports: ClipboardConsentPort & ClipboardClockPort,
   signal: AbortSignal
 ): Promise<PromptDecision> {
   state.isPending = true;
   let accepted = false;
-  let failed = false;
+  let consentFailed = false;
+  let clockFailed = false;
   try {
     accepted = await ports.confirmRead(signal);
   } catch {
-    failed = true;
-    reportOutcome(ports, 'port-failure');
+    consentFailed = true;
   } finally {
     state.isPending = false;
-    if (!signal.aborted && isPaneActive(ports)) {
+    if (!isDisposed(signal)) {
       const completedAt = readClock(ports);
-      if (completedAt !== undefined) recordPrompt(state, completedAt);
+      if (completedAt.ok) recordPrompt(state, completedAt.value);
+      else clockFailed = true;
     }
   }
-  return {accepted, failed};
+  return {accepted, consentFailed, clockFailed};
 }
 
-function canBeginPrompt(state: CooldownState, ports: PromptLimiterPorts, signal: AbortSignal): boolean {
-  if (isDisposed(signal, ports) || !isPaneActive(ports)) return false;
-  const now = readClock(ports);
-  if (now === undefined) return false;
-  if (canPrompt(state, now)) return true;
-  reportOutcome(ports, 'prompt-rate-limited');
-  return false;
-}
-
-function finishDecision(decision: PromptDecision, ports: PromptLimiterPorts, signal: AbortSignal): boolean {
-  if (isDisposed(signal, ports) || !isPaneActive(ports)) return false;
-  if (decision.accepted) reportOutcome(ports, 'granted');
-  else if (!decision.failed) reportOutcome(ports, 'prompt-refused');
-  return decision.accepted;
+/** Rechecks pane lifetime and activity after a consent decision. */
+function finishDecision(
+  decision: PromptDecision,
+  ports: ClipboardActivityPort,
+  signal: AbortSignal
+): ClipboardResult<boolean> {
+  if (isDisposed(signal)) return {ok: false, reason: 'pane-disposed'};
+  const activity = paneActivity(ports);
+  if (!activity.ok) return activity;
+  if (decision.consentFailed) return {ok: false, reason: 'port-failure'};
+  return {ok: true, value: decision.accepted};
 }
 
 async function runPromptLimiter(
   state: CooldownState,
   ports: PromptLimiterPorts,
   signal: AbortSignal
-): Promise<boolean> {
-  if (!canBeginPrompt(state, ports, signal)) return false;
-  return finishDecision(await presentPrompt(state, ports, signal), ports, signal);
+): Promise<ClipboardResult<boolean>> {
+  const eligibility = canBeginPrompt(state, ports, signal);
+  if (!eligibility.ok) {
+    reportClipboardOutcome(ports, eligibility.reason);
+    return eligibility;
+  }
+
+  const decision = await presentPrompt(state, ports, signal);
+  if (decision.clockFailed) reportClipboardOutcome(ports, 'port-failure');
+  const result = finishDecision(decision, ports, signal);
+  if (!result.ok) {
+    reportClipboardOutcome(ports, result.reason);
+    return result;
+  }
+
+  if (!result.value) {
+    const refusal = {ok: false, reason: 'prompt-refused'} as const;
+    reportClipboardOutcome(ports, refusal.reason);
+    return refusal;
+  }
+  reportClipboardOutcome(ports, 'granted');
+  return result;
 }
 
-/** Shares a ten-second prompt cooldown while refusing overlapping pane prompts. */
-export function promptLimiter(): PromptLimiter {
+/** Creates the single window-wide consent budget shared by its terminal panes. */
+export function createWindowClipboardConsentLimiter(): PromptLimiter {
   const state: CooldownState = {nextAllowedAt: Number.NEGATIVE_INFINITY, isPending: false};
   return (ports, signal) => runPromptLimiter(state, ports, signal);
 }
 
-async function canContinueQuery(ports: ClipboardPorts, signal: AbortSignal): Promise<boolean> {
-  if (isDisposed(signal, ports) || !isPaneActive(ports)) return false;
-  const mode = await readMode(ports);
-  if (mode === 'ask') return true;
-  if (mode !== undefined) reportOutcome(ports, 'mode-denied');
-  return false;
-}
-
-async function canReadClipboard(
-  ports: ClipboardPorts,
-  signal: AbortSignal,
-  allowPrompt: PromptLimiter
-): Promise<boolean> {
-  if (!(await canContinueQuery(ports, signal))) return false;
-  if (!(await allowPrompt(ports, signal))) return false;
-  return canContinueQuery(ports, signal);
-}
-
-async function readEncodedClipboard(
-  ports: ClipboardPorts,
+/** Checks the current mode and pane lifetime without reporting outcomes. */
+async function canContinueQuery(
+  ports: ClipboardModePort & ClipboardActivityPort,
   signal: AbortSignal
-): Promise<ClipboardResult<string> | undefined> {
-  if (isDisposed(signal, ports) || !isPaneActive(ports)) return;
-  try {
-    return ports.encode(await ports.read());
-  } catch {
-    reportOutcome(ports, 'port-failure');
-  }
-}
+): Promise<GateResult> {
+  if (isDisposed(signal)) return denied('pane-disposed');
+  const activity = paneActivity(ports);
+  if (!activity.ok) return activity;
 
-async function sendReply(ports: ClipboardPorts, signal: AbortSignal, reply: ClipboardReply): Promise<void> {
-  if (!(await canContinueQuery(ports, signal))) return;
-  if (isDisposed(signal, ports) || !isPaneActive(ports)) return;
-  try {
-    ports.reply(reply);
-  } catch {
-    reportOutcome(ports, 'port-failure');
-  }
+  const mode = await readMode(ports);
+  if (!mode.ok) return mode;
+  return mode.value === 'ask' ? allowed() : denied('mode-denied');
 }
 
 async function query(
-  ports: ClipboardPorts,
+  ports: ClipboardModePort &
+    ClipboardConsentPort &
+    ClipboardClockPort &
+    ClipboardActivityPort &
+    ClipboardReporterPort &
+    ClipboardReadPort,
   signal: AbortSignal,
   allowPrompt: PromptLimiter,
-  request: ClipboardRequest
+  reply: ClipboardReadReplyPort
 ): Promise<void> {
-  if (!(await canReadClipboard(ports, signal, allowPrompt))) return;
-  const encoded = await readEncodedClipboard(ports, signal);
-  if (encoded === undefined) return;
-  if (!encoded.ok) {
-    reportOutcome(ports, encoded.reason);
+  const initialGate = await canContinueQuery(ports, signal);
+  if (!initialGate.ok) {
+    reportClipboardOutcome(ports, initialGate.reason);
     return;
   }
-  await sendReply(ports, signal, {selector: request.selector, payload: encoded.value});
+
+  const consent = await allowPrompt(ports, signal);
+  if (!consent.ok) return;
+
+  const finalGate = await canContinueQuery(ports, signal);
+  if (!finalGate.ok) {
+    reportClipboardOutcome(ports, finalGate.reason);
+    return;
+  }
+
+  let text: string;
+  try {
+    text = await ports.read();
+  } catch {
+    reportClipboardOutcome(ports, 'port-failure');
+    return;
+  }
+
+  const replyGate = await canContinueQuery(ports, signal);
+  if (!replyGate.ok) {
+    reportClipboardOutcome(ports, replyGate.reason);
+    return;
+  }
+  try {
+    reply(text);
+  } catch {
+    reportClipboardOutcome(ports, 'port-failure');
+  }
 }
 
-async function writeClipboard(ports: ClipboardPorts, signal: AbortSignal, request: ClipboardRequest): Promise<void> {
-  if (isDisposed(signal, ports)) return;
-  const mode = await readMode(ports);
-  if (isDisposed(signal, ports)) return;
-  if (mode !== 'write' && mode !== 'ask') {
-    if (mode !== undefined) reportOutcome(ports, 'mode-denied');
+async function writeClipboard(
+  ports: ClipboardModePort & ClipboardActivityPort & ClipboardReporterPort & ClipboardWritePort,
+  signal: AbortSignal,
+  text: string
+): Promise<void> {
+  if (isDisposed(signal)) {
+    reportClipboardOutcome(ports, 'pane-disposed');
+    return;
+  }
+  const activity = paneActivity(ports);
+  if (!activity.ok) {
+    reportClipboardOutcome(ports, activity.reason);
     return;
   }
 
-  const decoded = ports.decode(request);
-  if (!decoded.ok) {
-    reportOutcome(ports, decoded.reason);
+  const mode = await readMode(ports);
+  if (!mode.ok) {
+    reportClipboardOutcome(ports, mode.reason);
+    return;
+  }
+  if (mode.value === 'off') {
+    reportClipboardOutcome(ports, 'mode-denied');
+    return;
+  }
+  if (isDisposed(signal)) {
+    reportClipboardOutcome(ports, 'pane-disposed');
     return;
   }
 
   try {
-    if (isDisposed(signal, ports)) return;
-    await ports.write(decoded.value);
+    await ports.write(text);
   } catch {
-    reportOutcome(ports, 'port-failure');
+    reportClipboardOutcome(ports, 'port-failure');
   }
 }
 
-/** Registers one pane's OSC 52 policy and aborts pending consent on disposal. */
+/** Registers semantic clipboard operations and aborts pending consent on disposal. */
 export function paneClipboard(ports: ClipboardPorts, allowPrompt: PromptLimiter) {
   const lifetime = new AbortController();
   const {signal} = lifetime;
 
-  async function handle(data: string): Promise<boolean> {
-    if (isDisposed(signal, ports)) return true;
-    const parsed = ports.parseRequest(data);
-    if (!parsed.ok) {
-      reportOutcome(ports, parsed.reason);
-      return true;
-    }
-
-    await (parsed.value.payload === '?'
-      ? query(ports, signal, allowPrompt, parsed.value)
-      : writeClipboard(ports, signal, parsed.value));
-    return true;
-  }
-
-  return {handle, dispose: () => lifetime.abort()};
+  return {
+    query: (reply: ClipboardReadReplyPort) => query(ports, signal, allowPrompt, reply),
+    write: (text: string) => writeClipboard(ports, signal, text),
+    dispose: () => lifetime.abort()
+  };
 }
