@@ -1,5 +1,5 @@
 /** @file Verify a cached xterm observes live activation settings on remount. */
-import {expect, test} from 'bun:test';
+import {expect, mock, test} from 'bun:test';
 import {withTermTestHarness} from '../testUtils/term-harness';
 
 type CachedPane = {
@@ -11,8 +11,10 @@ type CachedPane = {
 type LinkHandler = NonNullable<CachedPane['term']['options']['linkHandler']>;
 for (const source of ['plain', 'OSC 8']) {
   test(`cached ${source} links use the current activation modifier`, () =>
-    withTermTestHarness(({createTermInstance, transportMock}) => {
+    withTermTestHarness(({createTermInstance}) => {
       const pane = createTermInstance<CachedPane>('cached');
+      const invoke = mock(async () => ({status: 'ok'}));
+      Object.assign(pane, {context: {dispatcher: {invoke}}});
       let plain: LinkHandler | undefined;
       const term = {
         options: {},
@@ -27,18 +29,24 @@ for (const source of ['plain', 'OSC 8']) {
       if (!handler) throw new Error('Missing cached link handler');
       const ordinary = new globalThis.window.MouseEvent('click');
       handler.activate(ordinary, 'https://example.org/default');
-      expect(transportMock.emit).toHaveBeenCalledTimes(1);
-      expect(transportMock.emit).toHaveBeenCalledWith('open external', {url: 'https://example.org/default'});
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledWith(
+        {id: 'link.open', args: {url: 'https://example.org/default'}, source: 'ui'},
+        undefined,
+        {triggerEvent: undefined}
+      );
       Object.assign(pane, {props: {...props, webLinksActivationKey: 'ctrl'}});
       handler.activate(ordinary, 'https://example.org/blocked');
-      expect(transportMock.emit).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledTimes(1);
       Object.assign(pane, {props: {...props, webLinksActivationKey: 'alt'}});
       const url = 'https://example.org/';
       handler.activate(new globalThis.window.MouseEvent('click'), url);
       handler.activate(new globalThis.window.MouseEvent('click', {ctrlKey: true}), url);
-      expect(transportMock.emit).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledTimes(1);
       handler.activate(new globalThis.window.MouseEvent('click', {altKey: true}), url);
-      expect(transportMock.emit).toHaveBeenCalledTimes(2);
-      expect(transportMock.emit).toHaveBeenCalledWith('open external', {url});
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(invoke).toHaveBeenCalledWith({id: 'link.open', args: {url}, source: 'ui'}, undefined, {
+        triggerEvent: undefined
+      });
     }));
 }

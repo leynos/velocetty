@@ -1,6 +1,6 @@
 /** @file Connects terminal state and actions to the Terms component. */
 import {CURSOR_STYLE_CONFIG_KEY} from '@shared/types/config';
-import type {LinkTarget} from '@shared/types/links';
+import type {TerminalMenuArgs} from '@shared/types/links';
 import type {HyperState, HyperDispatch} from '../../typings/hyper';
 import {
   resizeSession,
@@ -89,7 +89,7 @@ const mapDispatchToProps = (dispatch: HyperDispatch) => {
       dispatch(closeSearch(uid));
     },
 
-    onContextMenu(uid: string, selection: string, link?: LinkTarget) {
+    onContextMenu(uid: string, ...[selection, link]: TerminalMenuArgs) {
       dispatch(setActiveSession(uid));
       dispatch(openContextMenu(uid, selection, link));
     }

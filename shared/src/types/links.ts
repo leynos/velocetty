@@ -15,6 +15,9 @@ const isForbiddenUrlCharacter = (character: string): boolean => {
 /** A target captured at activation or when its context menu opens. */
 export type LinkTarget = Readonly<{kind: 'plain'; url: string}> | Readonly<{kind: 'anchor'; url: string; text: string}>;
 
+/** The pane callback and its bound dispatcher share the captured arguments. */
+export type TerminalMenuArgs = [selection: string, link?: LinkTarget];
+
 /** A menu request bound to its captured target, not the current selection. */
 export type LinkMenuCommand =
   | Readonly<{id: 'link.open' | 'link.copyUrl'; args: {url: string}}>
