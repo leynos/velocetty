@@ -4,7 +4,7 @@ import type {Osc52Mode} from '@shared/types/clipboard';
 
 import {createClipboardPresenter} from './osc52-prompt';
 import {OSC52_PROMPT_TIMEOUT_MS, paneClipboard, type ClipboardConsentLimiter} from './osc52';
-import type {ClipboardDiagnostic} from './osc52-types';
+import type {ClipboardDiagnostic} from './osc52-protocol';
 import {createOsc52ProtocolHandler} from './osc52-protocol';
 
 /** Renderer transport capabilities used by one pane's OSC 52 handler. */

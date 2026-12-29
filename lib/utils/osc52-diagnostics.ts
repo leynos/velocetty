@@ -1,7 +1,7 @@
 /** @file Count OSC 52 outcomes and emit bounded, payload-free diagnostics. */
-import type {ClipboardDiagnostic, ClipboardProtocolFailure} from './osc52-types';
+import type {ClipboardDiagnostic, ClipboardProtocolFailure} from './osc52-protocol';
 
-export type {ClipboardDiagnostic} from './osc52-types';
+export type {ClipboardDiagnostic} from './osc52-protocol';
 
 /** Fixed process-local outcome counters with no user-provided labels. */
 export type ClipboardOutcome =

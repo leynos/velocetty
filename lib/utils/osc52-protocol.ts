@@ -1,7 +1,21 @@
 /** @file Translate OSC 52 wire requests into domain clipboard operations. */
-import type {ClipboardDiagnostic, ClipboardPolicyPort, ClipboardProtocolFailure} from './osc52-types';
+import type {ClipboardPolicyOutcome, ClipboardPolicyPort} from './osc52-types';
 
-export type {ClipboardProtocolFailure} from './osc52-types';
+/** A protocol-specific rejection that never includes request contents. */
+export type ClipboardProtocolFailure =
+  | 'malformed-request'
+  | 'unsupported-selector'
+  | 'request-too-large'
+  | 'empty-payload'
+  | 'encoded-payload-too-large'
+  | 'invalid-base64'
+  | 'non-canonical-base64'
+  | 'decoded-payload-too-large'
+  | 'invalid-utf8'
+  | 'text-too-large';
+
+/** Final outcome after the protocol adapter has handled reply encoding. */
+export type ClipboardDiagnostic = ClipboardPolicyOutcome | ClipboardProtocolFailure;
 
 /** A successful protocol value or one protocol-specific rejection. */
 export type ClipboardProtocolResult<Value> =

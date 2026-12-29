@@ -1,6 +1,6 @@
 /** @file Apply permission, consent, and lifetime rules to clipboard operations. */
 import type {
-  ClipboardDiagnostic,
+  ClipboardPolicyOutcome,
   ClipboardFailure,
   ClipboardMode,
   ClipboardReadReplyPort,
@@ -13,7 +13,7 @@ import type {
   ClipboardConsentPort
 } from './osc52-limiter';
 
-export type {ClipboardDiagnostic, ClipboardFailure, ClipboardMode, ClipboardResult} from './osc52-types';
+export type {ClipboardPolicyOutcome, ClipboardFailure, ClipboardMode, ClipboardResult} from './osc52-types';
 export {createWindowClipboardConsentLimiter, OSC52_PROMPT_TIMEOUT_MS} from './osc52-limiter';
 export type {
   ClipboardActivityPort,
@@ -96,7 +96,7 @@ async function replyWithApprovedClipboardText(
   signal: AbortSignal,
   allowPrompt: ClipboardConsentLimiter,
   reply: ClipboardReadReplyPort
-): Promise<ClipboardDiagnostic> {
+): Promise<ClipboardPolicyOutcome> {
   const eligible = canUsePane(ports, signal);
   const initialGate = eligible.ok ? canContinueQuery(ports, signal, await readMode(ports)) : eligible;
   if (!initialGate.ok) {
@@ -131,7 +131,7 @@ async function writeClipboard(
   ports: ClipboardWritePorts,
   signal: AbortSignal,
   text: string
-): Promise<ClipboardDiagnostic> {
+): Promise<ClipboardPolicyOutcome> {
   const activity = canUsePane(ports, signal);
   if (!activity.ok) return activity.reason;
 

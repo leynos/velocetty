@@ -4,7 +4,7 @@ import fc from 'fast-check';
 
 import {createWindowClipboardConsentLimiter, paneClipboard} from '../../lib/utils/osc52';
 import {createOsc52ProtocolHandler, encodeReply, parseRequest} from '../../lib/utils/osc52-protocol';
-import type {ClipboardDiagnostic} from '../../lib/utils/osc52-types';
+import type {ClipboardDiagnostic} from '../../lib/utils/osc52-protocol';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const maxBytes = 65_536;

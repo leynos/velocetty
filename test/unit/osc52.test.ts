@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {
   paneClipboard,
   createWindowClipboardConsentLimiter,
-  type ClipboardDiagnostic,
+  type ClipboardPolicyOutcome,
   type ClipboardMode
 } from '../../lib/utils/osc52';
 
@@ -16,7 +16,7 @@ function fixture(
 ) {
   const replies: string[] = [];
   const writes: string[] = [];
-  const outcomes: ClipboardDiagnostic[] = [];
+  const outcomes: ClipboardPolicyOutcome[] = [];
   let reads = 0;
   let now = 0;
   const readMode = async () => mode;
@@ -190,7 +190,7 @@ for (const action of ['revoke', 'dispose'] as const) {
 }
 
 test('inactive queries do not consume the window budget and failures contain no clipboard text', async () => {
-  const outcomes: ClipboardDiagnostic[] = [];
+  const outcomes: ClipboardPolicyOutcome[] = [];
   let active = false;
   let prompts = 0;
   let replies = 0;
@@ -276,3 +276,9 @@ for (const action of ['dispose', 'deactivate'] as const) {
     });
   }
 }
+
+test('policy results exclude wire protocol failures', () => {
+  // @ts-expect-error Selector syntax belongs only to the protocol adapter.
+  const protocolOnly = 'unsupported-selector' satisfies ClipboardPolicyOutcome;
+  expect(protocolOnly).toBe('unsupported-selector');
+});

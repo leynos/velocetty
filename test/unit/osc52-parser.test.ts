@@ -5,7 +5,7 @@ import {expect, test} from 'bun:test';
 import {createWindowClipboardConsentLimiter, paneClipboard, type ClipboardMode} from '../../lib/utils/osc52';
 import {createOsc52ProtocolHandler, encodeReply} from '../../lib/utils/osc52-protocol';
 import {createTermClipboardHandler} from '../../lib/utils/term-clipboard-handler';
-import type {ClipboardDiagnostic} from '../../lib/utils/osc52-types';
+import type {ClipboardDiagnostic} from '../../lib/utils/osc52-protocol';
 import {setupHappyDom} from '../testUtils/happy-dom';
 
 test('frames a semantic clipboard read only at the protocol boundary', () => {
