@@ -350,7 +350,8 @@ export default class Term extends React.PureComponent<
     const activate = createWebLinkHandler(
       () => this.props.webLinksActivationKey,
       this.openExternalLink,
-      this.props.isMac
+      this.props.isMac,
+      this.term
     );
     const links = new TerminalWebLinks(activate);
     this.term.options.linkHandler = {activate};

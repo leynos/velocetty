@@ -16,7 +16,10 @@ for (const source of ['plain', 'OSC 8']) {
       const invoke = mock(async () => ({status: 'ok'}));
       Object.assign(pane, {context: {dispatcher: {invoke}}});
       let plain: LinkHandler | undefined;
+      let selected = false;
       const term = {
+        modes: {mouseTrackingMode: 'none'},
+        hasSelection: () => selected,
         options: {},
         loadAddon: (addon: {open: LinkHandler['activate']}) => {
           plain = {activate: addon.open};
@@ -37,6 +40,13 @@ for (const source of ['plain', 'OSC 8']) {
       handler.activate(new globalThis.window.MouseEvent('click', {ctrlKey: true}), 'https://example.org/menu');
       expect(invoke).not.toHaveBeenCalled();
       const ordinary = new globalThis.window.MouseEvent('click');
+      selected = true;
+      handler.activate(ordinary, 'https://example.org/drag');
+      selected = false;
+      term.modes.mouseTrackingMode = 'vt200';
+      handler.activate(ordinary, 'https://example.org/application');
+      expect(invoke).not.toHaveBeenCalled();
+      term.modes.mouseTrackingMode = 'none';
       handler.activate(ordinary, 'https://example.org/default');
       expect(invoke).toHaveBeenCalledTimes(1);
       expect(invoke).toHaveBeenCalledWith(

@@ -1427,6 +1427,11 @@ correlated measurements in an isolated test session.
 
 ### Link hit resolution
 
+The terminal link handler checks live mouse reporting and selection before
+opening either kind of URL. xterm can deliver an activation on mouse release
+even after a drag. The Electron probe in `test/e2e/terminal-link-probe.ts`
+checks drag selection and both SGR mouse reports without opening a browser.
+
 `TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
 that preserves balanced parentheses, percent escapes and literal trailing
 punctuation. Only a matching opener immediately before the URL identifies a

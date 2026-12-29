@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 import type {ElectronApplication, Page} from 'playwright';
-import type {Terminal} from 'xterm';
+import {writeTerminalLink, readSelection, exercisePointerInput} from './terminal-link-probe';
 import {isString} from '@shared/types/guards';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from './electron-e2e-helpers';
 import {waitForCondition} from './terminal-restore-probe';
@@ -72,76 +72,25 @@ const waitForOpenCount = (electron: ElectronApplication, count: number): Promise
   );
 
 /** Writes through the mounted xterm and returns a pointer inside its new link. */
-const writeTerminalLink = (
-  page: Page,
-  output: string,
-  pane = 0,
-  select = false
-): Promise<{x: number; y: number; away: number}> =>
-  page
-    .locator('.term_wrapper')
-    .nth(pane)
-    .evaluate(
-      async (wrapper, {text, selectOther}) => {
-        type Fiber = {stateNode?: {term?: Terminal}; return?: Fiber};
-        type Core = {
-          screenElement: HTMLElement;
-          _renderService: {dimensions: {css: {cell: {width: number; height: number}}}};
-        };
-        const key = Object.getOwnPropertyNames(wrapper).find((name) => name.startsWith('__reactFiber$')) ?? '';
-        // SAFETY: React's fibre chain is traversed only until an xterm instance is found.
-        let fiber = Object.getOwnPropertyDescriptor(wrapper, key)?.value as Fiber | undefined;
-        const terminalChain: Fiber[] = [];
-        while (fiber) {
-          terminalChain.push(fiber);
-          fiber = fiber.return;
-        }
-        const terminal = terminalChain.map((node) => node.stateNode?.term).find((candidate) => candidate !== undefined);
-        if (!terminal) throw new Error('Missing mounted xterm instance');
-        if (selectOther) {
-          await new Promise<void>((resolve) => terminal.write('\u001B[?1049l\r\nunrelated', resolve));
-        }
-        const buffer = terminal.buffer.active;
-        const previousRow = buffer.baseY + buffer.cursorY;
-        await new Promise<void>((resolve) => terminal.write(`\r\n${text}`, resolve));
-        // The write can switch to the alternate screen.
-        const activeBuffer = terminal.buffer.active;
-        const linkRow = activeBuffer.baseY + activeBuffer.cursorY;
-        if (selectOther) {
-          terminal.select(0, previousRow, 9);
-          terminal.options.rightClickSelectsWord = true;
-          Object.defineProperty(wrapper, 'readSelection', {value: () => terminal.getSelection(), configurable: true});
-        } else {
-          // Keep shell redraws and cursor repaints below the synthetic link.
-          await new Promise<void>((done) => terminal.write('\r\n\r\n', done));
-        }
-        // SAFETY: xterm 5.3.0 owns the same core used by the version-checked hit adapter.
-        const core = (terminal as Terminal & {_core: Core})._core;
-        const rect = core.screenElement.getBoundingClientRect();
-        const cell = core._renderService.dimensions.css.cell;
-        return {
-          away: rect.top + rect.height / 2,
-          x: rect.left + cell.width * 1.5,
-          y: rect.top + (linkRow - activeBuffer.viewportY + 0.5) * cell.height
-        };
-      },
-      {text: output, selectOther: select}
-    );
-
 async function checkWrappedMenu(app: ElectronApplication, page: Page) {
   const wrapped = 'https://example.org/' + 'segment/'.repeat(30) + 'end';
   const point = await writeTerminalLink(page, wrapped, 0, true);
   const before = await openedUrls(app);
+  const initialClipboard = await app.evaluate(({clipboard}) => clipboard.readText());
   await app.evaluate(() => {
     process.env.VELOCETTY_E2E_LINK_ACTION = 'Dismiss';
     process.env.VELOCETTY_E2E_MENU_CLOSED = '';
   });
-  await page.mouse.click(point.x, point.y, {button: 'right'});
+  if (process.platform === 'darwin') await page.keyboard.down('Control');
+  await page.mouse.click(point.x, point.y, {button: process.platform === 'darwin' ? 'left' : 'right'});
+  if (process.platform === 'darwin') await page.keyboard.up('Control');
   await waitForCondition(
     async () => (await app.evaluate(() => process.env.VELOCETTY_E2E_MENU_CLOSED)) === 'yes',
     5000,
     'Native context menu did not close'
   );
+  expect(await readSelection(page, 0)).toBe('unrelated');
+  expect(await app.evaluate(({clipboard}) => clipboard.readText())).toBe(initialClipboard);
   expect(await app.evaluate(() => JSON.parse(process.env.VELOCETTY_E2E_LINK_LABELS ?? '[]'))).toEqual([
     'Open',
     'Copy URL'
@@ -155,6 +104,8 @@ async function checkWrappedMenu(app: ElectronApplication, page: Page) {
     5000,
     'Wrapped plain URL was not preserved'
   );
+  expect(await readSelection(page, 0)).toBe('unrelated');
+  await exercisePointerInput(page);
   expect(await openedUrls(app)).toEqual(before);
 }
 
@@ -236,14 +187,7 @@ const assertPaneTargets = async (app: ElectronApplication, page: Page) => {
       5000,
       'Wrong split pane URL'
     );
-    const selection = await page
-      .locator('.term_wrapper')
-      .nth(pane)
-      .evaluate((node) => {
-        const read = Object.getOwnPropertyDescriptor(node, 'readSelection')?.value;
-        return read?.();
-      });
-    expect(selection).toBe('unrelated');
+    expect(await readSelection(page, pane)).toBe('unrelated');
     await app.evaluate(() => {
       process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy link text';
     });

@@ -16,11 +16,19 @@ export const isPrimaryLinkActivation = (event: Pick<MouseEvent, 'button' | 'ctrl
 
 /** Example: createWebLinkHandler(() => 'ctrl', open, false) requires Ctrl for either link type. */
 export const createWebLinkHandler =
-  (key: ModifierSource, open: (url: string) => Promise<void>, isMac: boolean) =>
+  (
+    key: ModifierSource,
+    open: (url: string) => Promise<void>,
+    isMac: boolean,
+    terminal?: Pick<import('xterm').Terminal, 'modes' | 'hasSelection'>
+  ) =>
   (event: Pick<MouseEvent, 'button' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, uri: string): void => {
     // xterm invokes link handlers on every mouse button. A platform context
     // click must only open a menu, even when Ctrl is the activation modifier.
     if (!isPrimaryLinkActivation(event, isMac)) return;
+    // xterm also activates a link when a drag ends over its starting URL.
+    // A reporting application owns the pointer even without a selection.
+    if (terminal && (terminal.modes.mouseTrackingMode !== 'none' || terminal.hasSelection())) return;
     const requiredKey = isFunction(key) ? key() : key;
     if (requiredKey && !event[`${requiredKey}Key`]) return;
     const destination = validWebUrl(uri);
