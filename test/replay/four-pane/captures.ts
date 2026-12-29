@@ -2,8 +2,10 @@
 import type {ElectronApplication, Page} from 'playwright';
 import type {RasterCellPixels, RasterCellPosition} from './presented';
 import {rasterCellAreaFor, readPngDimensions, type RasterDimensions, type RasterGrid} from './raster-geometry';
+export {captureGlyphPixels, type GlyphPixelCapture} from './glyph-capture';
 export type Area = {x: number; y: number; width: number; height: number};
 export type Surface = {app: ElectronApplication; page: Page};
+export type PaneFrame = Readonly<{png: Buffer; screen: Area}>;
 
 export type RasterCellRequest = Readonly<{
   pane: number;
@@ -101,6 +103,11 @@ export function nativeArea(area: Area, zoom: number) {
 export async function captureAreas({app}: Surface, areas: Area[]) {
   const zoom = await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor());
   const native = areas.map((area) => nativeArea(area, zoom));
+  return captureNativeAreas(app, native);
+}
+
+/** Example: use the same native rectangles for a frame and its independent glyph references. */
+export async function captureNativeAreas(app: Surface['app'], native: Area[]) {
   const images = await app.evaluate(async ({BrowserWindow}, regions) => {
     const frame = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
     const size = frame.getSize();

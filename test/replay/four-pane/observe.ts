@@ -3,9 +3,25 @@ import type {Terminal} from '@xterm/xterm';
 import type {Locator, Page} from 'playwright';
 import path from 'node:path';
 import {writeFile} from 'node:fs/promises';
-import {captureAreas, type Surface} from './captures';
+import {renderExpectedGlyphCells} from './glyph-reference';
+import {
+  captureNativeAreas,
+  nativeArea,
+  captureAreas,
+  captureGlyphPixels,
+  type PaneFrame,
+  type Surface
+} from './captures';
 import {createHash} from 'node:crypto';
 import {insetCaptureArea} from './geometry';
+import {workloadNames} from './continuity';
+import {
+  assessSelectedGlyphs,
+  missingGlyphEvidence,
+  selectGlyphProbe,
+  type GlyphState,
+  type SelectedGlyphEvidence
+} from './selected-glyph';
 
 declare global {
   var fourPaneMount: (host: Element) => {view: Mounted; term: Terminal};
@@ -36,6 +52,9 @@ function observe(host: Element) {
     webgl: Boolean(view.webglAddon),
     dpr: devicePixelRatio,
     fontSize: term.options.fontSize,
+    fontFamily: term.options.fontFamily,
+    fontWeight: term.options.fontWeight,
+    fontWeightBold: term.options.fontWeightBold,
     background: theme.background,
     canvas: Boolean(view.canvasAddon),
     dom: Boolean(host.querySelector('.xterm-rows')),
@@ -111,9 +130,8 @@ export async function samplePanes(page: Page) {
   return active.filter((pane) => pane !== undefined);
 }
 
-/** Example: capturePaneScreens(surface) returns one pixel frame for each visible terminal grid. */
-export async function capturePaneScreens(surface: Surface) {
-  const areas = await surface.page.locator('.term_wrapper:visible').evaluateAll((elements) =>
+async function visibleScreenAreas(page: Page) {
+  return page.locator('.term_wrapper:visible').evaluateAll((elements) =>
     elements.flatMap((element) => {
       const screen = element.querySelector('.xterm-screen');
       if (!screen) return [];
@@ -121,8 +139,114 @@ export async function capturePaneScreens(surface: Surface) {
       return x < 0 || width <= 0 || height <= 0 ? [] : [{x, y, width, height}];
     })
   );
+}
+
+/** Example: capturePaneFrames(surface) pairs each raster with its CSS grid area. */
+export async function capturePaneFrames(surface: Surface): Promise<PaneFrame[]> {
+  const areas = await visibleScreenAreas(surface.page);
   if (areas.length !== 4) throw new Error('Expected four visible terminal raster frames');
-  return captureAreas(surface, areas);
+  const frames = await captureAreas(surface, areas);
+  return frames.map((png, index) => ({png, screen: areas[index] ?? {x: 0, y: 0, width: 0, height: 0}}));
+}
+
+/** Example: capturePaneScreens(surface) returns one pixel frame for each visible terminal grid. */
+export async function capturePaneScreens(surface: Surface) {
+  const frames = await capturePaneFrames(surface);
+  return frames.map(({png}) => png);
+}
+
+/** Capture known marker glyphs for the four current panes without sending input. */
+export async function captureSelectedGlyphEvidence(
+  surface: Surface,
+  states: readonly GlyphState[],
+  requestedMarkers?: readonly (string | undefined)[]
+): Promise<SelectedGlyphEvidence[]> {
+  const selections = [0, 1, 2, 3].map((pane) => {
+    const state = states.at(pane);
+    return state
+      ? selectGlyphProbe({state, pane, requested: requestedMarkers?.at(pane)})
+      : {
+          status: 'incomplete' as const,
+          pane,
+          workload: workloadNames[pane] ?? workloadNames[0],
+          reason: 'Pane state is missing'
+        };
+  });
+  const probes = selections.flatMap((selection) => (selection.status === 'ready' ? [selection.probe] : []));
+  if (probes.length === 0) {
+    return selections.map((selection) =>
+      selection.status === 'ready'
+        ? missingGlyphEvidence({pane: selection.probe.pane, reason: 'No selected glyph capture was available'})
+        : missingGlyphEvidence({pane: selection.pane, reason: selection.reason})
+    );
+  }
+
+  try {
+    const [areas, zoom] = await Promise.all([
+      visibleScreenAreas(surface.page),
+      surface.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor()),
+      surface.page.evaluate(installPaneReaders)
+    ]);
+    if (areas.length !== 4) throw new Error('Expected four visible terminal raster frames');
+    const native = areas.map((area) => nativeArea(area, zoom));
+    const requests = probes.map((probe) => ({
+      probe,
+      width: native[probe.pane].width,
+      height: native[probe.pane].height,
+      screenHeight: areas[probe.pane].height
+    }));
+    // A caption can change while Chromium encodes the frame. Require the
+    // same buffer marker on both sides of the capture before scoring ink.
+    const before = await surface.page.evaluate(renderExpectedGlyphCells, requests);
+    const pixels = await captureNativeAreas(surface.app, native);
+    const after = await surface.page.evaluate(renderExpectedGlyphCells, requests);
+    const references = before.map((reference, index) => (reference.valid ? after[index] : reference));
+    const frames = pixels.map((png, index) => ({png, screen: areas[index]}));
+    const {results} = await captureGlyphPixels(
+      (callback, panes) => surface.app.evaluate(callback, panes),
+      frames,
+      probes,
+      references
+    );
+    return selections.map((selection) => {
+      if (selection.status === 'incomplete') {
+        return missingGlyphEvidence({pane: selection.pane, reason: selection.reason});
+      }
+      const captured = results.find(({pane}) => pane === selection.probe.pane);
+      if (!captured?.valid) {
+        const failed = missingGlyphEvidence({
+          pane: selection.probe.pane,
+          reason: captured?.reason ?? 'Selected glyph pixels are missing'
+        });
+        return {
+          ...failed,
+          uid: selection.probe.uid,
+          generation: selection.probe.generation,
+          marker: selection.probe.marker,
+          frameSha256: captured?.frameSha256 ?? null
+        };
+      }
+      return assessSelectedGlyphs({
+        probe: selection.probe,
+        captures: captured.cells,
+        frameSha256: captured.frameSha256
+      });
+    });
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return selections.map((selection) => {
+      if (selection.status === 'incomplete') {
+        return missingGlyphEvidence({pane: selection.pane, reason: selection.reason});
+      }
+      const failed = missingGlyphEvidence({pane: selection.probe.pane, reason: error.message});
+      return {
+        ...failed,
+        uid: selection.probe.uid,
+        generation: selection.probe.generation,
+        marker: selection.probe.marker
+      };
+    });
+  }
 }
 
 /** Example: captureEvidence(run, folder, 'initial') writes only on-screen pane crops. */

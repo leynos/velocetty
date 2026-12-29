@@ -27,6 +27,8 @@ import {capturePaneScreens, samplePanes, captureEvidence} from './observe';
 import {waitForWorkloadRasterChanges} from './checkpoints';
 import {distribution, type readIntervalSnapshot, drainInterval, instrument, type InstrumentHandle} from './telemetry';
 import {createWorkloadContinuity, requireWorkloadProgress, workloadCommands} from './continuity';
+import {allPanesReturnedToViewport} from './selected-glyph';
+import {inspectRestoredGlyphs} from './restore-evidence';
 
 type Run = {
   page: Page;
@@ -104,11 +106,11 @@ async function restore(page: Page, clock: InteractionClock) {
   await page.keyboard.press('Control+1');
   await waitForCondition(
     async () => {
-      const box = await pane({page, index: 0}).boundingBox();
-      return Boolean(box && box.x >= 0);
+      const boxes = await Promise.all([0, 1, 2, 3].map((index) => pane({page, index}).boundingBox()));
+      return allPanesReturnedToViewport({boxes});
     },
     10_000,
-    'Failed to restore original tab'
+    'Not all original pane hosts returned to the viewport'
   );
   return clock.now() - start;
 }
@@ -168,6 +170,12 @@ async function exercise({run, step}: Readonly<{run: Run; step: number}>) {
   await theme(step % 2 === 0);
   const minimized = await minimize(app, run.clock);
   const paneReturnToViewportMs = await restore(page, run.clock);
+  const restored = await samplePanes(page);
+  const {
+    evidence: restoreGlyphs,
+    failure: restoreGlyphFailure,
+    superseded
+  } = await inspectRestoredGlyphs({page, app}, before, restored);
   return {
     divider,
     minimized,
@@ -175,6 +183,9 @@ async function exercise({run, step}: Readonly<{run: Run; step: number}>) {
     focus: step % 4,
     zoom: step % 2 === 0 ? 'in' : 'reset',
     requestedTheme: step % 2 === 0 ? '#102438' : '#171717',
+    restoreGlyphs,
+    superseded,
+    restoreGlyphFailure,
     before: before.map(({webgl, canvas, dom, dpr, background, fontSize}) => ({
       webgl,
       canvas,
@@ -299,6 +310,9 @@ async function collectSamples({
     const elapsed = clock.now() - start;
     const transition = step % 6 === 0 ? await exercise({run, step: step / 6}) : null;
     if (transition) paneReturnToViewportMs.push(transition.paneReturnToViewportMs);
+    if (transition?.restoreGlyphFailure) {
+      incompleteSamples.push({step, reason: `Restore selected glyphs incomplete: ${transition.restoreGlyphFailure}`});
+    }
     const {response, sample, presentedCheckpoints, rasterAttempts} = await measureInteraction({
       retainFirstIncomplete,
       run,

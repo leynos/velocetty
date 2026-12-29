@@ -14,9 +14,10 @@ import {_electron, type Page} from 'playwright';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {liveContexts} from '../contexts';
-import {samplePanes, captureEvidence} from './observe';
+import {samplePanes, captureEvidence, captureSelectedGlyphEvidence} from './observe';
 import {recoverOnStall, recoverBeforeReporting, submitRecoveryMarker} from './recovery';
 import type {InteractionClock} from './interaction';
+import {allPanesReturnedToViewport, requireCompleteSelectedGlyphs, requireGlyphIdentity} from './selected-glyph';
 
 type Profile = Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>;
 type RunContext = Readonly<{
@@ -68,17 +69,30 @@ async function mark(page: Page, index: number, context: RunContext) {
   );
 }
 
-async function checkpoint(surface: Surface, label: string, context: RunContext) {
+async function checkpoint(
+  surface: Surface,
+  label: string,
+  context: RunContext,
+  baseline?: readonly {uid: string; generation: number}[]
+) {
   const {page} = surface;
   const state = await samplePanes(page);
   if (state.length !== 4) throw new Error('Expected exactly four on-screen PTYs');
   const contexts = await liveContexts(page);
   const hashes = await captureEvidence(surface, context.config.folder, label);
-  context.events.push({label, at: context.clock.now() - context.startedAt, contexts, hashes, state});
   requirePanes(state, contexts);
   for (const [index, pane] of state.entries()) {
     if (!pane.lines.includes(`PANE-${index}-OK`)) throw new Error(`Lost sentinel: ${index}`);
   }
+  const markers = state.map((_pane, index) => `PANE-${index}-OK`);
+  let glyphs = await captureSelectedGlyphEvidence(surface, state, markers);
+  if (baseline) {
+    glyphs = glyphs.map((evidence) => requireGlyphIdentity({evidence, baseline: baseline.at(evidence.pane)}));
+  }
+  const glyphFailure = requireCompleteSelectedGlyphs(glyphs);
+  context.events.push({label, at: context.clock.now() - context.startedAt, contexts, hashes, state, glyphs});
+  if (glyphFailure) throw new Error(`Selected marker raster incomplete: ${glyphFailure}`);
+  return state;
 }
 
 async function theme(context: RunContext, alternate: boolean) {
@@ -91,7 +105,7 @@ async function theme(context: RunContext, alternate: boolean) {
         disableAutoUpdates: true,
         autoUpdatePlugins: false,
         backgroundColor: alternate ? '#102438' : '#171717',
-        fontSize: 10,
+        fontSize: 14,
         shellArgs: ['--noprofile', '--norc'],
         webGLRenderer: context.config.backend === 'swiftshader',
         webGLRendererMaxContexts: 2
@@ -107,11 +121,11 @@ async function restore(page: Page, context: RunContext) {
   // Hidden tabs stay mounted off screen, so :visible alone includes their PTYs.
   await waitForCondition(
     async () => {
-      const rect = await panes(page).first().boundingBox();
-      return rect !== null && rect.x >= 0;
+      const boxes = await Promise.all([0, 1, 2, 3].map((index) => panes(page).nth(index).boundingBox()));
+      return allPanesReturnedToViewport({boxes});
     },
     15_000,
-    'Original pane did not return to the viewport'
+    'Not all original panes returned to the viewport'
   );
   return context.clock.now();
 }
@@ -125,7 +139,7 @@ async function run(surface: Surface, context: RunContext) {
   await panes(page).first().click();
   await split(page, 'Control+Shift+E', 4, context);
   for (let index = 0; index < workloadCommands.length; index += 1) await mark(page, index, context);
-  await checkpoint(surface, 'initial', context);
+  const initial = await checkpoint(surface, 'initial', context);
   for (const index of [1, 2, 3, 0]) await panes(page).nth(index).click();
   for (const key of ['Control+=', 'Control+0']) await press(page, key, context);
   for (const total of [1, 2, 3]) {
@@ -135,7 +149,7 @@ async function run(surface: Surface, context: RunContext) {
   const restoreStartedAt = context.clock.now();
   await restore(page, context);
   context.events.push({visibleAfterMs: context.clock.now() - restoreStartedAt});
-  await checkpoint(surface, 'restored', context);
+  await checkpoint(surface, 'restored', context, initial);
 }
 
 async function recover(surface: Surface, context: RunContext) {
@@ -176,7 +190,7 @@ async function runConfigured(config: FourPaneConfig) {
     });
     try {
       const surface = {page: await app.firstWindow(), app};
-      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1640, 1220));
+      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1880, 1400));
       try {
         await run(surface, context);
         if (config.seconds > 0) {

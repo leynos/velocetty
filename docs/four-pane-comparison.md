@@ -115,6 +115,39 @@ observation has its own marker record and is also included in
 `incompleteSamples` when incomplete. The four-pane structure, renderer,
 continuity, transition and presentation checks remain required throughout.
 
+### Verify selected glyphs after restore
+
+The current diagnostic uses an 1880 by 1400 window and a 14-pixel terminal
+font. Use a 1920 by 1440 Xvfb screen. Earlier runs used a 1640 by 1220 window
+and a 10-pixel font. A small font made adjacent strokes hard to distinguish,
+and one screen extended beyond the captured window. Keep these measurements
+separate from the earlier performance series.
+
+At startup and after switching back, compare each pane's numbered sentinel with
+a Canvas reference. After a workload restore, check the recap scene caption,
+Notcurses title, Chafa label and dashboard title before sending the next key.
+The recap quadrants all rotate every 66 milliseconds. The caption persists for
+eight frames, so a capture can check the same characters before and after
+reading the screen. The separate progress test still checks the quadrants. A
+changed marker permits up to three further observations. A scored mismatch does
+not. The report retains superseded observations.
+
+The reference uses the configured font, weight and style with Chromium's
+ideographic baseline. Compare normalized foreground masks with a provisional
+minimum score of 0.78. Allow up to two pixels vertically and one horizontally,
+including half-pixel horizontal positions. Count displaced ink in the norm and
+reject a match if a competing digit or similar letter scores as well. A blank
+cell must remain blank. This samples the selected characters only. It cannot
+establish that every cell is current or measure physical scan-out.
+
+On 29 December, four 25-second diagnostic runs used software rendering on Ibara
+under WSL2 and Xvfb. All four builds passed their selected restore glyph
+checks. Both DOM runs completed all three interactions. Both Canvas runs
+recorded incomplete dashboard progress on both interactions and an incomplete
+Notcurses observation on the first. These failures also occurred on the 5.3
+baseline. The runs do not establish a migration regression or satisfy the
+30-minute qualification requirement.
+
 ### Check the presentation separately
 
 The revised runner crops the four visible pane wrappers from a single Electron
@@ -131,23 +164,28 @@ Each soak sample also checks a changing content witness in every pane against
 the independent `xterm-screen` capture. The recap block glyphs, Notcurses box
 timer, Chafa frame label and dashboard progress glyphs identify cells in their
 own terminal buffers. The runner compares the before and after buffer cells
-with those same raster cells. Each changed cell must show a material pixel
-change and visible ink. A missing marker, changed grid, stale capture, blank
-cell or mismatched pane makes the sample fail. The three non-dashboard
-witnesses use a 2.5-second polling budget after the dashboard input. Each retry
-compares a new pair of consecutive captures so that a timer restarting between
-demos can become visible again. The runner retains the first complete verified
-pair for each pane within that input sample's retry window. Different panes may
-be verified on different attempts, so the evidence does not claim that all four
-panes painted at the same instant. Each retained checkpoint records its attempt
-number, elapsed time, terminal UID and mount generation, and before/after
-screen-frame SHA-256 digests. Retries only read and capture; they do not send
-another input. The runner never combines cells or deltas from separate pairs.
-Every pane's UID and mount generation must remain stable from before the input
-through the last retry; a change makes the sample incomplete. A capture already
-in progress may finish after the polling deadline. Inspect `rasterAttempts` for
-elapsed times, missing pane indices and identity failures. Sampling can delay
-later interactions and cause them to bunch.
+with those same raster cells. The recorded runs checked for material pixel
+changes in all four panes. Only the recap, Notcurses and Chafa checks also
+required visible ink. The dashboard check could accept a change to a blank
+cell. Neither check established that the new pixels depicted the expected
+glyph. The recorded restore time measures viewport return. It cannot establish
+when the terminal displayed the latest output.
+
+The three non-dashboard witnesses use a 2.5-second polling budget after the
+dashboard input. Each retry compares a new pair of consecutive captures so that
+a timer restarting between demos can become visible again. The runner retains
+the first complete verified pair for each pane within that input sample's retry
+window. Different panes may be verified on different attempts, so the evidence
+does not claim that all four panes painted at the same instant. Each retained
+checkpoint records its attempt number, elapsed time, terminal UID and mount
+generation, and before/after screen-frame SHA-256 digests. Retries only read
+and capture; they do not send another input. The runner never combines cells or
+deltas from separate pairs. Every pane's UID and mount generation must remain
+stable from before the input through the last retry; a change makes the sample
+incomplete. A capture already in progress may finish after the polling
+deadline. Inspect `rasterAttempts` for elapsed times, missing pane indices and
+identity failures. Sampling can delay later interactions and cause them to
+bunch.
 
 An incomplete presentation is recorded in `incompleteSamples`. The runner
 continues collecting evidence and tries to recover the shells before failing
