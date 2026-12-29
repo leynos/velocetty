@@ -110,12 +110,17 @@ async function writeFailureBundle(folder: string, input: FirstIncomplete) {
 
 /** Example: repeated failed samples retain only the first failure bundle for a run. */
 export function createFailureRecorder(folder: string): RetainFirstIncomplete {
+  return retainFirst((input: FirstIncomplete) => writeFailureBundle(folder, input));
+}
+
+/** Example: retainFirst(write) shares one pending write and permits a retry after an I/O failure. */
+export function retainFirst<T>(write: (input: T) => Promise<void>): (input: T) => Promise<void> {
   let hasRecorded = false;
   let pendingWrite: Promise<void> | undefined;
   return async (input) => {
     if (hasRecorded) return;
     if (pendingWrite) return pendingWrite;
-    pendingWrite = writeFailureBundle(folder, input);
+    pendingWrite = write(input);
     try {
       await pendingWrite;
       hasRecorded = true;

@@ -28,7 +28,8 @@ import {waitForWorkloadRasterChanges} from './checkpoints';
 import {distribution, type readIntervalSnapshot, drainInterval, instrument, type InstrumentHandle} from './telemetry';
 import {createWorkloadContinuity, requireWorkloadProgress, workloadCommands} from './continuity';
 import {allPanesReturnedToViewport} from './selected-glyph';
-import {inspectRestoredGlyphs} from './restore-evidence';
+import {inspectRestoredGlyphs, restorePorts} from './restore-evidence';
+import {createRestoreRecorder} from './restore-failure-evidence';
 
 type Run = {
   page: Page;
@@ -161,7 +162,8 @@ function summarizeSamples(
   };
 }
 
-async function exercise({run, step}: Readonly<{run: Run; step: number}>) {
+async function exercise(run: Run, sample: number, retain: ReturnType<typeof createRestoreRecorder>) {
+  const step = sample / 6;
   const {page, app, theme} = run;
   const before = await samplePanes(page);
   await pane({page, index: step % 4}).click();
@@ -170,12 +172,8 @@ async function exercise({run, step}: Readonly<{run: Run; step: number}>) {
   await theme(step % 2 === 0);
   const minimized = await minimize(app, run.clock);
   const paneReturnToViewportMs = await restore(page, run.clock);
-  const restored = await samplePanes(page);
-  const {
-    evidence: restoreGlyphs,
-    failure: restoreGlyphFailure,
-    superseded
-  } = await inspectRestoredGlyphs({page, app}, before, restored);
+  const state = {step: sample, before, after: await samplePanes(page)};
+  const report = await inspectRestoredGlyphs(state, restorePorts(run, retain));
   return {
     divider,
     minimized,
@@ -183,9 +181,9 @@ async function exercise({run, step}: Readonly<{run: Run; step: number}>) {
     focus: step % 4,
     zoom: step % 2 === 0 ? 'in' : 'reset',
     requestedTheme: step % 2 === 0 ? '#102438' : '#171717',
-    restoreGlyphs,
-    superseded,
-    restoreGlyphFailure,
+    restoreGlyphs: report.evidence,
+    superseded: report.superseded,
+    restoreGlyphFailure: report.failure,
     before: before.map(({webgl, canvas, dom, dpr, background, fontSize}) => ({
       webgl,
       canvas,
@@ -300,6 +298,7 @@ async function collectSamples({
 }>): Promise<CollectedSamples> {
   const {folder, seconds} = run;
   const retainFirstIncomplete = createFailureRecorder(folder);
+  const retainRestore = createRestoreRecorder(folder);
   const timings: number[] = [];
   const paneReturnToViewportMs: number[] = [];
   const presentations: number[] = [];
@@ -308,7 +307,7 @@ async function collectSamples({
   for (let step = 0; sampleDue({step, elapsed: clock.now() - start, seconds}); step++) {
     console.log('Sampling', step);
     const elapsed = clock.now() - start;
-    const transition = step % 6 === 0 ? await exercise({run, step: step / 6}) : null;
+    const transition = step % 6 === 0 ? await exercise(run, step, retainRestore) : null;
     if (transition) paneReturnToViewportMs.push(transition.paneReturnToViewportMs);
     if (transition?.restoreGlyphFailure) {
       incompleteSamples.push({step, reason: `Restore selected glyphs incomplete: ${transition.restoreGlyphFailure}`});

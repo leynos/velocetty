@@ -161,6 +161,17 @@ export async function captureSelectedGlyphEvidence(
   states: readonly GlyphState[],
   requestedMarkers?: readonly (string | undefined)[]
 ): Promise<SelectedGlyphEvidence[]> {
+  const {evidence} = await captureSelectedGlyphFrames(surface, states, requestedMarkers);
+  return evidence;
+}
+
+/** Example: retain the very same PNGs passed to captureGlyphPixels for a failed restore. */
+export async function captureSelectedGlyphFrames(
+  surface: Surface,
+  states: readonly GlyphState[],
+  requestedMarkers?: readonly (string | undefined)[]
+): Promise<{frames: PaneFrame[]; evidence: SelectedGlyphEvidence[]}> {
+  let frames: PaneFrame[] = [];
   const selections = [0, 1, 2, 3].map((pane) => {
     const state = states.at(pane);
     return state
@@ -174,11 +185,12 @@ export async function captureSelectedGlyphEvidence(
   });
   const probes = selections.flatMap((selection) => (selection.status === 'ready' ? [selection.probe] : []));
   if (probes.length === 0) {
-    return selections.map((selection) =>
+    const evidence = selections.map((selection) =>
       selection.status === 'ready'
         ? missingGlyphEvidence({pane: selection.probe.pane, reason: 'No selected glyph capture was available'})
         : missingGlyphEvidence({pane: selection.pane, reason: selection.reason})
     );
+    return {evidence, frames};
   }
 
   try {
@@ -199,16 +211,16 @@ export async function captureSelectedGlyphEvidence(
     // same buffer marker on both sides of the capture before scoring ink.
     const before = await surface.page.evaluate(renderExpectedGlyphCells, requests);
     const pixels = await captureNativeAreas(surface.app, native);
+    frames = pixels.map((png, index) => ({png, screen: areas[index]}));
     const after = await surface.page.evaluate(renderExpectedGlyphCells, requests);
     const references = before.map((reference, index) => (reference.valid ? after[index] : reference));
-    const frames = pixels.map((png, index) => ({png, screen: areas[index]}));
     const {results} = await captureGlyphPixels(
       (callback, panes) => surface.app.evaluate(callback, panes),
       frames,
       probes,
       references
     );
-    return selections.map((selection) => {
+    const evidence = selections.map((selection) => {
       if (selection.status === 'incomplete') {
         return missingGlyphEvidence({pane: selection.pane, reason: selection.reason});
       }
@@ -232,9 +244,10 @@ export async function captureSelectedGlyphEvidence(
         frameSha256: captured.frameSha256
       });
     });
+    return {evidence, frames};
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return selections.map((selection) => {
+    const evidence = selections.map((selection) => {
       if (selection.status === 'incomplete') {
         return missingGlyphEvidence({pane: selection.pane, reason: selection.reason});
       }
@@ -246,6 +259,7 @@ export async function captureSelectedGlyphEvidence(
         marker: selection.probe.marker
       };
     });
+    return {evidence, frames};
   }
 }
 

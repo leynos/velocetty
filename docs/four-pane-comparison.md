@@ -132,6 +132,13 @@ reading the screen. The separate progress test still checks the quadrants. A
 changed marker permits up to three further observations. A scored mismatch does
 not. The report retains superseded observations.
 
+For the first incomplete restore, inspect
+`first-incomplete-restore/metadata.json`. Each attempt records the pane state,
+glyph results and the exact PNG crops available for comparison. Match each pane
+in `selectedPanes` to its frame in that attempt. A retry for another pane can
+show a later image. A failure before capture leaves no image for that attempt.
+The subsequent interaction has its own failure record.
+
 The reference uses the configured font, weight and style with Chromium's
 ideographic baseline. Compare normalized foreground masks with a provisional
 minimum score of 0.78. Allow up to two pixels vertically and one horizontally,
@@ -227,10 +234,11 @@ interrupt the schedule and is reported as a failed run after recovery.
 The event with `duration` stores nearest-rank p50, p95 and p99 alongside sample
 counts. `summary` aggregates each interval's frame and parser p95s. Those are
 distributions of interval p95s. The raw intervals include window transitions.
-`paneReturnToViewportMs` measures from pressing Control+1 until the first
-pane's bounding box has a non-negative x-coordinate. It measures viewport
-return, not current-output presentation. Parser callback latency measures from
-submitting bytes to xterm.js through its write callback.
+`paneReturnToViewportMs` starts when the runner presses Control+1 and stops
+when all four original pane hosts have bounding boxes with non-negative
+x-coordinates. The historical measurements below checked only the first pane.
+Neither timer establishes when current output appeared. Parser callback latency
+runs from submitting bytes to xterm.js through its write callback.
 `parserPeakPendingBytes` is the largest outstanding byte count for that parser
 in an interval. The per-pane `bytesSubmitted` field counts bytes passed to
 `Terminal.write` during that interval. `mainProcessPendingBatchBytes` counts
