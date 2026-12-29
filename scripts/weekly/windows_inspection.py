@@ -6,9 +6,10 @@ import json
 import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import BinaryIO, NamedTuple
 
 from native import architecture
 from reporting import report
@@ -19,6 +20,30 @@ from weekly_targets import require
 EXECUTABLE_NAME = "Hyper.exe"
 POWERSHELL_TIMEOUT = 15
 Runner = Callable[..., subprocess.CompletedProcess[str]]
+DiagnosticLog = Callable[[Path], AbstractContextManager[BinaryIO]]
+
+
+def open_diagnostic_log(path: Path) -> BinaryIO:
+    """Create one exclusive binary log for child diagnostics."""
+    return path.open("xb")
+
+
+def run_trial_process(
+    runner: Runner,
+    command: Sequence[str | Path],
+    *,
+    timeout: int,
+    stderr: BinaryIO | int | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Keep trial children away from runner pipes while capturing optional diagnostics."""
+    return runner(
+        command,
+        check=True,
+        timeout=timeout,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL if stderr is None else stderr,
+    )
 
 
 class HostContext(NamedTuple):
@@ -27,6 +52,7 @@ class HostContext(NamedTuple):
     runner: Runner
     create_logs: LogDirectory = create_msi_logs
     report: Reporter = report
+    open_diagnostic_log: DiagnosticLog = open_diagnostic_log
 
 
 @dataclass(frozen=True)

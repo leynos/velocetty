@@ -1,119 +1,61 @@
 """Verify extracted launchers, architectures, sandbox helpers and snapshot inputs."""
 
-import os
 from pathlib import Path
+from typing import NamedTuple
 
-from artifacts import digest
+import native_linux_payload as linux_payload
+from native_artifact_reader import (
+    FILESYSTEM_ARTIFACT_READER,
+    ArtifactMetadata,
+    ArtifactReader,
+)
 from native_binary import architecture, has_native_header
 from native_types import InstallerMetadata, NativeContext
 from policy import require
 
 
-def require_file(path: Path, permission: int) -> None:
-    """Require an accessible file; ``require_file(binary, os.X_OK)`` checks a launcher.
-
-    Parameters
-    ----------
-    path, permission : Path, int
-        File path and access mask passed to :func:`os.access`.
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    ValueError
-        If the path is not a file or lacks permission.
-
-    """
-    if not path.is_file() or not os.access(path, permission):
-        raise ValueError(f"Missing or inaccessible Linux file: {path}")
+class PayloadCheck(NamedTuple):
+    root: Path
+    binary: Path
+    system: str
+    arch: str
+    reader: ArtifactReader
 
 
-def verify_launcher(entry: Path) -> None:
-    """Check WSLg helpers; ``verify_launcher(entry)`` validates files beside the Linux launcher.
-
-    Parameters
-    ----------
-    entry : Path
-        Packaged ``hyper`` launcher path.
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    ValueError, OSError
-        If a helper is missing, differs from the launcher or cannot be read.
-
-    """
-    helpers = entry.parent / "resources/bin"
-    for name in ("hyper-launch", "hyper-start.mjs", "hyper-ozone.mjs"):
-        require_file(helpers / name, os.R_OK)
-    template = (helpers / "hyper-launch").read_bytes()
-    if not template or entry.read_bytes() != template:
-        raise ValueError(f"Unexpected Linux launcher: {entry}")
+# Keep these module-level names available to callers of native_payload.
+linux_runtime = linux_payload.linux_runtime
+require_file = linux_payload.require_file
+require_linux_sandbox = linux_payload.require_linux_sandbox
+verify_launcher = linux_payload.verify_launcher
 
 
-def linux_runtime(entry: Path) -> Path:
-    """Resolve the ELF; ``linux_runtime(entry)`` follows a WSLg wrapper to its packaged runtime.
+def check_architectures(
+    paths: list[Path],
+    system: str,
+    arch: str,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> None:
+    """Check that every native file matches the requested architecture.
 
-    Parameters
-    ----------
-    entry : Path
-        Packaged Linux application entry point.
-
-    Returns
-    -------
-    Path
-
-    Raises
-    ------
-    ValueError, OSError
-        If a file is not executable or the WSLg launcher does not match.
-
-    """
-    require_file(entry, os.X_OK)
-    runtime = entry.with_name("hyper-electron")
-    if not runtime.exists():
-        return entry
-    require_file(runtime, os.X_OK)
-    verify_launcher(entry)
-    return runtime
-
-
-def check_architectures(paths: list[Path], system: str, arch: str) -> None:
-    """Check every binary; ``check_architectures(paths, system, arch)`` enforces one target.
-
-    Parameters
-    ----------
-    paths, system, arch : list[Path], str, str
-        Native files, target platform and expected architecture.
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    ValueError, OSError
-        If a file is invalid, has the wrong architecture or cannot be read.
-
+    Example: ``check_architectures(paths, "linux", "x86_64")`` validates an
+    x86_64 Linux payload.
     """
     for path in paths:
-        if architecture(path, system) != arch:
+        if architecture(path, system, reader) != arch:
             raise ValueError(f"Wrong architecture in {path}")
 
 
-def native_payloads(root: Path, system: str) -> list[Path]:
+def native_payloads(
+    root: Path,
+    system: str,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> list[Path]:
     """Find native files; ``native_payloads(root, "linux")`` returns sorted ELF paths.
 
     Parameters
     ----------
-    root, system : Path, str
-        Extracted package root and platform signature to scan.
+    root, system, reader : Path, str, ArtifactReader
+        Package root, platform signature and injected artefact reader.
 
     Returns
     -------
@@ -128,46 +70,27 @@ def native_payloads(root: Path, system: str) -> list[Path]:
     return sorted(
         (
             path
-            for path in root.rglob("*")
-            if path.is_file()
+            for path in reader.entries(root, "*")
+            if (metadata := reader.metadata(path)) is not None
+            and metadata.is_file
             and "prebuilds" not in path.parts
-            and has_native_header(path, system)
+            and has_native_header(path, system, reader)
         ),
         key=str,
     )
 
 
-def require_linux_sandbox(root: Path) -> Path:
-    """Find the helper; ``require_linux_sandbox(root)`` returns Chromium's sandbox binary.
-
-    Parameters
-    ----------
-    root : Path
-        Extracted Linux package root.
-
-    Returns
-    -------
-    Path
-
-    Raises
-    ------
-    ValueError, OSError
-        If the package lacks one valid helper or it cannot be read.
-
-    """
-    helpers = sorted(root.rglob("chrome-sandbox"), key=str)
-    if len(helpers) != 1 or not has_native_header(helpers[0], "linux"):
-        raise ValueError("Missing or invalid packaged Chromium sandbox helper")
-    return helpers[0]
-
-
-def verify_snapshots(binary: Path, context: "NativeContext") -> None:
+def verify_snapshots(
+    binary: Path,
+    context: "NativeContext",
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> None:
     """Check V8 blobs; ``verify_snapshots(binary, context)`` validates both snapshots.
 
     Parameters
     ----------
-    binary, context : Path, NativeContext
-        Application executable and target snapshot input paths.
+    binary, context, reader : Path, NativeContext, ArtifactReader
+        Application executable, snapshot inputs and injected artefact reader.
 
     Returns
     -------
@@ -194,40 +117,46 @@ def verify_snapshots(binary: Path, context: "NativeContext") -> None:
         # The workflow skips both custom generation and copying on these hosts.
         source = context.paths.electron_dist
     for name in ("snapshot_blob.bin", context_name):
-        verify_blob(source / name, folder / name)
+        verify_blob(source / name, folder / name, reader)
 
 
-def verify_blob(source: Path, installed: Path) -> None:
-    """Compare blobs; ``verify_blob(source, installed)`` accepts equal snapshots.
-
-    Parameters
-    ----------
-    source, installed : Path
-        Intended snapshot and packaged copy.
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    ValueError, OSError
-        If a file is missing, empty, mismatched or unreadable.
-
-    """
-    if not source.is_file() or not installed.is_file():
+def _snapshot_metadata(
+    source: Path, installed: Path, reader: ArtifactReader
+) -> tuple[ArtifactMetadata, ArtifactMetadata]:
+    source_metadata = reader.metadata(source)
+    installed_metadata = reader.metadata(installed)
+    if source_metadata is None or installed_metadata is None:
         raise ValueError(f"Missing snapshot: {source} or {installed}")
-    if not source.stat().st_size or digest(source) != digest(installed):
+    if not source_metadata.is_file or not installed_metadata.is_file:
+        raise ValueError(f"Missing snapshot: {source} or {installed}")
+    return source_metadata, installed_metadata
+
+
+def verify_blob(
+    source: Path,
+    installed: Path,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> None:
+    """Compare two nonempty snapshot files through the artefact reader.
+
+    Example: ``verify_blob(source, installed)`` accepts identical snapshots.
+    """
+    source_metadata, _ = _snapshot_metadata(source, installed, reader)
+    if not source_metadata.size or reader.digest(source) != reader.digest(installed):
         raise ValueError(f"Unexpected snapshot: {installed}")
 
 
-def packaged_binary(root: Path, system: str) -> Path:
+def packaged_binary(
+    root: Path,
+    system: str,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> Path:
     """Find the app entry; ``packaged_binary(root, "windows")`` returns ``Hyper.exe``.
 
     Parameters
     ----------
-    root, system : Path, str
-        Package root and platform selecting the executable name.
+    root, system, reader : Path, str, ArtifactReader
+        Package root, target platform and injected artefact reader.
 
     Returns
     -------
@@ -242,21 +171,27 @@ def packaged_binary(root: Path, system: str) -> Path:
     executable = {"linux": "hyper", "windows": "Hyper.exe", "macos": "Hyper"}[system]
     candidates = [
         path
-        for path in root.rglob(executable)
-        if path.is_file() and path.parent.name != "bin"
+        for path in reader.entries(root, executable)
+        if (metadata := reader.metadata(path)) is not None
+        and metadata.is_file
+        and path.parent.name != "bin"
     ]
     if len(candidates) != 1:
         raise ValueError("Expected one packaged application entry")
     return candidates[0]
 
 
-def required_node_binaries(root: Path, system: str) -> list[Path]:
+def required_node_binaries(
+    root: Path,
+    system: str,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> list[Path]:
     """Find PTY and Bun files; Linux uses the ``bun`` executable name.
 
     Parameters
     ----------
-    root, system : Path, str
-        Package root and target platform; Windows uses ``bun.exe``.
+    root, system, reader : Path, str, ArtifactReader
+        Package root, target platform and injected reader; Windows uses ``bun.exe``.
 
     Returns
     -------
@@ -268,9 +203,11 @@ def required_node_binaries(root: Path, system: str) -> list[Path]:
         If the package lacks a PTY module or Bun executable.
 
     """
-    modules = [path for path in root.rglob("*.node") if "prebuilds" not in path.parts]
+    modules = [
+        path for path in reader.entries(root, "*.node") if "prebuilds" not in path.parts
+    ]
     helper_name = "bun.exe" if system == "windows" else "bun"
-    helpers = list(root.rglob(helper_name))
+    helpers = list(reader.entries(root, helper_name))
     require(
         any(path.name in {"pty.node", "conpty.node"} for path in modules)
         and bool(helpers),
@@ -279,15 +216,15 @@ def required_node_binaries(root: Path, system: str) -> list[Path]:
     return [*modules, *helpers]
 
 
-def resolve_runtime(
-    root: Path, binary: Path, system: str, payloads: list[Path]
-) -> Path:
+def resolve_runtime(check: PayloadCheck, payloads: list[Path]) -> Path:
     """Resolve Linux's ELF; other platforms return the supplied ``binary``.
 
     Parameters
     ----------
-    root, binary, system, payloads : Path, Path, str, list[Path]
-        Package root, app entry, target platform and discovered native files.
+    check : PayloadCheck
+        Package paths, target and injected artefact reader.
+    payloads : list[Path]
+        Native files found in the extracted package.
 
     Returns
     -------
@@ -299,22 +236,20 @@ def resolve_runtime(
         If Linux's sandbox is missing, invalid or cannot be read.
 
     """
-    if system != "linux":
-        return binary
-    if require_linux_sandbox(root) not in payloads:
+    if check.system != "linux":
+        return check.binary
+    if require_linux_sandbox(check.root, check.reader) not in payloads:
         raise ValueError("Packaged Chromium sandbox helper is not a native binary")
-    return linux_runtime(binary)
+    return linux_runtime(check.binary, check.reader)
 
 
-def verify_native_payload(root: Path, binary: Path, system: str, arch: str) -> None:
+def verify_native_payload(check: PayloadCheck) -> None:
     """Check helpers; ``verify_native_payload`` enforces target architecture.
 
     Parameters
     ----------
-    root, binary : Path
-        Extracted package root and application entry point.
-    system, arch : str
-        Target platform and canonical architecture.
+    check : PayloadCheck
+        Extracted package, entry point, target platform and artefact reader.
 
     Returns
     -------
@@ -327,11 +262,11 @@ def verify_native_payload(root: Path, binary: Path, system: str, arch: str) -> N
         platform.
 
     """
-    required = required_node_binaries(root, system)
-    payloads = native_payloads(root, system)
-    runtime = resolve_runtime(root, binary, system, payloads)
+    required = required_node_binaries(check.root, check.system, check.reader)
+    payloads = native_payloads(check.root, check.system, check.reader)
+    runtime = resolve_runtime(check, payloads)
     binaries = list(dict.fromkeys([runtime, *required, *payloads]))
-    check_architectures(binaries, system, arch)
+    check_architectures(binaries, check.system, check.arch, check.reader)
 
 
 def check_installer_target(metadata: InstallerMetadata, arch: str) -> None:
@@ -361,15 +296,14 @@ def verify_package_contents(
     root: Path,
     metadata: InstallerMetadata,
     context: "NativeContext",
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
 ) -> Path:
     """Check contents; ``verify_package_contents`` returns the verified executable.
 
     Parameters
     ----------
-    root, metadata : Path, InstallerMetadata
-        Extracted package root and installer architecture declarations, if present.
-    context : NativeContext
-        Target platform, architecture and snapshot input paths.
+    root, metadata, context, reader : Path, InstallerMetadata, NativeContext, ArtifactReader
+        Extracted package, installer declarations, target inputs and artefact reader.
 
     Returns
     -------
@@ -383,7 +317,7 @@ def verify_package_contents(
     """
     system, arch = context.system, context.arch
     check_installer_target(metadata, arch)
-    binary = packaged_binary(root, system)
-    verify_native_payload(root, binary, system, arch)
-    verify_snapshots(binary, context)
+    binary = packaged_binary(root, system, reader)
+    verify_native_payload(PayloadCheck(root, binary, system, arch, reader))
+    verify_snapshots(binary, context, reader)
     return binary

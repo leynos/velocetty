@@ -1,6 +1,5 @@
 """Run a checked MSI upgrade and remove both products on a disposable VM."""
 
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,23 +11,20 @@ from windows_inspection import (
     Runner,
     inspect_packages,
     installed_product,
+    run_trial_process,
     verify_installed,
 )
 from windows_inspection import version as parse_version
 
-# Neither native process returns data over stdio. Keep a grandchild from
-# holding the Actions log pipe open after the trial has already finished.
-TRIAL_STREAMS = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
 INSTALL_TIMEOUT = 110
 SMOKE_TIMEOUT = 210
 
 
 def _msiexec(runner: Runner, mode: str, value: Path | str, log: Path) -> None:
-    runner(
+    run_trial_process(
+        runner,
         ["msiexec.exe", mode, str(value), "/qn", "/norestart", "/Le!", str(log)],
-        check=True,
         timeout=INSTALL_TIMEOUT,
-        **TRIAL_STREAMS,
     )
 
 
@@ -70,12 +66,12 @@ def _run_upgrade(
             "Installed current MSI is not newer than the previous version",
         )
         host.report("MSI trial: check terminal", None)
-        with (log_dir / "pty-smoke.log").open("xb") as diagnostics:
-            runner(
+        with host.open_diagnostic_log(log_dir / "pty-smoke.log") as diagnostics:
+            run_trial_process(
+                runner,
                 ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
-                check=True,
                 timeout=SMOKE_TIMEOUT,
-                **{**TRIAL_STREAMS, "stderr": diagnostics},
+                stderr=diagnostics,
             )
         return upgraded_from, version, executable
     finally:
@@ -127,7 +123,7 @@ def qualify(
         A related MSI is already installed on the disposable runner.
     ValueError
         Runner, package, installation or removal evidence is invalid.
-    subprocess.SubprocessError
+    SubprocessError
         A native command fails or exceeds its time limit.
     OSError
         A package, diagnostic file or native executable is unavailable.

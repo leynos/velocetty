@@ -1,6 +1,5 @@
 """Reconfirm weekly ownership, evidence and tag targets before each removal."""
 
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -195,9 +194,3 @@ def run_cleanup(api: ReleaseApi, tag: str, notify: Reporter) -> list[str]:
     week(tag)
     snapshot = verified_releases(api, tag)
     return cleanup(api, snapshot, notify)
-
-
-if __name__ == "__main__":
-    from release_cli import prune_week
-
-    prune_week(sys.argv[1:])

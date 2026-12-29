@@ -3,8 +3,6 @@
 The workflow runs cleanup separately. Only the CLI reads GitHub environment values.
 """
 
-import sys
-
 from policy import (
     WeeklyRelease,
     managed,
@@ -375,9 +373,3 @@ def publish(
             report_transition(context.notify, PublicationState.DRAFT_RESTORED, restored)
         raise
     require(managed(current), f"Publication not confirmed: {tag}")
-
-
-if __name__ == "__main__":
-    from release_cli import publish_week
-
-    publish_week(sys.argv[1:])

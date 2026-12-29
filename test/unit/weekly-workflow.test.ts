@@ -18,6 +18,10 @@ const target = z.object({system: z.string(), cpu: z.string()});
 const matrix = z.object({include: z.array(target)});
 const packageJob = z.object({'timeout-minutes': z.number().optional(), strategy: z.object({matrix}), steps});
 const schema = z.object({
+  concurrency: z.object({
+    group: z.literal("weekly-${{ github.event.pull_request.number || 'publication' }}"),
+    'cancel-in-progress': z.literal(false)
+  }),
   jobs: z.object({package: packageJob, publish: writer, retention: writer, verify: z.object({needs, steps})})
 });
 const {package: packageStep, publish, retention, verify} = schema.parse(Bun.YAML.parse(workflow)).jobs;
@@ -44,7 +48,7 @@ test('only a verified weekly outside a pull request can publish with explicit op
   expect(verify.needs).toEqual(['plan', 'package']);
   expect(publish.needs).toEqual(['plan', 'verify']);
   expect(publish.if).toBe("github.event_name != 'pull_request' && vars.WEEKLY_PUBLISH == 'true'");
-  expect(publish.steps.at(-1)?.run).toBe('python3 scripts/weekly/publish.py "$WEEK"');
+  expect(publish.steps.at(-1)?.run).toBe('python3 scripts/weekly/release_cli.py publish "$WEEK"');
 });
 
 test('the verification job runs the qualification CLI adapter', () => {
@@ -59,7 +63,7 @@ test('pruning requires a successful plan, explicit opt-in and either publication
     "!cancelled() && github.event_name != 'pull_request' && vars.WEEKLY_PRUNE == 'true' && needs.plan.result == 'success' && " +
       "(needs.publish.result == 'success' || inputs.cleanup == true)"
   );
-  expect(retention.steps.at(-1)?.run).toBe('python3 scripts/weekly/retention.py "$WEEK"');
+  expect(retention.steps.at(-1)?.run).toBe('python3 scripts/weekly/release_cli.py prune "$WEEK"');
 });
 
 test('installer qualification has separate step and package job deadlines', () => {

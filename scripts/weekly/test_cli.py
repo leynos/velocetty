@@ -65,7 +65,7 @@ def payload(index: int) -> dict[str, object]:
 @unittest.skipUnless(os.name == "posix", "Requires a POSIX executable fixture")
 class OfflineCli(unittest.TestCase):
     def test_published_retry_checks_actual_package_bytes_without_writes(self) -> None:
-        entry = Path(__file__).resolve().with_name("publish.py")
+        entry = Path(__file__).resolve().with_name("release_cli.py")
         with TemporaryDirectory() as folder:
             root = Path(folder)
             gh = root / "gh"
@@ -82,7 +82,7 @@ class OfflineCli(unittest.TestCase):
             source = root / "releases.json"
             source.write_text(json.dumps([item]))
             result = subprocess.run(
-                [sys.executable, str(entry), TAG],
+                [sys.executable, str(entry), "publish", TAG],
                 cwd=root,
                 env={
                     "PATH": folder,
@@ -99,7 +99,7 @@ class OfflineCli(unittest.TestCase):
             self.assertEqual(json.loads(source.read_text()), [item])
 
     def test_seventh_build_removes_oldest_only_and_retry_preserves_six(self) -> None:
-        entry = Path(__file__).resolve().with_name("retention.py")
+        entry = Path(__file__).resolve().with_name("release_cli.py")
         with TemporaryDirectory() as folder:
             root = Path(folder)
             gh = root / "gh"
@@ -110,7 +110,7 @@ class OfflineCli(unittest.TestCase):
             source.write_text(json.dumps(items))
             for _ in range(2):
                 result = subprocess.run(
-                    [sys.executable, str(entry), TAG],
+                    [sys.executable, str(entry), "prune", TAG],
                     cwd=root,
                     env={"PATH": folder, "GITHUB_STEP_SUMMARY": "summary"},
                     capture_output=True,

@@ -1,5 +1,6 @@
 """Wire verified weekly inputs and GitHub adapters at the workflow boundary."""
 
+import argparse
 import os
 from pathlib import Path
 
@@ -78,3 +79,17 @@ def prune_week(arguments: list[str]) -> None:
     (selected,) = arguments
     summary = _summary()
     run_cleanup(Github(), selected, lambda message: report(message, summary))
+
+
+def main() -> None:
+    """Select a single weekly command, for example release_cli.py publish TAG."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("publish", "prune"))
+    parser.add_argument("tag")
+    args = parser.parse_args()
+    command = publish_week if args.action == "publish" else prune_week
+    command([args.tag])
+
+
+if __name__ == "__main__":
+    main()

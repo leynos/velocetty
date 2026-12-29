@@ -2,8 +2,8 @@
 
 import subprocess
 import unittest
-from contextlib import redirect_stderr
-from io import StringIO
+from contextlib import contextmanager, redirect_stderr
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -208,6 +208,30 @@ class WindowsInstallerQualification(unittest.TestCase):
             [log.read_bytes() for log in logs], [b"PTY smoke failed: launch"]
         )
         self.assertEqual(runner.events[-1], "uninstall:1.2.1.0")
+        self.assertFalse(runner.active)
+        self.assertFalse(runner.executable.exists())
+
+    def test_failed_smoke_uses_the_injected_diagnostic_log_port(self) -> None:
+        runner = self.runner(fail_smoke=True)
+        logs: dict[Path, BytesIO] = {}
+
+        @contextmanager
+        def diagnostic_log(path: Path):
+            stream = BytesIO()
+            logs[path] = stream
+            yield stream
+
+        host = windows_installer.HostContext(
+            "Windows",
+            self.environment,
+            runner,
+            open_diagnostic_log=diagnostic_log,
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            windows_installer.qualify(self.previous, self.current, "x86_64", host)
+
+        log_path = next(path for path in logs if path.name == "pty-smoke.log")
+        self.assertEqual(logs[log_path].getvalue(), b"PTY smoke failed: launch")
         self.assertFalse(runner.active)
         self.assertFalse(runner.executable.exists())
 

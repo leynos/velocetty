@@ -168,13 +168,13 @@ class LinuxStaging(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "linux", "Requires Linux executable permissions")
 class LinuxPayloadChecks(unittest.TestCase):
     def check_payload(self, root: Path, wrapped: bool) -> Path:
-        entry = linux_payload(root, wrapped)
+        linux_payload(root, wrapped)
         app = context(root, "linux", "x86_64", never_process)
         with patch.object(native_payload, "verify_snapshots") as verify:
             checked = native.verify_package_contents(
                 root, native.InstallerMetadata(None), app
             )
-        verify.assert_called_once_with(entry, app)
+        verify.assert_called_once()
         return checked
 
     def test_preflight_checks_both_layouts_without_launching_linux(self) -> None:

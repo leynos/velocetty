@@ -1,12 +1,17 @@
-"""Decode the machine fields and signatures of native weekly executables."""
+"""Decode machine fields and signatures returned by the artefact reader."""
 
 import struct
 from pathlib import Path
-from typing import BinaryIO
+
+from native_artifact_reader import FILESYSTEM_ARTIFACT_READER, ArtifactReader
 
 
-def architecture(path: Path, system: str) -> str:
-    """Read and normalize the machine architecture in a native executable.
+def architecture(
+    path: Path,
+    system: str,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> str:
+    """Read and normalize one executable's machine architecture.
 
     Parameters
     ----------
@@ -14,6 +19,8 @@ def architecture(path: Path, system: str) -> str:
         Executable or shared library whose header should be inspected.
     system : str
         Target platform: ``linux``, ``macos`` or ``windows``.
+    reader : ArtifactReader
+        Port that returns the binary header bytes.
 
     Returns
     -------
@@ -23,31 +30,41 @@ def architecture(path: Path, system: str) -> str:
     Raises
     ------
     ValueError
-        If the file header is truncated, unsupported or does not match a
-        supported machine architecture.
+        If the file header is truncated, unsupported or has an unsupported
+        machine field.
     OSError
-        If the file cannot be opened or read.
+        If the reader cannot open or read the file.
 
     Examples
     --------
     For an x86_64 ELF, ``architecture(path, "linux")`` returns ``"x86_64"``.
-
     """
     try:
-        return decode_header(path, system)
+        header = reader.read_range(path, 0, 64)
+        pe_header = b""
+        if system == "windows" and header[:2] == b"MZ":
+            pe_offset = struct.unpack_from("<I", header, 60)[0]
+            pe_header = reader.read_range(path, pe_offset, 6)
+        return decode_header(path, system, header, pe_header)
     except (KeyError, struct.error) as error:
         raise ValueError(f"Invalid executable architecture: {path}") from error
 
 
-def decode_header(path: Path, system: str) -> str:
-    """Decode a platform machine field from a thin native binary header.
+def decode_header(
+    path: Path, system: str, header: bytes, pe_header: bytes = b""
+) -> str:
+    """Decode a platform machine field from bytes returned by the reader.
 
     Parameters
     ----------
     path : Path
-        Executable or shared library whose header should be inspected.
+        Source path used only to preserve diagnostic messages.
     system : str
         Target platform: ``linux``, ``macos`` or ``windows``.
+    header : bytes
+        First 64 bytes of the executable.
+    pe_header : bytes, default=b""
+        Six bytes at the PE offset when the Windows DOS signature is present.
 
     Returns
     -------
@@ -57,44 +74,34 @@ def decode_header(path: Path, system: str) -> str:
     Raises
     ------
     ValueError
-        If the file does not have a recognized executable signature.
-    KeyError
-        If the header contains an unsupported machine code.
-    struct.error
-        If a recognized header is too short to contain the machine field.
-    OSError
-        If the file cannot be opened or read.
+        If the file does not have a recognized executable signature or has a
+        missing PE signature.
+    KeyError, struct.error
+        If a machine code is unsupported or a recognized header is truncated.
 
     Examples
     --------
-    For an ARM64 Mach-O header, ``decode_header(path, "macos")`` returns
+    For an ARM64 Mach-O header, ``decode_header(path, "macos", header)`` returns
     ``"aarch64"``.
-
     """
-    with path.open("rb") as stream:
-        header = stream.read(64)
-        if system == "linux" and header[:6] == b"\x7fELF\x02\x01":
-            return {62: "x86_64", 183: "aarch64"}[
-                struct.unpack_from("<H", header, 18)[0]
-            ]
-        if system == "macos" and header[:4] == b"\xcf\xfa\xed\xfe":
-            return {0x1000007: "x86_64", 0x100000C: "aarch64"}[
-                struct.unpack_from("<I", header, 4)[0]
-            ]
-        if system == "windows" and header[:2] == b"MZ":
-            return windows_architecture(stream, header)
+    if system == "linux" and header[:6] == b"\x7fELF\x02\x01":
+        return {62: "x86_64", 183: "aarch64"}[struct.unpack_from("<H", header, 18)[0]]
+    if system == "macos" and header[:4] == b"\xcf\xfa\xed\xfe":
+        return {0x1000007: "x86_64", 0x100000C: "aarch64"}[
+            struct.unpack_from("<I", header, 4)[0]
+        ]
+    if system == "windows" and header[:2] == b"MZ":
+        return windows_architecture(pe_header)
     raise ValueError(f"Invalid executable {path}")
 
 
-def windows_architecture(stream: BinaryIO, header: bytes) -> str:
-    """Read the machine architecture from a Windows PE header.
+def windows_architecture(pe_header: bytes) -> str:
+    """Decode the machine architecture from a PE signature and machine field.
 
     Parameters
     ----------
-    stream : BinaryIO
-        Open binary stream for the executable, positioned at its beginning.
-    header : bytes
-        Initial executable bytes containing the PE header offset.
+    pe_header : bytes
+        Bytes read at the DOS header's PE offset.
 
     Returns
     -------
@@ -106,26 +113,23 @@ def windows_architecture(stream: BinaryIO, header: bytes) -> str:
     ValueError
         If the PE signature is missing.
     KeyError
-        If the PE machine code is not supported.
-    struct.error
-        If the DOS header is too short to contain the PE offset.
-    OSError
-        If reading the stream fails.
+        If the PE machine code is unsupported.
 
     Examples
     --------
     A PE machine field of ``0x8664`` returns ``"x86_64"``.
-
     """
-    stream.seek(struct.unpack_from("<I", header, 60)[0])
-    if stream.read(4) != b"PE\0\0":
+    if pe_header[:4] != b"PE\0\0":
         raise ValueError("Missing PE header")
-    return {0x8664: "x86_64", 0xAA64: "aarch64"}[
-        int.from_bytes(stream.read(2), "little")
-    ]
+    machine = int.from_bytes(pe_header[4:6], "little")
+    return {0x8664: "x86_64", 0xAA64: "aarch64"}[machine]
 
 
-def has_native_header(path: Path, system: str) -> bool:
+def has_native_header(
+    path: Path,
+    system: str,
+    reader: ArtifactReader = FILESYSTEM_ARTIFACT_READER,
+) -> bool:
     """Check whether a file starts with a supported platform signature.
 
     Parameters
@@ -134,6 +138,8 @@ def has_native_header(path: Path, system: str) -> bool:
         File to inspect.
     system : str
         Target platform: ``linux``, ``macos`` or ``windows``.
+    reader : ArtifactReader
+        Port that returns the signature bytes.
 
     Returns
     -------
@@ -145,17 +151,15 @@ def has_native_header(path: Path, system: str) -> bool:
     KeyError
         If ``system`` is not a supported platform.
     OSError
-        If the file cannot be opened or read.
+        If the reader cannot open or read the file.
 
     Examples
     --------
     ``has_native_header(path, "windows")`` returns ``True`` for an ``MZ`` file.
-
     """
     signature = {
         "linux": b"\x7fELF",
         "macos": b"\xcf\xfa\xed\xfe",
         "windows": b"MZ",
     }[system]
-    with path.open("rb") as stream:
-        return stream.read(len(signature)) == signature
+    return reader.read_range(path, 0, len(signature)) == signature

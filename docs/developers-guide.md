@@ -1899,7 +1899,7 @@ under `scripts/weekly/`.
   `release_cli.py` injects a reporter from `reporting.py` into both commands
   for their release decisions. Pagination stays in `release_api.py`. The policy
   receives a flat release collection.
-- `publish.py <tag>` validates the full matrix, finds or creates
+- `release_cli.py publish <tag>` validates the full matrix, finds or creates
   the managed draft, uploads the assets and checks remote digests before
   publishing. Draft preparation and upload are internal steps. The
   `release_cli.py` entry point binds the workflow environment and passes
@@ -1912,10 +1912,11 @@ under `scripts/weekly/`.
   transitions using `publication_events.py`, including any confirmed return to
   draft state. A retry of a published release verifies assets and tag ownership
   without issuing a write.
-- `retention.py <tag>` verifies the release snapshot and rechecks eligibility,
-  ownership and tag targets before each deletion. Only the workflow should
-  invoke these commands. Their preflight checks reduce stale reads. The
-  workflow's `weekly-publication` concurrency group serializes write jobs.
+- `release_cli.py prune <tag>` verifies the release snapshot and rechecks
+  eligibility, ownership and tag targets before each deletion. Only the
+  workflow should invoke these commands. Their preflight checks reduce stale
+  reads. The workflow's `weekly-publication` concurrency group serializes write
+  jobs.
 
 Windows Arm64 requires the native build changes in #367. The pinned builder
 still packages Arm64 binaries in an x64 MSI, which fails qualification.
