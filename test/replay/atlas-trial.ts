@@ -20,24 +20,11 @@ import {
 import {digest} from './digest';
 import {atlasSweep, expectedGlyphs, glyphCycle, glyphPage, verifyNaturalTurnover, verifyReturn} from './glyphs';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
-import type {Renderer, Revision} from './filmstrip';
 import type {Probe} from './launch';
 import {openSplit} from './surfaces';
 
 type Trial = Readonly<{probe: Probe; reader: AtlasReader; evidence: AtlasEvidence}>;
 export type Turnover = Awaited<ReturnType<typeof runTrial>>;
-
-/** Example: a measured 5.5 DOM fallback selects a DOM reference even though Canvas remains supported. */
-export function fallbackReferenceRenderer(revision: Revision, actual: Renderer): Renderer {
-  const required = {'5.3': 'canvas', '5.5': undefined, '6.0': 'dom'}[revision];
-  if (required && actual !== required) {
-    throw new Error(`xterm.js ${revision} fallback must be ${required}, observed ${actual}`);
-  }
-  if (revision === '5.5' && actual === 'webgl') {
-    throw new Error('xterm.js 5.5 fallback must be Canvas or DOM, observed WebGL');
-  }
-  return actual;
-}
 
 /** Example: captureAndPersist(trial, 'fallback', true) persists the inactive pane before checks. */
 export async function captureAndPersist(
@@ -53,7 +40,7 @@ export async function captureAndPersist(
 
 async function captureSplitAndPersist({probe, evidence, reader}: Trial, name: string) {
   const {png, state} = await snapshot(reader, true);
-  await evidence.report(name, state);
+  await evidence.report(`${name}-raw`, state);
   await evidence.png(name, png);
   const crop = await cropGlyphs(probe.app, png, state.cols);
   const result = {...state, glyphHash: digest(crop)};
@@ -101,7 +88,7 @@ export async function compareReference(
     await matchGrid(probe.page, fallback.initial);
     await paint(probe.page, glyphCycle().start);
     const state = await captureSplitAndPersist(trial, 'reference');
-    await trialEvidence.report('turnover', {...observed, reference: {state, artifact}});
+    await trialEvidence.report('comparison', {...observed, reference: {state, artifact}});
     verifyState(state, probe.actual, 0);
     verifyFallback(state, fallback.initial);
     verifyFallback(state, fallback.returned);

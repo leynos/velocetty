@@ -2,6 +2,8 @@
  * @file Check atlas evidence ordering and independent renderer, memory and coverage failures.
  * The reader and writer fakes keep Playwright and disk access outside these tests.
  */
+import {installAtlasGlobals} from '../testUtils/atlas-globals';
+import {verifyCoverage} from '../replay/atlas-coverage';
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {setImmediate} from 'node:timers/promises';
@@ -13,7 +15,7 @@ import type {AtlasObservation} from '../replay/atlas-observer';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {verifyEnvironment, verifyFallback, verifyState, verifyMemory, rejectStale} from '../replay/atlas-checks';
 import {atlasEvidence} from '../replay/atlas-evidence';
-import {mountMeasureAndRemoveSamples, verifyCoverage, type Environment} from '../replay/atlas-fonts';
+import {mountMeasureAndRemoveSamples, type Environment} from '../replay/atlas-fonts';
 import {readState, snapshot, type AtlasReader} from '../replay/atlas-queries';
 import type {Probe} from '../replay/launch';
 import {captureAndPersist, runCycles, compareReference} from '../replay/atlas-trial';
@@ -248,19 +250,7 @@ function instrumentedPage() {
     if (!next) throw new Error('Missing animation frame');
     next();
   };
-  const properties = {__baudProbe: {term}, devicePixelRatio: 1.2, requestAnimationFrame: frame};
-  const previous = Object.keys(properties).map((key) => ({
-    key,
-    descriptor: Object.getOwnPropertyDescriptor(globalThis, key)
-  }));
-  for (const [key, value] of Object.entries(properties))
-    Object.defineProperty(globalThis, key, {value, configurable: true});
-  const restore = () => {
-    for (const {key, descriptor} of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-  };
+  const restore = installAtlasGlobals(term, {devicePixelRatio: 1.2, requestAnimationFrame: frame});
   return {page, events, restore, advance};
 }
 
@@ -337,14 +327,12 @@ function cycleFixture(removed = 4, returned = 'original', fault = '') {
 }
 
 async function exerciseAtlas(trial: ReturnType<typeof cycleFixture>) {
-  const original = Object.getOwnPropertyDescriptor(globalThis, '__baudProbe');
   const term = {clearTextureAtlas: () => trial.calls.push('clear')};
-  Object.defineProperty(globalThis, '__baudProbe', {configurable: true, value: {term}});
+  const restore = installAtlasGlobals(term);
   try {
     await runCycles(trial, environment());
   } finally {
-    if (original) Object.defineProperty(globalThis, '__baudProbe', original);
-    else Reflect.deleteProperty(globalThis, '__baudProbe');
+    restore();
   }
 }
 

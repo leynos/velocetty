@@ -3,6 +3,7 @@
  * The reader samples the original terminal. The independently launched control
  * supplies its own fixed measurements so a wrong requested size remains detectable.
  */
+import {installAtlasGlobals} from './atlas-globals';
 import {z} from 'zod';
 import type {AtlasEvidence} from '../replay/atlas-evidence';
 import type {AtlasReader} from '../replay/atlas-queries';
@@ -18,6 +19,7 @@ const reference = {
   events: {changed: 0, added: 0, removed: 0, tracksRemoval: false, observable: false}
 };
 type Options = {
+  crops?: string[];
   control?: boolean;
   renderer?: 'canvas' | 'dom' | 'webgl';
   restored?: {image?: string; renderer?: 'dom' | 'webgl'; contexts?: number};
@@ -26,14 +28,12 @@ type Grid = {cols: number; rows: number};
 type Operation = (grid: Grid) => void;
 
 function resize(operation: Operation, grid: Grid, events: unknown[]) {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, '__baudProbe');
   const term = {resize: (cols: number, rows: number) => events.push({cols, rows})};
-  Object.defineProperty(globalThis, '__baudProbe', {configurable: true, value: {term}});
+  const restore = installAtlasGlobals(term);
   try {
     operation(grid);
   } finally {
-    if (previous) Object.defineProperty(globalThis, '__baudProbe', previous);
-    else Reflect.deleteProperty(globalThis, '__baudProbe');
+    restore();
   }
 }
 
@@ -111,6 +111,7 @@ function atlasReader(events: unknown[], {restored}: Options): AtlasReader {
 /** Example: atlasWindow({control:true}) supplies an independent Canvas reference with zero contexts. */
 export function atlasWindow(options: Options = {}) {
   const events: unknown[] = [];
+  let captureIndex = 0;
   const reports = new Map<string, unknown>();
   const evidence: AtlasEvidence = {
     report: async (name, data) => {
@@ -133,7 +134,7 @@ export function atlasWindow(options: Options = {}) {
       page: browserPage(options, events),
       app: {
         evaluate: async (_: unknown, arg?: {bytes: string}) =>
-          arg ? Buffer.from('glyphs').toString('base64') : undefined
+          arg ? Buffer.from(options.crops?.[captureIndex++] ?? 'glyphs').toString('base64') : undefined
       },
       actual: options.control ? 'canvas' : 'webgl',
       build: {artifact: {sha256: 'matching'}}

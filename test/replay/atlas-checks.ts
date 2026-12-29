@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import type {AtlasState} from './atlas-queries';
-import {type Environment, verifyCoverage} from './atlas-fonts';
+import type {Environment} from './atlas-fonts';
+import {verifyCoverage} from './atlas-coverage';
 import {verifyGlyphs, verifyReturn, verifyFontSample} from './glyphs';
 
 /** Example: verifyState(initial, 'webgl') requires exactly one live context. */

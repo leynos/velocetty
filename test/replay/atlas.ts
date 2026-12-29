@@ -6,7 +6,8 @@
  */
 import {listInstalledFonts} from './atlas-fonts';
 import {atlasEvidence} from './atlas-evidence';
-import {compareReference, fallbackReferenceRenderer, runTrial, type Turnover} from './atlas-trial';
+import {fallbackReferenceRenderer} from './atlas-fallback';
+import {compareReference, runTrial, type Turnover} from './atlas-trial';
 import {parseProbeArguments, runProbe, filmstripLaunch} from './launch';
 
 async function main() {

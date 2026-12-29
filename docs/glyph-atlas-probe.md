@@ -23,6 +23,28 @@ from pseudo-terminal delivery. Between fallback samples, the probe closes the
 split to release its context slot, lets the original pane reacquire WebGL, then
 opens a fresh split. A passive retry cannot evict the current slot owner.
 
+## Packaged application gate
+
+Use the matching unpacked Linux build and the fonts below. The general
+end-to-end suite skips this check unless supplied with an atlas executable. The
+dedicated stress command requires the package and runs ten cycles. Use fresh
+output paths for every run.
+
+```bash
+export ATLAS_APP="$APP" ATLAS_REVISION=5.5
+export ATLAS_OUTPUT="$OUT/short"
+RUN_E2E=1 xvfb-run -a -s '-screen 0 1600x1200x24' bun test test/e2e/atlas.e2e.test.ts
+export ATLAS_OUTPUT="$OUT/stress"
+xvfb-run -a -s '-screen 0 1600x1200x24' bun run test:atlas:stress
+bun run test:atlas:mutations
+```
+
+The packaged test checks the cursor, widths and stored image digest on each
+return. Both fallback crops must match an independently mounted reference. The
+last command substitutes a constant, the whole frame and the first crop digest
+in separate Bun processes. Each must fail the changed-crop assertion. The
+source files stay untouched.
+
 ## Font prerequisites
 
 The Linux measurements used Fedora 43 with DejaVu Sans and DejaVu Sans Mono
@@ -89,6 +111,20 @@ against the preceding package with matching fonts, backend and scale before
 attributing a regression to the migration.
 
 ## Discrepancies and replay evidence
+
+The [5.5 pre-handoff image](evidence/issue-346/webgl-55-pre-handoff.png) shows
+the last saved stale frame at 105×49 before the #423 timeout. Two development
+trials based on `91b3eab1` reported "Original did not reacquire the slot" in
+`awaitFallback`. The intermediate selector was uncommitted. The split still
+held the only WebGL slot, so the passive retry waited. No post-timeout image
+was captured.
+
+To replay the handoff, use the 5.5 WebGL command above with the #423 package
+(`app.asar` SHA-256
+`f400840f4b670b46ec9a0d1d05157ad89202dd49c23e50643ec757fa67e14748`). Compare
+the original sequence at `91b3eab1` with `52235f1c` in separate output
+directories. Releasing capacity first gave matching 104×23 DOM fallback and
+reference captures. The 5.5 Canvas control also passed.
 
 The [sanitized observations](evidence/issue-346/observations.json) include
 expected text, widths, cursor, input digests, archive identities, screenshot

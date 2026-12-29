@@ -5,7 +5,6 @@
  */
 import type {Page} from 'playwright';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
-import {inactiveRenderer} from './atlas-queries';
 import {detectRenderer} from './filmstrip-queries';
 import type {Probe} from './launch';
 import {waitForFit} from './pty-fit';
@@ -32,13 +31,6 @@ export async function establish({page, app, actual}: WindowProbe, warmTab = actu
     await show();
     await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
   }
-}
-
-/** Example: sample the original pane immediately after the split takes the one available slot. */
-export async function awaitFallback(page: Page) {
-  const webgl = async () => (await inactiveRenderer(page)) === 'webgl';
-  await waitForCondition(webgl, 20_000, 'Original did not reacquire the slot');
-  await waitForCondition(async () => !(await webgl()), 20_000, 'Original did not yield the slot');
 }
 
 /** Example: obscure(probe) returns the command to restore the pane before a fresh paint. */
