@@ -13,27 +13,43 @@ when the row count changes, referencing [xterm.js issue 5300][upstream].
 Velocetty wraps the synchronous fit or resize in
 [`resizeWithSelection`](../lib/utils/resize-selection.ts). Before the resize,
 it records the selected cells and places a temporary xterm marker on each
-physical row of the logical line. Restoration requires a changed row count, no
-remaining selection, and a matching record anchored at its original start in
-the normal buffer. The guard checks the text after restoration and disposes of
-all markers even if only some could be registered or the fit failed.
+physical row of every enclosing logical line in the normal buffer. Restoration
+requires a changed row count, the same active buffer and no remaining
+selection. When a block moves in scrollback, the guard follows its markers only
+if they remain contiguous and every row still matches. The guard checks the
+selected text after restoration and releases all markers, even if marker
+registration was incomplete or the fit failed.
 
-An unwrapped line can retain its selection across a change in column count if
-the original cells still fit and the text matches. At the same width a
-soft-wrapped line requires matching rows and wrap boundaries. When a
-simultaneous pane close widens the grid, a complete selected record can instead
-fit on one unwrapped row. In this case the first marker must remain in place,
-and the whole row and selected cells must match the original record. A partial
-record cannot use this exception. The selected range must span the first and
-last rows of that logical line. Offsets and lengths count terminal cells. For
-example, in the #349 pool replay, `P12345-1` spans seven cells on the first row
-and one on the second. Opening another tab can shrink the pane from 15 rows to
-13 while keeping its seven columns. The guard can then restore the original
-eight-cell selection.
+A selection can span hard line breaks, including Windows line endings. The
+guard compares the selected text with the linear range and recalculates its
+cell span at the new width. Newline characters contribute no cells. Across a
+change in column count, unwrapped rows must retain their text and boundaries.
+At the same width, the guard can also restore part of a soft-wrapped line. It
+checks the unselected prefix and suffix rows of that line as well as the
+selected rows and every wrap boundary.
 
-The guard leaves any replacement selection alone. It skips hard line breaks,
-partial wrap chains, a buffer switch, a trimmed or moved row and changed
-content. It uses xterm's public buffer, selection and marker APIs.
+When a simultaneous pane close widens the grid, a complete selected record can
+instead fit on one unwrapped row. In this case the first marker must remain in
+place, and the whole row and selected cells must match the original record. A
+partial record cannot use this exception. For example, in the #349 pool replay,
+`P12345-1` spans seven cells on the first row and one on the second. Opening
+another tab can shrink the pane from 15 rows to 13 while keeping its seven
+columns. The guard can then restore the original eight-cell selection.
+
+### Remaining selection limits for #456
+
+The public xterm marker contract in 5.3 and 6.0 covers the normal buffer. An
+alternate screen can redraw identical text in different cells without an anchor
+that establishes ownership. The guard therefore leaves alternate screens alone.
+It also skips a trimmed or incomplete chain, a partial wrap that reflows at a
+different width, and a range where a narrower rectangular selection could yield
+the same text. The public selection API does not expose the selection mode.
+Matching text alone cannot resolve those cases.
+
+The guard never replaces a surviving or new selection. If xterm clears an
+unverifiable selection, it stays cleared. These cases remain gaps in #456. The
+automated range tests exercise the public API through doubles. The packaged
+replay evidence below covers only the specific ranges it exercised.
 
 ## Run the existing replay driver
 
