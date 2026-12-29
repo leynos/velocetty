@@ -231,19 +231,21 @@ open.
 ### Later migration-only observations
 
 Later short and stress trials passed on the packaged migration builds below.
-All four ran under Xvfb with SwiftShader, captured 13 short or 18 stress
-checkpoints, and caught the negative control. These results apply to the listed
-artefact hashes and combinations; they do not explain the earlier failures.
+Under Xvfb, the four SwiftShader WebGL runs captured 13 short or 18 stress
+checkpoints. The two 6.0 DOM runs with GPU acceleration disabled captured 10
+short or 15 stress checkpoints. All six caught the negative control. The passes
+apply only to the listed artefacts and combinations. They leave the earlier
+selection failures below unexplained.
 
 | Migration build     | Renderer and fallback   | app.asar SHA-256                                                   | Passive retry                                          |
 | ------------------- | ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
 | xterm.js 5.5 (#320) | WebGL with DOM fallback | `f400840f4b670b46ec9a0d1d05157ad89202dd49c23e50643ec757fa67e14748` | Supported and observed; no slot acquired               |
 | xterm.js 6.0 (#321) | WebGL with DOM fallback | `942cfc9cbbb5179064832e6789d1fdc5654ad4d15d0e0c8817a13d24559f65ce` | Retry coordinator unavailable; no attempt was inferred |
+| xterm.js 6.0 (#321) | DOM with GPU disabled   | `942cfc9cbbb5179064832e6789d1fdc5654ad4d15d0e0c8817a13d24559f65ce` | No WebGL retry applies                                 |
 
-The four short and stress reports are retained in the #447 qualification run
-records. Their SwiftShader backend does not qualify physical GPU behaviour.
-Earlier timeout and disconnect reports remain part of the record and have not
-been assigned a cause.
+The #447 qualification records retain all six reports. Physical GPU behaviour
+remains open. Earlier timeout and disconnect reports remain part of the record
+and have not been assigned a cause.
 
 The replay reads React fibre and xterm add-on internals inside the mounted
 application. Recheck those fields when upgrading xterm. The production pool
@@ -263,13 +265,13 @@ initially had 14 rows. Its fit changed that to 15. On xterm.js 6.0 an early
 selection disappeared in the same millisecond as that resize. On 5.5 the
 selection survived. Waiting for the first fit prevents this setup race.
 
-The migration alone failed the ordinary tab transition. Opening the second tab
-shifted the Linux terminal area. All three established split panes shrank from
-15 rows to 13. In the 6.0 DOM run their selections were present in the
-`tab-hidden` mount sample and empty in the settled sample, with all numbered
-records intact. The matching 5.5 DOM run retained all three selections. This is
-a failed selection check for #349 and #456. It prevents qualification of later
-checkpoints in the affected run.
+The earlier migration trial failed the ordinary tab transition. Opening the
+second tab shifted the Linux terminal area. All three established split panes
+shrank from 15 rows to 13. In the 6.0 DOM run their selections were present in
+the `tab-hidden` mount sample and empty in the settled sample, with all
+numbered records intact. The matching 5.5 DOM run retained all three
+selections. This is a failed selection check for #349 and #456. It prevents
+qualification of later checkpoints in the affected run.
 
 The 6.0 `SelectionService` explicitly clears the selection on a row-count
 change. Its resize listener references
