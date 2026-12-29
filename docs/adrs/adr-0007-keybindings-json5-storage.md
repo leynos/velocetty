@@ -100,10 +100,10 @@ unchanged. Export returns the stored text unchanged when it is valid. When the
 stored text is invalid, export reports it as invalid, with diagnostics, rather
 than inventing content. The application writes canonical text (sorted keys,
 two-space JSON5, a header comment) only when it creates the file during
-first-run bootstrap. The seed uses an atomic create-if-absent operation. If
-another process creates the file after the initial read, its content survives
-and start-up reads and applies it. The implementation is tracked in
-[#270](https://github.com/leynos/velocetty/issues/270).
+first-run bootstrap. That create is decided from an earlier observation and is
+not atomic against another process: a file created in between is replaced
+rather than kept, which [#270](https://github.com/leynos/velocetty/issues/270)
+tracks.
 
 Last known good is held in memory for the session. It is the most recent state
 accepted from disk. A missing file is accepted as "no overrides". An invalid or
@@ -135,3 +135,11 @@ The map keeps the persisted format equal to the runtime contract, so no adapter
 layer or migration is needed and the hot path stays a plain merge. Holding last
 known good in memory keeps a single source of truth on disk. Verbatim import
 and export make "the same format" literally true and keep user comments.
+
+### Addendum 2026-12-29 on atomic first-run creation
+
+Commit `fa2c5cb8` implements
+[#270](https://github.com/leynos/velocetty/issues/270). First-run bootstrap now
+publishes a complete seed with an atomic create-if-absent operation. When
+another process creates the file after the initial read, Velocetty keeps the
+new file and applies its contents.

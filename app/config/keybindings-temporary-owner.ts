@@ -1,4 +1,9 @@
-/** @file Process ownership checks for atomic keybindings temporary files. */
+/**
+ * @file Identify the publisher of a keybindings temporary file.
+ * createTemporaryOwnerResolver parses names for createStaleTemporaryPredicate.
+ * At startup the file store removes a candidate only when the local PID probe
+ * confirms the publisher is absent. Uncertain probes preserve the file.
+ */
 import {errorCode} from '../utils/error-code';
 
 /** A temporary file's publisher, represented by its liveness query. */
