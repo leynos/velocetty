@@ -316,3 +316,19 @@ for (const operation of ['write', 'createIfAbsent'] as const) {
     expect(completed).toEqual(['keybindings-write:written:37']);
   });
 }
+
+test('reports the existing outcome for create-if-absent publication', () => {
+  const completed: string[] = [];
+  const store = createFileKeybindingsStore({
+    filePath: targetPathIn(createWorkspace()),
+    spans: {
+      begin: (operation) => (outcome) => {
+        completed.push(`${operation}:${outcome}`);
+      }
+    }
+  });
+
+  expect(store.createIfAbsent('seed')).toEqual({kind: 'written'});
+  expect(store.createIfAbsent('replacement')).toEqual({kind: 'existing'});
+  expect(completed).toEqual(['keybindings-write:written', 'keybindings-write:existing']);
+});

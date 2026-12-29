@@ -18,10 +18,18 @@ export const temporarySiblingName = (fileName: string) =>
 
 const TEMPORARY_SEQUENCE = /^(?<processId>\d+)\.(?:\d+|v2-[0-9a-f]{32})$/;
 
-/** Whether the publisher process still exists; uncertain probes preserve files. */
-const processIsRunning = (processId: number): boolean => {
+/**
+ * Whether the publisher process still exists; uncertain probes preserve files.
+ *
+ * @example
+ * processIsRunning(process.pid); // true while this process is running
+ */
+export const processIsRunning = (
+  processId: number,
+  probe: (processId: number) => void = (candidate) => process.kill(candidate, 0)
+): boolean => {
   try {
-    process.kill(processId, 0);
+    probe(processId);
     return true;
   } catch (error) {
     return errorCode(error) !== 'ESRCH';
