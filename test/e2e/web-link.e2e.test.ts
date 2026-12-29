@@ -7,6 +7,10 @@ import {capture, waitForCondition} from './terminal-restore-probe';
 
 const packagedTest = process.env.RUN_E2E === '1' ? test : test.skip;
 
+// macOS reserves Control-click for the context menu.
+const useCommand = process.platform === 'darwin';
+const activationKey = useCommand ? 'Meta' : 'Control';
+
 async function recordBrowserRequests(app: ElectronApplication) {
   // Replace only the OS handoff inside this disposable Electron process.
   const requests = await app.evaluateHandle(({shell}) => {
@@ -53,23 +57,36 @@ async function mountLink(page: Page) {
     const term = globalThis.__velocettyRestoreCapture?.terminal as Terminal | undefined;
     if (!term) throw new Error('No active xterm instance');
     const link = '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
-    await new Promise<void>((resolve) => term.write(`\x1B[2J\x1B[H${link}`, resolve));
+    // Isolate the link from the initial shell prompt and keep the cursor
+    // several rows below it so a cursor redraw cannot replace the hover.
+    await new Promise<void>((resolve) => term.write(`\x1B[?1049h\x1B[2J\x1B[H${link}\x1B[5;1H`, resolve));
     const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
     if (!screen) throw new Error('No mounted terminal screen');
-    return {x: screen.left + (screen.width * 2.5) / term.cols, y: screen.top + screen.height / (2 * term.rows)};
+    return {
+      away: screen.top + screen.height / 2,
+      x: screen.left + (screen.width * 2.5) / term.cols,
+      y: screen.top + screen.height / (2 * term.rows)
+    };
   });
 }
 
 async function checkActivation(app: ElectronApplication, page: Page) {
   const opened = await recordBrowserRequests(app);
-  const {x, y} = await mountLink(page);
-  await page.mouse.move(x, y);
-  await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'attached', timeout: 5000});
+  const {x, y, away} = await mountLink(page);
+  const hoverLink = async () => {
+    await page.mouse.move(x, y);
+    await page.locator('.xterm-cursor-pointer').first().waitFor({state: 'attached', timeout: 5000});
+  };
+  await hoverLink();
   await page.mouse.click(x, y);
   expect(await opened()).toEqual([]);
-  await page.keyboard.down('Control');
+  // A focus redraw can discard the first hover. Approach the link again
+  // for the modified click so xterm has resolved it before mouse down.
+  await page.mouse.move(x, away);
+  await page.keyboard.down(activationKey);
+  await hoverLink();
   await page.mouse.click(x, y);
-  await page.keyboard.up('Control');
+  await page.keyboard.up(activationKey);
   await waitForCondition(
     async () => {
       const urls = await opened();
@@ -89,16 +106,20 @@ packagedTest(
       await home.seedFile({
         configDir: home.velocettyConfigDir,
         fileName: 'config.json5',
-        contents: JSON.stringify({config: {webLinksActivationKey: 'ctrl'}})
+        contents: JSON.stringify({config: {webLinksActivationKey: useCommand ? 'meta' : 'ctrl'}})
       });
       const {pathToBinary, launchArgs} = resolveLaunchConfig();
       const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: home.env});
       try {
         const page = await app.firstWindow();
+        console.info('Terminal links: wait for renderer');
         await waitForRendererReady(page, 30_000);
+        console.info('Terminal links: check popup denial');
         await checkPopups(app, page);
+        console.info('Terminal links: check browser handoff');
         await checkActivation(app, page);
       } finally {
+        console.info('Terminal links: close isolated window');
         await app.close();
       }
     } finally {

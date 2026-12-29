@@ -12,7 +12,7 @@ import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
 import {z} from 'zod';
 
-import {webUrl} from '../utils/web-url';
+import {terminalLinks} from '../utils/terminal-links';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
@@ -364,10 +364,11 @@ export function newWindow(
     // Used in the "About" dialog
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
   });
-  rpc.on('open external', ({url}) => {
-    const destination = webUrl(url);
-    if (destination) void shell.openExternal(destination).catch(() => console.warn('Unable to open external link'));
-  });
+  const links = terminalLinks(
+    (url) => shell.openExternal(url),
+    (reason) => console.warn('terminal-link', reason)
+  );
+  rpc.on('open external', links.openExternal);
   rpc.on('open context menu', (selection) => {
     Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
   });
@@ -430,7 +431,7 @@ export function newWindow(
   });
   // Terminal links have their own activation handler. Never create a child
   // window for a renderer request, including an empty initial destination.
-  window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  window.webContents.setWindowOpenHandler(links.denyPopup);
 
   // expose internals to extension authors
   window.rpc = rpc;
