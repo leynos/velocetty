@@ -12,8 +12,14 @@ On Linux, build with `make build-fast` after installing dependencies. Start
 `dist/linux-unpacked/hyper --ozone-platform=wayland` in a Wayland session. Omit
 the flag for automatic platform selection. For Windows, dispatch Node CI on
 this branch and extract the whole Windows x64 artefact before running
-`velocetty-preview.cmd`. It enables the rail on first launch in a separate
-preview profile. Preview builds are unsigned.
+`velocetty-preview.cmd`. The launcher isolates Electron state. Both the preview
+and the regular application read `%APPDATA%\Velocetty\config.json5` on Windows.
+The launcher never seeds or overwrites settings. Preview builds are unsigned.
+
+Under **Preferences → Terminal**, set **Shell** to `wsl.exe` and **Shell
+arguments** to `["bash","-l"]` to start Bash as a login shell in WSL. Use `[]`
+to pass no arguments. Once the settings reload, open a new terminal. Existing
+sessions keep their original command.
 
 Enable **Vertical tabs** in Settings or set `verticalTabs: true` inside
 `config` in `config.json5`. The [rail guide](vertical-tabs-fork.md) covers
@@ -31,6 +37,9 @@ Compare each with the last preview's recorded revisions before integrating.
 - Use #460, #461, #463, #464 and #465 for scaling, Wayland and layout.
 - Include #376 and #425 for external link actions.
 - Use #416 and #429 for the bundled rail and reordering.
+- Include #479 for private state recovery and #492 and #493 for shell arguments
+  and the Windows settings path. Include the Preferences editor from
+  `issue-491-shell-arguments-settings` on top of #492.
 - Include both #379 and #380 for shell arguments and dropped URLs. Include
   #397 for SSH launches.
 

@@ -56,17 +56,17 @@ _Table 1: Configuration directory options._
 
 ## Decision outcome
 
-Option A.
+Option A, amended for Windows by
+[#490](https://github.com/leynos/velocetty/issues/490).
 
-- The Velocetty tree is chosen in this order:
-  - `$XDG_CONFIG_HOME/Velocetty`, when `XDG_CONFIG_HOME` is set to an absolute
-    path, on any platform;
-  - otherwise `~/.config/Velocetty` on Linux and macOS, and
-    `%APPDATA%\Velocetty` on Windows (Electron's `appData`, not `userData`).
-
-  An empty or relative `XDG_CONFIG_HOME` is ignored, as the XDG Base Directory
-  specification requires.
-- `config.json5` is resolved in this order:
+- On Windows the only settings file is `%APPDATA%\Velocetty\config.json5`.
+  Electron and the CLI use the roaming directory, including during development.
+  Ignore XDG overrides and legacy files even if the roaming file is absent.
+  This prevents the preview launcher from masking a user's edits. An absent
+  file is bootstrapped in the roaming directory. Private Electron state remains
+  separate.
+- On Linux and macOS, use `$XDG_CONFIG_HOME/Velocetty` when the variable is
+  absolute, otherwise `~/.config/Velocetty`. Resolve files in this order:
   1. a development-mode file (unchanged; see below);
   2. `Velocetty/config.json5`;
   3. the Hyper tree's existing rules (`config.json5`, then `hyper.json`).

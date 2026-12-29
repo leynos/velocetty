@@ -70,7 +70,7 @@ export type SelectWriteRule = {
 };
 
 /** A rule that only checks the value's runtime type. */
-export type SimpleWriteRule = {readonly kind: 'boolean' | 'text' | 'colour'};
+export type SimpleWriteRule = {readonly kind: 'boolean' | 'text' | 'colour' | 'shell-arguments'};
 
 /** One key's write rule. */
 export type WriteRule = NumericWriteRule | SelectWriteRule | SimpleWriteRule;
@@ -122,6 +122,7 @@ export const SETTINGS_WRITE_POLICY: Readonly<Record<CoreSettingKey, WriteRule>> 
   scrollback: number({minimum: 0, maximum: 100_000, isInteger: true}),
   selectionColor: {kind: 'colour'},
   shell: {kind: 'text'},
+  shellArgs: {kind: 'shell-arguments'},
   uiFontFamily: {kind: 'text'},
   verticalTabs: {kind: 'boolean'},
   updateChannel: select(['canary', 'stable']),
@@ -212,6 +213,19 @@ const checkColour = (check: WriteCheck<SimpleWriteRule>): configValidationDiagno
     : refuse(check, {message: 'Expected a colour value.', suggestedFix: `Set \`${key}\` to a colour such as #1a2b3c.`});
 };
 
+const isShellArgument = (arg: unknown): boolean => isString(arg) && !arg.includes('\0');
+
+const checkShellArguments = (check: WriteCheck<SimpleWriteRule>): configValidationDiagnostic[] => {
+  const {value} = check;
+  if (Array.isArray(value) && [...value].every((arg) => isShellArgument(arg))) {
+    return [];
+  }
+  return refuse(check, {
+    message: 'Expected an array of strings without NUL characters.',
+    suggestedFix: 'Use one string per argument, or [] for no arguments.'
+  });
+};
+
 const checkText = (check: WriteCheck<SimpleWriteRule>): configValidationDiagnostic[] => {
   const {key, value} = check;
   return isString(value) && value.trim().length > 0
@@ -232,6 +246,9 @@ const checkValue = ({key, rule, value}: WriteCheck): configValidationDiagnostic[
     }
     case 'colour': {
       return checkColour({key, rule, value});
+    }
+    case 'shell-arguments': {
+      return checkShellArguments({key, rule, value});
     }
     case 'text': {
       return checkText({key, rule, value});

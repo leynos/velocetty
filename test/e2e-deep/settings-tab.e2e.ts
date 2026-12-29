@@ -118,7 +118,7 @@ const attachRunArtefacts = async (testInfo: TestInfo, logs: RunLogs): Promise<vo
 };
 
 const configPathFor = (environment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>): string =>
-  path.join(environment.env.XDG_CONFIG_HOME, 'Hyper', 'config.json5');
+  path.join(environment.velocettyConfigDir, 'config.json5');
 
 const readConfig = (configPath: string): Promise<string> => fs.readFile(configPath, 'utf8');
 
@@ -229,7 +229,7 @@ const openSettingsAndVerifyTerminalSize = async (
   expect(inactiveFocus).toEqual({hasInertAncestor: true, focused: false});
   const selectionAfterSizeCheck = await selectAllTerminalText(window);
   expect(selectionAfterSizeCheck).toContain(scrollbackSentinel);
-  await window.locator('header li span[title]', {hasText: 'Settings'}).click();
+  await window.locator('header li span[title]', {hasText: /^Settings$/}).click();
   await expect(searchInput).toBeFocused();
   await expectSettingsClearOfTabs(window);
   expect(await readTerminalSelection(window)).toBe(selectionAfterSizeCheck);

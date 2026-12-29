@@ -209,7 +209,8 @@ const createCliHarness = (options: CliHarnessOptions = {}): CliHarness => {
     appData: options.appData,
     homeDirectory: options.homeDirectory,
     moduleDirectory: options.moduleDirectory ?? CLI_DIRECTORY,
-    platform: options.platform,
+    // The /tmp and XDG fixtures model Linux even on Windows runners.
+    platform: options.platform ?? 'linux',
     registryUrl: options.registryUrl ?? 'https://registry.npmjs.org/'
   });
 
@@ -408,7 +409,7 @@ test.each([
   {label: 'prefers config.json5 in production', filename: 'config.json5'},
   {label: 'falls back to legacy hyper.json when config.json5 is absent', filename: 'hyper.json'}
 ])('configPath $label', ({filename}) => {
-  const expectedPath = path.join('/tmp/velocetty-xdg', 'Hyper', filename);
+  const expectedPath = path.posix.join('/tmp/velocetty-xdg', 'Hyper', filename);
   const {api} = createCliHarness({
     env: {
       NODE_ENV: 'production',
@@ -426,7 +427,7 @@ test.each([
   {label: 'falls back to dev legacy hyper.json when config.json5 is absent', filename: 'hyper.json'}
 ])('configPath $label outside production uses the module-relative development file', ({filename}) => {
   const moduleDirectory = '/tmp/velocetty-module/cli';
-  const expectedPath = path.join(moduleDirectory, '..', filename);
+  const expectedPath = path.posix.join(moduleDirectory, '..', filename);
   const {api} = createCliHarness({
     env: {
       NODE_ENV: 'development'
@@ -439,53 +440,37 @@ test.each([
   expect(api.exists()).toBe(true);
 });
 
-test('configPath uses APPDATA for Windows production resolution when provided', () => {
-  const appData = String.raw`C:\Users\alice\AppData\Roaming`;
-  const expectedPath = path.win32.join(appData, 'Hyper', 'config.json5');
+test.each(['production', 'development'])('configPath honours a custom APPDATA on Windows in %s', (mode) => {
+  const appData = String.raw`D:\roaming`;
+  const expectedPath = path.win32.join(appData, 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
-    appData,
-    env: {
-      NODE_ENV: 'production'
-    },
-    existingPaths: new Set([expectedPath]),
-    homeDirectory: 'C:\\Users\\alice',
+    env: {APPDATA: appData, NODE_ENV: mode, XDG_CONFIG_HOME: String.raw`C:\xdg`},
+    existingPaths: new Set([expectedPath, String.raw`C:\repo\config.json5`, String.raw`C:\xdg\Velocetty\config.json5`]),
+    moduleDirectory: String.raw`C:\repo\cli`,
     platform: 'win32'
   });
-
   expect(api.configPath).toBe(expectedPath);
   expect(api.exists()).toBe(true);
 });
 
 test.each([
-  {
-    label: 'falls back to the home-directory APPDATA path on Windows',
-    appData: undefined,
-    filename: 'hyper.json',
-    homeDirectory: 'C:\\Users\\bob'
-  },
-  {
-    label: 'treats blank APPDATA as unset on Windows',
-    appData: '   ',
-    filename: 'config.json5',
-    homeDirectory: 'C:\\Users\\carol'
-  }
-])('configPath $label', ({appData, filename, homeDirectory}) => {
-  const inferredAppData = path.win32.join(homeDirectory, 'AppData', 'Roaming');
-  const expectedPath = path.win32.join(inferredAppData, 'Hyper', filename);
+  {label: 'unset', appData: undefined, homeDirectory: 'C:\\Users\\bob'},
+  {label: 'blank', appData: '   ', homeDirectory: 'C:\\Users\\carol'}
+])('configPath ignores both Hyper files when APPDATA is $label', ({appData, homeDirectory}) => {
+  const roaming = path.win32.join(homeDirectory, 'AppData', 'Roaming');
   const {api} = createCliHarness({
     appData,
     env: {NODE_ENV: 'production'},
-    existingPaths: new Set([expectedPath]),
+    existingPaths: new Set(['config.json5', 'hyper.json'].map((name) => path.win32.join(roaming, 'Hyper', name))),
     homeDirectory,
     platform: 'win32'
   });
-
-  expect(api.configPath).toBe(expectedPath);
-  expect(api.exists()).toBe(true);
+  expect(api.configPath).toBe(path.win32.join(roaming, 'Velocetty', 'config.json5'));
+  expect(api.exists()).toBe(false);
 });
 
 test('configPath creates in the Velocetty tree when nothing exists', () => {
-  const expectedPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const expectedPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set()
@@ -496,8 +481,8 @@ test('configPath creates in the Velocetty tree when nothing exists', () => {
 });
 
 test('configPath prefers the Velocetty tree when both trees hold a config', () => {
-  const velocettyPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
-  const hyperPath = path.join('/tmp/velocetty-xdg', 'Hyper', 'config.json5');
+  const velocettyPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const hyperPath = path.posix.join('/tmp/velocetty-xdg', 'Hyper', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set([velocettyPath, hyperPath])
@@ -508,8 +493,8 @@ test('configPath prefers the Velocetty tree when both trees hold a config', () =
 });
 
 test('configPath keeps a dangling Velocetty link ahead of a readable Hyper config', () => {
-  const velocettyPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
-  const hyperPath = path.join('/tmp/velocetty-xdg', 'Hyper', 'config.json5');
+  const velocettyPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const hyperPath = path.posix.join('/tmp/velocetty-xdg', 'Hyper', 'config.json5');
   const {api} = createCliHarness({
     brokenLinkPaths: new Set([velocettyPath]),
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
@@ -523,8 +508,8 @@ test('configPath keeps a dangling Velocetty link ahead of a readable Hyper confi
 });
 
 test('configPath reports an inaccessible Velocetty config instead of falling through to Hyper', () => {
-  const velocettyPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
-  const hyperPath = path.join('/tmp/velocetty-xdg', 'Hyper', 'config.json5');
+  const velocettyPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const hyperPath = path.posix.join('/tmp/velocetty-xdg', 'Hyper', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set([hyperPath]),
@@ -538,7 +523,7 @@ test('configPath reports an inaccessible Velocetty config instead of falling thr
 });
 
 test('a config path whose inspection fails for another reason is inaccessible, not absent', () => {
-  const velocettyPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const velocettyPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set(),
@@ -554,7 +539,7 @@ test('a config path whose inspection fails for another reason is inaccessible, n
 });
 
 test('an inaccessible config read names accessibility rather than absence', () => {
-  const velocettyPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const velocettyPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     inaccessiblePaths: new Set([velocettyPath])
@@ -595,7 +580,7 @@ test.each([
 
 test('the not-found path names the Velocetty creation path', () => {
   const cliIndexSource = readFileSync(path.join(CLI_DIRECTORY, 'index.ts'), 'utf8');
-  const expectedPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
+  const expectedPath = path.posix.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set()

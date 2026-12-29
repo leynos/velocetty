@@ -13,6 +13,8 @@ import {readFile} from 'node:fs/promises';
 
 import type {ColorMap, configOptions, parsedConfig} from '@shared/types/config';
 
+import {_init} from '../../app/config/init';
+import {defaultConfigOptions} from '../testUtils/default-config';
 import {fallbackColors} from '../../app/utils/colours';
 import {createWatchHarness, makeParsedConfig} from '../testUtils/config-watch-harness';
 
@@ -145,4 +147,29 @@ test('the plugin integration takes its palette from the composition root', async
   expect(pluginsSource).toContain("decorateObject(baseConfig, 'decorateConfig')");
   expect(pluginsSource).not.toContain('config.fixConfigDefaults');
   expect(pluginsSource).not.toContain('config.getProfileConfig');
+});
+
+test.serial('root and profile shell argument lists replace inherited arguments in full', async () => {
+  const harness = await createWatchHarness();
+  try {
+    const config = {
+      shell: 'wsl.exe',
+      shellArgs: ['bash', '-l'],
+      profiles: [
+        {name: 'default', config: {}},
+        {name: 'plain', config: {shellArgs: []}},
+        {name: 'short', config: {shellArgs: ['bash']}}
+      ]
+    };
+    const defaults = {...defaultConfigOptions, shellArgs: ['--login', '-i', 'extra']};
+    harness.setConfig(_init({config}, {config: defaults}, () => {}));
+    harness.configModule.setup();
+    const {getProfileConfig} = harness.configModule;
+    expect(getProfileConfig('default').shellArgs).toEqual(['bash', '-l']);
+    expect(getProfileConfig('plain').shellArgs).toEqual([]);
+    expect(getProfileConfig('short').shellArgs).toEqual(['bash']);
+    expect(defaults.shellArgs).toEqual(['--login', '-i', 'extra']);
+  } finally {
+    mock.restore();
+  }
 });

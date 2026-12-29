@@ -130,11 +130,12 @@ export const createIsolatedE2EEnvironment = async (): Promise<IsolatedE2EEnviron
     LOCALAPPDATA: localAppData
   } satisfies Record<string, string>;
 
+  const configHome = process.platform === 'win32' ? appData : tempHome;
   return {
     env,
     tempHome,
-    velocettyConfigDir: path.join(tempHome, 'Velocetty'),
-    hyperConfigDir: path.join(tempHome, 'Hyper'),
+    velocettyConfigDir: path.join(configHome, 'Velocetty'),
+    hyperConfigDir: path.join(configHome, 'Hyper'),
     seedFile,
     cleanup: async () => {
       await removeDirectoryWithRetry(tempHome);

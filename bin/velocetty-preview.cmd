@@ -1,10 +1,4 @@
 @echo off
-rem Run from an extracted Windows preview without modifying the usual profile.
+rem Share the roaming settings file. Keep only Electron state in the preview profile.
 setlocal
-set "XDG_CONFIG_HOME=%LOCALAPPDATA%\VelocettyRollingPreview"
-set "PROFILE_DIR=%XDG_CONFIG_HOME%\Velocetty"
-if not exist "%PROFILE_DIR%" mkdir "%PROFILE_DIR%" || exit /b 1
-if not exist "%PROFILE_DIR%\config.json5" (
-  > "%PROFILE_DIR%\config.json5" echo {config:{verticalTabs:true,disableAutoUpdates:true},plugins:[],localPlugins:[]}
-)
-start "" "%~dp0Hyper.exe" --user-data-dir="%XDG_CONFIG_HOME%\user-data"
+start "" "%~dp0Hyper.exe" --user-data-dir="%LOCALAPPDATA%\VelocettyRollingPreview\user-data"

@@ -59,7 +59,7 @@ jobs:
           npm_config_tmp: ${{ runner.temp }}
       - name: Build unsigned unpacked preview
         run: bun run build && bun bin/run-electron-builder.mjs --dir --publish never
-      - name: Include an isolated vertical tabs launcher
+      - name: Include the Windows preview launcher
         run: cp bin/velocetty-preview.cmd dist/win-unpacked/
       - name: Exercise the preview
         run: bun run test:e2e:fast

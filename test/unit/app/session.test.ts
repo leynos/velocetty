@@ -2,6 +2,8 @@
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
+import {_init} from '../../../app/config/init';
+import {defaultConfigOptions} from '../../testUtils/default-config';
 import type SessionClass from '../../../app/session';
 import type {SessionRuntimePorts} from '../../../app/session';
 import type {SessionKind} from '../../../app/session-environment';
@@ -126,6 +128,23 @@ const observe = (session: SessionClass, order: string[]) => {
   session.on('pty ready', () => order.push('ready'));
   return output;
 };
+
+test('a new PTY receives the exact imported Windows shell argument list', () => {
+  for (const shellArgs of [[], ['bash', '-l'], ['-d', 'Debian Test'], undefined]) {
+    const f = fixture();
+    const config = shellArgs === undefined ? {shell: 'wsl.exe'} : {shell: 'wsl.exe', shellArgs};
+    const imported = _init({config}, {config: defaultConfigOptions}, noop);
+    const session = new Session(
+      {uid: 'session', profile: 'default', shell: imported.config.shell, shellArgs: imported.config.shellArgs},
+      f.ports
+    );
+    try {
+      expect(f.spawns.map(([shell, args]) => [shell, args])).toEqual([['wsl.exe', shellArgs ?? ['--login']]]);
+    } finally {
+      session.destroy();
+    }
+  }
+});
 
 test('destroy flushes buffered output before killing the PTY and ignores later output', () => {
   const f = fixture();

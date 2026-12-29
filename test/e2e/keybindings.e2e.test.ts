@@ -48,7 +48,7 @@ e2eTest(
 );
 
 e2eTest(
-  'E2E-KB-1 migrates legacy Hyper keymaps without touching the Hyper tree',
+  'E2E-KB-1 respects the platform migration policy without touching the Hyper tree',
   async () => {
     const environment = await createIsolatedE2EEnvironment();
     try {
@@ -72,6 +72,14 @@ e2eTest(
           description: 'the config path marker',
           matcher: /\[e2e\] config-path .+/
         });
+        if (process.platform === 'win32') {
+          expect(configPathLine).toBe(`[e2e] config-path ${path.join(environment.velocettyConfigDir, 'config.json5')}`);
+          await app.waitFor({description: 'the config watcher', matcher: /\[e2e\] config-watcher-ready/});
+          const bindings = await fs.readFile(path.join(environment.velocettyConfigDir, 'keybindings.json5'), 'utf8');
+          expect(bindings).not.toContain(E2E_PROBE_SHORTCUT);
+          expect(await fs.readFile(hyperConfigPath)).toEqual(hyperBytesBefore);
+          return;
+        }
         expect(configPathLine).toBe(`[e2e] config-path ${hyperConfigPath}`);
         await app.waitFor({
           description: 'the migrated keymap',
@@ -100,7 +108,7 @@ e2eTest(
     const keybindingsPath = path.join(environment.velocettyConfigDir, 'keybindings.json5');
     try {
       await environment.seedFile({
-        configDir: environment.hyperConfigDir,
+        configDir: process.platform === 'win32' ? environment.velocettyConfigDir : environment.hyperConfigDir,
         contents: legacyHyperConfig({keymaps: `{'window:new': '${E2E_PROBE_SHORTCUT}'}`}),
         fileName: 'config.json5'
       });
@@ -159,7 +167,7 @@ e2eTest(
     const command = 'window:new';
     try {
       await environment.seedFile({
-        configDir: environment.hyperConfigDir,
+        configDir: process.platform === 'win32' ? environment.velocettyConfigDir : environment.hyperConfigDir,
         contents: legacyHyperConfig({keymaps: `{'window:new': '${E2E_PROBE_SHORTCUT}'}`}),
         fileName: 'config.json5'
       });
