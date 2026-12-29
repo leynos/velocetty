@@ -1814,7 +1814,9 @@ guard strict nullability demands, and a `verbatimModuleSyntax` import needs the
 The `test/` tree *is* checked, by the typecheck project above. It joined that
 project because the unit runner strips types instead of checking them, so the
 tree had been compiled by nothing at all — a gap that had already allowed a
-test double whose shape did not match the contract it stood in for.
+test double whose shape did not match the contract it stood in for. For example,
+`make typecheck` enforces the editor routing contracts in
+`test/unit/editor-compile-contracts.test.ts`.
 
 Run the omitted projects before pushing a change that touches `shared/`,
 `frontend/`, `backend/`, or `app/`:
