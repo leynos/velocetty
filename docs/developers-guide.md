@@ -2275,6 +2275,11 @@ The harness in `test/replay/` uses these contracts.
 
 ### End-to-end (E2E) tests (layered strategy)
 
+Linux x64 CI runs `bun install --frozen-lockfile`. Keep `bun.lock` in sync with
+`package.json` in the same change. Before lint and unit tests, `make typecheck`
+checks the terminal and plug-in contracts described in
+[Type checking](#type-checking).
+
 The Linux fast lane includes the bounded real-PTY run from the
 [Electron replay baseline](baud-to-the-bone-baseline.md).
 
@@ -2284,6 +2289,8 @@ End-to-end tests are split into two lanes and require packaged binaries in
 Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
+- Run `bun run test:e2e:runtime-smoke` on Linux to exercise the
+  [scoped 5.5 add-ons](#scoped-55-add-ons).
 - Executes Bun-driven smoke checks in `test/e2e/`.
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
