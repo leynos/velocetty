@@ -31,6 +31,16 @@ const recordExternalActions = async (electron: ElectronApplication) => {
     Menu.buildFromTemplate = (template) => {
       const menu = buildMenu(template);
       process.env.VELOCETTY_E2E_LINK_LABELS = JSON.stringify(menu.items.map((item) => item.label));
+      if (process.env.VELOCETTY_E2E_LINK_ACTION === 'Dismiss') {
+        menu.once('menu-will-show', () => {
+          // Close the real native menu after the platform enters its popup loop.
+          setImmediate(() => menu.closePopup());
+        });
+        menu.once('menu-will-close', () => {
+          process.env.VELOCETTY_E2E_MENU_CLOSED = 'yes';
+        });
+        return menu;
+      }
       Object.defineProperty(menu, 'popup', {
         value: () => {
           const selected = process.env.VELOCETTY_E2E_LINK_ACTION;
@@ -117,6 +127,36 @@ const writeTerminalLink = (
       },
       {text: output, selectOther: select}
     );
+
+async function checkWrappedMenu(app: ElectronApplication, page: Page) {
+  const wrapped = 'https://example.org/' + 'segment/'.repeat(30) + 'end';
+  const point = await writeTerminalLink(page, wrapped, 0, true);
+  const before = await openedUrls(app);
+  await app.evaluate(() => {
+    process.env.VELOCETTY_E2E_LINK_ACTION = 'Dismiss';
+    process.env.VELOCETTY_E2E_MENU_CLOSED = '';
+  });
+  await page.mouse.click(point.x, point.y, {button: 'right'});
+  await waitForCondition(
+    async () => (await app.evaluate(() => process.env.VELOCETTY_E2E_MENU_CLOSED)) === 'yes',
+    5000,
+    'Native context menu did not close'
+  );
+  expect(await app.evaluate(() => JSON.parse(process.env.VELOCETTY_E2E_LINK_LABELS ?? '[]'))).toEqual([
+    'Open',
+    'Copy URL'
+  ]);
+  await app.evaluate(() => {
+    process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy URL';
+  });
+  await page.mouse.click(point.x, point.y, {button: 'right'});
+  await waitForCondition(
+    async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === wrapped,
+    5000,
+    'Wrapped plain URL was not preserved'
+  );
+  expect(await openedUrls(app)).toEqual(before);
+}
 
 const assertTerminalActions = async (app: ElectronApplication, page: Page, windows: number): Promise<void> => {
   await app.evaluate(() => {
@@ -334,6 +374,7 @@ e2eTest(
       const windows = app.windows().length;
       await assertAnchorActions(app, page, location, windows);
       await assertTerminalActions(app, page, windows);
+      await checkWrappedMenu(app, page);
       await assertPaneTargets(app, page);
       const beforeKeyboard = await openedUrls(app);
       await page.locator('#e2e-external-anchor').press('Enter');
