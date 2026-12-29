@@ -14,13 +14,13 @@ export function watchAcquisition(mounted: Mounted[], uid: string, now: () => num
   const original = target.ensureWebGLRenderer;
   const previous = Object.getOwnPropertyDescriptor(target, 'ensureWebGLRenderer');
   let event: Acquisition | null = null;
-  target.ensureWebGLRenderer = (pool) => {
+  target.ensureWebGLRenderer = (pool, intent) => {
     const detached = !target.webglAddon;
     const failedAt = target.webglLastFailureAt;
     // The synchronous call acquires the slot before loading the add-on. Timestamp
     // entry so slow initialisation cannot mask an early attempt that succeeded.
     const acquiredAt = now();
-    original.call(target, pool);
+    original.call(target, pool, intent);
     // A failed initialisation detaches the add-on before returning.
     if (detached && target.webglAddon) event ??= {uid, failedAt, acquiredAt};
   };

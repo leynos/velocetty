@@ -334,3 +334,16 @@ test('a timer cancellation must occur on the unmounting thread and inside the ca
     expect(removedDuringUnmount(events, 7)).toBe(false);
   }
 });
+
+test('observing a passive retry does not turn it into an evicting request', () => {
+  const {mounted, pool, contender} = environment();
+  const intents: string[] = [];
+  contender.ensureWebGLRenderer = (_pool, intent = 'request') => {
+    intents.push(intent);
+  };
+  const observer = watchAcquisition(mounted, 'C');
+  contender.ensureWebGLRenderer(pool, 'retry');
+  contender.ensureWebGLRenderer(pool);
+  observer.stop();
+  expect(intents).toEqual(['retry', 'request']);
+});
