@@ -319,12 +319,13 @@ def _run_upgrade(
             "Installed current MSI is not newer than the previous version",
         )
         print("MSI trial: check terminal", file=sys.stderr, flush=True)
-        runner(
-            ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
-            check=True,
-            timeout=INSTALL_TIMEOUT,
-            **TRIAL_STREAMS,
-        )
+        with (log_dir / "pty-smoke.log").open("xb") as diagnostics:
+            runner(
+                ["bun", "test/e2e/weekly-smoke.ts", str(executable)],
+                check=True,
+                timeout=INSTALL_TIMEOUT,
+                **{**TRIAL_STREAMS, "stderr": diagnostics},
+            )
         return upgraded_from, version, executable
     finally:
         print("MSI trial: clean up", file=sys.stderr, flush=True)

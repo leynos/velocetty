@@ -1870,9 +1870,10 @@ under `scripts/weekly/`.
 - `release_fixtures.py` supplies shared offline receipts and a release double
   for the publication tests. It does not contact GitHub.
 - Linux and macOS trials report installer phases on standard error. Windows
-  x64 flushes MSI errors to `target/msi-logs/` on the disposable runner. Only
-  failed jobs upload those logs, separately from packages and receipts, for one
-  day. Verbose MSI property dumps are disabled.
+  x64 saves MSI errors and the terminal check’s `pty-smoke.log` under
+  `target/msi-logs/` on the disposable runner. Only failed jobs upload those
+  logs, separately from packages and receipts, for one day. Verbose MSI
+  property dumps are disabled.
 - `native_architecture.py` translates CPU aliases. Each packaging adapter
   owns its build tree or installer labels.
 - `artifacts.py` reads the six downloaded jobs and writes the manifest.

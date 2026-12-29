@@ -89,6 +89,8 @@ class OfflineInstallerRunner:
         if command[0] == "bun":
             self.events.append("pty-smoke")
             if self.fail_smoke:
+                if options.get("stderr") != subprocess.DEVNULL:
+                    options["stderr"].write(b"PTY smoke failed: launch")
                 raise subprocess.CalledProcessError(1, command)
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
         raise AssertionError(f"Unexpected command from offline runner: {command[0]}")
@@ -230,8 +232,9 @@ class WindowsInstallerQualification(unittest.TestCase):
         ]
         self.assertEqual(len(children), 4)
         for options in children:
-            for stream in ("stdin", "stdout", "stderr"):
+            for stream in ("stdin", "stdout"):
                 self.assertEqual(options.get(stream), subprocess.DEVNULL)
+            self.assertIsNotNone(options.get("stderr"))
 
     def test_qualifies_upgrade_smoke_and_removal_with_unsigned_disclosure(self):
         runner = self.runner()
@@ -348,6 +351,10 @@ class WindowsInstallerQualification(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.qualify(runner)
 
+        logs = list((self.root / "target/msi-logs").glob("*/pty-smoke.log"))
+        self.assertEqual(
+            [log.read_bytes() for log in logs], [b"PTY smoke failed: launch"]
+        )
         self.assertEqual(runner.events[-1], "uninstall:1.2.1.0")
         self.assertFalse(runner.active)
         self.assertFalse(runner.executable.exists())
