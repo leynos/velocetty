@@ -1,5 +1,5 @@
 /** @file Check plugin installation error reporting through an injected process port. */
-import {beforeAll, expect, test} from 'bun:test';
+import {beforeAll, expect, mock, spyOn, test} from 'bun:test';
 import type {InstallPorts} from '../../app/plugins/install';
 import {registerElectronMock, resetElectronMock} from '../testUtils/electron-path';
 import {importFresh} from '../testUtils/import-fresh';
@@ -68,4 +68,19 @@ test('successful installation still reports null to the caller', async () => {
     cache: cacheDirectory,
     encoding: 'utf8'
   });
+});
+
+test('a missing runtime disables installation before process creation', async () => {
+  const launch = mock(() => {});
+  const log = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const result = await installResult({...ports(launch), runtime: undefined});
+    expect(result).toBe(
+      'Plugin installation disabled. Set BUN_PATH to an absolute path to bun.exe or restore the bundled runtime.'
+    );
+    expect(launch).not.toHaveBeenCalled();
+    expect(log.mock.calls).toEqual([['Plugin installation disabled: no trusted Bun runtime.']]);
+  } finally {
+    log.mockRestore();
+  }
 });

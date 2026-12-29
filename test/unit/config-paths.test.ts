@@ -73,3 +73,28 @@ test('matches the source layout the build copies into the app root', () => {
 
   expect(missingAssets).toEqual([]);
 });
+
+test.skipIf(process.platform !== 'win32')(
+  'the packaged paths adapter selects an explicit Windows runtime or disables installs',
+  () => {
+    // Isolate startup environment and the imported paths singleton from concurrent tests.
+    const script = `
+    import {registerElectronMock, getElectronMock} from './test/testUtils/electron-path';
+    registerElectronMock();
+    getElectronMock().app.getAppPath = () => process.env.FIXTURE_ROOT;
+    const {bun} = await import('./app/config/paths');
+    console.log(JSON.stringify({runtime: bun ?? null}));
+  `;
+    const root = path.join(repositoryRoot, 'test', 'fixtures', 'absent-runtime', 'app');
+    for (const override of [process.execPath, path.join(root, 'missing.exe')]) {
+      const child = Bun.spawnSync([process.execPath, '-e', script], {
+        cwd: repositoryRoot,
+        env: {...process.env, BUN_PATH: override, FIXTURE_ROOT: root}
+      });
+      expect(child.exitCode).toBe(0);
+      expect(child.stdout.toString().trim().split('\n').at(-1)).toBe(
+        JSON.stringify({runtime: override === process.execPath ? override : null})
+      );
+    }
+  }
+);

@@ -72,6 +72,7 @@ export const install = (fn: (err: string | null) => void, signal?: AbortSignal, 
     }
     const runtime = ports.runtime;
     if (!runtime) {
+      console.error('Plugin installation disabled: no trusted Bun runtime.');
       cb('Plugin installation disabled. Set BUN_PATH to an absolute path to bun.exe or restore the bundled runtime.');
       return;
     }
