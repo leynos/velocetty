@@ -72,12 +72,12 @@ export async function registerPaneTerminals(page: Page): Promise<readonly PaneRe
 export const isOnScreen = (area: {x: number} | null): area is {x: number} => area !== null && area.x >= 0;
 
 // Install in the page realm because evaluate cannot capture the runner's WeakMap.
-function configureReadersInPage(operation: 'install' | 'dispose') {
-  if (operation === 'dispose') {
-    Reflect.deleteProperty(globalThis, 'fourPaneMount');
-    Reflect.deleteProperty(globalThis, 'fourPaneRegistry');
-    return;
-  }
+function removeReadersInPage() {
+  Reflect.deleteProperty(globalThis, 'fourPaneMount');
+  Reflect.deleteProperty(globalThis, 'fourPaneRegistry');
+}
+
+function installReadersInPage() {
   function mountedTerminal(host: Element) {
     const key = Object.getOwnPropertyNames(host).find((name) => name.startsWith('__reactFiber$'));
     if (!key) throw new Error('Terminal fibre missing');
@@ -110,13 +110,13 @@ function registerGeneration(host: Element) {
 
 /** Example: await installPaneReaders(page) registers the four original mounts before any sampling. */
 export async function installPaneReaders(page: Page) {
-  await page.evaluate(configureReadersInPage, 'install' as const);
+  await page.evaluate(installReadersInPage);
   for (const {host} of await registerPaneTerminals(page)) await host.evaluate(registerGeneration);
 }
 
 /** Example: release the generation registry after shell recovery and failure sampling. */
 export async function disposePaneReaders(page: Page) {
-  await page.evaluate(configureReadersInPage, 'dispose' as const);
+  await page.evaluate(removeReadersInPage);
 }
 
 /** Example: samplePanes(page) checks the original terminals after returning from an over-cap tab. */
