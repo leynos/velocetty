@@ -381,7 +381,7 @@ After this change, a user or maintainer can observe the following:
   pattern transplant. Date/ Author: 2026-10-29, planning agent.
 - D-7 (verification tooling): add `fast-check` and `lemmascript` with Dafny,
   as the task requires. Wire the proof into `make proofs` and a separate
-  `proofs` CI job so it cannot rot. Date/Author: 2026-10-29, planning agent.
+  `dafny` CI job so it cannot rot. Date/Author: 2026-10-29, planning agent.
 - D-8 (WebAssembly): EP-M0 determines whether sixel images render today. If
   they do not, the recommendation is to add `'wasm-unsafe-eval'` to
   `script-src`. It permits WebAssembly compilation only, not JavaScript `eval`,
@@ -1003,18 +1003,15 @@ roadmap item.
   `//@ ensures \result === classTokensSpec(css, css.length)`, loop
   `//@ invariant` and `//@ decreases` annotations, and `//@ pure` markers. Run
   `lsc check`; record the open obligations.
-- Green: add helper lemmas and the example and characterizing lemmas to
-  `app/config/custom-css/css-class-tokens.dfy` only (never edit `.dfy.gen`). Add
-  `lemmascript` as a development dependency; `LemmaScript-files.txt` listing
-  the file and its flags; a `proofs` Makefile target (added to `.PHONY`) running
-  `bunx lsc check` for each listed file, then
-  `git diff --exit-code -- '*.dfy.gen'`; and a separate `proofs` job in
-  `.github/workflows/nodejs.yml` (`runs-on: ubuntu-latest`, the same `if:` as
-  `build`): checkout, SHA-pinned `oven-sh/setup-bun`,
-  `bun install --ignore-scripts`, SHA-pinned `dafny-lang/setup-dafny-action`
-  with `dafny-version: 4.11.0`, then `make proofs`. `make lint` runs
-  `actionlint`, which must pass. Optionally run `mbake validate Makefile` if
-  `mbake` is installed.
+- Green: add helper and characterizing lemmas to the scanner proof. Keep
+  generated files machine-written. Register the scanner in
+  `LemmaScript-files.txt`. Reuse the existing `dafny` job in
+  `.github/workflows/proofs.yml`. Add the scanner and invocation machine paths
+  to the workflow filters. This job installs Dafny 4.11.0 via the .NET tool and
+  checks the Z3 4.12.1 archive against its pinned SHA-256 digest on a cache
+  miss. It installs frozen Bun dependencies with scripts disabled and runs
+  `make proofs` and `make proofs-fresh`. The former is an alias for
+  `make prove`, which invokes `bin/prove.sh`.
 - Seeded faults: apply (a) to (j) to the TypeScript one at a time, and (a)
   and (f) to the specification, run `make proofs`, record each named failure,
   revert.
@@ -1215,7 +1212,7 @@ The item is accepted when all of the following hold:
    The Electron test in `test/e2e/custom-css-advice.e2e.test.ts` changes the
    font size and verifies that the renderer applies it without repeating the
    warning for unchanged CSS. Verification requires no message content in logs.
-5. `make proofs` passes locally and in the `proofs` CI job, and each seeded
+5. `make proofs` passes locally and in the `dafny` CI job, and each seeded
    fault was rejected (recorded).
 6. `docs/tracking-issues.md` contains `CSP-001`, `CSP-002`, `XTERM-001`,
    `CSSCOMPAT-001`, `CSSCOMPAT-002`, `PLUGINCOMPAT-001` (and `CSP-003` if
@@ -1358,8 +1355,8 @@ shuffled registry. Each of seven placement categories occurred 140,000 times
 including duplicates. Prefix matching failed on the first case. A generated
 name collision failed the registry assertion. The packaged hook test observed
 all six selectors, using Electron window events for the full-screen state on
-Xvfb. The test checks the emitted contract directly, without adding comments to
-the oversized terminal component.
+Xvfb. The test checks the emitted contract directly. The terminal component
+also marks retained selectors with `SUPPORTED_STYLE_HOOKS` comments.
 
 [Milestone 1](https://github.com/leynos/velocetty/milestone/1) includes the
 original issues (#289 to #293) and the follow-ups (#436 to #439). The register
@@ -1368,9 +1365,10 @@ remaining concern.
 
 ## Interfaces and dependencies
 
-New development dependencies: `fast-check@^4.10.2` and `lemmascript@^0.6.5`.
-New CI dependency: `dafny-lang/setup-dafny-action` (SHA-pinned), Dafny 4.11.0.
-Every exported type field below carries a `/** … */` comment in the real code.
+The baseline already provides `fast-check@^4.11.0`, the repository patch for
+`lemmascript@0.6.12` and the Proofs workflow. EP-M5 reuses that toolchain. The
+pre-authorized setup action was unnecessary. No new dependency was introduced.
+The signatures below summarize the planned contracts.
 
 In `app/config/custom-css/css-class-tokens.ts`:
 
@@ -1431,11 +1429,22 @@ export const rendererConsoleErrorMarker: (event: Pick<
 In `test/e2e/csp-violation-detection.ts`:
 
 ```ts
-export const isCspViolationMessage: (text: string) => boolean;
-export const findCspViolations: (messages: readonly string[]) => readonly string[];
+export const detectCspViolations: (output: string) => string[];
+export const detectSpawnCspViolations: (tracker: {getDiagnosticOutput(): string}) => string[];
 ```
 
+In `app/plugin-css-composition.ts`, `createRendererConfigCommand(prepare)`
+accepts a function from profile name to `PreparedConfig`. Bind its
+`bindRendererConfigObserver(observer)` once before calling
+`deliverRendererConfig(profile)`. A second binding or delivery before binding
+throws. Observer failures produce a bounded diagnostic and delivery still
+returns the decorated configuration.
+
 ## Revision note
+
+- 2026-12-29: reconciled EP-M5 with the inherited Proofs workflow, pinned
+  tools and selector comments. Corrected the console marker and CSP detector
+  signatures and recorded the renderer configuration command.
 
 - 2026-10-29: initial draft from Wyvern reconnaissance and external research.
 - 2026-10-29: revised after a four-expert review. Security: corrected
