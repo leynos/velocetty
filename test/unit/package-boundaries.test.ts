@@ -1,6 +1,6 @@
 /** @file Check package rules, symbolic links, cycles and shared source identity. */
 import {spawnSync} from 'node:child_process';
-import {link, mkdtemp, mkdir, realpath, rm, symlink, writeFile} from 'node:fs/promises';
+import {link, mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -226,7 +226,13 @@ test(
       const result = runChecker(root);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Conflicting hard-link source extensions');
-      expect(result.stderr).toContain(diagnosticField(await realpath(conflicting)));
+      // A child resolves symlinks on Unix but can retain Windows short names.
+      const cwd = spawnSync(process.execPath, ['-e', 'process.stdout.write(process.cwd())'], {
+        cwd: root,
+        encoding: 'utf8'
+      });
+      expect(cwd.status).toBe(0);
+      expect(result.stderr).toContain(diagnosticField(path.join(cwd.stdout, 'app', name)));
       if (process.platform !== 'win32') expect(result.stderr).not.toContain(conflicting);
     } finally {
       await rm(root, {recursive: true, force: true});
