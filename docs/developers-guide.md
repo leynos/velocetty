@@ -2234,6 +2234,14 @@ can inject both the browser and the reader.
 - `atlas-evidence.ts` saves observations through the filmstrip ports.
 - `atlas-fonts.ts` measures styled text and checks pinned font digests.
 
+The split and renderer queries also serve the reference comparison.
+`surfaces.ts` exports `openSplit(page)`, which opens a split and waits for
+focus and fit. In `atlas-trial.ts`, `compareReference` uses it to reproduce the
+pool geometry with WebGL disabled. In `contexts.ts`, the call
+`liveContexts(page, 'inactive')` selects the non-active pane.
+`inactiveRenderer` in `atlas-queries.ts` uses that scope to classify the
+original pane's fallback renderer.
+
 The shared helpers in `test/testUtils/` separate measurements from browser
 control. `atlas-window.ts` scripts the original and reference windows for tests.
 `terminal-observer.ts` locates the mounted terminal for observation.
