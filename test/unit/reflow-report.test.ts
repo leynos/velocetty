@@ -58,6 +58,14 @@ function readers(log: string): Readers {
   };
 }
 
+for (const actual of ['canvas', 'webgl'] as const) {
+  test(`renderer drift from ${actual} to dom fails an otherwise matching checkpoint`, async () => {
+    const observed = await observe({...readers('6 12'), renderer: async () => 'dom'});
+    expect(verdict(step, observed, actual)).toEqual([`Renderer changed from ${actual} to dom`]);
+    expect(verdict(step, observed, 'dom')).toEqual([]);
+  });
+}
+
 test('a stress pass retains the successful checkpoint without a screenshot', async () => {
   const {report, images, reports} = recording();
   const observed = await observe(readers('6 9\n6 12\n'));

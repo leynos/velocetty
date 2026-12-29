@@ -135,6 +135,30 @@ const alternateFrame: Frame = {
   }))
 };
 
+for (const [id, source, columns, cursor, scrollback, selection] of [
+  ['primary-wide', frame, 16, [8, 4], 0, 'abc'],
+  ['primary-returned', frame, 12, [8, 5], 2, ''],
+  ['alternate-narrow', alternateFrame, 9, [4, 3], 0, ''],
+  ['alternate-wide', alternateFrame, 16, [4, 3], 0, '']
+] as const) {
+  test(`${id} checks the fixed grid, cursor, scrollback and selection independently`, () => {
+    const matching: Frame = {...source, columns, rows: 6, cursor, scrollback, selection, lastPtySize: `6 ${columns}`};
+    expect(compareReflow(id, matching, 1)).toEqual([]);
+    // Keep the PTY consistent so only the named checkpoint can reject a wrong grid.
+    const changes: readonly [Partial<Frame>, string][] = [
+      [{columns: columns + 1, lastPtySize: `6 ${columns + 1}`}, 'geometry'],
+      [{rows: 7, lastPtySize: `7 ${columns}`}, 'geometry'],
+      [{cursor: [cursor[0] + 1, cursor[1]]}, 'cursor'],
+      [{cursor: [cursor[0], cursor[1] + 1]}, 'cursor'],
+      [{scrollback: scrollback + 1}, 'scrollback'],
+      [{selection: selection === '' ? 'abc' : ''}, 'selection']
+    ];
+    for (const [change, difference] of changes) {
+      expect(compareReflow(id, {...matching, ...change}, 1)).toEqual([difference]);
+    }
+  });
+}
+
 test('alternate physical rows must not reflow even when logical paragraphs are unchanged', () => {
   const lines = alternateFrame.lines.map((line, i) => ({...line, text: ['ALTabcdefgh', 'ijk界Z'][i] ?? line.text}));
   expect(compareReflow('alternate-original', {...alternateFrame, lines}, 1)).toEqual([

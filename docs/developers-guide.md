@@ -2216,17 +2216,25 @@ fields. Reflow uses `shellCommand` to log PTY size notifications from the
 original pane and sets `webGLRendererMaxContexts` to two for WebGL. The
 filmstrip defaults remain `exec sleep 900` and one context.
 
-The modules under `test/replay/reflow/` separate the following responsibilities.
+Use the modules under `test/replay/reflow/` to extend the replay.
 
-- `run.ts` schedules the traces. `browser.ts` drives terminal commands,
-  `splitter.ts` moves the divider and reads the fit proposal, and `fit.ts`
-  bounds the wait for a stable pane.
-- `oracle.ts` defines input and expectations. `compare.ts` checks content,
-  delegating placement to `compare-placement.ts` and wide cells and physical
-  alternate rows to `compare-cells.ts`.
-- `observation.ts` reads the mounted state and PTY log and evaluates the
-  comparison. `report.ts` records outcomes through the writers in `evidence.ts`.
-  `no-sentinel.ts` uses the same writers for the separate control.
+- In `run.ts`, pass the splitter operations to `splitterCycle` through
+  `SplitterPorts` to test the schedule without a browser. Check each
+  `<buffer>-restored` checkpoint in the `released` phase before switching
+  buffers, then check `primary-returned` after leaving the alternate screen.
+- In `splitter.ts`, call `prepareSplitter` once to split and refocus the
+  original pane. Call `beginSplitter` for each drag. After mouseup, use
+  `releasedFit` to read the settled fit without moving the divider.
+- Use `browser.ts` for terminal commands. Keep the ten-second fit limit in
+  `fit.ts` and the ten-second PTY size wait in `observation.ts`.
+- Define input and expectations in `oracle.ts`. Check content in `compare.ts`,
+  placement in `compare-placement.ts`, and wide cells and physical alternate
+  rows in `compare-cells.ts`.
+- Read the mounted state and PTY log in `observation.ts`. Record outcomes in
+  `report.ts` through the writers in `evidence.ts`. Reuse those writers in
+  `no-sentinel.ts` for the separate control. See the
+  [reflow procedure](baud-to-the-bone-reflow.md) for the `pty-failed`,
+  `mismatch` and `splitter-failed` reports.
 
 ### End-to-end (E2E) tests (layered strategy)
 
