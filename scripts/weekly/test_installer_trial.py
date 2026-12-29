@@ -13,8 +13,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import linux_installer as linux
-from policy import desktop_version, hosted_runner_policy, previous_tag
-from runner_facts import runner_facts
+from policy import desktop_version, previous_tag
+from runner_facts import hosted_runner_policy, runner_facts
 
 HOSTED = {
     "GITHUB_ACTIONS": "true",

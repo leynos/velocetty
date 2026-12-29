@@ -1824,8 +1824,8 @@ avoid merging partial baseline updates.
 Use Python 3.13 and the standard library. From the repository root, run
 `python3 -m unittest discover -s scripts/weekly -v`. The read-only
 `weekly-policy` job in Node CI runs the same tests. They generate binary
-headers, check every proper subset of the ten-package matrix and shuffle
-release pages with a fixed seed. The cleanup CLI test restricts `PATH` to a
+headers, check every proper subset of the nine-package matrix and shuffle
+release records with a fixed seed. The cleanup CLI test restricts `PATH` to a
 local fake GitHub CLI and supplies no credentials.
 
 The [weekly workflow](../.github/workflows/weekly.yml) runs these components
@@ -1839,26 +1839,39 @@ under `scripts/weekly/`.
   machine with a display. Use `xvfb-run -a` before Bun on headless Linux.
 - `installer_trial.py` builds a record for each disposable installer trial.
   Run installer trials only on disposable GitHub-hosted runners.
-  `runner_facts.py` translates the job environment into typed facts for
-  `policy.py`. The same policy checks the package and digest mappings.
-  `artifacts.py` serializes the manifest and `release_api.py` parses it,
-  retaining the digest of the original content. `linux_installer.py` exercises
-  a Fedora RPM upgrade and removal and verifies a sandboxed terminal on the
-  hosted VM. `macos_installer.py` checks PKG receipts, signing status and
-  removal. `windows_installer.py` checks x86-64 MSI upgrade, removal and
+  `runner_facts.py` translates the job environment into typed facts and
+  enforces the hosted-runner trial gate. `policy.py` checks package and digest
+  mappings. `artifacts.py` serializes the manifest and `release_api.py` parses
+  it, retaining the digest of the original content. `linux_installer.py`
+  exercises a Fedora RPM upgrade and removal and verifies a sandboxed terminal
+  on the hosted VM. `macos_installer.py` checks PKG receipts, signing status
+  and removal. `windows_installer.py` checks x86-64 MSI upgrade, removal and
   Authenticode status. `stage_conpty.py` sets aside the other architecture's
   ConPTY helpers before packaging. Windows Arm64 uses a portable ZIP smoke test
   pending #470. `qualification.py` checks five installer records and one
   portable record against the nine packages before the publication job can
   start. It checks paths, receipt identities and JSON structure.
   `qualification_policy.py` evaluates typed installer and portable evidence,
-  including upgrade, PTY and signing requirements.
+  including observed version order, PTY and signing requirements.
+- `native_types.py` defines injected `ProcessRunner`, `PackageMetadataPorts`
+  and `PackageArchitectureReader` ports. Its `NativeContext`, `NativePaths`,
+  `Runner` and `InstallerMetadata` values pass inputs to the adapters.
+  `native_packaging.py` stages the formats and reads package metadata.
+  `native_payload.py` verifies executable contents and snapshot placement.
+  `native_binary.py` reads executable architecture. `native_smoke.py` runs
+  package checks. `native_receipt.py` writes checked job records.
+  `native_cli.py` binds the command-line entry point in `native.py`.
+  `policy.py` defines the package matrix, ownership and retention rules. It
+  does not import these native adapters.
 - `native_architecture.py` translates CPU aliases. Each packaging adapter
   owns its build tree or installer labels.
 - `artifacts.py` reads the six downloaded jobs and writes the manifest.
   `release_api.py` converts upload digests to bare hexadecimal values and
-  passes author, marker and pre-release facts to `policy.py`. The policy checks
-  receipts, verifies ownership and selects older complete weeklies.
+  passes automation, marker and pre-release facts to `policy.py`. The policy
+  checks receipts, verifies ownership and selects older complete weeklies.
+  `reporting.py` supplies `report(message, summary)` to `publish.py` and
+  `retention.py` for their release decisions. Pagination stays in
+  `release_api.py`. The policy receives a flat release collection.
 - `publish.py <tag>` validates the full matrix, finds or creates
   the managed draft, uploads the assets and checks remote digests before
   publishing. Draft preparation and upload are internal steps. The

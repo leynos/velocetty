@@ -17,8 +17,8 @@ from native import (
     installer_architectures,
     run_command,
 )
-from policy import hosted_runner_policy, require
-from runner_facts import runner_facts
+from policy import require
+from runner_facts import hosted_runner_policy, runner_facts
 
 IMAGE = "quay.io/fedora/fedora:43"
 INSTALL_ROOT = Path("/opt/Hyper")
@@ -327,6 +327,7 @@ def qualify(
         _install_debian_trial(deb, root / "Hyper", portable, ports)
     return {
         "upgraded_from": old,
+        "upgraded_to": new,
         "installed": True,
         "removed": True,
         "upgrade_succeeded": True,

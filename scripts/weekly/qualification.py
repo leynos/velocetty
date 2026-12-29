@@ -38,6 +38,7 @@ INSTALLER_RECEIPT_KEYS = COMMON_RECEIPT_KEYS | {
     "installed",
     "removed",
     "upgraded_from",
+    "upgraded_to",
     "upgrade_succeeded",
     "pty_smoke",
     "installer",
@@ -158,6 +159,28 @@ def _delivery_schema(receipt: TargetReceipt) -> dict[str, object]:
     return _object(receipt.data, keys, "qualification receipt")
 
 
+def installed_version_order(platform: str, version: str) -> tuple[int, ...]:
+    """Normalize observed installer versions without placing vendor syntax in policy.
+
+    Example: a weekly RPM suffix ending in 20261228 orders after 20261221.
+    """
+    if platform == "linux":
+        match = re.search(r"(?:^|[.~_-])(\d{8})$", version)
+        require(match is not None, "Invalid weekly RPM version")
+        value = match.group(1)
+        return int(value[:4]), int(value[4:6]), int(value[6:])
+    if platform == "windows":
+        require(
+            re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", version), "Invalid MSI version"
+        )
+        fields = [int(value) for value in version.split(".")[:3]]
+        return 2000 + fields[0], fields[1], fields[2]
+    require(platform == "macos", f"Unsupported installer platform: {platform}")
+    require(re.fullmatch(r"\d+\.\d+\.\d+", version), "Invalid bundle version")
+    fields = [int(value) for value in version.split(".")]
+    return 2000 + fields[0], fields[1], fields[2]
+
+
 def _parse_observations(receipt: TargetReceipt, label: str) -> TargetEvidence:
     """Translate the delivery-specific JSON schema into a typed observation."""
     data = _delivery_schema(receipt)
@@ -181,12 +204,19 @@ def _parse_observations(receipt: TargetReceipt, label: str) -> TargetEvidence:
             package_sha256=digest,
         )
     name, digest = _package_fields(data, "installer", label)
+    upgraded_from = _string(data["upgraded_from"], f"{label} upgraded_from")
+    upgraded_to = _string(data["upgraded_to"], f"{label} upgraded_to")
     return InstallerEvidence(
         platform=receipt.platform,
         arch=receipt.arch,
         delivery=receipt.delivery,
         previous_tag=previous,
-        upgraded_from=_string(data["upgraded_from"], f"{label} upgraded_from"),
+        upgraded_from=upgraded_from,
+        upgraded_to=upgraded_to,
+        version_order=(
+            installed_version_order(receipt.platform, upgraded_from),
+            installed_version_order(receipt.platform, upgraded_to),
+        ),
         installed=_boolean(data["installed"], f"{label} installation"),
         removed=_boolean(data["removed"], f"{label} removal"),
         upgrade_succeeded=_boolean(data["upgrade_succeeded"], f"{label} upgrade"),

@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from policy import delivery, names, package_suffix, previous_tag, require
+from policy import delivery, names, package_suffix, previous_tag, require, week
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,8 @@ class InstallerEvidence:
     delivery: str
     previous_tag: str
     upgraded_from: str
+    upgraded_to: str
+    version_order: tuple[tuple[int, ...], tuple[int, ...]]
     installed: bool
     removed: bool
     upgrade_succeeded: bool
@@ -64,9 +66,17 @@ def require_delivery(platform: str, arch: str, reported: str) -> None:
 
 
 def _check_installer(record: InstallerEvidence, label: str) -> tuple[str, str]:
-    """Preserve platform-specific version syntax while requiring an upgrade source."""
+    """Require a newer observed version and a changed installed identity."""
     require(record.delivery == "installer", f"Wrong delivery kind: {label}")
     require(bool(record.upgraded_from.strip()), f"Missing upgraded_from: {label}")
+    require(bool(record.upgraded_to.strip()), f"Missing upgraded_to: {label}")
+    previous, current = record.version_order
+    require(previous and current, f"Missing version order: {label}")
+    require(current > previous, f"Installed version is not newer: {label}")
+    require(
+        record.upgraded_to != record.upgraded_from,
+        f"Installed identity did not change: {label}",
+    )
     require(record.installed is True, f"Qualification failed: {label} installation")
     require(record.removed is True, f"Qualification failed: {label} removal")
     require(record.upgrade_succeeded is True, f"Qualification failed: {label} upgrade")
@@ -103,6 +113,17 @@ def validate_target(
     require(bool(record.disclosure.strip()), f"Missing signature disclosure: {label}")
     if isinstance(record, InstallerEvidence):
         name, digest = _check_installer(record, label)
+        previous, current = record.version_order
+        previous_week = week(record.previous_tag)
+        require(
+            previous == (previous_week.year, previous_week.month, previous_week.day),
+            f"Previous installed version differs from tag: {label}",
+        )
+        expected = week(tag)
+        require(
+            current == (expected.year, expected.month, expected.day),
+            f"Current installed version differs from tag: {label}",
+        )
     else:
         name, digest = _check_portable(record, label)
     require(

@@ -49,8 +49,8 @@ class FakeReleases:
         self.interrupt = False
         self.manifests = {item.identity: checksum_content(item) for item in items}
 
-    def pages(self):
-        return [self.items[::2], self.items[1::2]]
+    def releases(self):
+        return [*self.items[::2], *self.items[1::2]]
 
     def checksum_manifest(self, identity):
         return parse_manifest(self.manifests[identity])
@@ -300,6 +300,25 @@ class Publication(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertFalse(owned(release_record({**payload, field: value})))
 
+    def test_github_pagination_is_flattened_before_policy(self):
+        def row(item):
+            return {
+                "id": item.identity,
+                "tag_name": item.tag,
+                "target_commitish": item.commit,
+                "draft": not item.published,
+                "prerelease": True,
+                "author": {"login": "github-actions[bot]"},
+                "body": MARKER + "\nnotes",
+                "assets": [],
+            }
+
+        run = Mock(return_value=json.dumps([[row(release(0))], [row(release(1))]]))
+        items = Github(run).releases()
+        self.assertEqual([item.tag for item in items], [release(0).tag, release(1).tag])
+        self.assertTrue(all(item.ownership.automated for item in items))
+        self.assertEqual(len(items), 2)
+
 
 class Retention(unittest.TestCase):
     def setUp(self):
@@ -326,10 +345,10 @@ class Retention(unittest.TestCase):
         self.assertEqual(self.api.changes, [])
 
     def test_competing_retry_does_not_delete_replaced_release(self):
-        first = self.api.pages()
+        first = self.api.releases()
         self.api.items[-1] = replace(release(6), identity=100)
         self.api.manifests[100] = self.api.manifests[release(6).identity]
-        self.api.pages = Mock(side_effect=[first, self.api.pages()])
+        self.api.releases = Mock(side_effect=[first, self.api.releases()])
         with self.assertRaisesRegex(ValueError, "Candidate changed.*" + release(6).tag):
             cleanup(self.api, TAG)
         self.assertEqual(self.api.changes, [])

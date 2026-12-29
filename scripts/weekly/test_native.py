@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import native
 import native_payload
+from artifacts import digest, read_receipt
 from macos_installer import pkg_architectures
 from test_policy import SHA, TAG
 
@@ -94,6 +95,46 @@ class LinuxStaging(unittest.TestCase):
                     self.assertEqual(binary.read(), expected.encode())
                 smoke.assert_any_call(archive.resolve(), app)
                 smoke.assert_any_call(base.with_suffix(".rpm").resolve(), app)
+                receipt = paths.weekly / f"linux-{arch}.json"
+                self.assertTrue(receipt.is_file())
+                records = read_receipt(receipt)
+                self.assertEqual(
+                    {item.name for item in records},
+                    {archive.name, base.with_suffix(".rpm").name},
+                )
+                self.assertEqual(len(records), 2)
+                for item in records:
+                    self.assertEqual(item.commit, SHA)
+                    self.assertEqual(item.checksum, digest(paths.weekly / item.name))
+                    self.assertTrue(item.smoke)
+
+    def test_smoke_staged_binds_the_actual_job_and_file_contents(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            job = context(root, "linux", "x86_64", lambda *_a, **_k: None)
+            job = native.NativeContext(
+                job.system,
+                job.arch,
+                native.Runner("b" * 40, job.arch),
+                job.paths,
+                job.process,
+            )
+            files = (root / "first.rpm", root / "second.tar.gz")
+            for path in files:
+                path.write_bytes(path.name.encode())
+            with patch.object(native, "smoke") as smoke:
+                records = native.smoke_staged(files, job)
+            self.assertEqual(
+                [call.args for call in smoke.call_args_list],
+                [(path, job) for path in files],
+            )
+            self.assertEqual(
+                [item.name for item in records], [path.name for path in files]
+            )
+            for item, path in zip(records, files, strict=True):
+                self.assertEqual(item.commit, "b" * 40)
+                self.assertEqual(item.checksum, digest(path))
+                self.assertTrue(item.smoke)
 
     def test_receipt_is_not_written_when_any_staged_smoke_fails(self):
         with TemporaryDirectory() as folder:

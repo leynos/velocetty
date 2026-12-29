@@ -92,8 +92,8 @@ def check_tag_if_present(
 
 
 def find(api: ReleaseReader, tag: str) -> WeeklyRelease | None:
-    """Reject ambiguous ownership across pages, including duplicate drafts."""
-    matches = [r for page in api.pages() for r in page if r.tag == tag]
+    """Reject ambiguous ownership across releases, including duplicate drafts."""
+    matches = [r for r in api.releases() if r.tag == tag]
     require(len(matches) <= 1, f"Multiple releases share the tag: {tag}")
     return next(iter(matches), None)
 

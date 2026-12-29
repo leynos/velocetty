@@ -173,13 +173,13 @@ class PublicationRecovery(unittest.TestCase):
 
     def test_read_outage_during_recovery_never_triggers_blind_write(self):
         def outage(*_args):
-            self.api.pages = Mock(side_effect=CalledProcessError(1, "gh"))
+            self.api.releases = Mock(side_effect=CalledProcessError(1, "gh"))
             raise CalledProcessError(1, "gh")
 
         self.api.target = Github(outage).target
         with self.assertRaises(CalledProcessError):
             self.publish()
-        self.api.pages.assert_called_once_with()
+        self.api.releases.assert_called_once_with()
         self.assertTrue(self.api.items[0].published)
         self.assertEqual(len(self.api.changes), 3)
         self.assertIn("tag lookup unavailable", self.lines[-1])

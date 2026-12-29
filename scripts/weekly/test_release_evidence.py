@@ -48,7 +48,7 @@ class ReleaseEvidence(unittest.TestCase):
         self.assertEqual(find(reader, TAG), release(0))
         snapshot = verified_releases(reader, TAG)
         self.assertEqual(snapshot.tag, TAG)
-        self.assertEqual(retention(snapshot.pages, TAG), [legacy, release(7)])
+        self.assertEqual(retention(snapshot.releases, TAG), [legacy, release(7)])
         self.assertEqual(self.api.changes, [])
 
     def test_moved_protected_week_blocks_all_removals(self):
@@ -92,7 +92,7 @@ class ReleaseEvidence(unittest.TestCase):
         duplicate = replace(latest, assets=(*latest.assets, repeated))
         self.api.items[0] = duplicate
         self.assertFalse(complete(duplicate))
-        self.assertEqual(retention(self.api.pages(), TAG), [])
+        self.assertEqual(retention(self.api.releases(), TAG), [])
         with self.assertRaisesRegex(ValueError, "duplicate") as raised:
             verify_assets(duplicate, dict(latest.assets))
         self.assertIn(repeated[0], str(raised.exception))

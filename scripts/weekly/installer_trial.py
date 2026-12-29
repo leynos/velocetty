@@ -15,13 +15,12 @@ from artifacts import digest
 from native import NativeContext, NativePaths, ProcessRunner, Runner
 from policy import (
     delivery,
-    hosted_runner_policy,
     names,
     package_suffix,
     previous_tag,
     require,
 )
-from runner_facts import runner_facts
+from runner_facts import hosted_runner_policy, runner_facts
 
 PlatformTrial = Callable[[Path, Path, str], dict[str, object]]
 PortableSmoke = Callable[[Path, NativeContext], None]

@@ -1,15 +1,13 @@
 """Verify the complete weekly package set and select managed retention candidates."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
-from itertools import chain, product
+from itertools import product
 
 FORMATS = {"linux": ("tar.gz", "rpm"), "windows": ("msi", "zip"), "macos": ("pkg",)}
 ARCHES = ("x86_64", "aarch64")
-HOST_SYSTEMS = {"linux": "Linux", "macos": "Darwin", "windows": "Windows"}
-RUNNER_SYSTEMS = {"linux": "Linux", "macos": "macOS", "windows": "Windows"}
 
 
 def require(condition, message: str) -> None:
@@ -36,37 +34,6 @@ def desktop_version(tag: str) -> str:
     day = week(tag)
     require(2000 <= day.year < 2100, "Outside the weekly installer version range")
     return f"{day.year - 2000}.{day.month}.{day.day}"
-
-
-@dataclass(frozen=True)
-class RunnerFacts:
-    """Independent claims required to permit an installer trial."""
-
-    actions: bool
-    hosted: bool
-    runner_os: str
-    install_trial_enabled: bool
-    ci: bool
-    run_identity_present: bool
-    host_system: str
-    uid: int | None
-
-
-def hosted_runner_policy(system: str, facts: RunnerFacts) -> None:
-    """Reject a mismatched host, incomplete job identity or privileged Linux run."""
-    require(system in HOST_SYSTEMS, f"Unsupported installer platform: {system}")
-    require(facts.host_system == HOST_SYSTEMS[system], "Wrong host operating system")
-    require(facts.actions, "Requires GitHub Actions")
-    require(facts.hosted, "Requires a disposable GitHub-hosted VM")
-    require(facts.runner_os == RUNNER_SYSTEMS[system], "Wrong operating system")
-    require(facts.install_trial_enabled, "Installer trial not enabled")
-    require(facts.ci, "Requires a CI runner")
-    require(facts.run_identity_present, "Missing hosted-runner identity")
-    if system == "linux":
-        require(
-            facts.uid is not None and facts.uid != 0,
-            "The sandbox qualification must run as an ordinary user",
-        )
 
 
 def delivery(platform: str, arch: str) -> str:
@@ -162,7 +129,7 @@ def manifest(
 class ReleaseOwnership:
     """Evidence needed to distinguish automation from a manual weekly release."""
 
-    author: str
+    automated: bool
     marker_present: bool
     prerelease: bool
 
@@ -181,11 +148,7 @@ class WeeklyRelease:
 
 def owned(release: WeeklyRelease) -> bool:
     facts = release.ownership
-    return (
-        facts.author == "github-actions[bot]"
-        and facts.marker_present
-        and facts.prerelease
-    )
+    return facts.automated and facts.marker_present and facts.prerelease
 
 
 def managed(release: WeeklyRelease) -> bool:
@@ -259,10 +222,10 @@ def verify_complete(release: WeeklyRelease, sums: ChecksumManifest):
     )
 
 
-def managed_weeks(pages: Sequence[Sequence[WeeklyRelease]]) -> dict[str, WeeklyRelease]:
-    """Coalesce repeated page entries without conflating distinct releases."""
+def managed_weeks(releases: Iterable[WeeklyRelease]) -> dict[str, WeeklyRelease]:
+    """Coalesce repeated entries without conflating distinct releases."""
     by_tag = {}
-    for release in chain.from_iterable(pages):
+    for release in releases:
         if not managed(release):
             continue
         if by_tag.setdefault(release.tag, release) != release:
@@ -271,12 +234,12 @@ def managed_weeks(pages: Sequence[Sequence[WeeklyRelease]]) -> dict[str, WeeklyR
 
 
 def retention(
-    pages: Sequence[Sequence[WeeklyRelease]], verified_tag: str | None
+    releases: Iterable[WeeklyRelease], verified_tag: str | None
 ) -> list[WeeklyRelease]:
     """Only the newest verified week can initiate pruning of older complete weeks."""
     if verified_tag is None:
         return []
-    by_tag = managed_weeks(pages)
+    by_tag = managed_weeks(releases)
     if max(by_tag, default=None) != verified_tag:
         return []
     ordered = [

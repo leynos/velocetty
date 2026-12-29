@@ -13,8 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from native import architecture
-from policy import hosted_runner_policy
-from runner_facts import runner_facts
+from runner_facts import hosted_runner_policy, runner_facts
 
 EXECUTABLE_NAME = "Hyper.exe"
 INSTALL_TIMEOUT = 600
@@ -293,7 +292,7 @@ def _remove_installed_products(
             )
 
 
-def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, Path]:
+def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, str, Path]:
     with tempfile.TemporaryDirectory(prefix="velocetty-weekly-msi-") as temporary:
         log_dir = Path(temporary)
         try:
@@ -325,7 +324,7 @@ def _run_upgrade(packages: PackagePair, runner: Runner) -> tuple[str, Path]:
                 check=True,
                 timeout=INSTALL_TIMEOUT,
             )
-            return upgraded_from, executable
+            return upgraded_from, version, executable
         finally:
             print("MSI trial: clean up", file=sys.stderr, flush=True)
             _remove_installed_products(
@@ -378,11 +377,12 @@ def qualify(
         raise RuntimeError(
             "Disposable runner already has a related Hyper MSI installed"
         )
-    upgraded_from, executable = _run_upgrade(packages, runner)
+    upgraded_from, upgraded_to, executable = _run_upgrade(packages, runner)
     print("MSI trial: verify removal", file=sys.stderr, flush=True)
     _verify_removed(packages, runner, executable)
     return {
         "upgraded_from": upgraded_from,
+        "upgraded_to": upgraded_to,
         "installed": True,
         "removed": True,
         "upgrade_succeeded": True,

@@ -4,7 +4,6 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from itertools import chain
 from pathlib import Path
 
 from policy import (
@@ -23,25 +22,23 @@ from reporting import report
 @dataclass(frozen=True)
 class VerifiedReleases:
     tag: str
-    pages: tuple[tuple[WeeklyRelease, ...], ...]
+    releases: tuple[WeeklyRelease, ...]
 
 
 def verified_releases(api: ReleaseReader, tag: str) -> VerifiedReleases:
     """Cleanup-only dispatch must independently confirm the selected published week."""
-    pages = tuple(tuple(page) for page in api.pages())
-    matches = [r for r in chain.from_iterable(pages) if r.tag == tag]
+    releases = tuple(api.releases())
+    matches = [r for r in releases if r.tag == tag]
     require(
         len(matches) == 1 and managed(matches[0]), f"Publication not confirmed: {tag}"
     )
     # The selected release must pass even when its manifest is incomplete.
     counted = {matches[0]}
-    counted.update(
-        item for item in chain.from_iterable(pages) if managed(item) and complete(item)
-    )
+    counted.update(item for item in releases if managed(item) and complete(item))
     for item in sorted(counted, key=lambda release: release.tag):
         verify_complete(item, api.checksum_manifest(item.identity))
         require(api.target(item.tag) == item.commit, f"Moved weekly tag: {item.tag}")
-    return VerifiedReleases(tag, pages)
+    return VerifiedReleases(tag, releases)
 
 
 def remove(
@@ -52,10 +49,10 @@ def remove(
     The weekly-publication concurrency group serializes workflow runs.
     A re-read cannot prevent a concurrent external edit.
     """
-    pages = verified_releases(api, latest).pages
-    matches = [r for r in chain.from_iterable(pages) if r.tag == old.tag]
+    releases = verified_releases(api, latest).releases
+    matches = [r for r in releases if r.tag == old.tag]
     require(matches == [old], f"Candidate changed: {old.tag}")
-    require(old in retention(pages, latest), f"Retention changed: {old.tag}")
+    require(old in retention(releases, latest), f"Retention changed: {old.tag}")
     require(api.target(old.tag) == old.commit, f"Moved weekly tag: {old.tag}")
     # A release can disappear before its tag. Preserve evidence for a
     # maintainer even when the runner is interrupted between these writes.
@@ -84,8 +81,8 @@ def cleanup(
         decisions.append(message)
         notify(message)
 
-    candidates = retention(snapshot.pages, snapshot.tag)
-    for release in chain.from_iterable(snapshot.pages):
+    candidates = retention(snapshot.releases, snapshot.tag)
+    for release in snapshot.releases:
         if release not in candidates:
             record(f"{release.tag}: {preservation_reason(release, snapshot.tag)}")
     for old in candidates:

@@ -14,8 +14,8 @@ from native import (
     command_output,
     run_command,
 )
-from policy import desktop_version, hosted_runner_policy, previous_tag, require
-from runner_facts import runner_facts
+from policy import desktop_version, previous_tag, require
+from runner_facts import hosted_runner_policy, runner_facts
 
 APP = Path("/Applications/Hyper.app")
 RECEIPT = "co.zeit.hyper"
@@ -170,6 +170,7 @@ def qualify(
     require(not _has_receipt(ports), "Receipt retained")
     return {
         "upgraded_from": old,
+        "upgraded_to": new,
         "installed": True,
         "removed": True,
         "upgrade_succeeded": True,

@@ -139,6 +139,7 @@ class InstallerBoundaryTests(unittest.TestCase):
                 self.assertEqual(arch, "x86_64")
                 return {
                     "upgraded_from": "26.12.21",
+                    "upgraded_to": "26.12.28",
                     "installed": True,
                     "removed": True,
                     "upgrade_succeeded": True,

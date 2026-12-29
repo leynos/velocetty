@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 from datetime import date, timedelta
 from hashlib import sha256
-from itertools import combinations
+from itertools import chain, combinations
 
 from native_architecture import ARCHITECTURE_ALIASES, canonical_architecture
 from policy import (
@@ -13,11 +13,9 @@ from policy import (
     FORMATS,
     Package,
     ReleaseOwnership,
-    RunnerFacts,
     WeeklyRelease,
     delivery,
     expected_packages,
-    hosted_runner_policy,
     legacy_expected_packages,
     manifest,
     names,
@@ -27,7 +25,7 @@ from policy import (
     retention,
     week,
 )
-from runner_facts import runner_facts
+from runner_facts import RunnerFacts, hosted_runner_policy, runner_facts
 
 TAG = "weekly-2026-12-21"
 SHA = "a" * 40
@@ -49,7 +47,7 @@ def release(index: int, legacy: bool = False) -> WeeklyRelease:
         tag,
         SHA,
         True,
-        ReleaseOwnership("github-actions[bot]", True, True),
+        ReleaseOwnership(True, True, True),
         assets,
     )
 
@@ -120,7 +118,7 @@ class Policy(unittest.TestCase):
         item = release(0)
         self.assertTrue(owned(item))
         for change in [
-            {"author": "manual"},
+            {"automated": False},
             {"marker_present": False},
             {"prerelease": False},
         ]:
@@ -230,7 +228,7 @@ class Policy(unittest.TestCase):
                 for i, change in enumerate(
                     (
                         {"published": False},
-                        {"ownership": ReleaseOwnership("manual", True, True)},
+                        {"ownership": ReleaseOwnership(False, True, True)},
                         {"tag": TAG + "-manual"},
                         {"assets": ()},
                     )
@@ -238,19 +236,23 @@ class Policy(unittest.TestCase):
             ]
             for _ in range(12):
                 pages = self.shuffled_pages(items + protected, rng)
-                self.assertEqual(retention(pages, TAG), items[6:])
-                self.assertEqual(retention(pages, None), [])
-                self.assertEqual(retention(pages, release(1).tag), [])
+                self.assertEqual(retention(chain.from_iterable(pages), TAG), items[6:])
+                self.assertEqual(retention(chain.from_iterable(pages), None), [])
+                self.assertEqual(
+                    retention(chain.from_iterable(pages), release(1).tag), []
+                )
             if size > 6:
                 survivors = items[:6] + items[7:]
-                self.assertEqual(retention([survivors, survivors], TAG), survivors[6:])
+                self.assertEqual(
+                    retention([*survivors, *survivors], TAG), survivors[6:]
+                )
 
     def test_incomplete_week_does_not_displace_a_complete_one(self):
         items = [release(i) for i in range(7)]
         items[2] = replace(items[2], assets=())
-        self.assertEqual(retention([items], TAG), [])
+        self.assertEqual(retention(items, TAG), [])
 
     def test_incomplete_newer_week_blocks_cleanup_from_older_retry(self):
         items = [release(i) for i in range(8)]
         items[0] = replace(items[0], assets=())
-        self.assertEqual(retention([items], items[1].tag), [])
+        self.assertEqual(retention(items, items[1].tag), [])

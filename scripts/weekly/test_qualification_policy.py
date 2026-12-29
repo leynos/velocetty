@@ -13,6 +13,8 @@ INSTALLER = InstallerEvidence(
     delivery="installer",
     previous_tag="weekly-2026-12-21",
     upgraded_from="4.0.0~weekly.20261221",
+    upgraded_to="4.0.0~weekly.20261228",
+    version_order=((2026, 12, 21), (2026, 12, 28)),
     installed=True,
     removed=True,
     upgrade_succeeded=True,
@@ -78,6 +80,18 @@ class QualificationPolicy(unittest.TestCase):
                     validate_target(TAG, observation, DIGEST)
         with self.assertRaisesRegex(ValueError, "upgraded_from"):
             validate_target(TAG, replace(INSTALLER, upgraded_from=" "), DIGEST)
+
+    def test_installed_upgrade_requires_newer_version_and_changed_identity(self):
+        for changes, expected in (
+            ({"version_order": ((2026, 12, 28), (2026, 12, 21))}, "not newer"),
+            ({"version_order": ((2026, 12, 21), (2026, 12, 21))}, "not newer"),
+            ({"upgraded_to": INSTALLER.upgraded_from}, "identity did not change"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(ValueError, expected),
+            ):
+                validate_target(TAG, replace(INSTALLER, **changes), DIGEST)
 
     def test_package_identity_and_bare_lowercase_digest_are_both_required(self):
         for record in (INSTALLER, PORTABLE):

@@ -89,7 +89,7 @@ def exact_tag_target(raw: str, tag: str) -> str | None:
 class ReleaseReader(Protocol):
     """Inspect releases, manifests and tags without publication privileges."""
 
-    def pages(self) -> list[list[WeeklyRelease]]: ...
+    def releases(self) -> list[WeeklyRelease]: ...
     def checksum_manifest(self, identity: int) -> ChecksumManifest: ...
     def tag_exists(self, tag: str) -> bool: ...
     def target(self, tag: str) -> str:
@@ -127,7 +127,7 @@ def release_record(row: dict) -> WeeklyRelease:
         )
     )
     ownership = ReleaseOwnership(
-        (row.get("author") or {}).get("login") or "",
+        (row.get("author") or {}).get("login") == "github-actions[bot]",
         (row.get("body") or "").startswith(MARKER + "\n"),
         row["prerelease"] is True,
     )
@@ -152,11 +152,11 @@ class Github:
     def __init__(self, run: Callable[..., str] = run_cli):
         self.run = run
 
-    def pages(self):
+    def releases(self):
         raw = self.run(
             "api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"
         )
-        return [[release_record(row) for row in page] for page in json.loads(raw)]
+        return [release_record(row) for page in json.loads(raw) for row in page]
 
     def checksum_manifest(self, identity):
         assets = json.loads(

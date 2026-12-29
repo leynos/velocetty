@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from policy import ARCHES, FORMATS, Package, names
-from qualification import main, validate_qualification
+from qualification import installed_version_order, main, validate_qualification
 from qualification_policy import PortableEvidence
 
 TAG = "weekly-2026-12-28"
@@ -54,45 +54,46 @@ class Qualification(unittest.TestCase):
                     for item in package_records
                     if item["name"].endswith(self._extension(platform, arch))
                 )
-                record = {
-                    "tag": TAG,
-                    "commit": COMMIT,
-                    "platform": platform,
-                    "arch": arch,
-                    "previous_tag": PREVIOUS_TAG,
-                    "signature": {
-                        "state": "unsigned",
-                        "disclosure": "Unsigned in qualification.",
-                    },
-                }
-                if platform == "windows" and arch == "aarch64":
-                    record.update(
-                        delivery="portable",
-                        extracted=True,
-                        cleaned_up=True,
-                        launch_succeeded=True,
-                        pty_smoke=True,
-                        package={
-                            "name": installer["name"],
-                            "sha256": installer["checksum"],
-                        },
-                    )
-                else:
-                    record.update(
-                        delivery="installer",
-                        installed=True,
-                        removed=True,
-                        upgraded_from="4.0.0-weekly-20261221",
-                        upgrade_succeeded=True,
-                        pty_smoke=True,
-                        installer={
-                            "name": installer["name"],
-                            "sha256": installer["checksum"],
-                        },
-                    )
+                record = self._fixture_record(platform, arch, installer)
                 records[receipt_name] = record
                 self._write_evidence(receipt_name, record)
         return records
+
+    @staticmethod
+    def _fixture_record(platform, arch, installer):
+        package = {"name": installer["name"], "sha256": installer["checksum"]}
+        common = {
+            "tag": TAG,
+            "commit": COMMIT,
+            "platform": platform,
+            "arch": arch,
+            "previous_tag": PREVIOUS_TAG,
+            "signature": {
+                "state": "unsigned",
+                "disclosure": "Unsigned in qualification.",
+            },
+            "pty_smoke": True,
+        }
+        if platform == "windows" and arch == "aarch64":
+            return {
+                **common,
+                "delivery": "portable",
+                "extracted": True,
+                "cleaned_up": True,
+                "launch_succeeded": True,
+                "package": package,
+            }
+        suffix = "4.0.0-weekly-202612" if platform == "linux" else "26.12."
+        return {
+            **common,
+            "delivery": "installer",
+            "installed": True,
+            "removed": True,
+            "upgraded_from": suffix + "21",
+            "upgraded_to": suffix + "28",
+            "upgrade_succeeded": True,
+            "installer": package,
+        }
 
     @staticmethod
     def _extension(platform, arch):
@@ -241,6 +242,32 @@ class Qualification(unittest.TestCase):
         self._replace_record(filename, upgraded_from="   ")
         with self.assertRaisesRegex(ValueError, "upgraded_from"):
             self._validate()
+
+    def test_observed_current_version_must_be_newer(self):
+        filename = "linux-aarch64.json"
+        self._replace_record(filename, upgraded_to="4.0.0-weekly-20261214")
+        with self.assertRaisesRegex(ValueError, "not newer"):
+            self._validate()
+        self._write_evidence(filename, self.records[filename])
+        self._replace_record(filename, upgraded_to="4.0.0-weekly-20270104")
+        with self.assertRaisesRegex(ValueError, "Current installed version differs"):
+            self._validate()
+        self._write_evidence(filename, self.records[filename])
+        self._replace_record(filename, upgraded_to="4.0.0-weekly-20261221")
+        with self.assertRaisesRegex(ValueError, "not newer"):
+            self._validate()
+
+    def test_installed_version_order_parses_each_native_format(self):
+        for platform, old, current in (
+            ("linux", "4.0.0~weekly.20261221", "4.0.0~weekly.20261228"),
+            ("macos", "26.12.21", "26.12.28"),
+            ("windows", "26.12.21.0", "26.12.28.1"),
+        ):
+            with self.subTest(platform=platform):
+                self.assertEqual(installed_version_order(platform, old), (2026, 12, 21))
+                self.assertEqual(
+                    installed_version_order(platform, current), (2026, 12, 28)
+                )
 
     def test_install_remove_upgrade_and_pty_results_must_be_true_booleans(self):
         filename = "linux-x86_64.json"
