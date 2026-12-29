@@ -5,6 +5,8 @@
  * - Construct the context-key service, the four driven adapters, the
  *   dispatcher, and the keybinding binder, in the one order their dependencies
  *   allow.
+ * - Register caller-supplied command definitions and handlers in the injected
+ *   registry before those adapters are created.
  * - Adapt the `DispatcherLogger` port to `console`, gating debug output behind
  *   the `?debug=1` query parameter so a shipped renderer is quiet.
  *
@@ -18,16 +20,17 @@
  * - `lib/index.tsx` calls `composeRendererDispatcher` inside `mountApp`.
  *
  * Related modules:
+ * - `../command-registry.ts` supplies the registry port.
  * - `./dispatcher.ts`, `./ports.ts`, `./adapters/`, `./inbound/keybinding.ts`.
  */
-import type {CommandId} from '@shared/types/commands';
+import type {CommandDefinition, CommandId} from '@shared/types/commands';
 import type {JsonObject} from '@shared/types/json';
 import {createContextKeyService} from '../context-key-service';
-import {get, getCommandHandler, getRegisteredKeys, validateArgs, validateResult} from '../command-registry';
 import type {HyperDispatch} from '../../typings/hyper';
+import type {RendererCommandHandler} from '../command-registry-handlers';
 import {createContextKeyEnablement} from './adapters/context-key-enablement';
 import {createReduxExecutionGate} from './adapters/redux-execution-gate';
-import {createRegistryCatalogue} from './adapters/registry-catalogue';
+import {createRegistryCatalogue, type CommandRegistrySource} from './adapters/registry-catalogue';
 import {createRendererExecutor, type RendererExecutionContext} from './adapters/renderer-executor';
 import {
   createSettingsSurfaceCatalogue,
@@ -42,6 +45,10 @@ import type {DispatcherLogger} from './ports';
 
 /** Everything the renderer must supply. */
 export interface RendererDispatcherDependencies {
+  /** The registry used to register, resolve, validate and execute commands. */
+  readonly registry: RendererCommandRegistry;
+  /** Commands contributed by this composition root before the dispatcher is built. */
+  readonly commandRegistrations: readonly RendererCommandRegistration[];
   readonly dispatch: HyperDispatch;
   /** Emits a host command on the existing fire-and-forget channel. */
   readonly emitHostCommand: (id: CommandId) => void;
@@ -53,6 +60,17 @@ export interface RendererDispatcherDependencies {
   readonly isDebugEnabled?: () => boolean;
   /** The settings surface the dispatcher must respect; absent means none. */
   readonly settingsSurface?: SettingsSurfaceController;
+}
+
+export interface RendererCommandRegistry extends CommandRegistrySource {
+  readonly register: (definition: CommandDefinition, handler?: RendererCommandHandler) => void;
+  readonly getCommandHandler: (id: CommandId | string) => RendererCommandHandler | undefined;
+  readonly getRegisteredKeys: () => Promise<Record<string, string>>;
+}
+
+export interface RendererCommandRegistration {
+  readonly definition: CommandDefinition;
+  readonly handler?: RendererCommandHandler;
 }
 
 /** What the composition exposes to the application. */
@@ -89,6 +107,9 @@ const createConsoleLogger = (isDebugEnabled: () => boolean): DispatcherLogger =>
  * the catalogue reads it on every invocation, and the binder is the only writer.
  */
 export const composeRendererDispatcher = (dependencies: RendererDispatcherDependencies): RendererDispatcherBundle => {
+  dependencies.commandRegistrations.forEach(({definition, handler}) =>
+    dependencies.registry.register(definition, handler)
+  );
   const logger = dependencies.logger ?? createConsoleLogger(dependencies.isDebugEnabled ?? isDebugRequested);
   // Named so the mutable holder states its own contract rather than relying on
   // an anonymous object type.
@@ -97,7 +118,7 @@ export const composeRendererDispatcher = (dependencies: RendererDispatcherDepend
   const settingsSurface = dependencies.settingsSurface ?? NO_SETTINGS_SURFACE;
   const catalogue = createSettingsSurfaceCatalogue(
     createRegistryCatalogue({
-      registry: {get, validateArgs, validateResult},
+      registry: dependencies.registry,
       getBoundKeymapCommandIds: () => snapshot.boundCommandIds
     }),
     settingsSurface
@@ -107,7 +128,7 @@ export const composeRendererDispatcher = (dependencies: RendererDispatcherDepend
   const gate = createReduxExecutionGate(dependencies.dispatch);
   const executor = createSettingsSurfaceExecutor(
     createRendererExecutor({
-      getHandler: getCommandHandler,
+      getHandler: dependencies.registry.getCommandHandler,
       dispatch: dependencies.dispatch,
       emitHostCommand: dependencies.emitHostCommand
     }),
@@ -124,7 +145,7 @@ export const composeRendererDispatcher = (dependencies: RendererDispatcherDepend
 
   const keybindings = createKeybindingBinder({
     dispatcher,
-    keymap: {getRegisteredKeys},
+    keymap: {getRegisteredKeys: dependencies.registry.getRegisteredKeys},
     getMousetrap: dependencies.getMousetrap,
     logger,
     onSnapshot: (boundCommandIds) => {

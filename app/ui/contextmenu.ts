@@ -1,4 +1,8 @@
-/** @file Builds context menu templates for terminal selections. */
+/**
+ * @file Build context menus for terminal selections and captured link targets.
+ * Link menus use the captured `LinkTarget`, not the live selection, and
+ * `link-context-menu.ts` constructs their open and copy actions.
+ */
 import type {MenuItemConstructorOptions} from 'electron';
 import type {LinkMenuCommand, LinkTarget} from '@shared/types/links';
 

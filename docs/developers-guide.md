@@ -680,13 +680,19 @@ terminal receives a fresh handler on remount.
 In `app/ui/window.ts`, `terminalLinks` from `app/utils/terminal-links.ts` binds
 the `open external` listener. It calls `webUrl` in `app/utils/web-url.ts` to
 allow only canonical HTTP and HTTPS destinations without control characters.
-The window denies every renderer popup. Diagnostics use fixed categories and
-omit destinations and error text.
+The window denies every renderer popup. `terminalDrop` from
+`app/utils/terminal-drop.ts` owns `will-navigate` file and web URL forwarding
+to session input. Keeping the navigation path separate prevents the browser
+handoff and popup policy from acquiring the unrelated file-drop dependency.
+Diagnostics use fixed categories and omit destinations and error text.
 
 The renderer sends `open context menu` to the main window listener with
 `{selection, link?}` from `MainEvents`. For a link action the main process emits
 `invoke link command` with a `LinkMenuCommand` from `RendererEvents`. The
-renderer forwards the command to its dispatcher.
+renderer forwards the command to its dispatcher. `lib/index.tsx` supplies the
+registry and link command registrations to `composeRendererDispatcher`; the
+composition uses that injected registry for registration, lookup, validation
+and execution.
 
 The renderer captures a `LinkTarget` from `shared/src/types/links.ts`. The
 `anchorLinkTarget` adapter in `lib/utils/dom-link.ts` reads rendered text. The
@@ -698,10 +704,12 @@ captured target. `createLinkCommandHandlers` in `lib/commands/links.ts` accepts
 `{url: string}` for `link.open` and `link.copyUrl`, and `{text: string}` for
 `link.copyText`. Notifications retain these actions while Settings is active.
 
-Run
-`bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts`
-and the packaged `bun run test:e2e:fast` suite. The browser is replaced by a
-recorder in the Electron test.
+Run the focused link unit tests and the packaged `bun run test:e2e:fast` suite.
+The browser is replaced by a recorder in the Electron test.
+
+```sh
+bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts test/unit/terminal-drop.test.ts
+```
 
 ### Renderer anchor binding
 
@@ -712,7 +720,9 @@ disposer before unmounting so the next root receives each action only once. Its
 commands, `menu` and `subscribe` for menu requests and responses, and `notify`
 for failures. Primary clicks dispatch `link.open` with source `ui`. Context
 menus capture the target with `anchorLinkTarget` and pass it to `menu`.
-Commands received through the subscription use source `menu`.
+Commands received through the subscription use source `menu`. `Terms` passes
+its existing `isMac` value through `TermGroup` to each `Term`, so terminal link
+activation and macOS Control-click do not read process state directly.
 
 ## Internal module seams
 

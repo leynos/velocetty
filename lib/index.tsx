@@ -3,7 +3,9 @@
  *
  * Mounts the Redux store and the application container, then starts the
  * renderer bootstrap with the action groups it dispatches. Start-up order is
- * load-config, then transport and plugin wiring, then first render.
+ * load-config, then transport and plugin wiring, then first render. This
+ * composition root supplies the platform to anchor binding and the link
+ * command registrations to the dispatcher that consumes them.
  */
 import './v8-snapshot-util';
 import './tailwind.css';
@@ -38,7 +40,7 @@ import * as updaterActions from './actions/updater';
 import {startRendererApplication} from './bootstrap/renderer-bootstrap';
 import {composeRendererDispatcher} from './command-dispatch/compose';
 import {createLinkCommandHandlers, linkCommandDefinitions} from './commands/links';
-import {register} from './command-registry';
+import {rendererCommandRegistry} from './command-registry';
 import {CommandDispatcherProvider} from './command-dispatch/inbound/command-dispatcher-provider';
 import HyperContainer from './containers/hyper';
 import rpc from './rpc';
@@ -85,7 +87,7 @@ const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
   );
 };
 
-const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
+const startRenderer = (environment: OutputDiagnosticsEnvironment, platform: NodeJS.Platform) => {
   const writeDiagnostics = new OutputWriteDiagnostics({
     now: () => performance.now(),
     warn: (event) => console.warn('[terminal-output]', event)
@@ -129,12 +131,15 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
         open: (url) => transport.emit('open external', {url}),
         copy: (text) => transport.invoke('clipboard.writeText', text)
       });
-      for (const definition of linkCommandDefinitions) {
-        register(definition, handlers.get(definition.id));
-      }
+      const commandRegistrations = linkCommandDefinitions.map((definition) => ({
+        definition,
+        handler: handlers.get(definition.id)
+      }));
       // One dispatcher for the whole renderer: keybindings, UI controls, and
       // plugins all reach commands through this bundle.
       const bundle = composeRendererDispatcher({
+        registry: rendererCommandRegistry,
+        commandRegistrations,
         dispatch: store.dispatch,
         emitHostCommand: (id) => transport.emit('command', id),
         getMousetrap: memoiseMousetrap,
@@ -148,7 +153,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
 
       const disposeLinks = bindAnchorLinks({
         document,
-        isMac: process.platform === 'darwin',
+        isMac: platform === 'darwin',
         invoke: (command, source) =>
           bundle.dispatcher.invoke({id: asCommandId(command.id), args: command.args, source}, undefined, {
             triggerEvent: undefined
@@ -179,7 +184,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
         }
       };
     },
-    platform: process.platform,
+    platform,
     plugins,
     rpc,
     transport,
@@ -187,4 +192,4 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
     windowObject: globalThis
   });
 };
-startRenderer(process.env);
+startRenderer(process.env, process.platform);

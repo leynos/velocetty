@@ -1,4 +1,9 @@
-/** @file Container component managing multiple terminal groups and sessions. */
+/**
+ * @file Manage terminal groups and sessions in the renderer.
+ * `TermGroup` receives the existing `isMac` environment value from this
+ * container so terminals can route native link gestures without reading
+ * process state.
+ */
 
 import React from 'react';
 
@@ -108,6 +113,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
           const isActive = uid === this.props.activeRootGroup;
           const props = getTermGroupProps(uid, this.props, {
             termGroup,
+            isMac,
             terms: this.terms,
             activeSession: this.props.activeSession,
             sessions: this.props.sessions,

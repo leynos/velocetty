@@ -1,4 +1,9 @@
-/** @file Terminal renderer component and xterm integration. */
+/**
+ * @file Render one xterm terminal and route its native link gestures.
+ * Link activation and URL hit resolution use `web-link.ts`,
+ * `terminal-web-links.ts` and `xterm-link-hit.ts`; the caller supplies
+ * `isMac` so this component does not read process state.
+ */
 import React from 'react';
 
 import Color from 'color';
@@ -345,7 +350,7 @@ export default class Term extends React.PureComponent<
     const activate = createWebLinkHandler(
       () => this.props.webLinksActivationKey,
       this.openExternalLink,
-      process.platform === 'darwin'
+      this.props.isMac
     );
     const links = new TerminalWebLinks(activate);
     this.term.options.linkHandler = {activate};
@@ -642,7 +647,7 @@ export default class Term extends React.PureComponent<
   };
 
   onMouseDownCapture = (event: React.MouseEvent) => {
-    if (process.platform !== 'darwin') return;
+    if (!this.props.isMac) return;
     if (event.button !== 0 || !event.ctrlKey) return;
     if (this.term.modes.mouseTrackingMode !== 'none') return;
     // Let Chromium deliver the native contextmenu while keeping xterm's selection intact.

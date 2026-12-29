@@ -292,6 +292,7 @@ export type TermGroupOwnProps = {
   fontSmoothing?: string;
   isActiveRootGroup: boolean;
   isSettingsSurfaceActive?: boolean;
+  isMac: boolean;
   parentProps: TermsProps;
   ref_: (uid: string, term: Term | null) => void;
   termGroup: ITermGroup;
@@ -424,6 +425,7 @@ export type TermProps = {
   webGLRenderer: boolean;
   webGLRendererMaxContexts: number;
   webLinksActivationKey: 'ctrl' | 'alt' | 'meta' | 'shift' | '';
+  isMac: boolean;
   windowsPty?: IWindowsPty;
   isActiveRootGroup: boolean;
   ref_: (uid: string, term: Term | null) => void;

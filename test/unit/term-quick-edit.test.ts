@@ -22,7 +22,12 @@ type MouseDownCaptureEvent = Pick<React.MouseEvent, 'button' | 'ctrlKey' | 'nati
 type ContextMenuCaptureEvent = Pick<React.MouseEvent, 'nativeEvent' | 'preventDefault' | 'stopPropagation'>;
 
 type QuickEditTerm = {
-  props: {quickEdit: boolean; copyOnSelect: boolean; onContextMenu: (...args: TerminalMenuArgs) => void};
+  props: {
+    isMac: boolean;
+    quickEdit: boolean;
+    copyOnSelect: boolean;
+    onContextMenu: (...args: TerminalMenuArgs) => void;
+  };
   term: {
     hasSelection: () => boolean;
     getSelection: () => string;
@@ -104,9 +109,9 @@ const rightClick = (): QuickEditMouseEvent => ({
 });
 
 /** Builds a Term instance whose terminal reports `hasSelection`. */
-const buildQuickEditHarness = (termInstance: QuickEditTerm, hasSelection: boolean) => {
+const buildQuickEditHarness = (termInstance: QuickEditTerm, hasSelection: boolean, isMac = true) => {
   let selection = hasSelection ? 'selected text' : '';
-  termInstance.props = {quickEdit: true, copyOnSelect: false, onContextMenu: mock(() => {})};
+  termInstance.props = {isMac, quickEdit: true, copyOnSelect: false, onContextMenu: mock(() => {})};
   termInstance.term = {
     hasSelection: () => selection.length > 0,
     getSelection: () => selection,
@@ -189,15 +194,25 @@ for (const {scenario, options, shouldStop} of [
       const selectionBefore = pane.term.getSelection();
       const propagation = propagationFor(event);
 
-      withPlatform('darwin', () =>
-        pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop})
-      );
+      pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop});
 
       expect(propagation.wasStopped()).toBe(shouldStop);
       expect(pane.term.getSelection()).toBe(selectionBefore);
       expect(pane.term.clearSelection).not.toHaveBeenCalled();
     }));
 }
+
+test('non-macOS Control-click leaves terminal link event routing unchanged', () =>
+  withTermTestHarness(({createTermInstance}) => {
+    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('linux-control-click'), true, false);
+    const {event} = linkScreen(pane, {type: 'mousedown', button: 0, ctrlKey: true});
+    const propagation = propagationFor(event);
+
+    pane.onMouseDownCapture({button: 0, ctrlKey: true, nativeEvent: event, stopPropagation: propagation.stop});
+
+    expect(propagation.wasStopped()).toBe(false);
+    expect(pane.term.getSelection()).toBe('selected text');
+  }));
 
 test('the terminal context-menu capture forwards a resolved link target', () =>
   withTermTestHarness(({createTermInstance}) => {
@@ -230,14 +245,3 @@ test('openContextMenu emits a link menu while Quick Edit is enabled', () =>
       link: linkTarget
     });
   }));
-
-function withPlatform(platform: NodeJS.Platform, run: () => void) {
-  const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
-  if (!descriptor) throw new Error('The Node platform descriptor is unavailable');
-  try {
-    Object.defineProperty(process, 'platform', {...descriptor, value: platform});
-    run();
-  } finally {
-    Object.defineProperty(process, 'platform', descriptor);
-  }
-}

@@ -1,4 +1,8 @@
-/** @file Binds visible renderer anchors and captured menu targets for one mount. */
+/**
+ * @file Bind visible renderer anchors and captured menu targets for one mount.
+ * `lib/index.tsx` installs the listener per renderer root; `dom-link.ts`
+ * resolves anchors and `web-link.ts` applies the native activation gesture.
+ */
 import type {CommandResult} from '@shared/types/commands';
 import type {LinkMenuCommand, LinkTarget} from '@shared/types/links';
 import {anchorLinkTarget, nearestAnchor} from './dom-link';

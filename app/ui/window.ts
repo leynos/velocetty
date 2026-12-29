@@ -1,4 +1,8 @@
-/** @file Creates and manages the main application window. */
+/**
+ * @file Create and manage the main application window.
+ * `terminal-links.ts` wires browser handoff and popup denial, while
+ * `terminal-drop.ts` separately forwards supported `will-navigate` drops.
+ */
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 
@@ -12,6 +16,7 @@ import {v4 as uuidv4} from 'uuid';
 import {z} from 'zod';
 
 import {terminalLinks} from '../utils/terminal-links';
+import {terminalDrop} from '../utils/terminal-drop';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
@@ -142,7 +147,7 @@ function preservedWorkingDirectory(cfg: configOptions, active: Session | undefin
   );
 }
 
-/** Bind menu actions to the captured target and route browser failures to the requesting window. */
+/** Bind captured link actions and route browser failures to the requesting window. */
 function registerLinkHandlers(
   window: BrowserWindow,
   rpc: ReturnType<typeof createRPC>,
@@ -154,8 +159,7 @@ function registerLinkHandlers(
       console.warn('terminal-link', reason);
       if (reason === 'renderer-popup-denied') return;
       rpc.emit('add notification', {text: 'Unable to open external link', url: null, dismissable: true});
-    },
-    (data) => rpc.emit('session data send', data)
+    }
   );
   rpc.on('open external', ({url}) => links.openExternal({url}));
   rpc.on('open context menu', ({selection, link}) => {
@@ -382,6 +386,7 @@ export function newWindow(
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
   });
   const links = registerLinkHandlers(window, rpc, execCommand);
+  const drop = terminalDrop((data) => rpc.emit('session data send', data));
   rpc.on('open hamburger menu', ({x, y}) => {
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
   });
@@ -431,7 +436,7 @@ export function newWindow(
   });
 
   // Only direct navigation retains the legacy drop path.
-  window.webContents.on('will-navigate', links.navigate);
+  window.webContents.on('will-navigate', drop.navigate);
   window.webContents.setWindowOpenHandler(links.denyPopup);
 
   // expose internals to extension authors

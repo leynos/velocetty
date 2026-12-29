@@ -4,7 +4,7 @@ import {withTermTestHarness} from '../testUtils/term-harness';
 
 type CachedPane = {
   term: {options: {linkHandler?: {activate(event: MouseEvent, url: string): void}}};
-  props: {webLinksActivationKey: string};
+  props: {isMac: boolean; webLinksActivationKey: string};
   initializeTerminal(): void;
 };
 
@@ -22,11 +22,20 @@ for (const source of ['plain', 'OSC 8']) {
           plain = {activate: addon.open};
         }
       };
-      const props = {...pane.props, webLinksActivationKey: '', term, fitAddon: {fit: () => {}}, searchAddon: {}};
+      const props = {
+        ...pane.props,
+        isMac: true,
+        webLinksActivationKey: '',
+        term,
+        fitAddon: {fit: () => {}},
+        searchAddon: {}
+      };
       Object.assign(pane, {term, props, syncRendererForVisibility: () => {}});
       pane.initializeTerminal();
       const handler: LinkHandler | undefined = source === 'plain' ? plain : pane.term.options.linkHandler;
       if (!handler) throw new Error('Missing cached link handler');
+      handler.activate(new globalThis.window.MouseEvent('click', {ctrlKey: true}), 'https://example.org/menu');
+      expect(invoke).not.toHaveBeenCalled();
       const ordinary = new globalThis.window.MouseEvent('click');
       handler.activate(ordinary, 'https://example.org/default');
       expect(invoke).toHaveBeenCalledTimes(1);

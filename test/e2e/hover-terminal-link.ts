@@ -1,4 +1,8 @@
-/** @file Wait for xterm to acquire a link before clicking once. */
+/**
+ * @file Hover a terminal URL until xterm acquires it, then let a caller click.
+ * `link-actions.e2e.test.ts` and `web-link.e2e.test.ts` use this helper so a
+ * repaint cannot make their one activation miss the link range.
+ */
 import type {Page} from 'playwright';
 import {waitForCondition} from './terminal-restore-probe';
 

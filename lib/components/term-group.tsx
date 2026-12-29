@@ -1,4 +1,8 @@
-/** @file Renders terminal groups and split panes for sessions. */
+/**
+ * @file Render terminal groups and split panes for sessions.
+ * The group passes its caller-supplied `isMac` value to `Term` for native link
+ * activation and macOS Control-click handling.
+ */
 import React from 'react';
 import {OutputRegistryContext} from './output-registry-context';
 
@@ -82,6 +86,7 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
     }
     const termRef = this.props.terms[uid];
     const props = getTermProps(uid, this.props, {
+      isMac: this.props.isMac,
       isSettingsSurfaceActive: this.props.isSettingsSurfaceActive,
       isTermActive: uid === this.props.activeSession,
       term: termRef ? termRef.term : null,
