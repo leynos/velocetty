@@ -1,0 +1,67 @@
+{
+  "digest": "4a8825284c32e35f4895c541cf986e6385618eecde686b8d113ebf5c4c50fbb4",
+  "expected": ["abcdefghijk界Z", "複合é-123456789", "plain/end", "TAIL123456789"],
+  "before": ["abcdefghijk界Z", "複合é-123456789", "plain/end", "TAIL123456789"],
+  "after": ["abcdefghijk界Z", "複合é-123456789", "plain/end", "TAIL123459"],
+  "status": "known-baseline-gap",
+  "replayUtf8": "\u001b[?25l\u001b[2J\u001b[Habcdefghijk界Z\r\n複合é-123456789\r\nplain/end\r\nTAIL123456789",
+  "runs": [
+    {
+      "revision": "5.3",
+      "renderer": "canvas",
+      "appAsarSha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "original": "5.3-canvas-original.png",
+      "narrowed": "5.3-canvas-narrowed.png"
+    },
+    {
+      "revision": "5.3",
+      "renderer": "webgl",
+      "appAsarSha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "original": "5.3-canvas-original.png",
+      "narrowed": "5.3-canvas-narrowed.png"
+    },
+    {
+      "revision": "5.5",
+      "renderer": "canvas",
+      "appAsarSha256": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "original": "5.5-canvas-original.png",
+      "narrowed": "5.5-canvas-narrowed.png"
+    },
+    {
+      "revision": "5.5",
+      "renderer": "dom",
+      "appAsarSha256": "55bf71f5703755752fa42d6b30ec41cd1e1a7ee51cba858ac3367e8bf98c947a",
+      "original": "5.5-dom-original.png",
+      "narrowed": "5.5-dom-narrowed.png"
+    },
+    {
+      "revision": "5.5",
+      "renderer": "webgl",
+      "appAsarSha256": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "original": "5.5-canvas-original.png",
+      "narrowed": "5.5-canvas-narrowed.png"
+    },
+    {
+      "revision": "6.0",
+      "renderer": "dom",
+      "appAsarSha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "original": "5.5-dom-original.png",
+      "narrowed": "5.5-dom-narrowed.png"
+    },
+    {
+      "revision": "6.0",
+      "renderer": "webgl",
+      "appAsarSha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "original": "5.5-canvas-original.png",
+      "narrowed": "5.5-canvas-narrowed.png"
+    }
+  ],
+  "imageSha256": {
+    "5.3-canvas-original.png": "653921631bfb6cf400dfb5020a46ceb3a58fcb21f8abbe1f76e50a70ee32e1a2",
+    "5.3-canvas-narrowed.png": "0dbd99c121ca45311258c6b108a3d92017d21e024a4a113a9523001cb1c857b6",
+    "5.5-canvas-original.png": "664294a79e87d90ae34037cd051136b9b3e25368179970961f958a5051c49a2b",
+    "5.5-canvas-narrowed.png": "7fe50c5c666888dcc56b5587681f32bfa2b0b5c17d32136af0250f657d544f20",
+    "5.5-dom-original.png": "2aea47039acdad5b2fd2e1750821ab04844efee466eb6449a8f1af31aadecafd",
+    "5.5-dom-narrowed.png": "d20db1157c044b4e56b1e7dd330f46f5ce00db7f8230d4b5c35618e872438c9c"
+  }
+}

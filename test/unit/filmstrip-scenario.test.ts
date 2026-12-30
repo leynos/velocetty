@@ -236,6 +236,31 @@ test('runProbe stops at the renderer guard and closes both owned resources', asy
   expect(events.slice(-4)).toEqual(['renderer:canvas', 'probe:uninstall', 'app:close', 'profile:cleanup']);
 });
 
+test('a two-pane reflow profile leaves the silent filmstrip and its single slot unchanged', async () => {
+  const {ports} = launchPorts({hasInput: true, hasSynchronizedOutputMode: true}, 'dom');
+  const commands: string[][] = [];
+  const limits: number[] = [];
+  const profile = await ports.createProfile();
+  const shellArgs = z.array(z.string());
+  const config = z.object({config: z.object({shellArgs, webGLRendererMaxContexts: z.number()})});
+  const capture: typeof profile = {
+    ...profile,
+    seedFile: async ({contents, fileName}) => {
+      const parsed = config.parse(JSON.parse(contents)).config;
+      commands.push(parsed.shellArgs);
+      limits.push(parsed.webGLRendererMaxContexts);
+      return fileName;
+    }
+  };
+  await filmstripLaunch.seedProfile(capture, 'webgl', {shellCommand: 'stty size', webGLRendererMaxContexts: 2});
+  await filmstripLaunch.seedProfile(capture, 'dom');
+  expect(limits).toEqual([2, 1]);
+  expect(commands).toEqual([
+    ['--noprofile', '--norc', '-c', 'stty size'],
+    ['--noprofile', '--norc', '-c', 'exec sleep 900']
+  ]);
+});
+
 test('runProbe passes the identified probe through the renderer guard', async () => {
   const {events, ports} = launchPorts({hasInput: true, hasSynchronizedOutputMode: true}, 'dom');
   let observed: {actual: string; revision: string; rounds: number} | undefined;
@@ -244,6 +269,7 @@ test('runProbe passes the identified probe through the renderer guard', async ()
   await runProbe(
     options,
     async (probe) => {
+      expect(probe.home).toBe('/fake/home');
       observed = {actual: probe.actual, revision: probe.revision, rounds: probe.rounds};
     },
     ports

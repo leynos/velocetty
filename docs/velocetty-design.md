@@ -1820,6 +1820,13 @@ Context loss recovery:
 
 
 
+The [mixed-width reflow replay](baud-to-the-bone-reflow.md) reserves two WebGL
+contexts for its two visible panes. With one slot, refocusing the original pane
+on xterm.js 5.3 under Xvfb caused renderer fallback and repeated changes in
+width that prevented the fit from settling. Keeping both renderers active
+isolates reflow from context eviction. The synchronized filmstrip retains its
+one-slot default. Neither probe changes the application default.
+
 ### Render scheduling
 
 
