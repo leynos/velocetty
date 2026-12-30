@@ -371,6 +371,23 @@ e2eTest(
       expect(await openedUrls(app)).toEqual([...beforeKeyboard, destination]);
       expect(page.url()).toBe(location);
       expect(await navigations.jsonValue()).toEqual([]);
+
+      // A link hit still belongs to the pane under the pointer.
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+T' : 'Control+Shift+T');
+      await page.locator('.term_wrapper .xterm-screen').nth(2).waitFor({state: 'visible', timeout: 10_000});
+      const target = 'https://example.org/transfer';
+      const point = await writeTerminalLink(page, target, 2);
+      await app.evaluate(() => {
+        process.env.VELOCETTY_E2E_LINK_ACTION = 'Copy URL';
+      });
+      await page.mouse.click(point.x, point.y, {button: 'right'});
+      await waitForCondition(
+        async () => (await app.evaluate(({clipboard}) => clipboard.readText())) === target,
+        5000,
+        'Expected the captured URL alongside pane actions'
+      );
+      const labels = await app.evaluate(() => JSON.parse(process.env.VELOCETTY_E2E_LINK_LABELS ?? '[]'));
+      expect(labels).toEqual(['Send to', '', 'Open', 'Copy URL']);
     } finally {
       await electron?.close();
       await environment.cleanup();

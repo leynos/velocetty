@@ -51,7 +51,8 @@ export function openContextMenu(uid: string, ...[selection, link, shiftKey]: Ter
         const state = getState();
         const show = Boolean(link) || shiftKey || !state.ui.quickEdit;
         if (show) {
-          transport.emit('open context menu', link ? {selection, link} : paneMenu(state, uid, selection));
+          const pane = paneMenu(state, uid, selection);
+          transport.emit('open context menu', link ? {...pane, link} : pane);
         }
       }
     });

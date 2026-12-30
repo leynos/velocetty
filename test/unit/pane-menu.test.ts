@@ -26,3 +26,14 @@ test('legacy and malformed requests cannot offer an unintended destination', () 
   expect(readPaneMenu({selection: '', uid: 'pane', source: 'root', destinations: [null]}, send).sendTo).toEqual([]);
   expect(send).not.toHaveBeenCalled();
 });
+
+test('a captured link retains the destinations of the clicked pane', () => {
+  const request = {
+    uid: 'pane',
+    source: 'source',
+    selection: '',
+    link: {url: 'https://example.org/'},
+    destinations: [{target: 'other', number: 2, title: 'Logs'}]
+  };
+  expect(readPaneMenu(request, mock()).sendTo[0]?.label).toBe('Send to');
+});

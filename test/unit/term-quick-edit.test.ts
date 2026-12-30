@@ -9,6 +9,9 @@
  * - Component: `lib/components/term.tsx`
  * - Harness: `test/testUtils/term-harness.ts`
  */
+import {legacy_createStore as createStore} from 'redux';
+import {asProfileId, asSessionId} from '@shared/types/common';
+import {SESSION_ADD} from '@shared/constants/sessions';
 import {describe, expect, mock, spyOn, test} from 'bun:test';
 import {isFunction, isObject} from '@shared/types/guards';
 import type {LinkTarget, TerminalMenuArgs} from '@shared/types/links';
@@ -53,8 +56,25 @@ type LinkScreenFixture = Readonly<{event: MouseEvent; target: LinkTarget}>;
 
 type EffectAction = Readonly<{effect: () => void}>;
 
-// SAFETY: openContextMenu's effect reads only ui.quickEdit from this test state.
-const quickEditEnabledState = () => ({ui: {quickEdit: true}}) as HyperState;
+const quickEditEnabledState = async (): Promise<HyperState> => {
+  const {default: reducer} = await import('../../lib/reducers');
+  const store = createStore(reducer);
+  for (const uid of ['quick-edit-link', 'logs']) {
+    store.dispatch({
+      type: SESSION_ADD,
+      uid: asSessionId(uid),
+      profile: asProfileId('default'),
+      shell: null,
+      pid: null,
+      cols: null,
+      rows: null,
+      activeUid: null,
+      now: 1
+    });
+  }
+  const state = store.getState();
+  return {...state, ui: state.ui.set('quickEdit', true)};
+};
 
 const hasEffect = (value: unknown): value is EffectAction =>
   isObject(value) && 'effect' in value && isFunction(value.effect);
@@ -268,13 +288,17 @@ test('openContextMenu emits a link menu while Quick Edit is enabled', () =>
     const dispatch = mock<HyperDispatch>(() => {});
     const linkTarget: LinkTarget = {kind: 'plain', url: 'https://example.org/'};
 
-    openContextMenu('quick-edit-link', 'selected text', linkTarget)(dispatch, quickEditEnabledState);
+    const state = await quickEditEnabledState();
+    openContextMenu('quick-edit-link', 'selected text', linkTarget)(dispatch, () => state);
     const action = dispatch.mock.calls[0]?.[0];
     if (!hasEffect(action)) throw new Error('Expected the context-menu action effect');
     action.effect();
 
     expect(transportMock.emit).toHaveBeenCalledWith('open context menu', {
       selection: 'selected text',
-      link: linkTarget
+      link: linkTarget,
+      uid: 'quick-edit-link',
+      source: expect.any(String),
+      destinations: [{target: expect.any(String), number: 2, title: ''}]
     });
   }));

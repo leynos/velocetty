@@ -70,7 +70,7 @@ function registerLinkHandlers(
     const items = contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
       rpc.emit('invoke link command', command)
     );
-    Menu.buildFromTemplate(capturedLink ? items : [...sendTo, ...items]).popup({window});
+    Menu.buildFromTemplate([...sendTo, ...items]).popup({window});
   });
   return links;
 }
