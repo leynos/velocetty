@@ -197,6 +197,9 @@ jobs:
       - name: Run fast-lane E2E tests
         if: runner.os != 'Linux'
         run: bun run test:e2e:fast
+      - name: Verify Windows Paste shortcut uses one input path
+        if: runner.os == 'Windows'
+        run: bun run test:e2e:paste:windows
       - name: Install Linux E2E runtime deps
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-e2e-runtime-deps

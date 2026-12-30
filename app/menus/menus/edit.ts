@@ -3,6 +3,7 @@ import type {MenuItemConstructorOptions} from 'electron';
 
 import {makeMenuCommandExecutor, type MenuCommandRunner} from './utils';
 import {asCommandId} from '../../utils/shared-ids';
+import {pasteMenuItem} from './paste-menu-item';
 
 const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandRunner) => {
   const execWithBrowserWindow = makeMenuCommandExecutor(execCommand);
@@ -31,11 +32,7 @@ const editMenu = (commandKeys: Record<string, string>, execCommand: MenuCommandR
       accelerator: commandKeys['editor:copy'],
       registerAccelerator: true
     },
-    {
-      role: 'paste',
-      accelerator: commandKeys['editor:paste'],
-      registerAccelerator: true
-    },
+    pasteMenuItem(commandKeys['editor:paste']),
     {
       label: 'Select All',
       accelerator: commandKeys['editor:selectAll'],

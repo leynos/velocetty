@@ -103,7 +103,11 @@ packaging changes.[^electron-40-blog]
   removed entirely (RFC 0019), so terminal paste and quick-edit copy route
   through `clipboard.readFilePaths`, `clipboard.readText`, and
   `clipboard.writeText` commands registered in `app/clipboard.ts` and invoked
-  with `lib/transport`.
+  with `lib/transport`. On Windows, the window intercepts the default
+  `Ctrl+Shift+V` before Electron dispatches the shortcut to the page or menu.
+  It calls `webContents.paste()` once per press for the focused control. The
+  Edit menu keeps its Paste action and displayed shortcut without registering
+  that key again. Remapped Paste keys retain their system accelerator.
 - Validate macOS packaging outputs after the dSYM archive format change.
   [^electron-40-blog]
 
