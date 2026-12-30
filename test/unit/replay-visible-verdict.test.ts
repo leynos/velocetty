@@ -5,6 +5,7 @@
  */
 import {expect, test} from 'bun:test';
 import {verifyDeliveredCheckpoint, checkpointPictures, verifiedVisiblePass} from '../replay/visible-verdict';
+import {verify} from '../replay/compare';
 import {digest} from '../replay/digest';
 
 const point = {id: 'cleanup', prefixSha256: digest(Buffer.from('ok'))};
@@ -36,3 +37,14 @@ for (const field of ['picture', 'cells'] as const) {
     await expect(verifiedVisiblePass(async () => [stale], baseline)).rejects.toThrow('mismatch');
   });
 }
+
+test('soak verification requires every checkpoint in the calibrated order', () => {
+  const frameSignature = {cells: 'same', picture: 'same'};
+  const start = {id: 'start', signature: frameSignature};
+  const end = {id: 'end', signature: frameSignature};
+  const references = [start, end];
+  for (const samples of [[end], [end, start], [start, start], [start, end, end]]) {
+    expect(() => verify(samples, references)).toThrow('sequence');
+  }
+  expect(() => verify(references, references)).not.toThrow();
+});

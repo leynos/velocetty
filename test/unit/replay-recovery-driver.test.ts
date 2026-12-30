@@ -13,6 +13,7 @@ import {
   type RecoveryBrowserPorts,
   type RecoveryInput
 } from '../replay/recovery-driver';
+import {assertPressure} from '../replay/recovery-verdict';
 import {settledContexts} from '../replay/settled-contexts';
 import type {snapshot} from '../replay/probe';
 import type {PtyFiles} from '../replay/pty-files';
@@ -203,3 +204,24 @@ for (const failure of ['missing', 'incomplete']) {
     expect(calls.restore).toBeUndefined();
   });
 }
+
+test('a transient second context during delivery fails the one-slot verdict', async () => {
+  const ports = makePorts({}, []);
+  let reads = 0;
+  const telemetry = {...ports.telemetry, liveContexts: async () => (++reads === 2 ? 2 : 1)};
+  const result = await driveRecoveryScenario(makeInput(), async () => {}, {...ports, telemetry});
+  expect(result.pressure.counts).toContain(2);
+  expect(result.pressure.peak).toBe(2);
+  expect(result.sampledPeak).toBe(2);
+  expect(() =>
+    assertPressure({
+      mode: 'hidden',
+      panes: result.panes,
+      contexts: result.contexts,
+      restoredContexts: result.restoredContexts,
+      counts: result.pressure.counts,
+      sampledPeak: result.sampledPeak,
+      evictions: 0
+    })
+  ).toThrow('Live WebGL cap exceeded');
+});

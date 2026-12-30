@@ -143,7 +143,8 @@ test('schedule delivery returns timing only and leaves locale reading to its cal
     io: fakeFiles(events, JSON.stringify([{offset: 0, length: 1, atMs: 0, sentMs: 0}]))
   });
 
-  expect(Object.keys(result)).toEqual(['requested', 'emitted']);
+  const chunk = {offset: 0, length: 1, atMs: 0};
+  expect(result).toEqual({requested: [chunk], emitted: [{...chunk, sentMs: 0}]});
   expect(events).toContain('condition:29:PTY acknowledgement missing');
   expect(events).toContain(`read:${path.join('/profile', 'emissions')}`);
   expect(events).not.toContain(`read:${path.join('/profile', 'locale')}`);
