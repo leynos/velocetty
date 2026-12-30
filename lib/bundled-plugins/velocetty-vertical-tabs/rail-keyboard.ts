@@ -12,9 +12,19 @@ type RailKeyContext = {
 
 const moveDirection = (key: string) => (key === 'ArrowUp' ? 'up' : 'down');
 
-const navigateArrow = (key: string, index: number, parentProps: TabsProps) => {
+const adjacentButton = (element: Element, isPrevious: boolean) => {
+  const row = element.closest('li');
+  const target = isPrevious ? row?.previousElementSibling : row?.nextElementSibling;
+  return target?.querySelector<HTMLButtonElement>('[data-rail-select-uid]');
+};
+
+const navigateArrow = (event: ReactKeyboardEvent, index: number, parentProps: TabsProps) => {
+  const {key} = event;
   const nextIndex = index + (key === 'ArrowUp' ? -1 : 1);
-  if (nextIndex >= 0 && nextIndex < parentProps.tabs.length) parentProps.onChange(parentProps.tabs[nextIndex].uid);
+  if (nextIndex < 0 || nextIndex >= parentProps.tabs.length) return;
+  const button = adjacentButton(event.currentTarget, nextIndex < index);
+  parentProps.onChange(parentProps.tabs[nextIndex].uid);
+  button?.focus();
 };
 
 /** Routes move chords separately from ordinary arrow navigation. */
@@ -27,5 +37,5 @@ export const handleRailKey = (event: ReactKeyboardEvent, context: RailKeyContext
     if (tab.tabType !== 'settings') reorder.moveByKeyboard(tab.uid, moveDirection(event.key));
     return;
   }
-  navigateArrow(event.key, index, parentProps);
+  navigateArrow(event, index, parentProps);
 };

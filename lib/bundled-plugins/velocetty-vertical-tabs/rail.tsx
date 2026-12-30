@@ -3,7 +3,7 @@ import type {MouseEvent, RefObject} from 'react';
 import {useEffect, useRef, useState} from 'react';
 
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
-import {getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
+import {decorate, getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
 import NewTabButton from '../../components/new-tab';
 import {useRailReorder, type MoveRootTab, type RailDrag} from './use-rail-reorder';
 import {handleRailKey} from './rail-keyboard';
@@ -86,6 +86,20 @@ const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowPro
   });
 
   return (
+    <DecoratedRow
+      {...decorated}
+      tab={tab}
+      index={index}
+      activeRow={activeRow}
+      parentProps={parentProps}
+      reorder={reorder}
+      drag={drag}
+    />
+  );
+};
+
+const RowControl = ({tab, index, parentProps, activeRow, reorder, drag, ...decorated}: RailRowProps & TabProps) => {
+  return (
     <li
       data-terminal-tab-uid={tab.tabType === 'settings' ? undefined : tab.uid}
       className={styles.row}
@@ -93,6 +107,7 @@ const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowPro
       data-rail-dragging={drag?.sourceUid === tab.uid ? '' : undefined}
       data-rail-drop={drag?.target?.uid === tab.uid ? drag.target.position : undefined}
     >
+      {decorated.customChildrenBefore}
       <RailSelect
         tab={tab}
         index={index}
@@ -104,9 +119,12 @@ const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowPro
       <button type="button" className={styles.close} aria-label={`Close ${decorated.text}`} onClick={decorated.onClose}>
         ×
       </button>
+      {decorated.customChildren}
     </li>
   );
 };
+
+const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
 
 /**
  * Shows one scrollable tab rail without remounting any terminal surface.
@@ -135,6 +153,7 @@ export function VerticalTabsRail(props: TabsProps & {onMoveTab: MoveRootTab}) {
       style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
       onDoubleClick={(event) => event.stopPropagation()}
     >
+      {props.customChildrenBefore}
       <ul ref={reorder.rowsRef} className={styles.rows}>
         {props.tabs.map((tab, index) => (
           <RailRow
@@ -148,6 +167,7 @@ export function VerticalTabsRail(props: TabsProps & {onMoveTab: MoveRootTab}) {
           />
         ))}
       </ul>
+      {props.customChildren}
       <output className={styles.announcement} aria-live="polite">
         {reorder.announcement}
       </output>

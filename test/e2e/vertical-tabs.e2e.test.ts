@@ -109,12 +109,40 @@ const exerciseSettings = async (page: Page) => {
   await closeSettings.waitFor({state: 'detached', timeout: 10_000});
 };
 
-const exerciseLiveToggle = async (page: Page, configPath: string) => {
+const observeRetainedTerminals = async (app: ElectronApplication, page: Page) => {
+  const retained = await app.evaluateHandle(({BrowserWindow}) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!('sessions' in window)) throw new Error('Missing window sessions');
+    const sessions = window.sessions;
+    if (!(sessions instanceof Map)) throw new Error('Missing session registry');
+    const original = new Map(sessions);
+    return () => ({
+      sameRegistry: window.sessions === sessions,
+      count: sessions.size,
+      expected: original.size,
+      sameSessions: [...original].every(([uid, session]) => sessions.get(uid) === session)
+    });
+  });
+  const terminals = await page.locator('.xterm').elementHandles();
+  return async () => {
+    const report = await retained.evaluate((check) => check());
+    expect(report.sameRegistry).toBe(true);
+    expect(report.expected).toBeGreaterThan(0);
+    expect(report.count).toBe(report.expected);
+    expect(report.sameSessions).toBe(true);
+    expect(terminals.length).toBeGreaterThan(0);
+    for (const terminal of terminals) expect(await terminal.evaluate((node) => node.isConnected)).toBe(true);
+  };
+};
+
+const exerciseLiveToggle = async (app: ElectronApplication, page: Page, configPath: string) => {
+  const assertRetained = await observeRetainedTerminals(app, page);
   const rail = page.locator('nav[data-velocetty-vertical-tabs]');
   await Bun.write(configPath, configText(false));
   await rail.waitFor({state: 'detached', timeout: 10_000});
   expect(await page.locator('header nav').count()).toBe(1);
 
+  await assertRetained();
   await Bun.write(configPath, configText(true, '#223344'));
   await assertSingleRail(page);
   await page.waitForFunction(
@@ -122,6 +150,7 @@ const exerciseLiveToggle = async (page: Page, configPath: string) => {
     null,
     {timeout: 10_000}
   );
+  await assertRetained();
 };
 
 const runPackagedSmoke = async () => {
@@ -143,7 +172,7 @@ const runPackagedSmoke = async () => {
     });
     await exerciseTabsAndOverflow(launched.page);
     await exerciseSettings(launched.page);
-    await exerciseLiveToggle(launched.page, configPath);
+    await exerciseLiveToggle(app, launched.page, configPath);
     expect(failures).toEqual([]);
     await app.close();
     app = null;

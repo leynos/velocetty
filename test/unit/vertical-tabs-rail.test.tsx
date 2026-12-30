@@ -12,6 +12,7 @@ import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
 import {waitFor} from '../testUtils/wait-for';
 
 let cleanupHappyDom: (() => void) | null = null;
+let badgeText = '!';
 let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
 const onChange = mock((_uid: string) => {});
@@ -44,6 +45,7 @@ const propsFor = (tabs: ITab[]): TabsProps => ({
 
 beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
+  badgeText = '!';
   onChange.mockClear();
   onClose.mockClear();
   onMoveTab.mockClear();
@@ -53,7 +55,7 @@ beforeEach(async () => {
   registerPluginsModuleMocks({
     getTabProps: (source, _parent, props) => ({
       ...props,
-      tabDecoration: {badges: [{text: '!', tooltip: 'Alert'}]},
+      tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
       tabIndex: source.tabIndex
     }),
     subscribeTabDecorationUpdates: (listener) => {
@@ -152,11 +154,13 @@ test('refreshes decorations and releases its listener on disable', async () => {
   const view = await mount([tab('a', 'A', true)]);
   try {
     expect(decorationListener).toEqual(expect.any(Function));
+    expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('!');
+    badgeText = 'updated';
     await act(async () => {
       decorationListener?.();
       await waitFor(0);
     });
-    expect(view.container.querySelectorAll('[title="Alert"]')).toHaveLength(1);
+    expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('updated');
   } finally {
     await view.unmount();
   }
@@ -232,3 +236,52 @@ test('a pending scroll is never used as cleanup on tab switch or rail removal', 
     await view.unmount();
   }
 });
+
+test('successive Down presses move keyboard focus with the selection', async () => {
+  const view = await mount([tab('a', 'A', true), tab('b', 'B', false), tab('c', 'C', false)]);
+  try {
+    const buttons = view.container.querySelectorAll<HTMLButtonElement>('li > button:first-child');
+    buttons[0].focus();
+    for (const index of [1, 2]) {
+      await dispatch(
+        buttons[index - 1],
+        new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowDown'})
+      );
+      expect(document.activeElement === buttons[index]).toBe(true);
+    }
+    expect(onChange.mock.calls).toEqual([['b'], ['c']]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+for (const kind of ['mouse', 'touch'] as const) {
+  test(`${kind} cancellation preserves the next keyboard activation`, async () => {
+    const view = await mount([tab('a', 'A', true), tab('b', 'B')]);
+    try {
+      const button = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="b"]');
+      if (!button) throw new Error('Missing second row');
+      const capture = mock(() => {});
+      button.setPointerCapture = capture;
+      button.hasPointerCapture = () => false;
+      const pointer = (type: string, clientY: number) =>
+        new globalThis.window.PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          pointerType: kind,
+          isPrimary: true,
+          button: 0,
+          clientY
+        });
+      await dispatch(button, pointer('pointerdown', 10));
+      await dispatch(button, pointer('pointermove', 30));
+      expect(capture).toHaveBeenCalledTimes(kind === 'mouse' ? 1 : 0);
+      await dispatch(button, pointer('pointercancel', 30));
+      await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 0}));
+      expect(onChange).toHaveBeenCalledWith('b');
+      expect(onMoveTab).not.toHaveBeenCalled();
+    } finally {
+      await view.unmount();
+    }
+  });
+}
