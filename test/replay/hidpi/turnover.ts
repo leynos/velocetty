@@ -8,7 +8,7 @@ import {waitForFit} from '../pty-fit';
 import {defaultPtyTimeouts} from '../pty-options';
 import {decodeInApp} from './codec';
 import {inspectPane} from './display';
-import {assertGrid, geometry, grid} from './grid';
+import {assertGrid, grid, normalizedCellDigest} from './grid';
 import {changedPixels, digest} from './raster';
 import {measureScale, proveTurnover} from './scale';
 
@@ -58,12 +58,10 @@ async function semantics(page: Page) {
   const state = await snapshot(page);
   assertGrid(state.lines);
   assert.deepEqual(Buffer.from(state.writes.map(({data}) => data).join('')), grid);
-  // Ignore extra blank rows and columns from fitting the newly available space.
-  const cells = state.lines.slice(0, geometry.rows).map(({cells}) => cells.slice(0, geometry.columns));
   return {
     cursor: state.cursor,
     scrollback: state.scrollback,
-    cells: digest(Buffer.from(JSON.stringify(cells)))
+    cells: normalizedCellDigest(state.lines)
   };
 }
 

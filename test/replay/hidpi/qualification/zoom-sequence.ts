@@ -25,3 +25,9 @@ export function checkZoomSequence(platform: Trial['platform'], initialZoom: numb
     requireZoom(observed[index + 1], expected, 'Missing zoom transition');
   }
 }
+
+/** Example: five matching cycle samples still fail when they differ from the verified fixture. */
+export function checkZoomCells(baseline: string, observed: readonly string[]) {
+  if (observed.length !== 5 || observed.some((cells) => cells !== baseline))
+    throw new Error('Cells changed under zoom');
+}

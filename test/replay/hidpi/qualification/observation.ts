@@ -1,7 +1,7 @@
 /** @file Validate packaged probe evidence without relying on the harness workspace's xterm version. */
 import {z} from 'zod';
 import {fingerprint} from '../../compare';
-import {assertGrid, geometry, grid} from '../grid';
+import {assertGrid, geometry, grid, normalizedCellDigest} from '../grid';
 import {digest} from '../raster';
 import type {Trial} from './matrix';
 
@@ -68,6 +68,7 @@ export function verifyCells(state: unknown, expected: string) {
   if (fingerprint(parsed, '').cells !== expected) throw new Error('Cell digest mismatch');
   const bytes = Buffer.from(parsed.writes.map(({data}) => data).join(''));
   if (!bytes.equals(grid)) throw new Error('Wrong delivered bytes');
+  return normalizedCellDigest(parsed.lines);
 }
 
 const negative = z.object({changed: count, strength: positive, accepted: z.literal(false)});

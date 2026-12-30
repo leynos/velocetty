@@ -113,13 +113,15 @@ the reason before changing the set of required cases.
 
 - Compare physical dimensions to negotiated scale, allowing one pixel of
   rounding at fractional scales. Check each renderer's grid bytes, cell digest
-  and backing separately. Compare three static frames per trial. The maximum
-  repeated difference sets the tolerance. Reject a doubled 1× control at 2× and
-  a stale zoom frame beyond that tolerance. Preserve `enlarged.png` and
-  `scale-stale.png` alongside the native frames. The audit decodes each image
-  and checks the reported differences against their pixels. The stale crop
-  simulates a scaling error by resampling an earlier capture. It cannot
-  establish whether an actual retained atlas would pass or fail.
+  and backing separately. Require every zoom-step cell digest to match the
+  verified trial fixture after ignoring spare fitted rows and columns. Compare
+  three static frames per trial. The maximum repeated difference sets the
+  tolerance. Reject a doubled 1× control at 2× and a stale zoom frame beyond
+  that tolerance. Preserve `enlarged.png` and `scale-stale.png` alongside the
+  native frames. The audit decodes each image and checks the reported
+  differences against their pixels. The stale crop simulates a scaling error by
+  resampling an earlier capture. It cannot establish whether an actual retained
+  atlas would pass or fail.
 - Require exact RGB equality over a preselected host crop covering at least
   half the app frame with at least one horizontal colour change per column on
   average. No alignment search, resampling or colour correction occurs.

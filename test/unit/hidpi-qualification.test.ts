@@ -5,10 +5,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
 import {checkBackend, checkBacking, checkZoom, type ZoomStep} from '../replay/hidpi/qualification/geometry';
-import {checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
+import {checkZoomCells, checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
 import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
 import {checkWorkload, fourPane} from '../replay/hidpi/qualification/workload';
-import {grid} from '../replay/hidpi/grid';
+import {geometry, grid, normalizedCellDigest} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
 
 const target = {platform: 'wslg', renderer: 'dom', percent: 200} as const;
@@ -149,6 +149,32 @@ test('the zoom audit requires the initial reading and each return to baseline', 
   expect(() => checkZoomSequence('wslg', 1.2, cycle.slice(1))).toThrow('Missing zoom transition');
   expect(() => checkZoomSequence('wslg', 1.2, cycle.with(0, 1))).toThrow('Initial zoom mismatch');
   expect(() => checkZoomSequence('wslg', 1.2, cycle.with(4, 1))).toThrow('Missing zoom transition');
+});
+
+test('zoom cells must match the verified trial even when every cycle step agrees', () => {
+  const rows = Array.from({length: geometry.rows}, () => ({
+    text: 'fixture',
+    cells: Array.from({length: geometry.columns}, () => ['x', 1, 'white'])
+  }));
+  const baseline = normalizedCellDigest(rows);
+  const fitted = [...rows.map((row) => ({...row, cells: [...row.cells, [' ']]})), rows[0]];
+  expect(normalizedCellDigest(fitted)).toBe(baseline);
+
+  const damaged = rows.map((row, index) => (index === 0 ? {...row, cells: row.cells.with(0, ['x', 1, 'red'])} : row));
+  const wrong = normalizedCellDigest(damaged);
+  expect(wrong).not.toBe(baseline);
+  expect(() =>
+    checkZoomCells(
+      baseline,
+      Array.from({length: 5}, () => baseline)
+    )
+  ).not.toThrow();
+  expect(() =>
+    checkZoomCells(
+      baseline,
+      Array.from({length: 5}, () => wrong)
+    )
+  ).toThrow('Cells changed under zoom');
 });
 
 test('the CLI holds incomplete audits and rejects contradictory manifests', () => {

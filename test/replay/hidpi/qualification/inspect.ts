@@ -21,7 +21,7 @@ import {
   type Terminal
 } from './observation';
 import {measureCrop} from './presentation';
-import {checkZoomSequence} from './zoom-sequence';
+import {checkZoomCells, checkZoomSequence} from './zoom-sequence';
 
 const jsonObject = z.record(z.string(), z.unknown());
 async function read(folder: string, name: string) {
@@ -40,14 +40,14 @@ async function verified(folder: string, {file, expected}: Capture) {
 export async function inspectGrid(folder: string) {
   const raw = await read(folder, 'report.json');
   const report = terminal.parse(raw);
-  verifyCells(await read(folder, 'cells.json'), report.cells);
+  const baselineCells = verifyCells(await read(folder, 'cells.json'), report.cells);
   const frames = await Promise.all(
     report.frames.map((hash, i) => verified(folder, {file: `app-${i}.png`, expected: hash}))
   );
   checkControl(report);
   const verifiedFrames = new Map(frames.map((bytes, index) => [`app-${index}.png`, bytes]));
   await withControlImages(folder, (load) => auditEnlargement(load, report, raw.pane), verifiedFrames);
-  return {report, app: {bytes: frames[0], ...report.physical}};
+  return {report, baselineCells, app: {bytes: frames[0], ...report.physical}};
 }
 
 /** Example: compareHost(folder, crop) measures an approved synthetic window, never the desktop. */
@@ -93,7 +93,7 @@ async function inspectStep(request: Trial, sample: ZoomStep, index: number) {
   return record;
 }
 
-async function inspectCycle(request: Trial, report: Terminal) {
+async function inspectCycle(request: Trial, {report, baselineCells}: Awaited<ReturnType<typeof inspectGrid>>) {
   const {steps, control} = cycle.parse(await read(request.terminal, 'scale-cycle.json'));
   const records = await Promise.all(steps.map((sample, index) => inspectStep(request, sample, index)));
   records.forEach((record, index) => checkZoom(steps[index], report, record.runtime.zoom));
@@ -102,7 +102,10 @@ async function inspectCycle(request: Trial, report: Terminal) {
     report.window.zoom,
     records.map((item) => item.runtime.zoom)
   );
-  if (records.some((item) => item.state.cells !== records[0].state.cells)) throw new Error('Cells changed under zoom');
+  checkZoomCells(
+    baselineCells,
+    records.map((item) => item.state.cells)
+  );
   if (control.stale <= records[2].tolerance || control.changed > records[2].tolerance)
     throw new Error('Invalid stale control');
   await withControlImages(request.terminal, (load) => auditZoom(load, control, records[2].tolerance));
@@ -118,7 +121,7 @@ export async function inspect(request: Trial) {
   checkBacking(report);
   checkSize(report.window, report.physical, request.percent);
   const gaps = limitations(request, report);
-  const zoom = await inspectCycle(request, report);
+  const zoom = await inspectCycle(request, grid);
   const host = request.hostCrop ? await checkHost(request.terminal, request.hostCrop, grid) : null;
   const controls = request.chrome ? await inspectChrome(request.chrome, request.percent) : null;
   gaps.push(...chromeGaps(controls, report.window, request.percent));

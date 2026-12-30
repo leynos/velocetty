@@ -23,7 +23,7 @@ type Observation = {
   fullscreen: boolean;
   viewport: {width: number; height: number};
   header: {x: number; y: number; width: number; height: number};
-  tabs: {x: number; y: number; width: number; height: number}[];
+  tabs: {x: number; y: number; width: number; height: number; labelVisible: boolean; hasBorder: boolean}[];
   sha256?: string;
 };
 
@@ -47,7 +47,20 @@ async function measure(page: Page) {
       header: {x: header.x, y: header.y, width: header.width, height: header.height},
       tabs: [...document.querySelectorAll('header li')].map((tab) => {
         const {x, y, width, height} = tab.getBoundingClientRect();
-        return {x, y, width, height};
+        const label = tab.querySelector('span[title]');
+        const labelVisible = Boolean(
+          label?.checkVisibility({opacityProperty: true, visibilityProperty: true}) &&
+            label.getBoundingClientRect().width > 0 &&
+            label.getBoundingClientRect().height > 0
+        );
+        return {
+          x,
+          y,
+          width,
+          height,
+          labelVisible,
+          hasBorder: Number(getComputedStyle(tab).borderBottomWidth.replace('px', '')) > 0
+        };
       })
     };
   });
@@ -254,6 +267,12 @@ async function observeStates(probe: Probe, evidence: Evidence) {
 }
 
 function assertChrome(observations: Observation[]) {
+  // The second tab remains active across focus and fullscreen changes.
+  // Check rendered styles directly because title text is masked in the PNGs.
+  for (const {tabs} of observations) {
+    expect(tabs.map(({labelVisible}) => labelVisible)).toEqual([true, true]);
+    expect(tabs.map(({hasBorder}) => hasBorder)).toEqual([true, false]);
+  }
   expect(observations.map(({state, focused, fullscreen}) => ({state, focused, fullscreen}))).toEqual([
     {state: 'focused', focused: true, fullscreen: false},
     {state: 'blurred', focused: false, fullscreen: false},
