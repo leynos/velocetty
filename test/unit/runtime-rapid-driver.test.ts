@@ -25,6 +25,10 @@ test('the hidden burst arms fit before restoring and waits for fit and parser be
       now: () => order.length,
       stage: () => {},
       ports: {
+        isActive: async () => {
+          order.push('inactive');
+          return false;
+        },
         deliver: async () => {
           order.push('deliver');
         },
@@ -47,11 +51,41 @@ test('the hidden burst arms fit before restoring and waits for fit and parser be
     }
   );
   await parser.promise;
-  expect(order).toEqual(['deliver', 'arm', 'restore', 'parser']);
+  expect(order).toEqual(['inactive', 'deliver', 'inactive', 'arm', 'restore', 'parser']);
   ready.resolve();
-  await run;
-  expect(order).toEqual(['deliver', 'arm', 'restore', 'parser', 'present']);
+  const result = await run;
+  expect(result.deliveryActivity).toEqual({before: false, after: false});
+  expect(order).toEqual(['inactive', 'deliver', 'inactive', 'arm', 'restore', 'parser', 'present']);
 });
+
+for (const activeAt of ['before', 'after']) {
+  test(`an active pane ${activeAt} delivery fails the hidden trial`, async () => {
+    let delivered = false;
+    const unexpected = async () => {
+      throw new Error(`Unexpected restore while active ${activeAt} the burst`);
+    };
+    const run = driveBurst(
+      {
+        mode: 'hidden',
+        now: () => 0,
+        stage: () => {},
+        ports: {
+          isActive: async () => delivered === (activeAt === 'after'),
+          deliver: async () => {
+            delivered = true;
+          },
+          fit: unexpected,
+          barrier: unexpected,
+          present: unexpected
+        }
+      },
+      {referenceBounds: bounds, referenceOpacity: '1'},
+      unexpected
+    );
+    await expect(run).rejects.toThrow(`Original pane was active ${activeAt} hidden delivery`);
+    expect(delivered).toBe(activeAt === 'after');
+  });
+}
 
 test('the recording sink receives each frame and the complete JSON report', async () => {
   const writes = new Map<string, string>();

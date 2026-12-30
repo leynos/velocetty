@@ -114,6 +114,10 @@ map each parser cell to its raster region. After delivery and restoration, the
 final parser state, cursor, grid, buffer, cell state and image must match the
 reference. A stale reference image at the start fails the trial.
 
+For hidden-tab trials, `presentation.deliveryActivity` records whether the
+original pane is active just before the write and after acknowledgement. Either
+value being true fails the trial. Other modes report `null`.
+
 Schema version 2 reports upper bounds. The driver observes the parser after
 restoring the pane, waits for geometry and opacity to settle, then timestamps
 the completed capture before saving the PNG. These observations may lag the
@@ -124,7 +128,9 @@ The final eight-run comparison on Ibara used xterm 5.3.0, node-pty 1.1.0,
 Electron 45.2.1 and Chromium 156.0.8078.75. Xvfb reported a 640 × 480 display
 at scale 1; the application viewport was 540 × 380 with device-pixel ratio 1.2.
 Each mode passed its parser text, cursor, grid, buffer, cell-state and exact
-image checks twice. The observed timing ranges, in milliseconds, were:
+image checks twice.
+
+_Table 1. Observed timing ranges on Ibara in milliseconds._
 
 | Mode       | Delivery to parser observation | Restore to parser observation | Restore to capture completion |
 | ---------- | -----------------------------: | ----------------------------: | ----------------------------: |

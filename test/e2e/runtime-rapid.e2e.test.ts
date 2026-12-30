@@ -33,9 +33,11 @@ rapidTest(
     );
     const read = (name: string) => readFile(path.join(destination, name));
     const reportBytes = await read('rapid-report.json');
+    const deliveryActivity = z.object({before: z.literal(false), after: z.literal(false)});
     const report = z
       .object({
         mode: z.literal('hidden'),
+        presentation: z.object({deliveryActivity}),
         comparison: z.object({
           cellStateMatch: z.literal(true),
           imageMatch: z.literal(true),

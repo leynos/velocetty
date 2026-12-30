@@ -58,6 +58,7 @@ function trial(): Parameters<typeof buildRapidReport>[0] {
     referenceRuntime: runtime(120, 1),
     initialRuntime: runtime(140, 1),
     hiddenRuntime: runtime(150, 1),
+    deliveryActivity: {before: false, after: false},
     afterRuntime: runtime(160, 1),
     referenceBounds: {x: 1, y: 2, width: 480, height: 272},
     observedBounds: {x: 1, y: 2, width: 480, height: 272},
@@ -181,6 +182,7 @@ test('report retains mismatching observed parser and pixels independently', () =
     devicePixelRatio: 1
   });
   expect(report.presentation).toEqual({
+    deliveryActivity: {before: false, after: false},
     referenceBounds: input.referenceBounds,
     observedBounds: input.observedBounds,
     referenceOpacity: '1',

@@ -50,6 +50,7 @@ function electronReplayPorts(app: ElectronApplication, page: Page, home: string,
     runtime: () => runtimeSample(app, page),
     hide: (mode: Exclude<RapidMode, 'visible'>) => hide(page, app, mode),
     hideExisting: () => hideInExistingTab(page),
+    isActive: () => terminalCapture.isActive(page),
     restore: (restore: () => Promise<void>, mode: RapidMode) => restoreSurface(page, restore, mode),
     present: (bounds: Awaited<ReturnType<typeof screenBounds>>, opacity: string) =>
       waitForReferencePresentation(page, bounds, opacity),
@@ -114,7 +115,7 @@ async function resetAndHideScenario(
   return {initialRuntime, hiddenRuntime, restore, start};
 }
 
-type BurstPorts = Pick<ReplayPorts, 'deliver' | 'barrier' | 'fit' | 'present'>;
+type BurstPorts = Pick<ReplayPorts, 'isActive' | 'deliver' | 'barrier' | 'fit' | 'present'>;
 /** Example: a hidden burst begins waiting for fit before restoring its pane. */
 export async function driveBurst(
   {ports, mode, stage, now}: Pick<Trial, 'mode' | 'stage' | 'now'> & {ports: BurstPorts},
@@ -125,9 +126,13 @@ export async function driveBurst(
   restore: Awaited<ReturnType<typeof resetAndHideScenario>>['restore']
 ) {
   stage('scenario-delivery');
+  const before = mode === 'hidden' ? await ports.isActive() : null;
+  if (before) throw new Error('Original pane was active before hidden delivery');
   const deliveryStarted = now();
   await ports.deliver();
   const writerAcknowledged = now();
+  const deliveryActivity = before === null ? null : {before, after: await ports.isActive()};
+  if (deliveryActivity?.after) throw new Error('Original pane was active after hidden delivery');
 
   let restoreStarted: number | null = null;
   const fit = restore && mode === 'hidden' ? ports.fit() : Promise.resolve();
@@ -143,7 +148,7 @@ export async function driveBurst(
 
   stage('present-final-frame');
 
-  return {parserReady, restoreStarted, writerAcknowledged, deliveryStarted};
+  return {parserReady, restoreStarted, writerAcknowledged, deliveryStarted, deliveryActivity};
 }
 
 async function paintAndObserve({ports, now}: Pick<Trial, 'ports' | 'now'>) {
@@ -163,7 +168,7 @@ async function recordTrial(trial: Trial) {
   const referenceSample = await captureReference(trial);
   const {reference, referenceBounds, referenceOpacity, referenceParser, referenceRuntime} = referenceSample;
   const {initialRuntime, hiddenRuntime, restore, start} = await resetAndHideScenario(trial, reference.image);
-  const {parserReady, restoreStarted, writerAcknowledged, deliveryStarted} = await driveBurst(
+  const {parserReady, restoreStarted, writerAcknowledged, deliveryStarted, deliveryActivity} = await driveBurst(
     trial,
     referenceSample,
     restore
@@ -181,6 +186,7 @@ async function recordTrial(trial: Trial) {
     referenceRuntime,
     initialRuntime,
     hiddenRuntime,
+    deliveryActivity,
     afterRuntime,
     referenceBounds,
     observedBounds,

@@ -45,6 +45,7 @@ type RapidReportInput = {
   referenceRuntime: RapidReportRuntime;
   initialRuntime: RapidReportRuntime;
   hiddenRuntime: RapidReportRuntime;
+  deliveryActivity: {before: boolean; after: boolean} | null;
   afterRuntime: RapidReportRuntime;
   referenceBounds: Bounds;
   observedBounds: Bounds;
@@ -137,6 +138,7 @@ export function buildRapidReport(input: RapidReportInput) {
     observed: {parser: observedParser, imageSha256: digest(observed.image)},
     comparison: compareRapidCaptures(reference, observed),
     presentation: {
+      deliveryActivity: input.deliveryActivity,
       referenceBounds: input.referenceBounds,
       observedBounds: input.observedBounds,
       referenceOpacity: input.referenceOpacity,
