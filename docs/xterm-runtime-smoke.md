@@ -210,14 +210,26 @@ add-on smoke requests transparent WebGL, checks for DOM rows and retains the
 sixel and ligature registration checks. It does not establish font shaping or
 screen reader compatibility.
 
-Run each command with a fresh output directory under an expiring scratch task.
+From the worktree root, create an expiring scratch task for the replay. Choose
+a new task name for each run. The example derives the sidecar from the main
+checkout, so it also works in a linked worktree.
 
 ```bash
-xvfb-run -a bun test/replay/run.ts "$EVIDENCE/dom" trace dom
-xvfb-run -a bun test/replay/run.ts "$EVIDENCE/webgl" trace webgl
-xvfb-run -a bun test/replay/run.ts "$EVIDENCE/loss" loss webgl
-xvfb-run -a bun test/replay/run.ts "$EVIDENCE/hidden" hidden webgl
-xvfb-run -a bun test/replay/run.ts "$EVIDENCE/pool" over-pool webgl
+(
+  set -e
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  scratch="$(dirname "$common").scratch"
+  task=dom-fallback-01
+  git scratch create evidence "$task" --root "$scratch" --purpose "Check DOM fallback"
+  EVIDENCE="$scratch/evidence/$task"
+  : "${EVIDENCE:?Set EVIDENCE to the scratch task directory}"
+  test -f "$EVIDENCE/scratch.toml"
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/dom" trace dom
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/webgl" trace webgl
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/loss" loss webgl
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/hidden" hidden webgl
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/pool" over-pool webgl
+)
 ```
 
 On Linux Xvfb the original four parser signatures remained unchanged. The DOM
