@@ -139,6 +139,14 @@ type StartModelResult = {
   readonly seedWritten: boolean;
 };
 
+/** Only an attempted write consumes the next injected failure. */
+const recordWriteAttempt = (model: Model) => {
+  const failed = model.pendingWriteFailure;
+  model.pendingWriteFailure = false;
+  model.writeAttempts += 1;
+  return failed;
+};
+
 /** Applies the bootstrap decision to the model, mirroring the verified policy. */
 const applyStartCommand = (model: Model, legacy: LegacyKeymapsSource): StartModelResult => {
   model.started = true;
@@ -151,9 +159,7 @@ const applyStartCommand = (model: Model, legacy: LegacyKeymapsSource): StartMode
     return {decisionKind: decision.kind, observation: observationFromFile(model.file), seedWritten: false};
   }
 
-  const shouldFailWrite = model.pendingWriteFailure;
-  model.pendingWriteFailure = false;
-  model.writeAttempts += 1;
+  const shouldFailWrite = recordWriteAttempt(model);
   // A seed that could not be written still applies in memory, so the model
   // remembers it until a read proves the file exists.
   model.unsavedSeed = shouldFailWrite;
@@ -245,9 +251,7 @@ const importValidWith = (text: string): fc.Command<Model, Real> =>
   command('import valid', (model, real) => {
     const before = real.service.active();
     const historyBefore = [...model.history];
-    model.writeAttempts += 1;
-    const failed = model.pendingWriteFailure;
-    model.pendingWriteFailure = false;
+    const failed = model.file.kind === 'unreadable' || recordWriteAttempt(model);
     if (!failed) {
       model.file = {kind: 'text', text};
       // The import wrote the file, so a seed that never persisted is gone.
@@ -360,6 +364,11 @@ test('KB-SVC-2 fixed: start seeds from parsed legacy keymaps', () => {
 
 test('KB-SVC-2 fixed: reload applies the file', () => {
   fc.modelRun(setup, [RELOAD]);
+});
+
+test('KB-SVC-2 fixed: a refused import leaves the pending write failure intact', () => {
+  const attempt = importValidWith(FIXED_TEXT);
+  fc.modelRun(setup, [MAKE_UNREADABLE, FAIL_NEXT_WRITE, attempt, DELETE_FILE, attempt, attempt, RELOAD]);
 });
 
 test('KB-SVC-2 fixed: a successful import clears the unsaved seed', () => {

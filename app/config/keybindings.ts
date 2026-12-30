@@ -290,10 +290,10 @@ export const createKeybindingsService = (dependencies: {
     if (parsed.kind === 'invalid') {
       return {diagnostics: parsed.diagnostics, kind: 'invalid'};
     }
-    // Import replaces the complete document, but a bounded read refusal
-    // still protects the original file, even when the proposed text is small.
+    // A failed inspection cannot rule out an oversized file. Only a missing
+    // or successfully read target is eligible for replacement.
     const current = store.peek();
-    if (current.kind === 'unreadable' && current.failure === 'too-large') {
+    if (current.kind === 'unreadable') {
       report({failure: current.failure, kind: 'import-failed'});
       return {failure: current.failure, kind: 'failed'};
     }

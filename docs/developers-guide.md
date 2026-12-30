@@ -463,14 +463,16 @@ wires them together.
   the bundled file, so a read fault after start-up cannot change the colours of
   an open window.
 - **Import and export APIs** (`app/config/keybindings.ts`):
-  `importKeybindings` validates the text and writes it through the store. It
-  never changes the in-memory shortcuts; the next reload applies the file. A
-  successful write clears the unsaved-seed flag. A failed write reports
-  `failed` and keeps the flag, so a seed that never persisted is retried at the
-  next start. Valid text is stored verbatim: import does not re-serialize it,
-  and the active keymaps change on the next reload rather than at the moment of
-  import. `exportKeybindings` is a query: it reads through `peek()`, adding no
-  read span and no warning, and returns the stored text unchanged rather than
+  `importKeybindings` validates the text and inspects the target with `peek()`.
+  If the target is unreadable, including when it exceeds the byte limit, the
+  import returns `failed` without attempting a write. A missing target can be
+  created. The next reload applies the stored shortcuts. A successful write
+  clears the unsaved-seed flag. A failed write reports `failed` and keeps the
+  flag, so a seed that never persisted is retried at the next start. Valid text
+  is stored verbatim: import does not re-serialize it, and the active keymaps
+  change on the next reload rather than at the moment of import.
+  `exportKeybindings` is a query: it reads through `peek()`, adding no read
+  span and no warning, and returns the stored text unchanged rather than
   re-serializing it.
 - **`resolveConfigLocations`** (`app/config/config-tree.ts`): the pure selector
   behind `paths.ts`. It takes the platform, the environment paths, the

@@ -3,6 +3,7 @@ import {afterEach, expect, test} from 'bun:test';
 import * as fs from 'node:fs';
 
 import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
+import {readBoundedUtf8} from '../../app/config/bounded-utf8-reader';
 import {createKeybindingsService} from '../../app/config/keybindings';
 import {keybindingsCodec} from '../../app/config/keybindings-codec';
 import type {KeybindingsNotice} from '../../app/config/keybindings-ports';
@@ -57,19 +58,47 @@ test('oversized proposed writes refuse without replacing or seeding', () => {
   expect(fs.readFileSync(filePath, 'utf8')).toBe('{}');
 });
 
-test('a small explicit import cannot replace an oversized keybindings file', () => {
-  const filePath = targetPathIn(createWorkspace());
-  const bytes = ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1);
-  fs.writeFileSync(filePath, bytes);
-  const store = createFileKeybindingsStore({filePath, warn: () => {}});
-  const notices: KeybindingsNotice[] = [];
-  const service = createKeybindingsService({codec: keybindingsCodec, report: (notice) => notices.push(notice), store});
-  service.start({kind: 'parsed-empty'});
+for (const [code, failure] of [
+  [null, 'too-large'],
+  ['EACCES', 'permission'],
+  ['EIO', 'other']
+] as const) {
+  test(`a small import preserves oversized keybindings when inspection reports ${failure}`, () => {
+    const filePath = targetPathIn(createWorkspace());
+    const bytes = Buffer.alloc(USER_FILE_MAX_BYTES.keybindings + 1, ' ');
+    fs.writeFileSync(filePath, bytes);
+    let inspectionError: string | null = null;
+    const store = createFileKeybindingsStore({
+      filePath,
+      warn: () => {},
+      readUserFile(path, kind) {
+        if (inspectionError) throw Object.assign(new Error('Inspection failed'), {code: inspectionError});
+        return readBoundedUtf8(path, kind);
+      }
+    });
+    const notices: KeybindingsNotice[] = [];
+    const service = createKeybindingsService({
+      codec: keybindingsCodec,
+      report: (notice) => notices.push(notice),
+      store
+    });
+    service.start({kind: 'parsed-empty'});
+    expect(notices).toEqual([{kind: 'unreadable-file', failure: 'too-large', basis: 'empty'}]);
 
-  expect(service.importKeybindings({sourceLabel: 'import.json5', text: '{}'})).toEqual({
-    kind: 'failed',
-    failure: 'too-large'
+    // Only the read fails. The real destination and its directory remain writable.
+    inspectionError = code;
+    const result = service.importKeybindings({sourceLabel: 'import.json5', text: '{}'});
+    expect(fs.readFileSync(filePath).equals(bytes)).toBe(true);
+    expect(result).toEqual({kind: 'failed', failure});
+    expect(notices.at(-1)).toEqual({kind: 'import-failed', failure});
   });
-  expect(notices.at(-1)).toEqual({kind: 'import-failed', failure: 'too-large'});
-  expect(fs.readFileSync(filePath, 'utf8')).toBe(bytes);
+}
+
+test('a shortcut import can create a missing keybindings file', () => {
+  const filePath = targetPathIn(createWorkspace());
+  const store = createFileKeybindingsStore({filePath, warn: () => {}});
+  const service = createKeybindingsService({codec: keybindingsCodec, report: () => {}, store});
+  const text = "{'window:new': 'ctrl+n'}";
+  expect(service.importKeybindings({sourceLabel: 'import.json5', text})).toEqual({kind: 'written'});
+  expect(fs.readFileSync(filePath, 'utf8')).toBe(text);
 });
