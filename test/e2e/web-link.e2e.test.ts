@@ -1,4 +1,4 @@
-/** @file Check popup denial and activated OSC 8 links in an isolated packaged application. */
+/** @file Check popup denial and activated terminal links in an isolated packaged application. */
 import {expect, test} from 'bun:test';
 import {_electron, type ElectronApplication, type Page} from 'playwright';
 import type {Terminal} from 'xterm';
@@ -31,7 +31,14 @@ async function checkPopups(app: ElectronApplication, page: Page) {
   expect(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length)).toBe(1);
 }
 
-async function mountLink(page: Page) {
+type LinkKind = 'bare' | 'OSC 8';
+
+const linkText = (linkKind: LinkKind) =>
+  linkKind === 'bare'
+    ? 'https://example.org/plain\r\n'
+    : '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
+
+async function mountLink(page: Page, kind: LinkKind) {
   await page
     .locator('.xterm-screen')
     .first()
@@ -52,11 +59,10 @@ async function mountLink(page: Page) {
       });
     });
   await capture.install(page);
-  return page.evaluate(async () => {
+  return page.evaluate(async (link) => {
     // SAFETY: The mounted terminal returned by the existing restore probe is xterm's public instance.
     const term = globalThis.__velocettyRestoreCapture?.terminal as Terminal | undefined;
     if (!term) throw new Error('No active xterm instance');
-    const link = '\x1B]8;;https://example.org/labelled\x07Open link\x1B]8;;\x07\r\n';
     // Isolate the link from the initial shell prompt and keep the cursor
     // several rows below it so a cursor redraw cannot replace the hover.
     await new Promise<void>((resolve) =>
@@ -70,12 +76,12 @@ async function mountLink(page: Page) {
       x: screen.left + (screen.width * 2.5) / term.cols,
       y: screen.top + screen.height / (2 * term.rows)
     };
-  });
+  }, linkText(kind));
 }
 
-async function checkActivation(app: ElectronApplication, page: Page) {
+async function checkActivation(app: ElectronApplication, page: Page, kind: LinkKind) {
   const opened = await recordBrowserRequests(app);
-  const {x, y, secondRow, away} = await mountLink(page);
+  const {x, y, secondRow, away} = await mountLink(page, kind);
   const hoverLink = async (row: number) => {
     // A repaint invalidates xterm’s link cache. Reacquire the range before
     // clicking, without ever repeating the activation itself.
@@ -93,7 +99,7 @@ async function checkActivation(app: ElectronApplication, page: Page) {
         );
       },
       5000,
-      'Could not resolve OSC 8 link under pointer'
+      'Could not resolve terminal link under pointer'
     );
   };
   await hoverLink(y);
@@ -113,38 +119,39 @@ async function checkActivation(app: ElectronApplication, page: Page) {
       return urls.length > 0;
     },
     5000,
-    'No browser request for the OSC 8 link'
+    'No browser request for the terminal link'
   );
-  expect(await opened()).toEqual(['https://example.org/labelled']);
+  expect(await opened()).toEqual([kind === 'bare' ? 'https://example.org/plain' : 'https://example.org/labelled']);
 }
 
-packagedTest(
-  'denies renderer popups and routes only activated OSC 8 links to the external browser',
-  async () => {
-    const home = await createIsolatedE2EEnvironment();
-    try {
-      await home.seedFile({
-        configDir: home.velocettyConfigDir,
-        fileName: 'config.json5',
-        contents: JSON.stringify({config: {webLinksActivationKey: useCommand ? 'meta' : 'ctrl'}})
-      });
-      const {pathToBinary, launchArgs} = resolveLaunchConfig();
-      const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: home.env});
+for (const kind of ['bare', 'OSC 8'] as const)
+  packagedTest(
+    `denies renderer popups and routes only activated ${kind} links to the external browser`,
+    async () => {
+      const home = await createIsolatedE2EEnvironment();
       try {
-        const page = await app.firstWindow();
-        console.info('Terminal links: wait for renderer');
-        await waitForRendererReady(page, 30_000);
-        console.info('Terminal links: check popup denial');
-        await checkPopups(app, page);
-        console.info('Terminal links: check browser handoff');
-        await checkActivation(app, page);
+        await home.seedFile({
+          configDir: home.velocettyConfigDir,
+          fileName: 'config.json5',
+          contents: JSON.stringify({config: {webLinksActivationKey: useCommand ? 'meta' : 'ctrl'}})
+        });
+        const {pathToBinary, launchArgs} = resolveLaunchConfig();
+        const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: home.env});
+        try {
+          const page = await app.firstWindow();
+          console.info('Terminal links: wait for renderer');
+          await waitForRendererReady(page, 30_000);
+          console.info('Terminal links: check popup denial');
+          await checkPopups(app, page);
+          console.info('Terminal links: check browser handoff');
+          await checkActivation(app, page, kind);
+        } finally {
+          console.info('Terminal links: close isolated window');
+          await app.close();
+        }
       } finally {
-        console.info('Terminal links: close isolated window');
-        await app.close();
+        await home.cleanup();
       }
-    } finally {
-      await home.cleanup();
-    }
-  },
-  60_000
-);
+    },
+    60_000
+  );
