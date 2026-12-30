@@ -8,11 +8,11 @@ import {insertDroppedPath} from '../../app/ui/session-input';
 /** Example: writesFor('https://example.org/', 'sh') returns one single-quoted argument. */
 export function writesFor(value: string, foreground: string) {
   const writes: string[] = [];
-  const session = {shell: 'bash', pty: {process: foreground}, write: (data: string) => writes.push(data)};
+  const session = {shell: 'bash', pty: {process: foreground, pid: 42}, write: (data: string) => writes.push(data)};
   const input = droppedInput(value, 'darwin');
   if (input.ok)
     insertDroppedPath(session, input.data, {
-      platform: 'darwin',
+      platform: 'linux',
       foregroundExecutable: () => foreground,
       report: () => {}
     });

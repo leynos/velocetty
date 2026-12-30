@@ -6,8 +6,8 @@
 import path from 'node:path';
 
 const posixShells = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash'];
-export const unverifiedConpty = Symbol('unverified ConPTY foreground');
-export type ShellTarget = string | typeof unverifiedConpty;
+export const unverifiedForeground = Symbol('unverified PTY reader');
+export type ShellTarget = string | typeof unverifiedForeground;
 type Refusal =
   | 'uncertain-boundary'
   | 'control-character'
@@ -25,16 +25,21 @@ function shellName(shell: string | null): string {
   return [...posixShells, 'cmd', 'powershell', 'pwsh'].includes(name) ? name : 'unknown';
 }
 
+/** Example: a macOS group led by an editor cannot accept even a restricted shell literal. */
+export function isRecognizedShell(process: string): boolean {
+  return shellName(process) !== 'unknown';
+}
+
 type LiteralResult = {kind: 'literal'; text: string} | {kind: 'refused'; reason: Refusal; shell: string};
 
 /** Example: literalResult('a%', 'cmd') returns a cmd-expansion refusal without logging. */
 export function literalResult(value: string, shell: ShellTarget | null): LiteralResult {
-  const name = shell === unverifiedConpty ? 'unknown' : shellName(shell);
+  const name = shell === unverifiedForeground ? 'unknown' : shellName(shell);
   // Terminal line discipline acts on controls before the shell parses quotes.
   if (/\p{Cc}/u.test(value)) {
     return {kind: 'refused', reason: 'control-character', shell: name};
   }
-  if (shell === unverifiedConpty) return quoteForConpty(value);
+  if (shell === unverifiedForeground) return quoteForUnverifiedReader(value);
   if (name === 'cmd') return quoteForCmd(value);
   if (name === 'powershell' || name === 'pwsh') {
     // PowerShell also treats typographic single quotes as delimiters.
@@ -53,9 +58,9 @@ function quoteForCmd(value: string): LiteralResult {
 }
 
 /** Example: a plain Windows path is literal in double quotes in cmd and PowerShell. */
-function quoteForConpty(value: string): LiteralResult {
+function quoteForUnverifiedReader(value: string): LiteralResult {
   // Bash collapses consecutive backslashes and treats a final one as an
-  // escaped closing quote. ConPTY cannot rule out a nested Bash session.
+  // escaped closing quote. A group leader cannot rule out a nested Bash reader.
   const ambiguous = value.includes(String.raw`\\`) || value.endsWith('\\');
   if (/^[\p{L}\p{M}\p{N} _.:/\\'‘’‚‛()-]+$/u.test(value) && !ambiguous) return {kind: 'literal', text: `"${value}"`};
   return {kind: 'refused', reason: 'unsupported-shell', shell: 'unknown'};

@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {insertDroppedPath} from '../../app/ui/session-input';
-import {literalResult, unverifiedConpty} from '../../app/utils/shell-quoting';
+import {literalResult, unverifiedForeground} from '../../app/utils/shell-quoting';
 
 const safeText = fc.string({unit: 'binary'}).filter((text) => !/\p{Cc}/u.test(text));
 const names = fc
@@ -11,7 +11,8 @@ const names = fc
   .map((parts) => parts.join(''));
 const options = {numRuns: fastCheckRunCount()};
 const ignore = () => {};
-const conptyCharacter = fc.constantFrom(
+const unverifiedPlatforms: NodeJS.Platform[] = ['darwin', 'win32'];
+const restrictedCharacter = fc.constantFrom(
   'A',
   'z',
   '0',
@@ -32,9 +33,9 @@ const conptyCharacter = fc.constantFrom(
   ')',
   '-'
 );
-const conptyBackslash = fc.tuple(fc.constant('\\'), conptyCharacter).map(([slash, next]) => slash + next);
-const supportedConptyPath = fc
-  .array(fc.oneof(conptyCharacter, conptyBackslash), {minLength: 1, maxLength: 40})
+const restrictedBackslash = fc.tuple(fc.constant('\\'), restrictedCharacter).map(([slash, next]) => slash + next);
+const supportedRestrictedPath = fc
+  .array(fc.oneof(restrictedCharacter, restrictedBackslash), {minLength: 1, maxLength: 40})
   .map((parts) => parts.join(''));
 
 test('PowerShell and POSIX literal delimiters round-trip without changing the path', () => {
@@ -81,7 +82,7 @@ test('cmd accepts only unambiguous double-quoted names', () => {
   );
 });
 
-test('ConPTY writes only one unchanged double-quoted argument or nothing', () => {
+test.each(unverifiedPlatforms)('%s writes only one unchanged double-quoted argument or nothing', (platform) => {
   const parts = fc.constantFrom(
     'Name',
     ' ',
@@ -108,11 +109,11 @@ test('ConPTY writes only one unchanged double-quoted argument or nothing', () =>
   );
   fc.assert(
     fc.property(values, (value) => {
-      const result = literalResult(value, unverifiedConpty);
+      const result = literalResult(value, unverifiedForeground);
       const writes: string[] = [];
       const session = {shell: 'pwsh', pty: {process: 'bash'}, write: (data: string) => writes.push(data)};
       const wrote = insertDroppedPath(session, value, {
-        platform: 'win32',
+        platform,
         report: ignore,
         foregroundExecutable: () => {
           throw new Error('Unexpected lookup');
@@ -129,20 +130,22 @@ test('ConPTY writes only one unchanged double-quoted argument or nothing', () =>
   );
 });
 
-test('ConPTY accepts generated safe filenames independently of the quoting result', () => {
+test.each(
+  unverifiedPlatforms
+)('%s accepts generated safe filenames independently of the quoting result', (platform) => {
   fc.assert(
-    fc.property(supportedConptyPath, (value) => {
+    fc.property(supportedRestrictedPath, (value) => {
       const writes: string[] = [];
       const session = {shell: 'pwsh', pty: {process: 'bash'}, write: (data: string) => writes.push(data)};
       const ports = {
-        platform: 'win32',
+        platform,
         report: ignore,
         foregroundExecutable: () => {
           throw new Error('Unexpected lookup');
         }
       } as const;
       const expected = `"${value}"`;
-      expect(literalResult(value, unverifiedConpty)).toEqual({kind: 'literal', text: expected});
+      expect(literalResult(value, unverifiedForeground)).toEqual({kind: 'literal', text: expected});
       expect(insertDroppedPath(session, value, ports)).toBe(true);
       expect(writes).toEqual([expected]);
     }),
