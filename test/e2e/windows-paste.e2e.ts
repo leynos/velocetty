@@ -26,7 +26,7 @@ process.stdin.setRawMode?.(true);
 // The warm-up key is removed from the file before the measured presses.
 process.stdin.on('data', data => {
   appendFileSync(file, data);
-  if (readFileSync(file, 'utf8') === 'paste-once-42'.repeat(3)) process.stdout.write('\\x1B[?2004h\\r\\nBRACKETED');
+  if (readFileSync(file, 'utf8') === 'paste-once-42'.repeat(3) + 'first-distinct-second-distinct') process.stdout.write('\\x1B[?2004h\\r\\nBRACKETED');
 });
 process.stdout.write('ready');
 writeFileSync(file + '.ready', 'ready');
@@ -115,9 +115,18 @@ async function observeWrites(app: ElectronApplication) {
   });
 }
 
+// Wait for clipboard capture before changing the payload, without waiting
+// for xterm processing, shell echo or a fixed interval between shortcuts.
+async function pasteInOrder(app: ElectronApplication, page: Page, text: string) {
+  await app.evaluate(({clipboard}, value) => clipboard.writeText(value), text);
+  const captured = page.waitForEvent('console', {predicate: (msg) => msg.text() === 'Paste event received'});
+  await pressPaste(app);
+  await captured;
+}
+
 async function checkBracketedPaste(app: ElectronApplication, page: Page) {
   await expect.poll(() => readActiveTerminalBuffer(page)).toContain('BRACKETED');
-  await app.evaluate(({clipboard}) => clipboard.writeText('first\nsecond'));
+  await app.evaluate(({clipboard}) => clipboard.writeText('first\nsecond\n'));
   await pressPaste(app);
 }
 
@@ -200,11 +209,17 @@ async function checkPasteOnce() {
       await pressPaste(app);
       await pressPaste(app);
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker.repeat(3));
-      // A later platform callback must not append a fourth copy.
+      const firstDistinct = 'first-distinct-';
+      const secondDistinct = 'second-distinct';
+      await pasteInOrder(app, page, firstDistinct);
+      await pasteInOrder(app, page, secondDistinct);
+      const sequence = marker.repeat(3) + firstDistinct + secondDistinct;
+      await expect.poll(() => readFile(record, 'utf8')).toBe(sequence);
+      // A delayed platform callback must not append another copy.
       await page.waitForTimeout(200);
-      expect(await readFile(record, 'utf8')).toBe(marker.repeat(3));
+      expect(await readFile(record, 'utf8')).toBe(sequence);
       await checkBracketedPaste(app, page);
-      const payloads = [marker, marker, marker, '\x1B[200~first\rsecond\x1B[201~'];
+      const payloads = [marker, marker, marker, firstDistinct, secondDistinct, '\x1B[200~first\rsecond\r\x1B[201~'];
       await expect.poll(() => writes.evaluate((read) => read())).toEqual(payloads);
       await checkSplitPaste(app, page, record);
       expect(await writes.evaluate((read) => read())).toEqual(payloads);
