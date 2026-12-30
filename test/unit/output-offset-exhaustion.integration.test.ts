@@ -1,7 +1,7 @@
 /** @file Exercises offset exhaustion across the real main and renderer boundaries. */
 import {createOffsetSeededChannelFactory} from '../testUtils/seed-output-offset';
 import {applyMiddleware, legacy_createStore as createStore, type UnknownAction} from 'redux';
-import {expect, test} from 'bun:test';
+import {expect, spyOn, test} from 'bun:test';
 import {SESSION_PTY_DATA} from '@shared/constants/sessions';
 import {asSessionId} from '@shared/types/common';
 import {isFunction, isObject, isString} from '@shared/types/guards';
@@ -356,4 +356,16 @@ test('renderer exhaustion closes its handle before diagnostics and exit, then ig
   } finally {
     harness.cleanup();
   }
+});
+
+test('malformed renderer exit requests never look up a session', () => {
+  const session = new BoundarySession('1');
+  const sessions = new Map([[session.uid, session]]);
+  const lookup = spyOn(sessions, 'get');
+  const exit = createSessionExitHandler(sessions);
+  for (const request of [null, 1, '1', {}, {uid: 1}, {uid: null}]) exit(request);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(session.exitCalls).toBe(0);
+  exit({uid: session.uid});
+  expect(session.exitCalls).toBe(1);
 });
