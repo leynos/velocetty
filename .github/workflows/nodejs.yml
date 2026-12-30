@@ -171,6 +171,7 @@ jobs:
           cp build/canary.ico build/icon.ico
           cp build/canary.icns build/icon.icns
       - name: Build
+        id: packaged_build
         uses: ./.github/actions/build-packaged-app
         timeout-minutes: 90
         with:
@@ -198,7 +199,7 @@ jobs:
         if: runner.os != 'Linux'
         run: bun run test:e2e:fast
       - name: Observe native packaged chrome
-        if: always() && (runner.os == 'macOS' || runner.os == 'Windows')
+        if: always() && steps.packaged_build.outcome == 'success' && (runner.os == 'macOS' || runner.os == 'Windows')
         run: bun test test/e2e-native/window-state.e2e.test.ts
         env:
           RUN_E2E: '1'
