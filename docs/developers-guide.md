@@ -1778,11 +1778,12 @@ missing; production code guards genuinely optional lookups.
 `T | undefined`, so those lookups also need explicit handling.
 
 Enabling `exactOptionalPropertyTypes` resolved 84 diagnostics on the current
-stack. Local contracts admit explicit `undefined` only where producers already
-write it and consumers treat it as unspecified. At third-party boundaries,
-optional keys with undefined values are omitted. Reducers narrow values before
-writing state fields that must remain defined, and a successful config reload
-omits its `errors` property.
+stack. Local contracts permit explicit `undefined` when producers supply it. In
+live configuration patches, an omitted key retains its value, while an explicit
+`undefined` removes that optional key. At third-party boundaries, optional keys
+with undefined values are omitted. Reducers narrow values before writing state
+fields that must remain defined, and a successful config reload omits its
+`errors` property.
 
 The local typecheck omits four production configurations.
 
@@ -1819,9 +1820,8 @@ Run the omitted projects before pushing a change that touches `shared/`,
 - `bun run build:packages`
 - `bunx tsgo --project app/tsconfig.build.json`
 
-One accepted cost follows from this arrangement. `shared/src/` is typechecked
-twice, once relaxed and once strict, so a fix that satisfies the strict project
-stays valid under the relaxed one.
+Both the root typecheck and the shared build check `shared/src/` with the same
+strict base settings. The shared build also emits declarations.
 
 ## Tests
 

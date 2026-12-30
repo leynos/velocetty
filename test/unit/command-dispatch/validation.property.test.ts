@@ -237,3 +237,11 @@ test(
   },
   TIMEOUT_MS
 );
+
+const hiddenPayload = (value: string | number) => Object.defineProperty({}, 'value', {value, enumerable: false});
+
+test('a required own field is validated even if it is non-enumerable', () => {
+  const validate = realValidator({type: 'object', properties: {value: {type: 'string'}}, required: ['value']});
+  expect(validate(asCommandId(COMMAND), hiddenPayload('valid')).ok).toBe(true);
+  expect(validate(asCommandId(COMMAND), hiddenPayload(7)).ok).toBe(false);
+});

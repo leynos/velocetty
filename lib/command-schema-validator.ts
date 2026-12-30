@@ -304,9 +304,8 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
     }
   }
 
-  const valueEntries = new Map(Object.entries(value));
   for (const [name, childSchema] of Object.entries(known)) {
-    const propertyValue = valueEntries.get(name);
+    const propertyValue = Object.hasOwn(value, name) ? value[name] : undefined;
     if (propertyValue === undefined || !isJsonObject(childSchema)) {
       continue;
     }

@@ -110,9 +110,18 @@ describe('tab strip', () => {
   });
 
   test('a missing active session leaves the terminal tab untitled and idle', () => {
-    const state = withTwoTerminals().getState();
+    const store = createTestStore();
+    addTerminal(store, 'undefined');
+    addTerminal(store, 's2');
+    const initial = store.getState();
+    const state = {
+      ...initial,
+      sessions: initial.sessions.setIn(['sessions', 'undefined', 'title'], 'Unrelated'),
+      ui: initial.ui.setIn(['activityMarkers', 'undefined'], true)
+    };
     const activeSessions = state.termGroups.activeSessions.without(() => true);
     const tabs = selectTabStrip({...state, termGroups: {...state.termGroups, activeSessions}});
+    expect(tabs.map((tab) => tab.uid)).toEqual(terminalUids(store));
     expect(tabs.map(({title, hasActivity}) => [title, hasActivity])).toEqual([
       ['', false],
       ['', false]
