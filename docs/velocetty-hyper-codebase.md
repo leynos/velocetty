@@ -7116,10 +7116,11 @@ Velocetty implements a Content Security Policy via HTML meta tag in
 | `base-uri`    | `'none'`                    | Block injected base URLs                      |
 | `form-action` | `'none'`                    | Block form submissions                        |
 
-With Node integration enabled the original sixel probe passed. In a sandboxed
-window the decoder failed to store the image until WebAssembly compilation was
-allowed. The `'wasm-unsafe-eval'` keyword grants that capability to the
-document. JavaScript string evaluation and inline scripts remain blocked.
+The current window enables Node integration and passed the original sixel
+probe. In the separate renderer isolation experiment (#210), the decoder failed
+until the Content Security Policy allowed WebAssembly compilation.
+`'wasm-unsafe-eval'` grants that permission throughout the document. JavaScript
+string evaluation and inline scripts remain blocked.
 
 **Security Analysis**: The renderer has no inline scripts. The former timing
 scripts now run inside the renderer bundle. The policy does not restrict inline

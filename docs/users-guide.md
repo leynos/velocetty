@@ -267,9 +267,9 @@ responding, see the [plug-in migration guide](migration-renderer-csp.md).
 ### Inline sixel images
 
 With `imageSupport` enabled (the default), programs can display sixel images in
-the terminal. The sandboxed renderer needs permission to compile WebAssembly
-for the image decoder. The policy grants this permission throughout the
-renderer document while keeping JavaScript string evaluation blocked.
+the terminal. The renderer’s Content Security Policy allows the image decoder
+to compile WebAssembly. That permission applies throughout the document.
+JavaScript string evaluation remains blocked.
 
 ### When your config file has a problem
 
