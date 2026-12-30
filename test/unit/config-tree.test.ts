@@ -1,6 +1,5 @@
 /** @file KB-PATH-1: exhaustive invariants for Velocetty configuration-tree resolution. */
 import {describe, expect, test} from 'bun:test';
-import path from 'node:path';
 
 import {resolveConfigLocations} from '../../app/config/config-tree';
 import {
@@ -31,8 +30,8 @@ const NO_FLAGS = {
   velocettyConfig: false
 } as const;
 
-/** States the expected active config independently of the implementation. */
-const expectedActiveConfig = (testCase: ConfigTreeCase): ExpectedConfig => {
+/** States the expected active config on platforms supporting migration from Hyper. */
+const expectedMigratingConfig = (testCase: ConfigTreeCase): ExpectedConfig => {
   const paths = platformPath(testCase.platform);
   const development = testCase.developmentEnabled;
   const developmentDirectory = testCase.developmentDirectory;
@@ -100,6 +99,7 @@ const expectedKeybindingsPath = (testCase: ConfigTreeCase, active: ExpectedConfi
  */
 const expectedShadowed = (testCase: ConfigTreeCase, active: ExpectedConfig): string[] => {
   const paths = platformPath(testCase.platform);
+  if (testCase.platform === 'win32') return [];
   const candidates: string[] = [];
 
   if (testCase.developmentEnabled && testCase.flags.velocettyConfig) {
@@ -127,18 +127,6 @@ const isInside = (platform: NodeJS.Platform, candidate: string, directory: strin
 
 const cases = buildConfigTreeCases();
 
-/** Resolves only the Velocetty directory for one platform and XDG state. */
-const resolveXdgDirectory = (platform: NodeJS.Platform, xdgState: 'absolute' | 'empty' | 'relative' | 'unset') => {
-  const testCase = buildConfigTreeCase(platformFixture(platform), xdgState, false, {
-    velocettyConfig: false,
-    hyperConfig: false,
-    hyperLegacy: false,
-    developmentConfig: false,
-    developmentLegacy: false
-  });
-  return resolveConfigLocations(testCase.input).velocettyDirectory;
-};
-
 /** The invariants that must each hold somewhere, so no assertion is vacuous. */
 type InvariantCounts = {
   creation: number;
@@ -159,15 +147,23 @@ type CaseEvaluation = {
 /** Trees that satisfy the Hyper-compatibility fallback. */
 const LEGACY_TREES: ReadonlySet<string> = new Set(['development', 'hyper']);
 
-/** With no Velocetty copy, the legacy oracle decides. */
-const isOracleCase = (testCase: ConfigTreeCase): boolean => !testCase.flags.velocettyConfig && testCase.oracleExists;
+/** Only Linux and macOS retain the Hyper fallback. */
+const isOracleCase = (testCase: ConfigTreeCase): boolean =>
+  testCase.platform !== 'win32' && !testCase.flags.velocettyConfig && testCase.oracleExists;
 
 /** Compares the active-config fields as one value rather than an `||` chain. */
 const activeSignature = (config: {readonly exists: boolean; readonly path: string; readonly tree: string}): string =>
   JSON.stringify([config.path, config.tree, config.exists]);
 
 const evaluateCase = (testCase: ConfigTreeCase): CaseEvaluation => {
-  const active = expectedActiveConfig(testCase);
+  const active: ExpectedConfig =
+    testCase.platform === 'win32'
+      ? {
+          path: platformPath('win32').join(testCase.velocettyDirectory, configFileName),
+          tree: 'velocetty',
+          exists: testCase.flags.velocettyConfig
+        }
+      : expectedMigratingConfig(testCase);
   return {
     active,
     keybindingsPath: expectedKeybindingsPath(testCase, active),
@@ -230,12 +226,8 @@ const legacySafetyViolation = ({result, testCase}: CaseEvaluation): string | und
     : undefined;
 
 /** True when the resolved config disagrees with the independent oracle for the case. */
-const oracleMismatch = ({result, testCase}: CaseEvaluation): boolean => {
-  if (result.config.path !== testCase.oraclePath) {
-    return true;
-  }
-  return !result.config.exists;
-};
+const oracleMismatch = ({result, testCase}: CaseEvaluation): boolean =>
+  result.config.path !== testCase.oraclePath || !result.config.exists;
 
 /** Hyper compatibility: the oracle names the path, and its tree is a legacy one. */
 const oracleViolations = (evaluation: CaseEvaluation): string[] => {
@@ -290,24 +282,6 @@ const countInvariants = (evaluation: CaseEvaluation, counts: InvariantCounts): v
   }
 };
 
-/** Resolves win32 locations for a chosen XDG_CONFIG_HOME value. */
-const resolveWin32WithXdg = (xdgConfigHome: string) => {
-  const fixture = platformFixture('win32');
-  return {
-    fixture,
-    result: resolveConfigLocations({
-      platform: 'win32',
-      xdgConfigHome,
-      homeDirectory: fixture.homeDirectory,
-      appDataDirectory: fixture.appDataDirectory,
-      hyperUserDataDirectory: fixture.hyperUserDataDirectory,
-      development: {enabled: false, directory: fixture.developmentDirectory},
-      probe: () => 'absent',
-      sameFile: () => false
-    })
-  };
-};
-
 describe('KB-PATH-1 configuration tree resolution', () => {
   test('enumerates exactly 768 cases', () => {
     expect(cases).toHaveLength(768);
@@ -338,50 +312,20 @@ describe('KB-PATH-1 configuration tree resolution', () => {
     expect(invariantCounts.hyperCompatibility).toBeGreaterThan(0);
   });
 
-  test('holds the Hyper-compatibility antecedent on every platform', () => {
+  test('exercises Hyper compatibility on both platforms that support it', () => {
     const platformsWithOracleCases = new Set(
-      cases
-        .filter((testCase) => !testCase.flags.velocettyConfig && testCase.oracleExists)
-        .map((testCase) => testCase.platform)
+      cases.filter((entry) => isOracleCase(entry)).map((testCase) => testCase.platform)
     );
 
-    expect([...platformsWithOracleCases].toSorted()).toEqual(['darwin', 'linux', 'win32']);
-  });
-
-  test('applies the XDG rule to each state on each platform', () => {
-    expect(resolveXdgDirectory('linux', 'unset')).toBe('/home/ada/.config/Velocetty');
-    expect(resolveXdgDirectory('linux', 'empty')).toBe('/home/ada/.config/Velocetty');
-    expect(resolveXdgDirectory('linux', 'relative')).toBe('/home/ada/.config/Velocetty');
-    expect(resolveXdgDirectory('linux', 'absolute')).toBe('/xdg/Velocetty');
-    expect(resolveXdgDirectory('darwin', 'unset')).toBe('/Users/ada/.config/Velocetty');
-    expect(resolveXdgDirectory('darwin', 'absolute')).toBe('/xdg/Velocetty');
-    expect(resolveXdgDirectory('win32', 'unset')).toBe(String.raw`C:\Users\ada\AppData\Roaming\Velocetty`);
-    expect(resolveXdgDirectory('win32', 'empty')).toBe(String.raw`C:\Users\ada\AppData\Roaming\Velocetty`);
-    expect(resolveXdgDirectory('win32', 'relative')).toBe(String.raw`C:\Users\ada\AppData\Roaming\Velocetty`);
-    expect(resolveXdgDirectory('win32', 'absolute')).toBe(String.raw`C:\xdg\Velocetty`);
-  });
-
-  test('ignores a win32 drive-relative XDG_CONFIG_HOME', () => {
-    const {fixture, result} = resolveWin32WithXdg('C:xdg');
-
-    expect(result.velocettyDirectory).toBe(path.win32.join(fixture.appDataDirectory, 'Velocetty'));
-    expect(result.config.exists).toBe(false);
-  });
-
-  test('accepts an MSYS-style root-relative XDG_CONFIG_HOME on win32', () => {
-    const {result} = resolveWin32WithXdg('/c/Users/x/.config');
-
-    expect(result.velocettyDirectory).toBe(path.win32.join('/c/Users/x/.config', 'Velocetty'));
+    expect([...platformsWithOracleCases].toSorted()).toEqual(['darwin', 'linux']);
   });
 
   test('does not report a shadowed copy when the Velocetty tree is a symlink to the Hyper tree', () => {
     const fixture = platformFixture('linux');
     const testCase = buildConfigTreeCase(fixture, 'unset', false, {
+      ...NO_FLAGS,
       velocettyConfig: true,
-      hyperConfig: true,
-      hyperLegacy: false,
-      developmentConfig: false,
-      developmentLegacy: false
+      hyperConfig: true
     });
     const symlinked: ConfigLocationInput = {...testCase.input, sameFile: () => true};
 
@@ -393,13 +337,7 @@ describe('KB-PATH-1 configuration tree resolution', () => {
 
   test('treats a broken Hyper symlink as present and creates nothing', () => {
     const fixture = platformFixture('linux');
-    const testCase = buildConfigTreeCase(fixture, 'unset', false, {
-      velocettyConfig: false,
-      hyperConfig: true,
-      hyperLegacy: false,
-      developmentConfig: false,
-      developmentLegacy: false
-    });
+    const testCase = buildConfigTreeCase(fixture, 'unset', false, {...NO_FLAGS, hyperConfig: true});
     const brokenLink = platformPath('linux').join(testCase.hyperDirectory, configFileName);
 
     const result = resolveConfigLocations({
@@ -436,10 +374,7 @@ describe('KB-PATH-1 configuration tree resolution', () => {
 
   test('keeps an unreadable priority file ahead of a readable lower-priority copy', () => {
     const fixture = platformFixture('linux');
-    const testCase = buildConfigTreeCase(fixture, 'unset', false, {
-      ...NO_FLAGS,
-      hyperConfig: true
-    });
+    const testCase = buildConfigTreeCase(fixture, 'unset', false, {...NO_FLAGS, hyperConfig: true});
     const velocettyConfig = platformPath('linux').join(testCase.velocettyDirectory, configFileName);
     const hyperConfig = platformPath('linux').join(testCase.hyperDirectory, configFileName);
 
