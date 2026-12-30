@@ -8,6 +8,7 @@ import {windowSessionPorts} from './window-session-ports';
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
+import {pasteItemId, windowsPasteHandler} from '../menus/menus/paste-menu-item';
 import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
 import {parseSessionExtraOptions} from './session-options';
@@ -125,6 +126,16 @@ function createProfileWindow(
   const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(options));
   window.profileName = profileName;
   remoteEnable(window.webContents);
+  if (process.platform === 'win32') {
+    window.webContents.on(
+      'before-input-event',
+      windowsPasteHandler(
+        () => Menu.getApplicationMenu()?.getMenuItemById(pasteItemId),
+        () => window.webContents.paste()
+      )
+    );
+  }
+
   window.uid = classOpts.uid;
   app.plugins.onWindowClass(window);
   window.uid = classOpts.uid;
