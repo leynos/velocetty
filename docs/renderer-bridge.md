@@ -18,12 +18,17 @@ export default {
 The browser entry has no Node integration, remote objects, process launcher, or
 arbitrary IPC channel. For example, use `globalThis.velocetty.platform` to
 select platform labels. The preload owns the IPC channel. Its named operations
-are listed in `shared/src/ipc/bridge.ts` and `preload/index.ts`. The main
+are listed in `shared/src/ipc/bridge.ts` and `preload/bridge.ts`. The main
 process checks the sending document, frame and arguments before dispatch. A
 decorator can read `globalThis.profileName`, which follows its window's
 validated bootstrap snapshot. The accessor does not expose the main process. A
 shell and its arguments come from the configured profile. A decorator cannot
 supply a replacement shell to a session request.
+
+On first load, valid decorators can start even if a peer fails to import.
+During a reload, a failed import or an invalid default export leaves the active
+batch in place until a complete replacement is available. A missing package
+version does not hide other plug-ins from the version list.
 
 Dispatching `SESSION_SET_CWD` still updates renderer state. It no longer
 chooses the working directory for new sessions, tabs or splits. Remove any

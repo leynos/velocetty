@@ -178,8 +178,10 @@ test(
         await writeFixture(root, `lib/renderer${extension}`, `${statement}\n`);
       }
 
+      await writeFixture(root, 'lib/extra.cjs', "require('electron', {});");
       const result = runChecker(root);
       expect(result.status).toBe(1);
+      expect(result.stderr).toContain('lib/extra.cjs: electron (privileged renderer import)');
       for (const extension of extensions) {
         expect(result.stderr).toContain(`lib/renderer${extension}: electron (privileged renderer import)`);
       }

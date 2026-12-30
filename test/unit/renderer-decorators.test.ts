@@ -190,6 +190,14 @@ function replacementEntry({root, marker, startedMarker, gateMarker}: DecoratorFi
   );
 }
 
+function expectRefreshFailure(notices: readonly PluginNotice[]) {
+  expect(notices.at(-1)).toEqual({
+    title: 'Plugin load error',
+    body: 'Cannot refresh browser decorators.',
+    details: undefined
+  });
+}
+
 test('decorator reload stages a complete batch and preserves active hooks while importing', async () => {
   const root = mkdtempSync(paths.join(tmpdir(), 'renderer-decorators-'));
   const marker = '__rendererDecoratorHooks';
@@ -245,14 +253,14 @@ test('decorator reload stages a complete batch and preserves active hooks while 
     renderTerm();
     expect(hooks).toEqual(['old', 'pending', 'new']);
 
+    currentEntries = [makeEntry(root, 'unavailable'), makeEntry(root, 'partial', 'export default {};')];
+    await plugins.reload();
+    currentEntries = [makeEntry(root, 'bad-default', 'export default 7;')];
+    await plugins.reload();
     unavailable = true;
     await plugins.reload();
     expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError', count: 1}]);
-    expect(notices.at(-1)).toEqual({
-      title: 'Plugin load error',
-      body: 'Cannot refresh browser decorators.',
-      details: undefined
-    });
+    expectRefreshFailure(notices);
     renderTerm();
     // Header has not been decorated since committing the replacement.
     renderTerm('Header');

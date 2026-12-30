@@ -81,3 +81,10 @@ describe('settings command schemas', () => {
     expect(ipcResponseSchemas['settings:setValue'].safeParse({kind: 'applied'}).success).toBe(false);
   });
 });
+
+test('a loaded plug-in can lack a manifest version without hiding its peers', () => {
+  const versions = ipcResponseSchemas.getLoadedPluginVersions;
+  const entries = [{name: 'local'}, {name: 'installed', version: '1.0.0'}];
+  expect(versions.parse(entries)).toEqual(entries);
+  expect(versions.safeParse([{name: 'bad', version: 42}]).success).toBe(false);
+});

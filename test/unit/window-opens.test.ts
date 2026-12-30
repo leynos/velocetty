@@ -144,3 +144,23 @@ test('a failed queued delivery is reported without stranding the next open', () 
   queue.bind(activationWindow(), idleSessions, undefined, () => {})();
   expect(outcomes).toEqual([{kind: 'failed', reason: 'activation-delivery-failed', error}, 'second']);
 });
+
+test('a closed loading window returns outstanding opens to the next renderer exactly once', () => {
+  const delivered: string[] = [];
+  let active = activationWindow();
+  const queue = createOpenQueue({
+    diagnostics: quietQueueDiagnostics,
+    getLastFocusedWindow: () => active,
+    createWindow: () => ({kind: 'not-ready'}) as const
+  });
+  const fallback = () => delivered.push('default');
+  const stale = queue.bind(active, idleSessions, () => delivered.push('initial'), fallback);
+  queue.route(() => delivered.push('queued'));
+  queue.release(active);
+  queue.release(active);
+  stale();
+  expect(delivered).toEqual([]);
+  active = activationWindow();
+  queue.bind(active, idleSessions, undefined, fallback)();
+  expect(delivered).toEqual(['initial', 'queued']);
+});

@@ -1,5 +1,5 @@
 /** @file Pin read-only inspections, one-shot opens and per-window directory grants. */
-import {expect, test} from 'bun:test';
+import {expect, mock, test} from 'bun:test';
 import type {OpenPathResult} from '@shared/ipc/bridge';
 import {createOpenPermissionStore} from '../../app/open-permissions';
 
@@ -11,7 +11,7 @@ const other = {};
 test('inspection queries are read-only and the explicit command consumes one event', async () => {
   const permissions = createOpenPermissionStore<object>();
   permissions.permitOpen(owner, '/chosen');
-  const inspect = async () => directory;
+  const inspect = mock(async () => directory);
 
   const repeatedQueries = await Promise.all([
     permissions.inspectOpenPath(owner, '/chosen', inspect),
@@ -19,9 +19,11 @@ test('inspection queries are read-only and the explicit command consumes one eve
   ]);
   expect(repeatedQueries).toEqual([directory, directory]);
   expect(await permissions.inspectOpenPath(other, '/chosen', inspect)).toEqual({kind: 'not-permitted'});
+  expect(inspect).toHaveBeenCalledTimes(2);
   expect(await permissions.consumeOpenPermission(owner, '/chosen', inspect)).toEqual(directory);
   const replay = await permissions.consumeOpenPermission(owner, '/chosen', inspect);
   expect(replay).toEqual({kind: 'not-permitted'});
+  expect(inspect).toHaveBeenCalledTimes(3);
   const directoryGrants = [permissions.takeDirectory(owner, '/chosen'), permissions.takeDirectory(owner, '/chosen')];
   expect(directoryGrants).toEqual([true, false]);
 });

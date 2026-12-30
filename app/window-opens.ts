@@ -6,7 +6,7 @@ import type {SshDestination} from './utils/ssh-address';
 
 type Open<Handle> = (window: Handle) => void;
 type SessionPort = {launch: (request: SshDestination) => void; failed: () => void};
-type Target<Handle> = {waiting?: Open<Handle>[]; sessions: SessionPort};
+type Target<Handle> = {initial: Open<Handle> | undefined; waiting?: Open<Handle>[]; sessions: SessionPort};
 const MAX_PENDING_ACTIVATIONS = 128;
 
 export type WindowCreationResult =
@@ -143,12 +143,12 @@ export function createOpenQueue<Handle extends object>({
     initial: Open<Handle> | undefined,
     defaultSession: Open<Handle>
   ) {
-    const target: Target<Handle> = {waiting: [], sessions};
+    const target: Target<Handle> = {initial, waiting: [], sessions};
     targets.set(window, target);
-    let next = initial;
     return () => {
-      const first = drainCold(next, defaultSession);
-      next = undefined;
+      if (targets.get(window) !== target) return;
+      const first = drainCold(target.initial, defaultSession);
+      target.initial = undefined;
       const waiting = target.waiting ?? [];
       target.waiting = undefined;
       for (const open of [...first, ...waiting]) {
@@ -163,7 +163,21 @@ export function createOpenQueue<Handle extends object>({
     if (target) target.waiting ??= [];
   }
 
-  return {bind, route, ssh, awaitDocument};
+  // Destruction can race the first renderer handshake or a navigation.
+  // Preserve explicit opens only. Creating a shell is the next window's decision.
+  function release(window: Handle) {
+    const target = targetFor(window);
+    if (!target) return;
+    targets.delete(window);
+    const pending = target.waiting ?? [];
+    if (target.initial) pending.unshift(target.initial);
+    for (const open of pending) {
+      const result = enqueueCold(open);
+      if (result.kind === 'failed') diagnostics.deliveryFailed(result);
+    }
+  }
+
+  return {bind, route, ssh, awaitDocument, release};
 }
 
 export type OpenQueue<Handle extends object> = ReturnType<typeof createOpenQueue<Handle>>;

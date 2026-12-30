@@ -190,7 +190,7 @@ type OptionalPromise<T> = T | Promise<T>;
 /** IPC command signatures available over Electron invoke handlers. */
 export type IpcCommands = SettingsIpcCommands &
   ClipboardIpcCommands & {
-    getLoadedPluginVersions: () => {name: string; version: string}[];
+    getLoadedPluginVersions: () => {name: string; version?: string | undefined}[];
     getPaths: () => {plugins: string[]; localPlugins: string[]};
     getBasePaths: () => {path: string; localPath: string};
     getDeprecatedConfig: () => Record<string, {css: string[]}>;

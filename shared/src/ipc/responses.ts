@@ -204,7 +204,7 @@ const settingsWriteOutcomeSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const ipcResponseSchemas = {
-  getLoadedPluginVersions: z.array(z.object({name: z.string(), version: z.string()})),
+  getLoadedPluginVersions: z.array(z.object({name: z.string(), version: z.string().optional()})),
   getPaths: z.object({plugins: z.array(z.string()), localPlugins: z.array(z.string())}),
   getBasePaths: z.object({path: z.string(), localPath: z.string()}),
   getDeprecatedConfig: z.record(z.string(), deprecatedPluginConfigSchema),

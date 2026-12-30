@@ -101,6 +101,7 @@ export function registerDesktopOpens(
   return {
     bind(window, sessions, initial, defaultSession) {
       const deliver = queue.bind(window, sessions, initial, defaultSession);
+      window.webContents.once('destroyed', () => queue.release(window));
       window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
         if (mainFrame && !inPlace) queue.awaitDocument(window);
       });

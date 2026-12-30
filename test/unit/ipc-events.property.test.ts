@@ -50,6 +50,7 @@ const messages = {
   }),
   new: fc.record(
     {
+      cwd: fc.string({minLength: 1, maxLength: 128}).filter((value) => !value.includes('\0')),
       profile: id,
       activeUid: fc.option(id),
       isNewGroup: fc.boolean(),
@@ -148,6 +149,18 @@ test('runtime summaries require complete, finite metric groups when present', ()
       for (const patch of [{longFrameCount: 1.5}, {longFrameCount: -1}, {longFrameThresholdMs: -1}]) {
         expect(accepts({...summary, frameTiming: {...frameTiming, ...patch}})).toBe(false);
       }
+    }),
+    runs
+  );
+});
+
+test('a working directory is non-empty, bounded and free of NULs', () => {
+  for (const size of [0, 1, 4096, 4097]) {
+    expect(validEvent('new', {cwd: 'x'.repeat(size)})).toBe(size === 1 || size === 4096);
+  }
+  fc.assert(
+    fc.property(fc.string(), fc.string(), (left, right) => {
+      expect(validEvent('new', {cwd: left + '\0' + right})).toBe(false);
     }),
     runs
   );

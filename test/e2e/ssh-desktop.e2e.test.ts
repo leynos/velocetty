@@ -54,7 +54,9 @@ async function activate(application: ElectronApplication, url: string) {
 }
 
 launchTest(
-  'invalid cold SSH opens a local terminal and later requests reach the session factory once',
+  process.platform === 'darwin'
+    ? 'a local terminal accepts later open-url events through the session factory'
+    : 'invalid cold SSH opens a local terminal and later requests reach the session factory once',
   async () => {
     const profile = await createIsolatedE2EEnvironment();
     try {
@@ -62,7 +64,8 @@ launchTest(
       const {pathToBinary, launchArgs} = resolveLaunchConfig();
       const application = await _electron.launch({
         executablePath: pathToBinary,
-        args: [...launchArgs, 'ssh://example.invalid/path'],
+        // macOS delivers cold URLs via open-url. The desktop adapter test emits it before binding.
+        args: process.platform === 'darwin' ? [...launchArgs] : [...launchArgs, 'ssh://example.invalid/path'],
         env: {...profile.env, RUN_E2E: '1'}
       });
       try {

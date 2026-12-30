@@ -80,3 +80,17 @@ test('title bar gestures forward maximize, minimize and move state to the render
   window.emit('move');
   expect(events).toEqual([{isMaximized: true}, {isMaximized: false}, {bounds: {x: 14, y: 22}}]);
 });
+
+test('renderer controls operate on the bound native window', () => {
+  const {window, rpc} = surface();
+  const calls: string[] = [];
+  const controls = Object.assign(window, {
+    maximize: () => calls.push('maximize'),
+    unmaximize: () => calls.push('unmaximize'),
+    minimize: () => calls.push('minimize')
+  });
+  // SAFETY: Only the three native controls supplied above are called by these events.
+  registerWindowGeometry(controls as typeof controls & BrowserWindow, rpc);
+  for (const command of ['maximize', 'unmaximize', 'minimize']) rpc.emit(command);
+  expect(calls).toEqual(['maximize', 'unmaximize', 'minimize']);
+});

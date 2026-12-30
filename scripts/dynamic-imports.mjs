@@ -13,10 +13,10 @@ const isDynamicImportCall = (node) =>
   node.arguments.length <= 2 &&
   node.expression.kind === ts.SyntaxKind.ImportKeyword;
 
-/** Whether a call is a single-argument `require('x')` from CommonJS. */
+/** Whether a call is a `require('x')` from CommonJS. */
 const isCommonJsRequireCall = (node) =>
   ts.isCallExpression(node) &&
-  node.arguments.length === 1 &&
+  node.arguments.length > 0 &&
   ts.isIdentifier(node.expression) &&
   node.expression.text === 'require';
 
