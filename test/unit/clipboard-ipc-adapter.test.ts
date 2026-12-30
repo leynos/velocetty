@@ -222,11 +222,12 @@ test('rejects malformed session IDs before the clipboard handler runs', () => {
     for (const uid of [42, '']) {
       expect(() => read(trustedEvent, uid)).toThrow('Invalid command arguments');
     }
-    const rejected = [1, 2].map((count) => [
-      '[renderer-request]',
-      {channel: 'clipboard.readFileArguments', category: 'invalid-arguments', senderId: 17, count}
+    expect(warning.mock.calls).toEqual([
+      [
+        '[renderer-request]',
+        {channel: 'clipboard.readFileArguments', category: 'invalid-arguments', senderId: 17, count: 1}
+      ]
     ]);
-    expect(warning.mock.calls).toEqual(rejected);
   } finally {
     warning.mockRestore();
     windowFromWebContents = previous;
@@ -323,6 +324,8 @@ test('unregistered documents cannot reach window or clipboard ports', () => {
   const clipboard = getElectronMock().clipboard;
   if (!clipboard) throw new Error('Expected clipboard fixture');
   const read = spyOn(clipboard, 'read');
+  const readText = spyOn(clipboard, 'readText');
+  const writeText = spyOn(clipboard, 'writeText');
   let lookups = 0;
   windowFromWebContents = () => {
     lookups++;
@@ -330,11 +333,22 @@ test('unregistered documents cannot reach window or clipboard ports', () => {
   };
   try {
     register();
-    const invoke = handlerFor('clipboard.readFileArguments');
-    expect(() => invoke(rendererEvent(), '00000000-0000-4000-8000-000000000001')).toThrow('Unrecognized renderer');
+    const requests = [
+      ['clipboard.readFileArguments', ['00000000-0000-4000-8000-000000000001']],
+      ['clipboard.readFilePaths', []],
+      ['clipboard.readText', []],
+      ['clipboard.writeText', ['private']]
+    ] as const;
+    for (const [channel, args] of requests) {
+      expect(() => handlerFor(channel)(rendererEvent(), ...args)).toThrow('Unrecognized renderer');
+    }
     expect(lookups).toBe(0);
     expect(read).not.toHaveBeenCalled();
+    expect(readText).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
   } finally {
     read.mockRestore();
+    readText.mockRestore();
+    writeText.mockRestore();
   }
 });

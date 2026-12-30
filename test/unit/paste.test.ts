@@ -13,6 +13,23 @@ describe('shouldInterceptFilePaste', () => {
   test('leaves paste alone where the clipboard already yields paths as text', () => {
     expect(shouldInterceptFilePaste('linux')).toBe(false);
   });
+
+  test('uses the preload platform when the terminal supplies no override', () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'velocetty');
+    try {
+      for (const [platform, intercept] of [
+        ['darwin', true],
+        ['win32', true],
+        ['linux', false]
+      ] as const) {
+        Reflect.set(globalThis, 'velocetty', {platform});
+        expect(shouldInterceptFilePaste()).toBe(intercept);
+      }
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'velocetty', previous);
+      else Reflect.deleteProperty(globalThis, 'velocetty');
+    }
+  });
 });
 
 describe('quoteShellPaths', () => {

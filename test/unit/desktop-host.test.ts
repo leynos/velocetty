@@ -71,3 +71,30 @@ test('a failed download warns once while another extension replaces its installe
     {status: 'fulfilled', value: 'Second'}
   ]);
 });
+
+for (const failed of ['source', 'registry'] as const) {
+  test(`a failed extension ${failed} preparation still reaches application startup`, async () => {
+    const failure = new Error('optional development extension unavailable');
+    const warnings: unknown[] = [];
+    let started = false;
+    const result = await installDevExtensions({
+      isDev: true,
+      forceDownload: false,
+      source: async () => {
+        if (failed === 'source') throw failure;
+        return {ids: [], download: async () => 'unused'};
+      },
+      registry: () => {
+        if (failed === 'registry') throw failure;
+        return {getExtension: () => null, removeExtension: () => {}, loadExtension: async () => ({name: 'unused'})};
+      },
+      warn: (error) => warnings.push(error)
+    }).then((value) => {
+      started = true;
+      return value;
+    });
+    expect(started).toBe(true);
+    expect(result).toEqual([]);
+    expect(warnings).toEqual([failure]);
+  });
+}

@@ -179,6 +179,25 @@ test('decorator staging uses the injected loader, counter and warning ports', as
   expect(notices[0]?.details?.error).toBe(failedImport);
 });
 
+test('an array default export is rejected before staging a renderer decorator', async () => {
+  const entry = {name: 'array', version: '1.0.0', url: 'https://array.invalid/renderer.mjs'};
+  const warnings: unknown[][] = [];
+  const notices: PluginNotice[] = [];
+  const staged = await stageDecorators([entry], (title, body) => notices.push({title, body}), {
+    loadModule: async () => ({default: []}),
+    counters: {record: () => ({category: 'invalid-module', count: 1})},
+    warn: (...details) => warnings.push(details)
+  });
+  expect(staged).toEqual([]);
+  expect(notices).toEqual([
+    {
+      title: 'Plugin load error',
+      body: 'Plugin array renderer.mjs must export a default decorator object. Check Developer Tools for details.'
+    }
+  ]);
+  expect(warnings).toHaveLength(1);
+});
+
 function replacementEntry({root, marker, startedMarker, gateMarker}: DecoratorFixture) {
   return makeEntry(
     root,
@@ -257,14 +276,14 @@ test('decorator reload stages a complete batch and preserves active hooks while 
     await plugins.reload();
     currentEntries = [makeEntry(root, 'bad-default', 'export default 7;')];
     await plugins.reload();
+    currentEntries = [makeEntry(root, 'bad-array', 'export default [];')];
+    await plugins.reload();
+    renderTerm('Header');
+    expect(hooks).toEqual(['old', 'pending', 'new', 'retained']);
     unavailable = true;
     await plugins.reload();
     expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError', count: 1}]);
     expectRefreshFailure(notices);
-    renderTerm();
-    // Header has not been decorated since committing the replacement.
-    renderTerm('Header');
-    expect(hooks).toEqual(['old', 'pending', 'new', 'retained']);
   } finally {
     Reflect.deleteProperty(globalThis, marker);
     Reflect.deleteProperty(globalThis, startedMarker);

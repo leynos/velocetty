@@ -46,8 +46,16 @@ export async function developmentTools(appPath: string): Promise<ExtensionSource
 /** Example: a production host skips both the package loader and the session registry. */
 export async function installDevExtensions(host: ExtensionHost) {
   if (!host.isDev) return [];
-  const {ids, download} = await host.source();
-  const registry = host.registry();
+  let source: ExtensionSource;
+  let registry: ReturnType<ExtensionHost['registry']>;
+  try {
+    source = await host.source();
+    registry = host.registry();
+  } catch (error) {
+    host.warn(error);
+    return [];
+  }
+  const {ids, download} = source;
   const results = await Promise.allSettled(
     ids.map(async (extensionId) => {
       const extensionFolder = await download(extensionId, host.forceDownload);

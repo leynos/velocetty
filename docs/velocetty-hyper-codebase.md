@@ -4372,7 +4372,8 @@ sequenceDiagram
 
 - Apply platform-specific adjustments (Linux zoom factor 1.2)
 
-- Initialize window globals (`window.store`, `window.rpc`, `window.config`)
+- Initialize renderer state (`window.store`, `window.config`) and the named
+  `window.velocetty` preload bridge
 
 **Technologies and Frameworks**:
 
@@ -10210,7 +10211,7 @@ Communication between renderer and main processes follows typed event patterns:
 
 **Renderer Client** (`lib/utils/rpc.ts`):
 
-- Singleton pattern per window (`window.rpc`)
+- Singleton renderer client per window over the named `window.velocetty` bridge
 
 - Typed listeners via `TypedEmitter<RendererEvents>`
 

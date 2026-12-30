@@ -32,14 +32,21 @@ export function fileErrorCategory(error: unknown) {
 
 /** Example: two rejected requests from different senders share a channel and category counter. */
 export function createRendererWarnings(
-  log: (channel: Channel, category: Category, senderId: number | undefined, count: number) => void
+  log: (channel: Channel, category: Category, senderId: number | undefined, count: number) => void,
+  now: () => number = Date.now
 ) {
   const counts = new Map<string, number>();
+  const lastLogged = new Map<string, number>();
   const warn: RendererWarning = (channel, category, senderId) => {
     const key = `${channel}:${category}`;
     const count = (counts.get(key) ?? 0) + 1;
     counts.set(key, count);
-    log(channel, category, senderId, count);
+    const time = now();
+    const previous = lastLogged.get(key);
+    if (previous === undefined || time - previous >= 60_000) {
+      lastLogged.set(key, time);
+      log(channel, category, senderId, count);
+    }
   };
   return {warn, snapshot: () => new Map(counts)};
 }

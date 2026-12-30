@@ -56,7 +56,7 @@ async function activate(application: ElectronApplication, url: string) {
 launchTest(
   process.platform === 'darwin'
     ? 'a local terminal accepts later open-url events through the session factory'
-    : 'invalid cold SSH opens a local terminal and later requests reach the session factory once',
+    : 'valid cold SSH reaches the session factory and later requests are isolated',
   async () => {
     const profile = await createIsolatedE2EEnvironment();
     try {
@@ -65,15 +65,19 @@ launchTest(
       const application = await _electron.launch({
         executablePath: pathToBinary,
         // macOS delivers cold URLs via open-url. The desktop adapter test emits it before binding.
-        args: process.platform === 'darwin' ? [...launchArgs] : [...launchArgs, 'ssh://example.invalid/path'],
+        args: process.platform === 'darwin' ? [...launchArgs] : [...launchArgs, 'ssh://alice@host.invalid:2222'],
         env: {...profile.env, RUN_E2E: '1'}
       });
       try {
         const page = await application.firstWindow();
         await waitForRendererReady(page, 45_000);
         await page.locator('.xterm').first().waitFor({state: 'visible'});
-        // Require the recording decorator before sending any valid synthetic activation.
-        expect(await launches(application)).toEqual([expect.objectContaining({kind: 'local'})]);
+        // macOS receives cold links through open-url; other hosts pass argv at launch.
+        const coldLaunch =
+          process.platform === 'darwin'
+            ? {kind: 'local'}
+            : {kind: 'ssh', shellArgs: ['-l', 'alice', '-p', '2222', 'host.invalid']};
+        expect(await launches(application)).toEqual([expect.objectContaining(coldLaunch)]);
         await activate(application, 'ssh://example.invalid/path');
         await activate(application, 'ssh://offline.invalid');
         expect(await launches(application)).toHaveLength(1);

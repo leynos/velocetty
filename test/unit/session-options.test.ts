@@ -14,6 +14,17 @@ test('rejects unsupported keys with a bounded option name', () => {
   );
 });
 
+for (const [field, value] of [
+  ['shell', 'bash'],
+  ['shellArgs', ['--login']]
+] as const) {
+  test(`rejects the removed ${field} process override`, () => {
+    expect(() => parseUntrusted({[field]: value})).toThrow(
+      new InvalidSessionExtraOptionsError(`Session option "${field}" is not supported.`)
+    );
+  });
+}
+
 test('reports the first invalid option without returning the payload', () => {
   expect(() => parseUntrusted({rows: 'twenty', shell: 'bash'})).toThrow('Session option "rows" is invalid:');
 });
