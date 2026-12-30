@@ -2,6 +2,7 @@
  * Electron drives desktop-opens and window-activation through to the decorated session factory.
  */
 import {expect, test} from 'bun:test';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {_electron, type ElectronApplication} from 'playwright';
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from './electron-e2e-helpers';
@@ -14,7 +15,10 @@ const recorder = `
 exports.decorateSessionClass=Session=>class RecordingSession extends Session {
  constructor(options){
    const {kind,shell,shellArgs}=options;
-   if(kind==='ssh'&&shellArgs.at(-1)==='offline.invalid')throw new Error('Unavailable');
+   if(kind==='ssh'&&shellArgs.at(-1)==='offline.invalid'){
+     require('node:fs').appendFileSync(process.env.VELOCETTY_TEST_ATTEMPTS,'attempt');
+     throw new Error('Unavailable');
+   }
    super({...options,kind:'shell',shell:undefined,shellArgs:undefined});
    this.recordedLaunch={kind:kind??'local',shell,shellArgs};
  }
@@ -53,41 +57,49 @@ async function activate(application: ElectronApplication, url: string) {
   }, url);
 }
 
-launchTest(
-  'invalid cold SSH opens a local terminal and later requests reach the session factory once',
-  async () => {
-    const profile = await createIsolatedE2EEnvironment();
-    try {
-      await seed(profile);
-      const {pathToBinary, launchArgs} = resolveLaunchConfig();
-      const application = await _electron.launch({
-        executablePath: pathToBinary,
-        args: [...launchArgs, 'ssh://example.invalid/path'],
-        env: {...profile.env, RUN_E2E: '1'}
-      });
+// macOS receives URLs via open-url and intentionally ignores startup argv.
+const coldUrls = ['ssh://example.invalid/path'];
+if (process.platform !== 'darwin') coldUrls.push('ssh://offline.invalid');
+
+for (const url of coldUrls) {
+  launchTest(
+    `cold ${url} leaves one local terminal and later requests reach the session factory once`,
+    async () => {
+      const profile = await createIsolatedE2EEnvironment();
       try {
-        const page = await application.firstWindow();
-        await waitForRendererReady(page, 45_000);
-        await page.locator('.xterm').first().waitFor({state: 'visible'});
-        // Require the recording decorator before sending any valid synthetic activation.
-        expect(await launches(application)).toEqual([expect.objectContaining({kind: 'local'})]);
-        await activate(application, 'ssh://example.invalid/path');
-        await activate(application, 'ssh://offline.invalid');
-        expect(await launches(application)).toHaveLength(1);
-        await activate(application, 'ssh://alice@host.invalid:2222');
-        const records = await launches(application);
-        expect(records).toHaveLength(2);
-        expect(records[1]).toEqual({
-          kind: 'ssh',
-          shell: expect.stringMatching(/[/\\]ssh(?:\.exe)?$/),
-          shellArgs: ['-l', 'alice', '-p', '2222', 'host.invalid']
+        await seed(profile);
+        const attempts = path.join(profile.tempHome, 'attempts');
+        const {pathToBinary, launchArgs} = resolveLaunchConfig();
+        const application = await _electron.launch({
+          executablePath: pathToBinary,
+          args: [...launchArgs, url],
+          env: {...profile.env, RUN_E2E: '1', VELOCETTY_TEST_ATTEMPTS: attempts}
         });
+        try {
+          const page = await application.firstWindow();
+          await waitForRendererReady(page, 45_000);
+          await page.locator('.xterm').first().waitFor({state: 'visible'});
+          // A local shell alone cannot distinguish a rejected URL from a failed launch.
+          if (url === 'ssh://offline.invalid') expect(await readFile(attempts, 'utf8')).toBe('attempt');
+          expect(await launches(application)).toEqual([expect.objectContaining({kind: 'local'})]);
+          await activate(application, 'ssh://example.invalid/path');
+          await activate(application, 'ssh://offline.invalid');
+          expect(await launches(application)).toHaveLength(1);
+          await activate(application, 'ssh://alice@host.invalid:2222');
+          const records = await launches(application);
+          expect(records).toHaveLength(2);
+          expect(records[1]).toEqual({
+            kind: 'ssh',
+            shell: expect.stringMatching(/[/\\]ssh(?:\.exe)?$/),
+            shellArgs: ['-l', 'alice', '-p', '2222', 'host.invalid']
+          });
+        } finally {
+          await application.close();
+        }
       } finally {
-        await application.close();
+        await profile.cleanup();
       }
-    } finally {
-      await profile.cleanup();
-    }
-  },
-  90_000
-);
+    },
+    90_000
+  );
+}

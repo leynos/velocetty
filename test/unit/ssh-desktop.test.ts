@@ -105,11 +105,12 @@ test('only the final desktop URL is considered and macOS waits for open-url', ()
 
 test('a refused activation leaves the default terminal available and never logs the link', () => {
   for (const platform of ['linux', 'win32', 'darwin']) {
-    const url = 'ssh://example.org/not-a-host';
-    const {received, warnings, bind, open} = desktop(platform, ['hyper', url]);
+    const url = 'ssh://example.org/private-marker';
+    const {received, warnings, debug, bind, open} = desktop(platform, ['hyper', url]);
     if (platform === 'darwin') open(url);
     bind()();
     expect(received).toEqual(['default']);
+    expect(JSON.stringify(debug)).not.toContain('private-marker');
     expect(warnings).toEqual([['[desktop-open]', {category: 'invalid-ssh-url', reason: 'syntax'}]]);
   }
 });
