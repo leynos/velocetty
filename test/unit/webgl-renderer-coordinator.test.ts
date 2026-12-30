@@ -29,6 +29,31 @@ test('reading a pool never wakes waiters or changes its capacity', () => {
   expect(events).toEqual(['warning', 'woken', 'webgl-retry-woken', 'evicted']);
 });
 
+test('a capacity increase schedules every live waiter against the replacement pool', () => {
+  const coordinator = new WebGLRendererPoolCoordinator(1, new WebGLCapacityWaitQueue(), {
+    info() {},
+    warn() {}
+  });
+  const original = coordinator.pool;
+  const pending: string[] = [];
+  const evicted: string[] = [];
+  const acquire = (id: string) => coordinator.acquire(coordinator.pool, id, () => evicted.push(id));
+  acquire('owner');
+  for (const id of ['left', 'right']) coordinator.wait(original, id, () => pending.push(id));
+  expect(pending).toEqual([]);
+
+  const expanded = coordinator.reconfigure(3);
+  expect(pending.toSorted()).toEqual(['left', 'right']);
+  expect(evicted).toEqual(['owner']);
+  // Retry callbacks schedule work after the old owner's context is released.
+  acquire('owner');
+  for (const id of pending) acquire(id);
+  expect(expanded.size).toBe(3);
+  expect(expanded.has('left')).toBe(true);
+  expect(expanded.has('right')).toBe(true);
+  expect(evicted).toEqual(['owner']);
+});
+
 test('the first configured capacity applies without a runtime-change warning', () => {
   const warnings: string[] = [];
   const coordinator = new WebGLRendererPoolCoordinator(16, new WebGLCapacityWaitQueue(), {

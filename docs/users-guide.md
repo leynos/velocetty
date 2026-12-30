@@ -282,6 +282,12 @@ unavailable. This replaces the Canvas fallback. To use DOM for all panes, set
 `webGLRenderer` to `false` and restart the terminal. With WebGL enabled,
 `webGLRendererMaxContexts` limits how many panes can use it at once.
 
+In the xterm.js 5.5 build, setting `disableLigatures` to `false` did not join
+operators such as `=>` and `!=` in Fira Code on Linux. Switching between DOM
+and WebGL did not help. See the
+[font comparison](xterm-runtime-smoke.md#fira-code-shaping-in-the-55-package)
+for the tested settings and limitations.
+
 After a tab switch, a visit to Settings or a window restore, Velocetty shows
 the pane as soon as the terminal has processed and drawn the output available
 on return. The pane may stay blank while it catches up. Keyboard input remains
