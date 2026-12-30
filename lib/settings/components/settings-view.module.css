@@ -24,6 +24,7 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -58,6 +59,7 @@
 }
 
 .search {
+  box-sizing: border-box;
   width: 100%;
   padding: 8px 12px;
   color: inherit;
@@ -117,12 +119,10 @@
   list-style: none;
 }
 
+/* Measure the pane after the tab rail and scrollbar take their space. */
 .row {
-  display: flex;
-  gap: 16px;
-  align-items: baseline;
-  padding: 8px 0;
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  container-type: inline-size;
+  max-width: 80rem;
 }
 
 .rowText {

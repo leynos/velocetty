@@ -1,9 +1,11 @@
 /** @file Presentation for one editable setting row. */
 
 .row {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: start;
+  overflow-wrap: anywhere;
   padding: 10px 0;
   border-bottom: 1px solid rgb(255 255 255 / 8%);
 }
@@ -14,7 +16,6 @@
 
 .labelBlock {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 2px;
 }
@@ -35,12 +36,34 @@
   opacity: 0.75;
 }
 
-.controlBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-end;
-  max-width: 50%;
+/* The two grouping elements carry no semantics. Lay out their children
+ * in the same grid so an absent Reset never shifts the restart warning. */
+.controlBlock,
+.actions {
+  display: contents;
+}
+
+.actions > [role="alert"] {
+  margin: 0;
+}
+
+@container (min-width: 48rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 5rem minmax(0, 1fr);
+  }
+
+  .reset {
+    grid-area: 1 / 3;
+  }
+
+  .actions > [role="alert"] {
+    grid-area: 1 / 4;
+  }
+
+  .controlBlock > .note,
+  .error {
+    grid-column: 2 / -1;
+  }
 }
 
 .error {
@@ -49,13 +72,8 @@
   color: #ff9a9a;
 }
 
-.actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
 .reset {
+  justify-self: start;
   padding: 4px 10px;
   font-size: 12px;
   color: inherit;
