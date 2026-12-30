@@ -260,6 +260,18 @@ editor.
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.
 
+### Terminal image support
+
+The **Rendering** settings category includes `imageSupport`. When enabled, it
+allows Sixel and iTerm2 image protocols. Each Sixel image is limited to 4096
+pixels on either axis and 16,777,216 pixels in total. Images beyond those
+limits are not shown.
+
+Empty or non-integer Sixel rasters are ignored without moving the cursor. If
+the image handler cannot start, images stay disabled for that terminal session.
+Text output continues to work. Check for a Velocetty update and report the
+problem if it persists with the latest version.
+
 The renderer blocks inline scripts, native form submissions, inline `on*` event
 handlers and `javascript:` URLs. Custom CSS remains available. If a plug-in
 stops responding, see the [plug-in migration guide](migration-renderer-csp.md).

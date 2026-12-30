@@ -9,6 +9,7 @@ import type {ITerminalOptions, IDisposable} from 'xterm';
 import {CanvasAddon} from 'xterm-addon-canvas';
 import {FitAddon} from 'xterm-addon-fit';
 import {ImageAddon} from 'xterm-addon-image';
+import {loadImages} from '../utils/sixel-bounds';
 import {LigaturesAddon} from 'xterm-addon-ligatures';
 import {SearchAddon} from 'xterm-addon-search';
 import type {ISearchDecorationOptions} from 'xterm-addon-search';
@@ -371,9 +372,7 @@ export default class Term extends React.PureComponent<
       this.term.loadAddon(new Unicode11Addon());
       this.term.unicode.activeVersion = '11';
 
-      if (props.imageSupport) {
-        this.term.loadAddon(new ImageAddon());
-      }
+      loadImages(this.term, props.imageSupport, ImageAddon);
     }
 
     if (this.term.element) {

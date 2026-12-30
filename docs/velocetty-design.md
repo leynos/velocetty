@@ -3,6 +3,13 @@
 <!-- markdownlint-disable MD012 MD013 -->
 <!-- Legacy formatting retained; reflow once content is revised. -->
 
+## Terminal image support
+
+The renderer loads image support through `loadImages()`. The
+`lib/utils/sixel-*` modules isolate the add-on registry from raster policy. See
+[ADR 016](adrs/adr-0016-sixel-finalization.md)
+for the fallback and upgrade checks.
+
 ## Summary
 
 

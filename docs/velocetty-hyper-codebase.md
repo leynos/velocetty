@@ -2736,7 +2736,7 @@ flowchart TB
         LoadLigatures["Load LigaturesAddon"]
         LoadUnicode["Load Unicode11Addon"]
         CheckImage{{"imageSupport<br/>Enabled?"}}
-        LoadImage["Load ImageAddon"]
+        LoadImage["loadImages()"]
     end
     
     subgraph Finalize["Finalization"]
@@ -2776,7 +2776,10 @@ flowchart TB
     LoadUnicode --> CheckImage
     CheckImage -->|"Yes"| LoadImage
     CheckImage -->|"No"| ApplyPadding
-    LoadImage --> ApplyPadding
+    LoadImage --> Guard{"Sixel guard installed?"}
+    Guard -->|"Yes"| ApplyPadding
+    Guard -->|"No"| DisableImages["Dispose image add-on"]
+    DisableImages --> ApplyPadding
     ApplyPadding --> FitToContainer
     FitToContainer --> RegisterEvents
     RegisterEvents --> RegisterTermsRegistry
@@ -4494,7 +4497,9 @@ flowchart TB
 
 - xterm-addon-web-links 0.9.0 (clickable URLs)
 
-- xterm-addon-image 0.5.0 (image display support)
+- xterm-addon-image 0.5.0 (image display support). The renderer checks its
+  private Sixel handler registry before allowing image output. See
+  [ADR 016](adrs/adr-0016-sixel-finalization.md).
 
 - xterm-addon-ligatures 0.7.0 (font ligature support)
 
@@ -4523,7 +4528,7 @@ flowchart TB
     Unicode["7. Unicode11Addon"]
     
     ImageCheck{{"imageSupport<br/>Enabled?"}}
-    Image["8. ImageAddon"]
+    Image["8. loadImages()"]
     Ready(["Terminal Ready"])
     
     Mount --> Fit
@@ -4551,7 +4556,10 @@ flowchart TB
     Unicode --> ImageCheck
     ImageCheck -->|"Yes"| Image
     ImageCheck -->|"No"| Ready
-    Image --> Ready
+    Image --> Guard{"Sixel guard installed?"}
+    Guard -->|"Yes"| Ready
+    Guard -->|"No"| DisableImages["Dispose image add-on"]
+    DisableImages --> Ready
 ```
 
 **WebGL Constraints**:
@@ -9902,7 +9910,7 @@ flowchart TB
         Ligatures["6. LigaturesAddon"]
         Unicode["7. Unicode11Addon"]
         ImageCheck{{"imageSupport<br/>Enabled?"}}
-        Image["8. ImageAddon"]
+        Image["8. loadImages()"]
     end
     
     subgraph Ready["Terminal Ready"]
@@ -9925,7 +9933,10 @@ flowchart TB
     Unicode --> ImageCheck
     ImageCheck -->|"Yes"| Image
     ImageCheck -->|"No"| Complete
-    Image --> Complete
+    Image --> Guard{"Sixel guard installed?"}
+    Guard -->|"Yes"| Complete
+    Guard -->|"No"| DisableImages["Dispose image add-on"]
+    DisableImages --> Complete
 ```
 
 #### 7.3.6 Search overlay
