@@ -1263,6 +1263,9 @@ two reads of the selected content. Both readings must agree on the ordered
 paths or plain text. The reader refuses a detected change or a failed read. It
 never retries a failed file read as plain text.
 
+A URI list containing only valid non-file URLs uses its `text/plain` value. A
+mixed file and non-file list, or a malformed list, is refused as a whole.
+
 These checks cannot prove that the clipboard stayed unchanged. For example, a
 change and reversal between observations can go undetected. The public
 [Electron clipboard API](https://github.com/electron/electron/blob/v45.2.1/docs/api/clipboard.md)

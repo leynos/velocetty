@@ -124,6 +124,20 @@ test('an unreadable or malformed file item suppresses the entire snapshot', asyn
   }
 });
 
+test('URL-only URI lists preserve their plain-text representation', async () => {
+  const url = 'https://example.org/docs?topic=terminal';
+  const item: ClipboardItemPort = {
+    types: [CLIPBOARD_URI_LIST_MIME, 'text/plain'],
+    getType: async (type) => (type === 'text/plain' ? url : `${url}\r\n# copied browser link`)
+  };
+  expect(await readClipboardSnapshot(createClipboard([item]))).toEqual({kind: 'no-file-list', text: url});
+});
+
+test('mixed file and browser URI lists refuse the entire snapshot', async () => {
+  const item = createItem([CLIPBOARD_URI_LIST_MIME, 'text/plain'], `${tempUri('safe').href}\nhttps://example.org/`);
+  expect(await readClipboardSnapshot(createClipboard([item]))).toEqual({kind: 'invalid-list'});
+});
+
 test('refuses replacement text or file items even if the MIME types are unchanged', async () => {
   for (const type of ['text/plain', CLIPBOARD_URI_LIST_MIME]) {
     let count = 0;

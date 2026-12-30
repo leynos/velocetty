@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
 import {registerModuleMock} from './mock-module';
-import type {ClipboardBookmark, IpcMainEvent} from 'electron';
+import type {ClipboardBookmark, IpcMainEvent, WebContents} from 'electron';
 
 // Resolve Electron relative to app code; updater.ts is a stable entry used by
 // multiple tests and mirrors runtime dependency resolution.
@@ -95,7 +95,7 @@ type ElectronMock = {
   BrowserWindow: {
     getAllWindows: () => MockBrowserWindow[];
     getFocusedWindow: () => MockBrowserWindow | null;
-    fromWebContents: () => {
+    fromWebContents: (sender: WebContents) => {
       isDestroyed: () => boolean;
       sessions: ReadonlyMap<string, Pick<import('../../app/utils/foreground-shell').DropSession, 'shell' | 'pty'>>;
     } | null;

@@ -337,6 +337,9 @@ On macOS and Windows, paste a copied file list at a shell prompt. Quick edit
 also checks for files when you right-click without a selection. On Linux,
 ordinary paste still uses the text supplied by the desktop.
 
+A browser link copied as a URL-only URI list pastes its plain-text link. A list
+mixing file and non-file URIs is refused, even when plain text is available.
+
 Velocetty quotes each copied path for the receiving session using the
 [drop rules](#dropping-a-file-into-a-session). POSIX shells use single quotes
 and escape apostrophes. PowerShell doubles straight and typographic single
