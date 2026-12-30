@@ -2,12 +2,28 @@
 import {createHash} from 'node:crypto';
 
 export type Pixels = {width: number; height: number; data: Buffer};
-/** Example: hasImageTile(frame) requires both opaque colours of the synthetic SIXEL grid. */
-export function hasImageTile({data}: Pixels) {
-  // These two colours exchange red and blue, so the pair works in both BGRA and RGBA.
-  const orange = Buffer.from([255, 153, 0, 255]);
-  const cyan = Buffer.from([0, 153, 255, 255]);
-  return data.includes(orange) && data.includes(cyan);
+
+type TilePane = {dpr: number; terminal: {x: number; y: number}; cssCell: {height: number}};
+
+// Electron returns BGRA bytes on Linux. Sample block interiors to allow
+// interpolated edges and cell rounding at fractional display scales.
+const orange = Buffer.from([0, 153, 255, 255]);
+const cyan = Buffer.from([255, 153, 0, 255]);
+
+/** Example: hasImageTile(frame, pane) checks the 24 × 12 tile on grid row ten. */
+export function hasImageTile({width, height, data}: Pixels, {terminal, dpr, cssCell}: TilePane) {
+  const top = terminal.y + 9 * cssCell.height;
+  const matches = (x: number, y: number, colour: Buffer) => {
+    const column = Math.floor((terminal.x + x) * dpr);
+    const row = Math.floor((top + y) * dpr);
+    if (column < 0 || column >= width) return false;
+    if (row < 0 || row >= height) return false;
+    const offset = (row * width + column) * 4;
+    return data.subarray(offset, offset + 4).equals(colour);
+  };
+  const band = (y: number, left: Buffer, right: Buffer) =>
+    [4, 8].every((x) => matches(x, y, left) && matches(x + 12, y, right));
+  return band(3, orange, cyan) && band(9, cyan, orange);
 }
 
 /** Example: digest(png) identifies the exact encoded capture without storing its path. */

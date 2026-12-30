@@ -24,6 +24,10 @@ test('the visible pass requires every checkpoint in order', async () => {
   expect(await verifiedVisiblePass(async () => [match], baseline)).toEqual([match]);
   await expect(verifiedVisiblePass(async () => [], baseline)).rejects.toThrow('sequence');
   await expect(verifiedVisiblePass(async () => [{...match, id: 'unexpected'}], baseline)).rejects.toThrow('sequence');
+  const second = {id: 'wrapped-output', signature};
+  const orderedBaseline = [...baseline, second];
+  expect(await verifiedVisiblePass(async () => [match, second], orderedBaseline)).toEqual([match, second]);
+  await expect(verifiedVisiblePass(async () => [second, match], orderedBaseline)).rejects.toThrow('sequence');
 });
 
 for (const field of ['picture', 'cells'] as const) {

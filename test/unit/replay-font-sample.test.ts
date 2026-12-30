@@ -38,8 +38,13 @@ function createSession(options: {fontFailure?: unknown; detach?: () => Promise<v
     enableDom: async () => {},
     enableCss: async () => {},
     getDocument: async () => ({root: {nodeId: 1}}),
-    querySelector: async () => ({nodeId: 2}),
-    getPlatformFonts: async () => {
+    querySelector: async (root, selector) => {
+      expect(root).toBe(1);
+      expect(document.querySelector(selector)?.id).toBe('baud-font-sample');
+      return {nodeId: 2};
+    },
+    getPlatformFonts: async (nodeId) => {
+      expect(nodeId).toBe(2);
       if (options.fontFailure !== undefined) throw options.fontFailure;
       return {fonts: platformFonts};
     },
@@ -68,6 +73,36 @@ test('withFontSample mounts, queries and removes the sample on success', async (
     expect(document.body.innerHTML).toBe(original);
     expect(sampleSession.detached()).toBe(true);
   } finally {
+    cleanup();
+  }
+});
+
+test('a failed sample removal after a successful query still detaches the session', async () => {
+  const cleanup = await setupHappyDom();
+  Object.defineProperty(document, 'fonts', {value: {ready: Promise.resolve()}, configurable: true});
+  const prototype = Object.getPrototypeOf(document.createElement('span'));
+  const originalRemove = Object.getOwnPropertyDescriptor(prototype, 'remove');
+  const removeFailure = new Error('font sample removal failed');
+  const sampleSession = createSession();
+  try {
+    Object.defineProperty(prototype, 'remove', {
+      configurable: true,
+      value: () => {
+        throw removeFailure;
+      }
+    });
+    await expect(
+      withFontSample({
+        evaluate: createEvaluator(),
+        createSession: async () => sampleSession.session,
+        fontOptions
+      })
+    ).rejects.toBe(removeFailure);
+    expect(sampleSession.detached()).toBe(true);
+  } finally {
+    if (originalRemove) Object.defineProperty(prototype, 'remove', originalRemove);
+    else Reflect.deleteProperty(prototype, 'remove');
+    document.body.innerHTML = '';
     cleanup();
   }
 });

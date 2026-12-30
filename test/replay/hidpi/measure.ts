@@ -16,7 +16,7 @@ import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {compareText} from './surface';
 import {decodeInApp, negativeControl} from './codec';
-import {changedPixels, digest, hasImageTile} from './raster';
+import {changedPixels, digest, hasImageTile, type Pixels} from './raster';
 
 async function paint(page: Page) {
   await page.evaluate(async () => {
@@ -35,24 +35,36 @@ async function captureFrame(app: ElectronApplication, page: Page) {
   return Buffer.from(encoded, 'base64');
 }
 
-async function frames(app: ElectronApplication, page: Page) {
+async function frames(app: ElectronApplication, page: Page, pane: Awaited<ReturnType<typeof inspectPane>>) {
   // The SIXEL layer may reach the compositor after the text parser callback.
   await waitForCondition(
     async () => {
       const png = await captureFrame(app, page);
-      return hasImageTile(await decodeInApp(app, png));
+      return hasImageTile(await decodeInApp(app, png), pane);
     },
     10_000,
     'Missing presented SIXEL tile'
   );
+  return sampleFrames(
+    () => captureFrame(app, page),
+    async (png) => {
+      const frame = await decodeInApp(app, png);
+      if (!hasImageTile(frame, pane)) throw new Error('SIXEL tile missing from captured frame');
+      return frame;
+    }
+  );
+}
+
+/** For example, two altered pixels in the third capture contribute 2 to deviations[1]. */
+export async function sampleFrames(capture: () => Promise<Buffer>, decode: (png: Buffer) => Promise<Pixels>) {
   const pictures = [];
   for (let index = 0; index < 3; index++) {
-    const picture = await captureFrame(app, page);
+    const picture = await capture();
     pictures.push(picture);
   }
-  const first = await decodeInApp(app, pictures[0]);
+  const first = await decode(pictures[0]);
   const deviations = [];
-  for (const picture of pictures.slice(1)) deviations.push(changedPixels(first, await decodeInApp(app, picture)));
+  for (const picture of pictures.slice(1)) deviations.push(changedPixels(first, await decode(picture)));
   return {first, pictures, deviations, hashes: pictures.map((picture) => digest(picture))};
 }
 
@@ -122,9 +134,9 @@ async function readTrial(
   protocol: ReturnType<typeof observeWayland>,
   lookup: Ports['lookup']
 ) {
-  const captures = await frames(app, page);
-  const gridState = await checkGrid(page);
   const pane = await inspectPane(page);
+  const captures = await frames(app, page, pane);
+  const gridState = await checkGrid(page);
   const window = await inspectWindow(electronWindowEvaluationPort(app), protocol, lookup);
   return {...captures, ...gridState, pane, window};
 }
@@ -167,17 +179,6 @@ async function referenceControl(
   });
 }
 
-function assembleReport(
-  config: Configuration,
-  xtermVersion: string,
-  trial: PersistTrialInput['trial'],
-  textSurface: ReturnType<typeof compareText> | null,
-  host: Awaited<ReturnType<Ports['requestHostCapture']>>
-) {
-  const {first, hashes, deviations, cells, pane, window} = trial;
-  return buildReport({xtermVersion, config, window, pane, cells, first, hashes, deviations, textSurface, host});
-}
-
 async function persistReport(save: Ports['save'], report: ReturnType<typeof buildReport>) {
   await save('report.json', JSON.stringify(report, null, 2));
 }
@@ -193,7 +194,7 @@ export async function persistTrial({app, config, ports, trial, fonts}: PersistTr
   }
 
   const host = await requestHostCapture(app);
-  const report = assembleReport(config, xtermVersion, trial, textSurface, host);
+  const report = buildReport({...trial, config, xtermVersion, textSurface, host});
   await persistReport(save, report);
   return report;
 }

@@ -178,10 +178,14 @@ test('restore telemetry reads use the injected browser ports throughout recovery
 
 test('reference replay uses the same injected browser ports for reset, delivery and capture', async () => {
   const calls: Record<string, number> = {};
+  const order: string[] = [];
 
-  await runReferenceReplay(makeInput(), makePorts(calls));
+  await runReferenceReplay(makeInput(), makePorts(calls, order));
 
   expect(calls).toMatchObject({resetProbe: 1, paint: 2, deliverSchedule: 1, picture: 1, snapshot: 1});
+  expect(order.indexOf('resetProbe')).toBeLessThan(order.indexOf('paint'));
+  expect(order.indexOf('paint')).toBeLessThan(order.indexOf('deliverSchedule'));
+  expect(order.indexOf('deliverSchedule')).toBeLessThan(order.indexOf('picture'));
 });
 
 for (const failure of ['missing', 'incomplete']) {
