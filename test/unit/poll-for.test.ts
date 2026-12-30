@@ -89,10 +89,11 @@ test('pollForElement falls back to active polling when no MutationObserver is av
 const installRecordingObserver = (shouldThrowOnObserve = false) => {
   const windowApi = globalThis.window;
   const previous = snapshotProperty(windowApi);
-  const record = {observed: 0, disconnected: 0};
+  const record = {created: 0, observed: 0, disconnected: 0};
   let notify: () => void;
   class RecordingObserver {
     constructor(callback: () => void) {
+      record.created += 1;
       notify = callback;
     }
     observe() {
@@ -113,6 +114,8 @@ test.serial('pollForElement rejects a pre-aborted signal before searching', asyn
   const controller = new AbortController();
   controller.abort();
   const query = spyOn(container, 'querySelector');
+  const observer = installRecordingObserver();
+  const timer = spyOn(globalThis, 'setTimeout');
 
   try {
     await expect(pollForElement(container, 'span', {signal: controller.signal})).rejects.toHaveProperty(
@@ -120,7 +123,11 @@ test.serial('pollForElement rejects a pre-aborted signal before searching', asyn
       'AbortError'
     );
     expect(query).not.toHaveBeenCalled();
+    expect(observer.record.created).toBe(0);
+    expect(timer).not.toHaveBeenCalled();
   } finally {
+    timer.mockRestore();
+    observer.restore();
     query.mockRestore();
     cleanup();
   }
@@ -156,7 +163,7 @@ for (const outcome of ['abort', 'timeout', 'success', 'observer failure'] as con
       } else {
         await expect(waiter).rejects.toThrow('observer setup failed');
       }
-      expect(observer.record).toEqual({observed: 1, disconnected: 1});
+      expect(observer.record).toEqual({created: 1, observed: 1, disconnected: 1});
       for (const handle of handles) expect(clearTimer).toHaveBeenCalledWith(handle);
       expect(addListener).toHaveBeenCalledWith('abort', expect.any(Function), {once: true});
       expect(removeListener).toHaveBeenCalledWith('abort', addListener.mock.calls[0]?.[1]);
