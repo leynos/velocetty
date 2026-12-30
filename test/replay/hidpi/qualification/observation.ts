@@ -77,6 +77,7 @@ export const chrome = z.object({
   window: display,
   setup: z.enum(['rpc', 'shortcuts']),
   title: z.object({
+    fixture: sha,
     physical: size,
     sha256: sha,
     tolerance: count,

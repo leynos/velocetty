@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
 import {auditEnlargement, auditZoom, withControlImages} from './control-audit';
 import {auditTitle} from './title-audit';
+import {loadTitleReference} from '../chrome-reference';
 import {digest} from '../raster';
 import {checkFixture, checkBackend, checkBacking, checkZoom, type ZoomStep} from './geometry';
 import type {Trial} from './matrix';
@@ -71,7 +72,16 @@ export async function inspectChrome(folder: string, percent: number) {
   const bytes = await verified(folder, {file: 'title.png', expected: title.sha256});
   checkFixture(window.contentSize, [900, 600], percent);
   checkSize(window, title.physical, percent);
-  await withControlImages(folder, (load) => auditTitle(load, title), new Map([['title.png', bytes]]));
+  const pinned = await loadTitleReference(window.scaleFactor, {
+    electron: window.versions.electron,
+    zoom: window.zoom,
+    fixtureId: title.fixture
+  });
+  await withControlImages(
+    folder,
+    async (load, decode) => auditTitle(load, title, await decode(pinned)),
+    new Map([['title.png', bytes]])
+  );
   return {
     setup,
     forced: scale !== undefined,

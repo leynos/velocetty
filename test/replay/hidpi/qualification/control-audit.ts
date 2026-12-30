@@ -37,6 +37,9 @@ async function auditStatic(read: ReadPixels, report: StaticReport) {
   const deviations = [changedPixels(first, second), changedPixels(first, third)];
   if (!isDeepStrictEqual(deviations, report.deviations) || Math.max(...deviations) !== report.tolerance)
     throw new Error('Static frame calibration differs from the archived pixels');
+  // All calibrated static trials were pixel-identical. Do not let an
+  // unstable run set its own budget for enlargement and zoom checks.
+  if (report.tolerance !== 0) throw new Error('Unstable static frames');
   return first;
 }
 
@@ -76,13 +79,17 @@ async function decode(page: Page, bytes: Buffer): Promise<Pixels> {
 /** Example: withControlImages(folder, read => auditZoom(read, control, tolerance)). */
 export async function withControlImages(
   folder: string,
-  verify: (read: ReadPixels) => Promise<void>,
+  verify: (read: ReadPixels, decodeBytes: (bytes: Buffer) => Promise<Pixels>) => Promise<void>,
   verified = new Map<string, Buffer>()
 ) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    await verify(async (name) => decode(page, verified.get(name) ?? (await readFile(path.join(folder, name)))));
+    const decodeBytes = (bytes: Buffer) => decode(page, bytes);
+    await verify(
+      async (name) => decodeBytes(verified.get(name) ?? (await readFile(path.join(folder, name)))),
+      decodeBytes
+    );
   } finally {
     await browser.close();
   }

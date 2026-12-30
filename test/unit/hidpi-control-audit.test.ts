@@ -44,9 +44,30 @@ test('a false enlargement count or an unchanged native frame fails the audit', a
 test('static deviations and dimensions must agree even without an enlarged image', async () => {
   const read = async (name: string) => (name === 'app-2.png' ? control : reference);
   const report = {physical: {width: 16, height: 28}, deviations: [0, 224], tolerance: 224, control: null};
-  await auditEnlargement(read, report, {});
+  await expect(auditEnlargement(read, report, {})).rejects.toThrow('Unstable static frames');
+  const stable = {...report, deviations: [0, 0], tolerance: 0};
+  await auditEnlargement(async () => reference, stable, {});
+  await expect(
+    auditEnlargement(async () => image(0), {...stable, physical: {width: 8, height: 56}}, {})
+  ).rejects.toThrow('dimensions');
   await expect(auditEnlargement(read, {...report, deviations: [0, 0], tolerance: 0}, {})).rejects.toThrow('differs');
   await expect(auditEnlargement(read, {...report, tolerance: 0}, {})).rejects.toThrow('differs');
+});
+
+test('one changed static pixel invalidates calibration before the enlarged control is read', async () => {
+  const repeat = {...reference, data: Buffer.from(reference.data)};
+  repeat.data[0] = 0;
+  const read = async (name: string) => {
+    if (name === 'enlarged.png') throw new Error('Unexpected enlarged image read');
+    return name === 'app-1.png' ? repeat : reference;
+  };
+  const report = {
+    physical: {width: 16, height: 28},
+    deviations: [1, 0],
+    tolerance: 1,
+    control: {changed: 128, rejected: true}
+  };
+  await expect(auditEnlargement(read, report, pane)).rejects.toThrow('Unstable static frames');
 });
 
 test('the archived blur and enlargement must match the reported damage and edge strength', async () => {
@@ -55,15 +76,21 @@ test('the archived blur and enlargement must match the reported damage and edge 
   const read = async (name: string) => (name === 'title.png' ? reference : damaged);
   const blur = {changed: 224, strength: 120, accepted: false} as const;
   const title = {blur, enlarged: blur, edges: [255, 255, 255], tolerance: 0};
-  await auditTitle(read, title);
-  await auditTitle(read, {...title, enlarged: null});
+  await auditTitle(read, title, reference);
+  // The submitted title and both damage claims agree with each other.
+  // Changing only the independent reference must still invalidate that archive.
+  const pinned = {...reference, data: Buffer.from(reference.data)};
+  pinned.data[0] = 254;
+  await expect(auditTitle(read, title, pinned)).rejects.toThrow('differs from pinned title');
+  await expect(auditTitle(read, {...title, tolerance: 1}, reference)).rejects.toThrow('Unstable title crop');
+  await auditTitle(read, {...title, enlarged: null}, reference);
   for (const file of ['blurred-title.png', 'enlarged-title.png']) {
-    await expect(auditTitle(async (name) => (name === file ? reference : read(name)), title)).rejects.toThrow(
-      'differs'
-    );
+    await expect(
+      auditTitle(async (name) => (name === file ? reference : read(name)), title, reference)
+    ).rejects.toThrow('differs');
   }
-  await expect(auditTitle(read, {...title, blur: {...blur, strength: 125}})).rejects.toThrow('differs');
-  await expect(auditTitle(read, {...title, enlarged: {...blur, changed: 1}})).rejects.toThrow('differs');
+  await expect(auditTitle(read, {...title, blur: {...blur, strength: 125}}, reference)).rejects.toThrow('differs');
+  await expect(auditTitle(read, {...title, enlarged: {...blur, changed: 1}}, reference)).rejects.toThrow('differs');
 });
 
 test('a blur below the calibrated edge floor remains rejected within pixel tolerance', async () => {
@@ -75,10 +102,14 @@ test('a blur below the calibrated edge floor remains rejected within pixel toler
   const strength = edgeStrength(blurred);
   expect(strength).toBeLessThan(minimum);
   const read = async (name: string) => (name === 'title.png' ? title : blurred);
-  await auditTitle(read, {
-    edges: [minimum, minimum, minimum],
-    tolerance: 1,
-    blur: {changed: 1, strength, accepted: false},
-    enlarged: null
-  });
+  await auditTitle(
+    read,
+    {
+      edges: [minimum, minimum, minimum],
+      tolerance: 1,
+      blur: {changed: 1, strength, accepted: false},
+      enlarged: null
+    },
+    title
+  );
 });

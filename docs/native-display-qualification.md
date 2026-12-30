@@ -115,13 +115,20 @@ the reason before changing the set of required cases.
   rounding at fractional scales. Check each renderer's grid bytes, cell digest
   and backing separately. Require every zoom-step cell digest to match the
   verified trial fixture after ignoring spare fitted rows and columns. Compare
-  three static frames per trial. The maximum repeated difference sets the
-  tolerance. Reject a doubled 1× control at 2× and a stale zoom frame beyond
-  that tolerance. Preserve `enlarged.png` and `scale-stale.png` alongside the
-  native frames. The audit decodes each image and checks the reported
-  differences against their pixels. The stale crop simulates a scaling error by
-  resampling an earlier capture. It cannot establish whether an actual retained
-  atlas would pass or fail.
+  three static frames per trial. Require zero changed pixels across repeats, as
+  observed in the [5.3 trials](evidence/hidpi-5.3/manifest.json) and the four
+  recorded DOM and WebGL trials below. Hold a noisy trial for separate backend
+  calibration before allowing any non-zero tolerance. Reject a doubled 1×
+  control at 2× and a stale zoom frame beyond that tolerance. Preserve
+  `enlarged.png` and `scale-stale.png` alongside the native frames. The audit
+  decodes each image and checks the reported differences against their pixels.
+  The stale crop simulates a scaling error by resampling an earlier capture. It
+  cannot establish whether an actual retained atlas would pass or fail.
+- Decode the independent [title reference](hidpi-chrome.md) for the reported
+  scale, Electron version, zoom and fixture. Require the archived title to
+  match it pixel for pixel before checking damage controls. The reported title
+  repeat tolerance cannot exceed 0.1% of the crop. Only the first title crop is
+  archived, so the audit cannot remeasure the other two title frames.
 - Require exact RGB equality over a preselected host crop covering at least
   half the app frame with at least one horizontal colour change per column on
   average. No alignment search, resampling or colour correction occurs.
