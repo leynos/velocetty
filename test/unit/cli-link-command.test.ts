@@ -1,7 +1,7 @@
-/** @file Check literal POSIX arguments without invoking sudo or modifying links. */
+/** @file Check literal POSIX arguments with disposable fixtures and no elevation. */
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, readlink, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {cliLinkCommand, installLinuxLink, installMacLink} from '../../app/utils/cli-link-command';
@@ -58,9 +58,24 @@ test.skipIf(process.platform === 'win32')(
       expect(recorded).toEqual(['/', '-e', expect.any(String), source, destination, '']);
       expect(recorded[2]).toContain('quoted form of (item 1 of argv)');
       expect(recorded[2]).toContain('quoted form of (item 2 of argv)');
+      expect(recorded[2]).toContain(
+        'do shell script ("/bin/ln -sf " & sourcePath & " " & destinationPath) with administrator privileges'
+      );
+      if (process.platform === 'darwin') await verifyMacLink(recorded[2], directory);
       expect(recorded[2]).not.toContain(source);
     } finally {
       await rm(directory, {recursive: true, force: true});
     }
   }
 );
+
+/** Run the captured script on disposable paths without requesting authorization. */
+async function verifyMacLink(script: string, directory: string) {
+  const source = path.join(directory, "App's executable");
+  const destination = path.join(directory, "User's link");
+  await writeFile(source, 'fixture');
+  const local = script.replace(' with administrator privileges', '');
+  expect(local).not.toContain('administrator privileges');
+  execFileSync('/usr/bin/osascript', ['-e', local, source, destination], {cwd: '/'});
+  expect(await readlink(destination)).toBe(source);
+}
