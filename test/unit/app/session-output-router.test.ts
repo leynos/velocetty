@@ -1,12 +1,12 @@
 /** @file Main-process output IPC routing and lifecycle. */
-import {describe, expect, test} from 'bun:test';
+import {describe, expect, mock, test} from 'bun:test';
 import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offset';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 import {asSessionId} from '../../../app/utils/shared-ids';
 import type {SessionOutputChannelFactory, SessionOutputExhaustionHandler} from '../../../app/session-output-router';
 
-import {SessionOutputRouter} from '../../../app/session-output-router';
+import {createSessionOutputExhaustionHandler, SessionOutputRouter} from '../../../app/session-output-router';
 import {OUTPUT_HIGH_WATER_BYTES, OUTPUT_LOW_WATER_BYTES} from '../../../app/session-output-flow';
 import type {SessionOutputRouterDiagnostics, SessionOutputTransition} from '../../../app/session-output-router';
 import type {BackpressureWarning, SessionOutputBarrierOutcome} from '../../../app/runtime/output-diagnostics';
@@ -129,7 +129,7 @@ describe('SessionOutputRouter', () => {
     const session = new FakeSession('33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2');
     const peer = new FakeSession('1324d240-5712-49d5-936e-a35b9896629e');
     const router = createRouter(rpc, [], {
-      onExhausted: (_uid, owner) => owner.exit(),
+      onExhausted: createSessionOutputExhaustionHandler(new Map([[session.uid, session]])),
       channelFactory: createOffsetSeededChannelFactory(session.uid, Number.MAX_SAFE_INTEGER)
     });
     router.attach(session.uid, session);
@@ -149,11 +149,17 @@ describe('SessionOutputRouter', () => {
     const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
     const stale = new FakeSession(uid);
     const current = new FakeSession(uid);
+    const sessions = new Map([[uid, stale]]);
+    const onExhausted = mock(createSessionOutputExhaustionHandler(sessions));
     const router = createRouter(rpc, [], {
-      onExhausted: (_sessionUid, owner) => owner.exit(),
+      onExhausted,
       channelFactory: createOffsetSeededChannelFactory(uid, Number.MAX_SAFE_INTEGER, 0)
     });
     router.attach(uid, stale);
+    // The owner has changed, but the previous channel can still deliver its final data.
+    sessions.set(uid, current);
+    stale.emitData('exhausted');
+    expect(onExhausted).toHaveBeenCalledWith(uid, stale);
     router.attach(uid, current);
 
     stale.emitData('must be ignored');
