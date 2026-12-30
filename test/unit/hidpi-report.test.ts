@@ -136,8 +136,7 @@ function persistenceTrial(
 
 function persistencePorts(
   app: Parameters<typeof persistTrial>[0]['app'],
-  referenceInfo: unknown,
-  referenceBytes: Buffer,
+  reference: {info: unknown; bytes: Buffer},
   events: string[],
   saved: Map<string, Buffer | string>
 ) {
@@ -149,7 +148,7 @@ function persistencePorts(
     },
     loadReference: async () => {
       events.push('load-reference');
-      return {info: referenceInfo, bytes: referenceBytes};
+      return reference;
     },
     requestHostCapture: async (receivedApp: Parameters<typeof persistTrial>[0]['app']) => {
       expect(receivedApp).toBe(app);
@@ -177,7 +176,7 @@ test('trial persistence writes observations before host capture and keeps the di
     frames: [referenceHash, referenceHash, referenceHash]
   };
   const saved = new Map<string, Buffer | string>();
-  const ports = persistencePorts(app, referenceInfo, referenceBytes, events, saved);
+  const ports = persistencePorts(app, {info: referenceInfo, bytes: referenceBytes}, events, saved);
   const config = configuration(['evidence', 'default', 'canvas'], {HIDPI_REFERENCE_1X: 'reference'});
   const fonts = [
     {familyName: 'DejaVu Sans Mono', postScriptName: 'DejaVuSansMono', isCustomFont: false, glyphCount: 12}
