@@ -298,6 +298,11 @@ instructions for plugin authors.
 
 ## Keyboard shortcuts
 
+On Windows, press `Ctrl+Shift+V` to paste once into the focused control.
+Release the keys and press again to paste a second copy. The Edit menu also
+offers **Paste**. To change the shortcut, bind `editor:paste` in
+`keybindings.json5`.
+
 Keyboard shortcuts are stored in `keybindings.json5`, separately from the rest
 of the configuration. When the file does not exist at start-up, Velocetty
 creates it with a short header comment. If the active legacy configuration file
