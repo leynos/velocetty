@@ -116,15 +116,9 @@ async function resetAndHideScenario(
 }
 
 type BurstPorts = Pick<ReplayPorts, 'isActive' | 'deliver' | 'barrier' | 'fit' | 'present'>;
-/** Example: a hidden burst begins waiting for fit before restoring its pane. */
-export async function driveBurst(
-  {ports, mode, stage, now}: Pick<Trial, 'mode' | 'stage' | 'now'> & {ports: BurstPorts},
-  {
-    referenceBounds,
-    referenceOpacity
-  }: Pick<Awaited<ReturnType<typeof captureReference>>, 'referenceBounds' | 'referenceOpacity'>,
-  restore: Awaited<ReturnType<typeof resetAndHideScenario>>['restore']
-) {
+type BurstInput = Pick<Trial, 'mode' | 'stage' | 'now'> & {ports: BurstPorts};
+
+async function deliverWithActivity({ports, mode, stage, now}: BurstInput) {
   stage('scenario-delivery');
   const before = mode === 'hidden' ? await ports.isActive() : null;
   if (before) throw new Error('Original pane was active before hidden delivery');
@@ -133,6 +127,21 @@ export async function driveBurst(
   const writerAcknowledged = now();
   const deliveryActivity = before === null ? null : {before, after: await ports.isActive()};
   if (deliveryActivity?.after) throw new Error('Original pane was active after hidden delivery');
+
+  return {writerAcknowledged, deliveryStarted, deliveryActivity};
+}
+
+/** Example: a hidden burst begins waiting for fit before restoring its pane. */
+export async function driveBurst(
+  input: BurstInput,
+  {
+    referenceBounds,
+    referenceOpacity
+  }: Pick<Awaited<ReturnType<typeof captureReference>>, 'referenceBounds' | 'referenceOpacity'>,
+  restore: Awaited<ReturnType<typeof resetAndHideScenario>>['restore']
+) {
+  const {ports, mode, stage, now} = input;
+  const {writerAcknowledged, deliveryStarted, deliveryActivity} = await deliverWithActivity(input);
 
   let restoreStarted: number | null = null;
   const fit = restore && mode === 'hidden' ? ports.fit() : Promise.resolve();
