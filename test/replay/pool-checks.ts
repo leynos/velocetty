@@ -86,10 +86,12 @@ export function verifyPool(states: PaneState[], policy: Policy, checkpoint: stri
   for (const pane of states) verifyBackend(pane, policy);
   const slots = states.filter((pane) => pane.backend === 'webgl').length;
   if (slots > policy.cap) throw new Error('WebGL cap exceeded');
-  if (policy.actual === 'webgl' && checkpoint !== 'context-lost') {
-    const visible = states.filter((pane) => pane.visible).length;
-    assert.equal(slots, Math.min(visible, policy.cap), 'WebGL occupancy');
-  }
+  if (policy.actual !== 'webgl') return;
+  const visible = states.filter((pane) => pane.visible).length;
+  // Loss is simulated at capacity. Only the targeted owner may relinquish its slot.
+  const lost = checkpoint === 'context-lost';
+  if (lost) assert.equal(visible, policy.cap, 'Context loss requires visible owners at capacity');
+  assert.equal(slots, lost ? policy.cap - 1 : Math.min(visible, policy.cap), 'WebGL occupancy');
 }
 
 /** At cap two, lose the active second split before a waiting third split can take its slot. */

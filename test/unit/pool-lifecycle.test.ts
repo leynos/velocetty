@@ -102,16 +102,37 @@ test('retained-resource inspection never synchronizes renderer visibility', () =
   expect(synchronizationCalls).toBe(0);
 });
 
-test('an exception in visibility synchronization restores the renderer method', () => {
+// Playwright unwraps JSHandle arguments before evaluating a function in the page.
+// Keep the handles on the underlying objects here so the real callbacks see those values.
+function localHandle<T extends object>(value: T, dispose: () => void) {
+  return Object.assign(value, {evaluate: async <R>(query: (items: T) => R) => query(value), dispose});
+}
+
+test('the handle owner restores the capture method and releases each handle when visibility sync fails', async () => {
   const {mounted, first} = environment();
   const previous = first.ensureWebGLRenderer;
-  const instrumentation = installPoolCapture(mounted, {uid: 'A', ...patchPort()});
+  const released: string[] = [];
+  const patch = localHandle(createDescriptorPatcher(), () => released.push('patch'));
+  const panes = Object.assign(
+    localHandle(mounted, () => released.push('panes')),
+    {
+      evaluateHandle: async <Arg, Result extends object>(
+        query: (items: typeof mounted, argument: Arg) => Result,
+        argument: Arg
+      ) => localHandle(query(mounted, argument), () => released.push('capture'))
+    }
+  );
+  const page = pageDouble({
+    evaluateHandle: async (query: unknown) => (query === createDescriptorPatcher ? patch : panes)
+  });
+  const failure = new Error('visibility');
   first.syncRendererForVisibility = () => {
-    throw new Error('visibility');
+    expect(first.ensureWebGLRenderer).not.toBe(previous);
+    throw failure;
   };
-  expect(() => synchronizeOwnerAndReadPool(mounted, {uid: 'A', ports: instrumentation.ports})).toThrow('visibility');
-  instrumentation.stop();
+  await expect(synchronizeOwnerAndReadPoolHandle(page)).rejects.toBe(failure);
   expect(first.ensureWebGLRenderer).toBe(previous);
+  expect(released).toEqual(['capture', 'patch', 'panes']);
 });
 
 test('a pending retry remains detectable without a live addon', () => {
@@ -332,8 +353,8 @@ test('a timer cancellation must occur on the unmounting thread and inside the ca
   }
 });
 
-function fallbackPage(value: unknown): Page {
-  // SAFETY: The fallback branch only reads the three methods on the mounted handle.
+function pageDouble(value: unknown): Page {
+  // SAFETY: The handle tests use only evaluateHandle and the supplied local handles.
   return value as Page;
 }
 
@@ -351,7 +372,7 @@ test('fallback pool capture resolves the child handle before releasing the mount
       calls.push('disposed');
     }
   };
-  const page = fallbackPage({evaluateHandle: async () => mounted});
+  const page = pageDouble({evaluateHandle: async () => mounted});
   expect(Object.is(await synchronizeOwnerAndReadPoolHandle(page), child)).toBe(true);
   expect(calls).toEqual(['resolved', 'disposed']);
 });

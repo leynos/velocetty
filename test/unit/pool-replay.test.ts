@@ -108,6 +108,12 @@ test('at capacity the oldest visible UID is evicted regardless of enumeration or
 
 test('context loss schedules a retry, then the same owner recovers after the cooldown', () => {
   const lost = {...pane(1, 'canvas'), failureCount: 1, retryPending: true, lastFailureAt: 1000};
+  verifyPool([lost, pane(2)], policy, 'context-lost');
+  expect(() => verifyPool([lost, {...pane(2, 'canvas'), visible: false}], policy, 'context-lost')).toThrow(
+    'visible owners'
+  );
+  expect(() => verifyPool([lost, pane(2, 'canvas')], policy, 'context-lost')).toThrow('occupancy');
+  expect(() => verifyPool([pane(1), pane(2)], policy, 'context-lost')).toThrow('occupancy');
   verifyCooldown(lost, 'canvas');
   expect(() => verifyCooldown({...lost, retryPending: false}, 'canvas')).toThrow('retry');
   expect(() => verifyCooldown({...lost, cooldownMs: 100}, 'canvas')).toThrow('cooldown');

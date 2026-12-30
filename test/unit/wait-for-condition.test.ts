@@ -39,3 +39,16 @@ test('early success ends polling while a rejected observation retains its error'
     )
   ).rejects.toBe(cause);
 });
+
+test('polling continues after a false observation until the first success', async () => {
+  let reads = 0;
+  await waitForCondition(
+    async () => {
+      reads++;
+      return reads === 2;
+    },
+    1000,
+    'second observation missing'
+  );
+  expect(reads).toBe(2);
+});
