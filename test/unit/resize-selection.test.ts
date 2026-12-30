@@ -3,12 +3,12 @@ import {expect, test} from 'bun:test';
 import {resizeWithSelection} from '../../lib/utils/resize-selection';
 
 function fixture() {
-  const range = {start: {x: 2, y: 27}, end: {x: 5, y: 27}};
+  const range = {start: {x: 2, y: 27}, end: {x: 7, y: 27}};
   const line = {
-    text: 'a 界e\u0301!',
+    text: 'a 界界e\u0301!',
     isWrapped: false,
     translateToString: (_trim: boolean, start?: number, end?: number) =>
-      start === 2 && end === 5 ? '界e\u0301' : line.text
+      start === 2 && end === 7 ? '界界e\u0301' : line.text
   };
   const next = {...line};
   const buffer = {
@@ -28,7 +28,7 @@ function fixture() {
       marker.disposed = true;
     }
   };
-  const selected = '界e\u0301';
+  const selected = '界界e\u0301';
   const calls: number[][] = [];
   const term = {
     rows: 18,
@@ -61,7 +61,8 @@ function fixture() {
 test('the same unwrapped cells retain their selection across row and column changes', () => {
   const {term, resize, calls, selected, marker} = fixture();
   resizeWithSelection(term, resize);
-  expect(calls).toEqual([[2, 27, 3]]);
+  expect(selected.length).toBe(4);
+  expect(calls).toEqual([[2, 27, 5]]);
   expect(term.selection).toBe(selected);
   expect(marker.disposed).toBe(true);
 });
@@ -69,7 +70,7 @@ test('the same unwrapped cells retain their selection across row and column chan
 type ChangeSet = Record<string, (f: ReturnType<typeof fixture>) => void>;
 const ambiguous = {
   'changed line': ({line}) => {
-    line.text = 'x 界e\u0301!';
+    line.text = 'x 界界e\u0301!';
   },
   'changed selected text': ({line}) => {
     line.translateToString = (trim) => (trim ? line.text : 'other');

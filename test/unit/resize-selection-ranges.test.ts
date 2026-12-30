@@ -241,6 +241,25 @@ test('a selected prefix cannot unwrap as a complete record after losing its suff
   expect(f.markers.map((marker) => marker.disposed)).toEqual([0, 1, 1, 0]);
 });
 
+test('a mouse endpoint at the start of a continuation restores the preceding cells', () => {
+  const f = fixture('bcde');
+  f.lines[1] = row('abcde');
+  f.lines[2].isWrapped = true;
+  f.range.end.x = 0;
+  f.fit();
+  expect(f.calls).toEqual([[1, 1, 4]]);
+  expect(f.term.selection).toBe('bcde');
+  expect(f.markers.map((marker) => marker.disposed)).toEqual([0, 1, 1, 0]);
+});
+
+test('a trailing hard break cannot be recreated by selecting cells up to the previous edge', () => {
+  const f = fixture('bc\n');
+  f.range.end.x = 0;
+  f.fit();
+  expect(f.calls).toEqual([]);
+  expect(f.markers.every((marker) => marker.disposed === 0)).toBe(true);
+});
+
 test('an out-of-bounds start is rejected before any marker is registered', () => {
   const f = fixture('\ndef');
   f.range.start.x = f.term.cols;

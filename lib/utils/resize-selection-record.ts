@@ -40,7 +40,7 @@ function validColumn(x: number, columns: number) {
 
 function validRange(range: Range, columns: number) {
   if (!validColumn(range.start.x, columns)) return false;
-  if (!validColumn(range.end.x - 1, columns)) return false;
+  if (range.end.x < 0 || range.end.x > columns) return false;
   return cellLength(range, columns) > 0;
 }
 
@@ -122,6 +122,9 @@ export function capture(term: SelectionTerminal) {
   if (!range || !validRange(range, term.cols)) return;
   const buffer = term.buffer.active;
   if (buffer.type !== 'normal') return;
+  // xterm's select(length) ends at the previous right edge. That is equivalent
+  // at a soft wrap, but loses the newline of a mouse selection at a hard break.
+  if (range.end.x === 0 && !continuation(buffer, range.end.y)) return;
   const selected = term.getSelection();
   const record = snapshot(term, range);
   if (!record || clipboardText(record.text) !== selected.replaceAll('\r\n', '\n')) return;

@@ -383,7 +383,9 @@ A vertical resize can clear a selection in 6.0. The shared guard from #463
 tracks normal-buffer rows with markers during a synchronous fit or resize. It
 leaves an existing selection untouched and restores a lost range only when its
 position and text can be verified. It does not promise to recover ambiguous
-reflow or alternate-screen selections.
+reflow or alternate-screen selections. A mouse selection ending at the start of
+a wrapped row can be restored at the preceding right edge. At a hard break,
+that edge would omit the selected newline, so the guard skips restoration.
 
 Proposed APIs remain enabled for existing add-ons. Cursor callbacks use the
 rendered grid and public row and column counts. Detached grids are skipped. No
@@ -421,7 +423,7 @@ joined the Fira Code operators when requested. WebGL still showed no
 difference. The add-on sets `calt` on the terminal element during activation
 and clears it on disposal. The application disposes it when WebGL attaches.
 
-On 30 December 2026 we repeated the
+On 30 December 2026 the 6.0 probe repeated the
 [5.5 comparison](#fira-code-shaping-in-the-55-package) with the unpacked
 Electron 45.2.1 application at `fbd3bfa5ae8eadfd276f9e8ceebf74dc9e3ad0c7` on
 WSL2 with Xvfb and SwiftShader. The SHA-256 of `resources/app.asar` was

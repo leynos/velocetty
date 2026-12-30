@@ -6,6 +6,7 @@
  * image add-on for its public storageUsage counter. Link detection uses a real
  * hover without opening a URL. Run with bun run test:e2e:runtime-smoke on Linux.
  */
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import type {Terminal} from '@xterm/xterm';
 import {_electron, type Page} from 'playwright';
@@ -17,7 +18,7 @@ type Mounted = {
   term: Terminal & {
     _addonManager: {_addons: {instance: unknown}[]};
   };
-  fitAddon: {fit(): void};
+  fitAddon: import('@xterm/addon-fit').FitAddon;
   searchAddon: {findNext(text: string): boolean};
   ligaturesAddon: unknown;
 };
@@ -48,16 +49,25 @@ function inspectRegisteredAddons({term, ligaturesAddon}: Mounted) {
 }
 
 function fitTerminalAndObserve({term, fitAddon}: Mounted) {
+  const expected = fitAddon.proposeDimensions();
+  if (!expected) throw new Error('Missing pane geometry');
+  // The mounted terminal may already fit. Disturb both axes before exercising the add-on.
+  term.resize(expected.cols - 1, expected.rows - 1);
+  const disturbed = {cols: term.cols, rows: term.rows};
   fitAddon.fit();
-  return {unicodeVersion: term.unicode.activeVersion, cols: term.cols};
+  return {unicodeVersion: term.unicode.activeVersion, fitted: {cols: term.cols, rows: term.rows}, disturbed, expected};
 }
 
 function assertFittedTerminal(
-  {unicodeVersion, cols}: ReturnType<typeof fitTerminalAndObserve>,
+  {unicodeVersion, fitted, disturbed, expected}: ReturnType<typeof fitTerminalAndObserve>,
   {hasLigatureRegistration}: ReturnType<typeof inspectRegisteredAddons>
 ) {
-  if (!hasLigatureRegistration) throw new Error('Missing ligature registration');
-  if (unicodeVersion !== '11' || cols < 20) throw new Error('Unicode or fit mismatch');
+  assert.ok(hasLigatureRegistration, 'Missing ligature registration');
+  assert.equal(unicodeVersion, '11');
+  assert.ok(expected.cols >= 20);
+  assert.notEqual(disturbed.cols, expected.cols);
+  assert.notEqual(disturbed.rows, expected.rows);
+  assert.deepEqual(fitted, expected);
 }
 
 async function writeLinkAndSelectExample({term, searchAddon}: Mounted) {
