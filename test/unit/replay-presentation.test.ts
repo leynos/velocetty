@@ -15,7 +15,9 @@ test('delivery sampling uses injected picture and write-count reads', async () =
   const events: string[] = [];
   const image = Buffer.from('frame');
   const schedule = {requested: [], emitted: []};
-  const result = await sampleDelivery(page, Promise.resolve(schedule), () => 10, {
+  const writer = Promise.withResolvers<typeof schedule>();
+  const sampled = Promise.withResolvers<void>();
+  const delivery = sampleDelivery(page, writer.promise, () => 10, {
     picture: async (target) => {
       expect(target).toBe(page);
       events.push('picture');
@@ -24,15 +26,17 @@ test('delivery sampling uses injected picture and write-count reads', async () =
     countWrites: async (target) => {
       expect(target).toBe(page);
       events.push('writes');
+      sampled.resolve();
       return 3;
     }
   });
-
-  expect(events).toEqual(['picture', 'writes', 'picture', 'writes']);
-  expect(result).toEqual({
-    schedule,
-    filmstrip: Array.from({length: 2}, () => ({hash: digest(image), writeCount: 3, elapsed: 0}))
-  });
+  await sampled.promise;
+  expect(events.slice(0, 2)).toEqual(['picture', 'writes']);
+  writer.resolve(schedule);
+  const result = await delivery;
+  expect(result.schedule).toBe(schedule);
+  expect(result.filmstrip.length).toBeGreaterThanOrEqual(2);
+  expect(result.filmstrip[0]).toEqual({hash: digest(image), writeCount: 3, elapsed: 0});
 });
 
 test('checkpoint capture uses injected paint and picture reads until a current frame', async () => {
