@@ -19,6 +19,14 @@ const commandsMatch: SameKeys<RendererBridge['commands'], IpcCommands> = true;
 const schemasMatch: SameKeys<typeof requestSchemas, IpcCommands> = true;
 
 function contract(bridge: RendererBridge, preload: Preload) {
+  bridge.events.data({uid: null, data: 'hello'});
+  bridge.events.close();
+  // @ts-expect-error Input events need a payload.
+  bridge.events.data();
+  // @ts-expect-error Input data must be a string.
+  bridge.events.data({uid: null, data: 4});
+  // @ts-expect-error Closing a window has no payload.
+  bridge.events.close(null);
   const {getPaths, ...rest} = bridge.commands;
   // @ts-expect-error A preload cannot omit a declared command.
   const incomplete: RendererBridge = {...bridge, commands: rest};

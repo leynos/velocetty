@@ -346,10 +346,18 @@ function getDecorated<P extends Record<string, any>>(
       const fn = rendererDecorator(mod, method);
 
       if (fn) {
-        let decoratedCandidate: unknown;
-
         try {
-          decoratedCandidate = fn(class_, {React, PureComponent, Notification, notify});
+          const decoratedCandidate = fn(class_, {React, PureComponent, Notification, notify});
+          if (!isRenderableComponent<P>(decoratedCandidate)) {
+            notify(
+              'Plugin error',
+              `${fn._pluginName}: Invalid return value of \`${method}\`. No \`render\` method found. Please return a \`React.Component\`.`
+            );
+            return;
+          }
+
+          decoratedCandidate.displayName = `${fn._pluginName}(${name})`;
+          class_ = decoratedCandidate;
         } catch (error) {
           notify(
             'Plugin error',
@@ -358,17 +366,6 @@ function getDecorated<P extends Record<string, any>>(
           );
           return;
         }
-
-        if (!isRenderableComponent<P>(decoratedCandidate)) {
-          notify(
-            'Plugin error',
-            `${fn._pluginName}: Invalid return value of \`${method}\`. No \`render\` method found. Please return a \`React.Component\`.`
-          );
-          return;
-        }
-
-        decoratedCandidate.displayName = `${fn._pluginName}(${name})`;
-        class_ = decoratedCandidate;
       }
     });
 

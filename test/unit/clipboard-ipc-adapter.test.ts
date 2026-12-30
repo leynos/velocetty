@@ -318,3 +318,23 @@ test('uses every file item or checked text without logging successes', async () 
     windowFromWebContents = previous;
   }
 });
+
+test('unregistered documents cannot reach window or clipboard ports', () => {
+  const clipboard = getElectronMock().clipboard;
+  if (!clipboard) throw new Error('Expected clipboard fixture');
+  const read = spyOn(clipboard, 'read');
+  let lookups = 0;
+  windowFromWebContents = () => {
+    lookups++;
+    return null;
+  };
+  try {
+    register();
+    const invoke = handlerFor('clipboard.readFileArguments');
+    expect(() => invoke(rendererEvent(), '00000000-0000-4000-8000-000000000001')).toThrow('Unrecognized renderer');
+    expect(lookups).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+  }
+});

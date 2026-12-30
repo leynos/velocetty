@@ -221,3 +221,12 @@ test.serial('two overlapping refusals still request one conditional recovery', a
   await both.promise;
   expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
 });
+
+test.serial('rejected inspection recovers an idle window without exposing the path', async () => {
+  inspectPath.mockImplementationOnce(async () => {
+    throw new Error(file);
+  });
+  await openThroughStore(file);
+  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path could not be inspected.']]);
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
+});

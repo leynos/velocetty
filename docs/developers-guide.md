@@ -1454,11 +1454,12 @@ when all concurrent inspections finish, the renderer sends the argument-free
 before starting a local terminal. This covers earlier requests whose replies
 are still in transit and coalesces repeated refusals.
 
-For an OS-provided `ssh://` URL, `app/desktop-opens.ts` validates the request
-with `sshLaunch` before queueing it. Each Windows or Linux activation starts
-its own process. macOS supplies `open-url`. The queue binds directly to the
-factory returned by `registerWindowSessions`. Main sets `kind: 'ssh'` after
-decoration. The renderer cannot supply an executable or arguments.
+For an OS-provided `ssh://` URL, `createDesktopActivationRoutes` in
+`app/desktop-activation.ts` calls `inspectSshAddress` before `queue.ssh`. Each
+Windows or Linux activation starts its own process. macOS supplies `open-url`.
+The queue binds directly to the factory returned by `registerWindowSessions`.
+Main sets `kind: 'ssh'` after decoration. The renderer cannot supply an
+executable or arguments.
 
 The `fileInput(data, kind)` adapter sets `MainEvents['data'].escaped` to `true`
 for ordinary insertion or `'executable'` for submission. The receiving session

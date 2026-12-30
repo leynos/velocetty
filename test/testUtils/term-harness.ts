@@ -29,6 +29,10 @@ import {createTransportMock} from './transport-mock';
 
 type TransportMock = ReturnType<typeof createTransportMock>['transportMock'];
 
+export class CapturedWebLinks {
+  constructor(readonly activate: (event: MouseEvent, uri: string) => void) {}
+}
+
 const registerTermModuleMocks = (transportMock: TransportMock) => {
   registerModuleMock('../../lib/transport/electron-ipc-transport', () => ({transport: transportMock}));
 
@@ -60,7 +64,7 @@ const registerTermModuleMocks = (transportMock: TransportMock) => {
   registerModuleMock('xterm-addon-ligatures', () => ({LigaturesAddon: class {}}));
   registerModuleMock('xterm-addon-search', () => ({SearchAddon: class {}}));
   registerModuleMock('xterm-addon-unicode11', () => ({Unicode11Addon: class {}}));
-  registerModuleMock('xterm-addon-web-links', () => ({WebLinksAddon: class {}}));
+  registerModuleMock('xterm-addon-web-links', () => ({WebLinksAddon: CapturedWebLinks}));
   registerModuleMock('xterm-addon-webgl', () => ({
     WebglAddon: class {
       onContextLoss() {}

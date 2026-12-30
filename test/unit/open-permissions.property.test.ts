@@ -161,3 +161,26 @@ test('generated permit, inspect, consume and directory-launch sequences preserve
     {numRuns: fastCheckRunCount()}
   );
 });
+
+test('restoring a failed directory launch grants exactly one retry to the same owner', async () => {
+  const permissions = createOpenPermissionStore<object>();
+  const owner = {};
+  const directory = 'workspace';
+  permissions.permitOpen(owner, directory);
+  await permissions.consumeOpenPermission(owner, directory, async () => ({
+    kind: 'described',
+    directory: true,
+    executable: false
+  }));
+  expect([permissions.takeDirectory(owner, directory), permissions.takeDirectory(owner, directory)]).toEqual([
+    true,
+    false
+  ]);
+  permissions.restoreDirectory(owner, directory);
+  expect(permissions.takeDirectory({}, directory)).toBe(false);
+  expect(permissions.takeDirectory(owner, 'other')).toBe(false);
+  expect([permissions.takeDirectory(owner, directory), permissions.takeDirectory(owner, directory)]).toEqual([
+    true,
+    false
+  ]);
+});

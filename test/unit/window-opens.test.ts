@@ -128,3 +128,19 @@ test('file and URL events before configuration wait for window routing', () => {
   expect(delivered).toEqual(['-l alice -p 2222 first.example', 'open file', 'example.org']);
   expect(permissions.hasOpenPermission(window.webContents, '/example')).toBe(true);
 });
+
+test('a failed queued delivery is reported without stranding the next open', () => {
+  const outcomes: unknown[] = [];
+  const queue = createOpenQueue<Window>({
+    diagnostics: {...quietQueueDiagnostics, deliveryFailed: (failure) => outcomes.push(failure)},
+    createWindow: () => ({kind: 'not-ready'}),
+    getLastFocusedWindow: () => null
+  });
+  const error = new Error('delivery failed');
+  queue.route(() => {
+    throw error;
+  });
+  queue.route(() => outcomes.push('second'));
+  queue.bind(activationWindow(), idleSessions, undefined, () => {})();
+  expect(outcomes).toEqual([{kind: 'failed', reason: 'activation-delivery-failed', error}, 'second']);
+});

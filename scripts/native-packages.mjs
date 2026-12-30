@@ -1,5 +1,5 @@
 /** @file Finds installed packages that ship a Node native add-on. */
-import {readdirSync, statSync} from 'node:fs';
+import {readdirSync, realpathSync, statSync} from 'node:fs';
 import {isBuiltin} from 'node:module';
 import path from 'node:path';
 
@@ -23,6 +23,7 @@ const packageDirectories = (nodeModulesDirectory) => {
   }
 
   return entries.flatMap((entry) => {
+    if (entry.name.startsWith('.')) return [];
     const entryPath = path.join(nodeModulesDirectory, entry.name);
     if (entry.name.startsWith('@')) {
       try {
@@ -41,43 +42,46 @@ const packageDirectories = (nodeModulesDirectory) => {
   });
 };
 
+const packageRoot = (directory) => {
+  try {
+    return statSync(directory).isDirectory() ? realpathSync(directory) : null;
+  } catch {
+    return null;
+  }
+};
+
+// Use real paths so linked dependencies can form cycles without repeated scans.
+// Keep every incoming name, including aliases of the same package.
+function installedPackages(root) {
+  const packages = new Map();
+  function visit({directory, name}, owner) {
+    const location = packageRoot(directory);
+    if (!location) return;
+    let entry = packages.get(location);
+    if (!entry) {
+      entry = {names: new Set(), owners: new Set(), native: containsNativeAddon(location)};
+      packages.set(location, entry);
+      for (const child of packageDirectories(path.join(location, 'node_modules'))) visit(child, entry);
+    }
+    entry.names.add(name);
+    if (owner) entry.owners.add(owner);
+  }
+  const roots = ['', 'app'].flatMap((prefix) => packageDirectories(path.join(root, prefix, 'node_modules')));
+  for (const item of roots) visit(item);
+  return [...packages.values()];
+}
+
 /**
- * Return package names with native binaries from installed root and app deps.
- *
- * Example: a package with `prebuilds/linux/addon.node` is included even when
- * its binary is not at the package root.
+ * Include both native dependencies and packages containing them.
+ * For example, parent/node_modules/child/build/addon.node marks both names.
  */
 export const findNativePackages = (rootDirectory) => {
-  const nodeModulesDirectories = ['node_modules', path.join('app', 'node_modules')].map((relativePath) =>
-    path.join(rootDirectory, relativePath)
-  );
-  const nativePackages = new Set();
-  const scannedDirectories = new Set();
-
-  for (const nodeModulesDirectory of nodeModulesDirectories) {
-    for (const {directory, name} of packageDirectories(nodeModulesDirectory)) {
-      let realDirectory;
-      try {
-        if (!statSync(directory).isDirectory()) {
-          continue;
-        }
-        realDirectory = path.resolve(directory);
-      } catch {
-        continue;
-      }
-
-      if (scannedDirectories.has(realDirectory)) {
-        continue;
-      }
-      scannedDirectories.add(realDirectory);
-
-      if (containsNativeAddon(directory)) {
-        nativePackages.add(name);
-      }
-    }
+  const native = new Set(installedPackages(rootDirectory).filter((entry) => entry.native));
+  // Set iteration visits newly added owners once, including transitive ones.
+  for (const entry of native) {
+    for (const owner of entry.owners) native.add(owner);
   }
-
-  return nativePackages;
+  return new Set([...native].flatMap((entry) => [...entry.names]));
 };
 
 const packageName = (specifier) => {

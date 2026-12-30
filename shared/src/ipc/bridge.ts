@@ -13,7 +13,9 @@ export type RendererBridge = {
   readonly commands: {
     [K in keyof IpcCommands]: (...args: Parameters<IpcCommands[K]>) => Promise<ReturnType<IpcCommands[K]>>;
   };
-  readonly events: {[K in keyof MainEvents]: (payload?: unknown) => void};
+  readonly events: {
+    [K in keyof MainEvents]: (...args: [MainEvents[K]] extends [never] ? [] : [payload: MainEvents[K]]) => void;
+  };
   readonly platform: NodeJS.Platform;
   readonly debugOutput: boolean;
   readonly readBootstrap: () => {

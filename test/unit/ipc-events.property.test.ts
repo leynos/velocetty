@@ -13,6 +13,13 @@ const session = fc.record({uid: id});
 // Each no-argument event carries an explicit undefined value through the transport.
 const noPayload = undefined;
 const none = fc.constant(noPayload);
+const timing = {sampleCount: count, totalMs: count, maxMs: count, lastMs: count};
+const metrics = fc.record({
+  inputKeydownToSend: fc.record(timing),
+  frameTiming: fc.record({...timing, longFrameCount: count, longFrameThresholdMs: count}),
+  reportIntervalMs: count,
+  updatedAtMs: count
+});
 const messages = {
   close: none,
   maximize: none,
@@ -39,7 +46,7 @@ const messages = {
     uid: id,
     type: fc.constantFrom('DOM', 'Canvas', 'WebGL'),
     reason: fc.constantFrom('context-loss', 'pool-evicted', 'webgl-init-failed'),
-    runtimeMetrics: fc.record({frames: count})
+    runtimeMetrics: metrics
   }),
   new: fc.record(
     {
@@ -112,6 +119,24 @@ test('command and session identifiers require 1 to 1024 characters', () => {
       expect(validEvent('command', uid)).toBe(valid);
       expect(validEvent('exit', {uid})).toBe(valid);
       expect(validEvent('new', {profile: uid})).toBe(valid);
+    }),
+    runs
+  );
+});
+
+test('runtime summaries require complete, finite metric groups when present', () => {
+  const renderer = {uid: 'term', type: 'DOM'};
+  expect(validEvent('info renderer', renderer)).toBe(true);
+  expect(validEvent('info renderer', {...renderer, runtimeMetrics: {}})).toBe(false);
+  fc.assert(
+    fc.property(metrics, (summary) => {
+      const frameTiming = {...summary.frameTiming, totalMs: 0.25};
+      const accepts = (frame: unknown) =>
+        validEvent('info renderer', {...renderer, runtimeMetrics: {...summary, frameTiming: frame}});
+      expect(accepts(frameTiming)).toBe(true);
+      expect(accepts({...frameTiming, sampleCount: 1.5})).toBe(false);
+      expect(accepts({...frameTiming, maxMs: Infinity})).toBe(false);
+      expect(accepts({...frameTiming, lastMs: -1})).toBe(false);
     }),
     runs
   );

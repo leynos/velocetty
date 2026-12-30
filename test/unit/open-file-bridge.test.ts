@@ -1,4 +1,5 @@
 /** @file Exercise two concurrent path opens through the real preload and main-process bridge adapters. */
+import {asSessionId, type IpcCommands} from '@shared/types/common';
 import {afterAll, expect, mock, test} from 'bun:test';
 import {realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -59,6 +60,7 @@ registerModuleMock('../../app/plugins', () => ({getDecoratedConfig: () => ({}), 
 registerModuleMock('../../app/renderer-entries', () => ({rendererEntries: () => []}));
 
 test('two rapid open commands consume two independent permits through the named bridge methods', async () => {
+  calls.length = 0;
   const bootstrap = await importFresh<typeof import('../../app/window-bootstrap')>(
     '../../app/window-bootstrap',
     'open_file_bridge_main'
@@ -85,6 +87,7 @@ test('two rapid open commands consume two independent permits through the named 
   const bridge: RendererBridge = preload.createRendererBridge();
   // SAFETY: createRendererBridge ignores this event and uses the following uid/profile arguments.
   initListener?.({} as Electron.IpcRendererEvent, 'window-id', 'work');
+  // @ts-expect-error The preload must also refuse untyped shell overrides at runtime.
   expect(() => bridge.events.new({shell: 'rejected'})).toThrow('Invalid renderer event');
   bridge.events.new({requestId: '00000000-0000-4000-8000-000000000001'});
   expect(sent).toEqual([['window-id', {ev: 'new', data: {requestId: '00000000-0000-4000-8000-000000000001'}}]]);
@@ -117,3 +120,35 @@ test('two rapid open commands consume two independent permits through the named 
 });
 
 afterAll(() => mock.restore());
+
+test('every named command forwards its own channel and argument tuple', async () => {
+  const {createRendererBridge} = await import('../../preload/bridge');
+  const {commands} = createRendererBridge();
+  const target = {scope: 'core', key: 'fontSize'} as const;
+  const argumentsByName = {
+    getLoadedPluginVersions: [],
+    getPaths: [],
+    getBasePaths: [],
+    getDeprecatedConfig: [],
+    getDecoratedConfig: ['work'],
+    getDecoratedKeymaps: [],
+    getRuntimePluginCommands: [],
+    'clipboard.readFileArguments': [asSessionId('session')],
+    'clipboard.readFilePaths': [],
+    'clipboard.readText': [],
+    'clipboard.writeText': ['copied'],
+    'settings:getSnapshot': [],
+    'settings:setValue': [target, 16],
+    'settings:resetValue': [target]
+  } satisfies {[K in keyof IpcCommands]: Parameters<IpcCommands[K]>};
+  expect(Object.keys(commands).toSorted()).toEqual(Object.keys(argumentsByName).toSorted());
+  // SAFETY: The exhaustive fixture above has exactly the command keys.
+  for (const name of Object.keys(argumentsByName) as (keyof IpcCommands)[]) {
+    const command = commands[name];
+    const args = argumentsByName[name];
+    const before = calls.length;
+    registerHandle(name, () => null);
+    await Reflect.apply(command, commands, args);
+    expect(calls.slice(before)).toEqual([[name, ...args]]);
+  }
+});

@@ -7,6 +7,18 @@ const count = z.number().int().nonnegative();
 const dimension = z.number().int().positive().max(4096);
 const none = z.undefined();
 const session = z.strictObject({uid: id});
+const timing = z.strictObject({
+  sampleCount: count,
+  totalMs: z.number().nonnegative(),
+  maxMs: z.number().nonnegative(),
+  lastMs: z.number().nonnegative()
+});
+const runtimeMetrics = z.strictObject({
+  inputKeydownToSend: timing,
+  frameTiming: timing.extend({longFrameCount: count, longFrameThresholdMs: z.number().nonnegative()}),
+  reportIntervalMs: z.number().nonnegative(),
+  updatedAtMs: z.number().nonnegative()
+});
 const events = {
   close: none,
   maximize: none,
@@ -31,7 +43,7 @@ const events = {
   'info renderer': session.extend({
     type: z.enum(['DOM', 'WebGL', 'Canvas']),
     reason: z.enum(['context-loss', 'pool-evicted', 'webgl-init-failed']).optional(),
-    runtimeMetrics: z.record(z.string(), z.unknown()).optional()
+    runtimeMetrics: runtimeMetrics.optional()
   }),
   'ensure session': none,
   new: z.strictObject({

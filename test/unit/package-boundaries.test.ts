@@ -240,3 +240,22 @@ test(
   },
   CHECKER_TIMEOUT_MS
 );
+
+test(
+  'nested native dependencies also exclude their enclosing packages',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      await writeFixture(root, 'node_modules/outer/node_modules/@inner/child/build/addon.node', 'fixture');
+      await writeFixture(root, 'lib/nested.ts', "import 'outer';\nimport '@inner/child/runtime';\n");
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      for (const name of ['outer', '@inner/child/runtime']) {
+        expect(result.stderr).toContain(`lib/nested.ts: ${name} (privileged renderer import)`);
+      }
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);

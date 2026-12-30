@@ -86,8 +86,9 @@ export function createWindowPort(source: () => WindowCapabilities, removals: Lis
       const {ev, data} = message.parse(payload);
       const events = source().events;
       if (!Object.hasOwn(events, ev)) throw new Error('Unknown window event');
-      // SAFETY: Only own event methods in the fixed preload object are callable.
-      events[ev as keyof MainEvents](data);
+      // SAFETY: The fixed preload methods validate legacy envelopes before sending.
+      const emit = events[ev as keyof MainEvents] as (payload: unknown) => void;
+      emit(data);
     }
   };
 }

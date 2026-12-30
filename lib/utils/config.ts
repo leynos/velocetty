@@ -4,7 +4,7 @@ import {readWindowOrThrow} from '../transport/window-bridge';
 
 /** Example: getConfig().fontSize reads the profile. Throws on an invalid bootstrap response. */
 export function getConfig(): configOptions {
-  return readWindowOrThrow().config;
+  return structuredClone(readWindowOrThrow().config);
 }
 
 // Browser decorators have always read this window-scoped value synchronously.

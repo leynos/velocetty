@@ -1,6 +1,5 @@
-/** @file Verifies IPC response schema validation for child-process stdio types. */
+/** @file Verifies IPC command exclusions and clipboard and settings response schemas. */
 import {describe, expect, test} from 'bun:test';
-import {Buffer} from 'node:buffer';
 import {ZodError} from 'zod';
 
 import {ipcResponseSchemas} from '../../lib/transport/ipc-schemas';
