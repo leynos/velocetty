@@ -2,6 +2,7 @@
  * @file Exercise OSC 9;4 through the packaged Linux shell, pane badges and tab summary.
  * Run with the deep Electron suite under Xvfb.
  */
+import {guideProgressReports} from '../testUtils/guide-progress';
 import {_electron, type Locator, type Page} from 'playwright';
 import {expect, test} from 'playwright/test';
 import {
@@ -40,7 +41,8 @@ async function checkProgress(page: Page) {
   await expect.poll(() => readActiveTerminalBuffer(page)).toContain('PROGRESS_READY');
   const tab = page.locator('header output');
   const panes = page.locator('.term_fit > output');
-  await report(page, '1;35');
+  const [showProgress, clearProgress] = guideProgressReports();
+  await report(page, showProgress);
   await expect(tab).toHaveCount(0);
   await checkBadge(panes, 35);
 
@@ -62,14 +64,14 @@ async function checkProgress(page: Page) {
   await expect(panes.filter({hasText: '20%'})).toBeInViewport();
   await page.locator('.term_fit:has(> output)').filter({hasText: '20%'}).locator('.xterm').click();
   await expect(page.locator('.term_active > output')).toHaveText('20%');
-  await report(page, '0');
+  await report(page, clearProgress);
   await expect(page.locator('.term_active > span[aria-live="polite"]')).toHaveText('Progress cleared');
   await expect(panes).toHaveCount(1);
   await checkBadge(panes, 35);
   await checkBadge(tab, 35, '; 1 of 2 panes reporting');
   await page.locator('.term_fit:has(> output) .xterm').click();
   await expect(page.locator('.term_active > output')).toHaveText('35%');
-  await report(page, '0');
+  await report(page, clearProgress);
   await expect(panes).toHaveCount(0);
   await expect(tab).toHaveCount(0);
   await expect(page.locator('.term_wrapper')).toHaveCount(3);

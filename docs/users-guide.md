@@ -341,6 +341,7 @@ closed session removes its report.
 
 For example, run these commands in a shell to show 35% and then clear it:
 
+<!-- tested-example: terminal-progress -->
 ```bash
 printf '\033]9;4;1;35\007'
 sleep 2
