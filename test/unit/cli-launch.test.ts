@@ -1,68 +1,18 @@
 /** @file Verify launch selection, argument boundaries and failures without opening the app. */
-import {EventEmitter} from 'node:events';
+import {applyCommandStatus} from '../../cli/main';
 import path from 'node:path';
-import {PassThrough} from 'node:stream';
 import type {SpawnOptions} from 'node:child_process';
 
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
 import {createLaunchParser, parseLaunchFlags} from '../../cli/commands';
-import {macOpenArguments, type LaunchInputs} from '../../cli/launch-policy';
-import {applyCommandStatus, main as composeMain, type Invocation} from '../../cli/main';
+import {macOpenArguments} from '../../cli/launch-policy';
 import {commandFixture} from '../testUtils/cli-commands';
 import {executeFile, launchApplication, type LaunchPorts} from '../../cli/launch';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
-const paths = ['/Users/a b', '/tmp/a,b', '/tmp/it\'s "quoted"', '/tmp/$name & notes'];
-const environment = {HYPER_CLI: '1'};
-
-const launchInputs = (overrides: Partial<LaunchInputs> = {}): LaunchInputs => ({
-  cwd: '/launch-root',
-  env: environment,
-  inspect: () => 'present',
-  ...overrides
-});
-
-function childProcessDouble() {
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
-  let wasUnreferenced = false;
-  // ChildProcess emits positional exit arguments and an unhandled error throws.
-  // oxlint-disable-next-line unicorn/prefer-event-target
-  const events = new EventEmitter();
-  const child = {
-    stdout,
-    stderr,
-    unref: () => {
-      wasUnreferenced = true;
-    },
-    once: events.once.bind(events),
-    fail: (error: Error) => events.emit('error', error),
-    exit: (code: number | null = 0, signal: NodeJS.Signals | null = null) => events.emit('exit', code, signal)
-  };
-  return {child, stdout, stderr, wasUnreferenced: () => wasUnreferenced};
-}
-
-const launchPorts = (overrides: Partial<LaunchPorts> = {}): LaunchPorts => ({
-  executeFile: async () => ({stdout: '', stderr: ''}),
-  spawn: () => childProcessDouble().child,
-  executablePath: process.execPath,
-  log: () => {},
-  error: () => {},
-  ...overrides
-});
-
-const main = (options: Pick<Invocation, 'argv'> & Partial<Omit<Invocation, 'argv'>>) =>
-  composeMain({
-    argv: options.argv,
-    commands: options.commands ?? commandFixture().ports,
-    launchInputs: options.launchInputs ?? launchInputs(),
-    launcher: options.launcher ?? {platform: 'darwin', ports: launchPorts()},
-    parser: options.parser ?? createLaunchParser(),
-    reportUsage: options.reportUsage ?? (() => {}),
-    setExitCode: options.setExitCode ?? (() => {})
-  });
+import {paths, environment, launchInputs, launchPorts, childProcessDouble, main} from '../testUtils/cli-launch';
 
 test('ordinary macOS launch calls open with separate literal path arguments', async () => {
   const calls: Array<{file: string; args: string[]; options: {env: NodeJS.ProcessEnv}}> = [];
@@ -204,15 +154,20 @@ test('a synchronous verbose spawn failure reaches the launch caller', async () =
   await expectLaunchRejection(ports, true, failure);
 });
 
-test('a non-zero verbose child exit is reported as a launch failure', async () => {
-  const child = childProcessDouble();
-  const ports = launchPorts({spawn: () => child.child});
+for (const [code, signal, reason] of [
+  [7, null, 'with code 7'],
+  [null, 'SIGTERM', 'from SIGTERM']
+] as const) {
+  test(`a verbose child exit ${reason} is a launch failure`, async () => {
+    const child = childProcessDouble();
+    const ports = launchPorts({spawn: () => child.child});
 
-  const running = launchApplication({platform: 'darwin', isVerbose: true, paths, env: environment, ports});
-  child.child.exit(7);
+    const running = launchApplication({platform: 'darwin', isVerbose: true, paths, env: environment, ports});
+    child.child.exit(code, signal);
 
-  await expect(running).rejects.toThrow('Verbose launch exited with code 7');
-});
+    await expect(running).rejects.toThrow(`Verbose launch exited ${reason}`);
+  });
+}
 
 test('Launch Services argument selection excludes verbose and other platform launches', () => {
   expect(macOpenArguments({platform: 'darwin', isVerbose: false, paths})).toEqual(['-b', 'co.zeit.hyper', ...paths]);
