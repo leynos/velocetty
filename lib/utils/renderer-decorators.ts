@@ -140,6 +140,15 @@ export async function stageDecorators<Module extends object>(
     });
   }
 
+  return reconcileDecorators(entries, staged, active);
+}
+
+/** For example, retain a failed theme at its new position only if its URL still matches. */
+function reconcileDecorators<Module extends object>(
+  entries: readonly RendererDecoratorEntry[],
+  staged: StagedDecorator<Module>[],
+  active: readonly StagedDecorator<Module>[]
+): StagedDecorator<Module>[] {
   if (active.length === 0 || staged.length === entries.length) return staged;
 
   // A failed import must never keep an unrelated or disabled decorator alive.

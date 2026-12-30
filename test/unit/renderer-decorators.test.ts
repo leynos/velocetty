@@ -271,6 +271,42 @@ function expectRefreshFailure(notices: readonly PluginNotice[]) {
   });
 }
 
+async function prepareReload(fixture: DecoratorFixture, hooks: string[], notices: PluginNotice[], warnings: unknown[]) {
+  const {root, marker, startedMarker, gateMarker} = fixture;
+  const failure = {url: ''};
+  // Bun caches a removed file across query strings. Fail just its second import.
+  const loader = await import('../../lib/utils/renderer-decorators');
+  const original = loader.loadDecoratorModule;
+  spyOn(loader, 'loadDecoratorModule').mockImplementation(async (entry) => {
+    if (entry.url === failure.url) throw new Error('Import failed');
+    return original(entry);
+  });
+  const plugins = await import('../../lib/utils/plugins');
+  const renderTerm = createRenderProbe(plugins.decorate);
+  await plugins.loadDecorators();
+  renderTerm();
+  expect(hooks).toEqual(['old']);
+  expectInvalidEntries(notices);
+  renderTerm('Tabs');
+  expect(notices.at(-1)?.details?.error).toBeInstanceOf(TypeError);
+  expect(warnings).toContainEqual([
+    'Renderer decorator load failed',
+    expect.objectContaining({plugin: 'missing', entryUrl: 'file:…/renderer.mjs', category: 'Error'})
+  ]);
+  expect(JSON.stringify(warnings)).not.toContain(root);
+
+  const reloadStarted = deferred();
+  const reloadGate = deferred();
+  Reflect.set(globalThis, startedMarker, reloadStarted.release);
+  Reflect.set(globalThis, gateMarker, reloadGate.promise);
+  const retained = makeEntry(
+    root,
+    'retained',
+    `export default {decorateTab(C){globalThis.${marker}.push('retained');return C;}};`
+  );
+  return {plugins, renderTerm, reloadStarted, reloadGate, retained, failure};
+}
+
 test('partial reload unloads disabled hooks and activates valid peers once staging completes', async () => {
   const root = mkdtempSync(paths.join(tmpdir(), 'renderer-decorators-'));
   const marker = '__rendererDecoratorHooks';
@@ -291,25 +327,13 @@ test('partial reload unloads disabled hooks and activates valid peers once stagi
       return currentEntries;
     }, notices);
 
-    const plugins = await import('../../lib/utils/plugins');
-    const renderTerm = createRenderProbe(plugins.decorate);
-    await plugins.loadDecorators();
-    renderTerm();
-    expect(hooks).toEqual(['old']);
-    expectInvalidEntries(notices);
-    renderTerm('Tabs');
-    expect(notices.at(-1)?.details?.error).toBeInstanceOf(TypeError);
-    expect(warnings.mock.calls).toContainEqual([
-      'Renderer decorator load failed',
-      expect.objectContaining({plugin: 'missing', entryUrl: 'file:…/renderer.mjs', category: 'Error'})
-    ]);
-    expect(JSON.stringify(warnings.mock.calls)).not.toContain(root);
-
-    const reloadStarted = deferred();
-    const reloadGate = deferred();
-    Reflect.set(globalThis, startedMarker, reloadStarted.release);
-    Reflect.set(globalThis, gateMarker, reloadGate.promise);
-    currentEntries = [replacementEntry(fixture)];
+    const {plugins, renderTerm, reloadStarted, reloadGate, retained, failure} = await prepareReload(
+      fixture,
+      hooks,
+      notices,
+      warnings.mock.calls
+    );
+    currentEntries = [replacementEntry(fixture), retained];
 
     const reload = plugins.reload();
     await reloadStarted.promise;
@@ -321,10 +345,14 @@ test('partial reload unloads disabled hooks and activates valid peers once stagi
     renderTerm();
     expect(hooks).toEqual(['old', 'pending', 'new']);
 
-    currentEntries = [makeEntry(root, 'unavailable'), partialEntry(fixture)];
+    failure.url = retained.url;
+    currentEntries = [retained, partialEntry(fixture)];
     await plugins.reload();
     renderTerm('Header');
     expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial']);
+    expect(notices.at(-1)?.body).toContain('Plugin retained failed to load');
+    renderTerm('Tab');
+    expect(hooks.at(-1)).toBe('retained');
 
     unavailable = true;
     await plugins.reload();
@@ -339,7 +367,7 @@ test('partial reload unloads disabled hooks and activates valid peers once stagi
     currentEntries = [makeEntry(root, 'bad-array', 'export default [];')];
     await plugins.reload();
     renderTerm('Header');
-    expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial', 'still-active', 'removed']);
+    expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial', 'retained', 'still-active', 'removed']);
   } finally {
     Reflect.deleteProperty(globalThis, marker);
     Reflect.deleteProperty(globalThis, startedMarker);
@@ -352,13 +380,10 @@ test('partial reload unloads disabled hooks and activates valid peers once stagi
 test('serial decorator reloads run in request order', async () => {
   const {serialDecoratorLoader} = await import('../../lib/utils/renderer-decorators');
   const started: string[] = [];
-  let releaseFirst: (() => void) | undefined;
-  const firstGate = new Promise<void>((resolve) => {
-    releaseFirst = resolve;
-  });
+  const firstGate = deferred();
   const load = serialDecoratorLoader(async (name: string) => {
     started.push(name);
-    if (name === 'first') await firstGate;
+    if (name === 'first') await firstGate.promise;
   });
 
   try {
@@ -366,10 +391,10 @@ test('serial decorator reloads run in request order', async () => {
     const second = load('second');
     await Promise.resolve();
     expect(started).toEqual(['first']);
-    releaseFirst?.();
+    firstGate.release();
     await Promise.all([first, second]);
     expect(started).toEqual(['first', 'second']);
   } finally {
-    releaseFirst?.();
+    firstGate.release();
   }
 });
