@@ -1315,9 +1315,25 @@ tracker.
 
 The synthetic frame benchmark passed with 1200 frames, 1200 input samples and
 12.3 ms p95 latency. Changing the interval to 17 ms failed the independent
-renderer threshold test. This synthetic workload does not substitute for the
-pinned runtime baseline and TUI workloads in #318 and #340; no such workload
-comparison is claimed by this telemetry change.
+renderer threshold test. The proof workflow also verifies the handwritten
+integer lemmas directly with Dafny.
+
+The [paired replay reports](evidence/issue-360/replay.json.gz) compare the #359
+baseline at `12ea1cdd` and the #360 runtime using #318's driver at `f0dedce1`.
+Each Electron development build ran the pinned 147-byte trace and the 447-byte
+rapid synchronized redraw from #340 under Xvfb with software WebGL. Both passed
+visible, hidden, minimized and over-pool cases. The four visible checkpoints
+agreed on cell state, grid, buffer, cursor, scrollback and image digest. Each
+rapid comparison matched parser text and image, and the rapid image digests
+agreed across builds. To inspect the raw reports, decompress the JSON and
+compare `baseline` and `candidate`, each containing `pinned` and `rapid` by
+mode.
+
+The first baseline hidden trial exceeded the writer timing limit by 0.31 ms
+under concurrent build load. The repeat passed at the original tolerance. These
+single paired runs establish output parity only. Host contention precludes a
+latency conclusion. Keep long-run performance and soak qualification open in
+issue #356.
 
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed

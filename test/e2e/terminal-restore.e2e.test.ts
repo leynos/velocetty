@@ -66,6 +66,18 @@ const closePackagedApp = async (app: ElectronApplication) => {
   }
 };
 
+const mainSummaryCounters = [
+  'pauses',
+  'resumes',
+  'reapplies',
+  'invalidPayloads',
+  'outOfRangeAcks',
+  'suppressedInfoLogs',
+  'suppressedWarningLogs',
+  'suppressedBarrierSpans'
+] as const;
+type MainCounters = Record<(typeof mainSummaryCounters)[number], number>;
+
 type TerminalOutputLog = {
   kind?: string;
   transition?: string;
@@ -75,15 +87,7 @@ type TerminalOutputLog = {
   latencyMs?: number;
   outcomes?: {revealed: number; timeout: number; closed: number};
   latency?: {count: number; totalMs: number; maxMs: number};
-  pauses?: number;
-  resumes?: number;
-  reapplies?: number;
-  invalidPayloads?: number;
-  outOfRangeAcks?: number;
-  suppressedInfoLogs?: number;
-  suppressedWarningLogs?: number;
-  suppressedBarrierSpans?: number;
-};
+} & Partial<MainCounters>;
 
 const captureOutputLog = (message: ConsoleMessage, eventCaptures: Array<Promise<TerminalOutputLog>>) => {
   if (!message.text().startsWith('[terminal-output]')) return false;
@@ -142,28 +146,11 @@ function recordOutcome(rendererModel: ReturnType<typeof initialRestoreModel>, ev
   }
 }
 
-type MainSummaryLog = TerminalOutputLog & {
-  kind: 'summary';
-  pauses: number;
-  resumes: number;
-  reapplies: number;
-  invalidPayloads: number;
-  outOfRangeAcks: number;
-  suppressedInfoLogs: number;
-  suppressedWarningLogs: number;
-  suppressedBarrierSpans: number;
-};
+type MainSummaryLog = TerminalOutputLog & MainCounters & {kind: 'summary'};
 
 const isMainSummary = (event: TerminalOutputLog): event is MainSummaryLog =>
-  event.kind === 'summary' &&
-  event.pauses !== undefined &&
-  event.resumes !== undefined &&
-  event.reapplies !== undefined &&
-  event.invalidPayloads !== undefined &&
-  event.outOfRangeAcks !== undefined &&
-  event.suppressedInfoLogs !== undefined &&
-  event.suppressedWarningLogs !== undefined &&
-  event.suppressedBarrierSpans !== undefined;
+  event.kind === 'summary' && mainSummaryCounters.every((counter) => Number.isSafeInteger(event[counter]));
+
 const isSuccessfulBarrier = (event: TerminalOutputLog) =>
   event.operation === 'session-output-barrier' && event.outcome === 'barrier-emitted';
 
