@@ -19,6 +19,9 @@
 
 ## Sharper Linux text on Windows Subsystem for Linux
 
+For the change from XWayland and how to retain the old behaviour, see the
+[4.0.0 WSLg migration notes](migration-wslg.md).
+
 On Windows Subsystem for Linux with graphical support (WSLg), the desktop
 shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
 native Wayland when the local Wayland socket accepts connections. This lets the
