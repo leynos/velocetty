@@ -4,51 +4,56 @@
  * exposes them with the probe lifecycle and deliberate fault commands.
  */
 import type {Page} from 'playwright';
+import type {Probe} from './probe-lifecycle';
 import {withProbe} from './probe-handle';
 
 /** Example: snapshot(page) captures parser state independently of screenshots. */
 export function snapshot(page: Page) {
-  return withProbe(page, ({term, writes, frames}) => {
-    const buffer = term.buffer.active;
-    const lines = Array.from({length: buffer.length}, (_, y) => {
-      const line = buffer.getLine(y);
-      if (!line) throw new Error('Missing xterm line');
-      const cells = Array.from({length: term.cols}, (_, x) => {
-        const cell = line.getCell(x);
-        if (!cell) throw new Error('Missing xterm cell');
-        return [
-          cell.getChars(),
-          cell.getWidth(),
-          cell.getFgColor(),
-          cell.getBgColor(),
-          cell.isBold(),
-          cell.isItalic(),
-          cell.isUnderline(),
-          cell.isInverse(),
-          cell.getFgColorMode(),
-          cell.getBgColorMode(),
-          cell.isDim(),
-          cell.isBlink(),
-          cell.isInvisible(),
-          cell.isStrikethrough(),
-          cell.isOverline()
-        ];
-      });
-      return {wrapped: line.isWrapped, text: line.translateToString(true), cells};
+  return withProbe(page, sampleProbe);
+}
+
+/** Example: evaluateHandle(sampleProbe, null) captures a cell grid before transferring it to the driver. */
+export function sampleProbe(probe: Probe | null) {
+  const {term, writes, frames} = probe ?? globalThis.__baudProbe;
+  const buffer = term.buffer.active;
+  const lines = Array.from({length: buffer.length}, (_, y) => {
+    const line = buffer.getLine(y);
+    if (!line) throw new Error('Missing xterm line');
+    const cells = Array.from({length: term.cols}, (_, x) => {
+      const cell = line.getCell(x);
+      if (!cell) throw new Error('Missing xterm cell');
+      return [
+        cell.getChars(),
+        cell.getWidth(),
+        cell.getFgColor(),
+        cell.getBgColor(),
+        cell.isBold(),
+        cell.isItalic(),
+        cell.isUnderline(),
+        cell.isInverse(),
+        cell.getFgColorMode(),
+        cell.getBgColorMode(),
+        cell.isDim(),
+        cell.isBlink(),
+        cell.isInvisible(),
+        cell.isStrikethrough(),
+        cell.isOverline()
+      ];
     });
-    return {
-      lines,
-      columns: term.cols,
-      rows: term.rows,
-      buffer: buffer.type,
-      cursor: [buffer.cursorX, buffer.cursorY],
-      scrollback: buffer.baseY,
-      writes,
-      frames,
-      font: term.options.fontFamily,
-      scale: devicePixelRatio
-    };
+    return {wrapped: line.isWrapped, text: line.translateToString(true), cells};
   });
+  return {
+    lines,
+    columns: term.cols,
+    rows: term.rows,
+    buffer: buffer.type,
+    cursor: [buffer.cursorX, buffer.cursorY],
+    scrollback: buffer.baseY,
+    writes,
+    frames,
+    font: term.options.fontFamily,
+    scale: devicePixelRatio
+  };
 }
 
 /** Example: parsedThrough(page, 21) checks acknowledged UTF-8 bytes. */

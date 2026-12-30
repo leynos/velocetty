@@ -77,6 +77,8 @@ another write and compares the recovered frame with an independent R.
 | DOM      | 70                | 0          | 0 each      | 101        | 0      | 102         |
 | WebGL    | 69                | 0          | 0 each      | 100        | 0      | 100         |
 
+_Table 1. Changed pixels during xterm.js 6.0 redraws._
+
 Counts are pixels above the channel threshold compared with A. The frozen 5.3
 trace remains unchanged.
 
@@ -127,6 +129,8 @@ intermediate images.
 | WebGL initial      | d89397d0         | e9ef6817      | 5ef0a2ce        | 848eb27a            |
 | WebGL resized      | 6fd10080         | 0c9bcea9      | ff7110b0        | 69d63797            |
 | WebGL restored     | 6066b345         | 0c9bcea9      | ffe08a41        | 98b8443d            |
+
+_Table 2. Packaged xterm.js 6.0 frame hashes during synchronized updates._
 
 **Recovery.** With the tab shown or hidden, omitted and late terminators
 produced the expected `RECOVER` text and matched independent images on DOM
@@ -198,6 +202,8 @@ image checks twice. The observed timing ranges, in milliseconds, were:
 | Hidden tab | 91.1–96.2                      | 65.1–70.2                     | 742.7–760.6                   |
 | Minimized  | 34.1–39.6                      | 8.3–13.8                      | 151.1–169.0                   |
 | Over pool  | 613.5–631.8                    | 587.8–606.0                   | 743.1–759.1                   |
+
+_Table 3. Observed xterm.js 5.3 delivery and restore timings by terminal mode._
 
 These two trials per mode describe this host. They cannot establish a
 regression threshold. The working-set sum across Electron processes ranged from
@@ -297,6 +303,56 @@ checkpoint in three fresh launches matched the corresponding 167 by 68 image
 from the earlier driver at offset (1, 1). The comparison covers the interior
 and excludes the one-pixel border.
 
+### Fira Code shaping in the 5.5 package
+
+The ligature setting did **not** visibly join the tested operators on either
+renderer. Registration alone missed this limitation. To repeat the comparison,
+make Fira Code Regular 6.2 available to Fontconfig, then run these commands on
+Linux. A process-local `FONTCONFIG_FILE` can expose the font without changing
+desktop settings.
+
+```bash
+make build-fast
+fc-match 'Fira Code'
+env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1920x1200x24' bun test/runtime-smoke/ligatures.ts
+```
+
+On 30 December 2026 the unpacked Electron 45.2.1 application at
+`fc07af5fac82905c52c98b1247a2eea97de4e5c3` ran under WSL2, Xvfb and
+SwiftShader. The SHA-256 of `resources/app.asar` was
+`f400840f4b670b46ec9a0d1d05157ad89202dd49c23e50643ec757fa67e14748`. Each launch
+used a fresh profile, Fira Code at 18 px and a hidden cursor. The probe checked
+the buffer for `=> != === -> >= ==` and `abcdef gggg`, verified live WebGL
+context counts and compared repeated screen captures. The plain row stayed
+identical across each pair.
+
+| Observed renderer | Changed pixels on toggling `disableLigatures` | Ligature add-on when enabled |
+| ----------------- | --------------------------------------------: | ---------------------------- |
+| DOM               | 24                                            | Loaded                       |
+| WebGL             | 0                                             | Disposed on attachment       |
+
+_Table 4. Fira Code operator changes in the packaged xterm.js 5.5 build._
+
+In each launch, switching the OpenType contextual alternates feature (`calt`)
+off and on in a separate Chromium text element changed 862 pixels. Chromium
+reported `FiraCode-Regular` for this control and the DOM terminal sample.
+Forcing `calt` off on the DOM operator spans changed **zero** pixels in either
+configuration. Forcing it on changed 893 pixels with ligatures enabled and 896
+with them disabled. The small toggle difference therefore does not demonstrate
+shaping. Chromium cannot identify the canvas glyph font through the same
+inspection. The WebGL comparison establishes only that the setting made no
+visible difference to this sample on a software renderer.
+
+The proposed follow-up for
+[issue 320](https://github.com/leynos/velocetty/issues/320) enables contextual
+alternates for joined DOM runs when requested, then repeats the pixel controls
+with selection and cursor checks. Before claiming parity on WebGL, verify a
+renderer-supported shaping path or agree on a documented DOM fallback for users
+requesting ligatures. Neither change to renderer policy is part of this
+measurement. It does not settle
+[issue 507](https://github.com/leynos/velocetty/issues/507), which concerns the
+Windows xterm.js 6 preview and Monaspace Xenon NF stylistic sets.
+
 ## Scoped 6.0 application checkpoint
 
 Pin the [6.0 release](https://github.com/xtermjs/xterm.js/releases/tag/6.0.0)
@@ -357,3 +413,26 @@ response traces matched 5.5, including the earlier U+0600 difference from 5.3.
 Keep this checkpoint in draft for real IME, physical GPU, plug-in and packaged
 platform qualification. See issues #317, #322 and #340 for the remaining
 comparisons. Use the DOM fallback checkpoint before this upgrade for rollback.
+
+### Fira Code shaping in the 6.0 package
+
+With xterm.js 6.0.0 and `@xterm/addon-ligatures` 0.10.0, the DOM renderer
+joined the Fira Code operators when requested. WebGL still showed no
+difference. The add-on sets `calt` on the terminal element during activation
+and clears it on disposal. The application disposes it when WebGL attaches.
+
+On 30 December 2026 we repeated the
+[5.5 comparison](#fira-code-shaping-in-the-55-package) with the unpacked
+Electron 45.2.1 application at `fbd3bfa5ae8eadfd276f9e8ceebf74dc9e3ad0c7` on
+WSL2 with Xvfb and SwiftShader. The SHA-256 of `resources/app.asar` was
+`0efdfd6aa36cfd4506a07345edcb08edd1f4ba1346f0e0a7866d407212c0472b`. The
+independent Chromium sample changed 862 pixels on every launch. The plain row
+remained unchanged on both renderers.
+
+The DOM toggle changed 896 pixels. With ligatures enabled the operator spans
+matched forced `calt` on exactly and differed from forced off by 893 pixels.
+With ligatures disabled they matched forced off exactly and differed from
+forced on by 896 pixels. WebGL changed zero pixels across the toggle. The
+software WebGL and canvas font limitations from the 5.5 comparison still apply.
+These Linux results do not establish support for the Windows font features in
+[issue 507](https://github.com/leynos/velocetty/issues/507).

@@ -13,7 +13,7 @@ import type {Page} from 'playwright';
 import {waitForCondition} from '../e2e/terminal-restore-probe';
 import {liveContexts} from './contexts';
 import {setup} from './replay-profile';
-import {snapshot} from './probe';
+import {sampleProbe} from './probe-queries';
 import {paint, picture} from './presentation';
 import {fingerprint} from './compare';
 import {digest} from './digest';
@@ -59,21 +59,31 @@ async function identity(page: Page) {
 async function capture(page: Page, destination: string, name: string): Promise<LossFrame> {
   await paint(page);
   const start = await identity(page);
-  const image = await picture(page);
-  await writeFile(path.join(destination, `${name}.png`), image);
-  const state = await page.evaluate(() => {
-    const {term} = globalThis.__baudProbe;
-    const {baseY, cursorX, cursorY, viewportY} = term.buffer.active;
-    return {baseY, cursorX, cursorY, viewportY, selection: term.getSelection(), range: term.getSelectionPosition()};
-  });
-  const sample = await snapshot(page);
-  const end = await identity(page);
-  const frame = {name, start, end, ...fingerprint(sample, digest(image)), ...state};
-  await writeFile(
-    path.join(destination, `${name}.json`),
-    JSON.stringify({frame, lines: sample.lines, columns: sample.columns, rows: sample.rows, buffer: sample.buffer})
-  );
-  return frame;
+  // Recovery can begin after 500 ms. Keep disk I/O outside the identity checks
+  // and sample the stable grid while Chromium captures the same frame.
+  const sampleHandle = await page.evaluateHandle(sampleProbe, null);
+  try {
+    const [image, state] = await Promise.all([
+      picture(page),
+      page.evaluate(() => {
+        const {term} = globalThis.__baudProbe;
+        const {baseY, cursorX, cursorY, viewportY} = term.buffer.active;
+        return {baseY, cursorX, cursorY, viewportY, selection: term.getSelection(), range: term.getSelectionPosition()};
+      })
+    ]);
+    const end = await identity(page);
+    // Transfer the large scrollback only after checking both sides of the frame.
+    const sample = await sampleHandle.jsonValue();
+    await writeFile(path.join(destination, `${name}.png`), image);
+    const frame = {name, start, end, ...fingerprint(sample, digest(image)), ...state};
+    await writeFile(
+      path.join(destination, `${name}.json`),
+      JSON.stringify({frame, lines: sample.lines, columns: sample.columns, rows: sample.rows, buffer: sample.buffer})
+    );
+    return frame;
+  } finally {
+    await sampleHandle.dispose();
+  }
 }
 
 async function lose(page: Page) {
