@@ -200,12 +200,13 @@ test('changed findings warn again and unloading a plug-in rearms its warning', (
   ]);
 });
 
-test.each(['throw', 'invalid'])('retains mutated CSS and continues after %s', (failure) => {
+test.each(['throw', 'undefined', 'string'])('retains mutated CSS and continues after %s', (failure) => {
   const broken: CssPlugin = {
-    // @ts-expect-error Loaded JavaScript may return undefined despite the typed contract.
+    // @ts-expect-error Loaded JavaScript may return a non-object despite the typed contract.
     decorateConfig(config) {
       config.css += '.tab_tab{}';
       if (failure === 'throw') throw new Error('private');
+      return failure === 'string' ? 'invalid' : undefined;
     }
   };
   const legacy: CssPlugin = {decorateConfig: (config) => ({...config, css: '.x-screen{}'})};
