@@ -57,20 +57,25 @@ try {
         if (!term) throw new Error('Missing terminal observer');
         return `${term.rows} ${term.cols}`;
       });
-    const size = async (name: 'initial' | 'resized') => {
-      await page.keyboard.insertText(`stty size > "$HOME/${name}"`);
-      await page.keyboard.press('Enter');
-      return readPtySize(path.join(profile.tempHome, name), waitForCondition);
-    };
+    const size = (phase: 'initial' | 'resized') =>
+      readPtySize({
+        grid,
+        wait: waitForCondition,
+        redirect: async (attempt) => {
+          const filename = `${phase}-${attempt}`;
+          await page.keyboard.insertText(`stty size > "$HOME/${filename}"`);
+          await page.keyboard.press('Enter');
+          return path.join(profile.tempHome, filename);
+        }
+      });
     markStage('initial stty');
     const before = await size('initial');
-    if (before !== (await grid())) throw new Error('Initial PTY and terminal dimensions disagree');
     markStage('native resize');
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]?.setSize(650, 400));
     await waitForCondition(async () => (await grid()) !== before, 15_000, 'Terminal grid did not resize');
     markStage('resized stty');
     const after = await size('resized');
-    if (after === before || after !== (await grid())) throw new Error('Resized PTY and terminal dimensions disagree');
+    if (after === before) throw new Error('PTY did not resize');
     markStage('exit');
     const closed = page.waitForEvent('close', {timeout: 15_000});
     await page.keyboard.insertText('exit');

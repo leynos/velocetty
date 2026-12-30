@@ -1,4 +1,4 @@
-/** @file Observe a single shell redirect without caching its initial length. */
+/** @file Compare fresh shell redirects against a stable terminal grid. */
 import {readFile} from 'node:fs/promises';
 import type {waitForCondition} from '../e2e/terminal-restore-probe';
 
@@ -14,19 +14,35 @@ async function readRedirect(filename: string): Promise<string> {
   }
 }
 
+interface Measurement {
+  readonly grid: () => Promise<string>;
+  readonly redirect: (attempt: number) => Promise<string>;
+  readonly wait: typeof waitForCondition;
+}
+
 /**
- * Wait for the complete line and return the same measurement that passed.
- * For example, a redirect containing "16 57\n" yields "16 57".
+ * Require one complete stty line bracketed by the same grid dimensions.
+ * For example, if startup fitting changes 16×57 to 16×62 during the command,
+ * issue another command to a fresh path within the same polling deadline.
  */
-export async function readPtySize(filename: string, wait: typeof waitForCondition): Promise<string> {
+export async function readPtySize({grid, redirect, wait}: Measurement): Promise<string> {
+  let attempt = 0;
+  const start = async () => ({before: await grid(), filename: await redirect(attempt++)});
+  let pending = await start();
   let size = '';
   await wait(
     async () => {
-      size = await readRedirect(filename);
-      return size.endsWith('\n');
+      const line = await readRedirect(pending.filename);
+      if (!line.endsWith('\n')) return false;
+      size = line.trim();
+      const after = await grid();
+      if (size !== pending.before && size !== after) throw new Error('PTY and terminal dimensions disagree');
+      if (pending.before === after) return true;
+      pending = await start();
+      return false;
     },
     30_000,
-    'Missing shell dimensions'
+    'Missing stable shell dimensions'
   );
-  return size.trim();
+  return size;
 }
