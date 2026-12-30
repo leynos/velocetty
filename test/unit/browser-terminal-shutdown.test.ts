@@ -83,6 +83,7 @@ test.skipIf(process.platform !== 'linux')(
       expect(owner.running()).toBe(true);
       await owner.stop();
       await leaderExited;
+      expect(leader.signalCode).toBe('SIGTERM');
       expect(unrelated.exitCode).toBeNull();
       expect(unrelated.signalCode).toBeNull();
     } finally {
