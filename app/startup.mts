@@ -1,6 +1,13 @@
 /** @file The start-up sequence shared by the production and lane entry points. */
-import {app} from 'electron';
+import {createLaunchDiagnostics} from './utils/launch-diagnostics.js';
+import {buildLaunch, sshExecutable} from './openssh-adapter.js';
+import {registerDesktopOpens} from './desktop-opens.js';
+import {createDesktopSshLaunchPortFactory} from './desktop-ssh-launch.js';
+import {createLaunchFailureReporter as createFailureReporter} from './launch-failure.js';
+import type {WindowLaunchFailureFactory} from './launch-failure.js';
+import {app, type WebContents} from 'electron';
 
+import {createOpenPermissionStore} from './open-permissions.js';
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink.js';
 import {configWriteState} from './config/config-write-state.js';
 import {createNodeConfigFileSystem} from './config/node-config-file-port.js';
@@ -48,6 +55,36 @@ export const startApplication = async ({
   markerSink = silentMarkerSink
 }: StartApplicationOptions = {}): Promise<void> => {
   try {
+    const log = {
+      warn: (event: string, fields: Readonly<Record<string, string | number>>) => console.warn(event, fields),
+      debug: (event: string, fields: Readonly<Record<string, string | number>>) => console.debug(event, fields)
+    };
+    const permissions = createOpenPermissionStore<WebContents>();
+    const diagnostics = createLaunchDiagnostics(
+      () => performance.now(),
+      (sample, totals) => {
+        console.debug('[desktop-open]', {sample, totals});
+      },
+      log
+    );
+    const sessionRuntime = {argv: [...process.argv], platform: process.platform};
+    const executable = sshExecutable(sessionRuntime.platform, {SystemRoot: process.env.SystemRoot});
+    const opens = registerDesktopOpens(app, sessionRuntime, permissions, {diagnostics, log});
+    const createSshLaunchPort = createDesktopSshLaunchPortFactory({
+      build: (destination) => buildLaunch(destination, executable),
+      startupExit: diagnostics.startupExit
+    });
+    const createLaunchFailureReporter: WindowLaunchFailureFactory = ({
+      notify,
+      readLiveSessionCount,
+      startLocalSession
+    }) =>
+      createFailureReporter({
+        notify,
+        readLiveSessionCount,
+        startLocalSession: () => diagnostics.measure('recovery', startLocalSession),
+        reportRecovery: diagnostics.recovery
+      });
     const config = await import('./config.js');
     // One port for the whole process: the config root watches and sweeps
     // through it, and the main process hands the same instance to the
@@ -60,7 +97,15 @@ export const startApplication = async ({
     // table and every window report through the sink this entry point chose
     // rather than through a channel the configuration root would have to hold.
     const {startMainProcess} = await import('./start.js');
-    startMainProcess({markerSink, fileSystem});
+    startMainProcess({
+      markerSink,
+      fileSystem,
+      permissions,
+      opens,
+      createSshLaunchPort,
+      createLaunchFailureReporter,
+      sessionRuntime
+    });
   } catch (error) {
     // The bounded description keeps a failed start-up diagnosable without
     // repeating a path or a secret the error message may quote. The stage and

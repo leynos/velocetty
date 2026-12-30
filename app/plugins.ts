@@ -1,24 +1,22 @@
 /** @file Manages plugin lifecycle and exposes plugin APIs to the app. */
-import {exec, execFile} from 'node:child_process';
+import {warnRenderer} from './renderer-warning';
 import {writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {promisify} from 'node:util';
 
-import {app, dialog, ipcMain as _ipcMain} from 'electron';
-import type {BrowserWindow, App, MenuItemConstructorOptions} from 'electron';
+import {app, BrowserWindow as WindowOwner, dialog} from 'electron';
+import type {BrowserWindow, App, IpcMain, MenuItemConstructorOptions} from 'electron';
 import React from 'react';
 
 import Config from 'electron-store';
 import ms from 'ms';
 import ReactDom from 'react-dom';
 
-import type {IpcMainWithCommands} from '@shared/types/common';
+import {rendererRequests, type RendererDocumentOwner} from './renderer-requests';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
-import {describeError} from './utils/error-code';
-import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
+import {createPluginSettingsPersistence} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
@@ -302,6 +300,9 @@ function clearCache() {
 }
 
 export {updatePlugins};
+
+/** Example: rendererEntries uses only directories from the last successful load batch. */
+export const getLoadedPluginDirectories = loadPlugins.directories;
 
 export const getLoadedPluginVersions = () => {
   return modules.map((mod) => ({name: mod._name, version: mod._version}));
@@ -603,21 +604,20 @@ export const decorateSessionClass = <T>(Session: T): T => {
 
 export {toDependencies as _toDependencies};
 
-// SAFETY: Electron's ipcMain implements the native handle API; this type adds the repository's command map.
-const ipcMain = _ipcMain as IpcMainWithCommands;
-
-ipcMain.handle('child_process.exec', (_event, command, options) => {
-  return promisify(exec)(command, options);
-});
-
-ipcMain.handle('child_process.execFile', (_event, file, args, options) => {
-  return promisify(execFile)(file, args, options);
-});
-
-ipcMain.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
-ipcMain.handle('getPaths', () => getPaths());
-ipcMain.handle('getBasePaths', () => getBasePaths());
-ipcMain.handle('getDeprecatedConfig', () => getDeprecatedConfig());
-ipcMain.handle('getDecoratedConfig', (_e, profile) => getDecoratedConfig(profile));
-ipcMain.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
-ipcMain.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());
+/** Registers plugin queries with the process IPC and document owner supplied by start.ts. */
+export function registerPluginIpcHandlers(ipc: Pick<IpcMain, 'handle'>, ownsDocument: RendererDocumentOwner): void {
+  const requests = rendererRequests(ipc, ownsDocument);
+  requests.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
+  requests.handle('getPaths', () => getPaths());
+  requests.handle('getBasePaths', () => getBasePaths());
+  requests.handle('getDeprecatedConfig', () => getDeprecatedConfig());
+  requests.handle('getDecoratedConfig', (event, profile) => {
+    if (WindowOwner.fromWebContents(event.sender)?.profileName !== profile) {
+      warnRenderer('getDecoratedConfig', 'unknown-profile');
+      throw new Error('Unexpected window profile');
+    }
+    return getDecoratedConfig(profile);
+  });
+  requests.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
+  requests.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());
+}

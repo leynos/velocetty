@@ -20,9 +20,9 @@ test('app/tsconfig includes shared runtime globals typing file', async () => {
   expect(includePaths).toContain('../typings/runtime-globals.d.ts');
 });
 
-test('app/start.ts imports runtime globals from typings, not lib project files', async () => {
+test('app/start.ts no longer exposes the application root to renderer modules', async () => {
   const appStartSource = await readWorkspaceFile('app/start.ts');
 
-  expect(appStartSource).toContain("import type {VelocettyRuntimeGlobals} from '../typings/runtime-globals';");
+  expect(appStartSource).not.toContain('__velocettyAppRoot');
   expect(appStartSource).not.toContain("import type {VelocettyRuntimeGlobals} from '../lib/utils/remote-plugins';");
 });

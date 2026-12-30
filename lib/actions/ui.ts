@@ -5,11 +5,11 @@
  * `activateTab` and `selectTabStrip` decide which surface is active, so tab
  * movement includes the settings tab while the terminal keeps its session.
  */
-import {stat} from 'node:fs';
-import {openPath} from './open-path';
+import type {OpenPathResult} from '@shared/ipc/bridge';
+import {inspectOpenPath, openPermittedPath} from '../transport/file-transport';
+import {type OpenRoute, resolveOpenPath} from './open-path';
+import {errorCategory} from '../utils/renderer-diagnostics';
 import {fileInput, queueFile} from './session-file-transport';
-
-import type parseUrl from 'parse-url';
 
 import {
   UI_FONT_SIZE_SET,
@@ -27,11 +27,9 @@ import {
   UI_OPEN_FILE,
   UI_ENTER_FULLSCREEN,
   UI_LEAVE_FULLSCREEN,
-  UI_OPEN_SSH_URL,
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
-import {openFileKind} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -230,17 +228,20 @@ export function windowGeometryChange() {
   return refreshFontSmoothing({});
 }
 
-function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch: HyperDispatch) {
-  const route = openPath(path, kind);
+type OpenActions = {dispatch: HyperDispatch; recoverIfIdle: () => void; createRequestId: () => string};
+function launchPath(route: OpenRoute, {dispatch, recoverIfIdle, createRequestId}: OpenActions) {
   if (!route.ok) {
     notify('Unable to open file', 'The file name contains a control character or line separator.');
+    // The cold activation replaced the default session. Inspection may have
+    // finished after another request already populated this window.
+    recoverIfIdle();
     return;
   }
   if (route.kind === 'directory') {
     dispatch(requestSession(undefined, {cwd: route.cwd}));
     return;
   }
-  const requestId = crypto.randomUUID();
+  const requestId = createRequestId();
   const input = fileInput(route.path, route.kind);
   queueFile(
     transport,
@@ -251,24 +252,57 @@ function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch
   dispatch(requestSession(undefined, {requestId}));
 }
 
-/** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */
-export function openFile(path: string) {
-  return (dispatch: HyperDispatch) => {
-    dispatch({
-      type: UI_OPEN_FILE,
-      effect() {
-        stat(path, (err, stats) => {
-          if (err) {
-            notify('Unable to open path', 'The path could not be inspected.');
-            dispatch(requestSession());
-            return;
-          }
-          launchPath(path, openFileKind(stats), dispatch);
-        });
-      }
-    });
-  };
+function fallbackToDefaultSession(result: OpenPathResult, {recoverIfIdle}: OpenActions) {
+  if (result.kind === 'described') return;
+  const messages = {
+    'not-permitted': 'The path was not opened by this window.',
+    missing: 'The path no longer exists.',
+    denied: 'The path cannot be accessed.',
+    unavailable: 'The path could not be inspected.'
+  } satisfies Record<Exclude<OpenPathResult['kind'], 'described'>, string>;
+  notify('Unable to open path', messages[result.kind]);
+  recoverIfIdle();
 }
+
+async function inspectThenOpenPath(path: string, actions: OpenActions, finishInspection: () => void) {
+  let route: Awaited<ReturnType<typeof resolveOpenPath>>;
+  try {
+    route = await resolveOpenPath(path, inspectOpenPath, openPermittedPath);
+  } catch (error) {
+    console.warn('Renderer file request failed', {category: errorCategory(error)});
+    route = {kind: 'unavailable'};
+  } finally {
+    finishInspection();
+  }
+  if ('ok' in route) launchPath(route, actions);
+  else fallbackToDefaultSession(route, actions);
+}
+
+/** Example: createOpenFileAction() scopes pending inspections to one renderer. */
+export function createOpenFileAction() {
+  let inspections = 0;
+  return (path: string, createRequestId: () => string = () => crypto.randomUUID()) =>
+    (dispatch: HyperDispatch, getState: () => HyperState) => {
+      const recoverIfIdle = () => {
+        // Let the last inspection request its own session or retry recovery.
+        if (inspections === 0 && Object.keys(getState().sessions.sessions).length === 0) {
+          transport.emit('ensure session');
+        }
+      };
+      dispatch({
+        type: UI_OPEN_FILE,
+        effect() {
+          inspections += 1;
+          void inspectThenOpenPath(path, {dispatch, recoverIfIdle, createRequestId}, () => {
+            inspections -= 1;
+          });
+        }
+      });
+    };
+}
+
+/** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */
+export const openFile = createOpenFileAction();
 
 export function enterFullScreen(): HyperActions {
   return {
@@ -281,28 +315,3 @@ export function leaveFullScreen(): HyperActions {
     type: UI_LEAVE_FULLSCREEN
   };
 }
-
-export function openSSH(parsedUrl: ReturnType<typeof parseUrl>) {
-  return (dispatch: HyperDispatch) => {
-    dispatch({
-      type: UI_OPEN_SSH_URL,
-      effect() {
-        let command = `${parsedUrl.protocol} ${parsedUrl.user ? `${parsedUrl.user}@` : ''}${parsedUrl.resource}`;
-
-        if (parsedUrl.port) command += ` -p ${parsedUrl.port}`;
-
-        command += '\n';
-
-        transport.once('session add', ({uid}) => {
-          transport.once('session data', () => {
-            dispatch(sendSessionData({uid, data: command}));
-          });
-        });
-
-        dispatch(requestSession());
-      }
-    });
-  };
-}
-
-// weave: run 'weave explain lib/actions/ui.ts' for per-hunk detail, 'weave check' to verify your resolution

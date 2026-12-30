@@ -77,6 +77,24 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 ## Package boundaries
 
+`scripts/check-package-boundaries.mjs` uses `scripts/dynamic-imports.mjs` to
+classify dynamic imports and `scripts/native-packages.mjs` to classify native
+packages.
+
+The privileged renderer import rule in `scripts/check-package-boundaries.mjs`
+covers JavaScript and TypeScript under `lib/`, including JSX and module
+variants. There are no renderer exceptions for Electron, `@electron/remote`,
+Node built-ins (including `node:` imports), native binaries, or installed
+packages containing `binding.gyp` or a `.node` binary. Put privileged
+operations in main and add a named capability to the preload.
+
+The renderer bundle uses the browser implementation of `events`, a runtime
+dependency in `package.json`. Import `'events/'` with the trailing slash in
+`lib/`, as `lib/utils/rpc.ts` does. Bare `'events'` resolves to the Node
+built-in and fails the boundary check. The `declare module 'events/'` shim in
+`typings/ext-modules.d.ts` gives TypeScript the event emitter types for that
+package specifier.
+
 Roadmap item `1.1.1` establishes explicit package boundaries for new
 development:
 
@@ -134,12 +152,19 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
 
 ## Transport abstraction practice
 
+Only `lib/transport/window-bridge.ts` reads `globalThis.velocetty`. The
+renderer initializes its configuration and plug-in subscriptions at boot. The
+`RendererBridge` contract in `shared/src/ipc/bridge.ts` lists the named
+operations that `preload/index.ts` exposes. The preload keeps `ipcRenderer`
+private. `preload/bridge.ts` maps those operations to the corresponding
+`ipcRenderer` calls, validates renderer events before sending them, and keeps
+the Electron object inside the preload. Use `lib/transport/file-transport.ts`
+for validated bell and file inspection responses.
+
 - All internal Velocetty renderer code (command-layer modules **and**
   component-level UI modules) must use `lib/transport/` adapters instead of
   direct Electron inter-process communication (IPC) imports or `window.rpc`
   calls.
-- `window.rpc` remains available as a global for backward-compatible
-  plugin API access only; internal Velocetty modules must not depend on it.
 - For command execution and renderer event streams, use
   `RendererCommandTransport` from `@shared/types/transport` and `transport` from
   `lib/transport` (barrel module). Do not import the Electron-specific adapter
@@ -147,7 +172,7 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
 - Keep host-specific IPC details inside `lib/transport` adapters and
   keep command modules only concerned with transport contracts.
 - IPC responses are validated at the transport boundary via zod schemas
-  in `lib/transport/ipc-schemas.ts`. When adding a new `IpcCommands` entry, add
+  in `shared/src/ipc/responses.ts`. When adding a new `IpcCommands` entry, add
   a corresponding schema to the registry so responses are validated before
   reaching application code.
 - Add or update transport adapter tests when changing invocation or
@@ -165,6 +190,76 @@ Package-local build checks are available via:
 - `bun run build:frontend`
 - `bun run build:backend`
 - `bun run build:packages`
+
+## Main-process IPC boundary
+
+Create every terminal window through `createTerminalWindow` in
+`app/ui/terminal-window.ts`. It enforces `nodeIntegration: false`,
+`contextIsolation: true` and `sandbox: true` after decoration. Its
+`preloadPath` selects `preload.e2e.cjs` only when `RUN_E2E=1` and otherwise
+selects `preload.cjs`. See
+[ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
+
+Read the main-process `[renderer-request]` warnings for cumulative counts per
+channel and category. In the renderer, use `decoratorCounters.snapshot()` in
+`lib/utils/renderer-diagnostics.ts` for failures by phase and category.
+Rejected calls end at the validation guard before a trusted operation starts.
+Count those decisions there and keep timing spans around the underlying
+operations, such as configuration reads, to avoid counting the same work twice.
+
+`app/renderer-requests.ts` accepts calls only from the registered top frame at
+its expected document URL. Add argument tuples to `shared/src/ipc/requests.ts`
+and run `bun bin/sync-shared-schema.mjs` to update `app/ipc/commands.ts`. The
+copy keeps the packaged CommonJS application independent of the renderer alias.
+The file transport test checks that both copies match. Define renderer events in
+`shared/src/ipc/events.ts`. The preload checks each payload before sending it.
+The same sync command copies the event validator to `app/ipc/events.ts` so the
+main process can independently reject malformed events. It also copies
+`shared/src/ipc/window-channels.ts`, keeping the preload and main process
+channel names in sync. The renderer validates the bootstrap snapshot before
+passing it to decorators.
+
+`app/renderer-warning.ts` counts rejected requests by channel and category.
+`windowWarning` captures the numeric sender ID before asynchronous work starts.
+For example, a failed file read can still report the sender after the window
+closes, without recording the path or request payload.
+
+`app/startup.mts` calls `createOpenPermissionStore` from
+`app/open-permissions.ts` before awaiting configuration. The resulting
+`permissions` store follows each open from event registration through bootstrap
+and session creation. This keeps early grants available to the first window
+without sharing a global store between application instances.
+
+The operating system can send several open events while a decorator loads.
+`app/startup.mts` registers the listeners before the configuration import.
+`app/window-opens.ts` queues requests until the renderer signals readiness. The
+first ready window drains cold-start requests before its own queued requests.
+Subsequent events go directly to the ready window. Reloading queues new
+requests until initialization and never replays the file that created the
+window. Each queue accepts up to 128 new activations, with a combined limit of
+256 across startup and all loading windows. Closing a loading window returns
+its accepted requests to the startup queue. Additional events fail with an
+`activation-queue-full` diagnostic rather than growing indefinitely.
+
+Only the transport adapters access the preload directly. The boundary check
+rejects computed imports and CommonJS module names in the renderer. Its one
+exception is `import(entry.url)` in `lib/utils/renderer-decorators.ts`, where
+the window snapshot provides the validated decorator URL. The Electron test
+also checks that an allowed blank child window inherits sandboxing and context
+isolation without receiving the terminal bridge.
+
+`app/window-bootstrap.ts` registers the synchronous bootstrap and privileged
+window commands. It receives the document-ownership check, file reader,
+inspector and permission store as ports. The permission store is keyed by
+`WebContents`, and each grant names one exact path.
+
+`window:inspectOpenPath` is a read-only query. It reports a typed result and
+does not consume the operating-system open grant. The explicit
+`window:openPermittedPath` command consumes one matching grant before its
+filesystem check; only a successful directory result creates a one-shot
+directory launch grant. Session creation consumes that grant and restores it if
+PTY creation fails. The selected profile supplies the shell and its arguments.
+See [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 
 ## Command registry practice
 
@@ -687,6 +782,11 @@ exercise without Electron or a real clock.
 
 ### Plugin loading
 
+The main process resolves browser entries from loaded directories in
+`app/renderer-entries.ts`. A browser decorator ships as `renderer.mjs`. See
+[Migrating renderer decorators](renderer-bridge.md) for the export format and
+the limits on access to the host.
+
 `createPluginLoader` in `app/plugins-load.ts` builds the loader for one
 configured list of plugin directories. Its dependencies are
 `availableExtensions` (the extension names any one of which makes a module a
@@ -710,6 +810,49 @@ passes a scripted `requireModule` backed by a `Map` from specifier to exports
 (an `Error` value is thrown to stand for a load failure) and captures `log`,
 `warn`, and `notify` in arrays. Each assertion is therefore a value the loader
 produced, not a process-global it mutated.
+
+### Renderer and window modules
+
+`preload/bridge.ts` implements the `RendererBridge` contract: command methods
+invoke named IPC handlers, event methods validate payloads before sending, and
+the preload keeps `ipcRenderer` private. `preload/index.ts` exposes the bridge
+as `window.velocetty` only from the sandboxed, isolated main frame. Keep new
+renderer capabilities as named bridge methods rather than exposing Electron
+objects.
+
+`lib/transport/session-output.ts` owns the framing rule shared by bootstrap and
+pending file opens. `splitSessionOutput` takes the first 36 characters as the
+session UID and returns the remainder as content. Preserve that boundary when
+changing either producer or consumer so output cannot be routed to a different
+session.
+
+`app/window-bell.ts` reads the configured bell path through an injected reader.
+It returns the bytes as base64, or `null` when no path is configured or reading
+fails. Read failures go through the warning port with the `window:bell` channel
+and a bounded file-error category; do not add paths or raw exceptions to that
+warning.
+
+For OS-opened paths, `app/utils/describe-open-file.ts` is the main-process
+adapter. It inspects a path and returns a `described` result with directory and
+executable flags, or the bounded `missing`, `denied`, or `unavailable` result.
+The pure `openFileKind` in `app/utils/open-file-kind.ts` applies platform rules
+to directory, regular-file, and execute-bit facts. On Windows, regular files
+are treated as executable; on other platforms a regular file needs its execute
+bit. Keep filesystem inspection and error mapping in the main adapter.
+
+`preload/press.ts` is used by the E2E preload, not the production preload.
+`createPressRecorder` attributes string `command` events to the active press
+token, returns the recorded commands when the probe ends, and signals probe
+completion. Keep this recorder limited to the test preload so production
+renderers do not gain the synchronous probe channel.
+
+`app/dev-extensions.ts` owns optional React and Redux developer-tools
+installation. `app/start.ts` calls it during startup; production startup skips
+the downloads, and development installation failures do not block the window.
+`lib/reducers/windows-pty.ts` owns the Windows PTY backend choice from the
+profile preference and Windows build number: an explicit preference wins, and
+the default changes to ConPTY at build 18309. Keep that policy out of window
+construction and render-only code.
 
 ### Readiness reconciliation
 
@@ -843,10 +986,126 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The desktop adapter reports cold queue counts when adding and draining
+requests. Invalid SSH links are rejected before queueing. The queue does not
+discard accepted cold requests. Before the window factory is ready, the explicit
+`not-ready` result keeps activations in the startup queue. Once the factory is
+ready, an unavailable factory or a thrown creation error is reported as a route
+failure; it is not turned into another cold queue entry.
+
+`app/launch-failure.ts` separates the live-session query, notification command
+and local recovery policy. Each failed launch notifies immediately. A single
+microtask checks the live session registry after the synchronous queue drains.
+Only an empty window starts a local session, so a later successful launch
+suppresses recovery and multiple failures share one terminal. If that terminal
+also fails to start, a second notification reports the failure without exposing
+process details. Recovery can run again on a later request. Desktop diagnostics
+record a bounded link rejection reason, the start and outcome of local
+recovery, and an allowlisted error kind on failure. The recovery logger is
+injected from the startup composition root. Diagnostics omit link contents and
+exception messages. The desktop adapter emits individual events for
+troubleshooting. It does not aggregate connection rates.
+
+The main-process `notificationLink` schema in `app/utils/notification-link.ts`
+accepts only HTTP and HTTPS links. A rejected link leaves the notification text
+visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
+`activateWebLink` to check the destination again on click. The fetch adapter
+uses `receiveNotification(input, show)` in `app/notifications.ts` to validate
+the payload before passing the accepted message to its renderer delivery
+callback.
+
+[ADR 017](adrs/adr-0017-ssh-desktop-activation.md) records the choice of system
+client and notification link policy. The SSH activation path starts with
+`registerDesktopOpens` in `app/desktop-opens.ts` before asynchronous
+configuration. Windows and Linux start separate processes. Each checks its own
+final launch argument for an `ssh://` prefix with `sshArgument` in
+`app/utils/ssh-arguments.ts`. The URL parser rejects more than 2048 characters.
+There is no single-instance lock. macOS delivers `open-url`. In
+`app/openssh-adapter.ts`, `sshExecutable` selects the system client from the
+platform and system root, and `buildLaunch` converts a validated destination to
+the executable and separate arguments. `inspectSshAddress` in
+`app/utils/ssh-address.ts` returns a destination containing only host, login
+and port. The queue holds that destination. `createDesktopSshLaunchPortFactory`
+in `app/desktop-ssh-launch.ts` adapts it through the injected launch builder
+and window session factory. A refusal leaves the default session available.
+
+The same queue delivers operating-system file opens. When `open-file` reaches a
+window, the injected delivery callback in `app/desktop-opens.ts` records the
+path permit against that window's `webContents` before emitting `open file`.
+`window-bootstrap.ts` checks the sending document and the process-owned permit
+for file inspection and consumes it for an explicit open. `window-sessions.ts`
+consumes the resulting one-shot directory grant when it creates a session, and
+restores the grant if the PTY factory fails. Window creation and desktop
+activation share the same permission store.
+
+`createDesktopActivationRoutes` in `app/desktop-activation.ts` separates file
+and SSH events. It queues file paths through its injected
+`deliverFile(window, path)` callback and passes only validated destinations to
+the SSH queue. For example, a rejected URL increments the rejection count
+without launching a session or logging the URL. `createDesktopQueueDiagnostics`
+connects queue depth, delivery counts and launch timings to the injected
+diagnostics and logger.
+
+`createLiveSessionQuery` in `app/launch-failure.ts` turns the session count
+into a boolean query. `createLocalRecoveryPolicy` coalesces failure recovery
+until the synchronous queue drains and starts a local session only when no
+session is live. `createLaunchFailureNotificationCommand` maps a fixed failure
+kind to a fixed message. `createLaunchFailureReporter` receives a
+`notify(kind)` callback and combines these ports; `app/ui/window-activation.ts`
+builds the `add notification` RPC payload at the Electron boundary. In
+`app/utils/launch-diagnostics.ts`, `failureKind` classifies errors and
+`createRecoveryLogCommand` sends bounded recovery outcomes through an injected
+log sink. Read process totals with `diagnostics.readLaunchCounts()`. The
+startup adapter owns the diagnostics instance. It supplies a monotonic clock
+and logs the duration of each launch, recovery attempt and early exit with a
+snapshot of counters. The fixed keys distinguish accepted and rejected
+destinations, launch failures, early exits and local recovery starts, successes
+and failures. No destination or user data enters the counters.
+
+`createOpenQueue` in `app/window-opens.ts` owns the process queue. Its required
+window-creation and diagnostics ports make creation state and observability
+explicit. Its `bind` method associates a window with the main-process session
+factory. Window creation, full navigation and RPC initialization delimit the
+queue lifetime. The generic queue exposes `awaitDocument(window)` to hold
+deliveries while a document is being replaced. The Electron adapter in
+`app/desktop-opens.ts` calls it only for a full main-frame navigation. In-page
+navigation keeps the receiver. If a window closes before initialization, its
+replacement receives cold requests before the activation that created the
+replacement. The default session runs only when neither is present.
+
+Each SSH request reaches the bound factory directly, with its executable and
+arguments applied after decoration. A synchronous failure reports
+`ssh-launch-failed` with an allowlisted error `kind` and continues to the next
+activation. An empty window requests a default session. An existing SSH process
+that exits quickly never triggers a shell retry. `bindWindowActivation` in
+`app/ui/window-activation.ts` composes the per-window launch port,
+process-queue binding and ordered RPC-init delivery. `newWindow` supplies the
+window-specific session and UI callbacks. Startup passes debug flags and the
+identifier generator through named window options. The registry uses
+`trackBrowserWindow` in `app/window-tracking.ts` to clean up closed windows.
+
+In `app/desktop-opens.ts`, `registerOsEvents` routes the launch argument and
+subsequent OS events through the same queue. The window gate distinguishes
+startup from a ready process without a window factory. Only startup defers
+delivery. Launch counters are private to each diagnostics instance. Timings
+publish a snapshot so later events cannot change a previously reported count.
+
+`parseSessionExtraOptions` in `app/ui/session-options.ts` validates session
+options before PTY creation. An AppImage discovers the environment using the
+default shell, and the session exit policy reports a quick SSH failure without
+retrying it as a shell. `createWindowOptions` in `app/ui/window-options.ts`
+combines the platform, debug flags, configuration and requested window values
+before plug-in decoration. In `app/start.ts`, the startup adapter reads
+`UPGRADE_EXTENSIONS` and supplies the downloader, session registry and warning
+sink to `installDevExtensions` in `app/dev-extensions.ts`. Production startup
+skips both the download and registry access.
+
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
-production SSH registration and CLI setup. In
+production SSH registration and CLI setup. In the isolated window,
+`windowSessionPorts` in `app/ui/window-session-ports.ts` supplies the
+filesystem and process adapters to `app/ui/window-sessions.ts`. In
 `app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
 the active session's profile and directory. `launchWorkingDirectory` prefers an
 absolute launch argument, then the configured absolute directory, then the home
@@ -855,18 +1114,27 @@ directory. Neither helper changes the output flow policy.
 The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
-  and its context menu to the dispatcher. The required `outputDependencies`
-  argument supplies the diagnostics port described in
+  and its context menu to the dispatcher. The required
+  `services.outputDependencies` argument supplies the diagnostics port
+  described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
-  full parameter order is shown below.
+  caller supplies one options object.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  newWindow({bounds, cfg, services, runtime, initial, profileName})
   ```
 
 - `registerWindowSessions` in `app/ui/window-sessions.ts` receives its ports
   from `newWindow`. It owns the per-window `new`, `exit`, `resize`, `data` and
-  `info renderer` events.
+  `info renderer` events. It also supplies the prepared session factory and
+  announcement port used by the separate SSH launch adapter. The
+  `services.opens` binding comes from `createOpenQueue` in
+  `app/window-opens.ts`. Passing it into `newWindow` binds queued desktop
+  activations to the window before the renderer initializes.
+  `app/ui/window-events.ts` registers geometry and local session handlers. It
+  shows the window and updates its background before delivery, then fetches
+  notifications. Development builds skip the updater.
+
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -943,9 +1211,12 @@ the settings service's composition root. It receives the resolved path, the
 file port, the defaults query, the default profile name, the metrics and spans,
 the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
 production caller. The file-system port is created once in `app/startup.mts`
-and passed to both `config.setup` and `startMainProcess`, so the watcher, the
-sweep, the settings service and the plugin runtime share one adapter. It builds
-the service's reader with `createConfigDocumentReader`
+and passed with the marker sink to both `config.setup` and `startMainProcess`.
+The main-process call also receives `opens`, `createSshLaunchPort`,
+`createLaunchFailureReporter` and `sessionRuntime` through
+`StartMainProcessOptions`, so the watcher, the sweep, the settings service and
+the plugin runtime share one file-system adapter. It builds the service's
+reader with `createConfigDocumentReader`
 (`app/settings/config-document-reader.ts`), which owns the file reads, the
 JSON5 parse, the parse-failure diagnostic, and the file-kind classification.
 The service receives only `FileRead` values, so it never parses text; its
@@ -1163,11 +1434,14 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ## Opening directories and files
 
-The UI action in `lib/actions/ui.ts` inspects the path and uses `openFileKind`
-in `lib/utils/file.ts` to classify it. The pure `openPath(path, kind)` in
-`lib/actions/open-path.ts` returns a directory launch, a file to queue or a
-control-character refusal. Directories go straight to
-`requestSession(profile?, launch)` in `lib/actions/sessions.ts`. The
+The UI action in `lib/actions/ui.ts` performs the read-only window inspection,
+then requests an explicit permitted open before classifying the confirmed
+result. The main-process `describeOpenFile` in
+`app/utils/describe-open-file.ts` inspects and classifies the path with
+`openFileKind` from `app/utils/open-file-kind.ts`. The pure
+`openPath(path, kind)` in `lib/actions/open-path.ts` returns a directory
+launch, a file to queue or a control-character refusal. Directories go straight
+to `requestSession(profile?, launch)` in `lib/actions/sessions.ts`. The
 `launch.cwd` override takes precedence over the UI directory. No terminal write
 is queued. For files, reject controls and Unicode line and paragraph separators
 before requesting a session. Display only a fixed notification on refusal,
@@ -1181,6 +1455,19 @@ Other additions cannot claim the file. The adapter's `afterSessionOutput` waits
 for non-empty output from the matching UID and cancels on an early exit. Both
 outcomes remove the listeners. Output is a readiness signal and does not
 establish the shell's editing context.
+
+A refused filename never reaches the PTY. If the window still has no session
+when all concurrent inspections finish, the renderer sends the argument-free
+`ensure session` event. The main process checks the window's session registry
+before starting a local terminal. This covers earlier requests whose replies
+are still in transit and coalesces repeated refusals.
+
+For an OS-provided `ssh://` URL, `createDesktopActivationRoutes` in
+`app/desktop-activation.ts` calls `inspectSshAddress` before `queue.ssh`. Each
+Windows or Linux activation starts its own process. macOS supplies `open-url`.
+The queue binds directly to the factory returned by `registerWindowSessions`.
+Main sets `kind: 'ssh'` after decoration. The renderer cannot supply an
+executable or arguments.
 
 The `fileInput(data, kind)` adapter sets `MainEvents['data'].escaped` to `true`
 for ordinary insertion or `'executable'` for submission. The receiving session
@@ -1336,15 +1623,18 @@ interception still needs verification on Windows and macOS.
 
 ### Session and renderer modules
 
-In the main process, `createSessionEnvironment(profile, shell, ports)` in
-`app/session-environment.ts` builds the profile-aware PTY environment.
-`app/session.ts` supplies the shell environment, locale, profile and plugin
-adapters through `SessionEnvironmentPorts`. An environment read failure
-propagates before the PTY starts. A fallback shell uses the same adapters. The
-`Session` constructor accepts an optional second argument of type
-`SessionRuntimePorts` for PTY creation, time, environment construction,
-warnings and shell defaults. `resolveSessionExit` in `app/session-exit.ts`
-classifies PTY exits. `formatSessionExitMessage` in
+In the main process, `SessionKind = 'shell' | 'ssh'` in
+`app/session-environment.ts` distinguishes normal shell sessions from SSH
+sessions. `createSessionEnvironment(profile, shell, ports, kind = 'shell')`
+builds the profile-aware PTY environment through `SessionEnvironmentPorts`; for
+an SSH session, AppImage environment discovery uses the configured default
+shell. `SessionRuntimePorts` in `app/session.ts` passes `kind` to its
+`environment(profile, shell, kind)` port. `Session` options accept an optional
+`kind`, and the constructor's optional second argument overrides
+`SessionRuntimePorts` for PTY creation, time, environment, warnings and shell
+defaults. An environment read failure propagates before the PTY starts. A
+fallback shell uses the same adapters. `resolveSessionExit` in
+`app/session-exit.ts` classifies PTY exits. `formatSessionExitMessage` in
 `app/session-exit-message.ts` formats the startup fallback diagnostic.
 
 `DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
@@ -1619,6 +1909,22 @@ command or keybinding behaviour:
   operators, identifier variants, and string-escape handling.
 
 ## esbuild build pipeline and safeguards
+
+The renderer target in `build/esbuild/run-esbuild.ts` bundles two preload
+entries. `preload/index.ts` produces `dist/app/preload.cjs`, which contains the
+production bridge and no shortcut probe. `preload/e2e.ts` produces
+`dist/app/preload.e2e.cjs` with the test-only keyboard attribution probe. The
+main process selects the second entry only when `RUN_E2E=1`. The E2E prepare
+step checks both files so an incomplete app output is rebuilt before either
+suite runs. Electron Builder packages this same `dist/app` directory, so both
+entries are available to development and packaged launches. The renderer bundle
+does not import Electron; each preload entry is bundled separately with
+Electron external. The renderer no longer externalizes desktop modules. The
+`xterm-addon-ligatures` alias selects the source entry and `font-ligatures`
+resolves to `lib/utils/browser-fonts.ts`, so the add-on falls back to its
+default patterns. Run the fast Electron suite after changing these aliases or
+the preload. The renderer isolation test checks the named API and the actual
+window preferences.
 
 The repository now bundles with esbuild by default:
 
@@ -2185,6 +2491,88 @@ a timeout names the marker that never arrived. Existing markers include
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
 
+The renderer Content Security Policy in `app/index.html` sets
+`script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`
+and `form-action 'none'`. The sandboxed sixel decoder needs WebAssembly
+compilation. The keyword applies to WebAssembly throughout the document and
+does not enable JavaScript string evaluation. Keep `'unsafe-eval'` disabled.
+Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
+`on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
+CSS and plug-ins still rely on inline styles. The parsed HTML contract in
+`test/unit/renderer-csp-contract.test.ts` checks the policy and its position.
+
+`test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run
+`bun bin/ensure-e2e-dev-target.mjs` before using `E2E_CSP_DEV_TARGET=1` to
+launch `dist/app/e2e-entry.mjs` instead of the package. The test calls
+`detectSpawnCspViolations` from `test/e2e/csp-violation-detection.ts`. It
+passes the tracker's per-stream lines to `detectCspViolations` so an unrelated
+stderr warning cannot split a stdout marker. The test calls
+`cleanupSpawnedProcess` from `test/e2e/spawn-lifecycle.ts` to close the child.
+The normal launch must produce no CSP diagnostics. The `total init time` log is
+a diagnostic for local profiling. Its value varies with host load, and no
+consumer relies on the message or timing. Tests check renderer readiness
+instead of asserting that log.
+
+The sixel check calls `observeSixelOutput` in `test/e2e/sixel-probe.ts`. It
+sends a UID-prefixed `session data` event and looks for adjacent red and green
+blocks in a screenshot of the terminal. On Linux and macOS, `seedSixelShell`
+also configures a temporary Bun shell. Pressing Enter must produce blue and
+yellow blocks through the PTY. Windows checks the renderer route alone because
+ConPTY can consume device control strings.
+
+`verifySixelOutput` in `test/e2e/sixel-probe.ts` runs the paint step, then
+checks `page.pageErrors()`. Any renderer error fails the probe, even when a
+retry paints the expected tiles. The regression in
+`test/unit/sixel-tile.test.ts` injects a decoder error during a successful
+paint to exercise that case.
+
+`hasSixelTile` in `test/e2e/sixel-tile.ts` reads the screenshot bytes without
+modifying them or inspecting terminal internals. Each route requires a frame
+without its tile before accepting the expected colours. Run
+`bun test test/unit/sixel-tile.test.ts` to check the pixel comparison.
+
+The positive control runs in a separate development window, even when the
+normal launch uses the packaged app. `test/e2e/spawn-console-probe.ts` starts
+`test/e2e/console-probe.mjs` with a disposable profile and a 30-second process
+timeout. After the real page loads, the fixture appends and removes an inline
+script containing only a comment. Chromium must block it under the page's own
+policy. The tracker reads both streams through process closure and must find
+exactly one forwarded inline-script violation. A raw Chromium diagnostic
+without the renderer marker does not count. The fixture leaves the built HTML
+and the production launch options unchanged.
+
+The RPC listener passes Electron's structured console event to
+`rendererConsoleErrorMarker` in `app/config/renderer-console-marker.ts`. Only
+level `error` produces a marker such as `[e2e][renderer-error] app.js:42 boom`.
+Other levels return `null`. The spawn driver extracts the message and excludes
+known non-critical errors. `test/e2e/renderer-console.e2e.test.ts` launches a
+disposable development window and emits a warning and an error to exercise that
+path.
+
+The fast lane in `test/e2e/electron.e2e.test.ts` and the seeded probe in
+`test/e2e/renderer-console.e2e.test.ts` share `test/e2e/spawn-output.ts`. Its
+`setupSpawnOutputHandlers` enables independent UTF-8 decoding on stdout and
+stderr. The tracker returned by `createSpawnOutputTracker` stores the decoded
+text separately for each stream. A warning on one pipe cannot interrupt a
+marker on the other. Use `hasOutput` to check each stream for launch markers.
+`getDiagnosticOutput` groups stdout before stderr and separates the streams
+with a line break when needed. For debugging, `getOutput` returns the decoded
+chunks in arrival order.
+
+The following modules in `test/e2e/` support those checks.
+
+- `spawn-lifecycle.ts` controls the child process. It exports `sandboxArgs`,
+  `waitForSpawnLaunch`, `waitForOptionalLaunchMarker`, `waitForStability` and
+  `cleanupSpawnedProcess`. The tracker in `spawn-output.ts` owns the output.
+- `spawn-diagnostics.ts` builds packaged and development timeout reports from
+  the per-stream markers, child state and raw output tail.
+- The tracker calls `criticalRendererErrors` in `renderer-error-detection.ts`
+  to extract critical messages from `[e2e][renderer-error]` lines without
+  launching Electron. It imports `extractRendererErrorMessage` and
+  `isNonCriticalRendererError` from `electron-e2e-helpers.ts`.
+- `console-probe.mjs` drives the seeded warning and error in a disposable
+  Electron window for `renderer-console.e2e.test.ts`.
+
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
 `app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
@@ -2271,9 +2659,9 @@ sequenceDiagram
   ElectronMain->>Console: log [e2e] renderer-ready
   ElectronMain->>Renderer: send init(uid, profileName)
 
-  Renderer->>ElectronMain: console-message(level,message,line,sourceId)
-  ElectronMain->>ElectronMain: if level >= error
-  ElectronMain->>Console: log [e2e][renderer-error] sourceId:line message
+  Renderer->>ElectronMain: console-message(details)
+  ElectronMain->>ElectronMain: if details.level is error
+  ElectronMain->>Console: log [e2e][renderer-error] sourceId:lineNumber message
 
   BunTest->>ElectronMain: wait for renderer-ready marker
   ElectronMain-->>BunTest: renderer-ready observed
@@ -2314,7 +2702,7 @@ sequenceDiagram
 
   PWTest->>Renderer: type sentinel command into terminal
   Renderer-->>ElectronMain: console-message events
-  ElectronMain->>Console: log high severity errors as [e2e][renderer-error]
+  ElectronMain->>Console: log error events as [e2e][renderer-error] sourceId:lineNumber message
 
   PWTest->>Renderer: wait for rendered output containing sentinel
   Renderer-->>PWTest: terminal output with sentinel

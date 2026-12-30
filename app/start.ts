@@ -1,59 +1,63 @@
 /** @file Starts the Electron main process after command-line diagnostics. */
-import {createRequire} from 'node:module';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {registerWindowBootstrap, windowBootstrapPorts} from './window-bootstrap';
+import {createRendererDocumentRegistry} from './renderer-requests';
 
-import {initialize as remoteInitialize} from '@electron/remote/main';
-import {app, BrowserWindow, Menu, screen, session} from 'electron';
+import {app, BrowserWindow, Menu, clipboard, ipcMain, session} from 'electron';
+import {createWindowBounds, type WindowPlacement} from './ui/window-placement';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
-import parseUrl from 'parse-url';
-import {isString} from './utils/runtime-guards';
-import type {VelocettyRuntimeGlobals} from '../typings/runtime-globals';
+import {developmentTools, installDevExtensions} from './dev-extensions';
 
-import {createCommandTable, createReloadableDispatcher} from './commands';
+import {createCommandTable, createReloadableDispatcher, type CommandDispatcher} from './commands';
 import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
+import {trackBrowserWindow} from './window-tracking';
 import {newWindow} from './ui/window';
 import {BackpressureDiagnostics} from './runtime/output-diagnostics';
 import {installCLI} from './utils/cli-install';
 import {configureSshProtocolClient} from './utils/ssh-protocol-client';
 import {configureGpuMode} from './utils/configure-gpu';
 import * as systemContextMenu from './utils/system-context-menu';
-import * as windowUtils from './utils/window-utils';
-
-remoteInitialize();
 
 // Configuration is already initialized by the entry point, `index.mts`, which
 // runs `config.setup()` before importing this module. It cannot be done here:
 // the import above of `./plugins` evaluates that module's body, and its body
-// reads the plugin lists from the configuration. `remoteInitialize()` stays
-// ahead of it because it registers the remote module before any window loads.
+// reads the plugin lists from the configuration.
 
 import {randomUUID} from 'node:crypto';
 
-import {registerClipboardIpcHandlers} from './clipboard';
+import {createClipboardAdapter, registerClipboardIpcHandlers} from './clipboard';
+import {linuxForeground} from './utils/linux-foreground';
 import {cfgPath} from './config/paths';
 import {configWriteState} from './config/config-write-state';
 import {requestSettingsSurface} from './settings/open-request';
 import {registerSettingsIpcHandlers} from './settings/settings-ipc';
 import {createConfiguredSettingsService} from './settings/settings-composition';
+import type {DesktopWindowOpenBinding} from './desktop-opens';
+import type {OpenPermissionStore} from './open-permissions';
+import type {DesktopSshLaunchPortFactory} from './desktop-ssh-launch';
+import type {WindowLaunchFailureFactory} from './launch-failure';
 
 import type {ConfigWriterRuntime} from './config/config-writer-composition';
 import type {ConfigFileSystemPort} from './config/config-file-writer';
 
 const windowSet = new Set<BrowserWindow>();
-type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
-
-// Expose app root so renderer remote module lookups can resolve app-side
-// modules without depending on renderer bundle location.
-// SAFETY: This global is extended by `VelocettyRuntimeGlobals` for the Electron main process.
-(globalThis as VelocettyRuntimeGlobal).__velocettyAppRoot = app.getAppPath();
+const rendererDocuments = createRendererDocumentRegistry();
+const ownsDocument = rendererDocuments.ownsDocument;
 
 // Register before any window loads so renderers can paste from first paint.
-registerClipboardIpcHandlers();
+registerClipboardIpcHandlers(ipcMain, ownsDocument, {
+  clipboard: createClipboardAdapter(clipboard),
+  windowFromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
+  platform: process.platform,
+  foregroundExecutable: linuxForeground
+});
+plugins.registerPluginIpcHandlers(ipcMain, ownsDocument);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
@@ -97,54 +101,8 @@ if (isDev) {
   console.log('running in prod mode');
 }
 
-const url = `file://${path.resolve(app.getAppPath(), 'index.html')}`;
+const url = pathToFileURL(path.resolve(app.getAppPath(), 'index.html')).href;
 console.log('electron will open', url);
-
-async function installDevExtensions(isDev_: boolean) {
-  if (!isDev_) {
-    return [];
-  }
-  const {REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS} = await import('electron-devtools-installer');
-  // electron-devtools-installer 3.x does not re-export this helper from its
-  // public API, so it is reached through the package's `dist` subpath. That
-  // package is CommonJS and its `.d.ts` describes the shape `require()` returns,
-  // but `module: NodeNext` preserves a real dynamic `import()` in the emitted
-  // CommonJS, which Node routes through the ESM loader and so nests the callable
-  // one level deeper under `default.default`. Loading it with `createRequire`,
-  // as this app does for its other CommonJS-only dependencies, keeps the
-  // declared and actual shapes in agreement.
-  const downloadChromeExtension: typeof import('electron-devtools-installer/dist/downloadChromeExtension.js')['default'] =
-    createRequire(path.resolve(app.getAppPath(), 'start.js'))(
-      'electron-devtools-installer/dist/downloadChromeExtension.js'
-    ).default;
-
-  const extensions = [REACT_DEVELOPER_TOOLS, REDUX_DEVTOOLS];
-  const forceDownload = Boolean(process.env.UPGRADE_EXTENSIONS);
-
-  const results = await Promise.allSettled(
-    extensions.map(async (extensionReference) => {
-      const extensionId = isString(extensionReference) ? extensionReference : extensionReference.id;
-      const extensionFolder = await downloadChromeExtension(extensionId, forceDownload);
-      const installedExtension = session.defaultSession.extensions.getExtension(extensionId);
-      if (installedExtension) {
-        session.defaultSession.extensions.removeExtension(extensionId);
-      }
-      const loadedExtension = await session.defaultSession.extensions.loadExtension(extensionFolder, {
-        allowFileAccess: true
-      });
-      return loadedExtension.name;
-    })
-  );
-
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      // DevTools installs can fail on Linux arm64; don't block the app from opening.
-      console.warn('DevTools extension install failed:', result.reason);
-    }
-  }
-
-  return results;
-}
 
 /** Composes main-process output reporting at startup. Example: createBackpressureDiagnostics(). */
 function createBackpressureDiagnostics(): BackpressureDiagnostics {
@@ -193,7 +151,9 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
       spans: config.configSpans,
       log: logSettingsLine,
       writerRuntime: configWriterRuntime
-    })
+    }),
+    ipcMain,
+    ownsDocument
   );
 }
 
@@ -244,6 +204,120 @@ function configureProtocolClient(): void {
   });
 }
 
+type CreateWindow = (
+  fn?: (win: BrowserWindow) => void,
+  options?: WindowPlacement,
+  profileName?: string
+) => BrowserWindow;
+
+/** Window-scoped adapters installed by startup before the first window is built. */
+type WindowActivationPorts = Pick<
+  StartMainProcessOptions,
+  'permissions' | 'opens' | 'createSshLaunchPort' | 'createLaunchFailureReporter' | 'sessionRuntime'
+>;
+
+/** Builds the process-owned window factory after its stable command dispatcher exists. */
+function createWindowFactory(
+  markerSink: E2EMarkerSink,
+  diagnostics: BackpressureDiagnostics,
+  execCommand: CommandDispatcher,
+  {permissions, opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime}: WindowActivationPorts
+): CreateWindow {
+  return function createWindow(
+    fn?: (win: BrowserWindow) => void,
+    options: WindowPlacement = {},
+    profileName: string = config.getDefaultProfile()
+  ): BrowserWindow {
+    const cfg = plugins.getDecoratedConfig(profileName);
+    const window = newWindow({
+      bounds: createWindowBounds(options, cfg),
+      cfg,
+      runtime: {
+        debugFlags: {hyper: Boolean(process.env.HYPER_DEBUG), hyperterm: Boolean(process.env.HYPERTERM_DEBUG)},
+        createIdentifier: randomUUID
+      },
+      services: {
+        execCommand,
+        markerSink,
+        outputDependencies: {diagnostics},
+        ownsDocument,
+        permissions,
+        opens,
+        createSshLaunchPort,
+        createLaunchFailureReporter,
+        sessionRuntime
+      },
+      initial: fn,
+      profileName
+    });
+    rendererDocuments.registerRenderer(window.webContents, url);
+    trackBrowserWindow(window, windowSet, url);
+    return window;
+  };
+}
+
+/** Builds the command table against the current profile list and startup adapters. */
+function buildMainCommandTable(createWindow: CreateWindow, markerSink: E2EMarkerSink) {
+  return createCommandTable({
+    addSystemContextMenu: systemContextMenu.add,
+    getGoldenPathMessage: getGoldenPathNotificationMessage,
+    installCLI: () => void installCLI(true),
+    isHamburgerMenuEnabled: () =>
+      process.platform !== 'darwin' && ['', true].includes(config.getConfig().showHamburgerMenu),
+    markerSink,
+    openConfig: () => void config.openConfig(),
+    openSettingsWindow: () => {
+      const created = createWindow();
+      created.webContents.once('did-finish-load', () => requestSettingsSurface(created.rpc));
+    },
+    openWindow: (profileName) => createWindow(undefined, undefined, profileName),
+    popupApplicationMenu: () => Menu.getApplicationMenu()?.popup({x: 25, y: 22}),
+    profileNames: config.getConfig().profiles.map((profile) => profile.name),
+    removeSystemContextMenu: systemContextMenu.remove,
+    updatePlugins: plugins.updatePlugins
+  });
+}
+
+/** Refreshes commands and installs the application menu whenever profiles change. */
+function registerMainProcessMenus(
+  createWindow: CreateWindow,
+  commands: ReturnType<typeof createReloadableDispatcher>,
+  execCommand: CommandDispatcher,
+  markerSink: E2EMarkerSink
+): void {
+  const makeMenu = () => {
+    commands.refresh(buildMainCommandTable(createWindow, markerSink));
+    const menu = plugins.decorateMenu(AppMenu.createMenu(plugins.getLoadedPluginVersions, execCommand));
+    installDockMenu(createWindow);
+    Menu.setApplicationMenu(AppMenu.buildMenu(menu));
+  };
+
+  plugins.onApp(app);
+  makeMenu();
+  plugins.subscribe(plugins.onApp.bind(undefined, app));
+  config.subscribe(makeMenu);
+}
+
+/** Completes startup after optional extensions have settled. */
+function startReadyApplication(
+  markerSink: E2EMarkerSink,
+  diagnostics: BackpressureDiagnostics,
+  windowPorts: WindowActivationPorts
+): void {
+  // Create the stable dispatcher first, then install its first table before a window loads.
+  const commands = createReloadableDispatcher({});
+  const execCommand = commands.dispatch;
+  const createWindow = createWindowFactory(markerSink, diagnostics, execCommand, windowPorts);
+  commands.refresh(buildMainCommandTable(createWindow, markerSink));
+
+  windowPorts.opens.markWindowCreationReady(createWindow);
+  createWindow();
+  app.createWindow = createWindow;
+  registerWindowLifecycle(createWindow);
+  registerMainProcessMenus(createWindow, commands, execCommand, markerSink);
+  configureProtocolClient();
+}
+
 /** What the shared start-up sequence supplies once the configuration is ready. */
 export type StartMainProcessOptions = Readonly<{
   /**
@@ -256,7 +330,24 @@ export type StartMainProcessOptions = Readonly<{
   readonly markerSink: E2EMarkerSink;
   /** The one file-system port the process shares; start-up created it. */
   readonly fileSystem: ConfigFileSystemPort;
+  /** The process-owned permits shared by OS opens, bootstrap and sessions. */
+  readonly opens: DesktopWindowOpenBinding;
+  readonly permissions: OpenPermissionStore<BrowserWindow['webContents']>;
+  readonly createSshLaunchPort: DesktopSshLaunchPortFactory;
+  readonly createLaunchFailureReporter: WindowLaunchFailureFactory;
+  readonly sessionRuntime: Readonly<{argv: readonly string[]; platform: NodeJS.Platform}>;
 }>;
+
+/** Example: the ready handler resolves the default session only in development. */
+function installDevelopmentTools() {
+  return installDevExtensions({
+    isDev,
+    forceDownload: Boolean(process.env.UPGRADE_EXTENSIONS),
+    source: () => developmentTools(app.getAppPath()),
+    registry: () => session.defaultSession.extensions,
+    warn: (error) => console.warn('DevTools extension install failed:', error)
+  });
+}
 
 /**
  * Starts the main process: windows, menus, commands, and lifecycle wiring.
@@ -267,179 +358,40 @@ export type StartMainProcessOptions = Readonly<{
  * module-level channel, so the command table and every window it opens report
  * through the sink the entry point chose.
  *
- * @param options - The sink this process reports through.
+ * @param options - The process-owned marker, file-system and permission ports.
  *
  * @example
  * ```ts
- * startMainProcess({markerSink: silentMarkerSink}); // an ordinary launch
+ * startMainProcess({markerSink: silentMarkerSink, fileSystem, permissions, opens, createSshLaunchPort, createLaunchFailureReporter, sessionRuntime});
  * ```
  */
-export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptions): void => {
+export const startMainProcess = ({
+  markerSink,
+  fileSystem,
+  permissions,
+  opens,
+  createSshLaunchPort,
+  createLaunchFailureReporter,
+  sessionRuntime
+}: StartMainProcessOptions): void => {
+  registerWindowBootstrap(windowBootstrapPorts(ownsDocument, permissions));
   const backpressureDiagnostics = createBackpressureDiagnostics();
   configureSettingsRuntime(fileSystem);
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   app.on('ready', () =>
-    installDevExtensions(isDev)
-      .then(() => {
-        function createWindow(
-          fn?: (win: BrowserWindow) => void,
-          options: {size?: [number, number]; position?: [number, number]} = {},
-          profileName: string = config.getDefaultProfile()
-        ) {
-          const cfg = plugins.getDecoratedConfig(profileName);
-
-          const winSet = config.getWin();
-          let [startX, startY] = winSet.position;
-
-          const [width, height] = options.size ?? cfg.windowSize ?? winSet.size;
-
-          const winPos = options.position;
-
-          // Open the new window roughly the height of the header away from the
-          // previous window. This also ensures in multi monitor setups that the
-          // new terminal is on the correct screen.
-          const focusedWindow = BrowserWindow.getFocusedWindow() || app.getLastFocusedWindow();
-          // In case of options defaults position and size, we should ignore the focusedWindow.
-          if (winPos !== undefined) {
-            [startX, startY] = winPos;
-          } else if (focusedWindow) {
-            const points = focusedWindow.getPosition();
-            const currentScreen = screen.getDisplayNearestPoint({
-              x: points[0],
-              y: points[1]
-            });
-
-            const biggestX = points[0] + 100 + width - currentScreen.bounds.x;
-            const biggestY = points[1] + 100 + height - currentScreen.bounds.y;
-
-            startX = biggestX > currentScreen.size.width ? 50 : points[0] + 34;
-            startY = biggestY > currentScreen.size.height ? 50 : points[1] + 34;
-          }
-
-          if (!windowUtils.positionIsValid([startX, startY])) {
-            [startX, startY] = config.windowDefaults.windowPosition;
-          }
-
-          const hwin = newWindow(
-            {width, height, x: startX, y: startY},
-            cfg,
-            execCommand,
-            markerSink,
-            {
-              diagnostics: backpressureDiagnostics
-            },
-            fn,
-            profileName
-          );
-          windowSet.add(hwin);
-          void hwin.loadURL(url);
-
-          // the window can be closed by the browser process itself
-          hwin.on('close', () => {
-            hwin.clean();
-            windowSet.delete(hwin);
-          });
-
-          return hwin;
-        }
-
-        // Every command's side effect is wired here, at the composition root: the
-        // table itself imports no Electron module, no configuration query, and no
-        // plugin runtime. The marker sink comes from the module `setup` handed
-        // the entry point's sink to, so the commands the lane's presses execute
-        // are reported only while the lane runs.
-        //
-        // The profiles are read on every build rather than once, because
-        // `makeMenu` rebuilds this table below: the menu is built from the
-        // current profiles, so a profile the user adds during a session must
-        // reach the table its menu entry dispatches into. `execCommand` keeps one
-        // identity across those rebuilds, so a window opened earlier still
-        // reaches the current table.
-        const buildCommandTable = () =>
-          createCommandTable({
-            addSystemContextMenu: systemContextMenu.add,
-            getGoldenPathMessage: getGoldenPathNotificationMessage,
-            installCLI: () => void installCLI(true),
-            isHamburgerMenuEnabled: () =>
-              process.platform !== 'darwin' && ['', true].includes(config.getConfig().showHamburgerMenu),
-            markerSink,
-            openConfig: () => void config.openConfig(),
-            openSettingsWindow: () => {
-              const created = createWindow();
-              created.webContents.once('did-finish-load', () => requestSettingsSurface(created.rpc));
-            },
-            openWindow: (profileName) => {
-              createWindow(undefined, undefined, profileName);
-            },
-            popupApplicationMenu: () => {
-              Menu.getApplicationMenu()?.popup({x: 25, y: 22});
-            },
-            profileNames: config.getConfig().profiles.map((profile) => profile.name),
-            removeSystemContextMenu: systemContextMenu.remove,
-            updatePlugins: plugins.updatePlugins
-          });
-
-        const commands = createReloadableDispatcher(buildCommandTable());
-        const execCommand = commands.dispatch;
-
-        // when opening create a new window
-        createWindow();
-
-        // expose to plugins
-        app.createWindow = createWindow;
-
-        registerWindowLifecycle(createWindow);
-
-        const makeMenu = () => {
-          // Rebuild the table first: the menu below is built from the current
-          // profiles, so each `window:new:<profile>` entry it adds must already
-          // resolve to a handler.
-          commands.refresh(buildCommandTable());
-          const menu = plugins.decorateMenu(AppMenu.createMenu(plugins.getLoadedPluginVersions, execCommand));
-
-          installDockMenu(createWindow);
-
-          Menu.setApplicationMenu(AppMenu.buildMenu(menu));
-        };
-
-        plugins.onApp(app);
-        makeMenu();
-        plugins.subscribe(plugins.onApp.bind(undefined, app));
-        config.subscribe(makeMenu);
-        configureProtocolClient();
-      })
+    installDevelopmentTools()
+      .then(() =>
+        startReadyApplication(markerSink, backpressureDiagnostics, {
+          permissions,
+          opens,
+          createSshLaunchPort,
+          createLaunchFailureReporter,
+          sessionRuntime
+        })
+      )
       .catch((error) => {
         console.error('Error while loading devtools extensions', error);
       })
   );
 };
-
-/**
- * Get last focused BrowserWindow or create new if none and callback
- * @param callback Function to call with the BrowserWindow
- */
-function GetWindow(callback: (win: BrowserWindow) => void) {
-  const lastWindow = app.getLastFocusedWindow();
-  if (lastWindow) {
-    callback(lastWindow);
-  } else if (Object.hasOwn(app, 'createWindow')) {
-    app.createWindow(callback);
-  } else {
-    // If createWindow doesn't exist yet ('ready' event was not fired),
-    // sets his callback to an app.windowCallback property.
-    app.windowCallback = callback;
-  }
-}
-
-app.on('open-file', (_event, path) => {
-  GetWindow((win: BrowserWindow) => {
-    win.rpc.emit('open file', {path});
-  });
-});
-
-app.on('open-url', (_event, sshUrl) => {
-  GetWindow((win: BrowserWindow) => {
-    win.rpc.emit('open ssh', parseUrl(sshUrl));
-  });
-});

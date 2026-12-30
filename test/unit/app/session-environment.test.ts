@@ -9,6 +9,7 @@ const portsFor = (overrides: Partial<SessionEnvironmentPorts> = {}): SessionEnvi
   readProfileEnv: () => ({}),
   decorateEnv: (env) => env,
   cliDirectory: '/cli',
+  defaultShell: '/platform-shell',
   productName: 'Velocetty',
   version: 'test-version',
   ...overrides
@@ -73,6 +74,27 @@ test('AppImage adds the CLI directory when the cleaned shell environment has no 
   const sourceEnv = Object.freeze({APPIMAGE: '/image', APPDIR: '/mount'});
   const env = createSessionEnvironment('default', '/shell', portsFor({sourceEnv, readShellEnv: () => sourceEnv}));
   expect(env.PATH).toBe('/cli:');
+});
+
+test('AppImage uses the platform shell to discover environment for a direct SSH session', () => {
+  const sourceEnv = Object.freeze({APPIMAGE: '/image', APPDIR: '/mount', PATH: '/mount/bin:/usr/bin'});
+  const shells: string[] = [];
+  const env = createSessionEnvironment(
+    'work',
+    '/usr/bin/ssh',
+    portsFor({
+      sourceEnv,
+      defaultShell: '/bin/bash',
+      readShellEnv(shell) {
+        shells.push(shell);
+        return sourceEnv;
+      }
+    }),
+    'ssh'
+  );
+
+  expect(shells).toEqual(['/bin/bash']);
+  expect(env.PATH).toBe('/cli:/usr/bin');
 });
 
 test('only the unchanged nonempty Electron GOOGLE_API_KEY is removed before decoration', () => {

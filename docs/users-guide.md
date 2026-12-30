@@ -260,6 +260,27 @@ editor.
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.
 
+The renderer blocks inline scripts, inline `on*` event handlers and
+`javascript:` URLs. Custom CSS remains available. If a plug-in stops
+responding, see the [plug-in migration guide](migration-renderer-csp.md).
+
+### Inline sixel images
+
+With `imageSupport` enabled (the default), programs can display sixel images in
+the terminal. The sandboxed renderer needs permission to compile WebAssembly
+for the image decoder. The policy grants this permission throughout the
+renderer document while keeping JavaScript string evaluation blocked.
+
+### Browser plug-ins and ligatures
+
+Version 4.0.0 loads browser decorators only from `renderer.mjs`. If a plug-in
+lacks this file, its tab decorations disappear. Its main-process hooks still
+run. See [Migrating renderer decorators](renderer-bridge.md).
+
+The sandboxed terminal uses default ligature patterns. The ligature add-on no
+longer reads locally installed font files, so custom ligatures may look
+different.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the
@@ -374,6 +395,23 @@ If Velocetty detects a clipboard change, refuses any path, cannot read the list
 or loses the destination during the read, it inserts nothing. A refused list
 never falls back to plain text. See the
 [migration note](migration-dropped-paths.md).
+
+## Opening SSH links
+
+When Velocetty handles an SSH link such as `ssh://alice@server.example:2222`,
+it starts the system OpenSSH client with a separate login, port and host. Use a
+bare host or include a user and port. A final dot on an absolute DNS name is
+valid. Passwords, remote commands, URL queries and fragments are unsupported.
+Use a DNS name (`ssh://alice@server.example:2222`), a dotted IPv4 address
+(`ssh://192.0.2.1`) or a bracketed IPv6 address (`ssh://[2001:db8::1]:2222`).
+Keep both brackets around an IPv6 address, with or without a port.
+
+Notification links open only HTTP and HTTPS pages.
+
+A failed SSH connection does not start a replacement local shell. Check the
+host and port, then open a new tab for a local prompt. If the client cannot
+start at all, an empty window requests a local terminal. See the
+[4.0.0 migration note](migration-ssh-links.md).
 
 ## Returning to a busy terminal
 

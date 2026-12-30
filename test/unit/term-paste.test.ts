@@ -178,7 +178,7 @@ describe('Term clipboard paste routing', () => {
         expect(event.defaultPrevented).toBe(true);
         expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
         expect(term.paste).not.toHaveBeenCalled();
-        expect(warnSpy).toHaveBeenCalledWith('Failed to read copied files from the clipboard.');
+        expect(warnSpy).toHaveBeenCalledWith('Failed to read copied files from the clipboard.', {category: 'Error'});
       } finally {
         warnSpy.mockRestore();
       }

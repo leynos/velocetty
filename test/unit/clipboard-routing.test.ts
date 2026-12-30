@@ -32,7 +32,7 @@ describe('readPastePayload', () => {
           }
         })
       ).toBe('');
-      expect(warnings).toEqual([['Failed to read copied files from the clipboard.']]);
+      expect(warnings).toEqual([['Failed to read copied files from the clipboard.', {category: 'Error'}]]);
     });
   });
 });
@@ -54,7 +54,7 @@ describe('copyText', () => {
         throw new Error('ipc unavailable');
       }, 'selection');
 
-      expect(warnings).toEqual([['Failed to copy the selection to the clipboard.', expect.any(Error)]]);
+      expect(warnings).toEqual([['Failed to copy the selection to the clipboard.', {category: 'Error'}]]);
     });
   });
 });

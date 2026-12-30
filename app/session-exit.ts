@@ -1,10 +1,11 @@
 /** @file Selects recovery behaviour after a PTY exits. */
 import {getFallBackShellConfig} from './utils/shell-fallback';
+import type {SessionKind} from './session-environment';
 
-export type SessionExitOptions = {shell: string; shellArgs: string[]};
+export type SessionExitOptions = {shell: string; shellArgs: string[]; kind?: SessionKind};
 export type SessionExitOutcome =
   | {kind: 'finished'}
-  | {kind: 'diagnostic'; reason: 'no-fallback'; exitCode: number; runDuration: number}
+  | {kind: 'diagnostic'; reason: 'no-fallback' | 'ssh-failed'; exitCode: number; runDuration: number}
   | {
       kind: 'fallback';
       reason: 'retry-shell';
@@ -29,6 +30,7 @@ export const resolveSessionExit = (
   defaults: SessionExitOptions
 ): SessionExitOutcome => {
   if (exitCode <= 0 || runDuration >= 1000) return {kind: 'finished'};
+  if (options.kind === 'ssh') return {kind: 'diagnostic', reason: 'ssh-failed', exitCode, runDuration};
 
   const fallback = getFallBackShellConfig(options.shell, options.shellArgs, defaults.shell, defaults.shellArgs);
   if (!fallback) {

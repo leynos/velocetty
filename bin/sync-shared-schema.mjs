@@ -15,3 +15,15 @@ mkdirSync(targetDirectory, {recursive: true});
 for (const schemaName of schemaNames) {
   copyFileSync(path.join(syncDirectory, schemaName), path.join(targetDirectory, schemaName));
 }
+
+// The packaged CommonJS app cannot resolve the renderer's @shared alias.
+for (const [source, target] of [
+  ['requests.ts', 'commands.ts'],
+  ['events.ts', 'events.ts'],
+  ['window-channels.ts', 'window-channels.ts']
+]) {
+  copyFileSync(
+    path.resolve(import.meta.dirname, '../shared/src/ipc', source),
+    path.resolve(import.meta.dirname, '../app/ipc', target)
+  );
+}

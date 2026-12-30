@@ -1,3 +1,4 @@
+/** @file Supply ambient declarations for external modules without usable TypeScript definitions. */
 declare module 'php-escape-shell' {
   export function php_escapeshellcmd(path: string): string;
 }
@@ -17,4 +18,9 @@ declare module 'sudo-prompt' {
     options: {name?: string; icns?: string; env?: {[key: string]: string}},
     callback: (error?: Error, stdout?: string | Buffer, stderr?: string | Buffer) => void
   ): void;
+}
+
+// The trailing slash selects the browser npm implementation.
+declare module 'events/' {
+  export {EventEmitter} from 'node:events';
 }

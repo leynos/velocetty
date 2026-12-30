@@ -61,6 +61,5 @@ export function quoteExecutable(value: string, shell: ShellTarget): LiteralResul
   const literal = literalResult(value, shell);
   if (literal.kind === 'refused') return literal;
   const prefix = ['powershell', 'pwsh'].includes(shellName(shell)) ? '& ' : '';
-  // Submit only the successfully quoted path. Sending a separate newline could submit a previous command.
-  return {kind: 'literal', text: `${prefix + literal.text}\n`};
+  return {kind: 'literal', text: prefix + literal.text};
 }

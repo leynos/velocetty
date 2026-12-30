@@ -13,26 +13,26 @@ import {fileURLToPath} from 'node:url';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..');
-const requiredTargetFiles = [
+export const requiredTargetFiles = [
   'dist/app/index.mjs',
   'dist/app/e2e-entry.mjs',
   'dist/app/index.html',
   'dist/app/package.json',
-  'dist/app/renderer/bundle.js'
+  'dist/app/renderer/bundle.js',
+  'dist/app/preload.cjs',
+  'dist/app/preload.e2e.cjs'
 ];
 
-const tsBuildInfoPath = path.join(repositoryRoot, 'dist/app/tsconfig.tsbuildinfo');
-
-const targetNodeModulesPath = path.join(repositoryRoot, 'dist/app/node_modules');
-const appNodeModulesPath = path.join(repositoryRoot, 'app/node_modules');
-
-const clearStaleTsBuildInfo = () => {
+const clearStaleTsBuildInfo = (rootDir) => {
+  const tsBuildInfoPath = path.join(rootDir, 'dist/app/tsconfig.tsbuildinfo');
   if (existsSync(tsBuildInfoPath)) {
     rmSync(tsBuildInfoPath);
   }
 };
 
-const ensureTargetNodeModules = () => {
+const ensureTargetNodeModules = (rootDir) => {
+  const targetNodeModulesPath = path.join(rootDir, 'dist/app/node_modules');
+  const appNodeModulesPath = path.join(rootDir, 'app/node_modules');
   if (existsSync(targetNodeModulesPath)) {
     return;
   }
@@ -55,14 +55,14 @@ const ensureTargetNodeModules = () => {
   console.log('[e2e:prepare] Copied app/node_modules into dist/app/node_modules.');
 };
 
-const getMissingTargetFiles = () => {
-  return requiredTargetFiles.filter((relativePath) => !existsSync(path.join(repositoryRoot, relativePath)));
+const getMissingTargetFiles = (rootDir) => {
+  return requiredTargetFiles.filter((relativePath) => !existsSync(path.join(rootDir, relativePath)));
 };
 
-const runBunCommand = (description, args) => {
+const runBunCommand = (description, args, rootDir) => {
   console.log(`[e2e:prepare] ${description}`);
   const result = spawnSync(process.execPath, args, {
-    cwd: repositoryRoot,
+    cwd: rootDir,
     env: process.env,
     stdio: 'inherit'
   });
@@ -76,10 +76,10 @@ const runBunCommand = (description, args) => {
   }
 };
 
-const ensureDevelopmentTarget = () => {
-  const missingBeforeBuild = getMissingTargetFiles();
+export const ensureDevelopmentTarget = (rootDir = repositoryRoot, runCommand = runBunCommand) => {
+  const missingBeforeBuild = getMissingTargetFiles(rootDir);
   if (missingBeforeBuild.length === 0) {
-    ensureTargetNodeModules();
+    ensureTargetNodeModules(rootDir);
     console.log('[e2e:prepare] Development app output already present.');
     return;
   }
@@ -88,19 +88,19 @@ const ensureDevelopmentTarget = () => {
     `[e2e:prepare] Missing development app output artefacts (${missingBeforeBuild.join(', ')}). Rebuilding dist/app for E2E.`
   );
 
-  runBunCommand('Build Hyper app and renderer artefacts', [
-    './build/esbuild/build.ts',
-    '--mode=production',
-    '--target=hyper-app,renderer'
-  ]);
+  runCommand(
+    'Build Hyper app and renderer artefacts',
+    ['./build/esbuild/build.ts', '--mode=production', '--target=hyper-app,renderer'],
+    rootDir
+  );
 
-  clearStaleTsBuildInfo();
+  clearStaleTsBuildInfo(rootDir);
 
-  runBunCommand('Compile Electron main-process output', ['x', 'tsgo', '--project', 'app/tsconfig.json']);
+  runCommand('Compile Electron main-process output', ['x', 'tsgo', '--project', 'app/tsconfig.json'], rootDir);
 
-  ensureTargetNodeModules();
+  ensureTargetNodeModules(rootDir);
 
-  const missingAfterBuild = getMissingTargetFiles();
+  const missingAfterBuild = getMissingTargetFiles(rootDir);
   if (missingAfterBuild.length > 0) {
     throw new Error(
       `[e2e:prepare] Development app output is still incomplete after rebuild. Missing: ${missingAfterBuild.join(', ')}`
@@ -110,4 +110,4 @@ const ensureDevelopmentTarget = () => {
   console.log('[e2e:prepare] Development app output rebuild complete.');
 };
 
-ensureDevelopmentTarget();
+if (import.meta.main) ensureDevelopmentTarget();

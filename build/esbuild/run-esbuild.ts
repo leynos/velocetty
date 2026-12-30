@@ -9,11 +9,12 @@ import {ensureDirectoryPath} from '../../bin/shared/ensure-directory-path.js';
 import {copyHyperAppArtifacts, copyRendererArtifacts} from './copy-artefacts';
 import {createIgnoreImportsPlugin} from './esbuild-plugins/ignore-imports-plugin';
 import {createNodeBuiltinsPlugin} from './esbuild-plugins/node-builtins-plugin';
-import {createRendererExternalsPlugin} from './esbuild-plugins/renderer-externals-plugin';
 import postcssPlugin from '@chialab/esbuild-plugin-postcss';
 
 export type BuildMode = 'development' | 'production';
 export type BuildTarget = 'hyper-app' | 'renderer' | 'cli';
+export type PreloadBuildKind = 'production' | 'e2e';
+type PreloadBuildTarget = Readonly<{rootDir: string; kind: PreloadBuildKind}>;
 
 type RunEsbuildOptions = {
   mode: BuildMode;
@@ -29,7 +30,7 @@ type TargetExecutionContext = {
 
 type TargetDescriptor = {
   runOneShot: (context: TargetExecutionContext) => Promise<void>;
-  runWatch: (context: TargetExecutionContext) => Promise<BuildContext | null>;
+  runWatch: (context: TargetExecutionContext) => Promise<BuildContext[]>;
 };
 
 const isProductionMode = (mode: BuildMode) => mode === 'production';
@@ -65,6 +66,12 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
     entryPoints: [path.join(rootDir, 'lib', 'index.tsx')],
     outfile: path.join(rootDir, 'dist', 'app', 'renderer', 'bundle.js'),
     platform: 'browser',
+    nodePaths: [path.resolve('node_modules')],
+    alias: {
+      ...baseBuildOptions.alias,
+      'xterm-addon-ligatures': path.join(rootDir, 'node_modules/xterm-addon-ligatures/src/LigaturesAddon.ts'),
+      'font-ligatures': path.join(rootDir, 'lib/utils/browser-fonts.ts')
+    },
     format: 'iife',
     target: ['es2023'],
     // Enable 'style' and 'module' conditions for Tailwind CSS v4 package exports
@@ -75,12 +82,7 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
       '.css': 'css',
       '.module.css': 'local-css'
     },
-    plugins: [
-      createPostcssPluginWithoutModules(),
-      createRendererExternalsPlugin(),
-      createNodeBuiltinsPlugin(),
-      createIgnoreImportsPlugin()
-    ]
+    plugins: [createPostcssPluginWithoutModules(), createIgnoreImportsPlugin()]
   };
 };
 
@@ -148,6 +150,43 @@ const mirrorRendererBundleToDistLib = async (rootDir: string) => {
   );
 };
 
+const preloadOutputPath = ({rootDir, kind}: PreloadBuildTarget): string =>
+  path.join(rootDir, 'dist', 'app', kind === 'production' ? 'preload.cjs' : 'preload.e2e.cjs');
+
+/** Creates the isolated Electron bundle for one preload entry point. */
+export const createPreloadBuildOptions = ({rootDir, kind}: PreloadBuildTarget): BuildOptions => ({
+  entryPoints: [path.join(rootDir, 'preload', kind === 'production' ? 'index.ts' : 'e2e.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  external: ['electron'],
+  outfile: preloadOutputPath({rootDir, kind})
+});
+
+async function bundlePreloads(rootDir: string) {
+  for (const kind of ['production', 'e2e'] as const) {
+    const target = {rootDir, kind};
+    await mkdir(path.dirname(preloadOutputPath(target)), {recursive: true});
+    await build(createPreloadBuildOptions(target));
+  }
+}
+
+/** Watch both isolated preload entry points so a shared dependency refreshes both. */
+export async function watchPreloads(rootDir: string): Promise<BuildContext[]> {
+  const contexts: BuildContext[] = [];
+  try {
+    for (const kind of ['production', 'e2e'] as const) {
+      const target = {rootDir, kind};
+      await mkdir(path.dirname(preloadOutputPath(target)), {recursive: true});
+      contexts.push(await watchBuild(createPreloadBuildOptions(target)));
+    }
+    return contexts;
+  } catch (error) {
+    await Promise.all(contexts.map((buildContext) => buildContext.dispose()));
+    throw error;
+  }
+}
+
 const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
   return {
     'hyper-app': {
@@ -156,18 +195,25 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
       },
       runWatch: async ({rootDir}) => {
         await copyHyperAppArtifacts({rootDir});
-        return null;
+        return [];
       }
     },
     renderer: {
       runOneShot: async ({mode, rootDir}) => {
+        await bundlePreloads(rootDir);
         await copyRendererArtifacts({rootDir});
         await build(createRendererBuildOptions(mode, rootDir));
         await mirrorRendererBundleToDistLib(rootDir);
       },
       runWatch: async ({mode, rootDir}) => {
         await copyRendererArtifacts({rootDir});
-        return watchBuild(createRendererBuildOptions(mode, rootDir));
+        const preloads = await watchPreloads(rootDir);
+        try {
+          return [...preloads, await watchBuild(createRendererBuildOptions(mode, rootDir))];
+        } catch (error) {
+          await Promise.all(preloads.map((buildContext) => buildContext.dispose()));
+          throw error;
+        }
       }
     },
     cli: {
@@ -175,7 +221,7 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
         await build(createCliBuildOptions(mode, rootDir));
       },
       runWatch: async ({mode, rootDir}) => {
-        return watchBuild(createCliBuildOptions(mode, rootDir));
+        return [await watchBuild(createCliBuildOptions(mode, rootDir))];
       }
     }
   };
@@ -200,10 +246,7 @@ const runTargets = async (options: RunEsbuildOptions) => {
     if (!targetSet.has(target)) {
       continue;
     }
-    const watchContext = await descriptors[target].runWatch({mode: options.mode, rootDir});
-    if (watchContext) {
-      contexts.push(watchContext);
-    }
+    contexts.push(...(await descriptors[target].runWatch({mode: options.mode, rootDir})));
   }
 
   const closeAllContexts = async () => {

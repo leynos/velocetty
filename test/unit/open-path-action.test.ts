@@ -9,10 +9,14 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {z} from 'zod';
-import {asSessionId} from '@shared/types/common';
+import {asSessionId, asProfileId} from '@shared/types/common';
 import {createSessionInputHandler} from '../../app/ui/session-input';
 import {
   createOpenStore,
+  inspectPath,
+  hasPermit,
+  permittedPath,
+  resetOpenOwner,
   notification,
   openThroughStore,
   resetTransportMock,
@@ -31,6 +35,7 @@ writeFileSync(invalid, '');
 afterAll(() => rmSync(directory, {recursive: true, force: true}));
 beforeEach(() => {
   resetTransportMock();
+  resetOpenOwner();
   notification.mockClear();
 });
 
@@ -40,6 +45,7 @@ const input = () => transportMock.emit.mock.calls.filter(([name]) => name === 'd
 
 test.serial('opening an existing directory requests its cwd without sending cd', async () => {
   await openThroughStore(directory);
+  expect(hasPermit(directory)).toBe(false);
   expect(transportMock.emit.mock.calls).toEqual([['new', {cwd: directory, profile: undefined}]]);
   transportMock.emit('session add', {uid});
   transportMock.emit('session data', `${uid}prompt`);
@@ -47,22 +53,24 @@ test.serial('opening an existing directory requests its cwd without sending cd',
   expect(state.listenersByEvent).toEqual({});
 });
 
-test.serial('a refused filename produces a bounded notification and no session or input', async () => {
+test.serial('a refused cold filename requests a local session without sending input', async () => {
   await openThroughStore(invalid);
-  expect(transportMock.emit.mock.calls).toEqual([]);
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
+  expect(input()).toEqual([]);
   expect(notification.mock.calls).toEqual([
     ['Unable to open file', 'The file name contains a control character or line separator.']
   ]);
 });
 
-test.serial('stat errors do not expose the path or underlying exception', async () => {
+test.serial('missing paths expose only a bounded notification', async () => {
   await openThroughStore(path.join(directory, 'private-missing-file'));
-  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path could not be inspected.']]);
-  expect(transportMock.emit.mock.calls).toEqual([['new', expect.any(Object)]]);
+  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path no longer exists.']]);
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
 });
 
-async function launchFile(target = file) {
-  await openThroughStore(target);
+async function launchFile(target = file, createRequestId?: () => string) {
+  await openThroughStore(target, createRequestId);
+  expect(hasPermit(target)).toBe(false);
   const calls = transportMock.emit.mock.calls;
   expect(calls).toEqual([['new', expect.objectContaining({requestId: expect.any(String)})]]);
   const launch = z.object({requestId: z.uuid()}).parse(calls[0]?.[1]);
@@ -115,14 +123,118 @@ test.serial('execute bits request submission only on platforms that can verify t
   ]);
 });
 
-test.serial('requestSession uses a launch override without changing the UI cwd fallback', async () => {
+test.serial('the open action uses its injected request identifier for file correlation', async () => {
+  const requestId = '00000000-0000-4000-8000-000000000099';
+  await launchFile(file, () => requestId);
+  expect(transportMock.emit.mock.calls[0]).toEqual(['new', expect.objectContaining({requestId})]);
+  transportMock.emit('session data', `${uid}prompt`);
+  expect(input()).toEqual([['data', {uid, data: file, escaped: true, inputSentAtMs: undefined}]]);
+});
+
+test.serial('only explicit directory opens request a cwd grant after a plug-in sets cwd', async () => {
   const store = await createOpenStore();
-  const {requestSession} = await import('../../lib/actions/sessions');
+  const {addSession, requestSession} = await import('../../lib/actions/sessions');
+  const {requestTermGroup, requestVerticalSplit, requestHorizontalSplit} = await import(
+    '../../lib/actions/term-groups'
+  );
+  const profile = asProfileId('default');
+  store.dispatch(addSession({uid, shell: '/bin/bash', pid: 42, profile}));
   store.dispatch({type: 'SESSION_SET_CWD', cwd: 'default-cwd'});
+  expect(store.getState().ui.cwd).toBe('default-cwd');
+  transportMock.emit.mockClear();
   store.dispatch(requestSession(undefined, {cwd: 'override'}));
   store.dispatch(requestSession());
-  expect(transportMock.emit.mock.calls).toEqual([
+  store.dispatch(requestTermGroup());
+  store.dispatch(requestVerticalSplit());
+  store.dispatch(requestHorizontalSplit());
+  expect(transportMock.emit.mock.calls).toStrictEqual([
     ['new', {cwd: 'override', profile: undefined}],
-    ['new', {cwd: 'default-cwd', profile: undefined}]
+    ['new', {activeUid: uid, profile: undefined}],
+    ['new', {activeUid: uid, profile, isNewGroup: true}],
+    ['new', {activeUid: uid, profile, splitDirection: 'VERTICAL'}],
+    ['new', {activeUid: uid, profile, splitDirection: 'HORIZONTAL'}]
   ]);
+});
+
+test.serial('a refused filename leaves an existing terminal alone', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const {addSession} = await import('../../lib/actions/sessions');
+  store.dispatch(addSession({uid, shell: '/bin/bash', pid: 42, profile: asProfileId('default')}));
+  transportMock.emit.mockClear();
+  const {promise, resolve} = Promise.withResolvers<void>();
+  notification.mockImplementation(() => resolve());
+  store.dispatch(openFile(permittedPath(invalid)));
+  await promise;
+  expect(transportMock.emit.mock.calls).toEqual([]);
+});
+
+test.serial('a refused open before a directory reply only requests conditional recovery', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const directorySent = Promise.withResolvers<void>();
+  const requested = () => directorySent.resolve();
+  transportMock.on('new', requested);
+  try {
+    store.dispatch(openFile(permittedPath(directory)));
+    await directorySent.promise;
+    const refusal = Promise.withResolvers<void>();
+    notification.mockImplementation(() => refusal.resolve());
+    store.dispatch(openFile(permittedPath(invalid)));
+    await refusal.promise;
+    expect(transportMock.emit.mock.calls).toEqual([['new', {cwd: directory, profile: undefined}], ['ensure session']]);
+  } finally {
+    transportMock.off('new', requested);
+  }
+});
+
+test.serial('a refused open waits for an earlier directory inspection before requesting recovery', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const {describeOpenFile} = await import('../../app/utils/describe-open-file');
+  const pending = Promise.withResolvers<void>();
+  const refusal = Promise.withResolvers<void>();
+  const sent = Promise.withResolvers<void>();
+  const requested = () => sent.resolve();
+  inspectPath.mockImplementationOnce(async (path) => {
+    await pending.promise;
+    return describeOpenFile(path);
+  });
+  notification.mockImplementation(() => refusal.resolve());
+  transportMock.on('new', requested);
+  try {
+    store.dispatch(openFile(permittedPath(directory)));
+    store.dispatch(openFile(permittedPath(invalid)));
+    await refusal.promise;
+    const early = [...transportMock.emit.mock.calls];
+    pending.resolve();
+    await sent.promise;
+    expect(early).toEqual([]);
+    expect(transportMock.emit.mock.calls).toEqual([['new', {cwd: directory, profile: undefined}]]);
+  } finally {
+    pending.resolve();
+    transportMock.off('new', requested);
+  }
+});
+
+test.serial('two overlapping refusals still request one conditional recovery', async () => {
+  const store = await createOpenStore();
+  const {openFile} = await import('../../lib/actions/ui');
+  const both = Promise.withResolvers<void>();
+  notification.mockImplementation(() => {
+    if (notification.mock.calls.length === 2) both.resolve();
+  });
+  store.dispatch(openFile(permittedPath(invalid)));
+  store.dispatch(openFile(permittedPath(invalid)));
+  await both.promise;
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
+});
+
+test.serial('rejected inspection recovers an idle window without exposing the path', async () => {
+  inspectPath.mockImplementationOnce(async () => {
+    throw new Error(file);
+  });
+  await openThroughStore(file);
+  expect(notification.mock.calls).toEqual([['Unable to open path', 'The path could not be inspected.']]);
+  expect(transportMock.emit.mock.calls).toEqual([['ensure session']]);
 });

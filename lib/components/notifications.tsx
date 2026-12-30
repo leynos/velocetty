@@ -1,4 +1,5 @@
 /** @file Renders the transient notifications container. */
+import {transport} from '../transport';
 import type React from 'react';
 import {forwardRef} from 'react';
 
@@ -7,6 +8,12 @@ import {decorate} from '../utils/plugins';
 
 import Notification_ from './notification';
 import * as styles from './notifications.module.css';
+
+import {NotificationLink, activateWebLink} from './notification-link';
+
+const openWebLink = (url: string) => {
+  transport.emit('open external', {url});
+};
 
 const Notification = decorate(Notification_, 'Notification');
 
@@ -51,17 +58,7 @@ const Notifications = forwardRef(function Notifications(
           {props.messageURL ? (
             <>
               {props.messageText} (
-              <a
-                style={{color: '#fff'}}
-                onClick={(ev) => {
-                  void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
-                  ev.preventDefault();
-                }}
-                href={props.messageURL}
-              >
-                more
-              </a>
-              )
+              <NotificationLink href={props.messageURL} open={openWebLink} />)
             </>
           ) : null}
         </Notification>
@@ -80,10 +77,7 @@ const Notifications = forwardRef(function Notifications(
           {props.updateNote && ` ${props.updateNote.trim().replace(/\.$/, '')}`} (
           <a
             style={{color: '#000'}}
-            onClick={(ev) => {
-              void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
-              ev.preventDefault();
-            }}
+            onClick={activateWebLink(openWebLink)}
             href={`https://github.com/vercel/hyper/releases/tag/${props.updateVersion}`}
           >
             notes
@@ -108,10 +102,7 @@ const Notifications = forwardRef(function Notifications(
                 textDecoration: 'underline',
                 fontWeight: 'bold'
               }}
-              onClick={(ev) => {
-                void globalThis.require('electron').shell.openExternal(ev.currentTarget.href);
-                ev.preventDefault();
-              }}
+              onClick={activateWebLink(openWebLink)}
               href={props.updateReleaseUrl!}
             >
               Download

@@ -34,8 +34,6 @@ export const UI_WINDOW_UNMAXIMIZE = 'UI_WINDOW_UNMAXIMIZE';
 export const UI_WINDOW_GEOMETRY_CHANGED = 'UI_WINDOW_GEOMETRY_CHANGED';
 /** Action type constant for opening a file. */
 export const UI_OPEN_FILE = 'UI_OPEN_FILE';
-/** Action type constant for opening an SSH URL. */
-export const UI_OPEN_SSH_URL = 'UI_OPEN_SSH_URL';
 /** Action type constant for opening the hamburger menu. */
 export const UI_OPEN_HAMBURGER_MENU = 'UI_OPEN_HAMBURGER_MENU';
 /** Action type constant for minimizing the window. */
@@ -134,11 +132,6 @@ export interface UIOpenFileAction {
   readonly type: typeof UI_OPEN_FILE;
 }
 
-/** Action contract for opening an SSH URL. */
-export interface UIOpenSshUrlAction {
-  readonly type: typeof UI_OPEN_SSH_URL;
-}
-
 /** Action contract for opening the hamburger menu. */
 export interface UIOpenHamburgerMenuAction {
   readonly type: typeof UI_OPEN_HAMBURGER_MENU;
@@ -197,7 +190,6 @@ export type UIActions =
   | UIWindowUnmaximizeAction
   | UIWindowGeometryChangedAction
   | UIOpenFileAction
-  | UIOpenSshUrlAction
   | UIOpenHamburgerMenuAction
   | UIWindowMinimizeAction
   | UIWindowCloseAction

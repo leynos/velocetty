@@ -7,7 +7,7 @@
  * renderer can read a snapshot from first paint.
  */
 
-import {ipcMain} from 'electron';
+import type {IpcMain} from 'electron';
 import {z} from 'zod';
 
 import {isJsonValue, isString} from '../utils/runtime-guards';
@@ -17,7 +17,7 @@ import type {SettingsService} from './settings-service';
 import type {CoreSettingKey} from '@shared/settings/core-keys';
 import type {SettingTarget, SettingsWriteOutcome} from '@shared/settings/protocol';
 import type {JsonValue} from '@shared/types/json';
-import type {IpcMainWithCommands} from '@shared/types/common';
+import {rendererRequests, type RendererDocumentOwner} from '../renderer-requests';
 
 const keySchema = z.custom<CoreSettingKey>((value) => isString(value) && isWritableSettingKey(value));
 const targetSchema = z.object({scope: z.literal('core'), key: keySchema});
@@ -33,14 +33,18 @@ const invalidRequest = (detail: string): SettingsWriteOutcome => ({
  * Registers the settings IPC handlers.
  *
  * @param service - The main-process settings authority.
+ * @param ipc - The main-process IPC handle supplied by the composition root.
+ * @param ownsDocument - The composition's registered-document ownership port.
  *
  * @example
- * registerSettingsIpcHandlers(createSettingsService(dependencies));
+ * registerSettingsIpcHandlers(service, ipcMain, ownsDocument);
  */
-export const registerSettingsIpcHandlers = (service: SettingsService): void => {
-  // SAFETY: Electron's `ipcMain.handle` is the implementation behind this
-  // interface; the cast only applies the shared command contract to it.
-  const typedIpcMain = ipcMain as IpcMainWithCommands;
+export const registerSettingsIpcHandlers = (
+  service: SettingsService,
+  ipc: Pick<IpcMain, 'handle'>,
+  ownsDocument: RendererDocumentOwner
+): void => {
+  const typedIpcMain = rendererRequests(ipc, ownsDocument);
 
   typedIpcMain.handle('settings:getSnapshot', () => service.readSnapshot());
 

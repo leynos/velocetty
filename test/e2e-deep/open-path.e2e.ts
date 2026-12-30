@@ -25,8 +25,9 @@ async function sessions(home: string) {
 
 async function openPath(app: ElectronApplication, home: string, target: string) {
   const before = await sessions(home);
-  await app.evaluate(({BrowserWindow}, value) => {
-    BrowserWindow.getAllWindows()[0].rpc.emit('open file', {path: value});
+  await app.evaluate(({app}, value) => {
+    // SAFETY: the synthetic OS event only needs its acknowledgement method.
+    app.emit('open-file', {preventDefault() {}} as Electron.Event, value);
   }, target);
   const added = async () => {
     const current = await sessions(home);
@@ -111,8 +112,9 @@ test('opening an executable runs it in the new terminal session', async () => {
       const page = await app.firstWindow();
       await waitForRendererReady(page, 15_000);
       const before = await app.evaluate(({BrowserWindow}) => [...BrowserWindow.getAllWindows()[0].sessions.keys()]);
-      await app.evaluate(({BrowserWindow}, target) => {
-        BrowserWindow.getAllWindows()[0].rpc.emit('open file', {path: target});
+      await app.evaluate(({app}, target) => {
+        // SAFETY: the synthetic OS event only needs its acknowledgement method.
+        app.emit('open-file', {preventDefault() {}} as Electron.Event, target);
       }, executable);
       await expect
         .poll(() =>

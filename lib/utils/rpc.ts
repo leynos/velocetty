@@ -3,9 +3,10 @@
  * Manages event subscription lifecycle and emits typed commands for the
  * renderer process.
  */
-import {EventEmitter} from 'node:events';
+import {EventEmitter} from 'events/';
 
-import type {IpcRendererEvent} from 'electron';
+import {windowPort} from '../transport/window-bridge';
+type IpcRendererEvent = Electron.IpcRendererEvent;
 import type {MainEvents, RendererEvents, TypedEmitter} from '@shared/types/common';
 
 /**
@@ -50,15 +51,7 @@ const globalRpcWindowState: RpcWindowState = runtimeGlobal.window ?? {};
 const defaultDeferReadyRegistration = (callback: () => void) => {
   setTimeout(callback, 0);
 };
-const isRuntimeRequire = (candidate: unknown): candidate is NodeJS.Require => typeof candidate === 'function';
-const resolveIpcRenderer = (): RpcClientIpc => {
-  const rendererRequire = runtimeGlobal.window?.require;
-  if (!isRuntimeRequire(rendererRequire)) {
-    throw new TypeError('Electron ipcRenderer is unavailable');
-  }
-
-  return rendererRequire('electron').ipcRenderer;
-};
+const resolveIpcRenderer = (): RpcClientIpc => windowPort;
 
 /** Renderer-side RPC client that forwards typed events over IPC. */
 export default class Client {
@@ -67,6 +60,19 @@ export default class Client {
   ipc: RpcClientIpc;
   id!: string;
   private initListener?: InitListener;
+  private pendingReady = false;
+
+  // A browser decorator may still be importing when main finishes startup.
+  private announceReady() {
+    this.pendingReady = !this.rawEmitter.emit('ready');
+  }
+
+  private replayReady(event: keyof RendererEvents) {
+    if (event !== 'ready' || !this.pendingReady) return;
+    this.pendingReady = false;
+    // Let bootstrap finish subscribing to session events before requesting init.
+    queueMicrotask(() => this.announceReady());
+  }
 
   constructor(options: ClientOptions = {}) {
     const {
@@ -87,7 +93,7 @@ export default class Client {
         }
         this.id = cachedRpcId;
         this.ipc.on(this.id, this.ipcListener);
-        this.rawEmitter.emit('ready');
+        this.announceReady();
       });
     } else {
       this.initListener = (_ev: IpcRendererEvent, uid: string, _profileName: string) => {
@@ -99,7 +105,7 @@ export default class Client {
         // window.profileName = profileName;
         this.id = uid;
         this.ipc.on(uid, this.ipcListener);
-        this.rawEmitter.emit('ready');
+        this.announceReady();
       };
       this.ipc.on('init', this.initListener);
     }
@@ -129,6 +135,7 @@ export default class Client {
 
   on = <U extends keyof RendererEvents>(ev: U, fn: (arg0: RendererEvents[U]) => void) => {
     this.emitter.on(ev, fn);
+    this.replayReady(ev);
     return this;
   };
 
@@ -138,6 +145,7 @@ export default class Client {
 
   once = <U extends keyof RendererEvents>(ev: U, fn: (arg0: RendererEvents[U]) => void) => {
     this.emitter.once(ev, fn);
+    this.replayReady(ev);
     return this;
   };
 

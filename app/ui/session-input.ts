@@ -23,7 +23,8 @@ export function insertDroppedPath(
     ports.report(literal.reason, literal.shell);
     return false;
   }
-  session.write(literal.text);
+  // Keep submission in the same write so a refusal cannot submit a previous command.
+  session.write(mode === 'executable' ? `${literal.text}\n` : literal.text);
   return true;
 }
 

@@ -1,9 +1,6 @@
 /** @file Shared process, IPC, and typed event contracts used across packages. */
-import type {ExecFileOptions, ExecOptions} from 'node:child_process';
 
 import type {IpcMain, IpcRenderer} from 'electron';
-
-import type parseUrl from 'parse-url';
 
 import type {ClipboardIpcCommands} from './clipboard';
 import type {CommandDefinition, CommandId} from './commands';
@@ -60,8 +57,6 @@ export type sessionExtraOptions = {
   isNewGroup?: boolean;
   rows?: number;
   cols?: number;
-  shell?: string;
-  shellArgs?: string[];
   profile?: ProfileId;
 };
 
@@ -109,6 +104,7 @@ export type MainEvents = {
   init: null;
   maximize: never;
   minimize: never;
+  'ensure session': never;
   new: sessionExtraOptions;
   'open context menu': string;
   'open external': {url: string};
@@ -125,7 +121,6 @@ export type RendererEvents = {
   ready: never;
   'add notification': {text: string; url: string | null; dismissable: boolean};
   'update available': {releaseNotes: string; releaseName: string; releaseUrl: string; canInstall: boolean};
-  'open ssh': ReturnType<typeof parseUrl>;
   'open file': {path: string};
   'move jump req': number | 'last';
   'reset fontSize req': never;
@@ -195,16 +190,7 @@ type OptionalPromise<T> = T | Promise<T>;
 /** IPC command signatures available over Electron invoke handlers. */
 export type IpcCommands = SettingsIpcCommands &
   ClipboardIpcCommands & {
-    'child_process.exec': (command: string, options: ExecOptions) => {stdout: string | Buffer; stderr: string | Buffer};
-    'child_process.execFile': (
-      file: string,
-      args: string[],
-      options: ExecFileOptions
-    ) => {
-      stdout: string | Buffer;
-      stderr: string | Buffer;
-    };
-    getLoadedPluginVersions: () => {name: string; version: string}[];
+    getLoadedPluginVersions: () => {name: string; version?: string | undefined}[];
     getPaths: () => {plugins: string[]; localPlugins: string[]};
     getBasePaths: () => {path: string; localPath: string};
     getDeprecatedConfig: () => Record<string, {css: string[]}>;

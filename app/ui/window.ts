@@ -1,75 +1,42 @@
-/** @file Creates and manages the main application window. */
+/** @file Connect the terminal window to RPC, session launch and queued open requests. */
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
-import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
-import {v4 as uuidv4} from 'uuid';
+
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asSessionId} from '../utils/shared-ids';
 import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
 import type {E2EMarkerSink} from '../config/e2e-marker-sink';
 import {icon} from '../config/paths';
+import {createWindowOptions} from './window-options';
 import fetchNotifications from '../notifications';
 import notify from '../notify';
+import {windowWarning} from '../renderer-warning';
 import createRPC from '../rpc';
+import type {RendererDocumentOwner} from '../renderer-requests';
+import type {OpenPermissionStore} from '../open-permissions';
 import type Session from '../session';
 import {SessionOutputRouter} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
+import {registerWindowGeometry, windowLifecycle} from './window-events';
 import {registerWindowDrops} from './window-drops';
+import type {DesktopWindowOpenBinding} from '../desktop-opens';
+import type {DesktopSshLaunchPortFactory} from '../desktop-ssh-launch';
+import {bindWindowActivation, prepareWindowRuntime, type WindowCreationPorts} from './window-activation';
+import type {WindowLaunchFailureFactory} from '../launch-failure';
+import {createTerminalWindow} from './terminal-window';
 import {registerWindowSessions} from './window-sessions';
 import {windowSessionPorts} from './window-session-ports';
 import contextMenuTemplate from './contextmenu';
 
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
-
-/** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
-function createWindowOptions(
-  cfg: configOptions,
-  options: BrowserWindowConstructorOptions
-): BrowserWindowConstructorOptions {
-  return {
-    minWidth: 370,
-    minHeight: 190,
-    backgroundColor: toElectronBackgroundColor(cfg.backgroundColor || '#000'),
-    titleBarStyle: 'hiddenInset',
-    title: 'Hyper.app',
-    // we want to go frameless on Windows and Linux
-    frame: process.platform === 'darwin',
-    transparent: process.platform === 'darwin',
-    icon,
-    show: Boolean(process.env.HYPER_DEBUG || process.env.HYPERTERM_DEBUG || isDev),
-    acceptFirstMouse: true,
-    webPreferences: {
-      nodeIntegration: true,
-      navigateOnDragDrop: true,
-      contextIsolation: false
-    },
-    ...options
-  };
-}
-
-/** Example: bind the title bar controls once when the window opens. */
-function registerWindowControls(rpc: ReturnType<typeof createRPC>, window: BrowserWindow) {
-  rpc.on('unmaximize', () => {
-    window.unmaximize();
-  });
-  rpc.on('maximize', () => {
-    window.maximize();
-  });
-  rpc.on('minimize', () => {
-    window.minimize();
-  });
-  rpc.on('close', () => {
-    window.close();
-  });
-}
 
 /** Installs a window's ordered output transport. Example: createOutputRouter(rpc, dependencies). */
 function createOutputRouter(
@@ -86,54 +53,31 @@ function createOutputRouter(
   return router;
 }
 
-/**
- * Creates a window and the RPC server that serves it.
- *
- * @param options_ - The window constructor options the caller chose.
- * @param cfg - The decorated configuration for the window's profile.
- * @param execCommand - The dispatcher the window and its menus send commands to.
- * @param markerSink - Receives the renderer markers; it discards them outside
- *   the lane and writes them when the lane started this process.
- * @param outputDependencies - The output services supplied by the process root.
- *   Keep these named services separate from options_ because the window options
- *   are passed to Electron and plugins. Only the router needs diagnostics.
- * @param fn - Runs once the window exists, before it is returned.
- * @param profileName - The profile whose configuration the window uses.
- * @returns The window, ready to load its page.
- *
- * @example
- * ```ts
- * newWindow({width, height}, cfg, execCommand, silentMarkerSink, {diagnostics});
- * ```
- */
-export function newWindow(
-  options_: BrowserWindowConstructorOptions,
-  cfg: configOptions,
+/** Connects a window's RPC controls and native lifecycle events to their owners. */
+function registerWindowEvents(
+  window: BrowserWindow,
+  rpc: ReturnType<typeof createRPC>,
   execCommand: CommandDispatcher,
-  markerSink: E2EMarkerSink,
-  outputDependencies: WindowOutputDependencies,
-  fn?: (win: BrowserWindow) => void,
-  profileName: string = getDefaultProfile()
-): BrowserWindow {
-  const classOpts = Object.assign({uid: uuidv4()});
-  app.plugins.decorateWindowClass(classOpts);
+  outputRouter: SessionOutputRouter
+): void {
+  registerWindowGeometry(window, rpc);
+  rpc.on('open external', ({url}) => void shell.openExternal(url));
+  rpc.on('open context menu', (selection) => {
+    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
+  });
+  rpc.on('open hamburger menu', ({x, y}) => {
+    Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
+  });
 
-  const window = new BrowserWindow(app.plugins.getDecoratedBrowserOptions(createWindowOptions(cfg, options_)));
+  window.on('closed', () => outputRouter.closeAll());
+  rpc.on('close', () => window.close());
+  rpc.on('command', (command) => {
+    const focusedWindow = BrowserWindow.getFocusedWindow();
+    execCommand(asCommandId(command), focusedWindow!);
+  });
+}
 
-  window.profileName = profileName;
-
-  // Enable remote module on this window
-  remoteEnable(window.webContents);
-
-  window.uid = classOpts.uid;
-
-  app.plugins.onWindowClass(window);
-  window.uid = classOpts.uid;
-
-  const rpc = createRPC(window, markerSink);
-  const sessions = new Map<string, Session>();
-  const outputRouter = createOutputRouter(rpc, outputDependencies);
-
+function subscribeToProfile(window: BrowserWindow, profileName: string, cfg: configOptions) {
   const updateBackgroundColor = () => {
     const cfg_ = app.plugins.getDecoratedConfig(profileName);
     window.setBackgroundColor(toElectronBackgroundColor(cfg_.backgroundColor || '#000'));
@@ -157,77 +101,135 @@ export function newWindow(
     cfg = cfg_;
   });
 
-  rpc.on('init', () => {
-    window.show();
-    updateBackgroundColor();
+  return {configuration: () => cfg, updateBackgroundColor, cfgUnsubscribe};
+}
 
-    // If no callback is passed to createWindow,
-    // a new session will be created by default.
-    if (!fn) {
-      fn = (win: BrowserWindow) => {
-        win.rpc.emit('termgroup add req', {});
-      };
-    }
+type WindowServices = {
+  execCommand: CommandDispatcher;
+  markerSink: E2EMarkerSink;
+  outputDependencies: WindowOutputDependencies;
+  ownsDocument: RendererDocumentOwner;
+  permissions: OpenPermissionStore<BrowserWindow['webContents']>;
+  opens: DesktopWindowOpenBinding;
+  createSshLaunchPort: DesktopSshLaunchPortFactory;
+  createLaunchFailureReporter: WindowLaunchFailureFactory;
+  sessionRuntime: Readonly<{argv: readonly string[]; platform: NodeJS.Platform}>;
+};
 
-    // app.windowCallback is the createWindow callback
-    // that can be set before the 'ready' app event
-    // and createWindow definition. It's executed in place of
-    // the callback passed as parameter, and deleted right after.
-    (app.windowCallback || fn)(window);
-    app.windowCallback = undefined;
-    fetchNotifications(window);
-    // auto updates
-    if (isDev) {
-      console.log('ignoring auto updates during dev');
-    } else {
-      updater(window);
-    }
+type WindowRequest = {
+  bounds: BrowserWindowConstructorOptions;
+  cfg: configOptions;
+  services: WindowServices;
+  runtime: WindowCreationPorts;
+  initial: ((window: BrowserWindow) => void) | undefined;
+  profileName?: string;
+};
+
+/**
+ * Create an isolated terminal window. Keep main-process services separate from
+ * the options passed through plug-ins to the Electron constructor.
+ * Example: newWindow({bounds, cfg, services, runtime, profileName: 'default'}).
+ */
+export function newWindow({
+  bounds: options_,
+  cfg,
+  services,
+  runtime,
+  initial: fn,
+  profileName = getDefaultProfile()
+}: WindowRequest): BrowserWindow {
+  const {sessionRuntime, opens, createSshLaunchPort, createLaunchFailureReporter} = services;
+  const window = createDecoratedWindow({
+    cfg,
+    bounds: options_,
+    runtime,
+    platform: sessionRuntime.platform,
+    profileName
   });
+  const rpc = createRPC(window, services.markerSink, services.ownsDocument);
+  const sessions = new Map<string, Session>();
+  const outputRouter = createOutputRouter(rpc, services.outputDependencies);
 
-  registerWindowSessions({
+  const {configuration, updateBackgroundColor, cfgUnsubscribe} = subscribeToProfile(window, profileName, cfg);
+  const sessionFactory = registerWindowSessions({
     rpc,
     sessions,
     outputRouter,
     profileName,
-    configuration: () => cfg,
-    ports: windowSessionPorts()
+    configuration,
+    warn: windowWarning(window.webContents.id),
+    ports: windowSessionPorts(window.webContents, services.permissions, sessionRuntime)
   });
 
-  registerWindowControls(rpc, window);
-  rpc.on('open external', ({url}) => {
-    void shell.openExternal(url);
+  bindWindowActivation({
+    window,
+    rpc,
+    activation: {
+      launch: {opens, createLaunchFailureReporter, createSshLaunchPort},
+      sessions: {
+        sessionRuntime,
+        readLiveSessionCount: () => sessions.size,
+        startLocalSession: sessionFactory.startLocalSession,
+        createSessionOptions: sessionFactory.mintSessionOptions,
+        createSession: sessionFactory.createSession,
+        attachSession: sessionFactory.attachSession
+      },
+      callbacks: {initial: fn, defaultSession: (win) => win.rpc.emit('termgroup add req', {})},
+      lifecycle: windowLifecycle(window, {updateBackgroundColor, fetchNotifications, updater, isDev})
+    }
   });
-  rpc.on('open context menu', (selection) => {
-    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
-  });
-  rpc.on('open hamburger menu', ({x, y}) => {
-    Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
-  });
-  // Same deal as above, grabbing the window titlebar when the window
-  // is maximized on Windows results in unmaximize, without hitting any
-  // app buttons
-  const onGeometryChange = () => rpc.emit('windowGeometry change', {isMaximized: window.isMaximized()});
-  window.on('closed', () => outputRouter.closeAll());
-  window.on('maximize', onGeometryChange);
-  window.on('unmaximize', onGeometryChange);
-  window.on('minimize', onGeometryChange);
-  window.on('restore', onGeometryChange);
 
-  window.on('move', () => {
-    const position = window.getPosition();
-    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
-  });
-  rpc.on('command', (command) => {
-    const focusedWindow = BrowserWindow.getFocusedWindow();
-    execCommand(asCommandId(command), focusedWindow!);
-  });
-  // pass on the full screen events from the window to react
-  rpc.win.on('enter-full-screen', () => {
-    rpc.emit('enter full screen');
-  });
-  rpc.win.on('leave-full-screen', () => {
-    rpc.emit('leave full screen');
-  });
+  registerWindowEvents(window, rpc, services.execCommand, outputRouter);
+  registerWindowDrops(window.webContents, rpc, sessionRuntime.platform, (warning) =>
+    console.warn('[Window] Refused dropped link', warning)
+  );
+
+  bindWindowLifetime({window, rpc, sessions, outputRouter, updateBackgroundColor, cfgUnsubscribe});
+  return window;
+}
+
+/** Apply host isolation after plug-ins decorate the native window options. */
+function createDecoratedWindow({
+  cfg,
+  bounds,
+  runtime,
+  platform,
+  profileName
+}: Pick<WindowRequest, 'cfg' | 'bounds' | 'runtime'> & {platform: NodeJS.Platform; profileName: string}) {
+  const {debug, windowId} = prepareWindowRuntime(runtime);
+  const classOpts = {uid: windowId};
+  app.plugins.decorateWindowClass(classOpts);
+
+  const options = createWindowOptions(cfg, bounds, {platform, debug, isDev, icon});
+  const decorated = app.plugins.getDecoratedBrowserOptions(options);
+  const window = createTerminalWindow(BrowserWindow, decorated, app.getAppPath());
+
+  window.profileName = profileName;
+
+  window.uid = classOpts.uid;
+
+  app.plugins.onWindowClass(window);
+  window.uid = classOpts.uid;
+
+  return window;
+}
+
+type WindowLifetime = Pick<ReturnType<typeof subscribeToProfile>, 'updateBackgroundColor' | 'cfgUnsubscribe'> & {
+  window: BrowserWindow;
+  rpc: ReturnType<typeof createRPC>;
+  sessions: Map<string, Session>;
+  outputRouter: SessionOutputRouter;
+};
+
+/** Example: navigating a second time releases the previous document's PTYs before the new renderer starts. */
+function bindWindowLifetime({
+  window,
+  rpc,
+  sessions,
+  outputRouter,
+  updateBackgroundColor,
+  cfgUnsubscribe
+}: WindowLifetime) {
   const deleteSessions = () => {
     outputRouter.closeAll();
     sessions.forEach((session, key) => {
@@ -236,18 +238,12 @@ export function newWindow(
       sessions.delete(key);
     });
   };
-  // we reset the rpc channel only upon
-  // subsequent refreshes (ie: F5)
-  let i = 0;
+  // The initial navigation belongs to the sessions just registered.
+  let hasNavigated = false;
   window.webContents.on('did-navigate', () => {
-    if (i++) {
-      deleteSessions();
-    }
+    if (hasNavigated) deleteSessions();
+    hasNavigated = true;
   });
-
-  registerWindowDrops(window.webContents, rpc, process.platform, (warning) =>
-    console.warn('[Window] Refused dropped link', warning)
-  );
 
   // expose internals to extension authors
   window.rpc = rpc;
@@ -260,23 +256,12 @@ export function newWindow(
   // load plugins
   load();
 
-  const pluginsUnsubscribe = app.plugins.subscribe((err: any) => {
+  const pluginsUnsubscribe = app.plugins.subscribe((err: unknown) => {
     if (!err) {
       load();
       window.webContents.send('plugins change');
       updateBackgroundColor();
     }
-  });
-
-  // Keep track of focus time of every window, to figure out
-  // which one of the existing window is the last focused.
-  // Works nicely even if a window is closed and removed.
-  const updateFocusTime = () => {
-    window.focusTime = process.uptime();
-  };
-
-  window.on('focus', () => {
-    updateFocusTime();
   });
 
   // the window can be closed by the browser process itself
@@ -287,9 +272,4 @@ export function newWindow(
     cfgUnsubscribe();
     pluginsUnsubscribe();
   };
-  // Ensure focusTime is set on window open. The focus event doesn't
-  // fire from the dock (see bug #583)
-  updateFocusTime();
-
-  return window;
 }

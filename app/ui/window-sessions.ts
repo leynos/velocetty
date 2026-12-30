@@ -2,10 +2,16 @@
  * @file Register one window's session RPC handlers and own the session registry.
  *
  * window.ts supplies the registry and the adapters from window-session-ports.ts.
- * Session creation uses the decorated identifier consistently for output,
- * renderer events and cleanup. Session input follows the same registry.
+ * The returned factory is shared by local sessions and the main-process SSH
+ * launch adapter; both paths announce and clean up the same decorated session.
+ * Session input follows the same registry.
  */
-import type {MainEvents, ProfileId, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
+import {createSessionWithDirectoryGrant} from './session-directory-grant';
+import {resolveSessionOptions, type SessionOptions} from './window-session-options';
+import {registerLocalSessions} from './window-events';
+import type {SshLaunch} from '../openssh-adapter';
+import type {MainEvents, RendererEvents, SessionId, sessionExtraOptions} from '@shared/types/common';
+import {warnRenderer, type RendererWarning} from '../renderer-warning';
 import type {configOptions} from '@shared/types/config';
 import {createSessionInputHandler, type SessionInputPorts} from './session-input';
 import {InvalidSessionExtraOptionsError, parseSessionExtraOptions} from './session-options';
@@ -18,7 +24,7 @@ import {
   type PreservedDirectoryPorts
 } from '../utils/session-working-directory';
 
-type SessionEvents = 'new' | 'exit' | 'resize' | 'data' | 'info renderer';
+type SessionEvents = 'ensure session' | 'new' | 'exit' | 'resize' | 'data' | 'info renderer';
 type SessionReplies = 'session add' | 'session exit' | 'add notification';
 export type SessionRpc = {
   on<K extends SessionEvents>(event: K, handler: (value: MainEvents[K]) => void): void;
@@ -33,9 +39,11 @@ type WindowPty = DropSession & {
   resize(size: {cols: number; rows: number}): void;
 };
 
-type SessionOptions = sessionExtraOptions & {uid: SessionId; profile: ProfileId};
 export type SessionPorts<S extends WindowPty> = {
   nextId(): string;
+  takeDirectory(path: string): boolean;
+  restoreDirectory(path: string): void;
+  hasProfile(name: string): boolean;
   profileConfig(profile: string): Pick<configOptions, 'workingDirectory' | 'shell' | 'shellArgs'>;
   decorate(options: SessionOptions): SessionOptions;
   create(options: SessionOptions): S;
@@ -49,6 +57,7 @@ export type SessionPorts<S extends WindowPty> = {
 };
 
 type WindowSessions<S extends WindowPty> = {
+  warn?: RendererWarning;
   rpc: SessionRpc;
   sessions: Map<string, S>;
   outputRouter: {attach(uid: string, session: S): void};
@@ -57,12 +66,22 @@ type WindowSessions<S extends WindowPty> = {
   ports: SessionPorts<S>;
 };
 
-function sessionOptions<S extends WindowPty>(
-  {sessions, profileName, configuration, ports}: WindowSessions<S>,
+function requestedProfile<S extends WindowPty>(
+  {profileName, ports, warn = warnRenderer}: WindowSessions<S>,
   options: sessionExtraOptions
-): SessionOptions {
-  const uid = asSessionId(ports.nextId());
+) {
   const profile = asProfileId(options.profile || profileName);
+  if (profile !== profileName && !ports.hasProfile(profile)) {
+    warn('window:event', 'unknown-profile');
+    throw new InvalidSessionExtraOptionsError('Unknown terminal profile');
+  }
+  return profile;
+}
+
+function sessionOptions<S extends WindowPty>(window: WindowSessions<S>, options: sessionExtraOptions): SessionOptions {
+  const {sessions, configuration, ports} = window;
+  const uid = asSessionId(ports.nextId());
+  const profile = requestedProfile(window, options);
   const active = options.activeUid ? sessions.get(options.activeUid) : undefined;
   const cwd = preservedWorkingDirectory({preserveCWD: configuration().preserveCWD, active, profile}, ports.directories);
   const {workingDirectory, shell, shellArgs} = ports.profileConfig(profile);
@@ -75,37 +94,54 @@ function sessionOptions<S extends WindowPty>(
     },
     ports.paths
   );
-  return ports.decorate({
-    cwd: cwd || fallback,
-    splitDirection: undefined,
-    shell,
-    shellArgs: [...shellArgs],
-    ...options,
-    profile,
-    uid
-  });
+  return ports.decorate(resolveSessionOptions(options, {cwd: cwd || fallback, shell, shellArgs, profile, uid}));
 }
 
-function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
-  const {sessions, ports, rpc, outputRouter} = window;
+function requestedSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
+  const {sessions} = window;
   // Correlation belongs to the renderer request, outside decorated PTY options.
   const {requestId, ...launch} = parseSessionExtraOptions(request);
   const options = sessionOptions(window, launch);
   const {uid} = options;
   if (sessions.has(uid)) throw new InvalidSessionExtraOptionsError('Session identifier is already in use.');
-  const session = ports.create(options);
-  sessions.set(uid, session);
-  outputRouter.attach(uid, session);
-  const added = {
+  return {options, directory: launch.cwd, requestId};
+}
+
+function addSession<S extends WindowPty>(window: WindowSessions<S>, request: sessionExtraOptions) {
+  const launch = requestedSession(window, request);
+  const session = createSessionWithDirectoryGrant(
+    window.ports,
+    launch.options,
+    launch.directory,
+    window.warn ?? warnRenderer
+  );
+  announceSession(window, session, launch);
+  return session;
+}
+
+function sessionDetails(options: SessionOptions, session: WindowPty) {
+  return {
     rows: options.rows,
     cols: options.cols,
-    uid,
+    uid: options.uid,
     splitDirection: options.splitDirection,
     shell: session.shell,
     pid: session.pty?.pid ?? null,
     activeUid: options.activeUid || undefined,
     profile: options.profile
   };
+}
+
+function announceSession<S extends WindowPty>(
+  window: WindowSessions<S>,
+  session: S,
+  {options, requestId}: ReturnType<typeof requestedSession>
+) {
+  const {sessions, ports, rpc, outputRouter} = window;
+  const {uid} = options;
+  sessions.set(uid, session);
+  outputRouter.attach(uid, session);
+  const added = sessionDetails(options, session);
   rpc.emit('session add', requestId ? {...added, requestId} : added);
   session.on('exit', () => {
     rpc.emit('session exit', {uid});
@@ -117,20 +153,21 @@ function addSession<S extends WindowPty>(window: WindowSessions<S>, request: ses
 /** Read the latest configuration per request. Example: registerWindowSessions({...window, configuration: () => cfg}). */
 export function registerWindowSessions<S extends WindowPty>(window: WindowSessions<S>) {
   const {rpc, sessions, ports} = window;
-  rpc.on('new', (request) => {
-    try {
-      addSession(window, request);
-    } catch (error) {
-      if (!(error instanceof InvalidSessionExtraOptionsError)) throw error;
-      rpc.emit('add notification', {
-        text: `Unable to create session: ${error.message}`,
-        url: '',
-        dismissable: true
-      });
-    }
+  const start = registerLocalSessions(rpc, (request) => addSession(window, request));
+  // Registration is synchronous. Earlier requests already own a PTY even
+  // while their session add replies are still in transit to this renderer.
+  rpc.on('ensure session', () => {
+    if (sessions.size === 0) start({});
   });
   rpc.on('exit', ({uid}) => sessions.get(uid)?.exit());
   rpc.on('resize', ({uid, cols, rows}) => sessions.get(uid)?.resize({cols, rows}));
   rpc.on('data', createSessionInputHandler({sessions, ...ports.input}));
   rpc.on('info renderer', ports.rendererInfo);
+  return {
+    startLocalSession: () => start({}),
+    mintSessionOptions: () => requestedSession(window, {}).options,
+    createSession: (options: SessionOptions & SshLaunch) => ports.create(options),
+    attachSession: (session: S, options: SessionOptions & SshLaunch) =>
+      announceSession(window, session, {options, directory: undefined, requestId: undefined})
+  };
 }

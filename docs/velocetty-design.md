@@ -83,12 +83,9 @@ to a
 
 &nbsp; Canvas renderer when needed.[^techspec]
 
-- The current plugin system is full-trust and decorates UI and behaviour via
-
-&nbsp; 40+ hooks, including keymap and tab decoration hooks; error handling
-relies
-
-&nbsp; on try/catch isolation rather than sandboxing.[^techspec]
+- Main-process plugins retain full trust. Browser decorators run in the
+  sandbox. See the [restricted renderer bridge](renderer-bridge.md) for the
+  migration from Node-based UI hooks.
 
 - Configuration is file-based, validated via a schema, and supports hot reload;
 
@@ -187,18 +184,22 @@ The current system can be summarized as:
 `app/ui/window-sessions.ts` binds each window's session RPC events to its
 session registry and passes input to `app/ui/session-input.ts`.
 
-- Renderer (`lib/`): React UI components, Redux store/reducers/actions, xterm.js
+- Renderer (`lib/`): a sandboxed, context-isolated React renderer with Redux
+  store/reducers/actions, xterm.js terminal instances, and a command registry
+  used by keymaps and menus. It has no Node integration or `@electron/remote`.
+  The preload exposes only the named `window.velocetty` API through
+  `contextBridge`; see [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 
-&nbsp; terminal instances, and a command registry used by
-keymaps/menus.[^techspec]
-
-- Transport: typed RPC over Electron IPC (`app/rpc.ts`,
-  `lib/utils/rpc.ts`).[^techspec]
+- Transport: typed requests cross the preload boundary. The named bridge
+  contract is defined in `shared/src/ipc/bridge.ts`, implemented by
+  `preload/bridge.ts`, exposed by `preload/index.ts`, and handled by the main
+  process over Electron IPC.[^techspec]
 
 - Config: file-based JSON with schema validation and hot reload
   (`app/config/`).[^techspec]
 
-- Plugins: full-trust, loaded from the config directory, supporting 40+ hooks,
+- Plugins load from the config directory. The browser entry runs in the
+  sandbox and supports UI hooks,
 
 &nbsp; including `decorateKeymaps`, `decorateTabs`, `decorateTab`, and Redux
 
@@ -2014,9 +2015,10 @@ to that same contract without changing the frontend-facing service layer.
 Current Electron transport work provides a functional command/event façade, but
 the architecture is not yet fully host-agnostic:
 
-- `window.rpc` remains available for legacy renderer consumers
-  outside the command layer, so the migration map should treat those consumers
-  as follow-up work.
+- The renderer no longer exposes `window.rpc`. The preload exposes named
+  capabilities on `window.velocetty` through Electron's `contextBridge`. See the
+  [renderer bridge](renderer-bridge.md) and
+  [ADR 015](adrs/adr-0015-restricted-renderer-bridge.md).
 - Renderer bootstrap still uses the Electron transport directly;
   a host selection seam should be introduced once transport composition is
   stabilized.

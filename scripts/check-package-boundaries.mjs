@@ -3,9 +3,12 @@
 import {readdirSync, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import {extractDynamicImportSpecifier} from './dynamic-imports.mjs';
+import {findNativePackages, isPrivilegedRendererImport} from './native-packages.mjs';
 
 const rootDir = process.cwd();
-const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
+const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+const nativePackages = findNativePackages(rootDir);
 
 const layerDefinitions = {
   frontend: ['frontend/src', 'lib'],
@@ -95,6 +98,14 @@ const isAllowedImportException = (filePath, importSpecifier) =>
 const isSourceFile = (filePath) => sourceExtensions.has(path.extname(filePath));
 
 const getScriptKind = (filePath) => {
+  if (filePath.endsWith('.jsx')) {
+    return ts.ScriptKind.JSX;
+  }
+
+  if (['.js', '.mjs', '.cjs'].includes(path.extname(filePath))) {
+    return ts.ScriptKind.JS;
+  }
+
   if (filePath.endsWith('.tsx')) {
     return ts.ScriptKind.TSX;
   }
@@ -114,6 +125,10 @@ const isStaticImportOrExport = (node) =>
   (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && Boolean(node.moduleSpecifier);
 
 const extractStaticImportSpecifier = (node) => {
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    const target = node.moduleReference.expression;
+    return ts.isStringLiteralLike(target) ? target.text : null;
+  }
   if (!isStaticImportOrExport(node)) {
     return null;
   }
@@ -170,38 +185,6 @@ const isTypeOnlyStaticImportOrExport = (node) => {
 };
 
 /**
- * Whether a call is a dynamic `import()`, with or without an import attribute.
- *
- * `import('x')` and `import('x', {with: {type: 'json'}})` both name their
- * module in the first argument; the two-argument form must not be skipped.
- */
-const isDynamicImportCall = (node) =>
-  ts.isCallExpression(node) &&
-  node.arguments.length > 0 &&
-  node.arguments.length <= 2 &&
-  node.expression.kind === ts.SyntaxKind.ImportKeyword;
-
-/** Whether a call is a single-argument `require('x')` from CommonJS. */
-const isCommonJsRequireCall = (node) =>
-  ts.isCallExpression(node) &&
-  node.arguments.length === 1 &&
-  ts.isIdentifier(node.expression) &&
-  node.expression.text === 'require';
-
-const extractDynamicImportSpecifier = (node) => {
-  if (!isDynamicImportCall(node) && !isCommonJsRequireCall(node)) {
-    return null;
-  }
-
-  const [firstArgument] = node.arguments;
-  if (!ts.isStringLiteralLike(firstArgument)) {
-    return null;
-  }
-
-  return firstArgument.text;
-};
-
-/**
  * Records a specifier when the node named one, keeping its type-only flag.
  *
  * Extraction returns `null` for calls and declarations that name no module, so
@@ -220,19 +203,19 @@ const handleImportExportNode = (node, imports) => {
 };
 
 /** Records the specifier of a dynamic `import()` call, if it names one. */
-const handleCallExpressionNode = (node, imports) => {
-  const dynamicImportSpecifier = extractDynamicImportSpecifier(node);
+const handleCallExpressionNode = (node, imports, file) => {
+  const dynamicImportSpecifier = extractDynamicImportSpecifier(node, file);
   pushSpecifierIfPresent(imports, dynamicImportSpecifier);
 };
 
-const readImports = (filePath) => {
+const readImports = (filePath, relativePath) => {
   const source = readFileSync(filePath, 'utf8');
   const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
   const imports = [];
 
   const visit = (node) => {
     handleImportExportNode(node, imports);
-    handleCallExpressionNode(node, imports);
+    handleCallExpressionNode(node, imports, relativePath);
 
     ts.forEachChild(node, visit);
   };
@@ -337,7 +320,15 @@ for (const roots of Object.values(layerDefinitions)) {
 
       const rules = layerRules[layer];
       const relativePath = toNormalizedRelativePath(filePath);
-      for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath)) {
+      for (const {isTypeOnly, specifier: importSpecifier} of readImports(filePath, relativePath)) {
+        if (
+          relativePath.startsWith('lib/') &&
+          (importSpecifier === '<computed renderer import>' ||
+            isPrivilegedRendererImport(importSpecifier, nativePackages))
+        ) {
+          violations.push({file: relativePath, importSpecifier, layer, reason: 'privileged renderer import'});
+          continue;
+        }
         const dispatcherViolation = findDispatcherViolation(relativePath, importSpecifier, isTypeOnly);
         if (dispatcherViolation) {
           violations.push({

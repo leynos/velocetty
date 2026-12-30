@@ -1,34 +1,16 @@
-/** @file Exposes renderer access to decorated config and config-change events. */
-// TODO: Should be updates to new async API https://medium.com/@nornagon/electrons-remote-module-considered-harmful-70d69500f31
+/** @file Read only the configuration of the calling application window. */
+import type {configOptions} from '@shared/types/config';
+import {readWindowOrThrow} from '../transport/window-bridge';
 
-import {ipcRenderer} from './ipc';
-import {getElectronRemoteApi, loadRemotePluginsModule} from './remote-plugins';
+/** Example: getConfig().fontSize reads the profile. Throws on an invalid bootstrap response. */
+export function getConfig(): configOptions {
+  return structuredClone(readWindowOrThrow().config);
+}
 
-let plugins: ReturnType<typeof loadRemotePluginsModule> | undefined;
-const getPlugins = () => {
-  plugins ??= loadRemotePluginsModule();
-  return plugins;
-};
-
-const getProfileName = () => getElectronRemoteApi().getCurrentWindow().profileName;
-
+// Browser decorators have always read this window-scoped value synchronously.
 Object.defineProperty(globalThis, 'profileName', {
-  get() {
-    return getProfileName();
-  },
-  set() {
-    throw new Error('profileName is readonly');
-  }
+  configurable: true,
+  get: () => readWindowOrThrow().name
 });
 
-export function getConfig() {
-  return getPlugins().getDecoratedConfig(globalThis.profileName);
-}
-
-export function subscribe(fn: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
-  ipcRenderer.on('config change', fn);
-  ipcRenderer.on('plugins change', fn);
-  return () => {
-    ipcRenderer.removeListener('config change', fn);
-  };
-}
+export {subscribeWindowChanges as subscribe} from '../transport/window-bridge';

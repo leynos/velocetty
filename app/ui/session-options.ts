@@ -26,8 +26,6 @@ const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
     isNewGroup: z.boolean().optional(),
     rows: z.number().optional(),
     cols: z.number().optional(),
-    shell: z.string().optional(),
-    shellArgs: z.array(z.string()).optional(),
     profile: z.string().transform(asProfileId).optional()
   })
   .strict();
