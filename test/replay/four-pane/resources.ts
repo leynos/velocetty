@@ -45,7 +45,7 @@ export async function readRendererHeap(page: Page) {
 }
 
 /** Example: resources(app,page) distinguishes main-process PTY batches from pending xterm callbacks. */
-export async function resources(app: ElectronApplication, page: Page) {
+export async function resources(app: ElectronApplication, page: Page, readStatus: StatusReader = readStatusFile) {
   const data = await app.evaluate(({app: main, BrowserWindow}) => {
     const metrics = main.getAppMetrics();
     const sessions: Map<string, Session> = BrowserWindow.getAllWindows()[0].sessions;
@@ -59,7 +59,7 @@ export async function resources(app: ElectronApplication, page: Page) {
       batchBytes
     };
   });
-  const rss = await Promise.all(data.processes.map(({pid}) => readRss(pid)));
+  const rss = await Promise.all(data.processes.map(({pid}) => readRss(pid, readStatus)));
   const rssErrors = rss.flatMap(({pid, error}) => (error ? [{pid, error}] : []));
   const heap = await readRendererHeap(page);
   const reading = {

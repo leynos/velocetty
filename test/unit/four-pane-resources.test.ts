@@ -4,8 +4,8 @@
  * process status files or launching Electron.
  */
 import {expect, test} from 'bun:test';
-import {readRendererHeap, readRss} from '../replay/four-pane/resources';
-import type {Page} from 'playwright';
+import {readRendererHeap, readRss, resources} from '../replay/four-pane/resources';
+import type {ElectronApplication, Page} from 'playwright';
 import {z} from 'zod';
 
 test('RSS reads return the process id and parsed resident memory', async () => {
@@ -61,4 +61,47 @@ test('renderer heap success reports the CDP byte count and detaches', async () =
     });
   expect(await readRendererHeap(page)).toEqual({usedBytes: 4096, error: null});
   expect(detached).toBe(true);
+});
+
+test('resource snapshots align processes, RSS errors and payload bytes without exposing session IDs', async () => {
+  const metrics = [
+    {pid: 101, type: 'Browser', memory: {workingSetSize: 19}},
+    {pid: 202, type: 'Tab', memory: {workingSetSize: 20}}
+  ];
+  const sessions = new Map<string, unknown>([
+    ['one', {batcher: {uid: 'ü', dataBytes: 15}}],
+    ['two', {}]
+  ]);
+  const main = {
+    app: {getAppMetrics: () => metrics},
+    BrowserWindow: {getAllWindows: () => [{sessions}]}
+  };
+  const app = z
+    .custom<ElectronApplication>(() => true)
+    .parse({
+      evaluate: async <Result>(read: (source: typeof main) => Result) => read(main)
+    });
+  const page = z
+    .custom<Page>(() => true)
+    .parse({
+      context: () => ({
+        newCDPSession: async () => ({send: async () => ({usedSize: 937}), detach: async () => {}})
+      })
+    });
+  const snapshot = await resources(app, page, async (file) => {
+    if (file === '/proc/101/status') return 'VmRSS: 477 kB';
+    throw new Error('Process exited');
+  });
+  expect(snapshot).toEqual({
+    processes: [
+      {pid: 101, type: 'Browser'},
+      {pid: 202, type: 'Tab'}
+    ],
+    workingSetKiB: [19, 20],
+    residentKiB: [477, null],
+    rssErrors: [{pid: 202, error: 'Process exited'}],
+    mainHeap: expect.any(Number),
+    batchBytes: [13, null],
+    rendererHeap: 937
+  });
 });

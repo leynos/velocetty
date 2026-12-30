@@ -1,4 +1,5 @@
 /** @file Prove timed pane raster checks reject wrong glyphs and incomplete evidence. */
+import {markerFailures, scheduledSampleFailures} from '../replay/four-pane/sample-policy';
 import {expect, test} from 'bun:test';
 
 import {beforePanes, afterPanes} from '../testUtils/four-pane-raster';
@@ -75,6 +76,11 @@ test('matching pane-specific buffer changes have visible raster cells', () => {
   });
   expect([...results, dashboard].map(({status}) => status)).toEqual(['verified', 'verified', 'verified', 'verified']);
   expect(() => requireCompletePresentedCheckpoints([...results, dashboard])).not.toThrow();
+  const markers = {status: 'complete' as const, missing: []};
+  expect(markerFailures({step: 2, checkpoint: 'final', markers})).toEqual([]);
+  expect(
+    scheduledSampleFailures({step: 2, restoreGlyphFailure: null, markers, presented: [...results, dashboard]})
+  ).toEqual([]);
 });
 
 test('a right-aligned timer width change compares the same absolute terminal columns', () => {

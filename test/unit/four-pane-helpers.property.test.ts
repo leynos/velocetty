@@ -20,6 +20,14 @@ test('nearest ranks are ordered input members without mutating the sample', () =
       const p50 = result.p50 ?? Number.NaN;
       const p95 = result.p95 ?? Number.NaN;
       const p99 = result.p99 ?? Number.NaN;
+      const sorted = samples.toSorted((a, b) => a - b);
+      for (const [percent, rank] of [
+        [50, p50],
+        [95, p95],
+        [99, p99]
+      ] as const) {
+        expect(rank).toBe(sorted[Math.floor((percent * sorted.length - 1) / 100)]);
+      }
       expect(result.count).toBe(samples.length);
       expect(Number.isNaN(p50)).toBe(false);
       expect(Number.isNaN(p95)).toBe(false);

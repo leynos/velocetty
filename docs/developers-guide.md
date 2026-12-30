@@ -2559,10 +2559,11 @@ is read directly by the runner's configuration parser.
    [four-pane comparison](four-pane-comparison.md). Follow that report's
    reproduction steps and release-hold rules.
 
-`configuration.ts` validates the executable, evidence directory, backend,
-duration and workload path once at launch. `run.ts` owns the application,
-profile and final shell recovery. `schedule.ts` uses an injected clock to
-schedule samples. It retains missing workload markers so recovery can still run.
+`configuration.ts` checks the backend and duration and requires non-empty
+executable and evidence paths. Timed runs also require `BAUD_DIR`. These checks
+do not inspect the file system. `run.ts` owns the application, profile and
+final shell recovery. `schedule.ts` uses an injected clock to schedule samples.
+It retains missing workload markers so recovery can still run.
 `qualification.ts` rejects an incomplete run even if every shell returns.
 
 `geometry.ts` defines the dashboard crop and excludes the splitter edge.
@@ -2579,9 +2580,11 @@ To test the packaged runner, set `FOUR_PANE_APP` to the executable and
 `FOUR_PANE_OUTPUT` to an empty directory. Run `bun run test:e2e:four-pane`
 under Xvfb with IceWM as described in the
 [four-pane comparison](four-pane-comparison.md), which also lists the
-SwiftShader prerequisites. The test runs a sentinel check and a failed
-measurement. It verifies all four shell returns and checks the image hashes in
-each event log.
+SwiftShader prerequisites. The test runs a sentinel check, then drives a
+scheduled transition using synthetic workload markers before rejecting the
+measurement. It checks the divider, zoom, theme, minimization and restored
+glyphs. Both runs verify four shell returns and image hashes. This bounded test
+does not qualify a workload or replace the timed comparison.
 
 The four-pane modules separate observations from the verdict.
 

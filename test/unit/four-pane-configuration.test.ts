@@ -16,6 +16,7 @@ test('parses a bounded run and the reviewed workload directory once', () => {
 });
 
 test('rejects malformed duration and missing workload paths before a soak', () => {
+  expect(() => parseRunConfig(['app', 'evidence', 'gpu-off', '1.5'], {BAUD_DIR: 'scripts'})).toThrow('0–1800 seconds');
   expect(() => parseRunConfig(['app', 'evidence', 'gpu-off', '1801'], {})).toThrow('0–1800 seconds');
   expect(() => parseRunConfig(['app', 'evidence', 'gpu-off', '1'], {})).toThrow('Set BAUD_DIR');
   expect(parseRunConfig(['app', 'evidence', 'gpu-off'], {}).seconds).toBe(0);

@@ -127,6 +127,17 @@ test('a matching per-cell Canvas mask is scored and retained for calibration', (
   });
 });
 
+test('every cell of a multi-character marker must match', () => {
+  const pair = {...probe, marker: 'AB'};
+  const first = cell(glyph, glyph, 2);
+  const last = {...cell(glyph, glyph, 3), glyph: 'B'};
+  const assess = (captures: (typeof first)[]) =>
+    assessSelectedGlyphs({probe: pair, captures, frameSha256: 'frame-hash'}).status;
+  expect(assess([first, last])).toBe('verified');
+  expect(assess([first])).toBe('incomplete');
+  expect(assess([first, {...last, glyph: 'C'}])).toBe('incomplete');
+});
+
 test('one-pixel reference alignment preserves the score across renderer raster placement', () => {
   const width = 16;
   const height = 24;

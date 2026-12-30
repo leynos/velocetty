@@ -12,6 +12,8 @@ const axis = fc.integer({min: 1, max: 128}).chain((count) =>
   })
 );
 
+const edge = (index: number, pixels: number, count: number) => Number((BigInt(index) * BigInt(pixels)) / BigInt(count));
+
 test('neighbouring cells share edges without gaps or overlaps across a raster', () => {
   fc.assert(
     fc.property(axis, axis, (x, y) => {
@@ -19,6 +21,10 @@ test('neighbouring cells share edges without gaps or overlaps across a raster', 
       const grid = {columns: x.count, rows: y.count};
       const area = (column: number, row: number) => rasterCellAreaFor({cell: {column, row}, grid, dimensions});
       const cell = area(x.position, y.position);
+      expect(cell.x).toBe(edge(x.position, x.pixels, x.count));
+      expect(cell.y).toBe(edge(y.position, y.pixels, y.count));
+      expect(cell.x + cell.width).toBe(edge(x.position + 1, x.pixels, x.count));
+      expect(cell.y + cell.height).toBe(edge(y.position + 1, y.pixels, y.count));
       expect(Object.values(cell).every((value) => Number.isInteger(value))).toBeTrue();
       expect(cell.width).toBeGreaterThan(0);
       expect(cell.height).toBeGreaterThan(0);

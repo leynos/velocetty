@@ -143,10 +143,16 @@ test('workload startup waits for the dashboard controls, not only its title', ()
   expect(runningWorkloads(panes)).toBe(false);
 
   const dashboard = panes[3];
-  dashboard.lines.push(
+  const controls = [
     'Click buttons to see effects! Mouse support enabled.',
     'Controls: 1/2/3 - Click buttons, c - Clear message, q/Esc - Quit'
-  );
+  ];
+  for (const line of controls) {
+    dashboard.lines.push(line);
+    expect(runningWorkloads(panes)).toBe(false);
+    dashboard.lines.pop();
+  }
+  dashboard.lines.push(...controls);
   expect(runningWorkloads(panes)).toBe(true);
 });
 

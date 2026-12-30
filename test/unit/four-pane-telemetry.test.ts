@@ -234,6 +234,7 @@ test('disposing the meters cancels frame recording and restores every writer', a
   const restore = preserveReaders();
   const pending = new Map<number, FrameRequestCallback>();
   const restoreRequest = suspendAnimation();
+  const clock = spyOn(performance, 'now').mockReturnValue(100);
   const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
   Object.defineProperty(globalThis, 'requestAnimationFrame', {
     configurable: true,
@@ -250,6 +251,14 @@ test('disposing the meters cancels frame recording and restores every writer', a
     await installPaneReaders(page);
     const handle = await installPaneMeters(page);
     expect(pending.size).toBe(1);
+    for (const now of [112, 132, 148]) {
+      const tick = pending.get(1);
+      pending.delete(1);
+      if (!tick) throw new Error('No pending frame');
+      tick(now);
+    }
+    const snapshot = await readIntervalSnapshot(handle);
+    expect(snapshot.frames).toEqual({count: 3, p50: 16, p95: 20, p99: 20});
     await handle.dispose();
     expect(pending.size).toBe(0);
     expect(Object.keys(globalThis.fourPaneRegistry).toSorted()).toEqual(['generation', 'register']);
@@ -259,6 +268,7 @@ test('disposing the meters cancels frame recording and restores every writer', a
     expect(Object.hasOwn(globalThis, 'fourPaneRegistry')).toBe(false);
     for (const [index, term] of terms.entries()) expect(term.write).toBe(writers[index]);
   } finally {
+    clock.mockRestore();
     if (previousCancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', previousCancel);
     else Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
     restoreRequest();

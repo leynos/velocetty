@@ -1,6 +1,8 @@
 /** @file Reproduce partial dashboard painting without combining separate observations. */
 import {expect, test} from 'bun:test';
-import {matchingProgressGlyphs} from '../replay/four-pane/dashboard-glyphs';
+import {z} from 'zod';
+import type {Surface} from '../replay/four-pane/captures';
+import {matchingProgressGlyphs, referenceProgress} from '../replay/four-pane/dashboard-glyphs';
 import {waitForSlide} from '../replay/four-pane/interaction';
 
 function sequence(frames: {elapsed: number; observed: boolean; cells: number[]}[]) {
@@ -51,4 +53,41 @@ test('a concurrent reference matches only the same column, dimensions and visibl
     expect(matchingProgressGlyphs([reference], [{...sample, ...mismatch}])).toEqual([]);
   }
   expect(matchingProgressGlyphs([{pane: 3, valid: false, reason: 'Marker moved'}], [sample])).toEqual([]);
+});
+
+test('cropped dashboard references use the visible columns and the original grid', async () => {
+  const header = Buffer.from('89504e470d0a1a0a0000000d49484452000002830000001a', 'hex');
+  const banner = {
+    area: {x: 5, y: 30, width: 320, height: 13},
+    columns: 50,
+    rows: 24,
+    screenWidth: 400,
+    screenHeight: 312,
+    uid: 'dashboard',
+    generation: 8,
+    sliding: true,
+    progressCells: [12, 13],
+    progressGlyphs: [
+      {column: 12, glyph: '▌'},
+      {column: 13, glyph: '▉'}
+    ]
+  };
+  let requests: unknown;
+  const surface = z
+    .custom<Surface>(() => true)
+    .parse({
+      page: {
+        evaluate: async (_query: unknown, input: unknown) => {
+          requests = input;
+          return [];
+        }
+      }
+    });
+  await referenceProgress(surface, banner, header);
+  // 643 pixels span 40 visible columns. Cell 13 crosses an extra pixel.
+  const common = {pane: 3, workload: 'dashboard', uid: 'dashboard', generation: 8, columns: 50, rows: 24, row: 9};
+  expect(requests).toEqual([
+    {probe: {...common, column: 12, marker: '▌'}, width: 800, height: 624, screenHeight: 312},
+    {probe: {...common, column: 13, marker: '▉'}, width: 850, height: 624, screenHeight: 312}
+  ]);
 });
