@@ -380,3 +380,16 @@ proofTest('prove refuses a vacuous standalone session model even when generated 
     expect(result.stderr).toContain(`Dafny verified no programs in '${standaloneProof}'`);
   });
 });
+
+proofTest('prove rejects a trust construct in the standalone model even when Dafny reports success', () => {
+  inFixture((fixture) => {
+    writeSource(fixture, {
+      relativePath: standaloneProof,
+      content: 'lemma Bad()\n  ensures false\n{\n  assume false;\n}\n'
+    });
+    const result = runWithProof(fixture, {dafnySource: GENERATED_STUB, generated: GENERATED_STUB});
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Forbidden Dafny trust construct found');
+    expect(result.stderr).toContain('assume false;');
+  });
+});

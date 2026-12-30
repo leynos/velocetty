@@ -16,7 +16,7 @@ import {
   waitForRendererReady,
   withTimeout
 } from './electron-e2e-helpers';
-import {capture, waitForCondition} from './terminal-restore-probe';
+import {capture, createSummaryWindowProbe, waitForCondition} from './terminal-restore-probe';
 
 const shouldRun = process.env.RUN_E2E === '1' && process.platform !== 'win32';
 const restoreTest = shouldRun ? test : test.skip;
@@ -353,8 +353,12 @@ const runRestoreScenario = async ({page, isolatedHome, surface, rendererLogs, ma
   expect(await page.evaluate(() => process.env.VELOCETTY_OUTPUT_DEBUG ?? '')).toBe('1');
   await startCounterFixture(page);
   await switchAwayAndProduceWhileInactive(page, isolatedHome, surface);
-  // Let a prior summary's rate limit expire so the restore barrier can report one.
-  await new Promise((resolve) => setTimeout(resolve, OUTPUT_LOG_INTERVAL_MS + 50));
+  // A late pause can restart the summary rate limit while the producer is active.
+  await waitForCondition(
+    createSummaryWindowProbe(mainLogs.read, OUTPUT_LOG_INTERVAL_MS),
+    5000,
+    'Main summaries did not settle before the restore barrier.'
+  );
   const transitionsBeforeRestore = await switchBackToOriginal(page, surface, rendererLogs.count);
   const inputStartedAt = await typeInputDuringRestore(page);
   await assertRestoredOutput(page, inputStartedAt, transitionsBeforeRestore, rendererLogs.count);

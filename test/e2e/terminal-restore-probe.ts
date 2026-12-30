@@ -264,3 +264,26 @@ export const waitForCondition = async (condition: () => Promise<boolean>, timeou
   }
   throw new Error(message);
 };
+
+/**
+ * Wait a full reporting interval after each summary in an append-only trace.
+ * For example, a summary halfway through the initial wait resets the clock.
+ */
+export const createSummaryWindowProbe = (
+  read: () => Promise<readonly {kind?: string}[]>,
+  intervalMs: number,
+  now = () => performance.now()
+) => {
+  let quietSince = now();
+  let summaryCount = 0;
+  return async () => {
+    const events = await read();
+    const observed = events.filter((event) => event.kind === 'summary').length;
+    const current = now();
+    if (observed !== summaryCount) {
+      summaryCount = observed;
+      quietSince = current;
+    }
+    return current - quietSince >= intervalMs;
+  };
+};
