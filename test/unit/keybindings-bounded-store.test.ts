@@ -56,3 +56,20 @@ test('oversized proposed writes refuse without replacing or seeding', () => {
   expect(store.write(text)).toEqual({kind: 'failed', failure: 'too-large'});
   expect(fs.readFileSync(filePath, 'utf8')).toBe('{}');
 });
+
+test('a small explicit import cannot replace an oversized keybindings file', () => {
+  const filePath = targetPathIn(createWorkspace());
+  const bytes = ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1);
+  fs.writeFileSync(filePath, bytes);
+  const store = createFileKeybindingsStore({filePath, warn: () => {}});
+  const notices: KeybindingsNotice[] = [];
+  const service = createKeybindingsService({codec: keybindingsCodec, report: (notice) => notices.push(notice), store});
+  service.start({kind: 'parsed-empty'});
+
+  expect(service.importKeybindings({sourceLabel: 'import.json5', text: '{}'})).toEqual({
+    kind: 'failed',
+    failure: 'too-large'
+  });
+  expect(notices.at(-1)).toEqual({kind: 'import-failed', failure: 'too-large'});
+  expect(fs.readFileSync(filePath, 'utf8')).toBe(bytes);
+});

@@ -62,12 +62,13 @@ Velocetty accepts up to 1 MiB of UTF-8 source bytes in `config.json5` and up to
 256 KiB in `keybindings.json5`. A larger file is reported as too large and left
 untouched. On reload, the last accepted settings and keybindings continue to
 run. On the first start-up, safe default settings apply when the config file is
-too large; an existing oversized keybindings file is never replaced by a seed.
-While the config is too large, Settings shows the last accepted user values or
-the start-up defaults and disables editing. The CLI also refuses to read or
-edit an oversized config, including requests to list installed plug-ins. Reduce
-the file to its limit or below and save it to resume editing. The Settings tab
-also refuses an edit that would make the config exceed its limit.
+too large. Neither seeding nor importing shortcuts replaces an oversized
+keybindings file. While the config is too large, Settings shows the last
+accepted user values or the start-up defaults and disables editing. The CLI
+also refuses to read or edit an oversized config, including requests to list
+installed plug-ins. Reduce the file to its limit or below and save it to resume
+editing. The Settings tab also refuses an edit that would make the config
+exceed its limit.
 
 ### Informational command-line arguments
 

@@ -121,6 +121,8 @@ export type KeybindingsLoadOutcome =
       readonly keymaps: UserKeymaps;
       readonly basis: KeybindingsBasis;
       readonly cause: 'invalid' | 'unreadable' | 'deferred';
+      /** The storage reason when a read failed, for watcher reconciliation. */
+      readonly failure?: KeybindingsStorageFailure;
       readonly diagnostics: readonly configValidationDiagnostic[];
     };
 

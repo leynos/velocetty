@@ -8,6 +8,7 @@
 import path from 'node:path';
 
 import type {parsedConfig, rawConfig} from '@shared/types/config';
+import {cloneRawConfig} from './import-defaults';
 import {
   classifyLegacyKeymaps,
   createKeybindingsNotices,
@@ -140,6 +141,14 @@ const writtenStartupFiles = (
     (file): file is WrittenWatchedFile => file !== undefined
   );
 
+/** An oversized file can revert to its pre-import stamp before watcher readiness. */
+const refusedSourcePaths = (loaded: LoadedSources, outcome: KeybindingsLoadOutcome, paths: ConfigImportPaths) => {
+  const refused: string[] = [];
+  if (loaded.fallbackCause === 'too-large') refused.push(path.resolve(paths.cfgPath));
+  if (outcome.kind === 'kept' && outcome.failure === 'too-large') refused.push(path.resolve(paths.keybindingsPath));
+  return refused;
+};
+
 /** Omit unknown fallback details so observers can distinguish absence from a known cause. */
 const describeImport = (loaded: LoadedSources, outcome: KeybindingsLoadOutcome): ConfigImportReport => {
   const report: ConfigImportReport = {
@@ -190,6 +199,7 @@ export const createConfigImportModule = (dependencies: ConfigImportDependencies)
     sourceOptions.isDebugEnabled = dependencies.isDebugEnabled;
   }
   const sources = createConfigSourceLoader(sourceOptions);
+  let activeDefaults: rawConfig | undefined;
 
   /** Shows the migration notices appropriate to what the service did. */
   const reportKeybindings = (outcome: KeybindingsLoadOutcome, classification: LegacyKeymapsClassification) => {
@@ -234,20 +244,24 @@ export const createConfigImportModule = (dependencies: ConfigImportDependencies)
     reportKeybindings(outcome, classification);
     replaceLegacyKeymaps(loaded.userCfg, outcome.keymaps);
 
-    const config = initConfig(loaded.userCfg, loaded.defaultCfg, notifyFn);
+    // A refused file retains its previous user layer. Preserve the bundled
+    // layer too, while still accepting edits to the other user file.
+    const refused = refusedSourcePaths(loaded, outcome, dependencies.paths);
+    const defaults =
+      phase === 'reload' && refused.length > 0 ? (activeDefaults ?? loaded.defaultCfg) : loaded.defaultCfg;
+    const config = initConfig(loaded.userCfg, cloneRawConfig(defaults), notifyFn);
+    activeDefaults = defaults;
     const report = describeImport(loaded, outcome);
     // A reload writes nothing, so only a start-up import can have files to settle.
     const writtenFiles = phase === 'startup' ? writtenStartupFiles(loaded, outcome, dependencies.paths) : [];
-    const unknownStampPaths =
-      phase === 'startup' && loaded.fallbackCause === 'too-large' ? [path.resolve(dependencies.paths.cfgPath)] : [];
     const result: ConfigImportResult = {
       config,
       keybindings: outcome,
       report,
       writtenFiles
     };
-    if (unknownStampPaths.length > 0) {
-      Object.assign(result, {unknownStampPaths});
+    if (phase === 'startup' && refused.length > 0) {
+      Object.assign(result, {unknownStampPaths: refused});
     }
     return result;
   };

@@ -155,7 +155,14 @@ export const createKeybindingsService = (dependencies: {
       return {basis, cause: rejected.cause, diagnostics: rejected.diagnostics, keymaps: exposedKeymaps(), kind: 'kept'};
     }
     report({basis, failure: rejected.failure, kind: 'unreadable-file'});
-    return {basis, cause: rejected.cause, diagnostics: [], keymaps: exposedKeymaps(), kind: 'kept'};
+    return {
+      basis,
+      cause: rejected.cause,
+      failure: rejected.failure,
+      diagnostics: [],
+      keymaps: exposedKeymaps(),
+      kind: 'kept'
+    };
   };
 
   /**
@@ -282,6 +289,13 @@ export const createKeybindingsService = (dependencies: {
     const parsed = codec.parse(text, sourceLabel);
     if (parsed.kind === 'invalid') {
       return {diagnostics: parsed.diagnostics, kind: 'invalid'};
+    }
+    // Import replaces the complete document, but a bounded read refusal
+    // still protects the original file, even when the proposed text is small.
+    const current = store.peek();
+    if (current.kind === 'unreadable' && current.failure === 'too-large') {
+      report({failure: current.failure, kind: 'import-failed'});
+      return {failure: current.failure, kind: 'failed'};
     }
     const writeOutcome = store.write(text);
     if (writeOutcome.kind === 'failed') {

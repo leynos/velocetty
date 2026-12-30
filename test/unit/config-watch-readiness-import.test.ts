@@ -223,3 +223,31 @@ test('reconciles a rejected oversized startup file after the old stamp returns',
     harness.cleanup();
   }
 });
+
+test('reconciles rejected keybindings when the original stamp returns before readiness', async () => {
+  const harness = await createConfigImportHarness();
+  try {
+    seedShippedFiles(harness);
+    const {cfgPath, keybindingsPath} = harness.mockPaths;
+    writeFileSync(cfgPath, sharedDefaultConfigFixture);
+    const restore = () => {
+      const timestamp = new Date('2026-12-28T12:00:00.000Z');
+      writeFileSync(keybindingsPath, "{'window:new':'alt+n'}");
+      utimesSync(keybindingsPath, timestamp, timestamp);
+    };
+    restore();
+    const outcome = runStartupImport({
+      captureStamps: () => captureWatchedFileStamps([cfgPath, keybindingsPath]),
+      prepare: () => writeFileSync(keybindingsPath, ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1)),
+      importConfiguration: () => harness._import('startup'),
+      settleStamps: settleWatchedFileStamps
+    });
+
+    expect(outcome.imported.keybindings).toMatchObject({kind: 'kept', keymaps: {}});
+    restore();
+    expect(createWatchedFileReconciler(outcome.startupStamps)()).toBe(true);
+    expect(harness._import('reload').keybindings.keymaps).toEqual({'window:new': 'alt+n'});
+  } finally {
+    harness.cleanup();
+  }
+});

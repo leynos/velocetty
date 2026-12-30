@@ -1,7 +1,7 @@
 /** @file Verifies oversized user config is neither applied nor overwritten. */
 import * as fsExtra from 'fs-extra';
 import {expect, test} from 'bun:test';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {readFileSync, unlinkSync, writeFileSync} from 'node:fs';
 
 import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import {createConfigImportHarness, sharedDefaultConfigFixture} from '../testUtils/config-import-harness';
@@ -140,3 +140,37 @@ test('the injected user-file reader controls startup bytes and reload failures',
     harness.cleanup();
   }
 });
+
+for (const source of ['config', 'keybindings'] as const) {
+  test(`an oversized ${source} reload retains effective settings if the bundled files disappear`, async () => {
+    const harness = await createConfigImportHarness();
+    try {
+      const paths = harness.mockPaths;
+      writeFileSync(paths.defaultCfg, sharedDefaultConfigFixture.replace('config: {', 'config: {fontFamily: "Mono",'));
+      writeFileSync(paths.defaultPlatformKeyPath(), '{"window:new":["ctrl+n"]}');
+      writeFileSync(paths.schemaPath, '{}');
+      writeFileSync(paths.cfgPath, VALID_USER_CONFIG);
+      writeFileSync(paths.keybindingsPath, "{'window:close':'alt+w'}");
+      const accepted = harness._import('startup').config;
+      expect(accepted.config.fontFamily).toBe('Mono');
+      expect(accepted.keymaps['window:new']).toEqual(['ctrl+n']);
+
+      unlinkSync(paths.defaultCfg);
+      unlinkSync(paths.defaultPlatformKeyPath());
+      const target = source === 'config' ? paths.cfgPath : paths.keybindingsPath;
+      writeFileSync(target, ' '.repeat(USER_FILE_MAX_BYTES[source] + 1));
+      expect(harness._import('reload').config).toEqual(accepted);
+
+      // A refusal must not freeze a valid edit to the other file.
+      if (source === 'config') {
+        writeFileSync(paths.keybindingsPath, "{'window:close':'ctrl+w'}");
+        expect(harness._import('reload').config.keymaps).toEqual({...accepted.keymaps, 'window:close': ['ctrl+w']});
+      } else {
+        writeFileSync(paths.cfgPath, VALID_USER_CONFIG.replace('17', '19'));
+        expect(harness._import('reload').config.config).toEqual({...accepted.config, fontSize: 19});
+      }
+    } finally {
+      harness.cleanup();
+    }
+  });
+}
