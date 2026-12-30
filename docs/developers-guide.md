@@ -2204,6 +2204,15 @@ supported renderer combinations and limits of the sampled screenshots. The
 [packaged observations](evidence/synchronized-filmstrip/observations.json)
 include the capture intervals and hashes used to verify the archived images.
 
+The [abandoned update probe](abandoned-update.md) uses the same launcher for
+the xterm 6 timeout and process-exit cases. `abandoned-update.ts` runs the real
+and controlled clocks. `recovery-policy.ts` defines the trace and checks parser
+lines, mode transitions and picture hashes. The exit checks in
+`recovery-exit-policy.ts` require teardown before the first buffered refresh
+deadline and a distinct RESET picture between matching survivor images. Run
+`bun test --isolate test/unit/recovery-policy.test.ts` for the negative
+controls.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the
