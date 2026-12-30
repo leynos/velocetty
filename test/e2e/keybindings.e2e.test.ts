@@ -185,17 +185,13 @@ e2eTest(
           matcher: probeMarker({shortcut: editedShortcut, status: 'applied'})
         });
 
-        // The replaced binding no longer runs the command. The probe records
-        // the commands emitted while it dispatches the key event, so `unbound`
-        // means this press emitted none: the binding itself is gone rather
-        // than a marker an earlier press might have left behind. The edited
-        // chord then runs its command exactly once. Each earlier press also
-        // waited for its command's main-process completion before replying, so
-        // the delta below cannot be supplied by a marker that press left in
-        // flight.
+        // The main-process marker precedes the renderer's asynchronous rebind.
+        // Wait for the edited chord to work on the original page before checking
+        // removal there. An old binding left alongside the new one must still
+        // fail on its first press. The command count covers both presses.
         const executedBeforeReplacement = app.count(commandExecutedMarker(command));
-        await pressWithoutCommand({app, shortcuts: [E2E_PROBE_SHORTCUT]});
         await pressUntilExecuted({app, command, shortcut: editedShortcut});
+        await pressWithoutCommand({app, shortcuts: [E2E_PROBE_SHORTCUT]});
         expect(app.count(commandExecutedMarker(command)) - executedBeforeReplacement).toBe(1);
 
         await fs.writeFile(keybindingsPath, `{'window:new':`, 'utf8');

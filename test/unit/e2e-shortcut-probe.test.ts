@@ -103,6 +103,18 @@ afterEach(() => {
   resetElectronMock();
 });
 
+test('a keymap reload probe stays on the renderer that handled the seeded binding', async () => {
+  const {createShortcutProbePorts} = await import('../../app/config/e2e-shortcut-probe-ports');
+  const scenario = createShortcutProbePorts();
+  const original = createPage({duringDispatch: (send) => send('window-uid', {data: 'window:new', ev: 'command'})});
+  installWindow(evaluatingSession(original.context));
+  const pressed = {command: 'window:new', kind: 'pressed'} as const;
+  expect(await scenario.press('ctrl+n')).toEqual(pressed);
+  installWindow(evaluatingSession(createPage().context));
+  expect(await scenario.press('ctrl+m')).toEqual(pressed);
+  expect(await createShortcutProbePorts().press('ctrl+m')).toEqual({kind: 'unbound'});
+});
+
 describe('what a press established', () => {
   test('a command sent during the dispatch is reported as the pressed command', async () => {
     const page = createPage({

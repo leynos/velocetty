@@ -31,7 +31,7 @@ test.skipIf(process.env.RUN_E2E !== '1')(
       const uid = crypto.randomUUID();
       transportMock.emit('session add', {uid});
       transportMock.emit('session data', uid + output);
-      expect(output).toContain(Buffer.from(directory).toString('base64'));
+      expect(output).toBe(Buffer.from(directory).toString('base64'));
       expect(transportMock.emit.mock.calls.filter(([name]) => name === 'data')).toEqual([]);
     } finally {
       rmSync(directory, {recursive: true, force: true});
