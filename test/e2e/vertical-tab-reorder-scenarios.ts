@@ -139,6 +139,45 @@ const createOverflow = async (page: Page) => {
   return rail;
 };
 
+const dropAfterEdgeScroll = async (page: Page, sourceUid: string, edge: 'top' | 'bottom') => {
+  const rail = page.locator(railSelector);
+  const list = rail.locator('ul');
+  const source = rail.locator(`[data-terminal-tab-uid="${sourceUid}"] button`).first();
+  await source.scrollIntoViewIfNeeded();
+  const sourceBox = await source.boundingBox();
+  const listBox = await list.boundingBox();
+  if (!sourceBox || !listBox) throw new Error('Overflow drag geometry unavailable');
+  const pointerY = edge === 'top' ? listBox.y + 2 : listBox.y + listBox.height - 2;
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, pointerY, {steps: 4});
+  await page.waitForFunction(
+    (direction) => {
+      const rows = document.querySelector('nav[data-velocetty-vertical-tabs] ul');
+      if (!rows) return false;
+      return direction === 'top' ? rows.scrollTop === 0 : rows.scrollTop + rows.clientHeight >= rows.scrollHeight - 1;
+    },
+    edge,
+    {timeout: 5000}
+  );
+  const target = list.locator('[data-terminal-tab-uid]')[edge === 'top' ? 'first' : 'last']();
+  await target.waitFor({state: 'visible'});
+  await page.waitForFunction(
+    ({direction, uid}) => {
+      const rows = [...document.querySelectorAll('nav[data-velocetty-vertical-tabs] [data-terminal-tab-uid]')];
+      const target = rows.at(direction === 'top' ? 0 : -1);
+      return (
+        target?.getAttribute('data-terminal-tab-uid') !== uid &&
+        target?.getAttribute('data-rail-drop') === (direction === 'top' ? 'before' : 'after')
+      );
+    },
+    {direction: edge, uid: sourceUid},
+    {timeout: 5000}
+  );
+  await page.mouse.up();
+  await rail.locator('[data-rail-dragging], [data-rail-drop]').waitFor({state: 'detached'});
+};
+
 const exerciseOverflowCancellation = async (page: Page) => {
   const rail = await createOverflow(page);
   const beforeCancel = await terminalOrder(page);
@@ -162,4 +201,12 @@ const exerciseOverflowCancellation = async (page: Page) => {
   await page.keyboard.press('Escape');
   await page.mouse.up();
   expect(await terminalOrder(page)).toEqual(beforeCancel);
+
+  await dropAfterEdgeScroll(page, newest, 'top');
+  expect(await terminalOrder(page)).toEqual([newest, ...beforeCancel.slice(0, -1)]);
+  expect(await rail.locator('li').last().getAttribute('data-terminal-tab-uid')).toBeNull();
+
+  await dropAfterEdgeScroll(page, newest, 'bottom');
+  expect(await terminalOrder(page)).toEqual(beforeCancel);
+  expect(await rail.locator('li').last().getAttribute('data-terminal-tab-uid')).toBeNull();
 };

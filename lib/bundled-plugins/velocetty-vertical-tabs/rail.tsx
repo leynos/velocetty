@@ -205,8 +205,9 @@ export const VerticalTabsRail = forwardRef<HTMLElement, TabsProps & {onMoveTab: 
           ))}
         </ul>
         {props.customChildren}
-        <output className={styles.announcement} aria-live="polite">
-          {reorder.announcement}
+        <output className={styles.announcement} aria-live="polite" aria-atomic="true">
+          {/* A fresh child announces a repeated message after another move. */}
+          {reorder.announcement && <span key={reorder.announcementRevision}>{reorder.announcement}</span>}
         </output>
         <div className={styles.newTab}>
           <NewTabButton {...props} tabsVisible />
