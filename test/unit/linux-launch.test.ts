@@ -45,7 +45,9 @@ test('explicit flags take precedence and partitionDisplayFlags honours the liter
   for (const args of [['--headless'], ['--headless=new'], ['--ozone-platform', 'x11']]) {
     expect(candidateSocket(wsl, args)).toBeUndefined();
   }
-  expect(candidateSocket(wsl, ['--', literal, '--ozone-platform=x11'])).toBe('/run/user/123/wayland-0');
+  expect(candidateSocket(wsl, ['--', literal, '--ozone-platform=x11'])).toBe(
+    path.join(wsl.XDG_RUNTIME_DIR, wsl.WAYLAND_DISPLAY)
+  );
 });
 
 linux('a listening socket adds one switch after positional arguments, a missing socket leaves them alone', async () => {
