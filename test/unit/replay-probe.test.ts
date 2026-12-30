@@ -76,7 +76,7 @@ test('the injected browser clock measures writes and uninstall restores the term
   Reflect.deleteProperty(globalThis, '__baudProbe');
 
   try {
-    publishProbeInPage({kind: 'sequence', values: [100, 200, 203, 111]});
+    publishProbeInPage({kind: 'sequence', values: [100, 200, 203, 111, 115, 117]});
     const probe = globalThis.__baudProbe;
     uninstallProbe = probe.uninstall;
     term.write('observed', () => {
@@ -90,6 +90,11 @@ test('the injected browser clock measures writes and uninstall restores the term
     firstFrame?.(999);
     expect(probe.frames).toEqual([11]);
 
+    // These invalid UTF-8 bytes cannot survive a decode and re-encode.
+    const binary = new Uint8Array([0, 128, 255, 65]);
+    term.write(binary);
+    expect(probe.writes.at(-1)).toMatchObject({bytesHex: '0080ff41', lag: 2});
+
     const pendingFrame = callbacks.get(2);
     expect(pendingFrame).toBeDefined();
     probe.uninstall();
@@ -100,8 +105,8 @@ test('the injected browser clock measures writes and uninstall restores the term
     expect(probe.frames).toEqual([11]);
     expect(Object.hasOwn(globalThis, '__baudProbe')).toBe(false);
     term.write('after uninstall');
-    expect(writes).toEqual(['observed', 'after uninstall']);
-    expect(probe.writes).toHaveLength(1);
+    expect(writes).toEqual(['observed', binary, 'after uninstall']);
+    expect(probe.writes).toHaveLength(2);
   } finally {
     if (uninstallProbe) uninstallProbe();
     restoreGlobals();

@@ -2,7 +2,6 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {_electron} from 'playwright';
 import {waitForRendererReady} from '../../e2e/electron-e2e-helpers';
 import {waitForCondition} from '../../e2e/terminal-restore-probe';
 import {createPtyCommands} from '../pty';

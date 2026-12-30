@@ -149,18 +149,29 @@ test('schedule delivery returns timing only and leaves locale reading to its cal
   expect(events).not.toContain(`read:${path.join('/profile', 'locale')}`);
 });
 
-test('a recap schedule uses its own byte cuts rather than the synthetic default', async () => {
+test('a resumed recap range uses the custom byte cuts and preceding deadline', async () => {
   const events: string[] = [];
-  const chunks = [{offset: 0, length: 2, atMs: 17}];
-  const commands = createPtyCommands(waits(events), defaultPtyTimeouts, chunks);
-  const result = await commands.deliverSchedule(fakePage(events), '/profile', Buffer.from('xy'), {
-    start: 0,
-    end: 2,
+  const previous = {offset: 0, length: 2, atMs: 17};
+  const next = {offset: 2, length: 3, atMs: 42};
+  const emissions = [{...next, sentMs: 43}];
+  const io = fakeFiles(events, JSON.stringify(emissions));
+  const requests: unknown[] = [];
+  const commands = createPtyCommands(waits(events), defaultPtyTimeouts, [previous, next]);
+  const result = await commands.deliverSchedule(fakePage(events), '/profile', Buffer.from('abcde'), {
+    start: 2,
+    end: 5,
     barrier: 'writer',
-    io: fakeFiles(events, JSON.stringify([{...chunks[0], sentMs: 17}]))
+    io: {
+      ...io,
+      writeFile: async (destination, data) => {
+        if (destination === path.join('/profile', 'requests')) requests.push(JSON.parse(data.toString()));
+        await io.writeFile(destination, data);
+      }
+    }
   });
-  expect(result.requested).toEqual(chunks);
-  expect(result.emitted).toEqual([{...chunks[0], sentMs: 17}]);
+  expect(requests).toEqual([{chunks: [next], previousAtMs: 17}]);
+  expect(result.requested).toEqual([next]);
+  expect(result.emitted).toEqual(emissions);
 });
 
 test('the shipped timeouts retain the established replay limits', () => {

@@ -34,14 +34,14 @@ test('the committed corpus preserves all 24 #341 byte checkpoints', async () => 
   expect(recap()[16].cols).toBe(28);
 });
 
-test('all playback rates retain byte cuts and monotonic frame deadlines', () => {
+test('each frame pair keeps its exact deadline and byte cuts at every playback rate', () => {
   const chunks = recapCorpus().manifest.chunks;
   for (const rate of [15, 30, 60, 0]) {
     const scheduled = recapSchedule(chunks, rate);
     expect(scheduled.map(({offset, length}) => [offset, length])).toEqual(
       chunks.map(({offset, length}) => [offset, length])
     );
-    expect(scheduled.every((chunk, index) => index === 0 || chunk.atMs >= scheduled[index - 1].atMs)).toBe(true);
-    expect(scheduled.at(-1)?.atMs).toBe(rate === 0 ? 0 : Math.floor((23 * 1000) / rate));
+    const deadlines = Array.from({length: 24}, (_, frame) => (rate === 0 ? 0 : Math.floor((frame * 1000) / rate)));
+    expect(scheduled.map(({atMs}) => atMs)).toEqual(deadlines.flatMap((deadline) => [deadline, deadline]));
   }
 });
