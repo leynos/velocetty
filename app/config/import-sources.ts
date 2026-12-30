@@ -144,7 +144,7 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
       // Retained beyond the parse: a bootstrapped file's content is what the
       // watcher baseline may adopt, so it must be the text actually applied
       // rather than a later read of whatever the file holds by then.
-      const read = readBoundedUtf8(pathDeps.cfgPath, 'config');
+      const read = readBoundedUtf8(filePath, 'config', fileSystem);
       if (read.kind === 'too-large') {
         const retained = activeUserConfig ?? {config: defaultConfigFallback, fallbackBasis: 'defaults' as const};
         warnFn('[config-import] User config exceeds the source byte limit. Using retained or default configuration.');

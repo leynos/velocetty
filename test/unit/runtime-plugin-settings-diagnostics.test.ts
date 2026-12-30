@@ -99,6 +99,26 @@ test('oversized config cannot be persisted through the plugin runtime', () => {
   expect(logged).toContain('[runtime-plugins] Configuration source exceeds the byte limit. Returning empty namespace.');
 });
 
+test('an oversized source cannot supply existing settings for an enabled-state change', () => {
+  const plugins = {[GOLDEN_PATH_PLUGIN_ID]: {enabled: true, tabPrefix: 'Custom'}};
+  const oversized = JSON.stringify({config: {plugins}}).padEnd(USER_FILE_MAX_BYTES.config + 1);
+  const {fileSystem, getWrites} = createReadWritePair(oversized);
+  const logged: string[] = [];
+
+  const result = setRuntimePluginEnabledPersisted(GOLDEN_PATH_PLUGIN_ID, false, {
+    configFilePath: CONFIG_PATH,
+    fileSystem,
+    writerRuntime: createTestWriterRuntime(),
+    log: (message) => logged.push(message)
+  });
+
+  expect(result).toEqual({...goldenPathSettingsDefaults, enabled: false});
+  expect(getWrites()).toEqual([]);
+  expect(logged).toEqual([
+    '[runtime-plugins] Configuration source exceeds the byte limit. Returning fallback settings.'
+  ]);
+});
+
 test('a refused plugin write logs its bounded reason and not the config path', () => {
   const {fileSystem} = createReadWritePair('{config: {}}');
   // A non-retryable fault ends the write on its first attempt, so the plugin

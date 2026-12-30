@@ -112,3 +112,31 @@ test('a competing config created after the absence check survives bootstrap', as
     harness.cleanup();
   }
 });
+
+test('the injected user-file reader controls startup bytes and reload failures', async () => {
+  let reads = 0;
+  const harness = await createConfigImportHarness({
+    fs: {
+      ...fsExtra,
+      readSync(_descriptor: number, buffer: Buffer) {
+        reads++;
+        if (reads === 1) return buffer.write(VALID_USER_CONFIG);
+        if (reads === 2) return 0;
+        throw Object.assign(new Error('injected read failure'), {code: 'EIO'});
+      }
+    }
+  });
+  try {
+    writeFileSync(harness.mockPaths.defaultCfg, sharedDefaultConfigFixture);
+    writeFileSync(harness.mockPaths.defaultPlatformKeyPath(), '{}');
+    writeFileSync(harness.mockPaths.schemaPath, '{}');
+    writeFileSync(harness.mockPaths.cfgPath, '{config:{fontSize:42}}');
+
+    harness._import('startup');
+    expect(harness.getRetainedUserConfig()?.config).toEqual({fontSize: 17});
+    expect(harness._import('reload').report).toMatchObject({config: 'fallback', configCause: 'read'});
+    expect(reads).toBe(3);
+  } finally {
+    harness.cleanup();
+  }
+});

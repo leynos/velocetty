@@ -6,6 +6,8 @@
  * turns the faults this query returns into log lines and notices, so a caller
  * may ask for the defaults at any time without the application acting on them.
  */
+import {closeSync, openSync, readSync} from 'node:fs';
+import type {BoundedReadFileSystem} from './bounded-utf8-reader';
 import {copySync, existsSync, mkdirpSync, readFileSync, writeFileSync} from 'fs-extra';
 
 import type {configValidationDiagnostic, rawConfig} from '@shared/types/config';
@@ -46,10 +48,8 @@ export type ConfigImportPaths = {
 };
 
 /** The filesystem subset the loader uses; injected so a query can be proved read-only. */
-export type ConfigImportFileSystem = Pick<
-  typeof import('fs-extra'),
-  'copySync' | 'existsSync' | 'mkdirpSync' | 'readFileSync' | 'writeFileSync'
->;
+export type ConfigImportFileSystem = BoundedReadFileSystem &
+  Pick<typeof import('fs-extra'), 'copySync' | 'existsSync' | 'mkdirpSync' | 'readFileSync' | 'writeFileSync'>;
 
 /** One config source as read, before anything decides whether it applies. */
 export type LoadedConfig = {
@@ -106,6 +106,9 @@ export type PlatformKeymapLoad = {
 
 /** The filesystem functions a loader may call when the caller injects none. */
 export const defaultFileSystem: ConfigImportFileSystem = {
+  closeSync,
+  openSync,
+  readSync,
   copySync,
   existsSync,
   mkdirpSync,
