@@ -6465,7 +6465,7 @@ flowchart LR
 | ------------------------- | ----------------------- | --------------------------------------------- |
 | `child_process.exec`      | `(command, options)`    | `{stdout: string, stderr: string}`            |
 | `child_process.execFile`  | `(file, args, options)` | `{stdout: string, stderr: string}`            |
-| `getLoadedPluginVersions` | `()`                    | `{name: string, version: string}[]`           |
+| `getLoadedPluginVersions` | `()`                    | `{name: string, version?: string}[]`          |
 | `getPaths`                | `()`                    | `{plugins: string[], localPlugins: string[]}` |
 | `getBasePaths`            | `()`                    | `{path: string, localPath: string}`           |
 | `getDecoratedConfig`      | `(profile?: string)`    | `configOptions`                               |

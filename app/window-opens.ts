@@ -60,6 +60,10 @@ export function createOpenQueue<Handle extends object>({
   diagnostics
 }: OpenQueueDependencies<Handle>) {
   const cold: Open<Handle>[] = [];
+  // Reserve recovery space before accepting a request. A closing window can
+  // hand all its requests back even when the startup queue is already full.
+  let boundPending = 0;
+  const isFull = () => cold.length + boundPending >= 2 * MAX_PENDING_ACTIVATIONS;
   const targets = new WeakMap<Handle, Target<Handle>>();
 
   function targetFor(window: Handle) {
@@ -74,6 +78,7 @@ export function createOpenQueue<Handle extends object>({
   }
 
   function createForOpen(open: Open<Handle>): OpenRouteResult {
+    if (isFull()) return {kind: 'failed', reason: 'activation-queue-full'};
     let result: WindowCreationResult;
     try {
       result = createWindow(open);
@@ -100,8 +105,10 @@ export function createOpenQueue<Handle extends object>({
     const target = targetFor(window);
     if (!target) return {kind: 'failed', reason: 'window-target-unregistered'};
     if (target.waiting) {
-      if (target.waiting.length >= MAX_PENDING_ACTIVATIONS) return {kind: 'failed', reason: 'activation-queue-full'};
+      if (isFull() || target.waiting.length >= MAX_PENDING_ACTIVATIONS)
+        return {kind: 'failed', reason: 'activation-queue-full'};
       target.waiting.push(open);
+      boundPending++;
       diagnostics.queued(target.waiting.length);
       return {kind: 'queued', phase: 'awaiting-document', count: target.waiting.length};
     }
@@ -144,9 +151,11 @@ export function createOpenQueue<Handle extends object>({
     defaultSession: Open<Handle>
   ) {
     const target: Target<Handle> = {initial, waiting: [], sessions};
+    if (initial) boundPending++;
     targets.set(window, target);
     return () => {
       if (targets.get(window) !== target) return;
+      boundPending -= (target.initial ? 1 : 0) + (target.waiting?.length ?? 0);
       const first = drainCold(target.initial, defaultSession);
       target.initial = undefined;
       const waiting = target.waiting ?? [];
@@ -171,10 +180,9 @@ export function createOpenQueue<Handle extends object>({
     targets.delete(window);
     const pending = target.waiting ?? [];
     if (target.initial) pending.unshift(target.initial);
-    for (const open of pending) {
-      const result = enqueueCold(open);
-      if (result.kind === 'failed') diagnostics.deliveryFailed(result);
-    }
+    boundPending -= pending.length;
+    cold.push(...pending);
+    if (pending.length > 0) diagnostics.queued(cold.length);
   }
 
   return {bind, route, ssh, awaitDocument, release};

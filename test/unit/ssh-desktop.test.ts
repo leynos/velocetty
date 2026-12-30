@@ -202,3 +202,14 @@ for (const [reason, kind] of [
     expect(warnings).toEqual([['[desktop-open]', {category: 'window-open-failed', reason, kind}]]);
   });
 }
+
+test('destruction returns accepted opens to the desktop binding before a replacement starts', () => {
+  const {bind, open, contents, received} = desktop('darwin', []);
+  const stale = bind();
+  open('ssh://pending.example');
+  contents.emit('destroyed');
+  stale();
+  expect(received).toEqual([]);
+  bind()();
+  expect(received).toEqual(['pending.example']);
+});

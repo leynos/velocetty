@@ -80,7 +80,13 @@ test('startup and stalled-document queues reject overflow without losing accepte
     expect(open(index)).toMatchObject({kind: 'queued', phase: 'awaiting-document', count: index - 127});
   }
   expect(open(256)).toEqual({kind: 'failed', reason: 'activation-queue-full'});
+  queue.release(active);
   deliver();
+  expect(delivered).toEqual([]);
+  active = activationWindow();
+  const replacement = queue.bind(active, idleSessions, undefined, () => {});
+  expect(open(256)).toEqual({kind: 'failed', reason: 'activation-queue-full'});
+  replacement();
   expect(delivered).toEqual(Array.from({length: 256}, (_, index) => index));
 });
 
