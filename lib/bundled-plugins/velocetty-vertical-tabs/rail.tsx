@@ -14,6 +14,13 @@ type RailRowProps = {
   activeRow: RefObject<HTMLButtonElement | null>;
 };
 
+// A row also has a close button. Focus only the selection control.
+const adjacentButton = (element: Element, isPrevious: boolean) => {
+  const row = element.closest('li');
+  const target = isPrevious ? row?.previousElementSibling : row?.nextElementSibling;
+  return target?.querySelector<HTMLButtonElement>('[data-rail-select]');
+};
+
 const handleArrowKey = (
   event: KeyboardEvent,
   tabs: TabsProps['tabs'],
@@ -22,13 +29,12 @@ const handleArrowKey = (
 ) => {
   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
   event.preventDefault();
-  const nextIndex = index + (event.key === 'ArrowUp' ? -1 : 1);
+  const isPrevious = event.key === 'ArrowUp';
+  const nextIndex = index + (isPrevious ? -1 : 1);
   if (nextIndex < 0 || nextIndex >= tabs.length) return;
-  const next = tabs[nextIndex];
-  const row = event.currentTarget.closest('li');
-  const target = nextIndex < index ? row?.previousElementSibling : row?.nextElementSibling;
-  onChange(next.uid);
-  target?.querySelector<HTMLButtonElement>('[data-rail-select]')?.focus();
+  const button = adjacentButton(event.currentTarget, isPrevious);
+  onChange(tabs[nextIndex].uid);
+  button?.focus();
 };
 
 const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {

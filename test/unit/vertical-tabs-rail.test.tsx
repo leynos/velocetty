@@ -201,6 +201,26 @@ test('a pending scroll is never used as cleanup on tab switch or rail removal', 
   }
 });
 
+test('arrow navigation stays on the remaining tab after its neighbours are removed', async () => {
+  const survivor = tab('b', 'B', true);
+  const view = await mount([tab('a', 'A'), survivor, tab('c', 'C')]);
+  try {
+    const button = view.container.querySelector<HTMLButtonElement>('button[title="B"]');
+    if (!button) throw new Error('Expected the active rail button');
+    button.focus();
+    await view.render([survivor]);
+    for (const key of ['ArrowUp', 'ArrowDown', 'Enter']) {
+      const event = new globalThis.window.KeyboardEvent('keydown', {bubbles: true, cancelable: true, key});
+      await dispatch(button, event);
+      expect(event.defaultPrevented).toBe(key !== 'Enter');
+      expect(document.activeElement === button).toBe(true);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    await view.unmount();
+  }
+});
+
 test('successive Down presses move keyboard focus with the selection', async () => {
   const view = await mount([tab('a', 'A', true), tab('b', 'B', false), tab('c', 'C', false)]);
   try {
