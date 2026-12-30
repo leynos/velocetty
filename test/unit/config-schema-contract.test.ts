@@ -2,6 +2,7 @@
 import {expect, test} from 'bun:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {tmpdir} from 'node:os';
 import {isJsonObject, isJsonValue, type JsonObject, type JsonValue} from '@shared/types/json';
 
 test('schema generation starts from the shared contract and preserves the runtime copy', async () => {
@@ -14,6 +15,26 @@ test('schema generation starts from the shared contract and preserves the runtim
   ]);
   expect(runtime).toEqual(shared);
 });
+
+test('the shared rawConfig generator reproduces the committed schema', async () => {
+  const {scripts} = await import('../../package.json');
+  const [generator] = scripts['generate-schema'].split(' && ');
+  const args = generator.split(' ');
+  const output = args.indexOf('-o');
+  expect(output).toBeGreaterThan(0);
+  expect(args[output + 1]).toBe('./shared/schemas/schema.json');
+  const directory = await fs.mkdtemp(path.join(tmpdir(), 'config-contract-'));
+  try {
+    const target = path.join(directory, 'schema.json');
+    args[output + 1] = target;
+    const result = Bun.spawnSync(args);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const generated: unknown = JSON.parse(await fs.readFile(target, 'utf8'));
+    expect(generated).toEqual(await readJsonFile('shared/schemas/schema.json'));
+  } finally {
+    await fs.rm(directory, {recursive: true, force: true});
+  }
+}, 30_000);
 
 const readJsonFile = async (workspaceRelativePath: string): Promise<JsonValue> => {
   const filePath = path.join(process.cwd(), workspaceRelativePath);
