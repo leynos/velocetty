@@ -244,6 +244,8 @@ for (const [callbackProp, labelProp, buttonTitle] of navTermCallbackCases) {
         if (!setter) throw new Error('Missing native input value setter');
         setter.call(input, searchTerm);
         input.dispatchEvent(new globalThis.window.Event('input', {bubbles: true}));
+        // React initialized before a document exists detects text edits on keyup.
+        input.dispatchEvent(new globalThis.window.KeyboardEvent('keyup', {key: 'y', bubbles: true}));
         await waitFor(0);
       });
 
