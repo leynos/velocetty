@@ -22,7 +22,7 @@ const terminalTabs = (state: HyperState): ITab[] => {
   const activityMarkers = state.ui.activityMarkers;
   const isSettingsActive = state.settingsTab.isActive;
   return getRootGroups(state).map((group): ITab => {
-    const sessionUid = Object.entries(activeSessions).find(([groupUid]) => groupUid === group.uid)?.[1];
+    const sessionUid = Object.hasOwn(activeSessions, group.uid) ? activeSessions[group.uid] : undefined;
     const session = sessionUid === undefined ? undefined : sessions[sessionUid];
     return {
       uid: group.uid,

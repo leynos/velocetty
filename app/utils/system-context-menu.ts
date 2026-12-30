@@ -1,3 +1,8 @@
+/**
+ * @file Manage per-user Windows Explorer context-menu registry entries.
+ * The command table in app/start.ts receives add and
+ * remove to toggle the terminal shortcut on folders and drives.
+ */
 import * as Registry from 'native-reg';
 import type {HKEY} from 'native-reg';
 

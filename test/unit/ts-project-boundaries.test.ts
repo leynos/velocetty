@@ -1,5 +1,6 @@
 /** @file Guards TypeScript project boundaries for app/main cross-module types. */
 import {expect, test} from 'bun:test';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -48,6 +49,11 @@ test('typecheck project inherits strict compiler flags from the base', async () 
 test('root project inherits strict compiler flags from the base', async () => {
   const rootSource = await readWorkspaceFile('tsconfig.json');
   const rootConfig: unknown = JSON.parse(rootSource);
+  expect(rootConfig).toHaveProperty('extends', './tsconfig.base.json');
+  const resolved: unknown = JSON.parse(
+    execFileSync('bun', ['x', '--no-install', 'tsgo', '--showConfig', '--project', 'tsconfig.json'], {encoding: 'utf8'})
+  );
+  if (!isJsonObject(resolved)) throw new Error('Expected tsgo to report compiler options');
 
   for (const option of [
     'strict',
@@ -60,5 +66,8 @@ test('root project inherits strict compiler flags from the base', async () => {
     'verbatimModuleSyntax'
   ]) {
     expect(rootConfig).not.toHaveProperty(`compilerOptions.${option}`);
+    // tsgo omits noImplicitAny when its value comes from strict.
+    const effective = option === 'noImplicitAny' ? (resolved[option] ?? resolved['strict']) : resolved[option];
+    expect(effective, option).toBe(true);
   }
 });
