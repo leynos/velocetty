@@ -66,3 +66,30 @@ test.skipIf(process.platform !== 'linux')(
   },
   8000
 );
+
+test.skipIf(process.platform !== 'linux')(
+  'immediate close owns only the captured leader before it enters its PTY session',
+  async () => {
+    const leader = spawn('/bin/sleep', ['5'], {stdio: 'ignore'});
+    const unrelated = spawn('/bin/sleep', ['5'], {stdio: 'ignore'});
+    const leaderExited = once(leader, 'exit');
+    const unrelatedExited = once(unrelated, 'exit');
+    try {
+      if (!leader.pid || !unrelated.pid) throw new Error('Missing disposable process PID');
+      const stat = readFileSync(`/proc/${leader.pid}/stat`, 'utf8');
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      expect(Number(fields[3])).not.toBe(leader.pid);
+      const owner = ownPty({pid: leader.pid});
+      expect(owner.running()).toBe(true);
+      await owner.stop();
+      await leaderExited;
+      expect(unrelated.exitCode).toBeNull();
+      expect(unrelated.signalCode).toBeNull();
+    } finally {
+      leader.kill('SIGKILL');
+      unrelated.kill('SIGKILL');
+      await Promise.all([leaderExited, unrelatedExited]);
+    }
+  },
+  8000
+);

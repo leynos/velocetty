@@ -27,8 +27,10 @@ type ProcessIdentity = {
 
 type TrackedSession = {
   readonly leader: ProcessIdentity;
+  readonly startupSession: PtySession;
   readonly members: Map<number, ProcessIdentity>;
   readonly termSignalsSent: Set<string>;
+  hasEstablishedSession: boolean;
 };
 
 /**
@@ -42,18 +44,24 @@ export function ownPty(pty: Pick<IPty, 'pid'>) {
   if (!initial) throw new Error('Missing PTY leader');
   // forkpty makes the child a session leader. Its initial stat may precede setsid.
   const leader = {...initial, session: {id: pid.value}};
+  const session: TrackedSession = {
+    leader,
+    startupSession: initial.session,
+    members: new Map(),
+    termSignalsSent: new Set(),
+    hasEstablishedSession: initial.session.id === pid.value
+  };
   let stopping: Promise<void> | undefined;
   return {
-    running: () => isCurrentProcess(leader),
+    running: () => currentLeaderIdentity(session) !== undefined,
     stop() {
-      stopping ??= stopSession(leader);
+      stopping ??= stopSession(session);
       return stopping;
     }
   };
 }
 
-async function stopSession(leader: ProcessIdentity): Promise<void> {
-  const session: TrackedSession = {leader, members: new Map(), termSignalsSent: new Set()};
+async function stopSession(session: TrackedSession): Promise<void> {
   const graceDeadline = performance.now() + gracefulStopMs;
   do {
     const members = refreshSession(session);
@@ -73,7 +81,7 @@ async function stopForcefully(session: TrackedSession): Promise<void> {
       const pids = survivors.map((member) => member.pid.value);
       throw new Error(`PTY session did not stop after SIGKILL: ${pids.join(', ')}`);
     }
-    signalMembers(survivors, 'SIGKILL', session.leader);
+    signalMembers(survivors, 'SIGKILL', session);
     await waitForNextProcessPoll();
   }
 }
@@ -95,8 +103,24 @@ function refreshSession(session: TrackedSession): ProcessIdentity[] {
   const members = listSessionMembers(leader.session);
   if (leaderWasReused(leader)) return [];
   for (const identity of members) rememberMember(session.members, identity);
-  session.members.set(leader.pid.value, leader);
+  const currentLeader = currentLeaderIdentity(session);
+  if (currentLeader) rememberMember(session.members, currentLeader);
   return activeMembers(session);
+}
+
+function currentLeaderIdentity(session: TrackedSession): ProcessIdentity | undefined {
+  const {leader, startupSession} = session;
+  const current = readProcessIdentity(leader.pid);
+  if (!current) return undefined;
+  if (current.state === 'Z') return undefined;
+  if (current.startTime !== leader.startTime) return undefined;
+  if (current.session.id === leader.session.id) {
+    session.hasEstablishedSession = true;
+    return current;
+  }
+  // Before setsid, only this captured process in its inherited session is ours.
+  if (session.hasEstablishedSession) return undefined;
+  return current.session.id === startupSession.id ? current : undefined;
 }
 
 function rememberMember(members: Map<number, ProcessIdentity>, identity: ProcessIdentity): void {
@@ -174,16 +198,18 @@ function parseProcessIdentity({pid, contents}: ProcessStat): ProcessIdentity | u
 
 function signalNewMembers(session: TrackedSession, members: readonly ProcessIdentity[]): void {
   const pending = members.filter((member) => !session.termSignalsSent.has(identityKey(member)));
-  signalMembers(pending, 'SIGTERM', session.leader);
+  signalMembers(pending, 'SIGTERM', session);
   for (const member of pending) session.termSignalsSent.add(identityKey(member));
 }
 
-function signalMembers(members: readonly ProcessIdentity[], signal: NodeJS.Signals, leader: ProcessIdentity): void {
+function signalMembers(members: readonly ProcessIdentity[], signal: NodeJS.Signals, session: TrackedSession): void {
+  const {leader} = session;
   const ordered = [...members].toSorted(
     (left, right) => Number(left.pid.value === leader.pid.value) - Number(right.pid.value === leader.pid.value)
   );
   for (const member of ordered) {
-    if (!isCurrentProcess(member)) continue;
+    const isLeader = member.pid.value === leader.pid.value;
+    if (isLeader ? !currentLeaderIdentity(session) : !isCurrentProcess(member)) continue;
     try {
       process.kill(member.pid.value, signal);
     } catch (error) {
@@ -193,7 +219,11 @@ function signalMembers(members: readonly ProcessIdentity[], signal: NodeJS.Signa
 }
 
 function activeMembers(session: TrackedSession): ProcessIdentity[] {
-  return [...session.members.values()].filter((member) => isCurrentProcess(member));
+  return [...session.members.values()].flatMap((member) => {
+    if (member.pid.value !== session.leader.pid.value) return isCurrentProcess(member) ? [member] : [];
+    const current = currentLeaderIdentity(session);
+    return current ? [current] : [];
+  });
 }
 
 function isCurrentProcess(expected: ProcessIdentity): boolean {

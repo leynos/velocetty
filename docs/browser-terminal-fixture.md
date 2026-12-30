@@ -185,9 +185,12 @@ resistant shell and after normal shell exit with a resistant child. The
 launcher waits 400 ms before escalation and up to a further second for exit. It
 records the leader at spawn. It rescans the session during both phases, so a
 surviving child that starts another worker after the shell exits cannot hide
-that worker from the next poll. It rejects a reused leader PID before and after
-each scan and checks the session ID, process ID and start time before each
-signal. Losing the controlling terminal on shell exit does not change session
+that worker from the next poll. Before the new PTY session appears, teardown
+retains only the captured leader PID and start time in its inherited session;
+it never signals that inherited session as a group. Once the leader reaches its
+PTY session, teardown requires that session ID. It rejects a reused leader PID
+before and after each scan and checks process identity before each signal.
+Losing the controlling terminal on shell exit does not change session
 ownership. The identity check and signal are separate operations. Processes
 that leave the session are outside this cleanup boundary. A shutdown timeout is
 reported as a failure.
