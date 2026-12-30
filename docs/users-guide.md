@@ -173,11 +173,11 @@ file in an editor, see
 ### Opening settings
 
 Choose **Preferences…** from the menu, or press `Ctrl+,` (`Cmd+,` on macOS).
-**Settings** opens after the terminal tabs in the window where you invoked
+**Settings** opens after the terminal tabs in the window that invoked
 Preferences. The search box has focus. Opening Preferences again selects that
 window's existing Settings tab.
 
-Your terminals keep running. Opening Settings leaves their size and input
+Terminal sessions keep running. Opening Settings leaves their size and input
 unchanged.
 
 If no window is open — for example when the macOS application menu is used with
