@@ -93,7 +93,15 @@ try {
       const terminal = globalThis.fixtureTerminals.get(session);
       if (!terminal) return false;
       for (let index = 0; index < terminal.buffer.active.length; index += 1) {
-        if (terminal.buffer.active.getLine(index)?.translateToString().includes(sentinel)) return true;
+        const line = terminal.buffer.active.getLine(index);
+        if (!line) continue;
+        const start = line.translateToString().indexOf(sentinel);
+        if (start === -1) continue;
+        // The sentinel begins with one unstyled é cell before the red DONE.
+        return [1, 2, 3, 4].every((offset) => {
+          const cell = line.getCell(start + offset);
+          return cell?.isFgPalette() && cell.getFgColor() === 1;
+        });
       }
       return false;
     },

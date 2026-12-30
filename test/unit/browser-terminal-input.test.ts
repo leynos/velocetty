@@ -31,13 +31,17 @@ test('input credit can only replenish outstanding bytes', () => {
 });
 
 if (process.platform === 'linux') {
-  test('PTY input acknowledges only bytes accepted by the master fd', () => {
+  test('PTY input acknowledges only bytes accepted by the master fd', async () => {
+    const drained = Promise.withResolvers<void>();
     const writes: Array<{fd: number; bytes: number[]}> = [];
     const credits: number[] = [];
     let stops = 0;
     const writer = ptyInput(
       {fd: 19},
-      (count) => credits.push(count),
+      (count) => {
+        credits.push(count);
+        if (credits.length === 2) drained.resolve();
+      },
       () => {
         stops += 1;
       },
@@ -47,12 +51,20 @@ if (process.platform === 'linux') {
       }
     );
 
-    writer.enqueue(Uint8Array.of(65, 66, 67));
-
-    expect(writes).toEqual([{fd: 19, bytes: [65, 66, 67]}]);
-    expect(credits).toEqual([2]);
-    expect(stops).toBe(0);
-    writer.close();
+    try {
+      writer.enqueue(Uint8Array.of(65, 66, 67));
+      expect(writes).toEqual([{fd: 19, bytes: [65, 66, 67]}]);
+      expect(credits).toEqual([2]);
+      await drained.promise;
+      expect(writes).toEqual([
+        {fd: 19, bytes: [65, 66, 67]},
+        {fd: 19, bytes: [67]}
+      ]);
+      expect(credits).toEqual([2, 1]);
+      expect(stops).toBe(0);
+    } finally {
+      writer.close();
+    }
   });
 
   test('PTY input holds credit on EAGAIN and rejects an overfull backlog', () => {

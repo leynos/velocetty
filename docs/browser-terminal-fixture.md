@@ -134,10 +134,11 @@ node target/browser.mjs --interactive
 The Node client withholds output credit from A for at least 350 ms while B
 resizes to 97 by 31 and runs the shared `service/trace.ts` command. The command
 splits a UTF-8 character and a colour sequence across writes. The client
-verifies 262,147 digits before exit status 7, sends two 65,537-byte inputs to B
-and checks both shell PIDs after disconnect and exit. The browser probe waits
-for two real prompts and the rendered trace sentinel. Close its window to stop
-both sessions. Set `CHROMIUM_BIN` to select a local browser executable.
+verifies 135,168 digits before exit status 7, sends two 65,537-byte inputs to B
+and checks both shell PIDs after disconnect and exit. A separate 262,147-digit
+request tests a stall before closing the pane. The browser probe checks both
+prompts and the red `DONE` cells in the trace sentinel. Close its window to
+stop both sessions. Set `CHROMIUM_BIN` to select a local browser executable.
 
 ### Wire version 1
 

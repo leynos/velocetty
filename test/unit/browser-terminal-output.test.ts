@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {acknowledgeInput, outputWindow, watchTail} from '../browser-terminal/service/output';
 import {decode, initialCredit} from '../browser-terminal/service/protocol';
 
-test('a crossing PTY chunk pauses the pane and drains before exit', async () => {
+function recordOutput() {
   const output: Uint8Array[] = [];
   const events: string[] = [];
   const socket = {
@@ -24,12 +24,36 @@ test('a crossing PTY chunk pauses the pane and drains before exit', async () => 
       pause() {
         events.push('pause');
       },
-      resume() {}
+      resume() {
+        events.push('resume');
+      }
     }),
     stop: async () => {
       throw new Error('unexpected stop');
     }
   });
+  return {flow, events, output};
+}
+
+test('returning credit resumes a paused live PTY before subsequent output', async () => {
+  const {flow, events, output} = recordOutput();
+  const sent = Buffer.alloc(initialCredit, 1);
+  const held = Buffer.alloc(initialCredit, 2);
+  const next = Buffer.from('live');
+  await flow.append(sent);
+  await flow.append(held);
+  expect(events.at(-1)).toBe('pause');
+  expect(Buffer.concat(output)).toEqual(sent);
+  await flow.credit(initialCredit);
+  expect(events.at(-1)).toBe('resume');
+  await flow.credit(next.length);
+  await flow.append(next);
+  expect(Buffer.concat(output)).toEqual(Buffer.concat([sent, held, next]));
+  expect(events).not.toContain('exit');
+});
+
+test('a crossing PTY chunk pauses the pane and drains before exit', async () => {
+  const {flow, events, output} = recordOutput();
   const first = Buffer.alloc(initialCredit, 1);
   const second = Buffer.alloc(65_000, 2);
   const last = Buffer.alloc(1000, 3);
