@@ -46,15 +46,19 @@ test('typecheck project inherits strict compiler flags from the base', async () 
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noUncheckedIndexedAccess');
 });
 
+function compilerOptions(project: string) {
+  const resolved: unknown = JSON.parse(
+    execFileSync('bun', ['x', '--no-install', 'tsgo', '--showConfig', '--project', project], {encoding: 'utf8'})
+  );
+  if (!isJsonObject(resolved)) throw new Error('Expected tsgo to report compiler options');
+  return resolved;
+}
+
 test('root project inherits strict compiler flags from the base', async () => {
   const rootSource = await readWorkspaceFile('tsconfig.json');
   const rootConfig: unknown = JSON.parse(rootSource);
   expect(rootConfig).toHaveProperty('extends', './tsconfig.base.json');
-  const resolved: unknown = JSON.parse(
-    execFileSync('bun', ['x', '--no-install', 'tsgo', '--showConfig', '--project', 'tsconfig.json'], {encoding: 'utf8'})
-  );
-  if (!isJsonObject(resolved)) throw new Error('Expected tsgo to report compiler options');
-
+  const resolved = compilerOptions('tsconfig.json');
   for (const option of [
     'strict',
     'noImplicitAny',
@@ -72,4 +76,12 @@ test('root project inherits strict compiler flags from the base', async () => {
     const effective = inheritsStrict ? (resolved[option] ?? resolved['strict']) : resolved[option];
     expect(effective, option).toBe(true);
   }
+});
+
+test('the compiler resolves all four strict flags for the typecheck project', () => {
+  const config = compilerOptions('tsconfig.typecheck.json');
+  expect(config).toHaveProperty('noImplicitOverride', true);
+  expect(config).toHaveProperty('noPropertyAccessFromIndexSignature', true);
+  expect(config).toHaveProperty('exactOptionalPropertyTypes', true);
+  expect(config).toHaveProperty('noUncheckedIndexedAccess', true);
 });

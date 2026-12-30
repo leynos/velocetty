@@ -219,3 +219,14 @@ test('environment failures propagate before PTY spawn without a startup diagnost
   expect(f.spawns).toEqual([]);
   expect(f.warnings).toEqual([]);
 });
+
+test('forwards supplied dimensions and the working directory to the PTY', () => {
+  const f = fixture();
+  const supplied = {cols: 137, rows: 53, cwd: '/work/tree with spaces'};
+  const session = new Session({uid: 'session', profile: 'work', ...supplied}, f.ports);
+  try {
+    expect(f.spawns.at(0)?.[2]).toMatchObject(supplied);
+  } finally {
+    session.destroy();
+  }
+});
