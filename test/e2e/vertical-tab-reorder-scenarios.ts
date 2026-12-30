@@ -30,11 +30,14 @@ export const exerciseReorder = async (page: Page) => {
   expect(await rail.locator('li').count()).toBe(4);
   await rail.locator(`[data-terminal-tab-uid="${c}"] button`).first().click();
 
+  const terminals = await page.evaluateHandle(() => [...document.querySelectorAll('.xterm')]);
   await drag(page, c, a, 'top');
   expect(await terminalOrder(page)).toEqual([c, a, b]);
   expect(await rail.locator('li').last().getAttribute('data-terminal-tab-uid')).toBeNull();
   expect(await rail.locator('[aria-current="page"]').getAttribute('data-rail-select-uid')).toBe(c);
   expect(await page.locator('.xterm').count()).toBe(4);
+  expect(await terminals.evaluate((nodes) => nodes.length === 4 && nodes.every((node) => node.isConnected))).toBe(true);
+  await terminals.dispose();
   await cancelOutside(page, c);
   expect(await terminalOrder(page)).toEqual([c, a, b]);
 

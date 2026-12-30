@@ -17,10 +17,10 @@ const rowClicked = mock(() => {});
 let badgeText = '!';
 let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
-const onChange = mock((_uid: string) => {});
-const onClose = mock((_uid: string) => {});
-const onMoveTab = mock((_source: string, _target: string, _position: 'before' | 'after') => {});
-const openNewTab = mock((_profile: string) => {});
+const onChange = mock<TabsProps['onChange']>(() => {});
+const onClose = mock<TabsProps['onClose']>(() => {});
+const onMoveTab = mock<React.ComponentProps<typeof Rail>['onMoveTab']>(() => {});
+const openNewTab = mock<TabsProps['openNewTab']>(() => {});
 const unsubscribe = mock(() => {
   decorationListener = null;
 });
@@ -283,6 +283,8 @@ for (const kind of ['mouse', 'touch', 'escape'] as const) {
       await dispatch(button, pointer('pointerdown', 10));
       await dispatch(button, pointer('pointermove', 30));
       expect(capture).toHaveBeenCalledTimes(kind === 'touch' ? 0 : 1);
+      const row = button.closest('li');
+      expect(row?.hasAttribute('data-rail-dragging')).toBe(kind !== 'touch');
       if (kind === 'escape') {
         await dispatch(button, new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'Escape'}));
         await dispatch(button, pointer('pointerup', 30));
@@ -291,6 +293,7 @@ for (const kind of ['mouse', 'touch', 'escape'] as const) {
         expect(rowClicked).not.toHaveBeenCalled();
       } else {
         await dispatch(button, pointer('pointercancel', 30));
+        expect(row?.hasAttribute('data-rail-dragging')).toBe(false);
       }
       await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 0}));
       expect(onChange).toHaveBeenCalledWith('b');
@@ -312,4 +315,37 @@ test('the rail forwards its ref and bubbles selection clicks', async () => {
     await view.unmount();
   }
   expect(railElement.current).toBeNull();
+});
+
+const mousePointer = (type: string, clientY: number) =>
+  new globalThis.window.PointerEvent(type, {
+    bubbles: true,
+    pointerId: 7,
+    pointerType: 'mouse',
+    isPrimary: true,
+    button: 0,
+    clientY
+  });
+
+test('removing the source releases capture before the remaining button receives pointer-up', async () => {
+  const first = tab('a', 'A', true);
+  const view = await mount([first, tab('b', 'B')]);
+  try {
+    const button = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="b"]');
+    const survivor = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="a"]');
+    if (!button || !survivor) throw new Error('Expected both terminal rows');
+    const release = mock(() => {});
+    button.setPointerCapture = () => {};
+    button.hasPointerCapture = () => true;
+    button.releasePointerCapture = release;
+    await dispatch(button, mousePointer('pointerdown', 10));
+    await dispatch(button, mousePointer('pointermove', 30));
+    expect(button.closest('li')?.hasAttribute('data-rail-dragging')).toBe(true);
+    await view.render([first]);
+    expect(release).toHaveBeenCalledWith(7);
+    await dispatch(survivor, mousePointer('pointerup', 30));
+    expect(onMoveTab).not.toHaveBeenCalled();
+  } finally {
+    await view.unmount();
+  }
 });
