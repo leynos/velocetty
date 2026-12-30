@@ -1,4 +1,5 @@
 /** @file Verify Preferences menu targeting against packaged windows and live terminals. */
+import {asCommandId} from '../../app/utils/shared-ids';
 import {_electron, type ElectronApplication, type Page} from 'playwright';
 import {expect, test} from 'playwright/test';
 
@@ -11,6 +12,18 @@ import {
 
 const settingsTab = (page: Page) => page.locator('header li span[title]', {hasText: /^Settings$/});
 const terminalTabs = (page: Page) => page.locator('header li span[title]').filter({hasNotText: /^Settings$/});
+
+const processIds = (app: ElectronApplication) =>
+  app.evaluate(({BrowserWindow}) =>
+    BrowserWindow.getAllWindows()
+      .toSorted((left, right) => left.id - right.id)
+      .map((win) => Array.from(win.sessions.values(), (session) => session.pty?.pid))
+  );
+
+async function returnToTerminal(page: Page) {
+  await terminalTabs(page).first().click();
+  await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+}
 
 async function openPreferences(app: ElectronApplication, windowIndex: number) {
   await app.evaluate(({BrowserWindow, Menu}, index) => {
@@ -28,6 +41,7 @@ async function openPreferences(app: ElectronApplication, windowIndex: number) {
 
 async function assertUnchangedWindow(app: ElectronApplication, page: Page, windowCount: number, terminalCount: number) {
   await expect(settingsTab(page)).toBeVisible();
+  await expect(page.locator('input[type="search"]')).toBeFocused();
   expect(await app.windows()).toHaveLength(windowCount);
   await expect(terminalTabs(page)).toHaveCount(terminalCount);
   await expect(page.locator('.xterm')).toHaveCount(terminalCount);
@@ -42,11 +56,16 @@ test('Preferences targets its window, reuses Settings, and preserves live termin
     await waitForRendererReady(first, 15_000);
     await expect(first.locator('.xterm')).toHaveCount(1);
     const originalCount = 1;
+    const initial = await processIds(app);
+    expect(initial).toEqual([[expect.any(Number)]]);
 
     await openPreferences(app, 0);
     await assertUnchangedWindow(app, first, 1, originalCount);
-    await openPreferences(app, 0);
+    await returnToTerminal(first);
+    await first.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,');
     await assertUnchangedWindow(app, first, 1, originalCount);
+    expect(await processIds(app)).toEqual(initial);
+    await returnToTerminal(first);
     await expect(settingsTab(first)).toHaveCount(1);
 
     const secondWindow = app.waitForEvent('window');
@@ -55,10 +74,21 @@ test('Preferences targets its window, reuses Settings, and preserves live termin
     await waitForRendererReady(second, 15_000);
     await expect(second.locator('.xterm')).toHaveCount(1);
     const secondCount = 1;
+    const both = await processIds(app);
+    expect(both).toEqual([initial[0], [expect.any(Number)]]);
     await openPreferences(app, 1);
     await assertUnchangedWindow(app, second, 2, secondCount);
     await expect(settingsTab(first)).toHaveCount(1);
     await expect(terminalTabs(first)).toHaveCount(originalCount);
+    await returnToTerminal(second);
+    // Deliver the first window's queued command after the second took focus.
+    await app.evaluate(({BrowserWindow}, command) => {
+      const [source] = BrowserWindow.getAllWindows().toSorted((left, right) => left.id - right.id);
+      source?.rpc.emitter.emit('command', command);
+    }, asCommandId('window:preferences'));
+    await assertUnchangedWindow(app, first, 2, originalCount);
+    await expect(second.locator('[inert] input[type="search"]')).toHaveCount(1);
+    expect(await processIds(app)).toEqual(both);
   } finally {
     await withTimeout(app.close(), 10_000);
     await profile.cleanup();

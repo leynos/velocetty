@@ -390,8 +390,9 @@ export function newWindow(
     window.close();
   });
   rpc.on('command', (command) => {
-    const focusedWindow = BrowserWindow.getFocusedWindow();
-    execCommand(asCommandId(command), focusedWindow!);
+    // Focus may have moved while the renderer's request was in flight.
+    const target = command === 'window:preferences' ? window : BrowserWindow.getFocusedWindow();
+    execCommand(asCommandId(command), target ?? undefined);
   });
   // pass on the full screen events from the window to react
   rpc.win.on('enter-full-screen', () => {
