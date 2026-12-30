@@ -4,8 +4,6 @@
  * checking the wiring between the runner, pass and soak modules.
  */
 import {expect, test} from 'bun:test';
-import {readFile} from 'node:fs/promises';
-import type {ElectronApplication, Page} from 'playwright';
 import type {ReplayRequest} from '../replay/run';
 import {borderTrace} from '../replay/border-trace';
 import {setup} from '../replay/replay-profile';
@@ -13,72 +11,8 @@ import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import {runReplay} from '../replay/run';
 import type {Pass, SoakSession as Session} from '../replay/replay-passes';
 import {runSoak} from '../replay/replay-soak';
-import type {replayEvidence} from '../replay/run-evidence';
 
-const uncalled = async () => {
-  throw new Error('Unexpected real adapter call');
-};
-type InjectedPorts = Pick<ReplayRequest['ports'], 'visible' | 'commands' | 'soak' | 'pty'>;
-
-function asTestDouble<T>(value: unknown): T {
-  // SAFETY: These fixtures expose only the ports exercised by each test; any omitted call fails immediately.
-  return value as T;
-}
-
-function fakeEvidence(): ReturnType<typeof replayEvidence> {
-  return {
-    prepare: async () => '',
-    checkpoint: async () => {},
-    sample: async () => {},
-    visualEnvironment: async () => {},
-    startSoak: async () => {},
-    soak: async () => {},
-    visibleReport: async () => {},
-    failure: async () => {}
-  };
-}
-
-function replayTestRequest(ports: InjectedPorts, events: string[]): ReplayRequest {
-  const page = asTestDouble<Page>({});
-  const app = asTestDouble<ElectronApplication>({
-    firstWindow: async () => page,
-    close: async () => {
-      events.push('app-close');
-    }
-  });
-  const profile = {
-    env: {},
-    tempHome: 'fake-home',
-    velocettyConfigDir: 'fake-config',
-    hyperConfigDir: 'fake-hyper',
-    seedFile: async () => 'fake-config/config.json5',
-    cleanup: async () => {
-      events.push('profile-cleanup');
-    }
-  };
-  return {
-    launch: {seed: '{}', executablePath: 'unused', entry: 'unused', locale: 'C', fontConfigPath: 'unused'},
-    config: {
-      pass: {kind: 'visible'},
-      dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
-      destination: 'unused-evidence',
-      rendererUtilsPath: 'unused-renderer-utils',
-      soakDurationMs: 0
-    },
-    ports: {
-      launch: {createProfile: async () => profile, launchApp: async () => app},
-      fixture: {readFixture: () => readFile(new URL('../replay/fixtures/synthetic-v1/trace.bin', import.meta.url))},
-      clock: {now: () => 0},
-      pty: ports.pty,
-      visible: ports.visible,
-      commands: ports.commands,
-      soak: ports.soak,
-      border: {evidence: {difference: uncalled, report: uncalled}, logger: console},
-      evidence: {createEvidence: fakeEvidence}
-    },
-    observe: {visible: () => {}, recovery: () => {}}
-  };
-}
+import {uncalled, asTestDouble, replayTestRequest, type InjectedPorts} from '../testUtils/replay-request';
 
 function soakSamples(): Awaited<ReturnType<typeof import('../replay/replay-checkpoints').deliverAndRetainPass>> {
   return [
@@ -367,3 +301,94 @@ test('DOM setup forwards its backend flags to the Electron launch port', async (
   expect(args).toContain('--disable-gpu');
   expect(args).not.toContain('--use-angle=swiftshader');
 });
+/** Exercise the pass with the real verdicts and a controlled display and terminal. */
+function completeSoak(events: string[]) {
+  const session = soakTestSession(events);
+  const {visible} = session;
+  const fonts = [{postScriptName: 'BitstreamVeraSans-Roman', glyphCount: 15}];
+  let corrupted = false;
+  const commands = {
+    ...session.commands,
+    prepare: async () => {
+      events.push('prepare');
+      return async () => {
+        events.push('uninstall');
+      };
+    }
+  };
+  const reader = {
+    ...visible.reader,
+    metadata: async () => ({
+      display: {size: {width: 640, height: 480}, scaleFactor: 1},
+      viewport: [540, 380],
+      angle: 'swiftshader',
+      memory: [123]
+    }),
+    scale: async () => 1.2,
+    snapshot: async () => ({...soakSamples()[0].state, scrollback: Number(corrupted)}),
+    picture: async () => Buffer.from(corrupted ? 'changed' : 'original')
+  };
+  const surface = asTestDouble<Session['visible']>({
+    reader,
+    commands: {...visible.commands, fonts: async () => fonts},
+    faults: {
+      corruptCell: async () => {
+        corrupted = true;
+      }
+    },
+    references: {...visible.references, baseline: soakSamples()}
+  });
+  const evidence = {
+    ...soakEvidence(events, []),
+    visualEnvironment: async () => {},
+    visibleReport: async () => {
+      events.push('report');
+    }
+  };
+  return {
+    session: {...session, commands, visible: surface},
+    soakDurationMs: 1,
+    evidence,
+    onVisible: () => {
+      events.push('visible');
+    }
+  };
+}
+
+test('the soak resets after the last cycle and reports a fresh visible capture before teardown', async () => {
+  const {replayPasses} = await import('../replay/replay-passes');
+  const events: string[] = [];
+  await replayPasses.soak(completeSoak(events));
+  const stages = new Set(['prepare', 'reset', 'deliver', 'sentinel:FINAL', 'report', 'visible', 'uninstall']);
+  expect(events.filter((event) => stages.has(event))).toEqual([
+    'prepare',
+    'deliver',
+    'sentinel:FINAL',
+    'reset',
+    'deliver',
+    'sentinel:FINAL',
+    'reset',
+    'deliver',
+    'report',
+    'visible',
+    'uninstall'
+  ]);
+});
+
+for (const cleanupFails of [false, true]) {
+  test(`failed pass preserves the original error when cleanup fails = ${cleanupFails}`, async () => {
+    const {replayPasses} = await import('../replay/replay-passes');
+    const events: string[] = [];
+    const pass = completeSoak(events);
+    const failure = new Error('evidence unavailable');
+    pass.evidence.visualEnvironment = async () => {
+      throw failure;
+    };
+    pass.session.commands.prepare = async () => async () => {
+      events.push('uninstall');
+      if (cleanupFails) throw new Error('cleanup failed');
+    };
+    await expect(replayPasses.soak(pass)).rejects.toBe(failure);
+    expect(events).toEqual(['uninstall']);
+  });
+}

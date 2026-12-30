@@ -9,6 +9,19 @@ import {files} from './protocol';
 import type {PtyFiles} from './pty-files';
 import type {PtyTimeouts, PtyWaitPorts} from './pty-options';
 
+// A PTY can regain output processing after the handshake. Set the mode
+// for each request, before either writer can expand LF into CRLF.
+export const writerLoop = [
+  'while true; do',
+  `if test -f "$HOME/${files.go}"; then`,
+  'stty -echo -opost || break;',
+  `if test -f "$HOME/${files.requests}"; then`,
+  '"$HOME/bun" --no-install "$HOME/writer.ts";',
+  `else cat "$HOME/${files.block}"; fi;`,
+  `rm "$HOME/${files.go}"; fi;`,
+  'sleep 0.02; done'
+].join(' ');
+
 /** Example: establishHandshake({page, home, io, waits, timeouts}) starts a writer-ready Bash loop. */
 export async function establishHandshake({
   page,
@@ -23,9 +36,7 @@ export async function establishHandshake({
   await io.copyFile(new URL('protocol.ts', import.meta.url), path.join(home, 'protocol.ts'));
   await io.copyFile(new URL('schedule.ts', import.meta.url), path.join(home, 'schedule.ts'));
   await io.symlink(io.executablePath, path.join(home, 'bun'));
-  await page.keyboard.insertText(
-    `stty -echo -opost; while true; do if test -f "$HOME/${files.go}"; then if test -f "$HOME/${files.requests}"; then "$HOME/bun" --no-install "$HOME/writer.ts"; else cat "$HOME/${files.block}"; fi; rm "$HOME/${files.go}"; fi; sleep 0.02; done`
-  );
+  await page.keyboard.insertText(writerLoop);
   await page.keyboard.press('Enter');
   await io.writeFile(path.join(home, files.block), 'BAUD-PROBE');
   await io.writeFile(path.join(home, files.go), '');

@@ -15,24 +15,38 @@ test('delivery sampling uses injected picture and write-count reads', async () =
   const events: string[] = [];
   const image = Buffer.from('frame');
   const schedule = {requested: [], emitted: []};
-  const result = await sampleDelivery(page, Promise.resolve(schedule), () => 10, {
-    picture: async (target) => {
-      expect(target).toBe(page);
-      events.push('picture');
-      return image;
+  const writer = Promise.withResolvers<typeof schedule>();
+  const sampled = Promise.withResolvers<void>();
+  let clock = 10;
+  const delivery = sampleDelivery(
+    page,
+    writer.promise,
+    () => {
+      clock += 7;
+      return clock;
     },
-    countWrites: async (target) => {
-      expect(target).toBe(page);
-      events.push('writes');
-      return 3;
+    {
+      picture: async (target) => {
+        expect(target).toBe(page);
+        events.push('picture');
+        return image;
+      },
+      countWrites: async (target) => {
+        expect(target).toBe(page);
+        events.push('writes');
+        sampled.resolve();
+        return 3;
+      }
     }
-  });
-
+  );
+  await sampled.promise;
+  expect(events.slice(0, 2)).toEqual(['picture', 'writes']);
+  writer.resolve(schedule);
+  const result = await delivery;
+  expect(result.schedule).toBe(schedule);
   expect(events).toEqual(['picture', 'writes', 'picture', 'writes']);
-  expect(result).toEqual({
-    schedule,
-    filmstrip: Array.from({length: 2}, () => ({hash: digest(image), writeCount: 3, elapsed: 0}))
-  });
+  const frame = {hash: digest(image), writeCount: 3, elapsed: 7};
+  expect(result.filmstrip).toEqual([frame, {...frame, elapsed: 14}]);
 });
 
 test('checkpoint capture uses injected paint and picture reads until a current frame', async () => {

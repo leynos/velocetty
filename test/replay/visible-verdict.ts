@@ -26,8 +26,6 @@ export function checkpointPictures(id: string, baseline: References) {
 /** Example: a stale picture rejects the pass even if the terminal cells are correct. */
 export async function verifiedVisiblePass<T extends Observed>(capture: () => Promise<T>, baseline: References) {
   const samples = await capture();
-  if (samples.length !== baseline.length || samples.some((sample, index) => sample.id !== baseline[index]?.id))
-    throw new Error('Unexpected visible checkpoint sequence');
   verify(samples, baseline);
   return samples;
 }

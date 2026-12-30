@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {copyFile, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {writerLoop} from '../replay/pty-handshake';
 
 test('the disposable writer emits bytes without auto-install or a populated cache', async () => {
   const home = await mkdtemp(path.join(tmpdir(), 'offline-writer-'));
@@ -32,3 +33,46 @@ test('the disposable writer emits bytes without auto-install or a populated cach
     await rm(home, {recursive: true, force: true});
   }
 });
+
+test.skipIf(process.platform !== 'linux')(
+  'a second PTY block stays byte-exact after output translation returns',
+  async () => {
+    const home = await mkdtemp(path.join(tmpdir(), 'pty-translation-'));
+    const output: Buffer[] = [];
+    const closed = Promise.withResolvers<void>();
+    try {
+      await writeFile(path.join(home, 'block'), 'one\r\ntwo');
+      await writeFile(path.join(home, 'go'), '');
+      // Drive the next request at the polling boundary, with the terminal back
+      // in its default cooked output mode. End the loop after two deliveries.
+      const driver = `
+      set -e
+      sleep() {
+        if [[ -n "$repeated" ]]; then exit 0; fi
+        repeated=yes
+        stty opost onlcr
+        touch "$HOME/go"
+      }
+      ${writerLoop}
+    `;
+      const child = Bun.spawn(['bash', '--noprofile', '--norc', '-c', driver], {
+        cwd: home,
+        env: {HOME: home, PATH: process.env.PATH},
+        timeout: 3000,
+        terminal: {
+          data: (_, bytes) => output.push(Buffer.from(bytes)),
+          exit: () => closed.resolve()
+        }
+      });
+      try {
+        expect(await child.exited).toBe(0);
+        await closed.promise;
+        expect(Buffer.concat(output).toString()).toBe('one\r\ntwoone\r\ntwo');
+      } finally {
+        child.terminal?.close();
+      }
+    } finally {
+      await rm(home, {recursive: true, force: true});
+    }
+  }
+);

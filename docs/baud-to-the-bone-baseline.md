@@ -65,6 +65,11 @@ done
 
 ## Read the evidence
 
+The Bash loop disables output processing on the pseudo-terminal before every
+request. Otherwise, a terminal mode change can add a carriage return before
+each line feed. The driver checks the delivered bytes without normalizing line
+endings.
+
 A Bash child starts the Bun writer on a real pseudo-terminal (PTY). The fixture
 specifies 74 timed chunks at four-millisecond intervals, including splits
 within UTF-8 characters and control sequences. The short run pauses the clock
