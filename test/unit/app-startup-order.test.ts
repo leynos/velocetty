@@ -219,3 +219,44 @@ test.serial('startApplication honours the supplied display flag and imports the 
     mock.restore();
   }
 });
+
+function setDiagnostics(value: string | undefined) {
+  if (value === undefined) delete process.env.VELOCETTY_DISPLAY_DIAGNOSTICS;
+  else process.env.VELOCETTY_DISPLAY_DIAGNOSTICS = value;
+}
+
+for (const entry of ['index', 'e2e-entry']) {
+  test.serial(`${entry} forwards only an explicit Linux diagnostics opt-in to startup`, async () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform');
+    if (!original) throw new Error('Missing process platform');
+    const previous = process.env.VELOCETTY_DISPLAY_DIAGNOSTICS;
+    const {observeFirstDisplay, startup} = await loadStartupHarness();
+    try {
+      const start = mock(startup.startApplication);
+      registerModuleMock('../../app/startup.mjs', () => ({...startup, startApplication: start}));
+      registerModuleMock('../../app/config/paths.js', () => ({cfgPath: '', configTree: '', keybindingsPath: ''}));
+      registerModuleMock('../../app/config/e2e-shortcut-probe.js', () => ({startShortcutProbe: () => {}}));
+      registerModuleMock('../../app/config/e2e-shortcut-probe-ports.js', () => ({
+        createShortcutProbePorts: () => ({})
+      }));
+      for (const [platform, setting, enabled] of [
+        ['linux', undefined, false],
+        ['win32', '1', false],
+        ['linux', '1', true]
+      ] as const) {
+        Object.defineProperty(process, 'platform', {...original, value: platform});
+        setDiagnostics(setting);
+        start.mockClear();
+        observeFirstDisplay.mockClear();
+        await importFresh(`../../app/${entry}.mts`, `diagnostics_${entry}_${platform}_${setting}`);
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(start).toHaveBeenCalledWith(expect.objectContaining({displayDiagnostics: enabled}));
+        expect(observeFirstDisplay).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+      setDiagnostics(previous);
+      mock.restore();
+    }
+  });
+}
