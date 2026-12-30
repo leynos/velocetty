@@ -48,6 +48,10 @@ export const exerciseReorder = async (page: Page) => {
   expect(await moved.evaluate((button) => button === document.activeElement)).toBe(true);
   expect(await rail.getByRole('status').textContent()).toContain('position 2 of 3');
 
+  // The last terminal row has an after marker even with Settings below it.
+  await drag(page, c, b, 'bottom');
+  expect(await terminalOrder(page)).toEqual([a, b, c]);
+  expect(await rail.locator('li').last().getAttribute('data-terminal-tab-uid')).toBeNull();
   await page.screenshot({path: path.join('dist', 'tmp', `${process.platform}_vertical_tab_reorder.png`)});
   await exerciseOverflowCancellation(page);
 };

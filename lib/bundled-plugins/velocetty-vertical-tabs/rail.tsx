@@ -26,6 +26,25 @@ const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {
   onClose();
 };
 
+const handleSelect = (
+  event: MouseEvent,
+  {tab, reorder, decorated}: Pick<RailRowProps, 'tab' | 'reorder'> & {decorated: TabProps}
+) => {
+  // Keyboard activation remains available while suppressing the click after a drag.
+  if (event.detail === 0 || reorder.shouldSelect(tab.uid)) decorated.onSelect();
+  else event.stopPropagation();
+};
+
+const RailBadges = ({decoration}: {decoration: TabProps['tabDecoration']}) =>
+  decoration?.badges?.map((badge, index) => {
+    const label = badge.text ?? badge.icon ?? '';
+    return (
+      <span key={`${label}-${index}`} className={styles.badge} title={badge.tooltip}>
+        {label}
+      </span>
+    );
+  });
+
 const RailLabel = ({props}: {props: TabProps}) => (
   <>
     <span className={styles.label}>
@@ -33,11 +52,7 @@ const RailLabel = ({props}: {props: TabProps}) => (
       {props.tabDecoration?.subtitle && <span className={styles.subtitle}>{props.tabDecoration.subtitle}</span>}
     </span>
     {props.hasActivity && <span className={styles.activity} role="img" aria-label="Activity" />}
-    {props.tabDecoration?.badges?.map((badge, badgeIndex) => (
-      <span key={`${badge.text ?? badge.icon ?? ''}-${badgeIndex}`} className={styles.badge} title={badge.tooltip}>
-        {badge.text ?? badge.icon}
-      </span>
-    ))}
+    <RailBadges decoration={props.tabDecoration} />
   </>
 );
 
@@ -57,10 +72,7 @@ const RailSelect = ({
     aria-keyshortcuts={tab.tabType === 'settings' ? undefined : 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown'}
     data-rail-select-uid={tab.uid}
     title={decorated.text}
-    onClick={(event) => {
-      if (event.detail === 0 || reorder.shouldSelect(tab.uid)) decorated.onSelect();
-      else event.stopPropagation();
-    }}
+    onClick={(event) => handleSelect(event, {tab, reorder, decorated})}
     onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
     onPointerDown={tab.tabType === 'settings' ? undefined : (event) => reorder.onPointerDown(event, tab.uid)}
     onPointerMove={reorder.onPointerMove}
@@ -99,6 +111,20 @@ const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowPro
   );
 };
 
+const RailClose = ({decorated}: {decorated: TabProps}) => (
+  <button
+    type="button"
+    className={styles.close}
+    aria-label={`Close ${decorated.text}`}
+    onClick={(event) => {
+      event.stopPropagation();
+      decorated.onClose();
+    }}
+  >
+    ×
+  </button>
+);
+
 const RowControl = forwardRef<HTMLLIElement, RailRowProps & TabProps>(function RowControl(
   {tab, index, parentProps, activeRow, reorder, drag, ...decorated},
   ref
@@ -123,17 +149,7 @@ const RowControl = forwardRef<HTMLLIElement, RailRowProps & TabProps>(function R
         reorder={reorder}
         decorated={decorated}
       />
-      <button
-        type="button"
-        className={styles.close}
-        aria-label={`Close ${decorated.text}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          decorated.onClose();
-        }}
-      >
-        ×
-      </button>
+      <RailClose decorated={decorated} />
       {decorated.customChildren}
     </li>
   );

@@ -59,7 +59,12 @@ beforeEach(async () => {
     getTabProps: (source, _parent, props) => ({
       ...props,
       onClick: rowClicked,
-      tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
+      tabDecoration: {
+        badges: [
+          {text: badgeText, icon: 'fallback', tooltip: 'Alert'},
+          {icon: '★', tooltip: 'Pinned'}
+        ]
+      },
       tabIndex: source.tabIndex
     }),
     subscribeTabDecorationUpdates: (listener) => {
@@ -160,6 +165,7 @@ test('refreshes decorations and releases its listener on disable', async () => {
   try {
     expect(decorationListener).toEqual(expect.any(Function));
     expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('!');
+    expect(view.container.querySelector('[title="Pinned"]')?.textContent).toBe('★');
     badgeText = 'updated';
     await act(async () => {
       decorationListener?.();
@@ -344,6 +350,7 @@ const mousePointer = (type: string, clientY: number) =>
     pointerType: 'mouse',
     isPrimary: true,
     button: 0,
+    clientX: 60,
     clientY
   });
 
@@ -354,15 +361,26 @@ test('removing the source releases capture before the remaining button receives 
     const button = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="b"]');
     const survivor = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="a"]');
     if (!button || !survivor) throw new Error('Expected both terminal rows');
+    const rail = view.container.querySelector('nav');
+    const targetRow = survivor.closest('li');
+    const sourceRow = button.closest('li');
+    if (!rail) throw new Error('Expected a mounted rail');
+    if (!targetRow || !sourceRow) throw new Error('Expected both terminal rows to be mounted');
+    rail.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 0, 120, 160);
+    targetRow.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 0, 120, 80);
+    sourceRow.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 80, 120, 80);
     const release = mock(() => {});
     button.setPointerCapture = () => {};
     button.hasPointerCapture = () => true;
     button.releasePointerCapture = release;
-    await dispatch(button, mousePointer('pointerdown', 10));
+    await dispatch(button, mousePointer('pointerdown', 120));
     await dispatch(button, mousePointer('pointermove', 30));
-    expect(button.closest('li')?.hasAttribute('data-rail-dragging')).toBe(true);
+    expect(sourceRow.hasAttribute('data-rail-dragging')).toBe(true);
+    expect(targetRow.getAttribute('data-rail-drop')).toBe('before');
     await view.render([first]);
     expect(release).toHaveBeenCalledWith(7);
+    expect(targetRow.isConnected).toBe(true);
+    expect(targetRow.hasAttribute('data-rail-drop')).toBe(false);
     await dispatch(survivor, mousePointer('pointerup', 30));
     expect(onMoveTab).not.toHaveBeenCalled();
   } finally {
