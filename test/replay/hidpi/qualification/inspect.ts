@@ -20,6 +20,7 @@ import {
   type Terminal
 } from './observation';
 import {measureCrop} from './presentation';
+import {checkZoomSequence} from './zoom-sequence';
 
 const jsonObject = z.record(z.string(), z.unknown());
 async function read(folder: string, name: string) {
@@ -28,8 +29,6 @@ async function read(folder: string, name: string) {
 }
 
 type Capture = {file: string; expected: string};
-// WSLg runs the Linux renderer, so it uses the same startup zoom default.
-const linuxMatrixPlatforms = new Set<Trial['platform']>(['linux-wayland', 'linux-x11', 'wslg']);
 async function verified(folder: string, {file, expected}: Capture) {
   const bytes = await readFile(path.join(folder, file));
   if (digest(bytes) !== expected) throw new Error('Capture digest mismatch');
@@ -107,18 +106,6 @@ async function inspectCycle(request: Trial, report: Terminal) {
     throw new Error('Invalid stale control');
   await withControlImages(request.terminal, (load) => auditZoom(load, control, records[2].tolerance));
   return {stale: control.stale, longestMs: Math.max(...records.map((item) => item.telemetry.longestFrameMs))};
-}
-
-/** Example: checkZoomSequence('windows', 1, [1, 1 / 1.2, 1, 1 / 1.2, 1]) accepts the Windows default cycle. */
-export function checkZoomSequence(platform: Trial['platform'], initialZoom: number, observed: readonly number[]) {
-  const defaultZoom = linuxMatrixPlatforms.has(platform) ? 1.2 : 1;
-  if (Math.abs(initialZoom - defaultZoom) > 0.001) throw new Error('Unexpected platform default zoom');
-  if (observed.length !== 5) throw new Error('Missing zoom transition');
-  if (Math.abs(observed[0] - initialZoom) > 0.001) throw new Error('Initial zoom mismatch');
-  for (const [index, zoom] of observed.entries()) {
-    const expected = index % 2 === 0 ? initialZoom : initialZoom / 1.2;
-    if (Math.abs(zoom - expected) > 0.001) throw new Error('Missing zoom transition');
-  }
 }
 
 /** Example: inspect(trial) preserves software and unavailable evidence as incomplete. */

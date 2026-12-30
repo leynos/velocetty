@@ -4,7 +4,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
-import {checkZoomSequence} from '../replay/hidpi/qualification/inspect';
+import {checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
 import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
 import {fourPane} from '../replay/hidpi/qualification/workload';
 import {grid} from '../replay/hidpi/grid';
@@ -118,6 +118,13 @@ test('the zoom audit rejects wrong platform defaults and mismatched transitions'
   expect(() => checkZoomSequence('windows', 1.2, linuxSequence)).toThrow('Unexpected platform default zoom');
   expect(() => checkZoomSequence('linux-wayland', 1, windowsSequence)).toThrow('Unexpected platform default zoom');
   expect(() => checkZoomSequence('windows', 1, [1, 1, 1, 1, 1])).toThrow('Missing zoom transition');
+});
+
+test('the zoom audit requires the initial reading and each return to baseline', () => {
+  const cycle = [1.2, 1, 1.2, 1, 1.2];
+  expect(() => checkZoomSequence('wslg', 1.2, cycle.slice(1))).toThrow('Missing zoom transition');
+  expect(() => checkZoomSequence('wslg', 1.2, cycle.with(0, 1))).toThrow('Initial zoom mismatch');
+  expect(() => checkZoomSequence('wslg', 1.2, cycle.with(4, 1))).toThrow('Missing zoom transition');
 });
 
 test('the CLI holds incomplete audits and rejects contradictory manifests', () => {
