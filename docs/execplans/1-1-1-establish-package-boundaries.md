@@ -198,12 +198,12 @@ The core acceptance criteria for roadmap item `1.1.1` are complete. The
 following follow-up tracks resolve known limitations identified during the
 post-implementation review:
 
-- `BOUNDARY-001`: extend `scripts/check-package-boundaries.mjs` so boundary
-  checks parse both ECMAScript modules (ESM) imports and CommonJS
-  `require(...)` usage. Preferred approach: move from regex-only parsing to a
-  TypeScript Abstract Syntax Tree (AST) walk, then add regression tests
-  covering alias imports, relative imports, dynamic imports, and `require`
-  forms.
+- `BOUNDARY-001` is complete. The checker walks the TypeScript syntax tree
+  for static imports, exports, dynamic imports and literal CommonJS
+  `require(...)` calls. The
+  [tracking entry](../tracking-issues.md#boundary-001-parse-commonjs-imports-in-package-boundary-checks)
+  records the regression coverage for aliases, relative paths, permitted calls
+  and comments.
 - `CONTRACT-001`: make schema generation source directly from
   `shared/src/types/config.ts` and retain `typings/` re-exports as
   compatibility-only until all legacy consumers are removed. Success means
