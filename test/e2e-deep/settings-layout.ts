@@ -1,7 +1,7 @@
 /**
  * @file Check the Settings header against the tab strip in packaged Electron.
  * The settings-tab scenario calls this after opening the panel. Geometry alone
- * cannot detect an overlay that swallows clicks, so also check each centre.
+ * cannot detect an overlay that swallows clicks, so inspect each target and the entire rounded file button.
  */
 import {expect, type ElectronApplication, type Locator, type Page} from 'playwright/test';
 
@@ -88,6 +88,45 @@ export async function openSettingsTab(window: Page): Promise<void> {
   await expect(window.locator('header li', {hasText: 'Settings'})).toBeVisible();
 }
 
+/** Example: button.evaluate(firstBlockedButtonPoint) returns null for an unobstructed button. */
+export function firstBlockedButtonPoint(element: Element) {
+  const {left, top, width, height} = element.getBoundingClientRect();
+  const scale = window.devicePixelRatio;
+  // Let Chromium round a matching box, independently of the panel's clipping
+  // and stacking. A mathematical circle disagrees at fractional zoom.
+  const outline = document.createElement('div');
+  Object.assign(outline.style, {
+    position: 'fixed',
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+    borderRadius: getComputedStyle(element).borderRadius,
+    opacity: '0',
+    pointerEvents: 'auto',
+    zIndex: '2147483647'
+  });
+  document.body.append(outline);
+  let checked = 0;
+  try {
+    for (let y = Math.ceil(top * scale - 0.5); y + 0.5 < (top + height) * scale; y++) {
+      for (let x = Math.ceil(left * scale - 0.5); x + 0.5 < (left + width) * scale; x++) {
+        const px = (x + 0.5) / scale;
+        const py = (y + 0.5) / scale;
+        const hits = document.elementsFromPoint(px, py);
+        if (!hits.includes(outline)) continue;
+        checked++;
+        const hit = hits.find((node) => node !== outline);
+        if (!element.contains(hit ?? null)) return {x: px, y: py};
+      }
+    }
+    if (!checked) throw new Error('Empty button hit target');
+    return null;
+  } finally {
+    outline.remove();
+  }
+}
+
 /** For example, measureControl(button) checks the centre in viewport coordinates. */
 function measureControl(control: Locator) {
   return control.evaluate((element) => {
@@ -101,13 +140,15 @@ function measureControl(control: Locator) {
 export async function expectSettingsClearOfTabs(window: Page) {
   const panel = window.locator('section[aria-label="Settings"]');
   const tabs = window.locator('header nav li span[title]');
+  const fileButton = panel.getByRole('button', {name: 'Open config file', exact: true});
+  expect(await fileButton.evaluate(firstBlockedButtonPoint)).toBeNull();
   const settingsTab = tabs.filter({hasText: 'Settings'});
   const [stripBottom, panelTop, heading, openFileButton, terminalTabBounds, settingsTabBounds, viewport] =
     await Promise.all([
       window.locator('header nav').evaluate((strip) => strip.getBoundingClientRect().bottom),
       panel.evaluate((element) => element.getBoundingClientRect().top),
       measureControl(panel.locator('h1')),
-      measureControl(panel.getByRole('button', {name: 'Open config file', exact: true})),
+      measureControl(fileButton),
       measureControl(tabs.first()),
       measureControl(settingsTab),
       window.evaluate(() => ({width: globalThis.innerWidth, height: globalThis.innerHeight}))
@@ -176,4 +217,25 @@ export async function expectTerminalClearOfTabs(window: Page): Promise<void> {
   }
   if (process.platform !== 'darwin') await expectSharedRowDragArea(window);
   await expect(window.locator('.xterm-helper-textarea').first()).toBeFocused();
+}
+
+/** Example: check Settings in fullscreen, then confirm the starting viewport and all hit targets return. */
+export async function verifySettingsFullscreen(page: Page, app: ElectronApplication) {
+  const initial = await readViewportSize(page);
+  const main = await app.browserWindow(page);
+  const fullscreen = () => main.evaluate((win) => win.isFullScreen());
+  try {
+    expect(await fullscreen()).toBe(false);
+    await main.evaluate((win) => win.setFullScreen(true));
+    await expect.poll(fullscreen).toBe(true);
+    // A bare Linux Xvfb display can acknowledge fullscreen without a window manager resizing it.
+    if (process.platform !== 'linux') await expect.poll(() => readViewportSize(page)).not.toEqual(initial);
+    await expectSettingsClearOfTabs(page);
+    await main.evaluate((win) => win.setFullScreen(false));
+    await expect.poll(fullscreen).toBe(false);
+    await expect.poll(() => readViewportSize(page)).toEqual(initial);
+    await expectSettingsClearOfTabs(page);
+  } finally {
+    await main.dispose();
+  }
 }

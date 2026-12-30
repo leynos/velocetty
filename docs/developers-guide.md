@@ -1502,9 +1502,11 @@ launcher from #461. Install DejaVu Sans, DejaVu Serif, DejaVu Sans Mono,
 `xvfb-run`, and `xprop` (in `x11-utils` on Debian). The probe uses `xprop` to
 verify X11 window ownership. Point `HIDPI_EXECUTABLE` at the packaged entry
 point and run `test/replay/hidpi/chrome.ts` with Bun. Set `HIDPI_FORCE_SCALE`
-for synthetic trials. At 2×, set `HIDPI_REFERENCE_1X` to the corresponding 1×
-report directory. Use `HIDPI_CHROME_SETUP=rpc` only for layout checks. It
-bypasses keyboard shortcuts and cannot establish that they work.
+for synthetic trials. The six supported scales use independent title crops. At
+2× the enlargement control uses the committed 1× crop by default. Set
+`HIDPI_REFERENCE_1X` to use a matching 1× report directory instead. Use
+`HIDPI_CHROME_SETUP=rpc` only for layout checks. It bypasses keyboard shortcuts
+and cannot establish that they work.
 
 The packaged profile menu test in `test/e2e-deep/profile-menu.e2e.ts` opens a
 second tab and checks that the long title clips while the first menu item

@@ -22,6 +22,7 @@ import {
   openSettingsTab,
   readSettingsZoomFactor,
   resizeSettingsWindow,
+  verifySettingsFullscreen,
   verifySettingsViewportStates
 } from './settings-layout';
 import {
@@ -359,6 +360,7 @@ test('settings tab edits, validates, and resets the config file', async ({page: 
     await openSettingsTab(window);
     await expectSettingsClearOfTabs(window);
 
+    await verifySettingsFullscreen(window, app);
     const seededAtStart = await readConfig(configPath);
     expect(seededAtStart).toContain('fontSize: 14');
     await exerciseEdits(window, configPath, seededAtStart);

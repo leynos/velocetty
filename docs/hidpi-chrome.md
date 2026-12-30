@@ -15,8 +15,9 @@ bun "$probe" "$OUT/x11" x11
 HIDPI_REFERENCE_1X="$OUT/x11" bun "$probe" "$OUT/wayland" wayland
 ```
 
-Only specify a reference for a 2× display when the reference negotiated 1×. The
-probe checks its Electron version, zoom, fixture and PNG digest. On an
+At 2× the probe doubles the committed 1× crop as a negative control. To use a
+fresh 1× run, supply its directory in `HIDPI_REFERENCE_1X`. The probe checks
+the source scale, Electron version, zoom, fixture and PNG digest. On an
 unfocused WSLg window, Electron may ignore window shortcuts even though the
 document reports focus. Set `HIDPI_CHROME_SETUP=rpc` for layout measurements
 only. This sends the same tab, split and Settings requests as the main-process
@@ -31,11 +32,17 @@ HIDPI_FORCE_SCALE=1.25 xvfb-run -a -s '-screen 0 2800x1900x24' \
   bun "$probe" "$OUT/125" x11
 ```
 
-At 2× the first title frame must match the committed
-[reference](evidence/hidpi-chrome/title.png) pixel for pixel. The probe pins
-Electron 45.2.1, zoom 1.2, the fixture digest and the image digest. Review a
-new capture before changing any pin. This catches stable blur across all three
-frames. Other scales check repeatability and deliberate damage only.
+At every listed scale the first title frame must match an independent crop
+pixel for pixel. The table below links the six references from the earlier
+Linux software trials. The probe pins Electron 45.2.1, zoom 1.2, the fixture
+digest and each image digest. A stable blur across all three current frames
+therefore fails. An unsupported scale has no calibration and fails explicitly.
+
+These comparisons apply to the recorded Linux rendering environment. A
+different font build, hinting policy or graphics stack can legitimately change
+the pixels. Investigate such differences before classifying a visual
+regression. Review a new capture independently before changing any pin. Never
+generate the expected image from the build being assessed.
 
 ## What to compare
 
@@ -83,14 +90,19 @@ The navigation bar also clipped the
 long titles contained while letting the menu extend below its sibling.
 
 The packaged Settings test for #471 measures the heading and **Open config
-file** button against the tab strip, checks that both controls receive a
-centre-point hit and verifies the terminal and Settings tabs remain reachable.
-It checks the normal 1000 × 800 window at default zoom, a 1000 × 800 window at
-page zoom 1.25, and a short 1000 × 360 window at the same zoom. It then
-restores the original zoom and viewport and repeats the layout check. The test
-also preserves a selected terminal sentinel and its scrollback across Settings
-visits and viewport changes, checks the PTY-reported grid on return, and checks
-that grid again after restoring the viewport.
+file** button against the tab strip. It checks both centres and every device
+pixel centre inside the button's rounded hit area. An independent box lets
+Chromium apply its own corner rounding at fractional zoom. An overlay near one
+corner must fail even when the centre works. The test also checks the terminal
+and Settings tabs remain reachable. It checks the normal 1000 × 800 window at
+default zoom, a 1000 × 800 window at page zoom 1.25, and a short 1000 × 360
+window at the same zoom. It then restores the original zoom and viewport and
+repeats the layout check. The test also preserves a selected terminal sentinel
+and its scrollback across Settings visits and viewport changes, checks the
+PTY-reported grid on return, and checks that grid again after restoring the
+viewport. A separate fullscreen and restore cycle checks the Settings layout
+after each transition. Bare Xvfb can acknowledge fullscreen without resizing
+the window. Its state flags do not qualify native fullscreen placement.
 
 A Linux/Xvfb integration probe at 1280 × 800 and device pixel ratio 1 measured
 the unchanged layout with the strip ending at 68.98 CSS pixels, the heading
@@ -108,14 +120,14 @@ rendering. Xvfb trials with forced scale used keyboard shortcuts. The three
 title captures in each trial were identical. The table reports the pixels
 changed by the blur control.
 
-| Scale | Logical window | Physical raster | Device pixel ratio | Changed pixels |
-| ----- | -------------- | --------------- | ------------------ | -------------- |
-| 100%  | 900 × 600      | 900 × 600       | 1.2                | 1,851          |
-| 125%  | 900 × 600      | 1125 × 750      | 1.5                | 3,185          |
-| 150%  | 900 × 600      | 1350 × 900      | 1.8                | 4,202          |
-| 175%  | 901 × 600      | 1577 × 1050     | 2.1                | 6,578          |
-| 200%  | 900 × 600      | 1800 × 1200     | 2.4                | 8,707          |
-| 250%  | 900 × 600      | 2250 × 1500     | 3.0                | 13,762         |
+| Scale                                       | Logical window | Physical raster | Device pixel ratio | Changed pixels |
+| ------------------------------------------- | -------------- | --------------- | ------------------ | -------------- |
+| [100%](evidence/hidpi-chrome/title-100.png) | 900 × 600      | 900 × 600       | 1.2                | 1,851          |
+| [125%](evidence/hidpi-chrome/title-125.png) | 900 × 600      | 1125 × 750      | 1.5                | 3,185          |
+| [150%](evidence/hidpi-chrome/title-150.png) | 900 × 600      | 1350 × 900      | 1.8                | 4,202          |
+| [175%](evidence/hidpi-chrome/title-175.png) | 901 × 600      | 1577 × 1050     | 2.1                | 6,578          |
+| [200%](evidence/hidpi-chrome/title.png)     | 900 × 600      | 1800 × 1200     | 2.4                | 8,707          |
+| [250%](evidence/hidpi-chrome/title-250.png) | 900 × 600      | 2250 × 1500     | 3.0                | 13,762         |
 
 The default WSLg launch negotiated Wayland at 2× without a scale override. Its
 [title](evidence/hidpi-chrome/title.png) matched the 2× Xvfb title exactly. The
