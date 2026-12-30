@@ -7,9 +7,11 @@ import type {Stats} from 'node:fs';
 
 import type {FileKind} from '../actions/open-path';
 
-/** Example: an executable regular file maps to executable-file. */
-export function openFileKind(stats: Stats): 'directory' | FileKind {
+/** Example: a Windows regular file maps to regular-file even when isExecutable says true. */
+export function openFileKind(stats: Stats, platform: NodeJS.Platform = process.platform): 'directory' | FileKind {
   if (stats.isDirectory()) return 'directory';
+  // ConPTY cannot verify the target shell, so no Windows file can be submitted safely.
+  if (platform === 'win32') return 'regular-file';
   return stats.isFile() && isExecutable(stats) ? 'executable-file' : 'regular-file';
 }
 

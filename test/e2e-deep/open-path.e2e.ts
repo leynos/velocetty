@@ -83,3 +83,49 @@ test('directory opens set the child cwd and file opens insert only in the reques
     await profile.cleanup();
   }
 });
+
+test('opening an executable runs it in the new terminal session', async () => {
+  test.skip(process.platform !== 'linux', 'Uses a POSIX executable and Bash foreground lookup');
+  const profile = await createIsolatedE2EEnvironment();
+  const home = profile.tempHome;
+  const executable = path.join(home, "run 'me'.sh");
+  const result = path.join(home, 'launched-pid');
+  try {
+    await writeFile(executable, '#!/bin/sh\nprintf "%s" "$PPID" > "$HOME/launched-pid"\n', {mode: 0o700});
+    await profile.seedFile({
+      configDir: profile.velocettyConfigDir,
+      fileName: 'config.json5',
+      contents: JSON.stringify({
+        config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc', '-i']},
+        plugins: [],
+        localPlugins: []
+      })
+    });
+    const {pathToBinary, launchArgs} = resolveLaunchConfig();
+    const app = await _electron.launch({
+      executablePath: pathToBinary,
+      args: [...launchArgs, `--user-data-dir=${path.join(home, 'state')}`],
+      env: profile.env
+    });
+    try {
+      const page = await app.firstWindow();
+      await waitForRendererReady(page, 15_000);
+      const before = await app.evaluate(({BrowserWindow}) => [...BrowserWindow.getAllWindows()[0].sessions.keys()]);
+      await app.evaluate(({BrowserWindow}, target) => {
+        BrowserWindow.getAllWindows()[0].rpc.emit('open file', {path: target});
+      }, executable);
+      await expect.poll(() => readFile(result, 'utf8').catch(() => null)).not.toBeNull();
+      const launchedPid = Number(await readFile(result, 'utf8'));
+      const newSessionPid = () =>
+        app.evaluate(({BrowserWindow}, previous) => {
+          const sessions = BrowserWindow.getAllWindows()[0].sessions;
+          return [...sessions].find(([uid]) => !previous.includes(uid))?.[1].pty?.pid ?? null;
+        }, before);
+      await expect.poll(newSessionPid).toBe(launchedPid);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await profile.cleanup();
+  }
+});
