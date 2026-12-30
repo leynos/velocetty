@@ -23,6 +23,7 @@ import {appendFileSync, existsSync, writeFileSync} from 'node:fs';
 const file = process.argv[2];
 process.stdin.setRawMode?.(true);
 process.stdin.on('data', data => appendFileSync(file, data));
+process.stdout.write('ready');
 writeFileSync(file + '.ready', 'ready');
 setInterval(() => {
   if (existsSync(file + '.done')) process.exit(0);
@@ -50,13 +51,48 @@ async function releaseRecorder(app: ElectronApplication, record: string) {
 
 // CDP keyboard events bypass Electron's before-input-event on Windows.
 async function pressPaste(app: ElectronApplication) {
-  await app.evaluate(({BrowserWindow}) => {
-    const [target] = BrowserWindow.getAllWindows();
-    target.focus();
-    for (const type of ['keyDown', 'keyUp'] as const) {
-      target.webContents.sendInputEvent({type, keyCode: 'V', modifiers: ['control', 'shift']});
-    }
+  await app
+    .evaluate(({BrowserWindow}) => {
+      const [target] = BrowserWindow.getAllWindows();
+      const contents = target.webContents;
+      const keys: string[] = [];
+      contents.once('before-input-event', (event, input) => {
+        keys.push(input.type, input.key, String(event.defaultPrevented));
+      });
+      for (const type of ['keyDown', 'keyUp'] as const) {
+        target.webContents.sendInputEvent({type, keyCode: 'V', modifiers: ['control', 'shift']});
+      }
+      return {focused: target.isFocused(), keys};
+    })
+    .then((status) => console.log('Native shortcut', status));
+}
+
+async function focusRecorder(app: ElectronApplication, record: string) {
+  const page = await app.firstWindow({timeout: 15_000});
+  await waitForRendererReady(page, 15_000);
+  const menuPaste = await app.evaluate(({Menu}) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('velocetty-edit-paste');
+    return {enabled: item?.enabled, registered: item?.registerAccelerator, shortcut: item?.accelerator};
   });
+  expect(menuPaste).toEqual({enabled: true, registered: false, shortcut: 'ctrl+shift+v'});
+  console.log('Verified the Paste menu registration');
+  await expect.poll(() => readFile(`${record}.ready`, 'utf8').catch(() => null)).toBe('ready');
+  await page.bringToFront();
+  await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
+  await page.locator('.xterm').first().click();
+  await expect(page.locator('.xterm textarea').first()).toBeFocused();
+  // Establish that ConPTY accepts input before measuring either paste.
+  await page.keyboard.type('x');
+  await expect.poll(() => readFile(record, 'utf8')).toBe('x');
+  await writeFile(record, '');
+  console.log('Verified keyboard input at the shell');
+  page.on('console', (msg) => {
+    if (msg.text() === 'Paste event received') console.log(msg.text());
+  });
+  await page.evaluate(() => {
+    globalThis.addEventListener('paste', () => console.log('Paste event received'), true);
+  });
+  return page;
 }
 
 async function checkPasteOnce() {
@@ -83,19 +119,7 @@ async function checkPasteOnce() {
       timeout: 25_000
     });
     try {
-      const page = await app.firstWindow({timeout: 15_000});
-      await waitForRendererReady(page, 15_000);
-      const menuPaste = await app.evaluate(
-        ({Menu}) =>
-          Menu.getApplicationMenu()
-            ?.items.find((item) => item.label === 'Edit')
-            ?.submenu?.items.find((item) => item.role === 'paste')?.registerAccelerator
-      );
-      expect(menuPaste).toBe(false);
-      console.log('Verified the Paste menu registration');
-      await expect.poll(() => readFile(`${record}.ready`, 'utf8').catch(() => null)).toBe('ready');
-      await page.bringToFront();
-      await page.locator('.xterm textarea').first().focus();
+      const page = await focusRecorder(app, record);
       const marker = 'paste-once-42';
       const hasMarker = await app.evaluate(async ({clipboard}, text) => {
         await clipboard.writeText(text);
