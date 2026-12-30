@@ -152,6 +152,10 @@ async function checkSplitPaste(app: ElectronApplication, page: Page, record: str
   await page.keyboard.press('Control+,');
   const search = page.locator('input[type="search"]');
   await search.focus();
+  await search.pressSequentially('shells');
+  await search.press('Backspace');
+  await expect(search).toHaveValue('shell');
+  await search.press('Control+a');
   await app.evaluate(({clipboard}) => clipboard.writeText('font'));
   await pressPaste(app);
   await expect(search).toHaveValue('font');
