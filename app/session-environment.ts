@@ -1,4 +1,6 @@
 /** @file Builds shell environments using explicit, synchronous host ports. */
+export type SessionKind = 'shell' | 'ssh';
+
 export type SessionEnvironmentPorts = {
   sourceEnv: Readonly<NodeJS.ProcessEnv>;
   readShellEnv(shell: string): NodeJS.ProcessEnv;
@@ -6,9 +8,13 @@ export type SessionEnvironmentPorts = {
   readProfileEnv(profile: string): NodeJS.ProcessEnv | undefined;
   decorateEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
   cliDirectory: string;
+  defaultShell: string;
   productName: string;
   version: string;
 };
+
+const shellForEnvironment = (shell: string, defaultShell: string, kind: SessionKind) =>
+  kind === 'ssh' ? defaultShell : shell;
 
 /** Creates a profile-aware PTY environment without mutating its source.
  * Host read and decorator errors propagate unchanged; no partial environment is returned.
@@ -17,10 +23,13 @@ export type SessionEnvironmentPorts = {
 export const createSessionEnvironment = (
   profile: string,
   shell: string,
-  ports: SessionEnvironmentPorts
+  ports: SessionEnvironmentPorts,
+  kind: SessionKind = 'shell'
 ): NodeJS.ProcessEnv => {
   const envFromConfig = ports.readProfileEnv(profile);
-  const cleanEnv = ports.sourceEnv.APPIMAGE && ports.sourceEnv.APPDIR ? ports.readShellEnv(shell) : ports.sourceEnv;
+  const discoveryShell = shellForEnvironment(shell, ports.defaultShell, kind);
+  const cleanEnv =
+    ports.sourceEnv.APPIMAGE && ports.sourceEnv.APPDIR ? ports.readShellEnv(discoveryShell) : ports.sourceEnv;
   const baseEnv: NodeJS.ProcessEnv = {
     ...cleanEnv,
     LANG: `${ports.readLocale().replace(/-/, '_')}.UTF-8`,

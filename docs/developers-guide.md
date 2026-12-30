@@ -836,26 +836,146 @@ packaged build. `test/unit/command-table.test.ts` builds the table this way and
 checks each command's effect, including the ordered effects of a command that
 performs more than one.
 
+The desktop adapter reports cold queue counts when adding and draining
+requests. Invalid SSH links are rejected before queueing. The queue does not
+discard accepted cold requests. Before the window factory is ready, the explicit
+`not-ready` result keeps activations in the startup queue. Once the factory is
+ready, an unavailable factory or a thrown creation error is reported as a route
+failure; it is not turned into another cold queue entry.
+
+`app/launch-failure.ts` separates the live-session query, notification command
+and local recovery policy. Each failed launch notifies immediately. A single
+microtask checks the live session registry after the synchronous queue drains.
+Only an empty window starts a local session, so a later successful launch
+suppresses recovery and multiple failures share one terminal. If that terminal
+also fails to start, a second notification reports the failure without exposing
+process details. Recovery can run again on a later request. Desktop diagnostics
+record a bounded link rejection reason, the start and outcome of local
+recovery, and an allowlisted error kind on failure. The recovery logger is
+injected from the startup composition root. Diagnostics omit link contents and
+exception messages. The desktop adapter emits individual events for
+troubleshooting. It does not aggregate connection rates.
+
+The main-process `notificationLink` schema in `app/utils/notification-link.ts`
+accepts only HTTP and HTTPS links. A rejected link leaves the notification text
+visible. In `lib/components/notification-link.tsx`, `NotificationLink` uses
+`activateWebLink` to check the destination again on click. The fetch adapter
+uses `receiveNotification(input, show)` in `app/notifications.ts` to validate
+the payload before passing the accepted message to its renderer delivery
+callback.
+
+[ADR 017](adrs/adr-0017-ssh-desktop-activation.md) records the choice of system
+client and notification link policy. The SSH activation path starts with
+`registerDesktopOpens` in `app/desktop-opens.ts` before asynchronous
+configuration. Windows and Linux start separate processes. Each checks its own
+final launch argument for an `ssh://` prefix with `sshArgument` in
+`app/utils/ssh-arguments.ts`. The URL parser rejects more than 2048 characters.
+There is no single-instance lock. macOS delivers `open-url`. In
+`app/openssh-adapter.ts`, `sshExecutable` selects the system client from the
+platform and system root, and `buildLaunch` converts a validated destination to
+the executable and separate arguments. `inspectSshAddress` in
+`app/utils/ssh-address.ts` returns a destination containing only host, login
+and port. The queue holds that destination. `createDesktopSshLaunchPortFactory`
+in `app/desktop-ssh-launch.ts` adapts it through the injected launch builder
+and window session factory. A refusal leaves the default session available.
+
+`createDesktopActivationRoutes` in `app/desktop-activation.ts` separates file
+and SSH events. It queues file paths through its injected
+`deliverFile(window, path)` callback and passes only validated destinations to
+the SSH queue. For example, a rejected URL increments the rejection count
+without launching a session or logging the URL. `createDesktopQueueDiagnostics`
+connects queue depth, delivery counts and launch timings to the injected
+diagnostics and logger.
+
+`createLiveSessionQuery` in `app/launch-failure.ts` turns the session count
+into a boolean query. `createLocalRecoveryPolicy` coalesces failure recovery
+until the synchronous queue drains and starts a local session only when no
+session is live. `createLaunchFailureNotificationCommand` maps a fixed failure
+kind to a fixed message. `createLaunchFailureReporter` receives a
+`notify(kind)` callback and combines these ports; `app/ui/window-activation.ts`
+builds the `add notification` RPC payload at the Electron boundary. In
+`app/utils/launch-diagnostics.ts`, `failureKind` classifies errors and
+`createRecoveryLogCommand` sends bounded recovery outcomes through an injected
+log sink. Read process totals with `diagnostics.readLaunchCounts()`. The
+startup adapter owns the diagnostics instance. It supplies a monotonic clock
+and logs the duration of each launch, recovery attempt and early exit with a
+snapshot of counters. The fixed keys distinguish accepted and rejected
+destinations, launch failures, early exits and local recovery starts, successes
+and failures. No destination or user data enters the counters.
+
+`createOpenQueue` in `app/window-opens.ts` owns the process queue. Its required
+window-creation and diagnostics ports make creation state and observability
+explicit. Its `bind` method associates a window with the main-process session
+factory. Window creation, full navigation and RPC initialization delimit the
+queue lifetime. The generic queue exposes `awaitDocument(window)` to hold
+deliveries while a document is being replaced. The Electron adapter in
+`app/desktop-opens.ts` calls it only for a full main-frame navigation. In-page
+navigation keeps the receiver. If a window closes before initialization, its
+replacement receives cold requests before the activation that created the
+replacement. The default session runs only when neither is present.
+
+Each SSH request reaches the bound factory directly, with its executable and
+arguments applied after decoration. A synchronous failure reports
+`ssh-launch-failed` with an allowlisted error `kind` and continues to the next
+activation. An empty window requests a default session. An existing SSH process
+that exits quickly never triggers a shell retry. `bindWindowActivation` in
+`app/ui/window-activation.ts` composes the per-window launch port,
+process-queue binding and ordered RPC-init delivery; `newWindow` supplies the
+window-specific session and UI callbacks. Startup passes debug flags and the
+identifier generator through named window options. The registry uses
+`trackBrowserWindow` in `app/window-tracking.ts` to clean up closed windows.
+
+In `app/desktop-opens.ts`, `registerOsEvents` routes the launch argument and
+subsequent OS events through the same queue. The window gate distinguishes
+startup from a ready process without a window factory. Only startup defers
+delivery. Launch counters are private to each diagnostics instance. Timings
+publish a snapshot so later events cannot change a previously reported count.
+
+`parseSessionExtraOptions` in `app/ui/session-options.ts` validates session
+options before window creation. An AppImage discovers the environment using the
+default shell, and the session exit policy reports a quick SSH failure without
+retrying it as a shell. `createWindowOptions` in `app/ui/window-options.ts`
+combines the platform, debug flags, configuration and requested window values
+before plug-in decoration. Its companion `app/ui/window-setup.ts` supplies
+Electron and filesystem access for working-directory selection.
+
+In `app/start.ts`, the startup adapter reads `UPGRADE_EXTENSIONS` and supplies
+the downloader, session registry and warning sink to `installDevExtensions` in
+`app/dev-extensions.ts`. Production startup skips both the download and
+registry access.
+
 The output wiring shares the application's existing start-up and window entry
 points. Two helpers keep host policy separate from the restore path.
 `configureSshProtocolClient` in `app/utils/ssh-protocol-client.ts` handles
-production SSH registration and CLI setup. In
-`app/utils/session-working-directory.ts`, `preservedWorkingDirectory` checks
-the active session's profile and directory. `launchWorkingDirectory` prefers an
-absolute launch argument, then the configured absolute directory, then the home
-directory. Neither helper changes the output flow policy.
+production SSH registration and CLI setup. The adapters in
+`app/ui/window-setup.ts` delegate to the policy functions in
+`app/utils/session-working-directory.ts`.
+
+- `launchWorkingDirectory(configuredDirectory, argv, platform)` calls
+  `selectLaunchDirectory` to prefer an absolute launch argument, then the
+  configured absolute directory, then the home directory.
+- `preservedWorkingDirectory(cfg, active, profile)` calls
+  `selectPreservedDirectory` to check the active session's profile and
+  directory before reusing it.
 
 The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
   and its context menu to the dispatcher. The required `outputDependencies`
-  argument supplies the diagnostics port described in
+  option supplies the diagnostics port described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
-  full parameter order is shown below.
+  window factory accepts one options object.
 
   ```text
-  newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
+  newWindow({windowOptions, cfg, execCommand, markerSink, outputDependencies, activation, runtime, onCreated, profileName})
   ```
+
+  The `activation` option supplies the process queue and launch factories.
+  `newWindow` passes them into `app/ui/window-activation.ts`, which binds
+  queued desktop activations to the window before the renderer initializes.
+  `app/ui/window-events.ts` registers the geometry and local session handlers.
+  It shows the window and refreshes its background before delivery, then
+  fetches notifications. Development builds skip the updater.
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
@@ -933,9 +1053,12 @@ the settings service's composition root. It receives the resolved path, the
 file port, the defaults query, the default profile name, the metrics and spans,
 the bounded log sink, and the `ConfigWriterRuntime`; `app/start.ts` is its only
 production caller. The file-system port is created once in `app/startup.mts`
-and passed to both `config.setup` and `startMainProcess`, so the watcher, the
-sweep, the settings service and the plugin runtime share one adapter. It builds
-the service's reader with `createConfigDocumentReader`
+and passed with the marker sink to both `config.setup` and `startMainProcess`.
+The main-process call also receives `opens`, `createSshLaunchPort`,
+`createLaunchFailureReporter` and `sessionRuntime` through
+`StartMainProcessOptions`, so the watcher, the sweep, the settings service and
+the plugin runtime share one file-system adapter. It builds the service's
+reader with `createConfigDocumentReader`
 (`app/settings/config-document-reader.ts`), which owns the file reads, the
 JSON5 parse, the parse-failure diagnostic, and the file-kind classification.
 The service receives only `FileRead` values, so it never parses text; its
@@ -1157,15 +1280,18 @@ rules when changing context-loss handling and renderer instrumentation:
 
 ### Session and renderer modules
 
-In the main process, `createSessionEnvironment(profile, shell, ports)` in
-`app/session-environment.ts` builds the profile-aware PTY environment.
-`app/session.ts` supplies the shell environment, locale, profile and plugin
-adapters through `SessionEnvironmentPorts`. An environment read failure
-propagates before the PTY starts. A fallback shell uses the same adapters. The
-`Session` constructor accepts an optional second argument of type
-`SessionRuntimePorts` for PTY creation, time, environment construction,
-warnings and shell defaults. `resolveSessionExit` in `app/session-exit.ts`
-classifies PTY exits. `formatSessionExitMessage` in
+In the main process, `SessionKind = 'shell' | 'ssh'` in
+`app/session-environment.ts` distinguishes normal shell sessions from SSH
+sessions. `createSessionEnvironment(profile, shell, ports, kind = 'shell')`
+builds the profile-aware PTY environment through `SessionEnvironmentPorts`; for
+an SSH session, AppImage environment discovery uses the configured default
+shell. `SessionRuntimePorts` in `app/session.ts` passes `kind` to its
+`environment(profile, shell, kind)` port. `Session` options accept an optional
+`kind`, and the constructor's optional second argument overrides
+`SessionRuntimePorts` for PTY creation, time, environment, warnings and shell
+defaults. An environment read failure propagates before the PTY starts. A
+fallback shell uses the same adapters. `resolveSessionExit` in
+`app/session-exit.ts` classifies PTY exits. `formatSessionExitMessage` in
 `app/session-exit-message.ts` formats the startup fallback diagnostic.
 
 `DataBatcher` in `app/session-data-batcher.ts` decodes and batches PTY output.
@@ -1183,7 +1309,7 @@ sends valid messages by UID to `SessionOutputChannel` in
 `app/session-output-channel.ts`. Each channel connects one PTY to its flow and
 flushes the batcher before emitting a restore barrier. The main process
 supplies the diagnostics port to every window through the required
-`outputDependencies` argument to `newWindow`.
+`outputDependencies` option of `newWindow`.
 
 The renderer creates one `OutputRegistry` (`lib/utils/output-registry.ts`) in
 `lib/index.tsx` and shares it with bootstrap and middleware.

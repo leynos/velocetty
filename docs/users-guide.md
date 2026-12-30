@@ -275,6 +275,23 @@ quoting, and line endings elsewhere in the file are preserved.
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
 
+## Opening SSH links
+
+When Velocetty handles an SSH link such as `ssh://alice@server.example:2222`,
+it starts the system OpenSSH client with a separate login, port and host. Use a
+bare host or include a user and port. A final dot on an absolute DNS name is
+valid. Passwords, remote commands, URL queries and fragments are unsupported.
+Use a DNS name (`ssh://alice@server.example:2222`), a dotted IPv4 address
+(`ssh://192.0.2.1`) or a bracketed IPv6 address (`ssh://[2001:db8::1]:2222`).
+Keep both brackets around an IPv6 address, with or without a port.
+
+Notification links open only HTTP and HTTPS pages.
+
+A failed SSH connection does not start a replacement local shell. Check the
+host and port, then open a new tab for a local prompt. If the client cannot
+start at all, an empty window requests a local terminal. See the
+[4.0.0 migration note](migration-ssh-links.md).
+
 ## Returning to a busy terminal
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows
