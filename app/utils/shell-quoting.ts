@@ -8,7 +8,13 @@ import path from 'node:path';
 const posixShells = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash'];
 export const unverifiedConpty = Symbol('unverified ConPTY foreground');
 export type ShellTarget = string | typeof unverifiedConpty;
-type Refusal = 'control-character' | 'cmd-expansion' | 'unsupported-shell' | 'missing-pty' | 'lookup-failed';
+type Refusal =
+  | 'uncertain-boundary'
+  | 'control-character'
+  | 'cmd-expansion'
+  | 'unsupported-shell'
+  | 'missing-pty'
+  | 'lookup-failed';
 export type Report = (reason: Refusal, shell: string) => void;
 
 function shellName(shell: string | null): string {
