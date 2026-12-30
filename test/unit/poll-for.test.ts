@@ -111,6 +111,7 @@ const installRecordingObserver = (shouldThrowOnObserve = false) => {
 async function expectAbort(waiter: Promise<Element>, reason: symbol) {
   await expect(waiter).rejects.toMatchObject({name: 'AbortError', cause: reason});
   const rejection: unknown = await waiter.catch((error: unknown) => error);
+  expect(rejection).toBeInstanceOf(DOMException);
   expect(Object.getOwnPropertyDescriptor(rejection, 'cause')).toMatchObject({enumerable: false, value: reason});
 }
 
