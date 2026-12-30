@@ -198,3 +198,34 @@ test('moving a sibling of a nested split keeps every remaining parent link valid
   expect(groups[source]?.children.length).toBe(2);
   for (const child of groups[source]?.children ?? []) expect(groups[child]?.parentUid).toBe(source);
 });
+
+function requiredGroup(groups: HyperState['termGroups']['termGroups'], uid: string) {
+  const group = groups[uid];
+  if (!group) throw new Error('Missing pane group ' + uid);
+  return group;
+}
+
+test('moving the middle pane shares its width across both surviving siblings', async () => {
+  const {movePane, resizeTermGroup} = await import('../../lib/actions/term-groups');
+  const store = makeStore();
+  add(store, 'a');
+  add(store, 'b', 'a');
+  add(store, 'c', 'b');
+  add(store, 'destination');
+  const [source, target] = terminalUids(store.getState());
+  store.dispatch(resizeTermGroup(source, [0.25, 0.25, 0.5]));
+  store.dispatch(setActiveSession('b'));
+  store.dispatch(movePane({uid: 'b', source, target}));
+
+  const {termGroups: groups, activeSessions} = store.getState().termGroups;
+  const children = requiredGroup(groups, source).children.asMutable();
+  expect(children.map((id) => groups[id]?.sessionUid)).toEqual(['a', 'c']);
+  for (const child of children) expect(groups[child]?.parentUid).toBe(source);
+  expect(requiredGroup(groups, source).sizes?.asMutable()).toEqual([0.375, 0.625]);
+  expect(activeSessions.asMutable()).toEqual({[source]: 'a', [target]: 'b'});
+  expect(
+    requiredGroup(groups, target)
+      .children.asMutable()
+      .map((id) => groups[id]?.sessionUid)
+  ).toEqual(['destination', 'b']);
+});
