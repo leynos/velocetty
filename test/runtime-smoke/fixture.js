@@ -36,6 +36,7 @@ function bounds() {
 async function clear() {
   await write('\u001B[2J\u001B[H');
   await waitForPaint();
+  return firstLine();
 }
 
 async function writeGlyph(glyph) {
@@ -102,6 +103,18 @@ async function endSynchronizedRedraw() {
   return firstLine();
 }
 
+// Never write another byte here. A later write could itself trigger a repaint.
+async function waitForRecovery() {
+  if (!terminal.modes.synchronizedOutputMode) throw new Error('Abandoned update was not armed');
+  const deadline = performance.now() + 2500;
+  while (terminal.modes.synchronizedOutputMode) {
+    if (performance.now() >= deadline) throw new Error('Abandoned update did not recover');
+    await nextFrame();
+  }
+  await waitForPaint();
+  return firstLine();
+}
+
 function dispose() {
   webglAddon?.dispose();
   terminal?.dispose();
@@ -116,5 +129,6 @@ globalThis.probe = {
   open,
   redraw,
   transitionToWebgl,
+  waitForRecovery,
   writeGlyph
 };

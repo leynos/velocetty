@@ -63,14 +63,80 @@ means no pixel exceeded that channel threshold, not exact image equality. On
 Ibara the glyph changed 104 pixels with the DOM renderer and 95 with WebGL.
 Both blank controls had zero pixels above the threshold.
 
-With WebGL active the fixture enters DEC private mode 2026 and sends four
-bursts. Each writes 32 successive digits at the origin followed by one letter
-in the same write. The parser reported B, C, D and E in order. All four
-intermediate images had zero pixels above the threshold versus A. Releasing the
-update changed 100 pixels above the threshold; an independent rendering of E
-had zero pixels above the threshold versus the released image. These are
-sampled observations under SwiftShader. They leave hardware rendering and the
-intervals between samples unverified. The frozen 5.3 trace remains unchanged.
+The fixture checks DOM first, then activates WebGL and repeats the same
+sequence. Each clear gets a separate write and two animation frames before
+capture. Without brackets the clear must expose the blank image. Inside DEC
+private mode 2026 it must still show A. Each of four further writes redraws 32
+digits and a final letter. The parser reported B, C, D and E in order. The
+released image matched an independent rendering of E. A separate update writes
+R and omits the terminator. The probe checks that the mode clears without
+another write and compares the recovered frame with an independent R.
+
+| Renderer | Unbracketed clear | Held clear | Held B to E | Released E | Held R | Recovered R |
+| -------- | ----------------- | ---------- | ----------- | ---------- | ------ | ----------- |
+| DOM      | 70                | 0          | 0 each      | 101        | 0      | 102         |
+| WebGL    | 69                | 0          | 0 each      | 100        | 0      | 100         |
+
+Counts are pixels above the channel threshold compared with A. The frozen 5.3
+trace remains unchanged.
+
+### Packaged DEC 2026 repeat on 30 December 2026
+
+Ibara ran the Linux x64 build of #434 at `a3478c24` under WSL2, Xvfb and
+SwiftShader. A fresh `make build-fast` reproduced the existing `app.asar`. All
+18 reports identified xterm 6.0 and the same SHA-256 digest, checked again
+after each run.
+
+```text
+0efdfd6aa36cfd4506a07345edcb08edd1f4ba1346f0e0a7866d407212c0472b
+```
+
+The previous #432 archive (`0f1cfc09`) and the earlier #434 comparison
+(`942cfc9c`) are separate builds. To repeat this check, use #432 at `6ce4080d`,
+which includes the #424 filmstrip probe. Set `APP` to the absolute path of the
+candidate `dist/linux-unpacked/hyper` and `OUT` to a fresh scratch directory.
+Run from the probe checkout with its dependencies installed.
+
+```bash
+set -eu
+unset WAYLAND_DISPLAY
+for probe in synchronized abandoned-update; do
+  for renderer in dom webgl; do
+    xvfb-run -a -s '-screen 0 1920x1200x24' bun "test/replay/$probe.ts" \
+      "$OUT/$probe-$renderer" packaged "$APP" "$renderer" 6.0
+  done
+done
+```
+
+**Buffer.** In all six pairs the first line advanced from `STABLE A` to empty,
+then `READY` with a trailing space after the first byte of é, then `READY é B`.
+This held for both bracketed and unbracketed writes.
+
+**Atomic presentation.** The unbracketed clear and partial write produced two
+distinct images. Both synchronized samples retained the initial image. Both
+final images matched the independent reference twice consecutively, with the
+first match inside one second. Omitting B changed the reference. The table
+gives PNG SHA-256 prefixes. The two control columns show the unbracketed
+intermediate images.
+
+| Renderer and state | Initial and held | Control clear | Control partial | Final and reference |
+| ------------------ | ---------------- | ------------- | --------------- | ------------------- |
+| DOM initial        | d8204de1         | 9a9224c3      | fce68d79        | 1e467425            |
+| DOM resized        | bb3dc2df         | 133e76a3      | af4ab0d4        | 49c16786            |
+| DOM restored       | 7a8c1272         | 133e76a3      | 6c8d2c0e        | cba1b1f5            |
+| WebGL initial      | d89397d0         | e9ef6817      | 5ef0a2ce        | 848eb27a            |
+| WebGL resized      | 6fd10080         | 0c9bcea9      | ff7110b0        | 69d63797            |
+| WebGL restored     | 6066b345         | 0c9bcea9      | ffe08a41        | 98b8443d            |
+
+**Recovery.** With the tab shown or hidden, omitted and late terminators
+produced the expected `RECOVER` text and matched independent images on DOM
+(`6796da04ab5d`) and WebGL (`09636fdf789d`). The next synchronized update and a
+sibling shell's repaint after exit also matched their references. A controlled
+clock separately confirmed that the mode was active at 999 ms and clear at
+1,001 ms while shown, hidden and restored.
+
+These single-cycle software samples cannot rule out flashes between captures or
+qualify physical GPUs. The release hold in #444 still applies.
 
 ## Short xterm 5.3 rapid PTY comparison
 
