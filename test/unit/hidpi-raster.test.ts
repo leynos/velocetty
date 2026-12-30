@@ -74,13 +74,32 @@ test('a changed bitmap, renderer, zoom or parser snapshot cannot stand in for th
   expect(() => verifyReference({...reference, window: {scaleFactor: 2, zoom: 1.2}}, png, trial)).toThrow();
 });
 
-test('a frame without the completed two-colour SIXEL layer cannot establish the baseline', () => {
-  const data = Buffer.from([255, 153, 0, 255, 0, 0, 0, 255]);
-  const frame = {width: 2, height: 1, data};
-  expect(hasImageTile(frame)).toBe(false);
-  data.set([0, 153, 255, 255], 4);
-  expect(hasImageTile(frame)).toBe(true);
-});
+for (const dpr of [1, 1.25, 2]) {
+  test(`SIXEL requires all four alternating colour blocks at row ten at DPR ${dpr}`, () => {
+    const pane = {dpr, terminal: {x: 4, y: 2}, cssCell: {height: 12}};
+    const frame = {width: 80, height: 260, data: Buffer.alloc(80 * 260 * 4)};
+    const paint = (swapped: boolean, offset: number) => {
+      frame.data.fill(0);
+      for (let y = 0; y < 12 * dpr; y++) {
+        for (let x = 0; x < 24 * dpr; x++) {
+          const left = x < 12 * dpr;
+          const top = y < 6 * dpr;
+          const orange = left === top;
+          const pixel = (Math.round(110 * dpr) + y) * frame.width + 4 * dpr + x + offset;
+          frame.data.set(orange === swapped ? [255, 153, 0, 255] : [0, 153, 255, 255], pixel * 4);
+        }
+      }
+    };
+    paint(true, 0);
+    expect(hasImageTile(frame, pane)).toBe(false);
+    paint(false, 20);
+    expect(hasImageTile(frame, pane)).toBe(false);
+    paint(false, 0);
+    expect(hasImageTile(frame, pane)).toBe(true);
+    frame.data.fill(0, Math.round(116 * dpr) * frame.width * 4);
+    expect(hasImageTile(frame, pane)).toBe(false);
+  });
+}
 
 test('chrome and a shifted doubled grid cannot masquerade as higher-resolution terminal text', () => {
   const pane = {dpr: 2, terminal: {x: 0, y: 2, width: 12, height: 14}};

@@ -2,7 +2,7 @@
  * @file Exercise the mounted Term resize observer with a real xterm selection.
  * The Linux deep suite runs these cases against the packaged application.
  */
-import {_electron, type ElectronApplication, type Page} from 'playwright';
+import {_electron, type ElectronApplication, type JSHandle, type Page} from 'playwright';
 import {expect, test} from 'playwright/test';
 import type {Terminal} from 'xterm';
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from '../e2e/electron-e2e-helpers';
@@ -20,14 +20,15 @@ async function fitWindow(app: ElectronApplication, page: Page, height: number) {
   }
 }
 
-type Scenario = 'linear' | 'rectangle' | 'wrapped';
+type Scenario = 'linear' | 'rectangle' | 'wrapped' | 'hard break';
 
 async function selectBeforeFit(term: Terminal, scenario: Scenario) {
   term.reset();
   const content = scenario === 'wrapped' ? 'A'.repeat(term.cols) + 'B' : 'ABC\r\nDEFGH';
   await new Promise<void>((resolve) => term.write(content, resolve));
   // ABC and DEF can also be copied by selecting a three-column rectangle.
-  if (scenario !== 'wrapped') term.select(0, 0, scenario === 'rectangle' ? term.cols + 3 : 3);
+  if (scenario === 'linear') term.select(0, 0, 3);
+  if (scenario === 'rectangle') term.select(0, 0, term.cols + 3);
   const initial = term.rows;
   const listener = term.onResize(({rows}) => {
     if (rows === initial) return;
@@ -52,6 +53,38 @@ async function dragToWrap(page: Page, {cols, rows}: {cols: number; rows: number}
   await page.mouse.up();
 }
 
+async function checkHardBreak(app: ElectronApplication, page: Page, terminal: JSHandle<Terminal>, rows: number) {
+  const {left, top, height} = await terminal.evaluate((term) => {
+    const screen = term.element?.querySelector('.xterm-screen');
+    if (!screen) throw new Error('Missing xterm screen');
+    const rect = screen.getBoundingClientRect();
+    return {left: rect.left + 1, top: rect.top, height: rect.height / term.rows};
+  });
+  await page.mouse.move(left, top + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(left, top + 1.5 * height, {steps: 4});
+  await page.mouse.up();
+  const mouse = await terminal.evaluate((term) => ({text: term.getSelection(), range: term.getSelectionPosition()}));
+  expect(mouse.range).toEqual({start: {x: 0, y: 0}, end: {x: 0, y: 1}});
+  expect(mouse.text).toBe('ABC\n');
+  await fitWindow(app, page, 560);
+  const after = await terminal.evaluate((term) => ({
+    rows: term.rows,
+    text: term.getSelection(),
+    range: term.getSelectionPosition()
+  }));
+  expect(after.rows).toBeGreaterThan(rows);
+  expect(after.text).toBe('');
+  expect(after.range).toBeUndefined();
+  // A public length-based selection ends on the preceding row, omitting the hard break.
+  const api = await terminal.evaluate((term) => {
+    term.select(0, 0, term.cols);
+    return {text: term.getSelection(), range: term.getSelectionPosition(), cols: term.cols};
+  });
+  expect(api.range).toEqual({start: {x: 0, y: 0}, end: {x: api.cols, y: 0}});
+  expect(api.text).toBe('ABC');
+}
+
 async function checkSelection(app: ElectronApplication, scenario: Scenario) {
   const page = await app.firstWindow();
   await waitForRendererReady(page, 15_000);
@@ -65,6 +98,7 @@ async function checkSelection(app: ElectronApplication, scenario: Scenario) {
   });
   try {
     const grid = await terminal.evaluate(selectBeforeFit, scenario);
+    if (scenario === 'hard break') return await checkHardBreak(app, page, terminal, grid.rows);
     const wrapped = scenario === 'wrapped';
     if (wrapped) await dragToWrap(page, grid);
     const read = () =>
@@ -95,8 +129,8 @@ async function checkSelection(app: ElectronApplication, scenario: Scenario) {
   }
 }
 
-for (const scenario of ['linear', 'rectangle', 'wrapped'] as const) {
-  test(`a pane fit handles a ${scenario} selection`, async () => {
+for (const scenario of ['linear', 'rectangle', 'wrapped', 'hard break'] as const) {
+  test(`selection through the public xterm API — ${scenario}`, async () => {
     test.skip(process.platform !== 'linux' || !process.env.DISPLAY, 'Requires Linux X11');
     const profile = await createIsolatedE2EEnvironment();
     try {
