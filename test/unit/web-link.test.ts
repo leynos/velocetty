@@ -101,6 +101,10 @@ test('only a stationary configured Shift-click can override incremental selectio
   gesture.onPointerDown(click);
   activate(click, 'https://example.org/drag');
   gesture.onPointerMove();
+  activate(click, 'https://example.org/moved');
+  expect(opened).toEqual(['https://example.org/drag']);
+
+  gesture.onPointerDown(click);
   reporting = true;
   activate(click, 'https://example.org/application');
   reporting = false;

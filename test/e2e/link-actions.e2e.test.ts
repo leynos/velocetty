@@ -1,5 +1,6 @@
 /** @file Exercises link activation and context actions through Electron. */
 import {hoverTerminalLink, waitForLinkLayout} from './hover-terminal-link';
+import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
@@ -19,6 +20,39 @@ const launchArgs =
   process.platform === 'linux'
     ? ['--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs']
     : ['dist/app/e2e-entry.mjs'];
+
+async function assertNavigationDrops(app: ElectronApplication) {
+  const file = 'file:///C:/example%20file.txt';
+  const result = await app.evaluate(
+    ({BrowserWindow}, urls) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const messages: unknown[] = [];
+      let prevented = 0;
+      const send = contents.send;
+      // Observe the real RPC envelope without typing the drops into a live shell.
+      contents.send = (_channel: string, message: unknown) => {
+        messages.push(message);
+      };
+      try {
+        for (const url of urls) {
+          // Electron normally supplies a native event. Only cancellation is needed here.
+          Reflect.apply(contents.emit, contents, ['will-navigate', {preventDefault: () => prevented++}, url]);
+        }
+        return {prevented, messages};
+      } finally {
+        contents.send = send;
+      }
+    },
+    [file, destination, 'about:blank']
+  );
+  expect(result).toEqual({
+    prevented: 2,
+    messages: [
+      {ch: 'session data send', data: {uid: null, data: fileURLToPath(file), escaped: true}},
+      {ch: 'session data send', data: {uid: null, data: destination}}
+    ]
+  });
+}
 
 const recordExternalActions = async (electron: ElectronApplication) => {
   await electron.evaluate(({Menu, shell}) => {
@@ -313,6 +347,7 @@ e2eTest(
       electron = app;
       const page = await app.firstWindow();
       await waitForRendererReady(page, 25_000);
+      await assertNavigationDrops(app);
       await recordExternalActions(app);
       const location = page.url();
       const windows = app.windows().length;
