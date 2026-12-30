@@ -57,11 +57,8 @@ test('runtime decoration reports a stateful result without losing other-profile 
   const before = {css: base.css, termCSS: base.termCSS};
   const after = plugin.decorateConfig?.(structuredClone(base));
   if (!after) throw new Error('Expected the stateful decorator to return a config');
-  reportRuntimeDecorations({
-    profile: 'default',
-    base: {css: base.css, termCSS: base.termCSS},
-    decorations: [{name: 'stateful', before, after: {css: after.css, termCSS: after.termCSS}}]
-  });
+  const active = {name: 'stateful', before, after: {css: after.css, termCSS: after.termCSS}};
+  reportRuntimeDecorations({profile: 'default', base: before, decorations: [active]});
 
   expect(calls).toBe(3);
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: profile-theme', 'Plugin warning: stateful']);
@@ -75,7 +72,6 @@ test('runtime decoration reports a stateful result without losing other-profile 
   expect(secondCachedRead).toEqual(expected);
   expect(notices).toHaveLength(2);
 
-  const active = {name: 'stateful', before, after: {css: after.css, termCSS: after.termCSS}};
   const cleared = {...active, after: before};
   reportRuntimeDecorations({profile: 'other', base: before, decorations: [active]});
   reportRuntimeDecorations({profile: 'default', base: before, decorations: [cleared]});
@@ -84,8 +80,13 @@ test('runtime decoration reports a stateful result without losing other-profile 
   reportRuntimeDecorations({profile: 'other', base: before, decorations: [cleared]});
   const afterClear = getDeprecatedConfig();
   expect(afterClear).toEqual(original);
+  // An old window still receives fallback advice without retaining its removed profile.
+  reportRuntimeDecorations({profile: 'removed', base: before, decorations: [active]});
+  expect(getDeprecatedConfig()).toEqual(expected);
+  reportRuntimeDecorations({profile: 'unknown', base: before, decorations: [cleared]});
+  expect(getDeprecatedConfig()).toEqual(original);
   reportRuntimeDecorations({profile: 'default', base: before, decorations: [active]});
-  expect(notices).toHaveLength(3);
+  expect(notices).toHaveLength(4);
 });
 
 test('delivery replaces inspection for its profile and survives inspection of a second window', () => {

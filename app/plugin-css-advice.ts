@@ -208,8 +208,12 @@ export function createPluginCssAdvice(reporter: ReturnType<typeof createCustomCs
     return {decoratorFailures: failures.size, retiredHooks: countHooks(next)};
   }
   function reportRuntimeDecorations(ports: PluginCssInspectionPorts, preparation: RendererConfigPreparation) {
-    profiles.set(preparation.profile, runtimeHookFindings(preparation));
-    const next = reconcileProfiles(inspection, profiles);
+    // Windows may outlive their profiles. Include their fallback advice only in this snapshot.
+    const {profile} = preparation;
+    const configured = inspection.has(profile) || ports.getProfileConfigs().some(({name}) => name === profile);
+    const delivered = configured ? profiles : new Map(profiles);
+    delivered.set(profile, runtimeHookFindings(preparation));
+    const next = reconcileProfiles(inspection, delivered);
     publish(next, ports.warnPlugin);
     return countHooks(next);
   }
