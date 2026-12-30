@@ -140,13 +140,15 @@ function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext, do
     className: 'xterm-text-layer',
     width: 1200,
     height: 640,
-    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320}),
+    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320, x: 0, y: 0}),
     getContext: forbid(queryTrace, WriteOperation.GetCanvasContext)
   };
   const screen = {
     getBoundingClientRect: () => {
       queryTrace.calls.push({operation: ReadOperation.ScreenBounds});
       return {
+        x: 0,
+        y: 0,
         width: 600,
         height: 320,
         toJSON: () => ({x: 0, y: 0, width: 600, height: 320, top: 0, right: 600, bottom: 320, left: 0})
@@ -189,7 +191,7 @@ function paneFixture(domRows?: number) {
   const page = {evaluate} as Page;
   const gl = new FakeWebGL2RenderingContext(queryTrace);
   const restore = [
-    replaceGlobal(GlobalSlot.Document, paneDocument(queryTrace, gl, domRows)),
+    replaceGlobal(GlobalSlot.Document, paneDocument(queryTrace, gl, domRows === undefined ? undefined : 99)),
     replaceGlobal(GlobalSlot.WebGL2RenderingContext, FakeWebGL2RenderingContext),
     replaceGlobal(GlobalSlot.DevicePixelRatio, 2),
     replaceGlobal(GlobalSlot.InnerWidth, 900),

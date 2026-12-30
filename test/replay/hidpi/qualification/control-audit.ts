@@ -4,15 +4,14 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium, type Page} from 'playwright';
 import {z} from 'zod';
-import {edgeStrength} from '../chrome-raster';
 import {controlDecision} from '../decision';
 import {changedPixels, type Pixels} from '../raster';
 import {proveTurnover} from '../scale';
 import {compareText} from '../surface';
-import type {Terminal, chrome} from './observation';
+import type {Terminal} from './observation';
 
 type ZoomControl = Readonly<{changed: number; stale: number}>;
-type ReadPixels = (name: string) => Promise<Pixels>;
+export type ReadPixels = (name: string) => Promise<Pixels>;
 const bounds = z.object({x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive()});
 
 /** Example: reject a stale crop copied from scale-2 even when the JSON claims a difference. */
@@ -53,27 +52,11 @@ export async function auditEnlargement(read: ReadPixels, report: StaticReport, p
     throw new Error('Enlargement control differs from the archived pixels');
 }
 
-type Title = z.infer<typeof chrome>['title'];
-function checkDamage(reference: Pixels, damaged: Pixels, claim: Title['blur'], tolerance: number) {
-  const changed = changedPixels(reference, damaged);
-  if (changed <= tolerance || changed !== claim.changed || edgeStrength(damaged) !== claim.strength)
-    throw new Error('Title control differs from the archived pixels');
-}
-
-/** Example: auditTitle(read, title) rejects an unchanged or incorrectly labelled blur. */
-export async function auditTitle(read: ReadPixels, title: Pick<Title, 'edges' | 'blur' | 'enlarged' | 'tolerance'>) {
-  const reference = await read('title.png');
-  if (edgeStrength(reference) !== title.edges[0] || title.blur.strength >= Math.min(...title.edges))
-    throw new Error('Unexpected title edge strength');
-  checkDamage(reference, await read('blurred-title.png'), title.blur, title.tolerance);
-  if (title.enlarged) checkDamage(reference, await read('enlarged-title.png'), title.enlarged, title.tolerance);
-}
-
 // Reuse the audit browser. Encode the RGBA bytes once to avoid serializing a
 // separate JSON number for every channel of a full-size display capture.
 async function decode(page: Page, bytes: Buffer): Promise<Pixels> {
   const result = await page.evaluate(async (encoded) => {
-    const image = await fetch('data:image/png;base64,' + encoded);
+    const image = await fetch(`data:image/png;base64,${encoded}`);
     const bitmap = await createImageBitmap(await image.blob(), {colorSpaceConversion: 'none'});
     const {width, height} = bitmap;
     const context = new OffscreenCanvas(width, height).getContext('2d');

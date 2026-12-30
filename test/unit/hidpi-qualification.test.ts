@@ -4,6 +4,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
+import {checkBacking, checkZoom, type ZoomStep} from '../replay/hidpi/qualification/geometry';
 import {checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
 import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
 import {checkWorkload, fourPane} from '../replay/hidpi/qualification/workload';
@@ -173,9 +174,15 @@ test('four-pane recovery needs a full timeline, validated sentinels and bounded 
   const response = Bun.spawnSync([process.execPath, 'test/replay/hidpi/qualification/run.ts', 'workload', root.folder]);
   expect(response.exitCode).toBe(0);
   expect(JSON.parse(response.stdout.toString())).toEqual(result);
-  const corrupted = [{...events[0], state: [{lines: ['PANE-0-missing']}, ...state.slice(1)]}, ...events.slice(1)];
-  writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events: corrupted}));
-  await expect(fourPane(root.folder)).rejects.toThrow('Missing pane sentinel');
+  for (const index of [0, 1]) {
+    const corrupted = events.with(index, {
+      ...checkpoint,
+      label: index === 0 ? 'initial' : 'restored',
+      state: [{lines: ['PANE-0-missing']}, ...state.slice(1)]
+    });
+    writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events: corrupted}));
+    await expect(fourPane(root.folder)).rejects.toThrow('Missing pane sentinel');
+  }
   writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events}));
   samples[1].contexts = 3;
   save();
@@ -184,4 +191,33 @@ test('four-pane recovery needs a full timeline, validated sentinels and bounded 
   samples.pop();
   save();
   await expect(fourPane(root.folder)).rejects.toThrow('count');
+});
+
+test('backing and zoom guards compare the live WebGL viewport with the measured device scale', () => {
+  const viewport = {width: 800, height: 400};
+  const scale = {viewport, expected: viewport, measuredBacking: true, imageNative: false};
+  const pane = {...report.pane, renderer: 'webgl', drawingBuffers: [viewport]};
+  const webgl = {...report, pane, scale};
+  checkBacking(webgl);
+  expect(() => checkBacking(report)).toThrow('Missing backing');
+  expect(() => checkBacking({...webgl, pane: {...pane, drawingBuffers: []}})).toThrow('count');
+  expect(() => checkBacking({...webgl, pane: {...pane, drawingBuffers: [{...viewport, width: 799}]}})).toThrow(
+    'Stale drawing'
+  );
+  const sample: ZoomStep = {
+    hash: bundle,
+    measured: scale,
+    telemetry: {
+      selection: 'HIDPI-END',
+      range: {start: {x: 0, y: 13}, end: {x: 9, y: 13}},
+      dpr: [1, 2],
+      frames: 2,
+      longestFrameMs: 12
+    }
+  };
+  checkZoom(sample, webgl, 1);
+  expect(() => checkZoom(sample, webgl, 1.2)).toThrow('Wrong zoom');
+  expect(() => checkZoom(sample, report, 1)).toThrow('Changed zoom renderer');
+  const stale = {...scale, expected: {...viewport, width: 803}};
+  expect(() => checkZoom({...sample, measured: stale}, webgl, 1)).toThrow('Stale text');
 });

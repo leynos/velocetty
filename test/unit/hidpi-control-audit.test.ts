@@ -1,6 +1,7 @@
 /** @file Reconcile reported negative controls with independent archived pixels. */
 import {expect, test} from 'bun:test';
-import {auditZoom, auditEnlargement, auditTitle} from '../replay/hidpi/qualification/control-audit';
+import {auditZoom, auditEnlargement} from '../replay/hidpi/qualification/control-audit';
+import {auditTitle} from '../replay/hidpi/qualification/title-audit';
 
 const image = (shade: number) => ({width: 16, height: 28, data: Buffer.alloc(16 * 28 * 4, shade)});
 const reference = image(0);
@@ -9,10 +10,15 @@ const control = image(0);
 const pane = {terminal: {x: 0, y: 0, width: 16, height: 28}, dpr: 1};
 
 test('zoom counts must agree with both the returned and stale images', async () => {
-  const read = async (name: string) => (name === 'scale-stale.png' ? control : reference);
-  const valid = {changed: 0, stale: 224};
-  await auditZoom(read, valid, 0);
-  await expect(auditZoom(read, {...valid, stale: 223}, 0)).rejects.toThrow('counts');
+  const repeat = {...reference, data: Buffer.from(reference.data)};
+  repeat.data[0] = 0;
+  const read = async (name: string) => {
+    if (name === 'scale-4.png') return repeat;
+    return name === 'scale-stale.png' ? control : reference;
+  };
+  const valid = {changed: 1, stale: 224};
+  await auditZoom(read, valid, 1);
+  await expect(auditZoom(read, {...valid, stale: 223}, 1)).rejects.toThrow('counts');
   await expect(auditZoom(async () => reference, valid, 0)).rejects.toThrow('stale');
 });
 

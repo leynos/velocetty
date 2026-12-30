@@ -9,7 +9,7 @@ const canvas = {layer: 'xterm-text-layer', css: terminal, backing};
 const pane = {terminal, dpr: 2.4, renderer: 'canvas', canvases: [canvas], drawingBuffers: []};
 
 test('fractional cell rounding is local to the viewport and separate from the image add-on', () => {
-  const image = {...canvas, layer: 'xterm-image-layer', backing: terminal};
+  const image = {...canvas, layer: 'xterm-image-layer', offset: {x: 0, y: 0}, backing: terminal};
   const sample = measureScale({...pane, canvases: [canvas, image]}, grid);
   expect(sample.deviceCell).toEqual({width: 1516 / 46, height: 545 / 14});
   expect(sample.imageNative).toBe(false);
@@ -42,4 +42,15 @@ test('a stale crop fails even if the new atlas has the expected dimensions', () 
   expect(proveTurnover(crop(1), crop(1), crop(2), 0)).toEqual({changed: 0, stale: 1});
   expect(() => proveTurnover(crop(1), crop(2), crop(2), 0)).toThrow('changed');
   expect(() => proveTurnover(crop(1), crop(1), crop(1), 0)).toThrow('stale');
+});
+
+test('native image pixels must cover the same viewport and origin as the terminal', () => {
+  const image = {...canvas, layer: 'xterm-image-layer', offset: {x: 0, y: 0}};
+  for (const displaced of [
+    {...image, css: {...terminal, width: 316}, backing: {...backing, width: 758}},
+    {...image, offset: {x: 2, y: 0}},
+    {...image, offset: {x: 0, y: -2}}
+  ]) {
+    expect(measureScale({...pane, canvases: [canvas, displaced]}, grid).imageNative).toBe(false);
+  }
 });

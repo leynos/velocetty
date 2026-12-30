@@ -2,7 +2,7 @@
 import {changedPixels, type Pixels} from './raster';
 
 type Size = {width: number; height: number};
-type Surface = {layer: string; css: Size; backing: Size};
+type Surface = {layer: string; css: Size; backing: Size; offset?: {x: number; y: number}};
 type Pane = {
   terminal: Size;
   dpr: number;
@@ -16,9 +16,17 @@ function deviceSize(css: Size, dpr: number): Size {
 }
 
 function matches(measured: Size, expected: Size, tolerance: number) {
-  return (
-    Math.abs(measured.width - expected.width) <= tolerance && Math.abs(measured.height - expected.height) <= tolerance
-  );
+  const delta = Math.max(Math.abs(measured.width - expected.width), Math.abs(measured.height - expected.height));
+  return delta <= tolerance;
+}
+
+function aligned({offset}: Surface) {
+  if (!offset) return false;
+  return Math.max(Math.abs(offset.x), Math.abs(offset.y)) <= 1;
+}
+
+function positiveDimension(n: number) {
+  return Number.isSafeInteger(n) && n > 0;
 }
 
 function textCanvas(pane: Pane) {
@@ -39,10 +47,20 @@ function textBacking(pane: Pane, expected: Size, tolerance: number) {
   return surface.backing;
 }
 
+function nativeImage(pane: Pane, expected: Size, tolerance: number) {
+  const image = pane.canvases.find((candidate) => candidate.layer === 'xterm-image-layer');
+  if (!image) return null;
+  if (!aligned(image)) return false;
+  if (!matches(image.css, pane.terminal, 1)) return false;
+  return (
+    matches(image.backing, expected, tolerance) && matches(image.backing, deviceSize(image.css, pane.dpr), tolerance)
+  );
+}
+
 /** Example: measureScale(pane, grid) checks one mounted pane after layout settles. */
 export function measureScale(pane: Pane, grid: {columns: number; rows: number}) {
   const expected = deviceSize(pane.terminal, pane.dpr);
-  if (![expected.width, expected.height, grid.columns, grid.rows].every((n) => Number.isSafeInteger(n) && n > 0))
+  if (![expected.width, expected.height, grid.columns, grid.rows].every((value) => positiveDimension(value)))
     throw new Error('Empty terminal geometry');
   if (pane.drawingBuffers.length !== Number(pane.renderer === 'webgl'))
     throw new Error('Expected exactly one live drawing buffer for WebGL and none for fallback');
@@ -50,13 +68,12 @@ export function measureScale(pane: Pane, grid: {columns: number; rows: number}) 
   // device pixel for the DOM measurement, never a rounding error per cell.
   const tolerance = Math.ceil(pane.dpr / 2 + 1);
   const viewport = textBacking(pane, expected, tolerance);
-  const image = pane.canvases.find((candidate) => candidate.layer === 'xterm-image-layer');
   return {
     expected,
     viewport,
     measuredBacking: pane.renderer !== 'dom',
     deviceCell: {width: viewport.width / grid.columns, height: viewport.height / grid.rows},
-    imageNative: image ? matches(image.backing, deviceSize(image.css, pane.dpr), tolerance) : null
+    imageNative: nativeImage(pane, expected, tolerance)
   };
 }
 

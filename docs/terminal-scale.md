@@ -111,7 +111,9 @@ plus one device pixel, rounded up. Each WebGL observation requires one live
 buffer matching its canvas. DOM has no text canvas, so the device extent is an
 estimate. The separate SIXEL image canvas remained at CSS resolution. The
 installed image add-on sizes that layer from `dimensions.css.canvas`. Native
-text results do not qualify image scaling.
+text results do not qualify image scaling. The image layer must match the
+terminal's CSS dimensions and origin within one CSS pixel. Its backing must
+match both the image extent and the terminal viewport at the measured scale.
 
 The top 40 columns and eight rows cover strokes, box drawing, Braille,
 combining characters, wide glyphs, emoji and ANSI colours. The driver counts

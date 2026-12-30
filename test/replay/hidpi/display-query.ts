@@ -73,9 +73,10 @@ export async function inspectPane(page: Page) {
     const {term} = globalThis.__baudProbe;
     const bounds = screen.getBoundingClientRect();
     const canvases = Array.from(screen.querySelectorAll('canvas'), (layer) => {
-      const {width, height} = layer.getBoundingClientRect();
+      const {width, height, x, y} = layer.getBoundingClientRect();
       return {
         layer: layer.className,
+        offset: {x: x - bounds.x, y: y - bounds.y},
         css: {width, height},
         backing: {width: layer.width, height: layer.height}
       };
