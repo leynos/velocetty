@@ -290,12 +290,16 @@ On Unix, Velocetty quotes the path for the foreground shell.
   and percent signs prevent insertion.
 
 On Windows, ConPTY cannot reliably identify a nested shell. All sessions use
-the same restricted quoting rules, regardless of the configured shell. Ordinary
-paths such as `C:\Work files\O'Brien.txt` use double quotes. A trailing
-backslash or two consecutive backslashes prevent insertion. This includes UNC
-paths such as `\\server\share\report.txt`. Expansion characters such as dollar
-signs, backticks, percent signs and exclamation marks also prevent insertion,
-even in PowerShell.
+the same restricted quoting rules, regardless of the configured shell. The
+fallback accepts only non-empty paths made from Unicode letters, combining
+marks, digits, spaces, underscores, full stops, colons, forward slashes, single
+backslashes, straight or typographic apostrophes, parentheses and hyphens.
+Ordinary paths such as `C:\Work files\O'Brien.txt` use double quotes. A
+trailing backslash or two consecutive backslashes prevent insertion. This
+includes UNC paths such as `\\server\share\report.txt`. Other punctuation,
+including commas and plus signs, prevents insertion. Expansion characters such
+as dollar signs, backticks, percent signs and exclamation marks also prevent
+insertion, even in PowerShell.
 
 If Velocetty refuses a drop, nothing appears and no notification opens. Control
 characters always prevent insertion. On Unix, an unavailable or unsupported
