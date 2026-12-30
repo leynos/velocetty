@@ -18,8 +18,12 @@ test('window settings are isolated and Windows metadata follows the host on load
     Object.defineProperty(globalThis, 'velocetty', {configurable: true, value: host});
     const first = getConfig();
     const fontSize = first.fontSize;
+    const initialBlue = first.colors.blue;
     first.fontSize = fontSize + 1;
-    expect(getConfig().fontSize).toBe(fontSize);
+    first.colors.blue = '#123456';
+    const second = getConfig();
+    expect(second.fontSize).toBe(fontSize);
+    expect(second.colors.blue).toBe(initialBlue);
     for (const action of [loadConfig, reloadConfig]) {
       expect(action(first)).toHaveProperty('windowsBuild', 22_631);
     }

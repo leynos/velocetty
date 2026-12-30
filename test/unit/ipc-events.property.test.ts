@@ -130,13 +130,24 @@ test('runtime summaries require complete, finite metric groups when present', ()
   expect(validEvent('info renderer', {...renderer, runtimeMetrics: {}})).toBe(false);
   fc.assert(
     fc.property(metrics, (summary) => {
+      const inputKeydownToSend = {...summary.inputKeydownToSend, lastMs: 0.5};
       const frameTiming = {...summary.frameTiming, totalMs: 0.25};
-      const accepts = (frame: unknown) =>
-        validEvent('info renderer', {...renderer, runtimeMetrics: {...summary, frameTiming: frame}});
-      expect(accepts(frameTiming)).toBe(true);
-      expect(accepts({...frameTiming, sampleCount: 1.5})).toBe(false);
-      expect(accepts({...frameTiming, maxMs: Infinity})).toBe(false);
-      expect(accepts({...frameTiming, lastMs: -1})).toBe(false);
+      const accepts = (runtimeMetrics: unknown) => validEvent('info renderer', {...renderer, runtimeMetrics});
+      expect(accepts({...summary, inputKeydownToSend, frameTiming})).toBe(true);
+      const scalars = {reportIntervalMs: summary.reportIntervalMs, updatedAtMs: summary.updatedAtMs};
+      expect(accepts({...scalars, frameTiming})).toBe(false);
+      expect(accepts({...scalars, inputKeydownToSend})).toBe(false);
+      for (const field of ['updatedAtMs', 'reportIntervalMs']) {
+        expect(accepts({...summary, [field]: -1})).toBe(false);
+      }
+      for (const group of ['inputKeydownToSend', 'frameTiming'] as const) {
+        for (const patch of [{sampleCount: 1.5}, {maxMs: Infinity}, {lastMs: -1}, {totalMs: '1'}, {extra: 0}]) {
+          expect(accepts({...summary, [group]: {...summary[group], ...patch}})).toBe(false);
+        }
+      }
+      for (const patch of [{longFrameCount: 1.5}, {longFrameCount: -1}, {longFrameThresholdMs: -1}]) {
+        expect(accepts({...summary, frameTiming: {...frameTiming, ...patch}})).toBe(false);
+      }
     }),
     runs
   );

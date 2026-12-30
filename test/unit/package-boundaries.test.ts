@@ -1,6 +1,6 @@
 /** @file Verifies the package-boundary checker rejects runtime `@shared/*` in `app/`. */
 import {spawnSync} from 'node:child_process';
-import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -259,3 +259,28 @@ test(
   },
   CHECKER_TIMEOUT_MS
 );
+
+for (const linked of [false, true]) {
+  test(
+    `hoisted native children exclude ${linked ? 'linked' : 'installed'} renderer dependencies`,
+    async () => {
+      const root = await createFixtureRoot();
+      try {
+        const outer = linked ? 'packages/outer' : 'node_modules/outer';
+        const manifest = {dependencies: {'native-child': '1.0.0'}};
+        await writeFixture(root, `${outer}/package.json`, JSON.stringify(manifest));
+        await writeFixture(root, `${outer}/index.js`, "require('native-child');");
+        await writeFixture(root, 'node_modules/native-child/build/addon.node', 'fixture');
+        await writeFixture(root, 'node_modules/native-child/index.js', "require('./build/addon.node');");
+        if (linked) await symlink(path.join(root, outer), path.join(root, 'node_modules/outer'), 'junction');
+        await writeFixture(root, 'lib/renderer.ts', "import 'outer';\n");
+        const result = runChecker(root);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('lib/renderer.ts: outer (privileged renderer import)');
+      } finally {
+        await rm(root, {recursive: true, force: true});
+      }
+    },
+    CHECKER_TIMEOUT_MS
+  );
+}

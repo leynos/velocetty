@@ -1,6 +1,6 @@
 /** @file Finds installed packages that ship a Node native add-on. */
-import {readdirSync, realpathSync, statSync} from 'node:fs';
-import {isBuiltin} from 'node:module';
+import {readdirSync, readFileSync, realpathSync, statSync} from 'node:fs';
+import {createRequire, isBuiltin} from 'node:module';
 import path from 'node:path';
 
 const isNativeAddonFile = (entry) => entry.name === 'binding.gyp' || entry.name.endsWith('.node');
@@ -50,6 +50,28 @@ const packageRoot = (directory) => {
   }
 };
 
+// Resolve from the owning package's real location. A manifest can restrict
+// entry points via exports, so locate the installed directory without loading it.
+function declaredDependencies(location) {
+  const manifest = path.join(location, 'package.json');
+  if (!statSync(manifest, {throwIfNoEntry: false})?.isFile()) return [];
+  const {dependencies, optionalDependencies, peerDependencies} = JSON.parse(readFileSync(manifest, 'utf8'));
+  const names = Object.keys({...dependencies, ...optionalDependencies, ...peerDependencies});
+  const {resolve} = createRequire(manifest);
+  return names.flatMap((name) => {
+    if (!/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(name)) return [];
+    for (const base of resolve.paths(name) ?? []) {
+      const directory = path.join(base, name);
+      if (statSync(directory, {throwIfNoEntry: false})?.isDirectory()) return [{name, directory}];
+    }
+    return [];
+  });
+}
+
+function packageChildren(location) {
+  return [...packageDirectories(path.join(location, 'node_modules')), ...declaredDependencies(location)];
+}
+
 // Use real paths so linked dependencies can form cycles without repeated scans.
 // Keep every incoming name, including aliases of the same package.
 function installedPackages(root) {
@@ -61,7 +83,7 @@ function installedPackages(root) {
     if (!entry) {
       entry = {names: new Set(), owners: new Set(), native: containsNativeAddon(location)};
       packages.set(location, entry);
-      for (const child of packageDirectories(path.join(location, 'node_modules'))) visit(child, entry);
+      for (const child of packageChildren(location)) visit(child, entry);
     }
     entry.names.add(name);
     if (owner) entry.owners.add(owner);
