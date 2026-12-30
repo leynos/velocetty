@@ -344,14 +344,20 @@ test('the dispatcher runs a known command and ignores an unknown one', () => {
   expect(harness.effects).toEqual(['openConfig']);
 });
 
-test('a command arriving without window focus still reaches the dispatcher', () => {
+test('each RPC command dispatches with the current focus', () => {
   // oxlint-disable-next-line unicorn/prefer-event-target -- Match the positional arguments of the Node RPC emitter.
   const rpc = new EventEmitter();
   const dispatch = mock<CommandDispatcher>(() => {});
+  let focused: BrowserWindow | null = null;
   rpc.on(
     'command',
-    commandListener(dispatch, () => null)
+    commandListener(dispatch, () => focused)
   );
   rpc.emit('command', 'window:new');
-  expect(dispatch.mock.calls).toEqual([[asCommandId('window:new'), undefined]]);
+  focused = createFocusedWindow().window;
+  rpc.emit('command', 'tab:new');
+  expect(dispatch.mock.calls).toEqual([
+    [asCommandId('window:new'), undefined],
+    [asCommandId('tab:new'), focused]
+  ]);
 });
