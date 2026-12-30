@@ -1,5 +1,5 @@
 /**
- * @file Measures the selected Ozone backend and first-window display scale, zoom, and DPR.
+ * @file Measures Ozone selection, launch request, and first-window display scale, zoom, and DPR.
  *
  * Purpose: one-shot, opt-in measurements used to qualify HiDPI behaviour under
  * WSLg for #455. `app/index.mts` and `app/e2e-entry.mts` resolve
@@ -18,6 +18,7 @@ export type DisplayDiagnosticPorts<Window> = Readonly<{
   onceFirstWindow(listener: (window: Window) => void): void;
   watchWindow(window: Window, listeners: Readonly<{loaded: () => void; destroyed: () => void}>): () => void;
   backend(): string;
+  requestedBackend(): string;
   scale(window: Window): number;
   zoom(window: Window): number;
   devicePixelRatio(window: Window): Promise<number | null>;
@@ -39,6 +40,28 @@ function displayBackend(value: string): DisplayBackend {
       return 'auto';
     }
   }
+}
+
+/**
+ * Reads the last explicit Ozone selection before the argument separator.
+ *
+ * @example
+ * ```ts
+ * requestedOzoneBackend(['--ozone-platform=x11']); // 'x11'
+ * requestedOzoneBackend([]); // 'auto'
+ * ```
+ */
+export function requestedOzoneBackend(args: readonly string[]): DisplayBackend {
+  let requested: DisplayBackend = 'auto';
+  for (const [index, argument] of args.entries()) {
+    if (argument === '--') break;
+    if (argument === '--ozone-platform') {
+      requested = displayBackend(args[index + 1] ?? '');
+    } else if (argument.startsWith('--ozone-platform=')) {
+      requested = displayBackend(argument.slice('--ozone-platform='.length));
+    }
+  }
+  return requested;
 }
 
 /**
@@ -98,13 +121,16 @@ export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnostic
 
         try {
           const backend = displayBackend(ports.backend());
+          const requestedBackend = displayBackend(ports.requestedBackend());
           const scale = ports.scale(window);
           const zoom = ports.zoom(window);
           void ports.devicePixelRatio(window).then((dpr) => {
             if (lifecycle.hasSettled) return;
             lifecycle.hasSettled = true;
             releaseListeners();
-            ports.log('[velocetty-display]', JSON.stringify({backend, scale, zoom, dpr}));
+            // Electron may populate the Ozone switch even when argv omitted
+            // it. Neither value independently proves the compositor backend.
+            ports.log('[velocetty-display]', JSON.stringify({backend, requestedBackend, scale, zoom, dpr}));
           }, reportUnavailable);
         } catch {
           // Electron getters can throw if window teardown races with page load.
@@ -126,7 +152,7 @@ export function createDisplayDiagnosticObserver<Window>(ports: DisplayDiagnostic
   };
 }
 
-/** Example: observeFirstDisplay() logs only the selected backend, display scale, zoom and DPR. */
+/** Example: observeFirstDisplay() logs the selected switch, launch request, scale, zoom and DPR. */
 export function observeFirstDisplay() {
   const observe = createDisplayDiagnosticObserver<BrowserWindow>({
     onceFirstWindow: (listener) => app.once('browser-window-created', (_event, window) => listener(window)),
@@ -147,6 +173,7 @@ export function observeFirstDisplay() {
       };
     },
     backend: () => app.commandLine.getSwitchValue('ozone-platform'),
+    requestedBackend: () => requestedOzoneBackend(process.argv),
     scale: (window) => screen.getDisplayMatching(window.getBounds()).scaleFactor,
     zoom: (window) => window.webContents.getZoomFactor(),
     devicePixelRatio: async (window) => {

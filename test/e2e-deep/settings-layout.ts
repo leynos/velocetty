@@ -5,6 +5,8 @@
  */
 import {expect, type ElectronApplication, type Locator, type Page} from 'playwright/test';
 
+import {observeTerminalResizes} from './settings-terminal-state';
+
 export type SettingsWindowSize = {width: number; height: number};
 
 export const normalSettingsWindowSize: SettingsWindowSize = {width: 1000, height: 800};
@@ -48,6 +50,30 @@ export async function setSettingsZoomFactor(app: ElectronApplication, zoomFactor
   await expect.poll(() => readSettingsZoomFactor(app), {timeout: 10_000}).toBe(zoomFactor);
 }
 
+// The terminal fits 500 ms after a genuine resize. Isolate that work from
+// the two tab switches at a fixed viewport, including any delayed refit.
+const waitForFit = () => new Promise<void>((resolve) => setTimeout(resolve, 750));
+
+async function compareSettingsGrid(page: Page) {
+  await waitForFit();
+  const viewport = await readViewportSize(page);
+  const stop = await observeTerminalResizes(page);
+  let resizes: Awaited<ReturnType<typeof stop>>;
+  try {
+    await page.locator('header li span[title]').first().click();
+    await expectTerminalClearOfTabs(page);
+    await waitForFit();
+    await openSettingsTab(page);
+    await expectSettingsClearOfTabs(page);
+    await waitForFit();
+    expect(await readViewportSize(page)).toEqual(viewport);
+  } finally {
+    resizes = await stop();
+    expect(resizes).toEqual([]);
+    expect(resizes).toEqual([]);
+  }
+}
+
 /** Checks Settings at fractional zoom, a short height, and the restored size. */
 export async function verifySettingsViewportStates(
   window: Page,
@@ -57,8 +83,10 @@ export async function verifySettingsViewportStates(
 ): Promise<void> {
   await setSettingsZoomFactor(app, 1.25);
   await expectSettingsClearOfTabs(window);
+  await compareSettingsGrid(window);
   await resizeSettingsWindow(window, app, shortSettingsWindowSize);
   await expectSettingsClearOfTabs(window);
+  await compareSettingsGrid(window);
   await setSettingsZoomFactor(app, initialZoomFactor);
   const restoredViewport = await resizeSettingsWindow(window, app, normalSettingsWindowSize);
   expect(restoredViewport).toEqual(initialViewport);
@@ -231,6 +259,7 @@ export async function verifySettingsFullscreen(page: Page, app: ElectronApplicat
     // A bare Linux Xvfb display can acknowledge fullscreen without a window manager resizing it.
     if (process.platform !== 'linux') await expect.poll(() => readViewportSize(page)).not.toEqual(initial);
     await expectSettingsClearOfTabs(page);
+    await compareSettingsGrid(page);
     await main.evaluate((win) => win.setFullScreen(false));
     await expect.poll(fullscreen).toBe(false);
     await expect.poll(() => readViewportSize(page)).toEqual(initial);

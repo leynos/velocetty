@@ -6,7 +6,13 @@ import path from 'node:path';
 import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
 import {checkBackend, checkBacking, checkZoom, type ZoomStep} from '../replay/hidpi/qualification/geometry';
 import {checkZoomCells, checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
-import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
+import {
+  checkSize,
+  chromeGaps,
+  type ChromeObservation,
+  limitations,
+  terminal
+} from '../replay/hidpi/qualification/observation';
 import {checkWorkload, fourPane} from '../replay/hidpi/qualification/workload';
 import {geometry, grid, normalizedCellDigest} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
@@ -102,11 +108,43 @@ test('matching dimensions and enabled compositing cannot promote a synthetic run
   expect(() => checkSize(report.window, {width: 1599, height: 800}, 200)).toThrow('geometry');
   checkSize({...report.window, scaleFactor: 1.75}, {width: 1401, height: 700}, 175);
   const gaps = limitations({...recorded, version: '5.3.0'}, report);
-  expect(gaps).toContain('legacy runtime');
-  expect(gaps).toContain('forced scale');
-  expect(gaps).toContain('software control');
-  expect(gaps).toContain('missing host pair');
-  expect(gaps).toContain('missing enlarged control');
+  expect(gaps).toEqual([
+    'legacy runtime',
+    'forced scale',
+    'software control',
+    'image layer not qualified',
+    'missing host pair',
+    'missing chrome',
+    'missing enlarged control'
+  ]);
+});
+
+const controls: ChromeObservation = {
+  backend: report.window.backend,
+  electron: report.window.versions.electron,
+  forced: true,
+  setup: 'rpc',
+  enlarged: 0
+};
+
+test('chrome qualification requires a nonzero enlarged control only at 200%', () => {
+  const {window} = report;
+  expect(chromeGaps(null, window, 200)).toEqual([]);
+  expect(chromeGaps(controls, window, 200)).toEqual([
+    'forced chrome scale',
+    'missing enlarged chrome control',
+    'keyboard interaction unverified'
+  ]);
+  const native = {...controls, forced: false, setup: 'shortcuts', enlarged: undefined} as const;
+  expect(chromeGaps(native, window, 200)).toEqual(['missing enlarged chrome control']);
+  expect(chromeGaps(native, window, 175)).toEqual([]);
+  expect(chromeGaps({...native, enlarged: 1}, window, 200)).toEqual([]);
+});
+
+test('mismatched chrome is rejected before reporting qualification gaps', () => {
+  const wrongVersion = {...controls, electron: '44'};
+  expect(() => chromeGaps({...wrongVersion, backend: 'x11'}, report.window, 200)).toThrow('Chrome backend mismatch');
+  expect(() => chromeGaps(wrongVersion, report.window, 200)).toThrow('Electron version mismatch');
 });
 
 function temporaryFolder() {

@@ -43,6 +43,9 @@ hyper --ozone-platform=x11
 bun run app --ozone-platform=x11
 ```
 
+Place the switch before a literal `--` argument separator. Text after `--` does
+not select the display backend.
+
 If the compositor disappears or rejects the Wayland protocol after accepting a
 connection, retry with X11. The launcher does not restart the application
 automatically. For automation, `--ozone-platform=headless` selects a display
@@ -54,12 +57,14 @@ To check the first window, launch the application directly from a terminal.
 VELOCETTY_DISPLAY_DIAGNOSTICS=1 /opt/Hyper/hyper
 ```
 
-Look for a single `[velocetty-display]` line with the requested Ozone backend,
-display scale, browser zoom and device pixel ratio (DPR). This records
-selection only. A backend of `auto` means Electron did not expose a recognized
-selection. At display scale 2 and Linux zoom 1.2, expect a DPR near 2.4. These
-numbers alone cannot establish whether Windows enlarged the final image. The
-diagnostic line omits arguments, paths and terminal contents.
+Look for a single `[velocetty-display]` line with `requestedBackend`, display
+scale, browser zoom and device pixel ratio (DPR). `requestedBackend` is `auto`
+when the launch passed no recognized Ozone switch. The legacy `backend` field
+reports Electron's switch value after startup; Electron may fill it in even
+when the launch omitted the switch. Neither field proves which display system
+drew the window. At display scale 2 and Linux zoom 1.2, expect a DPR near 2.4.
+These numbers alone cannot establish whether Windows enlarged the final image.
+The diagnostic line omits arguments, paths and terminal contents.
 
 ### Confirm which display system drew the window
 

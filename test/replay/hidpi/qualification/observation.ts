@@ -123,29 +123,42 @@ export function checkSize(window: z.infer<typeof display>, actual: z.infer<typeo
     throw new Error('Display geometry mismatch');
 }
 
+function collectGaps(checks: ReadonlyArray<readonly [applies: boolean, reason: string]>) {
+  return checks.flatMap(([applies, reason]) => (applies ? [reason] : []));
+}
+
+function requestsSoftwareRendering(arg: string) {
+  return arg.includes('swiftshader') || arg === '--disable-gpu';
+}
+
+function missingEnlargement(percent: number, hasControl: boolean) {
+  return percent === 200 && !hasControl;
+}
+
 function accelerationGaps(request: Trial, report: Terminal) {
-  const gaps: string[] = [];
   const {args} = report.requested;
-  if (args.some((arg) => arg.startsWith('--force-device-scale-factor'))) gaps.push('forced scale');
-  if (args.some((arg) => arg.includes('swiftshader') || arg === '--disable-gpu')) gaps.push('software control');
-  if (request.gpu !== 'hardware' || report.window.gpu.gpu_compositing !== 'enabled') gaps.push('GPU unverified');
-  return gaps;
+  return collectGaps([
+    [args.some((arg) => arg.startsWith('--force-device-scale-factor')), 'forced scale'],
+    [args.some((arg) => requestsSoftwareRendering(arg)), 'software control'],
+    [request.gpu !== 'hardware' || report.window.gpu.gpu_compositing !== 'enabled', 'GPU unverified']
+  ]);
 }
 
 function missingEvidence(request: Trial, report: Terminal) {
-  const gaps: string[] = [];
-  if (!report.scale?.imageNative) gaps.push('image layer not qualified');
-  if (!request.hostCrop || !report.host) gaps.push('missing host pair');
-  if (!request.chrome) gaps.push('missing chrome');
-  if (request.percent === 200 && !report.control) gaps.push('missing enlarged control');
-  return gaps;
+  return collectGaps([
+    [!report.scale?.imageNative, 'image layer not qualified'],
+    [!request.hostCrop || !report.host, 'missing host pair'],
+    [!request.chrome, 'missing chrome'],
+    [missingEnlargement(request.percent, Boolean(report.control)), 'missing enlarged control']
+  ]);
 }
 
 /** Example: a forced 2× X11 run is supporting evidence even with a matching backing buffer. */
 export function limitations(request: Trial, report: Terminal) {
-  const gaps: string[] = [];
-  if (request.display !== 'native') gaps.push(request.display);
-  if (!request.version.startsWith('6.')) gaps.push('legacy runtime');
+  const gaps = collectGaps([
+    [request.display !== 'native', request.display],
+    [!request.version.startsWith('6.'), 'legacy runtime']
+  ]);
   return [...gaps, ...accelerationGaps(request, report), ...missingEvidence(request, report)];
 }
 
@@ -165,14 +178,18 @@ export type ChromeObservation = {
   enlarged: number | undefined;
 };
 
+function checkChromeWindow(controls: ChromeObservation, window: Terminal['window']) {
+  if (controls.backend !== window.backend) throw new Error('Chrome backend mismatch');
+  if (controls.electron !== window.versions.electron) throw new Error('Electron version mismatch');
+}
+
 /** Example: chromeGaps(controls,window,200) checks both package versions and scale controls. */
 export function chromeGaps(controls: ChromeObservation | null, window: Terminal['window'], percent: number) {
   if (!controls) return [];
-  const gaps: string[] = [];
-  if (controls.backend !== window.backend) throw new Error('Chrome backend mismatch');
-  if (controls.electron !== window.versions.electron) throw new Error('Electron version mismatch');
-  if (controls.forced) gaps.push('forced chrome scale');
-  if (percent === 200 && !controls.enlarged) gaps.push('missing enlarged chrome control');
-  if (controls.setup === 'rpc') gaps.push('keyboard interaction unverified');
-  return gaps;
+  checkChromeWindow(controls, window);
+  return collectGaps([
+    [controls.forced, 'forced chrome scale'],
+    [missingEnlargement(percent, Boolean(controls.enlarged)), 'missing enlarged chrome control'],
+    [controls.setup === 'rpc', 'keyboard interaction unverified']
+  ]);
 }

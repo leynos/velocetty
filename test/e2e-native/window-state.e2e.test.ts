@@ -40,19 +40,30 @@ async function waitForState(label: string, read: () => Promise<boolean>) {
 /** Measure the app-owned chrome without reading tab titles or shell output. */
 async function measure(page: Page) {
   return page.evaluate(() => {
-    const header = document.querySelector('header')?.getBoundingClientRect();
-    if (!header) throw new Error('Missing app header');
+    // Let Chromium resolve colour syntax without ever rasterizing a shell title.
+    const swatch = document.createElement('canvas').getContext('2d');
+    if (!swatch) throw new Error('Cannot sample tab text colour');
+    const hasVisibleInk = (element: Element) => {
+      swatch.clearRect(0, 0, 1, 1);
+      swatch.fillStyle = getComputedStyle(element).webkitTextFillColor;
+      swatch.fillRect(0, 0, 1, 1);
+      return swatch.getImageData(0, 0, 1, 1).data[3] > 0;
+    };
+    const isLabelVisible = (label: Element | null) => {
+      if (!label?.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+      const {width, height} = label.getBoundingClientRect();
+      return Math.min(width, height) > 0 && hasVisibleInk(label);
+    };
+    const element = document.querySelector('header');
+    if (!element) throw new Error('Missing app header');
+    const header = element.getBoundingClientRect();
     return {
       viewport: {width: innerWidth, height: innerHeight},
       header: {x: header.x, y: header.y, width: header.width, height: header.height},
       tabs: [...document.querySelectorAll('header li')].map((tab) => {
         const {x, y, width, height} = tab.getBoundingClientRect();
         const label = tab.querySelector('span[title]');
-        const labelVisible = Boolean(
-          label?.checkVisibility({opacityProperty: true, visibilityProperty: true}) &&
-            label.getBoundingClientRect().width > 0 &&
-            label.getBoundingClientRect().height > 0
-        );
+        const labelVisible = isLabelVisible(label);
         return {
           x,
           y,
@@ -66,6 +77,22 @@ async function measure(page: Page) {
   });
 }
 
+/** Check the centre of each title before applying the privacy masks. */
+async function assertUncoveredTitles(page: Page) {
+  const visible = await page.locator('header li span[title]').evaluateAll((labels) =>
+    labels.map((label) => {
+      const {x, y, width, height} = label.getBoundingClientRect();
+      const target = document.elementFromPoint(x + width / 2, y + height / 2);
+      if (!label.contains(target)) return false;
+      for (let node: Element | null = label; node; node = node.parentElement) {
+        if (getComputedStyle(node).maskImage !== 'none') return false;
+      }
+      return true;
+    })
+  );
+  expect(visible).toEqual([true, true]);
+}
+
 /** Retain only the app header; mask shell-derived titles before encoding PNG. */
 async function capture(page: Page, app: ElectronApplication, state: WindowState | 'failed'): Promise<Observation> {
   const window = await app.browserWindow(page);
@@ -74,6 +101,7 @@ async function capture(page: Page, app: ElectronApplication, state: WindowState 
     window.evaluate((browserWindow) => browserWindow.isFullScreen()),
     measure(page)
   ]);
+  if (state !== 'failed') await assertUncoveredTitles(page);
   const chromeBottom = Math.max(
     geometry.header.y + geometry.header.height,
     ...geometry.tabs.map(({y, height}) => y + height)

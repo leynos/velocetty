@@ -96,6 +96,19 @@ for (const dpr of [1, 1.25, 2]) {
     expect(hasImageTile(frame, pane)).toBe(false);
     paint(false, 0);
     expect(hasImageTile(frame, pane)).toBe(true);
+    for (const [x, y] of [
+      [4, 3],
+      [16, 3],
+      [4, 9],
+      [16, 9]
+    ] as const) {
+      const column = Math.floor((pane.terminal.x + x) * dpr);
+      const row = Math.floor((pane.terminal.y + 9 * pane.cssCell.height + y) * dpr);
+      const pixel = (row * frame.width + column) * 4;
+      frame.data.fill(0, pixel, pixel + 4);
+      expect(hasImageTile(frame, pane)).toBe(false);
+      paint(false, 0);
+    }
     frame.data.fill(0, Math.round(116 * dpr) * frame.width * 4);
     expect(hasImageTile(frame, pane)).toBe(false);
   });

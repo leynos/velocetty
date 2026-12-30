@@ -244,6 +244,12 @@ test('inspectWindow makes only read calls through its application and X11 ports'
 
   expect(result.x11).toBe(true);
   expect(result.backend).toBe('x11');
+  expect(result).toMatchObject({
+    scaleFactor: 2,
+    displaySize: {width: 1920, height: 1080},
+    contentSize: [800, 600],
+    zoom: 1
+  });
   expect(fixture.queryTrace.calls).toEqual([
     {operation: ReadOperation.ElectronEvaluate},
     {operation: ReadOperation.BrowserWindowList},

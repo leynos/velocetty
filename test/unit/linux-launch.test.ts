@@ -42,9 +42,12 @@ test('explicit flags take precedence and partitionDisplayFlags honours the liter
     });
     expect(partitionDisplayFlags('darwin', argv)).toEqual({command: argv, display: []});
   }
-  for (const args of [['--headless'], ['--headless=new'], ['--ozone-platform', 'x11'], ['--', literal]]) {
+  for (const args of [['--headless'], ['--headless=new'], ['--ozone-platform', 'x11']]) {
     expect(candidateSocket(wsl, args)).toBeUndefined();
   }
+  expect(candidateSocket(wsl, ['--', literal, '--ozone-platform=x11'])).toBe(
+    path.join(wsl.XDG_RUNTIME_DIR, wsl.WAYLAND_DISPLAY)
+  );
 });
 
 linux('a listening socket adds one switch after positional arguments, a missing socket leaves them alone', async () => {
@@ -63,6 +66,10 @@ linux('a listening socket adds one switch after positional arguments, a missing 
     });
     expect(await resolveDisplayLaunch(env, ['--help'], options)).toEqual({
       args: ['--help', '--ozone-platform=wayland'],
+      env
+    });
+    expect(await resolveDisplayLaunch(env, [literal, '--', '--ozone-platform=x11'], options)).toEqual({
+      args: [literal, '--ozone-platform=wayland', '--', '--ozone-platform=x11'],
       env
     });
     expect(args).toEqual([literal]);
@@ -137,8 +144,7 @@ linux('an explicit runtime override wins and explicit backend, X11 and headless 
     ['--ozone-platform=x11'],
     ['--ozone-platform=wayland'],
     ['--ozone-platform=headless'],
-    ['--headless'],
-    ['--', literal]
+    ['--headless']
   ]) {
     const untouched = await resolveDisplayLaunch(env, args, {
       canConnect: async () => {
@@ -147,6 +153,11 @@ linux('an explicit runtime override wins and explicit backend, X11 and headless 
     });
     expect(untouched).toEqual({args, env});
   }
+  const literalSuffix = ['--', literal, '--ozone-platform=x11'];
+  expect(await resolveDisplayLaunch(env, literalSuffix, {canConnect: async () => ({connected: true})})).toEqual({
+    args: ['--ozone-platform=wayland', ...literalSuffix],
+    env
+  });
 });
 
 linux('remote X11 and non-default Wayland sockets never use the WSLg fallback', async () => {
@@ -326,6 +337,13 @@ linux('the staged WSL launcher selects Wayland through the real Node helper and 
       WAYLAND_DISPLAY: env.WAYLAND_DISPLAY,
       XDG_RUNTIME_DIR: directory,
       args: [literal, '--ozone-platform=wayland']
+    });
+    const suffix = ['--', literal, '--ozone-platform=x11'];
+    const separatedOutput = execFileSync(gui, [capture, ...suffix], {env, encoding: 'utf8', timeout: 5000});
+    expect(JSON.parse(separatedOutput)).toEqual({
+      WAYLAND_DISPLAY: env.WAYLAND_DISPLAY,
+      XDG_RUNTIME_DIR: directory,
+      args: ['--ozone-platform=wayland', ...suffix]
     });
   } finally {
     server.close();

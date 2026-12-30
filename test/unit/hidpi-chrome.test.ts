@@ -12,6 +12,17 @@ function strip(...values: number[]) {
   return {width: values.length, height: 1, data: Buffer.from(values.flatMap((value) => [value, value, value, 255]))};
 }
 
+test('fractional crops round absolute edges before subtracting them', () => {
+  // Edges round from (0.75, 0.375) and (2.25, 2.625) to (1, 0) and (2, 3).
+  // Rounding the dimensions alone would instead give a 2 by 2 crop.
+  expect(physicalCrop({x: 0.5, y: 0.25, width: 1, height: 1.5}, 1.5)).toEqual({
+    x: 1,
+    y: 0,
+    width: 1,
+    height: 3
+  });
+});
+
 test('fractional device scales keep adjacent CSS regions contiguous', () => {
   for (const scale of [1, 1.25, 1.5, 1.75, 2, 2.5]) {
     const a = physicalCrop({x: 1, y: 1, width: 11, height: 16}, scale * 1.2);

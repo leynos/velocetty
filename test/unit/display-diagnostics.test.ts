@@ -130,6 +130,7 @@ const loadObserver = async (ozonePlatform: string, dpr: () => Promise<number | s
     log,
     observeFirstDisplay: diagnostics.observeFirstDisplay,
     parseDevicePixelRatio: diagnostics.parseDevicePixelRatio,
+    requestedOzoneBackend: diagnostics.requestedOzoneBackend,
     queriedSwitches,
     registrations,
     window
@@ -156,12 +157,22 @@ test('observeFirstDisplay samples the first loaded window once and evaluates the
   expect(observer.log).toHaveBeenCalledTimes(1);
   expect(observer.log).toHaveBeenCalledWith(
     '[velocetty-display]',
-    JSON.stringify({backend: 'wayland', scale: 1.5, zoom: 1.25, dpr: 2})
+    JSON.stringify({backend: 'wayland', requestedBackend: 'auto', scale: 1.5, zoom: 1.25, dpr: 2})
   );
   expect(observer.activeWebContentsListeners()).toEqual([]);
   observer.emitWebContentsEvent('destroyed');
   await flushMeasurement();
   expect(observer.log).toHaveBeenCalledTimes(1);
+});
+
+test('requested Ozone backend reads argv before the separator without guessing the selected backend', async () => {
+  const diagnostics = await loadObserver('x11', () => Promise.resolve(2));
+  expect(diagnostics.requestedOzoneBackend([])).toBe('auto');
+  expect(diagnostics.requestedOzoneBackend(['--ozone-platform=wayland'])).toBe('wayland');
+  expect(diagnostics.requestedOzoneBackend(['--ozone-platform', 'headless'])).toBe('headless');
+  expect(diagnostics.requestedOzoneBackend(['--ozone-platform=x11', '--ozone-platform=wayland'])).toBe('wayland');
+  expect(diagnostics.requestedOzoneBackend(['--', '--ozone-platform=x11'])).toBe('auto');
+  expect(diagnostics.requestedOzoneBackend(['--ozone-platform=private'])).toBe('auto');
 });
 
 test('maps supported backends and defaults unset or unknown values to auto', async () => {
@@ -183,6 +194,7 @@ test('maps supported backends and defaults unset or unknown values to auto', asy
         return () => {};
       },
       backend: () => source,
+      requestedBackend: () => source,
       scale: () => 1,
       zoom: () => 1,
       devicePixelRatio: async () => 2,
@@ -193,7 +205,12 @@ test('maps supported backends and defaults unset or unknown values to auto', asy
     observe();
     await flushMeasurement();
 
-    expect(output).toEqual([['[velocetty-display]', JSON.stringify({backend: expected, scale: 1, zoom: 1, dpr: 2})]]);
+    expect(output).toEqual([
+      [
+        '[velocetty-display]',
+        JSON.stringify({backend: expected, requestedBackend: expected, scale: 1, zoom: 1, dpr: 2})
+      ]
+    ]);
     expect(JSON.stringify(output)).not.toContain(privateValue);
   }
 });
@@ -220,7 +237,7 @@ test('replaces non-numeric renderer results with null', async () => {
 
   expect(observer.log).toHaveBeenCalledWith(
     '[velocetty-display]',
-    JSON.stringify({backend: 'x11', scale: 1.5, zoom: 1.25, dpr: null})
+    JSON.stringify({backend: 'x11', requestedBackend: 'auto', scale: 1.5, zoom: 1.25, dpr: null})
   );
   expect(JSON.stringify(observer.log.mock.calls)).not.toContain(privateValue);
 });
@@ -241,7 +258,7 @@ test('bounds non-finite DPR values to null before logging', async () => {
 
   expect(observer.log).toHaveBeenCalledWith(
     '[velocetty-display]',
-    JSON.stringify({backend: 'x11', scale: 1.5, zoom: 1.25, dpr: null})
+    JSON.stringify({backend: 'x11', requestedBackend: 'auto', scale: 1.5, zoom: 1.25, dpr: null})
   );
 });
 
@@ -263,6 +280,7 @@ const createFailurePorts = (
       return () => {};
     },
     backend: () => 'wayland',
+    requestedBackend: () => 'wayland',
     scale: () => 1.5,
     zoom: () => 1.25,
     devicePixelRatio: async () => 2,

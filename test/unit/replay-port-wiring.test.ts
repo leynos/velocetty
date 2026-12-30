@@ -259,3 +259,95 @@ test('runSoak uses supplied memory and reset adapters for repeated cycles', asyn
     {memory: [123], lag: [4], pictures: ['picture']}
   ]);
 });
+
+/** Exercise the pass with the real verdicts and a controlled display and terminal. */
+function completeSoak(events: string[]) {
+  const session = soakTestSession(events);
+  const {visible} = session;
+  const fonts = [{postScriptName: 'BitstreamVeraSans-Roman', glyphCount: 15}];
+  let corrupted = false;
+  const commands = {
+    ...session.commands,
+    prepare: async () => {
+      events.push('prepare');
+      return async () => {
+        events.push('uninstall');
+      };
+    }
+  };
+  const reader = {
+    ...visible.reader,
+    metadata: async () => ({
+      display: {size: {width: 640, height: 480}, scaleFactor: 1},
+      viewport: [540, 380],
+      angle: 'swiftshader',
+      memory: [123]
+    }),
+    scale: async () => 1.2,
+    snapshot: async () => ({...soakSamples()[0].state, scrollback: Number(corrupted)}),
+    picture: async () => Buffer.from(corrupted ? 'changed' : 'original')
+  };
+  const surface = asTestDouble<Session['visible']>({
+    reader,
+    commands: {...visible.commands, fonts: async () => fonts},
+    faults: {
+      corruptCell: async () => {
+        corrupted = true;
+      }
+    },
+    references: {...visible.references, baseline: soakSamples()}
+  });
+  const evidence = {
+    ...soakEvidence(events, []),
+    visualEnvironment: async () => {},
+    visibleReport: async () => {
+      events.push('report');
+    }
+  };
+  return {
+    session: {...session, commands, visible: surface},
+    soakDurationMs: 1,
+    evidence,
+    onVisible: () => {
+      events.push('visible');
+    }
+  };
+}
+
+test('the soak resets after the last cycle and reports a fresh visible capture before teardown', async () => {
+  const {replayPasses} = await import('../replay/replay-passes');
+  const events: string[] = [];
+  await replayPasses.soak(completeSoak(events));
+  const stages = new Set(['prepare', 'reset', 'deliver', 'sentinel:FINAL', 'report', 'visible', 'uninstall']);
+  expect(events.filter((event) => stages.has(event))).toEqual([
+    'prepare',
+    'deliver',
+    'sentinel:FINAL',
+    'reset',
+    'deliver',
+    'sentinel:FINAL',
+    'reset',
+    'deliver',
+    'report',
+    'visible',
+    'uninstall'
+  ]);
+});
+
+for (const cleanupFails of [false, true]) {
+  test(`failed pass preserves the original error when cleanup fails = ${cleanupFails}`, async () => {
+    const {replayPasses} = await import('../replay/replay-passes');
+    const events: string[] = [];
+    const pass = completeSoak(events);
+    const failure = new Error('evidence unavailable');
+    pass.evidence.visualEnvironment = async () => {
+      throw failure;
+    };
+    pass.session.commands.prepare = async () => async () => {
+      events.push('uninstall');
+      if (cleanupFails) throw new Error('cleanup failed');
+    };
+    await expect(replayPasses.soak(pass)).rejects.toBe(failure);
+    expect(events).toEqual(['uninstall']);
+  });
+}
