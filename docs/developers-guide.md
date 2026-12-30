@@ -54,9 +54,11 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 - Import local classes with typed CSS modules from component directories:
   `import * as styles from './<name>.module.css';`
-- Use `styles.<className>` through `className={styles.value}` and keep dynamic
-  class composition in JS/TS; avoid ad hoc string concatenation across
-  unrelated modules.
+- Destructure static class names, for example
+  `const {searchBox: boxClass} = styles`, then use `className={boxClass}`. The
+  shared declaration types each module as a read-only dictionary. TypeScript
+  checks the value type but cannot detect a misspelled class name. Use brackets
+  for dynamic keys and keep class composition in JS/TS.
 - Prefer static imports for `.module.css` inside the renderer pipeline, and
   keep them co-located with the component that owns the styles.
 - For PostCSS + Tailwind + daisyUI integration, keep Tailwind entrypoints in
@@ -1758,12 +1760,12 @@ those flags.
 
 ### Local gates do not cover the whole build surface
 
-`make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
-inherits `strict`, `useUnknownInCatchVariables`, `noImplicitOverride`,
-`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`,
-`noUncheckedIndexedAccess`, and `verbatimModuleSyntax` from
-`tsconfig.base.json`. It includes `app/`, `lib/`, `cli/`, `typings/`,
-`shared/src/`, and `test/`.
+`make all` runs typechecking and linting separately. Only `make typecheck`
+compiles `tsconfig.typecheck.json`. This project inherits `strict`,
+`noImplicitOverride`, `noUncheckedIndexedAccess`, `useUnknownInCatchVariables`,
+`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`, and
+`verbatimModuleSyntax` from `tsconfig.base.json`. It includes `app/`, `lib/`,
+`cli/`, `typings/`, `shared/src/`, and `test/`.
 
 The strictness flags were enabled incrementally. `noImplicitOverride` required
 17 `TS4114` repairs across five files. An earlier attempt to turn every base
@@ -1782,16 +1784,22 @@ optional keys with undefined values are omitted. Reducers narrow values before
 writing state fields that must remain defined, and a successful config reload
 omits its `errors` property.
 
-Four production projects therefore fall outside every local gate:
+The local typecheck omits four production configurations.
 
 | Project        | Command                                | Strictness           |
 | -------------- | -------------------------------------- | -------------------- |
 | `shared/`      | `bun run build:shared`                 | `tsconfig.base.json` |
 | `frontend/`    | `bun run build:frontend`               | `tsconfig.base.json` |
 | `backend/`     | `bun run build:backend`                | `tsconfig.base.json` |
-| `app/` (build) | `bunx tsgo -p app/tsconfig.build.json` | `tsconfig.base.json` |
+| `app/` (build) | `bunx tsgo -p app/tsconfig.build.json` | Base with overrides  |
 
 Table 2: production projects that the local typecheck gate omits.
+
+The app build extends the base but disables `exactOptionalPropertyTypes`,
+`noImplicitAny`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`,
+`noUncheckedIndexedAccess`, `useUnknownInCatchVariables` and
+`verbatimModuleSyntax`. Run `make typecheck` to check optional properties in
+app sources.
 
 The esbuild bundle (`build/esbuild/`) and the emitted `CommonJS` interop are
 also unchecked locally. A change can pass every local gate and still fail CI,
@@ -2224,7 +2232,8 @@ plugins or user custom CSS may target must remain attached to the same
 elements. Apply both the CSS Module token and the legacy string:
 
 ```tsx
-<div className={`${styles.termFit} term_fit`}>
+const {termFit} = styles;
+<div className={`${termFit} term_fit`}>
 ```
 
 Document intentionally retired legacy class names in the migration ExecPlan
