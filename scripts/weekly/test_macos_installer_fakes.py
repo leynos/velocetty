@@ -1,4 +1,4 @@
-"""Offline process behavior for macOS installer qualification tests."""
+"""Offline process behaviour for macOS installer qualification tests."""
 
 import plistlib
 import shutil

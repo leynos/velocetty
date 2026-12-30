@@ -158,12 +158,6 @@ class LinuxStaging(unittest.TestCase):
                 native.stage(TAG, app)
             write_receipt.assert_not_called()
 
-    def test_weekly_workflow_passes_arch_without_renaming_linux_stage(self) -> None:
-        root = Path(__file__).resolve().parents[2]
-        workflow = (root / ".github/workflows/weekly.yml").read_text()
-        self.assertNotIn("mv dist/linux-arm64-unpacked", workflow)
-        self.assertIn('bun bin/package-linux.ts "$ARCH"', workflow)
-
 
 @unittest.skipUnless(sys.platform == "linux", "Requires Linux executable permissions")
 class LinuxPayloadChecks(unittest.TestCase):

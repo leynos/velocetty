@@ -127,6 +127,52 @@ class PublicationRecovery(unittest.TestCase):
         self.assertIn("draft restored", self.lines[-1])
         self.assertNotIn("moved tag", "\n".join(self.lines))
 
+    def publish_with_changed_digest(self) -> None:
+        publish_release = self.api.publish
+
+        def publish_changed(tag: str) -> None:
+            publish_release(tag)
+            release = self.api.items[0]
+            (name, _), *rest = release.assets
+            self.api.items[0] = replace(release, assets=((name, "0" * 64), *rest))
+
+        with patch.object(self.api, "publish", publish_changed):
+            self.publish()
+
+    def test_changed_digest_at_publication_restores_the_same_release(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Remote assets differ"):
+            self.publish_with_changed_digest()
+        release = self.api.items[0]
+        self.assertFalse(release.published)
+        self.assertEqual(self.api.changes[-1], ("restore-draft", release.identity))
+        self.assertIn("draft restored", self.lines[-1])
+
+    def test_second_change_during_digest_recovery_prevents_a_write(self) -> None:
+        read = self.api.releases
+
+        def mutate_after_snapshot():
+            snapshot = list(read())
+            if snapshot and snapshot[0].published:
+                self.api.items[0] = replace(snapshot[0], assets=())
+            return snapshot
+
+        with (
+            patch.object(self.api, "releases", mutate_after_snapshot),
+            self.assertRaisesRegex(ValueError, "Cannot safely restore changed assets"),
+        ):
+            self.publish_with_changed_digest()
+        self.assertTrue(self.api.items[0].published)
+        self.assertEqual(self.api.changes[-1], ("publish", TAG))
+
+    def test_mismatched_public_retry_is_read_only(self) -> None:
+        self.publish()
+        self.api.items[0] = replace(self.api.items[0], assets=())
+        self.api.changes.clear()
+        with self.assertRaisesRegex(ValueError, "Remote assets differ"):
+            self.publish()
+        self.assertTrue(self.api.items[0].published)
+        self.assertEqual(self.api.changes, [])
+
     def test_missing_tag_returns_new_publication_to_draft(self) -> None:
         self.check_recovery(Mock(return_value="[]"), MissingTagError, "missing tag")
 

@@ -92,9 +92,12 @@ fails qualification.
 Pull requests that change weekly automation have read-only permissions. The
 verification job checks all six records against the package files and existing
 `Package` receipts before a default-branch publication can start. To repeat
-that check offline, run the following command.
+that check offline, replace the example Monday tag and 40-character build
+commit below with the values in the downloaded receipts.
 
 ```bash
+WEEK=weekly-2026-12-21
+GITHUB_SHA=0123456789abcdef0123456789abcdef01234567
 python3 scripts/weekly/qualification_cli.py \
   "$WEEK" "$GITHUB_SHA" artifacts qualification-evidence
 ```
@@ -164,6 +167,11 @@ ownership, commit and uploaded assets still match, it attempts one return to
 draft by ID and checks the result. An unavailable release listing or a changed
 release stops recovery before the write. A retry that finds a published release
 is read-only.
+
+A digest mismatch in the first public snapshot also fails publication. For a
+new publication only, the job checks the release ID, ownership and commit
+before attempting recovery. A second read must match the first public snapshot,
+including the unexpected assets. A further change stops recovery.
 
 If the summary lacks a confirmed `draft restored` line, the release may still
 be public. Keep publication and pruning paused while investigating.

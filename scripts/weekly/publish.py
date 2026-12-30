@@ -306,14 +306,26 @@ def stage_upload(
 
 
 def _verify_publication(
-    api: ReleaseReader,
+    api: ReleaseApi,
     original: WeeklyRelease,
     upload: Upload,
     context: PublicationContext,
 ) -> WeeklyRelease:
     """Read the current release and verify its assets before accepting it."""
-    current = checked_release(api, original, upload.expected)
+    current = read_original(api, original, "Release changed")
     validate_owner(current, context.build.sha)
+    try:
+        verify_assets(current, upload.expected)
+    except ValueError:
+        # An upload can change between staging and publication. Recover
+        # only our own transition and recheck the observed snapshot first.
+        if not original.published and current.published:
+            restored = restore_published_release(api, current)
+            if restored is not None:
+                report_transition(
+                    context.notify, PublicationState.DRAFT_RESTORED, restored
+                )
+        raise
     return current
 
 

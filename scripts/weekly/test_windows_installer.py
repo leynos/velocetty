@@ -97,7 +97,11 @@ class WindowsInstallerQualification(unittest.TestCase):
         self.assertTrue(result["upgrade_succeeded"])
         self.assertTrue(result["pty_smoke"])
         self.assertEqual(result["signature"]["state"], "unsigned")
-        self.assertTrue(result["signature"]["disclosure"])
+        self.assertEqual(
+            result["signature"]["disclosure"],
+            "At least one MSI is unsigned; this qualification does not verify "
+            "publisher identity (previous=unsigned, current=unsigned).",
+        )
         self.assertEqual(
             runner.events,
             [

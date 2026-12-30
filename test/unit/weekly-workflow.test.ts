@@ -5,7 +5,12 @@ import {z} from 'zod';
 
 const workflow = readFileSync(new URL('../../.github/workflows/weekly.yml', import.meta.url), 'utf8');
 const steps = z.array(
-  z.object({name: z.string().optional(), 'timeout-minutes': z.number().optional(), run: z.string().optional()})
+  z.object({
+    if: z.string().optional(),
+    name: z.string().optional(),
+    'timeout-minutes': z.number().optional(),
+    run: z.string().optional()
+  })
 );
 const needs = z.array(z.string());
 const writer = z.object({
@@ -14,9 +19,14 @@ const writer = z.object({
   permissions: z.object({contents: z.literal('write')}),
   steps
 });
-const target = z.object({system: z.string(), cpu: z.string()});
+const target = z.object({system: z.string(), cpu: z.string(), arch: z.string()});
 const matrix = z.object({include: z.array(target)});
-const packageJob = z.object({'timeout-minutes': z.number().optional(), strategy: z.object({matrix}), steps});
+const packageJob = z.object({
+  env: z.object({ARCH: z.string(), SYSTEM: z.string()}),
+  'timeout-minutes': z.number().optional(),
+  strategy: z.object({matrix}),
+  steps
+});
 const filters = z.object({paths: z.array(z.string())});
 const schema = z.object({
   on: z.object({pull_request: filters}),
@@ -35,11 +45,46 @@ test('the weekly lane follows changes to the Linux driver and its planning modul
   );
 });
 
+function buildCommands() {
+  const step = packageStep.steps.find(
+    (item) => item.name === 'Build two consecutive target packages from this revision'
+  );
+  if (!step?.run || step.if !== undefined) throw new Error('Missing unconditional weekly package commands');
+  return step.run
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .join('\n');
+}
+
+test('both active Linux branches build the matching architecture without renaming the stage', () => {
+  expect(packageStep.env).toEqual({ARCH: `\${{ matrix.arch }}`, SYSTEM: `\${{ matrix.system }}`});
+  expect(packageStep.strategy.matrix.include.filter(({system}) => system === 'linux')).toEqual([
+    {system: 'linux', cpu: 'x86_64', arch: 'x64'},
+    {system: 'linux', cpu: 'aarch64', arch: 'arm64'}
+  ]);
+  const build = buildCommands();
+  expect(build).toContain('builder=(bun bin/run-electron-builder.mjs --publish never "--$ARCH")');
+  expect(build).not.toMatch(/^mv\s+.*linux.*unpacked/m);
+  const branches = [...build.matchAll(/^case "\$SYSTEM" in\nlinux\)\s+([\s\S]*?) ;;/gm)];
+  expect(branches.map(([, body]) => body.split('\n'))).toEqual([
+    [
+      `"\${builder[@]}" --linux dir`,
+      'stage=dist/linux-unpacked',
+      'if [[ $ARCH == arm64 ]]; then stage=dist/linux-arm64-unpacked; fi',
+      'chmod -R u=rwX,go=rX "$stage"',
+      'bun bin/package-linux.ts "$ARCH" "$PREVIOUS_WEEK"',
+      'extension=rpm'
+    ],
+    ['bun bin/package-linux.ts "$ARCH" "$WEEK"']
+  ]);
+});
+
 const formats = (body: string) => [...body.matchAll(/--win ([^"\n]+)/g)].map((match) => match[1].trim());
 
 test('the package matrix keeps Windows ARM64 portable while deferring its MSI', () => {
   expect(packageStep.strategy.matrix.include).toHaveLength(6);
-  expect(packageStep.strategy.matrix.include).toEqual([
+  expect(packageStep.strategy.matrix.include.map(({system, cpu}) => ({system, cpu}))).toEqual([
     {system: 'linux', cpu: 'x86_64'},
     {system: 'linux', cpu: 'aarch64'},
     {system: 'windows', cpu: 'x86_64'},
@@ -47,10 +92,7 @@ test('the package matrix keeps Windows ARM64 portable while deferring its MSI', 
     {system: 'macos', cpu: 'x86_64'},
     {system: 'macos', cpu: 'aarch64'}
   ]);
-  const build = packageStep.steps.find(
-    (step) => step.name === 'Build two consecutive target packages from this revision'
-  )?.run;
-  if (!build) throw new Error('Missing weekly package commands');
+  const build = buildCommands();
   const branches = [...build.matchAll(/windows\)\s+if \[\[ \$CPU == aarch64 \]\]; then([\s\S]*?)else([\s\S]*?)fi ;;/g)];
   expect(branches.map(([, arm, x64]) => ({arm: formats(arm), x64: formats(x64)}))).toEqual([
     {arm: ['zip'], x64: ['msi']},

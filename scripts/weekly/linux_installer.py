@@ -188,7 +188,12 @@ def transaction(request: RpmTransaction, folder: Path, process: ProcessRunner) -
         run_command(process, "docker", "rm", "--force", container)
 
 
-def _installed(process: ProcessRunner) -> bool:
+def _package_status(process: ProcessRunner) -> str | None:
+    """Keep incomplete packages distinct from an absent package.
+
+    For example, an unpacked package blocks a new trial, but an unpacked
+    package left by this trial still needs cleanup.
+    """
     result = process(
         ["dpkg-query", "-W", "--showformat=${Status}", "hyper"],
         check=False,
@@ -197,9 +202,9 @@ def _installed(process: ProcessRunner) -> bool:
         text=True,
     )
     if result.returncode == 0:
-        return result.stdout.strip() == "install ok installed"
+        return result.stdout.strip()
     if result.returncode == 1:
-        return False
+        return None
     raise subprocess.CalledProcessError(
         result.returncode, result.args, result.stdout, result.stderr
     )
@@ -265,7 +270,10 @@ def _install_debian_trial(
             package,
         )
         ports.io.report("Debian trial: verify", None)
-        require(_installed(process), "Debian package did not install")
+        require(
+            _package_status(process) == "install ok installed",
+            "Debian package did not install",
+        )
         _verify_sandbox(root / "chrome-sandbox", ports.sandbox_stat)
         compare_trees(rpm_tree, root)
         with ports.io.workspace(None) as folder:
@@ -279,16 +287,16 @@ def _install_debian_trial(
                 )
     finally:
         ports.io.report("Debian trial: clean up", None)
-        if _installed(process):
+        if _package_status(process) is not None:
             run_command(process, "sudo", "apt-get", "purge", "--yes", "hyper")
-    require(not _installed(process), "Debian package remains installed")
+    require(_package_status(process) is None, "Debian package remains installed")
     require(not root.exists(), f"Installed application tree remains: {root}")
 
 
 def _inspect_packages(
     previous: Path, current: Path, arch: str, ports: LinuxTrialPorts
 ) -> tuple[str, str, Path, Path]:
-    require(not _installed(ports.process), "Existing Hyper Debian package")
+    require(_package_status(ports.process) is None, "Existing Hyper Debian package")
     require(not ports.paths.install_root.exists(), "Existing /opt/Hyper tree")
     old = rpm_version(previous, arch, ports.process)
     new = rpm_version(current, arch, ports.process)
