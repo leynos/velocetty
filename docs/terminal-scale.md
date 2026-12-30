@@ -101,7 +101,10 @@ bun "$probe" "$OUT/dom" wayland dom
 SwiftShader exercises software WebGL. Omit that option for native GPU trials.
 For the legacy Canvas comparison use `canvas` with xterm.js 5.3.0. The probe
 checks the requested renderer at baseline and before saving each scale sample.
-The cycle summary identifies the observed renderer. Use `x11` with
+New cycle summaries record the observed renderer in `renderer`. The archived
+`scale-cycle.json` and `scale-fixed.json` files below predate that field. Their
+directory names identify the trial, and the recorded backing measurements and
+atlas observations provide additional evidence. Use `x11` with
 `HIDPI_FORCE_SCALE=2` for a synthetic control. The `workspaceXterm` field
 identifies the harness dependency. Verify the packaged renderer bundle
 separately.

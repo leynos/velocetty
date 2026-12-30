@@ -274,12 +274,15 @@ test('frame noise counts changed pixels in each independent sample against the f
   expect(sample.deviations).toEqual([1, 2]);
 });
 
-test('a WebGL baseline cannot qualify a later DOM scale cycle', async () => {
+test('a DOM pane qualifies a requested DOM cycle but rejects WebGL fallback', async () => {
   const dom = {domRows: 20, grid: {rows: 20}, canvases: []};
-  const replies = [[{width: 800, height: 400}], {...dom, domRows: 0}, [], dom];
+  const replies = [[{width: 800, height: 400}], {...dom, domRows: 0}, [], dom, [], dom];
   const page = asTestDouble<Page>({evaluate: async () => replies.shift()});
   const baseline = await inspectPane(page);
   expect(baseline.renderer).toBe('webgl');
   await expect(inspectCyclePane({page, renderer: 'webgl'})).rejects.toThrow('Expected webgl, observed dom');
+  const requested = configuration(['out', 'x11', 'dom'], {});
+  const pane = await inspectCyclePane({page, renderer: requested.renderer});
+  expect(pane.renderer).toBe('dom');
   expect(replies).toEqual([]);
 });
