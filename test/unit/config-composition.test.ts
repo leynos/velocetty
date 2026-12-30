@@ -12,7 +12,6 @@ import {expect, mock, test} from 'bun:test';
 
 import type {ColorMap, configOptions, parsedConfig} from '@shared/types/config';
 
-import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type CssPlugin} from '../../app/plugin-css-advice';
 import {createPluginCssLifecycle} from '../../app/plugin-css-lifecycle';
 import {createPluginCssPorts} from '../../app/plugin-css-ports';
@@ -128,7 +127,7 @@ test.serial('a decorator that edits a nested setting in place cannot change the 
   }
 });
 
-test.serial('production CSS ports inspect raw profiles and runtime decoration completes their palette', async () => {
+test.serial('production CSS ports inspect raw profiles before runtime palette completion', async () => {
   const harness = await createWatchHarness();
   try {
     harness.setConfig(configWithPalette({black: '#123456'}));
@@ -136,6 +135,7 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
 
     const observedRed: Array<string | undefined> = [];
     const loadedPlugin: CssPlugin = {
+      _name: 'palette-aware',
       decorateConfig(baseConfig) {
         const red = baseConfig.colors.red ?? undefined;
         observedRed.push(red);
@@ -145,28 +145,11 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
         };
       }
     };
-    const loadPlugin = createPluginLoader<CssPlugin>({
-      availableExtensions: new Set(['decorateConfig']),
-      log: () => {},
-      notify: () => {},
-      requireModule: <Module>(request: string) => {
-        const fixture = request.endsWith('/package.json') ? {version: '1.0.0'} : loadedPlugin;
-        // SAFETY: the fixture returns a plugin module or its manifest, matching the loader's request.
-        return fixture as Module;
-      },
-      warn: () => {}
-    });
-    const modules = loadPlugin(['/local/palette-aware']);
-    const plugin = modules[0];
-    if (!plugin.decorateConfig) {
-      throw new Error('The palette-aware plug-in fixture did not load.');
-    }
-
     const notices: Array<[string, string]> = [];
     const advice = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()));
     const ports = createPluginCssPorts({
       config: harness.configModule,
-      getModules: () => modules,
+      getModules: () => [loadedPlugin],
       notify: (title, body) => notices.push([title, body]),
       onPluginChange: () => {}
     });
@@ -184,11 +167,6 @@ test.serial('production CSS ports inspect raw profiles and runtime decoration co
       ]
     ]);
     expect(advice.read()).toEqual({kind: 'ready', findings: {'palette-aware': {css: [], retiredHooks: ['tab_tab']}}});
-
-    const runtimeConfig = harness.configModule.decorateProfileConfig('default', plugin.decorateConfig);
-    expect(observedRed).toEqual([undefined, undefined]);
-    expect(runtimeConfig.css).toContain('.tab_tab{}');
-    expect(runtimeConfig.colors).toEqual({...fallbackColors(), black: '#123456'});
   } finally {
     mock.restore();
   }

@@ -289,7 +289,7 @@ plug-in changes.
 | Header          | No supported replacement yet.                                     |
 | Tab             | No supported replacement yet.                                     |
 | Tab strip       | No supported replacement yet.                                     |
-| Split pane      | Use the supported terminal hooks for pane styling.                |
+| Split pane      | No layout or divider hook. Style terminal contents only.          |
 | Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
 | Notification    | No supported replacement.                                         |
 | Application     | Scope application rules to `#hyper`.                              |
