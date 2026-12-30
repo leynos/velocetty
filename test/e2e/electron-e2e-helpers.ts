@@ -74,7 +74,10 @@ const assertNever = (value: never): never => {
   throw new Error(`Unsupported platform: ${String(value)}`);
 };
 
-const defaultNonCriticalRendererErrorPatterns = [/Download the React DevTools/i, /DevTools failed to load source map/i];
+const defaultNonCriticalRendererErrorPatterns = [
+  /^Download the React DevTools$/i,
+  /^DevTools failed to load source map$/i
+];
 
 export const isNonCriticalRendererError = (
   text: string,
