@@ -308,6 +308,11 @@ Set `webLinksActivationKey` under `config` in `config.json5` to `ctrl`, `alt`,
 click alone. Changes apply to existing panes. Velocetty opens only HTTP(S)
 destinations and denies child window requests, including blank ones.
 
+With `shift` selected, hold Shift and click without moving the pointer to open
+a link. Shift-drag extends a selection from the last click. If you have yet to
+click in the terminal, the drag can leave the selection empty. Neither drag
+opens the link.
+
 Right-click a link to choose **Open** or **Copy URL**. On macOS, Control-click
 opens the same menu. Labelled links also offer **Copy link text**. **Copy URL**
 keeps the full destination, while **Copy link text** copies the displayed
