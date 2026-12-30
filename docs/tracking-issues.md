@@ -198,8 +198,8 @@ Issue: [#291](https://github.com/leynos/velocetty/issues/291)
 
 - `termCSS` is accepted by the schema but has no rendering effect. A non-empty
   value now produces a configuration warning directing users to `css`.
-- Mitigation: keep the key accepted for now, warn once while it remains
-  non-empty, and document the working `css` setting in the users' guide.
+- Mitigation: keep accepting the key, warn once per run while it remains
+  non-empty and document `css` in the users' guide.
 
 ### CSSCOMPAT-002 exit criteria
 
