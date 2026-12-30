@@ -148,6 +148,19 @@ describe('settings row controls', () => {
     expect(errors?.getAttribute('role')).toBe('alert');
   });
 
+  test('a restart warning survives removal of the neighbouring Reset action', async () => {
+    await render(baseProps({isModified: true, requiresRestart: true}));
+    const field = input();
+    const warning = document.querySelector('[role="alert"]');
+    expect(warning?.textContent).toContain('after restarting');
+    expect(document.querySelector('button')?.textContent).toBe('Reset');
+    await render(baseProps({requiresRestart: true}));
+    expect(document.querySelector('button')).toBeNull();
+    expect(document.querySelector('[role="alert"]')).toBe(warning);
+    expect(input()).toBe(field);
+    expect(field.labels?.[0]?.textContent).toBe('Font size');
+  });
+
   test('reset is labelled with the setting and returns focus to its control', async () => {
     const onReset = mock(() => {});
     await render(baseProps({isModified: true, onReset}));
