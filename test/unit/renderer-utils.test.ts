@@ -435,24 +435,14 @@ describe('renderer-utils', () => {
   });
 
   describe('PTY batching threshold metrics', () => {
-    test('reflects runtime PTY batching constants and reports parity for matching values', () => {
+    test('reports runtime PTY batching constants without a same-value parity claim', () => {
       const metrics = getPtyBatchingThresholdMetrics();
 
-      expect(metrics.durationMs).toBe(PTY_BATCH_DURATION_MS);
-      expect(metrics.maxBytes).toBe(PTY_BATCH_MAX_BYTES);
-      expect(metrics.maxKilobytes).toBe(200);
-      expect(metrics.parity).toBe(true);
-    });
-
-    test('reports parity false for mismatched runtime threshold inputs', () => {
-      const metrics = getPtyBatchingThresholdMetrics({
-        durationMs: PTY_BATCH_DURATION_MS + 1,
-        maxBytes: PTY_BATCH_MAX_BYTES
+      expect(metrics).toEqual({
+        durationMs: PTY_BATCH_DURATION_MS,
+        maxBytes: PTY_BATCH_MAX_BYTES,
+        maxKilobytes: 200
       });
-
-      expect(metrics.durationMs).toBe(PTY_BATCH_DURATION_MS + 1);
-      expect(metrics.maxBytes).toBe(PTY_BATCH_MAX_BYTES);
-      expect(metrics.parity).toBe(false);
     });
   });
 });

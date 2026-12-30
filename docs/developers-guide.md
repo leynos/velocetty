@@ -1606,7 +1606,8 @@ evidence capture.
 - Override the output location with
   `bun run benchmark:pty-frame-timing -- --evidence-path /tmp/<name>.json`.
 - The benchmark verifies the current runtime batching contract from
-  `shared/src/constants/runtime-telemetry.ts` mirrored in
+  `shared/src/telemetry-policy.ts`, generated into
+  `app/utils/telemetry-policy.ts` and re-exported by
   `app/constants/runtime-telemetry.ts` (`PTY_BATCH_DURATION_MS = 16` and
   `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session-data-batcher.ts`.
 - Treat benchmark output as valid only when all checks are `true` and `passed`
@@ -1617,7 +1618,9 @@ evidence capture.
   in sync when adding or renaming metric fields.
 - Verify diagnostics after instrumentation changes via the About dialog output:
   keydown-to-send latency, send-to-write latency, frame timing, long-frame
-  counts, and PTY batching-parity status.
+  counts, and the active PTY batching thresholds. The independent numeric
+  requirements live in `test/unit/runtime-telemetry-main-parity.test.ts`;
+  comparing the displayed values to themselves would give false assurance.
 
 ## Tab decoration provider practice
 

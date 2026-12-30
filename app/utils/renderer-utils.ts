@@ -122,16 +122,11 @@ function recordInputSendToWriteLatency(uid: RendererUid, sampleMs: number) {
   inputSendToWriteLatencyByUid[uid] = metrics;
 }
 
-function getPtyBatchingThresholdMetrics(runtimeThresholds?: {durationMs: number; maxBytes: number}) {
-  const durationMs = runtimeThresholds?.durationMs ?? PTY_BATCH_DURATION_MS;
-  const maxBytes = runtimeThresholds?.maxBytes ?? PTY_BATCH_MAX_BYTES;
-  const parity = durationMs === PTY_BATCH_DURATION_MS && maxBytes === PTY_BATCH_MAX_BYTES;
-
+function getPtyBatchingThresholdMetrics() {
   return {
-    durationMs,
-    maxBytes,
-    maxKilobytes: toKilobytes(maxBytes),
-    parity
+    durationMs: PTY_BATCH_DURATION_MS,
+    maxBytes: PTY_BATCH_MAX_BYTES,
+    maxKilobytes: toKilobytes(PTY_BATCH_MAX_BYTES)
   };
 }
 

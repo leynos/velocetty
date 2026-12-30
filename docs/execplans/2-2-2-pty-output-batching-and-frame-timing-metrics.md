@@ -330,7 +330,9 @@ All roadmap `2.2.2` deliverables are complete:
 - Runtime input-latency and frame-timing metrics are emitted, aggregated, and
   surfaced in About diagnostics.
 - PTY batching thresholds are centralized in shared runtime telemetry constants
-  and parity-checked in diagnostics and benchmark output.
+  and reported in diagnostics and benchmark output. Issue #360 subsequently
+  replaced the diagnostic same-value parity status with a test-only independent
+  numeric check against the roadmap's 16 ms and 200 KiB requirements.
 - Synthetic benchmark evidence is generated through
   `bun run benchmark:pty-frame-timing`.
 - `docs/developers-guide.md`, `docs/roadmap.md`, and this ExecPlan are aligned
