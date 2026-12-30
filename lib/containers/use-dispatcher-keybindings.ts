@@ -20,6 +20,8 @@ type DispatcherBundle = ReturnType<typeof useDispatcherBundle>;
  * @param lastConfigUpdate - The configuration revision the renderer last saw.
  */
 export const useDispatcherKeybindings = (bundle: DispatcherBundle, lastConfigUpdate: number | null): void => {
+  // A changed revision deliberately reloads bindings from the same bundle.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lastConfigUpdate is the configuration reload trigger
   useEffect(() => {
     if (!bundle) {
       return;

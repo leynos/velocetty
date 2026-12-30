@@ -75,6 +75,12 @@ const markSessionUncleared = (state: sessionState, uid: SessionId): sessionState
 const handlePtyData = (state: sessionState, uid: SessionId): sessionState =>
   state.sessions[uid]?.cleared ? markSessionUncleared(state, uid) : state;
 
+/** Marks only an existing active session as cleared. */
+const clearActiveSession = (state: sessionState): sessionState => {
+  if (!state.activeUid) return state;
+  return state.merge({sessions: {[state.activeUid]: {cleared: true}}}, {deep: true});
+};
+
 /** Removes a session when its pty exits, tolerating an already-closed session. */
 const handlePtyExit = (state: sessionState, uid: SessionId): sessionState => {
   if (state.sessions[uid]) {
@@ -126,16 +132,7 @@ const reducer: ISessionReducer = (state = initialState, action) => {
     }
 
     case SESSION_CLEAR_ACTIVE: {
-      return state.merge(
-        {
-          sessions: {
-            [state.activeUid!]: {
-              cleared: true
-            }
-          }
-        },
-        {deep: true}
-      );
+      return clearActiveSession(state);
     }
 
     case SESSION_PTY_DATA: {

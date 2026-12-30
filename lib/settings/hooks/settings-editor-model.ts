@@ -107,7 +107,9 @@ const haystackFor = (
  * @param arguments_ - The label lookups that make a field searchable.
  * @returns The entries, one per field that maps to a core setting.
  */
-export const buildFieldEntries = (arguments_: SettingsEditorArguments): readonly FieldEntry[] =>
+export const buildFieldEntries = (
+  arguments_: Pick<SettingsEditorArguments, 'labelFor' | 'descriptionFor' | 'categoryLabelFor'>
+): readonly FieldEntry[] =>
   buildCorePanelModel().sections.flatMap((section, categoryIndex) =>
     section.fields.flatMap((field): FieldEntry[] => {
       const key = coreKeyFromSettingId(field.id);

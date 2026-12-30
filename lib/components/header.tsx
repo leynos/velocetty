@@ -126,6 +126,8 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
   const orderedWindowControlButtons = orderWindowControlButtons(windowControlButtons, left);
 
   return (
+    // The header owns drag, focus restoration and double-click window controls.
+    // biome-ignore lint/a11y/noStaticElementInteractions: window dragging and focus restore are pointer-only header behaviours
     <header
       className={`${styles.headerHeader} ${isMac ? styles.headerHeaderRounded : ''}`}
       onMouseDown={handleHeaderMouseDown}
@@ -146,7 +148,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
               onDoubleClick={stopDoubleClickPropagation}
               aria-label={props.openMenuAria}
             >
-              <svg className={styles.headerShape}>
+              <svg className={styles.headerShape} aria-hidden="true">
                 <use xlinkHref="./renderer/assets/icons.svg#hamburger-menu" />
               </svg>
             </button>
@@ -163,7 +165,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
                   onDoubleClick={stopDoubleClickPropagation}
                   aria-label={button.ariaLabel}
                 >
-                  <svg className={styles.headerShape}>
+                  <svg className={styles.headerShape} aria-hidden="true">
                     <use xlinkHref={button.href} />
                   </svg>
                 </button>

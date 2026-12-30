@@ -153,10 +153,11 @@ export function ptyExitTermGroup(sessionUid: string) {
       type: TERM_GROUP_EXIT,
       uid: asTermGroupId(group.uid),
       effect: () => {
-        const activeSessionUid = termGroups.activeSessions[termGroups.activeRootGroup!];
+        const activeRootGroup = termGroups.activeRootGroup;
+        const activeSessionUid = activeRootGroup ? termGroups.activeSessions[activeRootGroup] : undefined;
         if (Object.keys(termGroups.termGroups).length > 1 && activeSessionUid === sessionUid) {
           const nextSessionUid = findNextSessionUid(termGroups, group);
-          dispatch(setActiveSession(nextSessionUid!));
+          if (nextSessionUid) dispatch(setActiveSession(nextSessionUid));
         }
 
         dispatch(ptyExitSession(sessionUid));
@@ -185,8 +186,7 @@ export function userExitTermGroup(uid: string) {
           return group.sessionUid ? dispatch(userExitSession(group.sessionUid)) : undefined;
         }
 
-        const activeSessionUid = termGroups.activeSessions[termGroups.activeRootGroup!];
-        if (termGroups.activeRootGroup === uid || activeSessionUid === group.sessionUid) {
+        if (isActiveTermGroup(termGroups, group, uid)) {
           const nextSessionUid = findNextSessionUid(termGroups, group);
           if (nextSessionUid) {
             dispatch(setActiveSession(nextSessionUid));
@@ -205,14 +205,21 @@ export function userExitTermGroup(uid: string) {
   };
 }
 
+function isActiveTermGroup(termGroups: ITermState, group: ITermGroup, uid: string): boolean {
+  const activeRootGroup = termGroups.activeRootGroup;
+  const activeSessionUid = activeRootGroup ? termGroups.activeSessions[activeRootGroup] : undefined;
+  return activeRootGroup === uid || activeSessionUid === group.sessionUid;
+}
+
 export function exitActiveTermGroup() {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: TERM_GROUP_EXIT_ACTIVE,
       effect() {
         const {sessions, termGroups} = getState();
-        const {uid} = findBySession(termGroups, sessions.activeUid!)!;
-        dispatch(userExitTermGroup(uid));
+        const activeUid = sessions.activeUid;
+        const group = activeUid ? findBySession(termGroups, activeUid) : undefined;
+        if (group) dispatch(userExitTermGroup(group.uid));
       }
     });
   };

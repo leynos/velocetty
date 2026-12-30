@@ -54,7 +54,11 @@ export const useSettingsEditor = (arguments_: SettingsEditorArguments): Settings
   // An applied write carries a newer snapshot than the last watcher reload, so
   // the panel's changed markers and `@modified` filter follow it immediately.
   const panelSnapshot = fields.settingsSnapshot ?? snapshot;
-  const entries = useMemo(() => buildFieldEntries(arguments_), [arguments_.labelFor, arguments_.descriptionFor]);
+  const {labelFor, descriptionFor, categoryLabelFor} = arguments_;
+  const entries = useMemo(
+    () => buildFieldEntries({labelFor, descriptionFor, categoryLabelFor}),
+    [labelFor, descriptionFor, categoryLabelFor]
+  );
   const panel = useMemo(
     () =>
       buildSettingsPanel({
@@ -65,7 +69,7 @@ export const useSettingsEditor = (arguments_: SettingsEditorArguments): Settings
         selectedCategory: arguments_.selectedCategory,
         arguments_
       }),
-    [entries, panelSnapshot, fields, arguments_.query, arguments_.selectedCategory]
+    [entries, panelSnapshot, fields, arguments_]
   );
   return {...panel, isLoading, loadError};
 };

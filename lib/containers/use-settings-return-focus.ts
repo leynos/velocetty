@@ -5,7 +5,7 @@
  * explicitly: the terminal stayed mounted and keeps its session, but the
  * browser does not focus it for us.
  */
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 
 /**
  * Focuses the active terminal session whenever settings becomes inactive.
@@ -19,9 +19,12 @@ export const useSettingsReturnFocus = (
   activeSession: string | null,
   focusActive: (uid?: string | null) => void
 ): void => {
+  const latestFocus = useRef({activeSession, focusActive});
+  latestFocus.current = {activeSession, focusActive};
   useEffect(() => {
     if (!isSettingsSurfaceActive) {
-      focusActive(activeSession);
+      const {activeSession: session, focusActive: focus} = latestFocus.current;
+      focus(session);
     }
   }, [isSettingsSurfaceActive]);
 };

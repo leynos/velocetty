@@ -4,7 +4,7 @@ import {isFunction} from '@shared/types/guards';
 import {ipcRenderer} from './ipc';
 
 /** Node's callback shape, deliberately loose because plugins supply it. */
-type NodeCallback = (...args: any[]) => void;
+type NodeCallback = (...args: unknown[]) => void;
 
 // The callback stays optional because this module stands in for Node's
 // `child_process`: a plug-in written against the upstream module may call

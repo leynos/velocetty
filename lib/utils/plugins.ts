@@ -67,13 +67,13 @@ import {
 
 type ConnectOptions = NonNullable<Parameters<typeof reduxConnect>[3]>;
 type LoadedPluginVersion = ReturnType<RemotePluginsModule['getLoadedPluginVersions']>[number];
-type PluginConnector = {state: any[]; dispatch: any[]};
+type PluginConnector = {state: PluginHook[]; dispatch: PluginHook[]};
 type PluginConnectorRegistry = Record<'Terms' | 'Header' | 'Hyper' | 'Notifications' | 'Settings', PluginConnector>;
 type PluginPropsDecoratorRegistry = {
-  getTermProps: any[];
-  getTabProps: any[];
-  getTabsProps: any[];
-  getTermGroupProps: any[];
+  getTermProps: PluginHook[];
+  getTabProps: PluginHook[];
+  getTabsProps: PluginHook[];
+  getTermGroupProps: PluginHook[];
 };
 type PluginReducerDecoratorRegistry = {
   reduceUI: IUiReducer[];
@@ -90,6 +90,12 @@ type PluginHook = ((...args: unknown[]) => PluginHookResult) & {
   _pluginName?: string;
   _pluginVersion?: string | null;
 };
+// The cache holds component classes with incompatible props signatures.
+// biome-ignore lint/suspicious/noExplicitAny: heterogeneous plugin-decorated React component props require an erased cache type
+type ErasedComponentProps = any;
+// The reducer registry joins three state types under plugin-defined hooks.
+// biome-ignore lint/suspicious/noExplicitAny: the Hyper plugin reducer boundary erases distinct Redux state shapes
+type ErasedReducerValue = any;
 
 // remote interface to `../plugins`
 let remotePlugins: RemotePluginsModule | undefined;
@@ -102,7 +108,7 @@ const getRemotePlugins = (): RemotePluginsModule => {
 let modules: hyperPlugin[] = [];
 
 // cache of decorated components
-let decorated: Partial<Record<string, React.ComponentClass<any>>> = {};
+let decorated: Partial<Record<string, React.ComponentClass<ErasedComponentProps>>> = {};
 
 // various caches extracted of the plugin methods
 let connectors: PluginConnectorRegistry;
@@ -110,10 +116,10 @@ let middlewares: Middleware[];
 let uiReducers: IUiReducer[];
 let sessionsReducers: ISessionReducer[];
 let termGroupsReducers: ITermGroupReducer[];
-let tabPropsDecorators: any[];
-let tabsPropsDecorators: any[];
-let termPropsDecorators: any[];
-let termGroupPropsDecorators: any[];
+let tabPropsDecorators: PluginHook[];
+let tabsPropsDecorators: PluginHook[];
+let termPropsDecorators: PluginHook[];
+let termGroupPropsDecorators: PluginHook[];
 let propsDecorators: PluginPropsDecoratorRegistry;
 let reducersDecorators: PluginReducerDecoratorRegistry;
 
@@ -279,15 +285,15 @@ const getTabDecorationContext = (tab: TabLike): TabDecorationContext => {
 };
 
 // expose decorated component instance to the higher-order components
-function exposeDecorated<P extends Record<string, any>>(
-  Component_: React.ComponentType<P>
-): React.ComponentClass<P, unknown> {
+function exposeDecorated<P extends object>(Component_: React.ComponentType<P>): React.ComponentClass<P, unknown> {
   return class DecoratedComponent extends React.Component<P> {
-    onRef = (decorated_: any) => {
-      if (this.props.onDecorated) {
+    onRef = (decorated_: unknown) => {
+      // SAFETY: Plugin-decorated props may carry this optional callback; the
+      // existence check below precedes invocation.
+      const {onDecorated} = this.props as P & {onDecorated?: (instance: unknown) => void};
+      if (onDecorated) {
         try {
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-          this.props.onDecorated(decorated_);
+          onDecorated(decorated_);
         } catch (error) {
           notify('Plugin error', `Error occurred. Check Developer Tools for details`, {error: error});
         }
@@ -299,17 +305,16 @@ function exposeDecorated<P extends Record<string, any>>(
   };
 }
 
-function getDecorated<P extends Record<string, any>>(
-  parent: React.ComponentType<P>,
-  name: string
-): React.ComponentClass<P> {
+function getDecorated<P extends object>(parent: React.ComponentType<P>, name: string): React.ComponentClass<P> {
   if (!decorated[name]) {
     let class_ = exposeDecorated(parent);
     class_.displayName = `_exposeDecorated(${name})`;
 
-    modules.forEach((mod: any) => {
+    modules.forEach((mod) => {
       const method = `decorate${name}`;
-      const fn: (Function & {_pluginName: string}) | undefined = mod[method];
+      // SAFETY: The plugin hook contract names a callable decorator; a
+      // truthy invalid hook is caught and reported by the invocation below.
+      const fn = mod[method as keyof hyperPlugin] as (Function & {_pluginName: string}) | undefined;
 
       if (fn) {
         let class__;
@@ -347,7 +352,7 @@ function getDecorated<P extends Record<string, any>>(
 // for each component, we return a higher-order component
 // that wraps with the higher-order components
 // exposed by plugins
-export function decorate<P extends Record<string, any>>(
+export function decorate<P extends object>(
   Component_: React.ComponentType<P>,
   name: string
 ): React.ComponentClass<P, {hasError: boolean}> {
@@ -688,9 +693,9 @@ export const subscribeTabDecorationUpdates = (listener: () => void) => {
   return subscribeTabDecorationProviderChanges(listener);
 };
 
-function getProps(name: keyof typeof propsDecorators, props: any, ...fnArgs: any[]) {
+function getProps<T extends object>(name: keyof typeof propsDecorators, props: T, ...fnArgs: unknown[]): T {
   const decorators = propsDecorators[name];
-  let props_: typeof props;
+  let props_: T | undefined;
 
   decorators.forEach((fn) => {
     let ret_;
@@ -714,7 +719,9 @@ function getProps(name: keyof typeof propsDecorators, props: any, ...fnArgs: any
       return;
     }
 
-    props_ = ret_;
+    // SAFETY: Plugin prop hooks promise to preserve the decorated prop shape;
+    // the object guard above rejects values outside that broad contract.
+    props_ = ret_ as T;
   });
 
   return props_ || props;
@@ -722,17 +729,17 @@ function getProps(name: keyof typeof propsDecorators, props: any, ...fnArgs: any
 
 export function getTermGroupProps<T extends Assignable<TermGroupOwnProps, T>>(
   uid: string,
-  parentProps: any,
+  parentProps: unknown,
   props: T
 ): T {
   return getProps('getTermGroupProps', props, uid, parentProps);
 }
 
-export function getTermProps<T extends Assignable<TermProps, T>>(uid: string, parentProps: any, props: T): T {
+export function getTermProps<T extends Assignable<TermProps, T>>(uid: string, parentProps: unknown, props: T): T {
   return getProps('getTermProps', props, uid, parentProps);
 }
 
-export function getTabsProps<T extends Assignable<TabsProps, T>>(parentProps: any, props: T): T {
+export function getTabsProps<T extends Assignable<TabsProps, T>>(parentProps: unknown, props: T): T {
   return getProps('getTabsProps', props, parentProps);
 }
 
@@ -843,13 +850,16 @@ export function connect<StateProps extends Record<string, unknown>, DispatchProp
   };
 }
 
-const decorateReducer: DecorateReducer = <T extends keyof typeof reducersDecorators>(name: T, fn: any) => {
+const decorateReducer: DecorateReducer = <T extends keyof typeof reducersDecorators>(
+  name: T,
+  fn: ErasedReducerValue
+) => {
   const reducers = reducersDecorators[name];
-  return (state: any, action: any) => {
+  return (state: ErasedReducerValue, action: HyperActions) => {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-call
     let state_ = fn(state, action);
 
-    reducers.forEach((pluginReducer: any) => {
+    reducers.forEach((pluginReducer) => {
       let state__;
 
       try {
@@ -888,7 +898,7 @@ export function decorateSessionsReducer(fn: ISessionReducer) {
 
 // redux middleware generator
 export const middleware: Middleware<{}, HyperState, Dispatch<HyperActions>> = (store) => (next) => (action) => {
-  const nextMiddleware = (remaining: Middleware[]) => (action_: any) =>
+  const nextMiddleware = (remaining: Middleware[]) => (action_: unknown) =>
     remaining.length > 0 ? remaining[0](store)(nextMiddleware(remaining.slice(1)))(action_) : next(action_);
   return nextMiddleware(middlewares)(action);
 };

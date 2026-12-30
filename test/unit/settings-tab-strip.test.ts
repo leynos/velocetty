@@ -10,6 +10,7 @@ import {beforeAll, describe, expect, test} from 'bun:test';
 import {applyMiddleware, legacy_createStore as createStore, type Store} from 'redux';
 import {thunk} from 'redux-thunk';
 
+import {SESSION_SET_ACTIVE, SESSION_CLEAR_ACTIVE} from '@shared/constants/sessions';
 import {SETTINGS_TAB_UID} from '../../lib/settings/tab-contracts';
 import {asProfileId, asSessionId} from '@shared/types/common';
 
@@ -197,4 +198,32 @@ describe('tab strip', () => {
     expect(Object.keys(store.getState().termGroups.termGroups)).toHaveLength(groupsBefore);
     expect(Object.keys(store.getState().sessions.sessions)).toHaveLength(sessionsBefore);
   });
+});
+
+test('an unknown session cannot displace Settings or split the active surface state', () => {
+  const store = createTestStore();
+  addTerminal(store, 'live');
+  store.dispatch(actions.openSettingsTab());
+  const before = store.getState();
+  store.dispatch({type: SESSION_SET_ACTIVE, uid: asSessionId('missing')});
+  expect(store.getState()).toBe(before);
+});
+
+test('search and clear leave an empty terminal store untouched', async () => {
+  const {openSearch} = await import('../../lib/actions/sessions');
+  const store = createStore(rootReducer, applyMiddleware(thunk, effects));
+  const before = store.getState();
+  store.dispatch(openSearch());
+  expect(store.getState()).toBe(before);
+  store.dispatch({type: SESSION_CLEAR_ACTIVE});
+  expect(store.getState().sessions).toBe(before.sessions);
+});
+
+test('a live session without a terminal group cannot displace Settings', () => {
+  const store = createTestStore();
+  addTerminal(store, 'orphan');
+  store.dispatch(actions.openSettingsTab());
+  const state = store.getState();
+  const orphaned = {...state, termGroups: createTestStore().getState().termGroups};
+  expect(rootReducer(orphaned, {type: SESSION_SET_ACTIVE, uid: asSessionId('orphan')})).toBe(orphaned);
 });

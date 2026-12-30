@@ -29,6 +29,7 @@ type ConfigSubscriber = () => void | Promise<void>;
  * listener takes `IpcMainEvent` would be rejected by a slot that could call it
  * with anything.
  */
+// biome-ignore lint/suspicious/noExplicitAny: Electron's listener accepts channel-specific payloads that a contravariant unknown tail rejects
 type IpcMainEventListener = (event: IpcMainEvent, ...args: any[]) => void;
 
 /**
@@ -40,6 +41,7 @@ type IpcMainEventListener = (event: IpcMainEvent, ...args: any[]) => void;
  * Mirroring Electron's own signature keeps the mock assignable from each real
  * handler without naming a type the declaration does not have.
  */
+// biome-ignore lint/suspicious/noExplicitAny: Electron handlers accept channel-specific arguments and return different payload types
 export type IpcHandleListener = (event: IpcMainEvent, ...args: any[]) => any;
 
 /**

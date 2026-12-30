@@ -16,19 +16,26 @@ import Term_ from './term';
 const Term = decorate(Term_, 'Term');
 const SplitPane = decorate(SplitPane_, 'SplitPane');
 
+// The cache joins callbacks with different return types under their function keys.
+// biome-ignore lint/suspicious/noExplicitAny: stable legacy callback binding requires an erased return in the shared cache
+type BoundResult = any;
+
 class TermGroup_ extends React.PureComponent<TermGroupProps> {
-  bound: WeakMap<(uid: string, ...args: any[]) => any, Partial<Record<string, (...args: any[]) => any>>>;
+  bound: WeakMap<
+    (uid: string, ...args: never[]) => BoundResult,
+    Partial<Record<string, (...args: never[]) => BoundResult>>
+  >;
   term?: Term_ | null;
-  constructor(props: TermGroupProps, context: any) {
+  constructor(props: TermGroupProps, context: unknown) {
     super(props, context);
     this.bound = new WeakMap();
   }
 
-  bind<T extends (uid: string, ...args: any[]) => any>(
+  bind<T extends (uid: string, ...args: never[]) => BoundResult>(
     fn: T,
-    thisObj: any,
+    thisObj: unknown,
     uid: string
-  ): (...args: T extends (uid: string, ..._args: infer I) => any ? I : never) => ReturnType<T> {
+  ): (...args: T extends (uid: string, ..._args: infer I) => BoundResult ? I : never) => ReturnType<T> {
     let map = this.bound.get(fn);
     if (!map) {
       map = {};
@@ -43,9 +50,9 @@ class TermGroup_ extends React.PureComponent<TermGroupProps> {
       map[uid] = bound;
     }
     // SAFETY: `bind` fixes `uid` and leaves the remaining parameters and the
-    // return type untouched, which is exactly the mapped signature above. The
-    // cache widens them to `any[]`, so only the read back needs restating.
-    return bound as (...args: T extends (uid: string, ..._args: infer I) => any ? I : never) => ReturnType<T>;
+    // return type untouched. The cache erases both to the common callback
+    // shape, and this entry is read only through its original function key.
+    return bound as (...args: T extends (uid: string, ..._args: infer I) => BoundResult ? I : never) => ReturnType<T>;
   }
 
   renderSplit(groups: React.JSX.Element[]) {

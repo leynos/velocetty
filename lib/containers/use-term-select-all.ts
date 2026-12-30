@@ -5,7 +5,7 @@
  * it needs its own guard: while the settings tab owns input the listener is
  * not subscribed, and the hidden terminal's selection cannot change.
  */
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 
 import {transport} from '../transport';
 
@@ -16,11 +16,13 @@ import {transport} from '../transport';
  * @param onSelectAll - Selects all text in the terminal view.
  */
 export const useTermSelectAll = (isSettingsSurfaceActive: boolean, onSelectAll: () => void): void => {
+  const onSelectAllRef = useRef(onSelectAll);
+  onSelectAllRef.current = onSelectAll;
   useEffect(() => {
     if (isSettingsSurfaceActive) {
       return;
     }
-    const handler = onSelectAll;
+    const handler = () => onSelectAllRef.current();
     transport.on('term selectAll', handler);
     return () => {
       transport.off('term selectAll', handler);

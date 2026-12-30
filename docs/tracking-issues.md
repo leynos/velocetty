@@ -2,9 +2,12 @@
 
 ## BIOME-001 Re-enable Biome legacy rules
 
-Status: Open  
-Owner: TBD  
-Last updated: 2026-01-28  
+Status: Resolved (2026-12-26)
+
+Owner: @leynos
+
+Last updated: 2026-12-26
+
 Issue: [#24](https://github.com/leynos/velocetty/issues/24)
 
 ### BIOME-001 summary
