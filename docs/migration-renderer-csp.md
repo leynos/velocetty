@@ -6,8 +6,12 @@ URLs. It also blocks `<object>` embeds, base URL overrides and form
 submissions. Custom CSS remains available.
 
 Use application controls in place of embedded objects and resolve resource URLs
-explicitly. Handle a form's `submit` event in the bundle and call
-`event.preventDefault()` before invoking the plug-in command.
+explicitly.
+
+The policy `form-action 'none'` blocks native form submission to any URL. For a
+local action, use `<button type="button">` or handle the form’s `submit` event
+in the bundle and call `event.preventDefault()` before invoking a plug-in
+command or starting asynchronous work.
 
 Move the code into the plug-in bundle. Attach listeners after mounting the
 control and remove them when the control unmounts. Use a button for an action

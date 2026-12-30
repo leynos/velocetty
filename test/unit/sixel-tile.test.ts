@@ -51,7 +51,9 @@ test('scaled and offset tiles tolerate an interpolated boundary and an overlappi
   const bytes = new Uint8Array(width * 96 * 4);
   for (let y = 10; y < 46; y++) {
     for (let x = 12; x < 80; x++) {
-      if (x !== 42) bytes.set(x < 42 ? red : green, 4 * (y * width + x));
+      // Cover the first candidate interior so the matcher must find intact rows below it.
+      const cursor = x === 34 && y < 24;
+      if (x !== 42 && !cursor) bytes.set(x < 42 ? red : green, 4 * (y * width + x));
     }
   }
   expect(hasSixelTile(bytes, width, 'renderer')).toBe(true);
