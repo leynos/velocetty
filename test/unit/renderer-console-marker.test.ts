@@ -2,6 +2,7 @@
 import {expect, test} from 'bun:test';
 
 import {rendererConsoleErrorMarker} from '../../app/config/renderer-console-marker';
+import {criticalRendererErrors} from '../e2e/renderer-error-detection';
 
 test('formats an error from the structured console event', () => {
   expect(rendererConsoleErrorMarker({level: 'error', message: 'boom', lineNumber: 42, sourceId: 'app.js'})).toBe(
@@ -47,3 +48,15 @@ function checkConsoleContract(window: ListenerWindow) {
   window.webContents.on('console-message', positionalListener);
 }
 void checkConsoleContract;
+
+const marker = (message: string) =>
+  rendererConsoleErrorMarker({level: 'error', sourceId: 'app.js', lineNumber: 7, message}) ?? '';
+
+for (const notice of ['DevTools failed to load source map', 'Download the React DevTools']) {
+  test(`only suppresses a standalone notice for ${notice}`, () => {
+    expect(criticalRendererErrors(marker(notice))).toEqual([]);
+    for (const message of [`Fatal initialization error\n${notice}`, `${notice}\nFatal initialization error`]) {
+      expect(criticalRendererErrors(marker(message))).toEqual([message.replace('\n', ' ')]);
+    }
+  });
+}

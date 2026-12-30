@@ -272,9 +272,9 @@ the image handler cannot start, images stay disabled for that terminal session.
 Text output continues to work. Check for a Velocetty update and report the
 problem if it persists with the latest version.
 
-The renderer blocks inline scripts, inline `on*` event handlers and
-`javascript:` URLs. Custom CSS remains available. If a plug-in stops
-responding, see the [plug-in migration guide](migration-renderer-csp.md).
+The renderer blocks inline scripts, native form submissions, inline `on*` event
+handlers and `javascript:` URLs. Custom CSS remains available. If a plug-in
+stops responding, see the [plug-in migration guide](migration-renderer-csp.md).
 
 ### When your config file has a problem
 
