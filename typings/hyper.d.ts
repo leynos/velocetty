@@ -407,7 +407,7 @@ export type TermProps = {
   modifierKeys: Immutable<{altIsMeta: boolean; cmdIsMeta: boolean}>;
   onActive: () => void;
   onCloseSearch: () => void;
-  onContextMenu: (selection: string) => void;
+  onContextMenu: (selection: ReturnType<Terminal['getSelection']>) => void;
   onCursorMove?: (cursorFrame: {x: number; y: number; width: number; height: number; col: number; row: number}) => void;
   onData: (data: string) => void;
   onOpenSearch: () => void;

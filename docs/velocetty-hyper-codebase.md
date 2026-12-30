@@ -9594,8 +9594,10 @@ enablement here as each one is reintroduced:
 
 - `useValidAnchor` — enabled 2026-12-26.
 
-The remaining `biome-ignore` comments mark plugin compatibility boundaries and
-deliberate React effect triggers; each states its reason beside the code.
+The remaining `biome-ignore` comments document plug-in compatibility
+boundaries, deliberate React effect triggers and pointer-specific terminal and
+header gestures. The tab list item forwards clicks from its keyboard-accessible
+child buttons to plug-ins. Each suppression states its reason beside the code.
 
 ## 7. User interface design
 

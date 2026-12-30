@@ -391,7 +391,7 @@ export function newWindow(
   });
   rpc.on('command', (command) => {
     const focusedWindow = BrowserWindow.getFocusedWindow();
-    if (focusedWindow) execCommand(asCommandId(command), focusedWindow);
+    execCommand(asCommandId(command), focusedWindow ?? undefined);
   });
   // pass on the full screen events from the window to react
   rpc.win.on('enter-full-screen', () => {
