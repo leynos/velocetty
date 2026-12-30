@@ -40,6 +40,7 @@ lint: proofs-fresh
 	bun run lint
 	@if command -v actionlint >/dev/null 2>&1; then actionlint; else echo "actionlint not installed; skipping"; fi
 
+test: export RUN_CHAFA_PTY := 1
 test:
 	bun run test:unit:run
 

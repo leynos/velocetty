@@ -1,0 +1,25 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: braille ansi256 frame 1 1`] = `"dfa3bc84b70e13fa6a2028ab7b5462e51fd03023aad2f43f44c270232f4f5a90"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: braille ansi256 frame 10 1`] = `"c6f18a447e0c5d6303ede46ae270a0ddb71cfda9dad375548a0ce36a88ecea41"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: braille ansi256 frame 19 1`] = `"a2de041525f89f40c99f314476eb30c6f7af280b93269f92d87448004078c994"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: braille true-color frame 1 1`] = `"8a532caddb960f7af9667355bdb1fb9b177ea874eea077dfbe38e9114d7a1c63"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: braille true-color frame 10 1`] = `"3b9ff6a010d800517c0f93601f9f3dc532ad7ff8e1e2866e8ae6cbb082290fba"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: braille true-color frame 19 1`] = `"b096a3ab2f5b7585b369ac1762ce84d6e08e6441453b9c1be5d2ec331b0930b7"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: half-block ansi256 frame 1 1`] = `"3d36978a3ba24db666cad9b94db61136e03a73d2fcbe838337c57eec9059a6e4"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: half-block ansi256 frame 10 1`] = `"e2a13153e319f07d218e90953f9816a82bad849390929e0231eb9b5e5ef74d64"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: half-block ansi256 frame 19 1`] = `"80162b21dded6395477ddb96cc7c6e9b0132545a602eb455eb7ec70d140c783f"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: half-block true-color frame 1 1`] = `"a3dfd370dcc9668e91f41c174d79f291899d809757a809b0268d4de77752d20f"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: half-block true-color frame 10 1`] = `"4072072c0973bcd73159e08e29e47d1b1f1c261d56c022932cf03c684ea181fe"`;
+
+exports[`plasma modes retain their glyphs, colours and intermediate screens: half-block true-color frame 19 1`] = `"cb10332fe8a9169c3a1c4230e74be69598b02408dd566041409e772d655bc0af"`;

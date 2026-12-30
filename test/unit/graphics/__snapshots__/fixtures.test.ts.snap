@@ -1,0 +1,65 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-quad-full 1`] = `"68be1491f5d113d8edb93fb75c22abcc0471f6ae66b76afb0067a8a462cd6806"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-quad-crop 1`] = `"97b6b7336263fe37823672bf81bde7f6a5af0e71f221855abb656ac3fec8cf5a"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-sextant-full 1`] = `"a5f6b8567707711ba9447089569ac74c605ae2135ade65d147a3c295e8e98a77"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-sextant-crop 1`] = `"a1d8b451f985a8f5fe54e71a501d13f0260c182f75ce4fd26e131a0972753b7d"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-braille-full 1`] = `"6f01e681bf11969fed6371aaf6b00e6b86b2c535f5992346532cac690289981a"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-braille-crop 1`] = `"bcfb1a14a16c50bd0181c24aecbe2f32ace1f12b955a67a62a002fde9f4d69a8"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-legacy-full 1`] = `"d178bf7479cb4cc447334e49142000eb8a3f2a8b2a5e038372383337310f1c01"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 0-legacy-crop 1`] = `"5621534ac670e8df132174a79754ccf052d47297012ab8eae29e08b5c977726c"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-quad-full 1`] = `"ec942cf40c84368267bf42b9ff1d7ea4bcac754c14c73f2122bb69b060047193"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-quad-crop 1`] = `"cff35fa4782741d53235c1ef519fc9340ba1cec0d310d1257fa6cb24363042ab"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-sextant-full 1`] = `"b92477b7e1cfbe40e245d83e041424bd7c11366aeed018b6f73f0cc5fefb3aef"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-sextant-crop 1`] = `"28b9bc213989cc3e4171dff002bbc77142bfeb2542ca1a8f06e9c3301c13400f"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-braille-full 1`] = `"23011273443ed7acac98037e3790f5936a2aa7f8c8d52b59925ede7e60c5b739"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-braille-crop 1`] = `"8647362de7af68c2416760490365f659d774abd9f3268310ace518adb819617d"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-legacy-full 1`] = `"578f03543a44b027d1ce3f7bcd3f3bd828bd115cd07b5984fc82e8063d030efd"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 1-legacy-crop 1`] = `"7d6277b536713889570a9a570162246f8b5747e2417ccef81d676b844bfa1c28"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-quad-full 1`] = `"30004a5ee82c443c1710099c6c260ccd8b709402920cf63f0578333a7c0d331e"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-quad-crop 1`] = `"93341999f969cd6377a243bd09086b3fb680afaaa31ecbd6cd57319e30e7e80c"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-sextant-full 1`] = `"56f57f6842f207fa6d8fac0e4e018eb9c40a7b48eaad8bc3644092d0e1e5c345"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-sextant-crop 1`] = `"7666e9218388110bb5f76a2b763e3243377e3376ac3110a787f6325aae2a7323"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-braille-full 1`] = `"dcad708e24d742cf5f47bbdb5fad2cac4b3a18ca82bc1538600c093a8b26053d"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-braille-crop 1`] = `"cf6cec33a770c7ffe59a7bfed9ec45095d32e490aab796845217acf9fa3df667"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-legacy-full 1`] = `"0b38c35d9a3594e98dfddf8ded42606fbec445901166fd7d41e0af4ce5db5577"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 2-legacy-crop 1`] = `"1f3d6f2d8fa3ea0b1f17d61f7749c7ee49b3961f8e9604042f0d951cceeb0164"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-quad-full 1`] = `"6ab695375274eb8492b77199254ae5bad3040bac980b9949fcbcb6553a14171b"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-quad-crop 1`] = `"51a558c0c380d165e862ef5bc1e892883de03e0fe3a211331bf69dcf2737f95a"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-sextant-full 1`] = `"415f11225cf6ad243165fdca41644146282e18f362a213fd9cdb981fe21996df"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-sextant-crop 1`] = `"b1f4f459560e3ae98bdab57429a165a24b0ab7007fd716736807dff4610abf8d"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-braille-full 1`] = `"0ff195fdfd5e90eda8da12863f01cebbf59ebfa2efb6680cbfec24845ef2a809"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-braille-crop 1`] = `"1a21071b1ed445f0d14d6e1d9c5c489b18ff114baed6c27fae2bee56deedfb4b"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-legacy-full 1`] = `"923fd49529005221b54c1bbcd71c1fd2ab2cd6e894cb9379feed4db47078e0c0"`;
+
+exports[`the executable Chafa sequence retains full cells, crops and its final sentinel: 3-legacy-crop 1`] = `"b9927415ece96c1e7e84f4b25fcb959726b60acd7b88c6cd1d146c5ec5f502a6"`;

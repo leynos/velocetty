@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "termflixRevision": "5403264fd2afc811b68a53fc8f29321e67daeae2",
+  "geometry": {
+    "columns": 40,
+    "rows": 20
+  },
+  "seed": 42,
+  "fps": 10,
+  "captureSeconds": 2,
+  "recording": "reviewed PTY trace; wall-clock frame pacing is not deterministic",
+  "traces": [
+    {
+      "render": "braille",
+      "colour": "ansi256",
+      "path": "plasma-braille-ansi256.raw.gz",
+      "gzipSha256": "916870a897d62a6dd38289baf3c61e046c2ddaeade7672c51717327a31e0f98e",
+      "rawSha256": "8ecbee00f04f95dccdaa15b96ff2ec2843e15fbc243e58250aaf7b08f8b58d3a",
+      "rawBytes": 81953
+    },
+    {
+      "render": "braille",
+      "colour": "true-color",
+      "path": "plasma-braille-true-color.raw.gz",
+      "gzipSha256": "e292ec72ebc5fe39fde1ce632f71911cd0a476cdca9038b2bd9866ea1f8308f2",
+      "rawSha256": "6dda0553bfc36561e53c14e9ee27dabc6042be9a964c25035a1b1afc385b6307",
+      "rawBytes": 280433
+    },
+    {
+      "render": "half-block",
+      "colour": "ansi256",
+      "path": "plasma-half-block-ansi256.raw.gz",
+      "gzipSha256": "61d3c496dfc5ddb30f76b583ad54d38f5299266c63537f47bea290546e00e272",
+      "rawSha256": "07816ac5bbf299028679107a25042982d0b8b71ec1889c02bccb5e32486fc44c",
+      "rawBytes": 128457
+    },
+    {
+      "render": "half-block",
+      "colour": "true-color",
+      "path": "plasma-half-block-true-color.raw.gz",
+      "gzipSha256": "f263284aa07c5f7ec191c64b49cc70c402da7268586c07127a18278ae2ea3c15",
+      "rawSha256": "628a897222695d396096d16d59025d970257b1e3b8008d2524323c4f2dafd112",
+      "rawBytes": 447797
+    }
+  ]
+}
