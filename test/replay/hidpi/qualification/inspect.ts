@@ -84,7 +84,9 @@ export async function inspectChrome(folder: string, percent: number) {
   };
 }
 
-async function inspectStep(request: Trial, sample: ZoomStep, index: number) {
+type CycleRequest = Pick<Trial, 'terminal' | 'platform'>;
+
+async function inspectStep(request: CycleRequest, sample: ZoomStep, index: number) {
   const folder = request.terminal;
   const record = step.parse(await read(folder, `scale-${index}.json`));
   await verified(folder, {file: `scale-${index}.png`, expected: sample.hash});
@@ -99,7 +101,11 @@ async function inspectStep(request: Trial, sample: ZoomStep, index: number) {
 export const zoomTolerance = (baseline: Pick<Terminal, 'tolerance'>, sample: Pick<z.infer<typeof step>, 'tolerance'>) =>
   Math.min(baseline.tolerance, sample.tolerance);
 
-async function inspectCycle(request: Trial, {report, baselineCells}: Awaited<ReturnType<typeof inspectGrid>>) {
+/** Example: inspectCycle(trial, await inspectGrid(trial.terminal)) verifies a complete zoom cycle. */
+export async function inspectCycle(
+  request: CycleRequest,
+  {report, baselineCells}: Awaited<ReturnType<typeof inspectGrid>>
+) {
   const {steps, control} = cycle.parse(await read(request.terminal, 'scale-cycle.json'));
   const records = await Promise.all(steps.map((sample, index) => inspectStep(request, sample, index)));
   records.forEach((record, index) => checkZoom(steps[index], report, record.runtime.zoom));
