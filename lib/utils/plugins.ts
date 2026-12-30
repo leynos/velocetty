@@ -544,29 +544,30 @@ initializePluginCaches();
 tabDecorationProviders.clear();
 registerRuntimeTabDecorationProviders();
 
-// No await between deactivating the old hooks and invalidating the component
-// cache. A render while imports are pending still sees the complete old batch.
-function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]) {
+function unloadRemovedDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]) {
   const incoming = new Set(batch.map(({mod}) => mod));
-  const retained = new Set<BrowserPluginModule>();
   for (const entry of modules) {
-    if (incoming.has(entry.mod)) {
-      retained.add(entry.mod);
-      continue;
-    }
+    if (incoming.has(entry.mod)) continue;
     try {
       entry.mod.onRendererUnload?.(globalThis);
     } catch (error) {
       reportDecoratorFailure({entry, phase: 'unload', error}, decoratorFailurePorts);
     }
   }
+}
+
+// No await between deactivating the old hooks and invalidating the component
+// cache. A render while imports are pending still sees the complete old batch.
+function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]) {
+  const active = new Set(modules.map(({mod}) => mod));
+  unloadRemovedDecorators(batch);
   initializePluginCaches();
   tabDecorationProviders.clear();
   registerRuntimeTabDecorationProviders();
   modules = [];
   for (const entry of batch) {
     try {
-      if (!retained.has(entry.mod)) initializePlugin(entry.mod, entry.name, entry.version);
+      if (!active.has(entry.mod)) initializePlugin(entry.mod, entry.name, entry.version);
       registerPluginHooks(entry.mod, entry.name, entry.version);
       modules.push(entry);
     } catch (error) {
