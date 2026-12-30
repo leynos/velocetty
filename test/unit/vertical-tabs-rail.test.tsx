@@ -12,6 +12,9 @@ import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
 import {waitFor} from '../testUtils/wait-for';
 
 let cleanupHappyDom: (() => void) | null = null;
+const railElement = React.createRef<HTMLElement>();
+const rowElement = React.createRef<HTMLLIElement>();
+const rowClicked = mock(() => {});
 let badgeText = '!';
 let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
@@ -45,6 +48,7 @@ const propsFor = (tabs: ITab[]): TabsProps => ({
 beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
   badgeText = '!';
+  rowClicked.mockClear();
   onChange.mockClear();
   onClose.mockClear();
   openNewTab.mockClear();
@@ -53,6 +57,8 @@ beforeEach(async () => {
   registerPluginsModuleMocks({
     getTabProps: (source, _parent, props) => ({
       ...props,
+      ref: rowElement,
+      onClick: rowClicked,
       tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
       tabIndex: source.tabIndex
     }),
@@ -85,7 +91,7 @@ const mount = async (tabs: ITab[]) => {
   const root = createRoot(container);
   const render = async (nextTabs: ITab[]) => {
     await act(async () => {
-      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} />));
+      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} ref={railElement} />));
       await waitFor(0);
     });
   };
@@ -208,8 +214,26 @@ test('successive Down presses move keyboard focus with the selection', async () 
       );
       expect(document.activeElement === buttons[index]).toBe(true);
     }
-    expect(onChange.mock.calls).toEqual([['b'], ['c']]);
+    await dispatch(buttons[2], new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowUp'}));
+    expect(document.activeElement === buttons[1]).toBe(true);
+    expect(onChange.mock.calls).toEqual([['b'], ['c'], ['b']]);
   } finally {
     await view.unmount();
   }
+});
+
+test('plug-ins can observe the mounted rail, row and bubbled button click', async () => {
+  const view = await mount([tab('a', 'A', true)]);
+  try {
+    const button = view.container.querySelector('li button');
+    if (!button) throw new Error('Expected a selectable row');
+    await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(rowClicked).toHaveBeenCalledTimes(1);
+    expect(railElement.current === view.container.querySelector('nav')).toBe(true);
+    expect(rowElement.current === view.container.querySelector('li')).toBe(true);
+  } finally {
+    await view.unmount();
+  }
+  expect(railElement.current).toBeNull();
+  expect(rowElement.current).toBeNull();
 });

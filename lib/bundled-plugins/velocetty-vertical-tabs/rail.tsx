@@ -1,6 +1,6 @@
 /** @file Bundled vertical-tab fork, rendered through the host's Tabs props. */
 import type {KeyboardEvent, MouseEvent, RefObject} from 'react';
-import {useEffect, useRef, useState} from 'react';
+import {forwardRef, useEffect, useRef, useState} from 'react';
 
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
 import {decorate, getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
@@ -70,9 +70,13 @@ const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
 
 type RowControlProps = TabProps & Omit<RailRowProps, 'tab'>;
 
-const RowControl = ({activeRow, parentProps, index, ...decorated}: RowControlProps) => {
+const RowControl = forwardRef<HTMLLIElement, RowControlProps>(function RowControl(
+  {activeRow, parentProps, index, ...decorated},
+  ref
+) {
   return (
-    <li className={`${styles.row} ${decorated.isActive ? styles.active : ''}`}>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: child buttons forward keyboard clicks to plug-ins.
+    <li ref={ref} onClick={decorated.onClick} className={`${styles.row} ${decorated.isActive ? styles.active : ''}`}>
       {decorated.customChildrenBefore}
       <button
         type="button"
@@ -93,7 +97,7 @@ const RowControl = ({activeRow, parentProps, index, ...decorated}: RowControlPro
       {decorated.customChildren}
     </li>
   );
-};
+});
 
 const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
 
@@ -103,7 +107,7 @@ const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
  * @example
  * <VerticalTabsRail {...tabsProps} /> // one rail and no horizontal strip
  */
-export function VerticalTabsRail(props: TabsProps) {
+export const VerticalTabsRail = forwardRef<HTMLElement, TabsProps>(function VerticalTabsRail(props, ref) {
   const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
   const activeRow = useRef<HTMLButtonElement | null>(null);
   const [, setDecorationVersion] = useState(0);
@@ -116,6 +120,7 @@ export function VerticalTabsRail(props: TabsProps) {
 
   return (
     <nav
+      ref={ref}
       className={styles.rail}
       aria-label="Tabs"
       data-velocetty-vertical-tabs=""
@@ -134,4 +139,4 @@ export function VerticalTabsRail(props: TabsProps) {
       </div>
     </nav>
   );
-}
+});
