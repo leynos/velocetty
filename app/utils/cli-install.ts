@@ -8,8 +8,7 @@ import {clipboard, dialog} from 'electron';
 import {mkdirpSync} from 'fs-extra';
 import * as Registry from 'native-reg';
 import type {ValueType} from 'native-reg';
-import sudoPrompt from 'sudo-prompt';
-import {cliLinkCommand, installLinuxLink} from './cli-link-command';
+import {cliLinkCommand, installLinuxLink, installMacLink} from './cli-link-command';
 import {errorCode} from './error-code';
 import {isString} from './runtime-guards';
 
@@ -18,7 +17,6 @@ import notify from '../notify';
 
 const readLink = promisify(readlink);
 const symLink = promisify(symlink);
-const sudoExec = promisify(sudoPrompt.exec);
 
 /** The `ln` invocation the elevated fallback runs, without its `sudo` prefix. */
 const lnCommand = cliLinkCommand(cliScriptPath, cliLinkPath);
@@ -84,7 +82,7 @@ sudo ${lnCommand}`,
   try {
     await (process.platform === 'linux'
       ? installLinuxLink(cliScriptPath, cliLinkPath)
-      : sudoExec(lnCommand, {name: 'Hyper'}));
+      : installMacLink(cliScriptPath, cliLinkPath));
     return null;
   } catch (error) {
     const sudoError = Array.isArray(error) ? error[0] : error;

@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {cliLinkCommand, installLinuxLink} from '../../app/utils/cli-link-command';
+import {cliLinkCommand, installLinuxLink, installMacLink} from '../../app/utils/cli-link-command';
 
 test('both CLI paths are individually quoted', () => {
   expect(cliLinkCommand('/Applications/Hyper App', '/usr/local/bin/hyper')).toBe(
@@ -37,6 +37,28 @@ test.skipIf(process.platform !== 'linux')(
       await installLinuxLink(source, destination, helper);
       const recorded = await readFile(helper + '.args', 'utf8');
       expect(recorded.split('\0')).toEqual(['/usr/bin/ln', '-sf', source, destination, '']);
+    } finally {
+      await rm(directory, {recursive: true, force: true});
+    }
+  }
+);
+
+test.skipIf(process.platform === 'win32')(
+  'the macOS helper receives two paths and a fixed working directory',
+  async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'cli-mac-'));
+    const helper = path.join(directory, 'record args');
+    try {
+      await writeFile(helper, '#!/bin/sh\nprintf "%s\\0" "$PWD" "$@" > "$0.args"\n', {mode: 0o700});
+      const source = "/Applications/A 'quoted' App/hyper";
+      const destination = '/usr/local/bin/hyper';
+      await installMacLink(source, destination, helper);
+      const raw = await readFile(helper + '.args', 'utf8');
+      const recorded = raw.split('\0');
+      expect(recorded).toEqual(['/', '-e', expect.any(String), source, destination, '']);
+      expect(recorded[2]).toContain('quoted form of (item 1 of argv)');
+      expect(recorded[2]).toContain('quoted form of (item 2 of argv)');
+      expect(recorded[2]).not.toContain(source);
     } finally {
       await rm(directory, {recursive: true, force: true});
     }

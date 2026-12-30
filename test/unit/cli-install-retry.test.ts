@@ -1,4 +1,4 @@
-/** @file Verify the Linux CLI retry uses the argument-safe helper through the installer. */
+/** @file Verify the POSIX CLI retry uses the argument-safe helper through the installer. */
 import * as fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
@@ -13,6 +13,7 @@ const deniedLink = Object.assign(new Error('permission denied'), {code: 'EACCES'
 const notifications: Array<{title: string; body: string}> = [];
 const helperCalls: Array<readonly [string, string]> = [];
 const copiedCommands: string[] = [];
+let shouldDeny = true;
 let shouldHelperFail = false;
 let dialogResponse = 0;
 
@@ -20,7 +21,8 @@ registerModuleMock('node:fs', () => ({
   ...fs,
   existsSync: () => true,
   readlink: (_path: string, callback: (error: Error) => void) => callback(missingLink),
-  symlink: (_source: string, _destination: string, callback: (error: Error) => void) => callback(deniedLink)
+  symlink: (_source: string, _destination: string, callback: (error: Error | null) => void) =>
+    callback(shouldDeny ? deniedLink : null)
 }));
 const electronModule = () => ({
   clipboard: {writeText: mock((text: string) => copiedCommands.push(text))},
@@ -28,32 +30,35 @@ const electronModule = () => ({
 });
 registerModuleMock('electron', electronModule);
 registerModuleMock(fileURLToPath(new URL('../../app/node_modules/electron/index.js', import.meta.url)), electronModule);
-registerModuleMock('sudo-prompt', () => ({
-  default: {
-    exec: () => {
-      throw new Error('Shell-based elevation must not run on Linux');
-    }
-  }
-}));
 registerModuleMock('../../app/config/paths', () => ({cliScriptPath, cliLinkPath}));
 registerModuleMock('../../app/notify', () => ({
   default: (title: string, body: string) => notifications.push({title, body})
 }));
+const recordRetry = async (source: string, destination: string) => {
+  helperCalls.push([source, destination]);
+  if (shouldHelperFail) throw new Error('helper refused');
+};
+const unexpectedRetry = async () => {
+  throw new Error('Unexpected platform for retry');
+};
 registerModuleMock('../../app/utils/cli-link-command', () => ({
   cliLinkCommand: () => 'ln -sf source destination',
-  installLinuxLink: async (source: string, destination: string) => {
-    helperCalls.push([source, destination]);
-    if (shouldHelperFail) throw new Error('helper refused');
-  }
+  installLinuxLink: process.platform === 'linux' ? recordRetry : unexpectedRetry,
+  installMacLink: process.platform === 'darwin' ? recordRetry : unexpectedRetry
 }));
 
-test.skipIf(process.platform !== 'linux')(
-  'Linux CLI retries run the helper only when accepted and report each result',
+test.skipIf(process.platform !== 'linux' && process.platform !== 'darwin')(
+  'POSIX CLI retries run the helper only when accepted and report each result',
   async () => {
     const priorAppImage = process.env.APPIMAGE;
     delete process.env.APPIMAGE;
     try {
       const {installCLI} = await import('../../app/utils/cli-install');
+      shouldDeny = false;
+      await installCLI(true);
+      expect(helperCalls).toHaveLength(0);
+      expect(notifications.at(-1)?.title).toBe('Hyper CLI installed');
+      shouldDeny = true;
       await installCLI(true);
       expect(helperCalls).toEqual([[cliScriptPath, cliLinkPath]]);
       expect(notifications.at(-1)?.title).toBe('Hyper CLI installed');

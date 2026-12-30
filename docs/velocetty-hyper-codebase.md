@@ -1908,7 +1908,6 @@ indicators) must use explicit APIs rather than DOM inspection.
 | `default-shell` | 1.0.1   | System default shell detection                |
 | `shell-env`     | 3.0.1   | Shell environment extraction                  |
 | `os-locale`     | 5.0.0   | System locale detection                       |
-| `sudo-prompt`   | 9.2.1   | Elevated privilege execution (macOS/Linux)    |
 | `native-reg`    | 1.1.1   | Windows registry access (optional dependency) |
 
 **Selection Justification**: `node-pty` provides the native binding layer
