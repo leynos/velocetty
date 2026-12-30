@@ -13,9 +13,15 @@
  */
 import {expect, mock, test} from 'bun:test';
 
+import {EventEmitter} from 'node:events';
 import type {BrowserWindow} from 'electron';
-import type {CommandDependencies} from '../../app/commands';
-import {createCommandDispatcher, createCommandTable, createReloadableDispatcher} from '../../app/commands';
+import type {CommandDependencies, CommandDispatcher} from '../../app/commands';
+import {
+  commandListener,
+  createCommandDispatcher,
+  createCommandTable,
+  createReloadableDispatcher
+} from '../../app/commands';
 import {GOLDEN_PATH_COMMAND_ID} from '../../app/runtime/golden-path-demo';
 import {asCommandId, asProfileId} from '../../app/utils/shared-ids';
 
@@ -336,4 +342,16 @@ test('the dispatcher runs a known command and ignores an unknown one', () => {
 
   // The unknown identifier reaches nothing: the same single effect runs.
   expect(harness.effects).toEqual(['openConfig']);
+});
+
+test('a command arriving without window focus still reaches the dispatcher', () => {
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Match the positional arguments of the Node RPC emitter.
+  const rpc = new EventEmitter();
+  const dispatch = mock<CommandDispatcher>(() => {});
+  rpc.on(
+    'command',
+    commandListener(dispatch, () => null)
+  );
+  rpc.emit('command', 'window:new');
+  expect(dispatch.mock.calls).toEqual([[asCommandId('window:new'), undefined]]);
 });

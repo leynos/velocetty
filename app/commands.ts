@@ -12,7 +12,7 @@ import type {CommandId} from '@shared/types/commands';
 import {createWindowNewHandler} from './commands/window-new';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import {GOLDEN_PATH_COMMAND_ID} from './runtime/golden-path-demo';
-import {asProfileId} from './utils/shared-ids';
+import {asCommandId, asProfileId} from './utils/shared-ids';
 
 /** One handler: it runs against the window that had focus, when there was one. */
 export type CommandHandler = (focusedWindow?: BrowserWindow) => void;
@@ -336,3 +336,11 @@ export const createReloadableDispatcher = (initialTable: CommandTable): Reloadab
     }
   };
 };
+
+/**
+ * Read focus at delivery because the sending window can already have blurred.
+ * @example rpc.on('command', commandListener(dispatch, () => BrowserWindow.getFocusedWindow()));
+ */
+export const commandListener =
+  (dispatch: CommandDispatcher, focused: () => BrowserWindow | null) => (command: string) =>
+    dispatch(asCommandId(command), focused() ?? undefined);

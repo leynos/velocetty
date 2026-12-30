@@ -14,8 +14,8 @@ import {z} from 'zod';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
-import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
-import type {CommandDispatcher} from '../commands';
+import {asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
+import {commandListener, type CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
 import type {E2EMarkerSink} from '../config/e2e-marker-sink';
 import {icon, homeDirectory} from '../config/paths';
@@ -389,10 +389,10 @@ export function newWindow(
   rpc.on('close', () => {
     window.close();
   });
-  rpc.on('command', (command) => {
-    const focusedWindow = BrowserWindow.getFocusedWindow();
-    execCommand(asCommandId(command), focusedWindow ?? undefined);
-  });
+  rpc.on(
+    'command',
+    commandListener(execCommand, () => BrowserWindow.getFocusedWindow())
+  );
   // pass on the full screen events from the window to react
   rpc.win.on('enter-full-screen', () => {
     rpc.emit('enter full screen');

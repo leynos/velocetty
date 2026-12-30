@@ -218,3 +218,12 @@ test('search and clear leave an empty terminal store untouched', async () => {
   store.dispatch({type: SESSION_CLEAR_ACTIVE});
   expect(store.getState().sessions).toBe(before.sessions);
 });
+
+test('a live session without a terminal group cannot displace Settings', () => {
+  const store = createTestStore();
+  addTerminal(store, 'orphan');
+  store.dispatch(actions.openSettingsTab());
+  const state = store.getState();
+  const orphaned = {...state, termGroups: createTestStore().getState().termGroups};
+  expect(rootReducer(orphaned, {type: SESSION_SET_ACTIVE, uid: asSessionId('orphan')})).toBe(orphaned);
+});
