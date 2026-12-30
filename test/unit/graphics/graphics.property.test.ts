@@ -2,6 +2,7 @@
  * @file Exercise frame boundaries in Termflix and Notcurses replay.
  * Generate interrupted writes, repeated screens and varying sample times.
  */
+import {isDeepStrictEqual} from 'node:util';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
@@ -48,9 +49,9 @@ test('deduplication retains the first sample of each run and the final screen', 
   fc.assert(
     fc.property(fc.array(screenName), (screens) => {
       const retained: NotcursesCaptureFrame[] = [];
-      const input = screens.map((text, elapsedMs) => ({rows: [text], elapsedMs}));
+      const input = screens.map((text, elapsedMs) => ({rows: ['header', text], elapsedMs}));
       for (const sample of input) appendDistinctFrame(retained, sample);
-      expect(retained).toEqual(input.filter((sample, i) => sample.rows[0] !== input[i - 1]?.rows[0]));
+      expect(retained).toEqual(input.filter((sample, i) => !isDeepStrictEqual(sample.rows, input[i - 1]?.rows)));
       expect(retained.at(-1)?.rows).toEqual(input.at(-1)?.rows);
     }),
     options

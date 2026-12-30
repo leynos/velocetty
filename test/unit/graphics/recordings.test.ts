@@ -23,7 +23,7 @@ async function highlightFrames() {
     offset += size;
   }
   expect(frames).toHaveLength(129);
-  return frames.join('');
+  return frames;
 }
 
 async function dashboard() {
@@ -51,7 +51,25 @@ test('xterm renders the sparse sentinel and the dashboard controls', async () =>
   const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
   Object.defineProperty(globalThis, 'self', {configurable: true, value: globalThis});
   try {
-    const highlight = await screen(40, 12, await highlightFrames());
+    const frames = await highlightFrames();
+    const {Terminal} = await import('xterm');
+    const terminal = new Terminal({cols: 40, rows: 12, allowProposedApi: true});
+    try {
+      for (const [start, end, colour] of [
+        [0, 32, 'f200f1'],
+        [32, 64, '8a008a']
+      ] as const) {
+        const update = frames.slice(start, end).join('');
+        await new Promise<void>((resolve) => terminal.write(update, resolve));
+        const buffer = terminal.buffer.active;
+        const line = buffer.getLine(buffer.baseY + 11);
+        expect(line?.translateToString(true).trim()).toBe('BAUD-SPARSE-FINAL');
+        expect(line?.getCell(0)?.getFgColor()).toBe(Number.parseInt(colour, 16));
+      }
+    } finally {
+      terminal.dispose();
+    }
+    const highlight = await screen(40, 12, frames.join(''));
     expect(highlight.at(-1)?.trim()).toBe('BAUD-SPARSE-FINAL');
     const dashboardRows = await screen(80, 24, await dashboard());
     const controls = dashboardRows.join('\n');

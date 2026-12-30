@@ -160,12 +160,12 @@ buffer. Both digests include text, cell width, foreground and background modes
 and values, and inverse video. Each frame label and the final sentinel must
 survive playback. The four-pane #355 run owns sustained presentation checks.
 
-The Chafa source images and traces occupy about 116 KiB; four compressed
-Termflix traces occupy about 148 KiB, representing 938 KiB of raw PTY bytes.
-The TTE recording is 4 KiB and the dashboard trace compresses to about 8 KiB.
-The Chafa short player emits about 50 KiB over 16 frames. Retain the original
-traces for retrospective comparison, but set an explicit duration before a soak
-to bound output and disk use.
+The Chafa images and traces occupy 60,720 bytes (59.3 KiB). Four compressed
+Termflix traces occupy 145,028 bytes (141.6 KiB), representing 938,640 bytes of
+raw PTY data. The TTE recording is 4,104 bytes and the compressed dashboard
+trace is 2,046 bytes. The 16 Chafa frames contain 49,837 bytes of ANSI data.
+Retain the original traces for retrospective comparison, but set an explicit
+duration before a soak to bound output and disk use.
 
 `vtebench` 0.3.1 was built from the pinned source with output in this
 worktree's ignored `target/vtebench/`:

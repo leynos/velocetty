@@ -17,7 +17,7 @@ test('the player rejects absent and unknown workloads', () => {
   expect(() => parsePlayerOptions(['invalid'])).toThrow('Available workload');
 });
 
-for (const value of ['-1', 'NaN', 'Infinity']) {
+for (const value of ['', '  ', '-1', 'NaN', 'Infinity']) {
   test(`reject a duration of ${value}`, () => {
     expect(() => parsePlayerOptions(['chafa', `--duration=${value}`])).toThrow('Invalid duration');
   });

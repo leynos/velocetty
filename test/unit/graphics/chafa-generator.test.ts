@@ -3,15 +3,13 @@ import {expect, test} from 'bun:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {image, convertPng, renderTrace, buildManifest} from '../../replay/graphics/generate-chafa';
+import {zoomSpans, image, convertPng, renderTrace, buildManifest} from '../../replay/graphics/generate-chafa';
 import manifest from '../../replay/graphics/fixtures/chafa/manifest.json';
 
 const fixture = (name: string) => readFile(path.join(import.meta.dir, '../../replay/graphics/fixtures/chafa', name));
 
 test('the raw zoom, PNG converter and pinned Chafa arguments are reproducible', () => {
   const ppm = image(2.8);
-  const sha256 = createHash('sha256').update(ppm).digest('hex');
-  expect(sha256).toBe('28ece174803321d3f57cda14144313967a5aa17a63c63ed551c7ac1d649086af');
   const converted = convertPng(ppm, (command, args, {input}) => {
     expect(command).toBe('convert');
     expect(args).toEqual(['ppm:-', '-strip', 'PNG24:-']);
@@ -61,4 +59,15 @@ test('the manifest builder reproduces all reviewed image and trace digests', asy
     })
   );
   expect(buildManifest(generated)).toEqual(manifest);
+});
+
+test('the configured zooms reproduce their independent PPM digests', () => {
+  expect(zoomSpans).toEqual([2.8, 1.4, 0.7, 0.35]);
+  const hashes = zoomSpans.map((span) => createHash('sha256').update(image(span)).digest('hex'));
+  expect(hashes).toEqual([
+    '28ece174803321d3f57cda14144313967a5aa17a63c63ed551c7ac1d649086af',
+    'b50e76da6b863ee335bd224db0b40a200848b51671e94cca2240688a8cebcf8a',
+    '89a5af360d796ec24ba8988b62e96347eef21e6d700329c681b133397626a183',
+    'cbdc7e43fe37c14033a49877c0a7fda096bb586860de8803d6005a077ed8c423'
+  ]);
 });

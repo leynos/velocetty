@@ -1,7 +1,9 @@
 /** @file Parse the Chafa playback arguments consumed by play.ts. */
 function numericOption(args: readonly string[], prefix: string, fallback: number) {
   const argument = args.find((value) => value.startsWith(prefix));
-  return Number(argument?.slice(prefix.length) ?? fallback);
+  if (argument === undefined) return fallback;
+  const value = argument.slice(prefix.length).trim();
+  return value ? Number(value) : Number.NaN;
 }
 
 function isFiniteAtLeast(value: number, minimum: number) {

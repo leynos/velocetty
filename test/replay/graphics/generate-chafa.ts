@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const width = 120;
 const height = 54;
-const frames = [2.8, 1.4, 0.7, 0.35];
+export const zoomSpans = [2.8, 1.4, 0.7, 0.35] as const;
 const symbols = ['quad', 'sextant', 'braille', 'legacy'];
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -105,7 +105,7 @@ async function main() {
   const chafa = process.env.CHAFA_BIN ?? 'chafa';
   await mkdir(destination, {recursive: true});
   const generated: Generated[] = [];
-  for (const [frame, span] of frames.entries()) {
+  for (const [frame, span] of zoomSpans.entries()) {
     const png = convertPng(image(span), spawnSync);
     const picture = `zoom-${frame}.png`;
     const file = path.join(destination, picture);
