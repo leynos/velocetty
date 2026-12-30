@@ -5,8 +5,13 @@
 import {expect, test} from 'bun:test';
 import type {ElectronApplication, Page} from 'playwright';
 import {z} from 'zod';
+import {selectPass} from '../replay/run';
 import {hide} from '../replay/surfaces';
 import {replayOptions} from '../replay/cli';
+
+function replayArgs(...tail: string[]) {
+  return ['bun', 'run.ts', 'unused-evidence', ...tail];
+}
 
 test('the minimized pass waits for the window manager before exposing restore', async () => {
   const operations: string[] = [];
@@ -37,20 +42,31 @@ test('the minimized pass waits for the window manager before exposing restore', 
   expect(operations).toEqual(['minimize', 'read', 'restore', 'read']);
 });
 
-test.serial('the CLI selects all supported modes and rejects unknown ones', () => {
-  const original = process.argv;
-  try {
-    process.argv = ['bun', 'run.ts', 'unused-evidence'];
-    expect(replayOptions().config.pass).toEqual({kind: 'visible'});
-    process.argv.push('--soak');
-    expect(replayOptions().config.pass).toEqual({kind: 'soak'});
-    for (const mode of ['hidden', 'minimized', 'over-pool'] as const) {
-      process.argv = ['bun', 'run.ts', 'unused-evidence', mode];
-      expect(replayOptions().config.pass).toEqual({kind: 'recovery', mode});
-    }
-    process.argv = ['bun', 'run.ts', 'unused-evidence', 'bogus'];
-    expect(replayOptions).toThrow('Unknown replay mode');
-  } finally {
-    process.argv = original;
+test('the CLI selects all supported modes and rejects unknown ones', () => {
+  expect(replayOptions(replayArgs()).config.pass).toEqual({kind: 'visible'});
+  expect(replayOptions(replayArgs('--soak')).config.pass).toEqual({kind: 'soak'});
+  for (const mode of ['hidden', 'minimized', 'over-pool'] as const) {
+    expect(replayOptions(replayArgs(mode)).config.pass).toEqual({kind: 'recovery', mode});
   }
+  expect(() => replayOptions(replayArgs('bogus'))).toThrow('Unknown replay mode');
+});
+
+test('the border CLI keeps the backend, Chromium settings and stress count aligned', () => {
+  const defaultBorder = replayOptions(replayArgs('border'));
+  const domStress = replayOptions(replayArgs('border', 'dom', 'stress'));
+  const webglStress = replayOptions(replayArgs('border', 'webgl', 'stress'));
+
+  expect(defaultBorder.config.pass).toEqual({kind: 'border', passes: 1});
+  expect(defaultBorder.launch.backend).toBe('webgl');
+  expect(defaultBorder.launch.chromiumArgs).toEqual(['--use-angle=swiftshader']);
+  expect(JSON.parse(defaultBorder.launch.seed).config.webGLRenderer).toBe(true);
+
+  expect(domStress.config.pass).toEqual({kind: 'border', passes: 20});
+  expect(domStress.launch.backend).toBe('dom');
+  expect(domStress.launch.chromiumArgs).toEqual(['--disable-gpu']);
+  expect(JSON.parse(domStress.launch.seed).config.webGLRenderer).toBe(false);
+
+  expect(webglStress.config.pass).toEqual({kind: 'border', passes: 20});
+  expect(() => replayOptions(replayArgs('border', 'unknown'))).toThrow();
+  expect(selectPass('border', 7)).toEqual({kind: 'border', passes: 7});
 });

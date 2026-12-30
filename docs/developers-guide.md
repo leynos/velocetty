@@ -2154,6 +2154,78 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+- `backend-settings.ts` defines `ReplayBackend` (`canvas`, `dom` or `webgl`)
+  and maps it to Chromium arguments and the seeded `webGLRenderer` value. Keep
+  the backend passed by `cli.ts` aligned with the launch settings consumed by
+  `replay-profile.ts`.
+- Call `openBorderProbe` in `border-probe.ts` to suspend application resize for
+  a trial. Call `close` to restore the original `term.resize`; writes after
+  close throw.
+- `border-trace.ts` defines the expected-state oracle; `variations` yields the
+  32 geometry, region, wrap and action trials. `border-comparison.ts` exports
+  `compareTrial`, which returns the first mismatching checkpoint.
+- `border-reader.ts` maps raw xterm buffer snapshots to observations.
+  `border-evidence.ts` writes `border.json` for a passing run and
+  `difference.json`, `difference.png` and `difference-presentation.json` for a
+  failure.
+- `border-backend-monitor.ts` watches renderer identity, WebGL context loss and
+  recovery for the whole run. Fail the run when the backend changes, even if
+  WebGL returns before the next parser checkpoint.
+- `border.ts` drives delayed-wrap trials at viewport and scrolling-region
+  margins. It writes directly to the parser and suspends application refits
+  between the two writes so a resize cannot change the geometry mid-trial.
+- `BorderRunPorts` supplies `openProbe`, `openBackendMonitor`, `evidence` and
+  `logger`. The runner opens the live probe and backend monitor by default.
+  `cli.ts` supplies the file-backed evidence writer and console logger.
+- `run.ts` selects the border pass with the `border` `ReplaySelection` kind.
+
+#### Delayed wrap
+
+Set `REPORT` to a new scratch directory. The command accepts
+`border <backend> [stress]`. The default backend is `webgl`. Use `canvas` on
+xterm 5.3 or `dom` with xterm.js 6.0.0. Each pass checks 32 cases. The optional
+`stress` argument runs 20 passes.
+
+```bash
+for backend in webgl canvas; do
+  xvfb-run -a bun test/replay/run.ts "$REPORT/$backend" border "$backend" stress
+done
+```
+
+The DOM fallback needs the application built from the xterm.js 6.0.0 migration
+in [PR #434](https://github.com/leynos/velocetty/pull/434). The 5.3 application
+selects Canvas when WebGL is off. Running a DOM test against it would test the
+wrong renderer. Start from this replay checkout. Use a fresh sibling worktree
+for the migration and build its Electron entry. The runner passes
+`--disable-gpu` and checks for mounted rows.
+
+Install the [git-donkey Git extension](https://github.com/leynos/git-donkey)
+with uv if `git donkey --help` is unavailable. Put the uv tool directory on your
+`PATH` before creating the worktree.
+
+```bash
+uv tool install git+https://github.com/leynos/git-donkey@ec5fcda752933ff5c584b6faf9240b0edb6c7112
+```
+
+```bash
+SCRIPT="$PWD/test/replay/run.ts"
+git fetch origin pull/434/head:refs/remotes/origin/issue-344-dom-source
+git donkey issue-344-dom-check origin/issue-344-dom-source --no-pull
+cd "$(git worktree list --porcelain | sed -n 's/^worktree \(.*\/issue-344-dom-check\)$/\1/p')"
+bun install --frozen-lockfile
+make build-fast
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun "$SCRIPT" "$REPORT/dom" border dom
+```
+
+See the
+[pinned wrap results and evidence files](baud-to-the-bone-baseline.md#circle-ii-delayed-wrap).
+
+The Linux fast lane runs the Canvas stress command and a seeded comparison
+failure. Qualify WebGL and DOM separately. Each run launches a real Electron
+renderer with backend-specific Chromium arguments, and its result describes the
+renderer environment named in the baseline. Unit tests check the command and
+harness decisions; they do not replace this renderer evidence.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the

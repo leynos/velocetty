@@ -5,9 +5,12 @@
  */
 import type {_electron} from 'playwright';
 import type {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
+import {replayBackendSettings, type ReplayBackend} from './backend-settings';
 
 export type LaunchPorts = {launchApp: typeof _electron.launch; createProfile: typeof createIsolatedE2EEnvironment};
 export type LaunchSettings = {
+  backend?: ReplayBackend;
+  chromiumArgs?: readonly string[];
   seed: string;
   executablePath: string;
   entry: string;
@@ -38,7 +41,12 @@ export async function setup(options: LaunchSettings, {launchApp, createProfile}:
     });
     const app = await launchApp({
       executablePath,
-      args: ['--no-sandbox', '--force-device-scale-factor=1', '--use-angle=swiftshader', entry],
+      args: [
+        '--no-sandbox',
+        '--force-device-scale-factor=1',
+        ...(options.chromiumArgs ?? replayBackendSettings(options.backend ?? 'webgl').chromiumArgs),
+        entry
+      ],
       env: {
         ...profile.env,
         FONTCONFIG_FILE: fontConfigPath,

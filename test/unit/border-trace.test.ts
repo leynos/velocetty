@@ -1,0 +1,344 @@
+/**
+ * @file Unit-test the delayed-wrap trace oracle from ../replay/border-trace.
+ * The suite checks every geometry, region, wrap and action combination and
+ * verifies the assertion and evidence boundaries used by the runner.
+ */
+import {expect, test} from 'bun:test';
+import {z} from 'zod';
+import type {Page} from 'playwright';
+import {retainTrialFailure, type BorderRunPorts} from '../replay/border';
+import {replayBackendSettings} from '../replay/backend-settings';
+import {compareTrial} from '../replay/border-comparison';
+import {readBorderObservation, type BorderObservation, type BorderRawObservation} from '../replay/border-reader';
+import type {BorderTraceStep, BorderTrial} from '../replay/border-trace';
+import {borderTrace, variations} from '../replay/border-trace';
+import {capturePresentedDifference} from '../replay/border-evidence';
+
+const actionInputs = {print: 'x', return: '\r', left: '\x1B[D', erase: '\x1B[K'} as const;
+type ExpectedStage = 'margin' | 'action' | 'followup';
+type RowText = Readonly<{width: number; column: number; text: string}>;
+type CellEdit = Readonly<{row: string; column: number; value: string}>;
+type CheckpointRequest = Readonly<{trial: BorderTrial; stage: ExpectedStage}>;
+type ViewportRequest = CheckpointRequest & Readonly<{wraps: boolean}>;
+type ObservationEdit = Readonly<{
+  observed: readonly BorderObservation[];
+  checkpoint: number;
+  update: (current: BorderObservation) => BorderObservation;
+}>;
+
+function textRow({width, column, text}: RowText): string {
+  return `${' '.repeat(column)}${text}${' '.repeat(width - column - text.length)}`;
+}
+
+function replaceCell({row, column, value}: CellEdit): string {
+  return `${row.slice(0, column)}${value}${row.slice(column + 1)}`;
+}
+
+function initialViewport(trial: BorderTrial): string[] {
+  const viewport = Array.from({length: trial.rows}, () => ' '.repeat(trial.cols));
+  const bottom = trial.region ? trial.rows - 1 : trial.rows;
+  if (trial.region) {
+    viewport[0] = textRow({width: trial.cols, column: 0, text: 'TOP'});
+    viewport[trial.rows - 1] = textRow({width: trial.cols, column: 0, text: 'END'});
+  }
+  viewport[bottom - 2] = textRow({width: trial.cols, column: 0, text: 'M'});
+  viewport[bottom - 1] = textRow({width: trial.cols, column: trial.cols - 1, text: 'X'});
+  return viewport;
+}
+
+function writeWrappedViewport(trial: BorderTrial, viewport: string[]): string[] {
+  if (!trial.region) return [...viewport.slice(1), textRow({width: trial.cols, column: 0, text: 'x'})];
+  const bottom = trial.rows - 2;
+  for (let row = 1; row < bottom; row += 1) viewport[row] = viewport[row + 1] ?? '';
+  viewport[bottom] = textRow({width: trial.cols, column: 0, text: 'x'});
+  return viewport;
+}
+
+function writeNonWrappedViewport(trial: BorderTrial, viewport: string[]): string[] {
+  const columns = {return: 0, left: trial.cols - 2, erase: trial.cols - 1, print: trial.cols - 1};
+  const cursorRow = trial.region ? trial.rows - 2 : trial.rows - 1;
+  viewport[cursorRow] = replaceCell({row: viewport[cursorRow] ?? '', column: columns[trial.action], value: 'x'});
+  return viewport;
+}
+
+function expectedViewport({trial, stage, wraps}: ViewportRequest): string[] {
+  const writes = stage === 'followup' || (stage === 'action' && trial.action === 'print');
+  const viewport = initialViewport(trial);
+  if (wraps) return writeWrappedViewport(trial, viewport);
+  if (!writes) return viewport;
+  return writeNonWrappedViewport(trial, viewport);
+}
+
+function expectedCursorX({trial, stage, wraps}: ViewportRequest): number {
+  if (stage === 'margin') return trial.cols;
+  if (wraps) return 1;
+  const actionColumns = {print: trial.cols, return: 0, left: trial.cols - 2, erase: trial.cols};
+  const followupColumns = {print: trial.cols, return: 1, left: trial.cols - 1, erase: trial.cols};
+  return stage === 'followup' ? followupColumns[trial.action] : actionColumns[trial.action];
+}
+
+function expectedWraps({trial, stage}: CheckpointRequest): boolean {
+  if (!trial.wrap || stage === 'margin') return false;
+  if (trial.action === 'print') return true;
+  return trial.action === 'erase' && stage === 'followup';
+}
+
+function expectedGuards(trial: BorderTrial, viewport: readonly string[]): string[] {
+  if (!trial.region) return [];
+  return [(viewport[0] ?? '').trimEnd(), (viewport.at(-1) ?? '').trimEnd()];
+}
+
+function expectedCheckpoint(request: CheckpointRequest) {
+  const {trial} = request;
+  const wraps = expectedWraps(request);
+  const viewport = expectedViewport({...request, wraps});
+  const scrollback = wraps && !trial.region ? [' '.repeat(trial.cols)] : [];
+  const marker = viewport.findIndex((line) => line.includes('M'));
+  return {
+    x: expectedCursorX({...request, wraps}),
+    y: (trial.region ? trial.rows - 1 : trial.rows) - 1,
+    wrapped: wraps,
+    wraparoundMode: trial.wrap,
+    base: scrollback.length,
+    marker,
+    guards: expectedGuards(trial, viewport),
+    viewport,
+    scrollback
+  };
+}
+
+function expectedTrace(trial: BorderTrial): readonly BorderTraceStep[] {
+  const bottom = trial.region ? trial.rows - 1 : trial.rows;
+  const guardSetup = trial.region ? `\x1B[1;1HTOP\x1B[${trial.rows};1HEND\x1B[2;${bottom}r` : '';
+  const marginInput = `${guardSetup}\x1B[?7${trial.wrap ? 'h' : 'l'}\x1B[${bottom - 1};1HM\x1B[${bottom};${trial.cols}HX`;
+  const margin: BorderTraceStep = {
+    name: 'margin',
+    input: marginInput,
+    expected: expectedCheckpoint({trial, stage: 'margin'})
+  };
+  const action: BorderTraceStep = {
+    name: trial.action,
+    input: actionInputs[trial.action],
+    expected: expectedCheckpoint({trial, stage: 'action'})
+  };
+  if (trial.action === 'print') return [margin, action];
+  return [margin, action, {name: 'followup', input: 'x', expected: expectedCheckpoint({trial, stage: 'followup'})}];
+}
+
+function mutateObservation({observed, checkpoint, update}: ObservationEdit): BorderObservation[] {
+  const mutated = [...observed];
+  const current = mutated.at(checkpoint);
+  if (!current) throw new Error(`Missing checkpoint ${checkpoint}`);
+  mutated[checkpoint] = update(current);
+  return mutated;
+}
+
+function fakePage(): Page {
+  // SAFETY: tests inject backend and observation ports, and evidence never reads this page.
+  return {} as Page;
+}
+
+test('borderTrace matches exact viewport and wrap checkpoints across all 32 trials', () => {
+  const trials = [...variations()];
+  expect(trials).toHaveLength(32);
+  for (const trial of trials) expect(borderTrace(trial)).toEqual(expectedTrace(trial));
+});
+
+test('80x24 no-region margin and print viewports match explicit rows', () => {
+  const empty = ' '.repeat(80);
+  const firstTwentyOneEmptyRows = [
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty,
+    empty
+  ];
+  const markerRow = `M${' '.repeat(79)}`;
+  const finalCellRow = `${' '.repeat(79)}X`;
+  const printedRow = `x${' '.repeat(79)}`;
+  const marginViewport = [...firstTwentyOneEmptyRows, empty, markerRow, finalCellRow];
+  const printViewport = [...firstTwentyOneEmptyRows, markerRow, finalCellRow, printedRow];
+  const trace = borderTrace({cols: 80, rows: 24, region: false, wrap: true, action: 'print'});
+
+  expect(trace[0]?.expected.viewport).toEqual(marginViewport);
+  expect(trace[1]?.expected.viewport).toEqual(printViewport);
+});
+
+test('compareTrial rejects cursor, content, scrollback and DECAWM mutations', () => {
+  const trial = {cols: 80, rows: 24, region: false, wrap: true, action: 'print'} as const;
+  const trace = borderTrace(trial);
+  const observed = trace.map(({expected}) => expected);
+  expect(compareTrial(trace, observed)).toEqual({passed: true});
+
+  const prematureScroll = mutateObservation({observed, checkpoint: 0, update: (margin) => ({...margin, base: 1})});
+  const changedViewport = mutateObservation({
+    observed,
+    checkpoint: 0,
+    update: (margin) => {
+      const viewport = [...margin.viewport];
+      viewport[10] = replaceCell({row: viewport[10] ?? '', column: 19, value: 'Q'});
+      return {...margin, viewport};
+    }
+  });
+  const changedScrollback = mutateObservation({
+    observed,
+    checkpoint: 1,
+    update: (wrapped) => ({
+      ...wrapped,
+      scrollback: [replaceCell({row: wrapped.scrollback[0] ?? '', column: 0, value: 'Q'})]
+    })
+  });
+  const changedMode = mutateObservation({
+    observed,
+    checkpoint: 0,
+    update: (margin) => ({...margin, wraparoundMode: false})
+  });
+  const multipleMismatches = mutateObservation({
+    observed: prematureScroll,
+    checkpoint: 1,
+    update: (wrapped) => ({...wrapped, x: wrapped.x + 1})
+  });
+
+  expect(compareTrial(trace, prematureScroll).passed).toBe(false);
+  expect(compareTrial(trace, changedViewport).passed).toBe(false);
+  expect(compareTrial(trace, changedScrollback).passed).toBe(false);
+  expect(compareTrial(trace, changedMode).passed).toBe(false);
+  const firstMismatch = compareTrial(trace, multipleMismatches);
+  expect(firstMismatch.passed).toBe(false);
+  if (!firstMismatch.passed) expect(firstMismatch.checkpoint).toBe(0);
+});
+
+test('readBorderObservation preserves viewport, scrollback and wraparound mode', () => {
+  const raw: BorderRawObservation = {
+    cursorX: 81,
+    cursorY: 23,
+    base: 1,
+    wrapped: true,
+    wraparoundMode: false,
+    viewport: ['TOP   ', 'M     ', undefined, 'END   '],
+    scrollback: ['      '],
+    region: true
+  };
+
+  expect(readBorderObservation(raw)).toEqual({
+    x: 81,
+    y: 23,
+    wrapped: true,
+    wraparoundMode: false,
+    base: 1,
+    marker: 1,
+    guards: ['TOP', 'END'],
+    viewport: raw.viewport,
+    scrollback: raw.scrollback
+  });
+});
+
+test('replay backend settings keep seed renderer and Chromium arguments aligned', () => {
+  expect(replayBackendSettings('canvas')).toEqual({chromiumArgs: ['--use-angle=swiftshader'], webGLRenderer: false});
+  expect(replayBackendSettings('dom')).toEqual({chromiumArgs: ['--disable-gpu'], webGLRenderer: false});
+  expect(replayBackendSettings('webgl')).toEqual({chromiumArgs: ['--use-angle=swiftshader'], webGLRenderer: true});
+});
+
+test('failed evidence recording cannot replace the original comparison error', async () => {
+  const trace = borderTrace({cols: 80, rows: 24, region: false, wrap: true, action: 'print'});
+  const observed = mutateObservation({
+    observed: trace.map(({expected}) => expected),
+    checkpoint: 0,
+    update: (margin) => ({...margin, base: 1})
+  });
+  const comparison = compareTrial(trace, observed);
+  if (comparison.passed) throw new Error('Expected the premature scroll to fail comparison');
+
+  let warningCalled = false;
+  const ports: BorderRunPorts = {
+    evidence: {
+      difference: async () => {
+        throw new Error('evidence disk full');
+      },
+      report: async () => {}
+    },
+    logger: {
+      log: () => {},
+      warn: () => {
+        warningCalled = true;
+        throw new Error('logger unavailable');
+      }
+    }
+  };
+  const original = comparison.error;
+  await expect(
+    retainTrialFailure({
+      comparison,
+      input: {
+        destination: '/unused',
+        backend: 'Canvas',
+        page: fakePage(),
+        record: {
+          trial: {cols: 80, rows: 24, region: false, wrap: true, action: 'print'},
+          trace,
+          observed
+        }
+      },
+      ports
+    })
+  ).rejects.toBe(original);
+  expect(warningCalled).toBe(true);
+});
+
+test('a failure screenshot waits for bounded presentation before the trace can advance', async () => {
+  const events: string[] = [];
+  const ready = Promise.withResolvers<void>();
+  const page = {
+    waitForFunction: async (_fn: unknown, _arg: unknown, options: {timeout: number}) => {
+      events.push(`paint:${options.timeout}`);
+      await ready.promise;
+      return {
+        dispose: async () => {
+          events.push('dispose');
+        }
+      };
+    },
+    screenshot: async () => {
+      events.push('capture');
+      return Buffer.alloc(0);
+    }
+  };
+  // SAFETY: the double models only the two browser operations used during failure capture.
+  const pending = capturePresentedDifference(z.custom<Page>((value) => value === page).parse(page), '/unused');
+  expect(events).toEqual(['paint:2000']);
+  ready.resolve();
+  expect(await pending).toBe('two-frames');
+  expect(events).toEqual(['paint:2000', 'dispose', 'capture']);
+});
+
+test('a presentation timeout leaves a bounded, explicitly unverified capture', async () => {
+  const timeouts: number[] = [];
+  const page = {
+    waitForFunction: async () => {
+      throw new Error('presentation timeout');
+    },
+    screenshot: async ({timeout}: {timeout: number}) => {
+      timeouts.push(timeout);
+      return Buffer.alloc(0);
+    }
+  };
+  const browser = z.custom<Page>((value) => value === page).parse(page);
+  expect(await capturePresentedDifference(browser, '/unused')).toBe('unverified');
+  expect(timeouts).toEqual([5000]);
+});

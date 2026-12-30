@@ -3,6 +3,7 @@
  * Give run.ts its own Xvfb so unrelated desktop tests can use their native
  * display size. nodejs.yml retains the report even when the oracle fails.
  */
+import {isDeepStrictEqual} from 'node:util';
 import {maximumFrameReads} from '../replay/frames';
 import baseline from '../replay/baseline.json';
 import {execFile} from 'node:child_process';
@@ -97,3 +98,49 @@ for (const mode of ['hidden', 'over-pool'] as const) {
     120_000
   );
 }
+
+const checkpoint = z.object({base: z.number(), x: z.number(), y: z.number()}).loose();
+const borderTrial = z.object({
+  trial: z
+    .object({
+      cols: z.literal([80, 81]),
+      rows: z.number(),
+      region: z.boolean(),
+      wrap: z.boolean(),
+      action: z.enum(['print', 'return', 'left', 'erase'])
+    })
+    .refine(({cols, rows}) => rows === (cols === 80 ? 24 : 25)),
+  trace: z.array(z.object({expected: checkpoint})).min(1),
+  observed: z.array(checkpoint).min(1)
+});
+const borderReport = z.object({
+  backend: z.literal('Canvas'),
+  passes: z.literal(20),
+  trials: z.array(borderTrial).length(32)
+});
+
+function matchesTrace({trace, observed}: z.infer<typeof borderTrial>) {
+  return isDeepStrictEqual(
+    trace.map((step) => step.expected),
+    observed
+  );
+}
+
+replayTest(
+  'the Canvas stress CLI retains the 32 matching delayed-wrap traces',
+  async () => {
+    const destination = path.resolve('dist/tmp/root/test/baud-replay/border-canvas');
+    await runBounded([process.execPath, 'test/replay/run.ts', destination, 'border', 'canvas', 'stress'], 240);
+    const raw = await readFile(path.join(destination, 'border.json'), 'utf8');
+    const {trials} = borderReport.parse(JSON.parse(raw));
+    // Two geometries, two region modes, two wrap modes and four actions.
+    expect(new Set(trials.map(({trial}) => JSON.stringify(trial))).size).toBe(32);
+    expect(trials.every((trial) => matchesTrace(trial))).toBe(true);
+    const trial = trials.at(0);
+    const first = trial?.observed.at(0);
+    if (!trial || !first) throw new Error('No checkpoint for the negative control');
+    first.base += 1;
+    expect(matchesTrace(trial)).toBe(false);
+  },
+  250_000
+);

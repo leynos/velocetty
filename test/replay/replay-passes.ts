@@ -2,7 +2,8 @@
  * @file Drive the visible, soak and recovery passes selected by run.ts.
  * Own the PTY probe lifetime across setup, measurement and evidence failures.
  */
-import {afterFailure} from './replay-profile';
+import {runBorderWithPorts, type BorderRunPorts} from './border';
+import {afterFailure, type LaunchSettings} from './replay-profile';
 import {
   type VisiblePorts,
   captureAndVerifyVisiblePass,
@@ -55,9 +56,13 @@ export type Session = ReplaySurface & {
 export type SoakSession = Session & {commands: Pick<ReplayCommands, 'prepare' | 'resetProbe'>; soak: SoakPorts};
 type RecoverySession = ReplaySurface & {commands: Pick<ReplayCommands, 'prepare' | 'recovery'>; destination: string};
 type Evidence = ReturnType<typeof replayEvidence>;
-
 export type Pass = {session: Session; evidence: Evidence; onVisible: Observers['visible']};
 export type SoakPass = Pass & {session: SoakSession; soakDurationMs: number};
+export type BorderPass = {
+  ports: BorderRunPorts;
+  session: ReplaySurface & {destination: string};
+  border: Readonly<{passes: number; backend: LaunchSettings['backend']}>;
+};
 async function withInstalledProbe<T>(
   session: ReplaySurface,
   size: Session['visible']['references']['fixture']['geometry'] | null,
@@ -105,6 +110,17 @@ async function runRepeated(pass: SoakPass) {
 }
 
 export const replayPasses = {
+  border({session, border, ports}: BorderPass) {
+    return withInstalledProbe(session, null, () =>
+      runBorderWithPorts({
+        page: session.page,
+        destination: session.destination,
+        passes: border.passes,
+        requested: border.backend,
+        ports
+      })
+    );
+  },
   visible: runVisible,
   soak: runRepeated,
   recover(session: RecoverySession, mode: RecoveryMode): Promise<Parameters<Observers['recovery']>[0]> {

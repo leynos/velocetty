@@ -101,6 +101,7 @@ function options(destination: string, overrides: Partial<Options>): Request {
       launch,
       clock: {now},
       fixture: {readFixture},
+      border: {evidence: {difference: async () => {}, report: async () => {}}, logger: console},
       evidence: {createEvidence},
       pty: ptyFiles,
       visible: values.visible,
@@ -220,7 +221,7 @@ for (const {stage, message} of [
   });
 }
 
-for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as const) {
+for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', 'border', undefined] as const) {
   test(`dispatches and closes the ${mode ?? 'visible'} replay`, async () => {
     await withEvidence(async (destination) => {
       const events: string[] = [];
@@ -248,6 +249,9 @@ for (const mode of ['hidden', 'minimized', 'over-pool', '--soak', undefined] as 
         observe: {visible: () => {}, recovery: (report) => events.push(report.mode)}
       });
       await runReplay(input, {
+        border: async () => {
+          events.push('border');
+        },
         visible: async () => {
           events.push('visible');
         },
