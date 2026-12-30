@@ -82,3 +82,9 @@ test('requireWindowPosition keeps both coordinates', () => {
 test('requireWindowPosition rejects an incomplete coordinate pair', () => {
   expect(() => requireWindowPosition([100])).toThrow('Focused window returned an invalid position.');
 });
+
+test('requireWindowPosition rejects a missing first coordinate even when the second exists', () => {
+  const position: number[] = [];
+  position[1] = 200;
+  expect(() => requireWindowPosition(position)).toThrow('Focused window returned an invalid position.');
+});

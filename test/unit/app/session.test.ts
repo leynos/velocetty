@@ -191,7 +191,7 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
     f.advance(20);
     requiredAt(f.ptys, 0).emitExit(1);
     expect(f.order).toEqual(['warn', 'data', 'spawn', 'ready']);
-    expect(f.spawns[1]).toEqual([
+    expect(f.spawns[1]).toStrictEqual([
       expectedShell,
       [...expectedArgs],
       {env: {RESOLVED_SHELL: expectedShell}, useConpty: true}

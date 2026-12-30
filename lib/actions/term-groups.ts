@@ -12,7 +12,7 @@ import type {ITermState, ITermGroup, HyperState, HyperDispatch, HyperActions} fr
 import type {SplitRequestParams} from '../types/request-shapes';
 import {transport} from '../transport';
 import {getRootGroups} from '../selectors';
-import findBySession, {getTermGroup} from '../utils/term-groups';
+import findBySession, {activeSessionForGroup, getTermGroup} from '../utils/term-groups';
 
 import {ptyExitSession, setActiveSession, userExitSession} from './sessions';
 
@@ -91,7 +91,7 @@ export function requestTermGroup({activeUid: requestedActiveUid, profile: reques
 export function setActiveGroup(uid: string) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     const {termGroups} = getState();
-    const sessionUid = Object.entries(termGroups.activeSessions).find(([groupUid]) => groupUid === uid)?.[1];
+    const sessionUid = activeSessionForGroup(termGroups.activeSessions, uid);
     if (sessionUid !== undefined) dispatch(setActiveSession(sessionUid));
   };
 }
