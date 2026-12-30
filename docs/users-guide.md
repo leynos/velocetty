@@ -90,6 +90,11 @@ The `hyper` launcher on `PATH` is the plugin command-line interface, not the
 application: its `--help` lists CLI commands, and `-v` selects its verbose
 mode, so none of the three arguments reaches the report.
 
+On Linux, the optional elevated CLI link installation uses `/usr/bin/pkexec` to
+run `/usr/bin/ln` with separate path arguments. If polkit is unavailable,
+choose **Copy Command** and review the command before running it in a POSIX
+shell. Cancelling leaves the original permission error in place.
+
 ### Moving an existing configuration
 
 1. Quit Velocetty.

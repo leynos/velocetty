@@ -9,7 +9,7 @@ import {mkdirpSync} from 'fs-extra';
 import * as Registry from 'native-reg';
 import type {ValueType} from 'native-reg';
 import sudoPrompt from 'sudo-prompt';
-import {cliLinkCommand} from './cli-link-command';
+import {cliLinkCommand, installLinuxLink} from './cli-link-command';
 import {errorCode} from './error-code';
 import {isString} from './runtime-guards';
 
@@ -66,7 +66,7 @@ const describeSymlinkError = (caughtError: unknown): string => {
  * failure is explained by sudo when it ran and failed, and left to the caller
  * when the user declined or cancelled.
  */
-const runSudoSymlink = async (): Promise<string | null> => {
+const runSudoSymlink = async (): Promise<string | null | undefined> => {
   const result = await dialog.showMessageBox({
     message: `You need to grant elevated privileges to add Hyper CLI to PATH
 Or you can run
@@ -76,13 +76,15 @@ sudo ${lnCommand}`,
   });
   if (result.response === 1) {
     await clipboard.writeText(`sudo ${lnCommand}`);
-    return null;
+    return undefined;
   }
   if (result.response !== 0) {
-    return null;
+    return undefined;
   }
   try {
-    await sudoExec(lnCommand, {name: 'Hyper'});
+    await (process.platform === 'linux'
+      ? installLinuxLink(cliScriptPath, cliLinkPath)
+      : sudoExec(lnCommand, {name: 'Hyper'}));
     return null;
   } catch (error) {
     const sudoError = Array.isArray(error) ? error[0] : error;
@@ -101,7 +103,8 @@ const resolveSymlinkFailure = async (caughtError: unknown, silent: boolean): Pro
   if (errorCode(caughtError) !== 'EACCES' || silent) {
     return describeSymlinkError(caughtError);
   }
-  return (await runSudoSymlink()) ?? describeSymlinkError(caughtError);
+  const retry = await runSudoSymlink();
+  return retry === undefined ? describeSymlinkError(caughtError) : retry;
 };
 
 /** Creates the directory the CLI link lives in, when it is missing. */
