@@ -410,8 +410,8 @@ using reported breakages. New entries must specify a date and an event trigger.
 - Issue: [#436](https://github.com/leynos/velocetty/issues/436)
 
 The 28 December 2026 review of #441 at `7b1eba19` found that split panes still
-set dimensions and border colours at runtime. The sandbox restricts script
-execution, but leaves custom CSS and terminal styles in use. Keep #436 open.
+set dimensions and border colours at runtime. The CSP restricts scripts but
+permits custom and terminal CSS. #441 tracks sandboxing. Keep #436 open.
 Mitigation: move application styles to external and constructed stylesheets,
 resolve XTERM-001 and check plugin compatibility before enforcing `style-src`
 with an Electron regression test.
