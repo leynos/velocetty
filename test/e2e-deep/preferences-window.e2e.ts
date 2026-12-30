@@ -98,9 +98,12 @@ test('Preferences targets its window, reuses Settings, and preserves live termin
     await second.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,');
     await assertUnchangedWindow(app, second, 2, secondCount);
     await returnToTerminal(second);
-    await openTerminalPreferences(app, second);
-    await assertUnchangedWindow(app, second, 2, secondCount);
-    await returnToTerminal(second);
+    // macOS exposes Preferences in the application menu only.
+    if (process.platform !== 'darwin') {
+      await openTerminalPreferences(app, second);
+      await assertUnchangedWindow(app, second, 2, secondCount);
+      await returnToTerminal(second);
+    }
     expect(await processIds(app)).toEqual(both);
     // Deliver the first window's queued command after the second took focus.
     await app.evaluate(({BrowserWindow}, command) => {
