@@ -6,6 +6,7 @@ import {URL, fileURLToPath} from 'node:url';
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
+import {pasteItemId, windowsPasteHandler} from '../menus/menus/paste-menu-item';
 import {enable as remoteEnable} from '@electron/remote/main';
 import isDev from 'electron-is-dev';
 import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
@@ -190,6 +191,15 @@ export function newWindow(
 
   // Enable remote module on this window
   remoteEnable(window.webContents);
+  if (process.platform === 'win32') {
+    window.webContents.on(
+      'before-input-event',
+      windowsPasteHandler(
+        () => Menu.getApplicationMenu()?.getMenuItemById(pasteItemId),
+        () => window.webContents.paste()
+      )
+    );
+  }
 
   window.uid = classOpts.uid;
 

@@ -48,6 +48,17 @@ async function releaseRecorder(app: ElectronApplication, record: string) {
   }
 }
 
+// CDP keyboard events bypass Electron's before-input-event on Windows.
+async function pressPaste(app: ElectronApplication) {
+  await app.evaluate(({BrowserWindow}) => {
+    const [target] = BrowserWindow.getAllWindows();
+    target.focus();
+    for (const type of ['keyDown', 'keyUp'] as const) {
+      target.webContents.sendInputEvent({type, keyCode: 'V', modifiers: ['control', 'shift']});
+    }
+  });
+}
+
 async function checkPasteOnce() {
   const profile = await createIsolatedE2EEnvironment();
   const script = path.join(profile.tempHome, 'record-paste.mjs');
@@ -92,10 +103,10 @@ async function checkPasteOnce() {
       }, marker);
       expect(hasMarker).toBe(true);
       console.log('Recorder and clipboard ready');
-      await page.keyboard.press('Control+Shift+V');
+      await pressPaste(app);
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker);
       console.log('Verified the first shortcut');
-      await page.keyboard.press('Control+Shift+V');
+      await pressPaste(app);
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker + marker);
       // A later platform callback must not append a third copy.
       await page.waitForTimeout(200);
