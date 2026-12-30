@@ -20,14 +20,13 @@ import {
 } from './electron-e2e-helpers';
 
 const probe = `
-import {appendFileSync, existsSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 const file = process.argv[2];
 process.stdin.setRawMode?.(true);
-let length = 0;
+// The warm-up key is removed from the file before the measured presses.
 process.stdin.on('data', data => {
   appendFileSync(file, data);
-  length += data.length;
-  if (length === 'paste-once-42'.length * 3) process.stdout.write('\\x1B[?2004h\\r\\nBRACKETED');
+  if (readFileSync(file, 'utf8') === 'paste-once-42'.repeat(3)) process.stdout.write('\\x1B[?2004h\\r\\nBRACKETED');
 });
 process.stdout.write('ready');
 writeFileSync(file + '.ready', 'ready');
