@@ -76,6 +76,14 @@ describe('settings tab slice', () => {
     expect(secondAdd.isOpen).toBe(true);
   });
 
+  test('repeated Preferences requests retain protection until the first terminal arrives', () => {
+    const reopened = settingsTab(open(true), {type: SETTINGS_TAB_OPEN, keepThroughInitialSession: false});
+    const first = settingsTab(reopened, sessionAdded());
+    expect(first.isActive).toBe(true);
+    expect(first.keepThroughInitialSession).toBe(false);
+    expect(settingsTab(first, sessionAdded('session-2')).isActive).toBe(false);
+  });
+
   test('a user-initiated open is taken back by the next session add', () => {
     const added = settingsTab(open(false), sessionAdded());
     expect(added.isActive).toBe(false);
