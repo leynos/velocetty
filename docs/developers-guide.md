@@ -711,12 +711,13 @@ terminal receives a fresh handler on remount.
 
 In `app/ui/window.ts`, `terminalLinks` from `app/utils/terminal-links.ts` binds
 the `open external` listener. It calls `webUrl` in `app/utils/web-url.ts` to
-allow only canonical HTTP and HTTPS destinations without control characters.
-The window denies every renderer popup. `registerWindowDrops` from
-`app/ui/window-drops.ts` owns `will-navigate` file and web URL forwarding to
-session input. Keeping the navigation path separate prevents the browser
-handoff and popup policy from acquiring the unrelated file-drop dependency.
-Diagnostics use fixed categories and omit destinations and error text.
+allow only absolute HTTP and HTTPS destinations without control characters,
+preserving the original spelling for the browser handoff. The window denies
+every renderer popup. `registerWindowDrops` from `app/ui/window-drops.ts` owns
+`will-navigate` file and web URL forwarding to session input. Keeping the
+navigation path separate prevents the browser handoff and popup policy from
+acquiring the unrelated file-drop dependency. Diagnostics use fixed categories
+and omit destinations and error text.
 
 The renderer sends `open context menu` to the main window listener with
 `{selection, link?}` from `MainEvents`. For a link action the main process emits
@@ -729,12 +730,13 @@ and execution.
 The renderer captures a `LinkTarget` from `shared/src/types/links.ts`. The
 `anchorLinkTarget` adapter in `lib/utils/dom-link.ts` reads rendered text. The
 main process checks the payload with `externalLinkTarget` in
-`app/ui/external-link-target.ts`. It uses `externalWebUrl` to validate the
-destination before `webUrl` canonicalizes it for the browser handoff. The
-function `linkMenuItems` in `app/ui/link-context-menu.ts` binds actions to that
-captured target. `createLinkCommandHandlers` in `lib/commands/links.ts` accepts
-`{url: string}` for `link.open` and `link.copyUrl`, and `{text: string}` for
-`link.copyText`. Notifications retain these actions while Settings is active.
+`app/ui/external-link-target.ts`, which uses the generated runtime projection of
+`shared/src/types/links.ts`. URL validation preserves the captured destination
+through the browser handoff. The function `linkMenuItems` in
+`app/ui/link-context-menu.ts` binds actions to that captured target.
+`createLinkCommandHandlers` in `lib/commands/links.ts` accepts `{url: string}`
+for `link.open` and `link.copyUrl`, and `{text: string}` for `link.copyText`.
+Notifications retain these actions while Settings is active.
 
 Run the focused link unit tests and the packaged `bun run test:e2e:fast` suite.
 The browser is replaced by a recorder in the Electron test.

@@ -1,9 +1,9 @@
 # Opening terminal links after upgrading to 4.0.0
 
-If you set `webLinksActivationKey`, hold that modifier when clicking a labelled
-OSC 8 hyperlink. Earlier versions could open the labelled link without the
-modifier. Plain web addresses and labelled links now follow the same setting.
-With the default empty string, a click alone still works.
+When `webLinksActivationKey` is set, hold that modifier when clicking a
+labelled OSC 8 hyperlink. Earlier versions could open the labelled link without
+the modifier. Plain web addresses and labelled links now follow the same
+setting. With the default empty string, a click alone still works.
 
 Velocetty opens only HTTP and HTTPS destinations in the external browser. It
 denies renderer requests for pop-up windows, including blank windows.

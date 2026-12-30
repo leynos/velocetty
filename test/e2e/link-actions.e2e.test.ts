@@ -1,5 +1,6 @@
 /** @file Exercises link activation and context actions through Electron. */
 import {hoverTerminalLink, waitForLinkLayout} from './hover-terminal-link';
+import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
@@ -19,6 +20,40 @@ const launchArgs =
   process.platform === 'linux'
     ? ['--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs']
     : ['dist/app/e2e-entry.mjs'];
+
+async function assertNavigationDrops(app: ElectronApplication) {
+  const file = 'file:///C:/example%20file.txt';
+  const result = await app.evaluate(
+    ({BrowserWindow}, urls) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const messages: unknown[] = [];
+      let prevented = 0;
+      const send = contents.send;
+      // Observe the real RPC envelope without typing the drops into a live shell.
+      contents.send = (_channel: string, message: unknown) => {
+        messages.push(message);
+      };
+      try {
+        for (const url of urls) {
+          // Electron normally supplies a native event. Only cancellation is needed here.
+          Reflect.apply(contents.emit, contents, ['will-navigate', {preventDefault: () => prevented++}, url]);
+        }
+        return {prevented, messages};
+      } finally {
+        contents.send = send;
+      }
+    },
+    [file, destination, 'about:blank']
+  );
+  expect(result).toEqual({
+    // The drop policy cancels about:blank as well, but forwards only supported inputs.
+    prevented: 3,
+    messages: [
+      {ch: 'session data send', data: {uid: null, data: fileURLToPath(file), escaped: true}},
+      {ch: 'session data send', data: {uid: null, data: destination, escaped: true}}
+    ]
+  });
+}
 
 const recordExternalActions = async (electron: ElectronApplication) => {
   await electron.evaluate(({Menu, shell}) => {
@@ -313,6 +348,16 @@ e2eTest(
       electron = app;
       const page = await app.firstWindow();
       await waitForRendererReady(page, 25_000);
+      await assertNavigationDrops(app);
+      // Install after the deliberate drop probes. A leaked anchor click can feed
+      // the terminal even though the drop handler leaves the page URL intact.
+      const navigations = await app.evaluateHandle(({BrowserWindow}) => {
+        const urls: string[] = [];
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.on('will-navigate', (_event, url) => urls.push(url));
+        }
+        return urls;
+      });
       await recordExternalActions(app);
       const location = page.url();
       const windows = app.windows().length;
@@ -325,6 +370,7 @@ e2eTest(
       await waitForOpenCount(app, beforeKeyboard.length + 1);
       expect(await openedUrls(app)).toEqual([...beforeKeyboard, destination]);
       expect(page.url()).toBe(location);
+      expect(await navigations.jsonValue()).toEqual([]);
     } finally {
       await electron?.close();
       await environment.cleanup();
