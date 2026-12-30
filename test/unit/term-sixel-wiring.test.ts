@@ -1,6 +1,7 @@
 /** @file Prove terminal initialization loads and guards image support. */
 import {expect, test} from 'bun:test';
 
+import {readSixelMetrics} from '../../lib/utils/sixel-bounds';
 import {createTermTestHarness} from '../testUtils/term-harness';
 
 type TestHandler = {
@@ -70,6 +71,12 @@ test('terminal initialization installs the image guard with the production pixel
     expect(loadedAddons.some((addon) => addon instanceof Images)).toBe(true);
     expect(handler.unhook(true)).toBe(true);
     expect(actions).toEqual(['release']);
+    const first = readSixelMetrics(term.term);
+    expect(first).toMatchObject({rejected: 1, widthRejected: 1, suppressedWarnings: 0, disabledHandlers: 0});
+    expect(Object.isFrozen(first)).toBe(true);
+    handler.unhook(true);
+    expect(readSixelMetrics(term.term)).toMatchObject({rejected: 2, suppressedWarnings: 1});
+    expect(first).toMatchObject({rejected: 1, suppressedWarnings: 0});
   } finally {
     harness.cleanup();
   }
@@ -97,6 +104,7 @@ test('terminal initialization skips image construction when imageSupport is disa
     term.initializeTerminal();
 
     expect(imageAddonLoads).toBe(0);
+    expect(readSixelMetrics(term.term)).toBeUndefined();
   } finally {
     harness.cleanup();
   }

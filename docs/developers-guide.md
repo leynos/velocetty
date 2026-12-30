@@ -2518,12 +2518,20 @@ reported at most once per add-on. These diagnostics contain only bounded
 categories, limits, rejection flags and dimensions. Safe integer dimensions are
 clipped to 0–65,535. Other values appear as `null`.
 
-Pass one `createGuardState()` result to `loadImages()` per terminal to inspect
-`state.metrics.snapshot()`. Its unsigned counters saturate at 4,294,967,295.
-The snapshot counts rejected rasters, each failing bound, suppressed warnings
-and disabled handlers. A raster can violate both axis limits. These events
-occur independently of visibility changes. The restore summary only runs after
-restore outcomes, so it cannot reliably surface image diagnostics. See
+Call `readSixelMetrics(terminal)` from `lib/utils/sixel-bounds.ts` to inspect
+the default guard used by the renderer. It returns a frozen copy of that
+terminal’s counters. Reading creates no guard and resets no counters. Before
+the first default setup it returns `undefined`, including when image support
+has never been enabled. A registry mismatch counts as a disabled handler.
+
+If you pass a `createGuardState()` result to `loadImages()`, inspect
+`state.metrics.snapshot()` directly. An explicit state neither installs nor
+replaces the terminal’s default guard. Both kinds of guard use unsigned
+counters that saturate at 4,294,967,295. The snapshot counts rejected rasters,
+each failing bound, suppressed warnings and disabled handlers. A raster can
+violate both axis limits. These events occur independently of visibility
+changes. The restore summary only runs after restore outcomes, so it cannot
+reliably surface image diagnostics. See
 [ADR 016](adrs/adr-0016-sixel-finalization.md).
 
 Recheck this private boundary during the #319 and #321 upgrades. Run the Sixel

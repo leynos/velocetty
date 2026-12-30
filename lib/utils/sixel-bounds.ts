@@ -46,6 +46,19 @@ function guardFor(terminal: ImageTerminal<DisposableAddon>): GuardState {
   return state;
 }
 
+/**
+ * Read the terminal's default guard without creating it or resetting counters.
+ * Explicit states belong to their callers and never replace the default.
+ *
+ * @returns A frozen copy of the counters, or undefined before the first default setup.
+ * @example
+ * const disabled = readSixelMetrics(terminal)?.disabledHandlers ?? 0;
+ */
+export function readSixelMetrics(terminal: ImageTerminal<DisposableAddon>) {
+  const state = terminalGuards.get(terminal);
+  return state ? Object.freeze(state.metrics.snapshot()) : undefined;
+}
+
 const reportSixelWarning: SixelDiagnosticReporter = (diagnostic) => {
   console.warn(`[sixel] ${diagnostic.category}`, diagnostic);
 };

@@ -1,8 +1,8 @@
 /** @file Check Sixel guard boundaries, failure handling, and bounded diagnostics. */
 import {createGuardState} from '../../lib/utils/sixel-handler-adapter';
-import {expect, test} from 'bun:test';
+import {expect, mock, test} from 'bun:test';
 
-import {loadImages, protectImages} from '../../lib/utils/sixel-bounds';
+import {loadImages, protectImages, readSixelMetrics} from '../../lib/utils/sixel-bounds';
 import {DEFAULT_SIXEL_LIMITS} from '../../lib/utils/sixel-raster-policy';
 import type {SixelDiagnostic} from '../../lib/utils/sixel-handler-adapter';
 
@@ -219,4 +219,29 @@ test('reloading images on one terminal keeps a shared handler wrapped only once'
   const guarded = handler.unhook;
   expect(loadImages(terminal, true, Images)).toEqual({status: 'loaded'});
   expect(handler.unhook).toBe(guarded);
+});
+
+test('default diagnostics isolate terminals and never claim an explicitly supplied guard', () => {
+  class IncompatibleImages {
+    dispose() {}
+  }
+  const first = {loadAddon: () => {}};
+  const second = {loadAddon: () => {}};
+  const state = createGuardState();
+  const report = mock(() => {});
+  expect(readSixelMetrics(first)).toBeUndefined();
+  loadImages(first, true, IncompatibleImages, {state, report});
+  expect(state.metrics.snapshot().disabledHandlers).toBe(1);
+  expect(readSixelMetrics(first)).toBeUndefined();
+
+  loadImages(first, true, IncompatibleImages, {report});
+  expect(readSixelMetrics(first)?.disabledHandlers).toBe(1);
+  expect(readSixelMetrics(second)).toBeUndefined();
+  loadImages(second, true, IncompatibleImages, {report});
+  loadImages(second, true, IncompatibleImages, {report});
+  loadImages(first, true, IncompatibleImages, {state, report});
+  expect(readSixelMetrics(first)?.disabledHandlers).toBe(1);
+  expect(readSixelMetrics(second)?.disabledHandlers).toBe(2);
+  expect(state.metrics.snapshot().disabledHandlers).toBe(2);
+  expect(report).toHaveBeenCalledTimes(5);
 });
