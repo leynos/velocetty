@@ -6,6 +6,7 @@
  */
 import type {configOptions} from '@shared/types/config';
 import type {PluginCssReaderResult} from '@shared/types/common';
+import {isObject} from './utils/runtime-guards';
 import type {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {introducedHooks} from './config/custom-css/retired-style-hooks';
 import {hookNames, type CustomCssAdvisory} from './config/custom-css/hook-advice';
@@ -42,6 +43,11 @@ function addFindings(result: Inspection, name: string, legacy: string[], hooks: 
   result.findings.set(name, found);
 }
 
+function requireDecoration(candidate: configOptions) {
+  if (!isObject(candidate)) throw new TypeError('Invalid decoration');
+  return candidate;
+}
+
 function inspectProfile(
   base: configOptions,
   modules: readonly CssPlugin[],
@@ -60,7 +66,7 @@ function inspectProfile(
       const previousLegacy = ports.deprecatedClasses(current);
       let decorated = current;
       try {
-        decorated = plugin.decorateConfig(current);
+        decorated = requireDecoration(plugin.decorateConfig(current));
       } catch (error) {
         result.failures.set(name, error);
         if (before === current.css) continue;
