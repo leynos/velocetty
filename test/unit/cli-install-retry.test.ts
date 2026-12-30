@@ -16,6 +16,8 @@ const copiedCommands: string[] = [];
 let shouldDeny = true;
 let shouldHelperFail = false;
 let dialogResponse = 0;
+let linkText = 'ln -sf source destination';
+const prompts: Array<{detail: string; buttons: string[]}> = [];
 
 registerModuleMock('node:fs', () => ({
   ...fs,
@@ -26,7 +28,12 @@ registerModuleMock('node:fs', () => ({
 }));
 const electronModule = () => ({
   clipboard: {writeText: mock((text: string) => copiedCommands.push(text))},
-  dialog: {showMessageBox: mock(async () => ({response: dialogResponse}))}
+  dialog: {
+    showMessageBox: mock(async (prompt: {detail: string; buttons: string[]}) => {
+      prompts.push(prompt);
+      return {response: dialogResponse};
+    })
+  }
 });
 registerModuleMock('electron', electronModule);
 registerModuleMock(fileURLToPath(new URL('../../app/node_modules/electron/index.js', import.meta.url)), electronModule);
@@ -42,10 +49,21 @@ const unexpectedRetry = async () => {
   throw new Error('Unexpected platform for retry');
 };
 registerModuleMock('../../app/utils/cli-link-command', () => ({
-  cliLinkCommand: () => 'ln -sf source destination',
+  cliLinkCommand: () => linkText,
   installLinuxLink: process.platform === 'linux' ? recordRetry : unexpectedRetry,
   installMacLink: process.platform === 'darwin' ? recordRetry : unexpectedRetry
 }));
+
+const verifyUncopyablePaths = async (installCLI: typeof import('../../app/utils/cli-install').installCLI) => {
+  dialogResponse = 1;
+  for (const control of ['\n', '\r', '\t', '\u001B', '\u007F', '\u0085']) {
+    linkText = `ln -sf '/opt/A${control}B' destination`;
+    await installCLI(true);
+    expect(prompts.at(-1)?.buttons).toEqual(['OK', 'Cancel']);
+    expect(prompts.at(-1)?.detail).toContain('control character');
+    expect(prompts.at(-1)?.detail).not.toContain('/opt/');
+  }
+};
 
 test.skipIf(process.platform !== 'linux' && process.platform !== 'darwin')(
   'POSIX CLI retries run the helper only when accepted and report each result',
@@ -86,6 +104,8 @@ test.skipIf(process.platform !== 'linux' && process.platform !== 'darwin')(
         });
         expect(copiedCommands).toHaveLength(copiesBefore + (response === 1 ? 1 : 0));
       }
+      await verifyUncopyablePaths(installCLI);
+      expect(helperCalls).toHaveLength(2);
       expect(copiedCommands).toEqual(['sudo ln -sf source destination']);
     } finally {
       dialogResponse = 0;

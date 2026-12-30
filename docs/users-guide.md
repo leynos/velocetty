@@ -91,11 +91,15 @@ application: its `--help` lists CLI commands, and `-v` selects its verbose
 mode, so none of the three arguments reaches the report.
 
 On Linux, the optional elevated CLI link installation uses `/usr/bin/pkexec` to
-run `/usr/bin/ln` with separate path arguments. On macOS, the system
-authorization prompt uses a fixed AppleScript with the two paths supplied as
-separate arguments. If authorization is unavailable, choose **Copy Command**
-and review the command before running it in a POSIX shell. Cancelling leaves
-the original permission error in place.
+run `/usr/bin/ln` with separate path arguments. The older `kdesudo` fallback is
+no longer used. Systems with only `kdesudo` need polkit for the automatic
+retry. On macOS, the system authorization prompt uses a fixed AppleScript with
+the two paths supplied as separate arguments. If authorization is unavailable,
+choose **Copy Command** and review the command before running it in a POSIX
+shell. Cancelling leaves the original permission error in place. If either path
+contains a control character, the installer hides the command and omits **Copy
+Command**. Use the native retry or move the application to a path without those
+characters.
 
 ### Moving an existing configuration
 

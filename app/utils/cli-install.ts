@@ -18,9 +18,6 @@ import notify from '../notify';
 const readLink = promisify(readlink);
 const symLink = promisify(symlink);
 
-/** The `ln` invocation the elevated fallback runs, without its `sudo` prefix. */
-const lnCommand = cliLinkCommand(cliScriptPath, cliLinkPath);
-
 /**
  * Reports whether the command-line link already points at this CLI script.
  *
@@ -57,6 +54,24 @@ const describeSymlinkError = (caughtError: unknown): string => {
   return `Symlink creation failed: ${detail}${errorMessage ? ` (${errorMessage})` : ''}`;
 };
 
+const confirmElevatedRetry = async (): Promise<boolean> => {
+  const command = `sudo ${cliLinkCommand(cliScriptPath, cliLinkPath)}`;
+  // Terminal line discipline handles control characters before POSIX quoting.
+  const canCopy = !/\p{Cc}/u.test(command);
+  const result = await dialog.showMessageBox({
+    message: 'Adding the CLI to PATH requires elevated privileges.',
+    detail: canCopy
+      ? `Alternatively, run:\n${command}`
+      : 'Copy Command is unavailable because an installation path contains a control character.',
+    type: 'info',
+    buttons: canCopy ? ['OK', 'Copy Command', 'Cancel'] : ['OK', 'Cancel']
+  });
+  if (canCopy && result.response === 1) {
+    await clipboard.writeText(command);
+  }
+  return result.response === 0;
+};
+
 /**
  * Offers the user an elevated retry for a symlink that needs root.
  *
@@ -65,20 +80,7 @@ const describeSymlinkError = (caughtError: unknown): string => {
  * when the user declined or cancelled.
  */
 const runSudoSymlink = async (): Promise<string | null | undefined> => {
-  const result = await dialog.showMessageBox({
-    message: `You need to grant elevated privileges to add Hyper CLI to PATH
-Or you can run
-sudo ${lnCommand}`,
-    type: 'info',
-    buttons: ['OK', 'Copy Command', 'Cancel']
-  });
-  if (result.response === 1) {
-    await clipboard.writeText(`sudo ${lnCommand}`);
-    return undefined;
-  }
-  if (result.response !== 0) {
-    return undefined;
-  }
+  if (!(await confirmElevatedRetry())) return undefined;
   try {
     await (process.platform === 'linux'
       ? installLinuxLink(cliScriptPath, cliLinkPath)
