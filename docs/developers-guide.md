@@ -329,6 +329,13 @@ above.
 modules that carry this out, the start-up and reload data flow, and the
 verified policy boundary.
 
+The end-to-end shortcut probe selects the focused window, or the newest window
+if none has focus, on its first request with an available window. Later presses
+in the scenario stay on that renderer even when `window:new` moves focus. After
+editing a binding, wait for the new chord to work before checking that the old
+one is gone. The main process can report the edit before the renderer has
+finished rebinding.
+
 When touching keybinding storage:
 
 - Treat `config.json5.keymaps` as a legacy bootstrap source only. At start-up,

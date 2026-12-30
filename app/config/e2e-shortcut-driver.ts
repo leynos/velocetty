@@ -63,7 +63,7 @@ export type ShortcutOutcome =
   | Readonly<{kind: 'unbound'}>
   | Readonly<{kind: 'rejected'}>;
 
-/** The window a press should reach: the focused window, else the newest one. */
+/** The initial window for a scenario: the focused window, else the newest one. */
 const targetWindow = (): BrowserWindow | undefined =>
   BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().at(-1);
 

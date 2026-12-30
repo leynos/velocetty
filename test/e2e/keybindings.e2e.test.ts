@@ -155,7 +155,7 @@ e2eTest(
   async () => {
     const environment = await createIsolatedE2EEnvironment();
     const keybindingsPath = path.join(environment.velocettyConfigDir, 'keybindings.json5');
-    const editedShortcut = 'ctrl+alt+shift+m';
+    const editedShortcut = 'ctrl+alt+shift+j';
     const command = 'window:new';
     try {
       await environment.seedFile({
@@ -175,6 +175,7 @@ e2eTest(
         // the silence after the replacement is a change in binding rather than
         // a lane that never worked.
         await pressUntilExecuted({app, command, shortcut: E2E_PROBE_SHORTCUT});
+        await pressWithoutCommand({app, shortcuts: [editedShortcut]});
 
         await replaceFileAtomically({
           contents: `{'window:new': '${editedShortcut}'}`,
