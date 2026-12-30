@@ -57,39 +57,45 @@ test('only a complete temporary filename identifies a publisher', () => {
   );
 });
 
+// Each example flushes a real file. Windows CI can take over 8 s for 200 examples.
+const publicationTimeoutMs = Math.max(5000, options.numRuns * 100);
 for (const stage of ['after read', 'during flush', 'before link', 'uncontested']) {
-  test('createIfAbsent preserves the winning bytes ' + stage, () => {
-    fc.assert(
-      fc.property(fc.string(), (content) => {
-        const root = createWorkspace();
-        const filePath = targetPathIn(root);
-        const compete = (point: string) => {
-          if (stage === point) fs.writeFileSync(filePath, content, {flag: 'wx'});
-        };
-        const store = createFileKeybindingsStore({
-          filePath,
-          fs: {
-            ...realFileSystem(),
-            fsyncSync(fd) {
-              compete('during flush');
-              fs.fsyncSync(fd);
-            },
-            linkSync(from, to) {
-              compete('before link');
-              fs.linkSync(from, to);
+  test(
+    'createIfAbsent preserves the winning bytes ' + stage,
+    () => {
+      fc.assert(
+        fc.property(fc.string(), (content) => {
+          const root = createWorkspace();
+          const filePath = targetPathIn(root);
+          const compete = (point: string) => {
+            if (stage === point) fs.writeFileSync(filePath, content, {flag: 'wx'});
+          };
+          const store = createFileKeybindingsStore({
+            filePath,
+            fs: {
+              ...realFileSystem(),
+              fsyncSync(fd) {
+                compete('during flush');
+                fs.fsyncSync(fd);
+              },
+              linkSync(from, to) {
+                compete('before link');
+                fs.linkSync(from, to);
+              }
             }
-          }
-        });
-        store.read();
-        compete('after read');
-        const won = stage === 'uncontested';
-        expect(store.createIfAbsent('seed')).toEqual({kind: won ? 'written' : 'existing'});
-        expect(fs.readFileSync(filePath, 'utf8')).toBe(won ? 'seed' : content);
-        expect(temporaryNames(root)).toEqual([]);
-      }),
-      options
-    );
-  });
+          });
+          store.read();
+          compete('after read');
+          const won = stage === 'uncontested';
+          expect(store.createIfAbsent('seed')).toEqual({kind: won ? 'written' : 'existing'});
+          expect(fs.readFileSync(filePath, 'utf8')).toBe(won ? 'seed' : content);
+          expect(temporaryNames(root)).toEqual([]);
+        }),
+        options
+      );
+    },
+    publicationTimeoutMs
+  );
 }
 
 test('a delayed cleanup cannot unlink the next publisher after PID reuse', () => {
