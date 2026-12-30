@@ -52,9 +52,10 @@ export function verify(
   samples: readonly {id: string; signature: Fingerprint}[],
   baseline: readonly {id: string; signature: Fingerprint; hiddenCursorPicture?: string}[]
 ) {
-  for (const {id, signature} of samples) {
-    const expected = baseline.find((sample) => sample.id === id);
-    if (!expected) throw new Error(`Missing baseline for ${id}`);
+  if (samples.length !== baseline.length) throw new Error('Unexpected checkpoint sequence length');
+  for (const [index, {id, signature}] of samples.entries()) {
+    const expected = baseline.at(index);
+    if (!expected || id !== expected.id) throw new Error('Unexpected checkpoint sequence at ' + id);
     // With timed chunks, 5.3 can paint the cursor before DECTCEM hides it.
     // Both calibrated images are recorded, and no other pixel drift is allowed.
     const reference =
