@@ -3,11 +3,13 @@ import {copyFile} from 'node:fs/promises';
 import {expect, test} from 'bun:test';
 import path from 'node:path';
 import {_electron} from 'playwright';
+import {fallbackColors} from '../../app/utils/colours';
 import {SUPPORTED_STYLE_HOOKS} from '../../app/config/custom-css/retired-style-hooks';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from './electron-e2e-helpers';
 
 declare global {
   var cssWarnings: string[];
+  var pluginWarnings: string[];
 }
 const launchTest = process.env.RUN_E2E === '1' ? test : test.skip;
 for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
@@ -16,6 +18,7 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
     async () => {
       const profile = await createIsolatedE2EEnvironment();
       try {
+        const colors = {...fallbackColors(), black: '#123456'};
         const profiles = [
           {name: 'default', config: {}},
           {name: 'work', config: {fontSize: 26}}
@@ -26,7 +29,7 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
           configDir,
           fileName: 'index.js',
           contents: `exports.decorateConfig = config => {
-            if (config.fontSize !== 26) return {...config, css: config.css + '.tabs_nav{}'};
+            if (config.fontSize !== 26) return {...config, colors: {}, css: config.css + '.tabs_nav{}'};
             if (process.env.TEST_DECORATOR === 'mutate') {
               config.css += '.header_headerRounded{}';
               throw new Error('mutated');
@@ -40,7 +43,7 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
           profile.seedFile({
             configDir: profile.velocettyConfigDir,
             fileName: 'config.json5',
-            contents: JSON.stringify({config: {css, fontSize, profiles}, plugins: [], localPlugins: ['theme']})
+            contents: JSON.stringify({config: {css, colors, fontSize, profiles}, plugins: [], localPlugins: ['theme']})
           });
         await save(14);
         await copyFile('test/e2e/css-warning-entry.mjs', 'dist/app/css-warning-entry.mjs');
@@ -72,6 +75,15 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
           const warnings = await app.evaluate(() => globalThis.cssWarnings);
           expect(warnings).toEqual(before);
           if (warnings.length > 0) expect(warnings[0]).toContain('.tab_tab');
+          const result = await app.evaluate(({app}) => {
+            const config = app.plugins.getDecoratedConfig('default');
+            return {colors: config.colors, css: config.css, notices: globalThis.pluginWarnings};
+          });
+          expect(result.colors).toMatchObject(colors);
+          expect(result.css).toBe(css + '.tabs_nav{}');
+          expect(result.notices).toEqual([
+            expect.stringContaining('Retired CSS selectors: .header_header, .tabs_nav.')
+          ]);
           const deliver = (name: string, mode = '') =>
             app.evaluate(
               ({app}, {name, mode}) => {

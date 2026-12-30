@@ -2130,12 +2130,12 @@ a timeout names the marker that never arrived. Existing markers include
 
 The renderer Content Security Policy in `app/index.html` sets
 `script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`
-and `form-action 'none'`. The sandboxed sixel decoder needs WebAssembly
-compilation. The keyword applies to WebAssembly throughout the document and
-does not enable JavaScript string evaluation. Keep `'unsafe-eval'` disabled.
-Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
-`on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
-CSS and plug-ins still rely on inline styles. The parsed HTML contract in
+and `form-action 'none'`. The sixel decoder needs WebAssembly compilation. The
+keyword applies to WebAssembly throughout the document and does not enable
+JavaScript string evaluation. Keep `'unsafe-eval'` disabled. Keep the
+initialization timer in `lib/index.tsx`. Avoid inline scripts, inline `on*`
+handlers and `javascript:` URLs. Base HTML, terminal rendering, custom CSS and
+plug-ins still rely on inline styles. The parsed HTML contract in
 `test/unit/renderer-csp-contract.test.ts` checks the policy and its position.
 
 `test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run

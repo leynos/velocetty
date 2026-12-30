@@ -132,6 +132,10 @@ test('a pending remote read warns once without interrupting loading and can retr
   const warn = (...fields: unknown[]) => warnings.push(fields);
   reportPluginCss(remote.read, warn);
   expect(warnings).toEqual([['Plug-in CSS findings unavailable. The next plug-in reload will retry.']]);
+  reportPluginCss(() => {
+    throw new Error('private');
+  }, warn);
+  expect(warnings.pop()).toEqual(['Plug-in CSS reader failed. The next plug-in reload will retry.']);
   remote.bind(() => ({theme: {css: ['legacy']}}));
   reportPluginCss(remote.read, warn);
   expect(warnings[1]).toEqual(['Warning: "theme" plugin uses some deprecated CSS classes (legacy).']);

@@ -18,18 +18,18 @@ leaves #68 open independently.
 
 Roadmap item `1.4.19` closes the security and compatibility loose ends left
 behind when Velocetty removed `styled-jsx` and its Babel bridge (roadmap items
-`1.4.16` to `1.4.18`). Two questions remain open.
+`1.4.16` to `1.4.18`). Two questions drove this work.
 
 The first concerns the renderer Content Security Policy (CSP). A CSP is a
 browser rule set, delivered here as a
 `<meta http-equiv="Content-Security-Policy">` tag in `app/index.html`, that
-tells Chromium which scripts and styles the page may run. The current policy is
-`script-src 'self' 'unsafe-inline'`. Project documentation
-(`docs/velocetty-hyper-codebase.md`) says `'unsafe-inline'` is "required for
-styled-jsx CSS-in-JS". `styled-jsx` is gone, so that justification is stale.
-This plan establishes what still needs `'unsafe-inline'`, removes it, and
-records every remaining blocker to a stricter policy with an owner and a review
-trigger.
+tells Chromium which scripts and styles the page may run. Before EP-M3, the
+policy was `script-src 'self' 'unsafe-inline'`. Project documentation
+attributed the exception to `styled-jsx`, although only two inline timing
+scripts still required it. EP-M3 moved both scripts into the renderer bundle.
+The policy now uses `script-src 'self' 'wasm-unsafe-eval'` to allow the sixel
+decoder to compile WebAssembly. Remaining blockers to a stricter policy have
+owners and review triggers.
 
 The second concerns custom CSS compatibility. Users write custom CSS in the
 `css` key of their configuration file (globally or per profile), and Hyper-era
@@ -425,7 +425,7 @@ Renderer styling uses CSS Modules. esbuild builds `lib/index.tsx` with loaders
 `dist/app/renderer/bundle.css`, which `app/index.html` links. esbuild's default
 naming produces `<file stem>_<local name>`, such as `tab_tabTab`.
 
-`app/index.html` contains, in order: a CSP meta tag
+Before EP-M3, `app/index.html` contained a CSP meta tag
 (`script-src 'self' 'unsafe-inline'`), an inline `<style>` with base resets,
 `<div id="mount">`, an inline script `start = performance.now();`, the
 stylesheet link, `renderer/bundle.js`, and an inline script logging

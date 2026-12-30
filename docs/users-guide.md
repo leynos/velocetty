@@ -290,7 +290,7 @@ plug-in changes.
 | Header          | No supported replacement yet.                                     |
 | Tab             | No supported replacement yet.                                     |
 | Tab strip       | No supported replacement yet.                                     |
-| Split pane      | Use the supported terminal hooks for pane styling.                |
+| Split pane      | No layout or divider hook. Style terminal contents only.          |
 | Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
 | Notification    | No supported replacement.                                         |
 | Application     | Scope application rules to `#hyper`.                              |
@@ -298,9 +298,9 @@ plug-in changes.
 ### Inline sixel images
 
 With `imageSupport` enabled (the default), programs can display sixel images in
-the terminal. The sandboxed renderer needs permission to compile WebAssembly
-for the image decoder. The policy grants this permission throughout the
-renderer document while keeping JavaScript string evaluation blocked.
+the terminal. The renderer’s Content Security Policy allows the image decoder
+to compile WebAssembly. That permission applies throughout the document.
+JavaScript string evaluation remains blocked.
 
 ### When your config file has a problem
 

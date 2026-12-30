@@ -1,5 +1,5 @@
-/** @file Exercise pending bell loads across renderer config deliveries. */
-import {expect, test} from 'bun:test';
+/** @file Verify the renderer bootstrap delivery contract and pending bell loads. */
+import {expect, expectTypeOf, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
@@ -8,6 +8,33 @@ import type {configOptions} from '@shared/types/config';
 import {loadConfig, reloadConfig} from '../../lib/actions/config';
 import {initializeRendererConfig} from '../../lib/bootstrap/renderer-bootstrap';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
+
+type Input = Parameters<typeof initializeRendererConfig>[0];
+type Plugins = Electron.App['plugins'];
+
+test('delivery requires a profile, actions and a dispatch-capable store', () => {
+  expectTypeOf<Plugins['deliverRendererConfig']>().toEqualTypeOf<(profile: string) => configOptions>();
+  expectTypeOf<Input>().toHaveProperty('actions');
+});
+
+// The compiler checks these calls without starting Electron.
+export function invalidDelivery(
+  plugins: Plugins,
+  raw: Omit<Plugins, 'deliverRendererConfig'>,
+  start: typeof initializeRendererConfig,
+  input: Input
+) {
+  // @ts-expect-error A numeric profile must never reach configuration lookup.
+  plugins.deliverRendererConfig(2);
+  // @ts-expect-error The raw plug-in module lacks the application-owned command.
+  const incomplete: Plugins = raw;
+  // @ts-expect-error A read-only store cannot receive the configuration.
+  start({...input, store: {getState: input.store.getState}});
+  const {config, store, getBase64FileData} = input;
+  // @ts-expect-error Without actions the renderer cannot load or reload.
+  start({config, store, getBase64FileData});
+  return incomplete;
+}
 
 type PendingAudio = ReturnType<typeof Promise.withResolvers<string | null>> & {url: string};
 type Dispatch = Readonly<{kind: 'load' | 'reload'; config: configOptions}>;
