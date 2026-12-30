@@ -216,8 +216,22 @@ export const validateAgainstSchema = (schema: JsonObject, value: unknown): Comma
   return walk.issues;
 };
 
-const schemaConstValue = (schema: JsonObject): JsonValue | undefined =>
-  Object.entries(schema).find(([key]) => key === 'const')?.[1];
+type ValidationLocation = Readonly<{instancePath: string; schemaPath: string; walk: Walk}>;
+
+const checkChoices = (schema: JsonObject, value: JsonValue, {instancePath, schemaPath, walk}: ValidationLocation) => {
+  const constValue = Object.hasOwn(schema, 'const') ? schema['const'] : undefined;
+  if (constValue !== undefined && !jsonEquals(constValue, value)) {
+    report(walk, 'const', instancePath, `${schemaPath}/const`, `should be equal to ${describe(constValue)}`);
+  }
+
+  const enumValues = asJsonList(schema['enum']);
+  if (enumValues.length > 0) {
+    const permitted = enumValues.some((candidate) => jsonEquals(candidate, value));
+    if (!permitted) {
+      report(walk, 'enum', instancePath, `${schemaPath}/enum`, 'should be equal to one of the allowed values');
+    }
+  }
+};
 
 const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, schemaPath: string, walk: Walk): void => {
   const types = has(schema, 'type') ? asStringList(schema['type']) : [];
@@ -230,18 +244,7 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
     }
   }
 
-  const constValue = schemaConstValue(schema);
-  if (constValue !== undefined && !jsonEquals(constValue, value)) {
-    report(walk, 'const', instancePath, `${schemaPath}/const`, `should be equal to ${describe(constValue)}`);
-  }
-
-  const enumValues = asJsonList(schema['enum']);
-  if (enumValues.length > 0) {
-    const permitted = enumValues.some((candidate) => jsonEquals(candidate, value));
-    if (!permitted) {
-      report(walk, 'enum', instancePath, `${schemaPath}/enum`, 'should be equal to one of the allowed values');
-    }
-  }
+  checkChoices(schema, value, {instancePath, schemaPath, walk});
 
   if (isString(value)) {
     // JSON Schema counts characters, not UTF-16 code units.

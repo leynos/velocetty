@@ -89,6 +89,27 @@ const activeTabUids = (store: TestStore): string[] =>
     .map((tab) => tab.uid);
 
 describe('tab strip', () => {
+  test('looks up active sessions by group ID without enumerating the session map', () => {
+    const state = withTwoTerminals().getState();
+    const activeSessions = new Proxy(state.termGroups.activeSessions, {
+      ownKeys() {
+        throw new Error('Tab selection must not scan every active session');
+      }
+    });
+    const tabs = selectTabStrip({...state, termGroups: {...state.termGroups, activeSessions}});
+    expect(tabs).toEqual(selectTabStrip(state));
+  });
+
+  test('a missing active session leaves the terminal tab untitled and idle', () => {
+    const state = withTwoTerminals().getState();
+    const activeSessions = state.termGroups.activeSessions.without(() => true);
+    const tabs = selectTabStrip({...state, termGroups: {...state.termGroups, activeSessions}});
+    expect(tabs.map(({title, hasActivity}) => [title, hasActivity])).toEqual([
+      ['', false],
+      ['', false]
+    ]);
+  });
+
   test('lists terminals then the settings tab, with one active tab', () => {
     const store = withTwoTerminals();
     store.dispatch(actions.openSettingsTab());

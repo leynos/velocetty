@@ -123,7 +123,14 @@ function computeKeyResizeTarget(
   return KEY_RESIZE_ACTIONS[key](isVertical, currentSize, pairTotal);
 }
 
-const keyResizeTarget = (key: string, isVertical: boolean, sizes: number[], index: number): number | null => {
+type KeyResizeInput = {
+  key: string;
+  isVertical: boolean;
+  sizes: number[];
+  index: number;
+};
+
+const keyResizeTarget = ({key, isVertical, sizes, index}: KeyResizeInput): number | null => {
   const leadingSize = sizes.at(index);
   const trailingSize = sizes.at(index + 1);
   if (leadingSize === undefined || trailingSize === undefined) return null;
@@ -267,12 +274,12 @@ const SplitPane = forwardRef(function SplitPane(props: SplitPaneProps, ref: Reac
   }, [onDragEnd]);
 
   const handleKeyResize = (event: React.KeyboardEvent<HTMLElement>, index: number) => {
-    const nextLeadingPaneSize = keyResizeTarget(
-      event.key,
-      propsRef.current.direction === 'vertical',
-      getSizes(),
+    const nextLeadingPaneSize = keyResizeTarget({
+      key: event.key,
+      isVertical: propsRef.current.direction === 'vertical',
+      sizes: getSizes(),
       index
-    );
+    });
 
     if (nextLeadingPaneSize === null) {
       return;
