@@ -38,9 +38,12 @@ function validColumn(x: number, columns: number) {
   return x >= 0 && x < columns;
 }
 
-function validRange(range: Range, columns: number) {
+function validRange(range: Range, {cols: columns, buffer}: SelectionTerminal) {
   if (!validColumn(range.start.x, columns)) return false;
-  if (range.end.x < 0 || range.end.x > columns) return false;
+  // A drag to the start of a continuation ends at the previous row's
+  // right edge. A hard break would include a newline that select() loses.
+  if (range.end.x === 0) return range.end.y > range.start.y && continuation(buffer.active, range.end.y);
+  if (!validColumn(range.end.x - 1, columns)) return false;
   return cellLength(range, columns) > 0;
 }
 
@@ -48,13 +51,20 @@ function continuation(buffer: Screen, row: number) {
   return buffer.getLine(row)?.isWrapped;
 }
 
+// A synchronous fit must not allocate a marker for every scrollback row.
+// Include the complete wrap chain in the same budget as the selection.
+const maxTrackedRows = 1024;
+
 // Anchor whole logical lines even when the selected cells cover only the
 // middle of a wrap chain. A missing prefix cannot establish the boundary.
 function enclosingRows(buffer: Screen, {start, end}: Range) {
   let first = start.y;
-  while (first > 0 && continuation(buffer, first)) first--;
+  const lower = Math.max(0, end.y - maxTrackedRows);
+  while (first > lower && continuation(buffer, first)) first--;
   let last = end.y;
-  while (last + 1 < buffer.length && continuation(buffer, last + 1)) last++;
+  const upper = Math.min(buffer.length - 1, first + maxTrackedRows);
+  while (last < upper && continuation(buffer, last + 1)) last++;
+  if (last - first >= maxTrackedRows) return;
   return {first, last};
 }
 
@@ -69,7 +79,9 @@ function selectedCells(line: Line, row: number, {range: {start, end}, columns}: 
 
 function readRows(buffer: Screen, range: Range) {
   if (range.start.y < 0 || range.end.y >= buffer.length) return;
-  const {first, last} = enclosingRows(buffer, range);
+  const bounds = enclosingRows(buffer, range);
+  if (!bounds) return;
+  const {first, last} = bounds;
   const rows = [];
   for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row);
@@ -119,15 +131,13 @@ function snapshot(term: SelectionTerminal, range: Range) {
 /** Example: capture(term) pins every physical row enclosing the selected cells. */
 export function capture(term: SelectionTerminal) {
   const range = term.getSelectionPosition();
-  if (!range || !validRange(range, term.cols)) return;
+  if (!range || !validRange(range, term)) return;
   const buffer = term.buffer.active;
   if (buffer.type !== 'normal') return;
-  // xterm's select(length) ends at the previous right edge. That is equivalent
-  // at a soft wrap, but loses the newline of a mouse selection at a hard break.
-  if (range.end.x === 0 && !continuation(buffer, range.end.y)) return;
-  const selected = term.getSelection();
   const record = snapshot(term, range);
-  if (!record || clipboardText(record.text) !== selected.replaceAll('\r\n', '\n')) return;
+  if (!record) return;
+  const selected = term.getSelection();
+  if (clipboardText(record.text) !== selected.replaceAll('\r\n', '\n')) return;
   return {buffer, range, selected, cols: term.cols, rows: term.rows, ...record};
 }
 
@@ -149,7 +159,7 @@ function matchingRows(saved: Saved, current: Saved['lines'], columns: number) {
 
 function sameRows(term: SelectionTerminal, saved: Saved, first: number) {
   const range = moveRange(saved.range, first - saved.first);
-  if (!validRange(range, term.cols)) return;
+  if (!validRange(range, term)) return;
   const current = snapshot(term, range);
   if (current?.first !== first || current.text !== saved.text) return;
   if (matchingRows(saved, current.lines, term.cols)) return range;

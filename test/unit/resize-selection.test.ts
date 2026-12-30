@@ -351,3 +351,47 @@ test('do not restore a reflowed record when its surrounding text changed', () =>
   });
   expect(f.calls).toEqual([]);
 });
+
+for (const wrapped of [false, true]) {
+  test(`oversized scrollback skips synchronous selection tracking (wrapped=${wrapped})`, () => {
+    const {term, buffer, range, resize, line} = fixture();
+    buffer.length = 100_000;
+    if (!wrapped) range.end.y = buffer.length - 1;
+    let reads = 0;
+    buffer.getLine = () => {
+      reads++;
+      return {...line, isWrapped: wrapped};
+    };
+    term.getSelection = () => {
+      throw new Error('must not materialize unbounded text');
+    };
+    term.registerMarker = () => {
+      throw new Error('must not allocate unbounded markers');
+    };
+    resizeWithSelection(term, resize);
+    expect(term.cols).toBe(61);
+    expect(reads).toBeLessThanOrEqual(1025);
+  });
+}
+
+for (const length of [1024, 1025]) {
+  test(`a selection inside a ${length}-row wrap chain respects the inclusive tracking limit`, () => {
+    const {term, buffer, line, selected} = fixture();
+    buffer.length = length;
+    buffer.getLine = (row) => ({...line, isWrapped: row !== 0});
+    let disposed = 0;
+    term.registerMarker = (offset) => ({
+      line: buffer.baseY + buffer.cursorY + offset,
+      disposed: false,
+      dispose: () => {
+        disposed++;
+      }
+    });
+    resizeWithSelection(term, () => {
+      term.rows++;
+      term.selection = '';
+    });
+    expect(term.selection).toBe(length === 1024 ? selected : '');
+    expect(disposed).toBe(length === 1024 ? length : 0);
+  });
+}

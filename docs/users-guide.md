@@ -315,8 +315,10 @@ viewport-relative rows and measured grid coordinates. See the
 The terminal scrollbar now follows the pane border colour while idle, hovered
 or dragged. A translucent cursor can appear darker against black in WebGL.
 Unclaimed Alt+arrow keys send modified cursor sequences to the shell. The
-renderer preserves a selection on resize only when it can verify that the same
-text is still present.
+renderer restores a cleared selection only when the original text and cells
+still match and the complete wrapped lines span at most 1,024 rows. Copy
+important text before resizing. See the
+[selection migration notes](migration-xterm-5.5.md#terminal-selections).
 
 ### Styled text at the earlier Canvas checkpoint
 
