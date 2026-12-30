@@ -348,6 +348,15 @@ e2eTest(
       const page = await app.firstWindow();
       await waitForRendererReady(page, 25_000);
       await assertNavigationDrops(app);
+      // Install after the deliberate drop probes. A leaked anchor click can feed
+      // the terminal even though the drop handler leaves the page URL intact.
+      const navigations = await app.evaluateHandle(({BrowserWindow}) => {
+        const urls: string[] = [];
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.on('will-navigate', (_event, url) => urls.push(url));
+        }
+        return urls;
+      });
       await recordExternalActions(app);
       const location = page.url();
       const windows = app.windows().length;
@@ -360,6 +369,7 @@ e2eTest(
       await waitForOpenCount(app, beforeKeyboard.length + 1);
       expect(await openedUrls(app)).toEqual([...beforeKeyboard, destination]);
       expect(page.url()).toBe(location);
+      expect(await navigations.jsonValue()).toEqual([]);
     } finally {
       await electron?.close();
       await environment.cleanup();
