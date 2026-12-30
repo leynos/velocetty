@@ -2524,7 +2524,7 @@ terminal’s counters. Reading creates no guard and resets no counters. Before
 the first default setup it returns `undefined`, including when image support
 has never been enabled. A registry mismatch counts as a disabled handler.
 
-If you pass a `createGuardState()` result to `loadImages()`, inspect
+When `loadImages()` receives a state from `createGuardState()`, inspect
 `state.metrics.snapshot()` directly. An explicit state neither installs nor
 replaces the terminal’s default guard. Both kinds of guard use unsigned
 counters that saturate at 4,294,967,295. The snapshot counts rejected rasters,
