@@ -132,7 +132,9 @@ async function checkSplitPaste(app: ElectronApplication, page: Page, record: str
   await app.evaluate(({Menu, BrowserWindow}) => {
     const item = Menu.getApplicationMenu()?.getMenuItemById('velocetty-edit-paste');
     if (!item) throw new Error('Paste menu is missing');
-    item.click(item, BrowserWindow.getAllWindows()[0], {});
+    const target = BrowserWindow.getAllWindows()[0];
+    // MenuItem.click takes the focused contents last, unlike a template callback.
+    item.click({}, target, target.webContents);
   });
   await expect.poll(() => split.evaluate((read) => read())).toEqual(['paste-once-42']);
   await app.evaluate(({clipboard}) => clipboard.writeText('first\nsecond'));
