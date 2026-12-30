@@ -30,6 +30,7 @@ async function waitUntil(predicate, message) {
 
 async function pasteIntoShell() {
   const pty = spawn('/bin/bash', ['--noprofile', '--norc'], {cols: 200, rows: 25, env: {...process.env, TERM: 'dumb'}});
+  const exited = new Promise((resolve) => pty.onExit(resolve));
   const session = {shell: '/bin/bash', pty, write: (text) => pty.write(text)};
   let output = '';
   pty.onData((text) => {
@@ -66,7 +67,9 @@ async function pasteIntoShell() {
     pty.write('\r');
     await waitUntil(() => output.includes(JSON.stringify(files)), 'PowerShell received different arguments');
   } finally {
+    // Native exit callbacks must finish before Electron tears down N-API.
     pty.kill();
+    await exited;
   }
 }
 
