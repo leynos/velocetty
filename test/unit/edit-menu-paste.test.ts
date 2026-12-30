@@ -56,3 +56,17 @@ test('Windows paste leaves other keys and composition alone', () => {
     handle({preventDefault: unexpected}, {...chord, ...change});
   }
 });
+
+for (const accelerator of ['Shift+Ctrl+V', 'Control+Shift+v', 'CmdOrCtrl+Shift+V', 'Shift+CommandOrControl+V']) {
+  test(`Windows resolves ${accelerator} to one paste handler`, () => {
+    const item = {...pasteMenuItem(accelerator, 'win32'), enabled: true};
+    expect(item.registerAccelerator).toBe(false);
+    const actions: string[] = [];
+    const handle = windowsPasteHandler(
+      () => item,
+      () => actions.push('paste')
+    );
+    handle({preventDefault: () => actions.push('cancel')}, chord);
+    expect(actions).toEqual(['cancel', 'paste']);
+  });
+}
