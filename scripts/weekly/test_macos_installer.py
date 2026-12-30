@@ -129,6 +129,11 @@ class MacInstallerTests(unittest.TestCase):
                     self.assertEqual(
                         mac.read_back_version(version_tag, CPU, ports), expected
                     )
+            with (
+                patch("macos_installer.architecture", return_value="aarch64"),
+                self.assertRaisesRegex(ValueError, "Wrong installed CPU"),
+            ):
+                mac.read_back_version(TAG, CPU, ports)
             info.write_bytes(
                 plistlib.dumps(
                     {

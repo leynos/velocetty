@@ -17,10 +17,16 @@ def require_file(
     Example: ``require_file(binary, os.X_OK)`` checks a launcher.
     """
     metadata = reader.metadata(path)
-    if metadata is None or not metadata.is_file:
+    if metadata is None or not metadata.is_regular_file:
         raise ValueError(f"Missing or inaccessible Linux file: {path}")
     if not reader.is_accessible(path, permission):
         raise ValueError(f"Missing or inaccessible Linux file: {path}")
+
+
+def require_native_helpers(files: list[Path], reader: ArtifactReader) -> None:
+    """Check that the Node modules and Bun are readable package files."""
+    for binary in files:
+        require_file(binary, os.R_OK, reader)
 
 
 def verify_launcher(
@@ -79,6 +85,9 @@ def require_linux_sandbox(
     ``require_linux_sandbox(root)`` returns Chromium's sandbox binary.
     """
     helpers = sorted(reader.entries(root, "chrome-sandbox"), key=str)
-    if len(helpers) != 1 or not has_native_header(helpers[0], "linux", reader):
+    if len(helpers) != 1:
+        raise ValueError("Missing or invalid packaged Chromium sandbox helper")
+    require_file(helpers[0], os.R_OK, reader)
+    if not has_native_header(helpers[0], "linux", reader):
         raise ValueError("Missing or invalid packaged Chromium sandbox helper")
     return helpers[0]

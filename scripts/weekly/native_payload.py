@@ -45,6 +45,11 @@ def check_architectures(
             raise ValueError(f"Wrong architecture in {path}")
 
 
+def _scan_candidate(metadata: ArtifactMetadata, system: str) -> bool:
+    # The Linux bundle ships real files. A macOS framework can contain links.
+    return metadata.is_regular_file if system == "linux" else metadata.is_file
+
+
 def native_payloads(
     root: Path,
     system: str,
@@ -72,7 +77,7 @@ def native_payloads(
             path
             for path in reader.entries(root, "*")
             if (metadata := reader.metadata(path)) is not None
-            and metadata.is_file
+            and _scan_candidate(metadata, system)
             and "prebuilds" not in path.parts
             and has_native_header(path, system, reader)
         ),
@@ -213,7 +218,10 @@ def required_node_binaries(
         and bool(helpers),
         "Incomplete native payload",
     )
-    return [*modules, *helpers]
+    required = [*modules, *helpers]
+    if system == "linux":
+        linux_payload.require_native_helpers(required, reader)
+    return required
 
 
 def resolve_runtime(check: PayloadCheck, payloads: list[Path]) -> Path:

@@ -77,6 +77,10 @@ class TrialPolicyTests(unittest.TestCase):
     def test_workstation_is_not_a_trial_host(self) -> None:
         hosted_runner_policy("linux", runner_facts(HOSTED, "Linux", 1000))
         for key in (
+            "CI",
+            "GITHUB_RUN_ID",
+            "GITHUB_WORKSPACE",
+            "RUNNER_TEMP",
             "GITHUB_ACTIONS",
             "WEEKLY_RUNNER_ENVIRONMENT",
             "RUNNER_OS",
@@ -86,6 +90,12 @@ class TrialPolicyTests(unittest.TestCase):
                 hosted_runner_policy(
                     "linux", runner_facts({**HOSTED, key: ""}, "Linux", 1000)
                 )
+        for uid in (0, None):
+            with (
+                self.subTest(uid=uid),
+                self.assertRaisesRegex(ValueError, "ordinary user"),
+            ):
+                hosted_runner_policy("linux", runner_facts(HOSTED, "Linux", uid))
         with self.assertRaises(ValueError):
             hosted_runner_policy("macos", runner_facts(HOSTED, "Linux", 501))
 

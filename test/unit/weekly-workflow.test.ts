@@ -17,14 +17,25 @@ const writer = z.object({
 const target = z.object({system: z.string(), cpu: z.string()});
 const matrix = z.object({include: z.array(target)});
 const packageJob = z.object({'timeout-minutes': z.number().optional(), strategy: z.object({matrix}), steps});
+const filters = z.object({paths: z.array(z.string())});
 const schema = z.object({
+  on: z.object({pull_request: filters}),
   concurrency: z.object({
-    group: z.literal("weekly-${{ github.event.pull_request.number || 'publication' }}"),
+    group: z.literal(`weekly-\${{ github.event.pull_request.number || 'publication' }}`),
     'cancel-in-progress': z.literal(false)
   }),
   jobs: z.object({package: packageJob, publish: writer, retention: writer, verify: z.object({needs, steps})})
 });
-const {package: packageStep, publish, retention, verify} = schema.parse(Bun.YAML.parse(workflow)).jobs;
+const parsed = schema.parse(Bun.YAML.parse(workflow));
+const {package: packageStep, publish, retention, verify} = parsed.jobs;
+
+test('the weekly lane follows changes to the Linux driver and its planning modules', () => {
+  expect(parsed.on.pull_request.paths).toEqual(
+    expect.arrayContaining(['bin/package-linux.ts', 'bin/package-linux/**'])
+  );
+});
+
+const formats = (body: string) => [...body.matchAll(/--win ([^"\n]+)/g)].map((match) => match[1].trim());
 
 test('the package matrix keeps Windows ARM64 portable while deferring its MSI', () => {
   expect(packageStep.strategy.matrix.include).toHaveLength(6);
@@ -39,9 +50,12 @@ test('the package matrix keeps Windows ARM64 portable while deferring its MSI', 
   const build = packageStep.steps.find(
     (step) => step.name === 'Build two consecutive target packages from this revision'
   )?.run;
-  expect(build).toContain('if [[ $CPU == aarch64 ]]');
-  expect(build).toContain('--win zip');
-  expect(build).toContain('--win msi zip');
+  if (!build) throw new Error('Missing weekly package commands');
+  const branches = [...build.matchAll(/windows\)\s+if \[\[ \$CPU == aarch64 \]\]; then([\s\S]*?)else([\s\S]*?)fi ;;/g)];
+  expect(branches.map(([, arm, x64]) => ({arm: formats(arm), x64: formats(x64)}))).toEqual([
+    {arm: ['zip'], x64: ['msi']},
+    {arm: ['zip'], x64: ['msi zip']}
+  ]);
 });
 
 test('only a verified weekly outside a pull request can publish with explicit opt-in', () => {

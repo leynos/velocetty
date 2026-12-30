@@ -13,12 +13,14 @@ class Reporting(unittest.TestCase):
     def test_report_mirrors_status_to_stderr_and_optional_summary(self) -> None:
         with TemporaryDirectory() as folder:
             summary = Path(folder) / "summary.md"
+            summary.write_text("Earlier step\n", encoding="utf-8")
             output = io.StringIO()
             with redirect_stderr(output):
                 report("weekly published", summary)
             self.assertEqual(output.getvalue(), "weekly published\n")
             self.assertEqual(
-                summary.read_text(encoding="utf-8"), "    weekly published\n"
+                summary.read_text(encoding="utf-8"),
+                "Earlier step\n    weekly published\n",
             )
 
     def test_report_writes_stderr_when_summary_is_absent(self) -> None:

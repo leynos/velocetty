@@ -16,6 +16,11 @@ class ArtifactMetadata:
     is_symlink: bool
     size: int
 
+    @property
+    def is_regular_file(self) -> bool:
+        """Exclude links even when their targets are regular files."""
+        return self.is_file and not self.is_symlink
+
 
 class ArtifactReader(Protocol):
     """Read package entries and content without exposing filesystem calls."""

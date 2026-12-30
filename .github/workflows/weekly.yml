@@ -7,7 +7,8 @@ on:
       - 'test/e2e/weekly-smoke.ts'
       - 'test/e2e/weekly-smoke-proof.ts'
       - 'test/e2e/weekly-smoke-windows.ts'
-      - 'bin/package-linux/weekly-version.ts'
+      - 'bin/package-linux.ts'
+      - 'bin/package-linux/**'
   schedule:
     - cron: '30 4 * * 1'
   workflow_dispatch:

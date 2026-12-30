@@ -29,6 +29,9 @@ const run = (cwd: string, arch: string, body: string) =>
     env: {...process.env, RUNNER_ARCH: arch.toUpperCase(), GITHUB_ENV: 'snapshot.env'}
   }).status;
 
+const probe = (name: 'node' | 'bun', value: string) =>
+  `${name}() { [[ $# == 2 && $1 == -p && $2 == process.arch ]] || return 2; echo ${value}; }`;
+
 for (const [arch, foreign, bundle] of [
   ['arm64', 'x64', 'win-arm64-unpacked'],
   ['x64', 'arm64', 'win-unpacked']
@@ -36,7 +39,7 @@ for (const [arch, foreign, bundle] of [
   shellTest(`Windows ${arch} requires both native runtimes`, () => {
     const verify = script('Verify native Windows runtimes');
     const check = (node: string, bun: string) =>
-      run(process.cwd(), arch, `node() { echo ${node}; }\nbun() { echo ${bun}; }\n${verify}`);
+      run(process.cwd(), arch, [probe('node', node), probe('bun', bun), verify].join('\n'));
     expect(check(arch, arch)).toBe(0);
     expect(check(arch, foreign)).toBe(1);
     expect(check(foreign, arch)).toBe(1);

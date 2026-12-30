@@ -19,7 +19,8 @@ jobs produce nine packages. Each runner verifies the architecture of Electron,
 bundled Bun and every built native Node module, including the PTY. It checks
 both V8 snapshot blobs before launching the application and running a shell
 command through its PTY. The check ignores inactive vendor prebuilds for other
-platforms.
+platforms. The required Linux runtime, launcher, helper files and native Node
+modules must be regular files. Symbolic links cannot supply those entries.
 
 Each job generates only the host snapshot. Intel Macs cannot run the Arm64
 snapshot generator. Linux and Windows on Arm instead install the host Electron
@@ -154,7 +155,8 @@ created draft, verified upload and published release. The final check compares
 the exact Git ref with the build commit. A longer tag sharing the same prefix
 does not count. A successful listing without the exact ref confirms a missing
 tag. A different target means the tag moved. An API failure, timeout or
-malformed response leaves the target unknown.
+malformed response leaves the target unknown. A failed status notification
+cannot bypass the final tag check or the recovery attempt.
 
 All three outcomes fail publication and block automatic pruning. For a release
 published by this attempt, the job reads the release again. If the release ID,

@@ -360,15 +360,21 @@ def publish(
         if not existing.published:
             _publish_draft(api, existing, upload, context)
         current = _verify_publication(api, existing, upload, context)
-        if not existing.published and current.published:
-            recovery_candidate = current
-            report_transition(
-                context.notify, PublicationState.RELEASE_PUBLISHED, current
-            )
-        require_tag_target(api, current, context)
+        # A summary write can fail after the release becomes public. The
+        # final tag check and any recovery take priority over notifications.
+        try:
+            if not existing.published and current.published:
+                recovery_candidate = current
+                report_transition(
+                    context.notify, PublicationState.RELEASE_PUBLISHED, current
+                )
+        finally:
+            require_tag_target(api, current, context)
     except (MovedTagError, MissingTagError, TagLookupUnavailable) as error:
-        report_transition(context.notify, tag_failure_state(error), current)
-        restored = restore_published_release(api, recovery_candidate)
+        try:
+            report_transition(context.notify, tag_failure_state(error), current)
+        finally:
+            restored = restore_published_release(api, recovery_candidate)
         if restored is not None:
             report_transition(context.notify, PublicationState.DRAFT_RESTORED, restored)
         raise

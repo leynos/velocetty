@@ -60,7 +60,7 @@ class Snapshots(unittest.TestCase):
         self, binary: Path, context: NativeContext, source: Path, installed: Path
     ) -> None:
         original = source.read_bytes()
-        installed.write_bytes(b"other runtime")
+        installed.write_bytes(bytes([original[0] ^ 1]) + original[1:])
         with self.assertRaisesRegex(ValueError, "snapshot"):
             verify_snapshots(binary, context)
         installed.unlink()

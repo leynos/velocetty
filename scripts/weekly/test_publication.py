@@ -107,6 +107,50 @@ class Publication(unittest.TestCase):
         self.assertEqual(stderr.getvalue().splitlines(), expected)
         self.assertEqual(summary_lines, [f"    {line}" for line in expected])
 
+    def test_summary_failure_cannot_skip_tag_recovery(self) -> None:
+        cases = (
+            (
+                publish.PublicationState.RELEASE_PUBLISHED,
+                ValueError,
+                "Moved weekly tag",
+            ),
+            (
+                publish.PublicationState.MOVED_TAG_REFUSED,
+                OSError,
+                "summary unavailable",
+            ),
+        )
+        for state, error, message in cases:
+            with self.subTest(state=state):
+                self.check_failed_summary(state, error, message)
+
+    def check_failed_summary(
+        self, state: publish.PublicationState, error: type[Exception], reason: str
+    ) -> None:
+        api = FakeReleases([])
+        publish_original = api.publish
+        failures = []
+
+        def move_on_publish(tag: str) -> None:
+            publish_original(tag)
+            api.moved.add(tag)
+
+        def fail_at_transition(message: str) -> None:
+            if state.value in message:
+                failures.append(message)
+                raise OSError("summary unavailable")
+
+        self.enterContext(patch.object(api, "publish", move_on_publish))
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            downloads(root)
+            context = publish.PublicationContext(BUILD, fail_at_transition)
+            with self.assertRaisesRegex(error, reason):
+                publish.publish(api, upload_set(root, TAG, SHA), TAG, context)
+        self.assertEqual(len(failures), 1)
+        self.assertFalse(api.items[0].published)
+        self.assertEqual(api.changes[-1], ("restore-draft", api.items[0].identity))
+
     def test_tag_move_does_not_restore_a_replacement_release(self) -> None:
         api = FakeReleases([])
         publish_original = api.publish
