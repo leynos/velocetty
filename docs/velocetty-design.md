@@ -184,6 +184,8 @@ The current system can be summarized as:
 - Main process (`app/`): window lifecycle, config loading and watching, plugin
 
 &nbsp; loading, session manager using node-pty, menus, and updates.[^techspec]
+`app/ui/window-sessions.ts` binds each window's session RPC events to its
+session registry and passes input to `app/ui/session-input.ts`.
 
 - Renderer (`lib/`): React UI components, Redux store/reducers/actions, xterm.js
 
@@ -213,6 +215,15 @@ panes), but replaces the ad-hoc “decoration everywhere” plugin model with
 explicit extension points.
 
 
+
+### Dropped file paths
+
+The renderer selects the active session. The main process resolves its shell
+immediately before writing a dropped path. Unknown shell syntax and ambiguous
+expansion make a literal argument unreliable, so the handler refuses the drop
+and records a bounded reason. The
+[session input contract](developers-guide.md#dropped-paths-and-session-input)
+covers platform limits and tests.
 
 ## Proposed target architecture
 

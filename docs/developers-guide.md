@@ -857,6 +857,9 @@ The dispatcher reaches every surface that runs a command:
   newWindow(options_, cfg, execCommand, markerSink, outputDependencies, fn?, profileName)
   ```
 
+- `registerWindowSessions` in `app/ui/window-sessions.ts` receives its ports
+  from `newWindow`. It owns the per-window `new`, `exit`, `resize`, `data` and
+  `info renderer` events.
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
 - `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
@@ -1150,6 +1153,62 @@ rules when changing context-loss handling and renderer instrumentation:
   the same change to avoid docs/runtime drift.
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
+
+## Dropped paths and session input
+
+In `app/ui/window.ts`, `newWindow` calls `registerWindowSessions` from
+`app/ui/window-sessions.ts`. This registers `createSessionInputHandler` from
+`app/ui/session-input.ts` for the renderer's `data` event and supplies the
+platform, Linux foreground reader, clock, latency recorder and refusal
+reporter. Ordinary input passes through unchanged. For `escaped: true`,
+`insertDroppedPath` calls `lookupForeground` in
+`app/utils/foreground-shell.ts`. It returns a shell target or an explicit
+failure reason. `literalResult` in `app/utils/shell-quoting.ts` returns either
+literal text or a refusal with a bounded reason and shell name.
+`insertDroppedPath` reports a refusal or writes the literal once.
+
+`app/ui/window-session-ports.ts` supplies the PTY factory, plug-in decorators,
+host directory readers, clock and diagnostics. `app/ui/session-options.ts`
+validates the renderer request before decoration. The window registers only the
+decorated session ID and uses it for output, renderer events and exit cleanup.
+A duplicate ID triggers a notification before PTY creation, leaving the live
+session intact. Run `bun test test/unit/window-sessions.test.ts` to exercise
+the registry through an in-memory RPC adapter.
+
+On Linux, `app/utils/linux-foreground.ts` reads the PTY leader's foreground
+group from field eight of its procfs stat record. A missing group or unreadable
+executable prevents insertion. All platforms require a live PTY.
+
+On macOS, `pty.process` reports the foreground group leader. An unknown leader
+or failed lookup prevents insertion. Even a recognized leader can have a child
+reading input in the same group. The adapter therefore selects
+`unverifiedForeground`, the same restricted target used on Windows because
+ConPTY cannot identify the reader. Both platforms accept ordinary paths in
+double quotes. Expansion syntax, double quotes and trailing or consecutive
+backslashes prevent insertion, including UNC paths. Broader support is tracked
+in [issue #511](https://github.com/leynos/velocetty/issues/511).
+
+Other Unix hosts use `pty.process` directly. When a specific shell is selected,
+`literalResult` applies these rules.
+
+- sh, bash, zsh, dash, ksh and ash receive `O'Brien` as `'O'\''Brien'`.
+- powershell and pwsh receive `O'Brien` as `'O''Brien'`. U+2018 through
+  U+201B also double inside the literal.
+- cmd.exe receives `two words` as `"two words"`. Double quotes, exclamation
+  marks and percent signs are refused to avoid ambiguous expansion.
+
+All shells refuse Unicode control characters. Missing PTYs, failed process
+lookups and unknown shells also prevent a write. The main process logs a fixed
+reason and an allowlisted shell name or `unknown`. A refusal contributes no
+input-to-write latency sample. Never include path or process details.
+
+With Linux, Bash, pwsh and the Electron ABI build of node-pty installed, run
+`bun run build` to emit the session adapter. Then run
+`RUN_E2E=1 bun test test/e2e/dropped-path.e2e.test.ts`. The fast lane discovers
+the test automatically. It runs the renderer action with a transport double and
+sends its messages through the window data handler to real PowerShell nested in
+a Bash PTY. This checks the session boundary without requiring a desktop drag
+gesture.
 
 ## Terminal output during hide and restore
 

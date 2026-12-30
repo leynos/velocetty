@@ -275,6 +275,49 @@ quoting, and line endings elsewhere in the file are preserved.
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
 
+## Dropping a file into a session
+
+Drop a file at a shell prompt to insert its path as one quoted argument.
+Velocetty does not press Enter. Check the command before submitting it.
+
+Drop only at the start of a new argument, for example after typing `cat`
+followed by a space. A second drop needs its own separating space. Velocetty
+declines drops in a partial word. Quotes, cursor movement, history recall and
+other complex edits make the position uncertain. At a shell prompt, cancel the
+edit with Ctrl+C before trying again. Velocetty tracks simple input boundaries
+without retaining typed input. It cannot inspect the shell’s private line
+editor, so check the prompt before dropping.
+
+On Unix hosts other than macOS, Velocetty quotes the path for the foreground
+shell. On Linux it declines the drop if the group leader has a child in the
+same process group or the foreground changes during inspection.
+
+- In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
+  Embedded apostrophes use the shell's escaped apostrophe syntax.
+- In PowerShell (powershell or pwsh), straight and typographic single quotes
+  are doubled inside single quotes.
+- In cmd.exe, the path uses double quotes. Double quotes, exclamation marks
+  and percent signs prevent insertion.
+
+On macOS, the foreground group leader must be a recognized shell. A nested
+shell may still be reading input. Windows also cannot reliably identify the
+reader. Both platforms use the same restricted quoting rules regardless of the
+configured shell. The fallback accepts only non-empty paths made from Unicode
+letters, combining marks, numbers, U+0020 spaces, underscores, full stops,
+colons, forward slashes, single backslashes, straight or typographic
+apostrophes, parentheses and hyphens. Ordinary paths such as
+`C:\Work files\O'Brien.txt` use double quotes. A trailing backslash or two
+consecutive backslashes prevent insertion. This includes UNC paths such as
+`\\server\share\report.txt`. Other punctuation, including commas and plus
+signs, prevents insertion. Expansion characters such as dollar signs,
+backticks, percent signs and exclamation marks also prevent insertion, even in
+PowerShell.
+
+If Velocetty refuses a drop, nothing appears and no notification opens. Control
+characters always prevent insertion. On Unix, an unavailable or unsupported
+foreground shell also prevents insertion. Type the path using the syntax of the
+current prompt. See the [migration note](migration-dropped-paths.md).
+
 ## Returning to a busy terminal
 
 After a tab switch, a visit to Settings or a window restore, Velocetty shows
