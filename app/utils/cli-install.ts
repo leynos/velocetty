@@ -8,7 +8,7 @@ import {clipboard, dialog} from 'electron';
 import {mkdirpSync} from 'fs-extra';
 import * as Registry from 'native-reg';
 import type {ValueType} from 'native-reg';
-import sudoPrompt from 'sudo-prompt';
+import {cliLinkCommand, installLinuxLink, installMacLink} from './cli-link-command';
 import {errorCode} from './error-code';
 import {isString} from './runtime-guards';
 
@@ -17,10 +17,6 @@ import notify from '../notify';
 
 const readLink = promisify(readlink);
 const symLink = promisify(symlink);
-const sudoExec = promisify(sudoPrompt.exec);
-
-/** The `ln` invocation the elevated fallback runs, without its `sudo` prefix. */
-const lnCommand = `ln -sf "${cliScriptPath}" "${cliLinkPath}"`;
 
 /**
  * Reports whether the command-line link already points at this CLI script.
@@ -58,6 +54,24 @@ const describeSymlinkError = (caughtError: unknown): string => {
   return `Symlink creation failed: ${detail}${errorMessage ? ` (${errorMessage})` : ''}`;
 };
 
+const confirmElevatedRetry = async (): Promise<boolean> => {
+  const command = `sudo ${cliLinkCommand(cliScriptPath, cliLinkPath)}`;
+  // Terminal line discipline handles control characters before POSIX quoting.
+  const canCopy = !/\p{Cc}/u.test(command);
+  const result = await dialog.showMessageBox({
+    message: 'Adding the CLI to PATH requires elevated privileges.',
+    detail: canCopy
+      ? `Alternatively, run:\n${command}`
+      : 'Copy Command is unavailable because an installation path contains a control character.',
+    type: 'info',
+    buttons: canCopy ? ['OK', 'Copy Command', 'Cancel'] : ['OK', 'Cancel']
+  });
+  if (canCopy && result.response === 1) {
+    await clipboard.writeText(command);
+  }
+  return result.response === 0;
+};
+
 /**
  * Offers the user an elevated retry for a symlink that needs root.
  *
@@ -65,23 +79,12 @@ const describeSymlinkError = (caughtError: unknown): string => {
  * failure is explained by sudo when it ran and failed, and left to the caller
  * when the user declined or cancelled.
  */
-const runSudoSymlink = async (): Promise<string | null> => {
-  const result = await dialog.showMessageBox({
-    message: `You need to grant elevated privileges to add Hyper CLI to PATH
-Or you can run
-sudo ${lnCommand}`,
-    type: 'info',
-    buttons: ['OK', 'Copy Command', 'Cancel']
-  });
-  if (result.response === 1) {
-    await clipboard.writeText(`sudo ${lnCommand}`);
-    return null;
-  }
-  if (result.response !== 0) {
-    return null;
-  }
+const runSudoSymlink = async (): Promise<string | null | undefined> => {
+  if (!(await confirmElevatedRetry())) return undefined;
   try {
-    await sudoExec(lnCommand, {name: 'Hyper'});
+    await (process.platform === 'linux'
+      ? installLinuxLink(cliScriptPath, cliLinkPath)
+      : installMacLink(cliScriptPath, cliLinkPath));
     return null;
   } catch (error) {
     const sudoError = Array.isArray(error) ? error[0] : error;
@@ -100,7 +103,8 @@ const resolveSymlinkFailure = async (caughtError: unknown, silent: boolean): Pro
   if (errorCode(caughtError) !== 'EACCES' || silent) {
     return describeSymlinkError(caughtError);
   }
-  return (await runSudoSymlink()) ?? describeSymlinkError(caughtError);
+  const retry = await runSudoSymlink();
+  return retry === undefined ? describeSymlinkError(caughtError) : retry;
 };
 
 /** Creates the directory the CLI link lives in, when it is missing. */

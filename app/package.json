@@ -37,7 +37,6 @@
     "redux-thunk": "3.1.0",
     "semver": "7.8.6",
     "shell-env": "3.0.1",
-    "sudo-prompt": "^9.2.1",
     "uuid": "14.0.3",
     "zod": "^4.6.7"
   },
