@@ -77,6 +77,22 @@ async function measure(page: Page) {
   });
 }
 
+/** Check the centre of each title before applying the privacy masks. */
+async function assertUncoveredTitles(page: Page) {
+  const visible = await page.locator('header li span[title]').evaluateAll((labels) =>
+    labels.map((label) => {
+      const {x, y, width, height} = label.getBoundingClientRect();
+      const target = document.elementFromPoint(x + width / 2, y + height / 2);
+      if (!label.contains(target)) return false;
+      for (let node: Element | null = label; node; node = node.parentElement) {
+        if (getComputedStyle(node).maskImage !== 'none') return false;
+      }
+      return true;
+    })
+  );
+  expect(visible).toEqual([true, true]);
+}
+
 /** Retain only the app header; mask shell-derived titles before encoding PNG. */
 async function capture(page: Page, app: ElectronApplication, state: WindowState | 'failed'): Promise<Observation> {
   const window = await app.browserWindow(page);
@@ -85,6 +101,7 @@ async function capture(page: Page, app: ElectronApplication, state: WindowState 
     window.evaluate((browserWindow) => browserWindow.isFullScreen()),
     measure(page)
   ]);
+  if (state !== 'failed') await assertUncoveredTitles(page);
   const chromeBottom = Math.max(
     geometry.header.y + geometry.header.height,
     ...geometry.tabs.map(({y, height}) => y + height)
