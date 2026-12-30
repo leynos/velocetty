@@ -2436,3 +2436,16 @@ return value;
 
 This is why the deep E2E lane runs the packaged app: it is the only gate that
 executes the emitted JavaScript.
+
+## Reordering terminal tabs
+
+The vertical tab rail calls `reorderRootTab(sourceUid, targetUid, position)`
+for both pointer drops and keyboard moves. The host handles
+`TERM_GROUP_REORDER` by moving the source immediately before or after the
+target in the root order. Pass stable root identifiers. Missing roots, nested
+panes and moves relative to the same tab leave the order unchanged. Settings
+stays outside the terminal order.
+
+Reordering preserves the active session, split trees and mounted terminals.
+Cancelling a drag or removing its source or target must leave the remaining
+tabs in their existing order.

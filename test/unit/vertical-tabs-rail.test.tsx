@@ -12,12 +12,15 @@ import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
 import {waitFor} from '../testUtils/wait-for';
 
 let cleanupHappyDom: (() => void) | null = null;
+const railElement = React.createRef<HTMLElement>();
+const rowClicked = mock(() => {});
+let badgeText = '!';
 let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
-const onChange = mock((_uid: string) => {});
-const onClose = mock((_uid: string) => {});
-const onMoveTab = mock((_source: string, _target: string, _position: 'before' | 'after') => {});
-const openNewTab = mock((_profile: string) => {});
+const onChange = mock<TabsProps['onChange']>(() => {});
+const onClose = mock<TabsProps['onClose']>(() => {});
+const onMoveTab = mock<React.ComponentProps<typeof Rail>['onMoveTab']>(() => {});
+const openNewTab = mock<TabsProps['openNewTab']>(() => {});
 const unsubscribe = mock(() => {
   decorationListener = null;
 });
@@ -44,6 +47,8 @@ const propsFor = (tabs: ITab[]): TabsProps => ({
 
 beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
+  badgeText = '!';
+  rowClicked.mockClear();
   onChange.mockClear();
   onClose.mockClear();
   onMoveTab.mockClear();
@@ -53,7 +58,13 @@ beforeEach(async () => {
   registerPluginsModuleMocks({
     getTabProps: (source, _parent, props) => ({
       ...props,
-      tabDecoration: {badges: [{text: '!', tooltip: 'Alert'}]},
+      onClick: rowClicked,
+      tabDecoration: {
+        badges: [
+          {text: badgeText, icon: 'fallback', tooltip: 'Alert'},
+          {icon: '★', tooltip: 'Pinned'}
+        ]
+      },
       tabIndex: source.tabIndex
     }),
     subscribeTabDecorationUpdates: (listener) => {
@@ -85,7 +96,7 @@ const mount = async (tabs: ITab[]) => {
   const root = createRoot(container);
   const render = async (nextTabs: ITab[]) => {
     await act(async () => {
-      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} onMoveTab={onMoveTab} />));
+      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} onMoveTab={onMoveTab} ref={railElement} />));
       await waitFor(0);
     });
   };
@@ -143,6 +154,7 @@ test('selects by uid, closes by middle click, and navigates by arrow key', async
     if (!close) throw new Error('Close tab control missing');
     await dispatch(close, new globalThis.window.MouseEvent('click', {bubbles: true}));
     expect(onClose).toHaveBeenCalledTimes(2);
+    expect(rowClicked).toHaveBeenCalledTimes(1);
   } finally {
     await view.unmount();
   }
@@ -152,11 +164,14 @@ test('refreshes decorations and releases its listener on disable', async () => {
   const view = await mount([tab('a', 'A', true)]);
   try {
     expect(decorationListener).toEqual(expect.any(Function));
+    expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('!');
+    expect(view.container.querySelector('[title="Pinned"]')?.textContent).toBe('★');
+    badgeText = 'updated';
     await act(async () => {
       decorationListener?.();
       await waitFor(0);
     });
-    expect(view.container.querySelectorAll('[title="Alert"]')).toHaveLength(1);
+    expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('updated');
   } finally {
     await view.unmount();
   }
@@ -228,6 +243,146 @@ test('a pending scroll is never used as cleanup on tab switch or rail removal', 
     await view.render([tab('a', 'First'), tab('b', 'Second', true)]);
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(scroll).toHaveBeenLastCalledWith({block: 'nearest'});
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('arrow navigation stays on the remaining tab after its neighbours are removed', async () => {
+  const survivor = tab('b', 'B', true);
+  const view = await mount([tab('a', 'A'), survivor, tab('c', 'C')]);
+  try {
+    const button = view.container.querySelector<HTMLButtonElement>('button[title="B"]');
+    if (!button) throw new Error('Expected the active rail button');
+    button.focus();
+    await view.render([survivor]);
+    for (const key of ['ArrowUp', 'ArrowDown', 'Enter']) {
+      const event = new globalThis.window.KeyboardEvent('keydown', {bubbles: true, cancelable: true, key});
+      await dispatch(button, event);
+      expect(event.defaultPrevented).toBe(key !== 'Enter');
+      expect(document.activeElement === button).toBe(true);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('successive Down presses move keyboard focus with the selection', async () => {
+  const view = await mount([tab('a', 'A', true), tab('b', 'B', false), tab('c', 'C', false)]);
+  try {
+    const buttons = view.container.querySelectorAll<HTMLButtonElement>('li > button:first-child');
+    buttons[0].focus();
+    for (const index of [1, 2]) {
+      await dispatch(
+        buttons[index - 1],
+        new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowDown'})
+      );
+      expect(document.activeElement === buttons[index]).toBe(true);
+    }
+    await dispatch(buttons[2], new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowUp'}));
+    expect(document.activeElement === buttons[1]).toBe(true);
+    expect(onChange.mock.calls).toEqual([['b'], ['c'], ['b']]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+for (const kind of ['mouse', 'touch', 'escape'] as const) {
+  test(`${kind} cancellation preserves the next keyboard activation`, async () => {
+    const view = await mount([tab('a', 'A', true), tab('b', 'B')]);
+    try {
+      const button = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="b"]');
+      if (!button) throw new Error('Missing second row');
+      const capture = mock(() => {});
+      button.setPointerCapture = capture;
+      button.hasPointerCapture = () => false;
+      const pointer = (type: string, clientY: number) =>
+        new globalThis.window.PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          pointerType: kind === 'escape' ? 'mouse' : kind,
+          isPrimary: true,
+          button: 0,
+          clientY
+        });
+      await dispatch(button, pointer('pointerdown', 10));
+      await dispatch(button, pointer('pointermove', 30));
+      expect(capture).toHaveBeenCalledTimes(kind === 'touch' ? 0 : 1);
+      const row = button.closest('li');
+      expect(row?.hasAttribute('data-rail-dragging')).toBe(kind !== 'touch');
+      if (kind === 'escape') {
+        await dispatch(button, new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'Escape'}));
+        await dispatch(button, pointer('pointerup', 30));
+        await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 1}));
+        expect(onChange).not.toHaveBeenCalled();
+        expect(rowClicked).not.toHaveBeenCalled();
+      } else {
+        await dispatch(button, pointer('pointercancel', 30));
+        expect(row?.hasAttribute('data-rail-dragging')).toBe(false);
+      }
+      await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 0}));
+      expect(onChange).toHaveBeenCalledWith('b');
+      expect(onMoveTab).not.toHaveBeenCalled();
+    } finally {
+      await view.unmount();
+    }
+  });
+}
+test('the rail forwards its ref and bubbles selection clicks', async () => {
+  const view = await mount([tab('a', 'A', true)]);
+  try {
+    const button = view.container.querySelector('li button');
+    if (!button) throw new Error('Expected a selectable row');
+    await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(rowClicked).toHaveBeenCalledTimes(1);
+    expect(railElement.current === view.container.querySelector('nav')).toBe(true);
+  } finally {
+    await view.unmount();
+  }
+  expect(railElement.current).toBeNull();
+});
+
+const mousePointer = (type: string, clientY: number) =>
+  new globalThis.window.PointerEvent(type, {
+    bubbles: true,
+    pointerId: 7,
+    pointerType: 'mouse',
+    isPrimary: true,
+    button: 0,
+    clientX: 60,
+    clientY
+  });
+
+test('removing the source releases capture before the remaining button receives pointer-up', async () => {
+  const first = tab('a', 'A', true);
+  const view = await mount([first, tab('b', 'B')]);
+  try {
+    const button = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="b"]');
+    const survivor = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="a"]');
+    if (!button || !survivor) throw new Error('Expected both terminal rows');
+    const rail = view.container.querySelector('nav');
+    const targetRow = survivor.closest('li');
+    const sourceRow = button.closest('li');
+    if (!rail) throw new Error('Expected a mounted rail');
+    if (!targetRow || !sourceRow) throw new Error('Expected both terminal rows to be mounted');
+    rail.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 0, 120, 160);
+    targetRow.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 0, 120, 80);
+    sourceRow.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 80, 120, 80);
+    const release = mock(() => {});
+    button.setPointerCapture = () => {};
+    button.hasPointerCapture = () => true;
+    button.releasePointerCapture = release;
+    await dispatch(button, mousePointer('pointerdown', 120));
+    await dispatch(button, mousePointer('pointermove', 30));
+    expect(sourceRow.hasAttribute('data-rail-dragging')).toBe(true);
+    expect(targetRow.getAttribute('data-rail-drop')).toBe('before');
+    await view.render([first]);
+    expect(release).toHaveBeenCalledWith(7);
+    expect(targetRow.isConnected).toBe(true);
+    expect(targetRow.hasAttribute('data-rail-drop')).toBe(false);
+    await dispatch(survivor, mousePointer('pointerup', 30));
+    expect(onMoveTab).not.toHaveBeenCalled();
   } finally {
     await view.unmount();
   }

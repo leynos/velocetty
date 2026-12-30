@@ -29,9 +29,12 @@ The rail shows terminal tabs and the singleton Settings tab in the host's tab
 order. Click a title to select it, use the middle mouse button or labelled
 close button to close it, and use Up or Down while a row has focus to navigate.
 The New Tab button opens the existing profile menu. The active row is scrolled
-into view when focus changes.
+into view when the active tab changes. The rail applies the same `decorateTabs`
+and `decorateTab` hooks as the horizontal strip, with separate component caches
+for the two layouts.
 
-Drag a terminal tab by its title to move it before or after another terminal
+Swipe vertically to scroll the rail on a touch screen. With a mouse or pen,
+drag a terminal tab by its title to move it before or after another terminal
 tab. The insertion line shows the destination; holding near the top or bottom
 of an overflowing rail scrolls the list. Release outside the rail or press
 Escape to cancel. A small pointer movement still selects the tab normally.

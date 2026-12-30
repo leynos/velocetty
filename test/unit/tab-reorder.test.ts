@@ -52,6 +52,8 @@ test('all valid moves are permutations and preserve every other relative order',
     );
     for (const {source, target, position} of moves) {
       const moved = moveTabUid(order, source, target, position);
+      if (source === target) expect(moved).toEqual(order);
+      else expect(moved.indexOf(source) - moved.indexOf(target)).toBe(position === 'before' ? -1 : 1);
       expect(moved.toSorted()).toEqual(order.toSorted());
       expect(moved.filter((uid) => uid !== source)).toEqual(order.filter((uid) => uid !== source));
     }

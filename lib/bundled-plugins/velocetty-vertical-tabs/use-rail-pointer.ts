@@ -22,6 +22,8 @@ export function useRailPointer(onMoveTab: MoveRootTab) {
   const [drag, setDrag] = useState<RailDrag | null>(null);
   const cancel = useCallback(() => {
     const candidate = candidateRef.current;
+    // Escape can release capture before pointer-up still synthesizes a click.
+    if (dragRef.current) suppressedClickUid.current = dragRef.current.sourceUid;
     candidateRef.current = null;
     dragRef.current = null;
     setDrag(null);
