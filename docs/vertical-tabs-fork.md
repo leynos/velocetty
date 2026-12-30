@@ -40,10 +40,12 @@ of an overflowing rail scrolls the list. Release outside the rail or press
 Escape to cancel. A small pointer movement still selects the tab normally.
 Settings stays last and cannot be moved. With a terminal title focused, press
 Alt+Shift+Up or Alt+Shift+Down to move it one place while keeping focus on that
-title. The rail announces the new position to assistive technology.
+title. The rail announces both the previous and new positions to assistive
+technology.
 
 Moves affect root tabs only. A split terminal's panes, active session, and
-terminal processes stay with that tab. The horizontal strip and numbered tab
+terminal processes stay with that tab. Closing one of two panes leaves the
+remaining pane at the same tab position. The horizontal strip and numbered tab
 shortcuts read the same root order when the rail is turned off.
 
 ## Boundaries and retirement

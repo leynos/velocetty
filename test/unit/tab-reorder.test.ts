@@ -3,7 +3,7 @@ import {beforeAll, expect, test} from 'bun:test';
 import {applyMiddleware, legacy_createStore as createStore} from 'redux';
 import {thunk} from 'redux-thunk';
 
-import {TERM_GROUP_REORDER} from '@shared/constants/term-groups';
+import {TERM_GROUP_EXIT, TERM_GROUP_REORDER} from '@shared/constants/term-groups';
 import {asProfileId, asSessionId, asTermGroupId} from '@shared/types/common';
 import {moveTabUid, type TabMovePosition} from '@shared/tabs/reorder';
 
@@ -228,3 +228,27 @@ test('moving the middle pane shares its width across both surviving siblings', a
       .map((id) => groups[id]?.sessionUid)
   ).toEqual(['destination', 'b']);
 });
+for (const active of ['c-split', 'a']) {
+  test(`promoting the last pane retains the moved root position with ${active} active`, () => {
+    const store = makeStore();
+    for (const uid of ['a', 'b', 'c']) add(store, uid);
+    const [a, b, c] = terminalUids(store.getState());
+    add(store, 'c-split', 'c');
+    store.dispatch(setActiveSession(active));
+    const before = store.getState().termGroups.termGroups[c];
+    if (!before) throw new Error('Missing split root');
+    const [closed, survivor] = active === 'a' ? before.children.toReversed() : before.children;
+    store.dispatch({
+      type: TERM_GROUP_REORDER,
+      sourceUid: asTermGroupId(c),
+      targetUid: asTermGroupId(a),
+      position: 'before'
+    });
+    expect(terminalUids(store.getState())).toEqual([c, a, b]);
+    store.dispatch({type: TERM_GROUP_EXIT, uid: asTermGroupId(closed)});
+    const after = store.getState();
+    expect(terminalUids(after)).toEqual([survivor, a, b]);
+    expect(after.termGroups.activeRootGroup).toBe(active === 'a' ? a : survivor);
+    expect(after.termGroups.activeSessions[survivor]).toBe(active === 'a' ? 'c' : 'c-split');
+  });
+}
