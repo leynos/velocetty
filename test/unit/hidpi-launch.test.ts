@@ -51,7 +51,7 @@ test('WebGL launch seeds its renderer and forwards scale, font, and software opt
     }
   } as ElectronApplication;
   const config = configuration(['out', 'wayland', 'webgl'], {
-    HIDPI_EXECUTABLE: '/opt/velocetty',
+    HIDPI_EXECUTABLE: 'dist/velocetty',
     HIDPI_FORCE_SCALE: '2',
     HIDPI_SWIFTSHADER: '1',
     HIDPI_FONT: 'Adwaita Mono'
@@ -59,7 +59,7 @@ test('WebGL launch seeds its renderer and forwards scale, font, and software opt
   const ports = {
     createProfile: async () => profile,
     launch: async (options: ElectronLaunchOptions) => {
-      expect(options.executablePath).toBe('/opt/velocetty');
+      expect(options.executablePath).toBe(path.join(process.cwd(), 'dist', 'velocetty'));
       expect(options.args).toEqual([
         '--ozone-platform=wayland',
         '--force-device-scale-factor=2',
