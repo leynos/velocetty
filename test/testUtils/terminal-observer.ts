@@ -151,8 +151,8 @@ async function consumeHandle<T, R>(handle: JSHandle<T>, work: (value: JSHandle<T
   }
 }
 
-async function resolveComponent(page: Page) {
-  const wrapper = page.locator('.term_wrapper').first();
+async function resolveComponent(page: Page, selector = '.term_wrapper') {
+  const wrapper = page.locator(selector).first();
   const fiber = await wrapper.evaluateHandle(findFiber);
   return consumeHandle(fiber, (handle) => handle.evaluateHandle(findComponent));
 }
@@ -174,4 +174,10 @@ async function observePane(pane: JSHandle<MountedPane>, stall?: TerminalObserver
 export async function installTerminalObserver(page: Page, stall?: TerminalObserverStall) {
   const pane = await resolvePane(page);
   await consumeHandle(pane, (handle) => observePane(handle, stall));
+}
+
+/** Example: inspect the active split while the original restore observer stays attached. */
+export async function activeTerminalHandle(page: Page) {
+  const component = await resolveComponent(page, '.term_active .term_wrapper');
+  return consumeHandle(component, (handle) => handle.evaluateHandle(({term}) => term));
 }

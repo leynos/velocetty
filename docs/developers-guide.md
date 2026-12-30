@@ -2226,6 +2226,100 @@ renderer with backend-specific Chromium arguments, and its result describes the
 renderer environment named in the baseline. Unit tests check the command and
 harness decisions; they do not replace this renderer evidence.
 
+### Indexed palette probe
+
+Follow the [indexed palette procedure](indexed-palette-probe.md) with Xvfb, Bun
+and a packaged Linux binary. The
+[measured runs](evidence/indexed-palette/runs.json) identify the binaries and
+actual renderers. Software WebGL uses SwiftShader.
+
+- `test/replay/run-palette.ts` delegates to `runProbe` with `filmstripLaunch`.
+  It supplies a monotonic clock to `runPalette` in `palette.ts`, which drives
+  the terminal, saves images and restores defaults even after a failed check.
+- `test/testUtils/terminal-observer.ts` resolves the mounted component by
+  selector through `resolveComponent`. Its `activeTerminalHandle` returns a
+  handle to the active xterm. The caller disposes each handle after use.
+- `palette-input.ts` constructs the OSC 4 input with `paletteInput`.
+  `sampleGrid` in `palette-grid.ts` reads five cell centres. Failed readings
+  carry a reason for an invalid size, absent control or clipped control. In
+  `palette-policy.ts`, `verifyReference` checks the initial cells and controls.
+  `verifyPalette` checks each changed colour independently of the saved cell
+  indices.
+- In `test/replay/palette-archive.ts`, `archivedCell` maps each stored
+  eight-value tuple to named `PaletteCell` fields. `serializeEvidence` writes
+  nested `cells` arrays as tuples to preserve the report and sidecar layouts.
+  The consumers are `palette-evidence.ts`, `test/unit/palette-adapters.test.ts`
+  and `test/e2e/indexed-palette.e2e.test.ts`.
+- `test/replay/palette-evidence.ts` exports `evidencePorts`, `paletteReport`
+  and the `PaletteWriter` type. It supplies the file-writing and copying
+  adapters used by `runPalette`.
+- `test/replay/palette-switch.ts` exports `switchAndRecordSibling` and the
+  `PaletteTimer` type. It switches panes or tabs and records the sibling pane.
+- `palette-browser.ts` binds terminal handles, screenshots, image decoding
+  and renderer queries to the active Electron session.
+- `test/replay/palette-replay.ts` drives `replayPalette` through injected
+  `PalettePorts` for terminal writes, timed captures, pane switching and
+  evidence storage. Each checkpoint uses `paintAndRecordCheckpoint` to paint
+  the input, journal the raw capture before decoding and save the reading. The
+  restore poll sends no terminal input.
+- In `palette-restore.ts`, `compareRestore` classifies a reading without
+  writing files. `pollPaletteRestore` applies the deadline through
+  `filmstrip-capture.ts`. The `recordPaletteRestore` adapter in
+  `palette-evidence.ts` journals each sample. If a capture or file write fails,
+  `InterruptedRestore` carries the partial readings into `palette.json`.
+  `requireStableRestore` rejects a missing or unstable final pair. Inspect
+  `palette.json` and checkpoint images for pane isolation and return timing.
+
+### Synchronized update probe
+
+`test/replay/synchronized.ts` records parser checkpoints and screenshots for
+control and synchronized terminal updates, before and after resizing and tab
+restoration. It is a manual probe for comparing xterm.js 5.3, 5.5 and 6.0.
+
+Run it with Bash, Bun dependencies, Xvfb (`xvfb-run`) and DejaVu Sans Mono. Use
+a fresh output directory. Pass the destination, `packaged` or a built entry
+path, the Electron executable, renderer (`dom`, `webgl` or `canvas` where
+supported), and version (`5.3`, `5.5` or `6.0`). Append `--stress` to request
+ten cycles. For a packaged run, set `APP` to the absolute application
+executable path. For a development run, provide the built entry and its
+matching Electron binary.
+
+```bash
+xvfb-run -a bun test/replay/synchronized.ts "$OUT" packaged "$APP" dom 6.0
+xvfb-run -a bun test/replay/synchronized.ts "$OUT" "$ENTRY" "$ELECTRON" webgl 5.5 --stress
+```
+
+The synchronized replay uses these boundaries under `test/replay/`. The unit
+tests in `test/unit/filmstrip*.test.ts` exercise the probe's rules, ports and
+recorded output.
+
+- `filmstrip-arguments.ts` validates the command line with
+  `parseProbeArguments`. `launch.ts` consumes the resulting `ProbeArguments`
+  shape and owns profile setup, Electron launch, renderer readiness, probe
+  installation and cleanup.
+- `filmstrip-build-identity.ts` defines the `ArtifactDigest` and
+  `BuildIdentityReader` ports. `createBuildIdentityReader` wires the digest
+  port; `identifyBuild` creates a build record, `requireMatchingRevision`
+  checks runtime capabilities, and `artifactPathFor` selects the archive or
+  renderer bundle.
+- `filmstrip.ts` defines split writes, parser checkpoints, endpoint comparison
+  and timing rules. `filmstrip-capture.ts` polls an injected capture function
+  for a stable final frame.
+- `filmstrip-queries.ts` detects the active renderer. It uses `liveContexts`
+  from `contexts.ts`, which counts existing WebGL contexts in the active pane
+  or across all mounted panes without allocating one.
+- `filmstrip-persistence.ts` writes frames and metadata through
+  `BinaryFileWriter` and `TextFileWriter`. `filmstrip-report.ts` validates the
+  comparison and emits it through `JsonReportWriter` and `ComparisonReporter`.
+- `synchronized.ts` parses the command line, composes the launch, capture,
+  persistence and report ports, and runs the requested probe cycles.
+
+See the [synchronized filmstrip procedure](synchronized-filmstrip.md) for the
+command-line arguments, build identity fields, comparison expectations,
+supported renderer combinations and limits of the sampled screenshots. The
+[packaged observations](evidence/synchronized-filmstrip/observations.json)
+include the capture intervals and hashes used to verify the archived images.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the
@@ -2238,6 +2332,11 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/indexed-palette.e2e.test.ts` on Linux with `RUN_E2E=1` and
+  Xvfb. The short and stress replays exercise Canvas and WebGL with packaged
+  xterm.js 5.3. The executable defaults to `dist/linux-unpacked/hyper`. Set
+  `PALETTE_EXECUTABLE` to override it. See the
+  [indexed palette procedure](indexed-palette-probe.md).
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
   at `node_modules/electron/dist/electron`, Xvfb, DejaVu Sans Mono and
