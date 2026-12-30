@@ -1457,8 +1457,8 @@ Electron starts only when all of the following hold.
 - This fallback does not apply to custom or absolute socket names, explicit
   Ozone or headless switches before `--`, or remote X displays. Arguments after
   `--` stay literal and do not override display selection.
-- The invocation has no explicit Ozone backend, headless switch or literal
-  argument separator. Node-mode commands bypass the launcher.
+
+Node-mode commands bypass the launcher.
 
 Appended switches preserve the leading directory or informational argument. The
 Wayland switch is inserted before `--` when a literal suffix is present. The
