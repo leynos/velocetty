@@ -1,46 +1,38 @@
 /** @file Bundled vertical-tab fork, rendered through the host's Tabs props. */
-import type {KeyboardEvent, MouseEvent, RefObject} from 'react';
-import {forwardRef, useEffect, useRef, useState} from 'react';
+import type {MouseEvent, RefObject} from 'react';
+import {forwardRef, useImperativeHandle, useEffect, useRef, useState} from 'react';
 
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
 import {decorate, getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
 import NewTabButton from '../../components/new-tab';
+import {useRailReorder, type MoveRootTab, type RailDrag} from './use-rail-reorder';
+import {handleRailKey} from './rail-keyboard';
 import * as styles from './rail.module.css';
+
+type Reorder = ReturnType<typeof useRailReorder>;
 
 type RailRowProps = {
   tab: ITab;
   index: number;
   parentProps: TabsProps;
   activeRow: RefObject<HTMLButtonElement | null>;
-};
-
-// A row also has a close button. Focus only the selection control.
-const adjacentButton = (element: Element, isPrevious: boolean) => {
-  const row = element.closest('li');
-  const target = isPrevious ? row?.previousElementSibling : row?.nextElementSibling;
-  return target?.querySelector<HTMLButtonElement>('[data-rail-select]');
-};
-
-const handleArrowKey = (
-  event: KeyboardEvent,
-  tabs: TabsProps['tabs'],
-  index: number,
-  onChange: TabsProps['onChange']
-) => {
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-  event.preventDefault();
-  const isPrevious = event.key === 'ArrowUp';
-  const nextIndex = index + (isPrevious ? -1 : 1);
-  if (nextIndex < 0 || nextIndex >= tabs.length) return;
-  const button = adjacentButton(event.currentTarget, isPrevious);
-  onChange(tabs[nextIndex].uid);
-  button?.focus();
+  reorder: Reorder;
+  drag: RailDrag | null;
 };
 
 const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {
   if (event.button !== 1) return;
   event.preventDefault();
   onClose();
+};
+
+const handleSelect = (
+  event: MouseEvent,
+  {tab, reorder, decorated}: Pick<RailRowProps, 'tab' | 'reorder'> & {decorated: TabProps}
+) => {
+  // Keyboard activation remains available while suppressing the click after a drag.
+  if (event.detail === 0 || reorder.shouldSelect(tab.uid)) decorated.onSelect();
+  else event.stopPropagation();
 };
 
 const RailBadges = ({decoration}: {decoration: TabProps['tabDecoration']}) =>
@@ -64,7 +56,36 @@ const RailLabel = ({props}: {props: TabProps}) => (
   </>
 );
 
-const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
+const RailSelect = ({
+  tab,
+  index,
+  parentProps,
+  activeRow,
+  reorder,
+  decorated
+}: Omit<RailRowProps, 'drag'> & {decorated: TabProps}) => (
+  <button
+    type="button"
+    ref={tab.isActive ? activeRow : undefined}
+    className={styles.select}
+    aria-current={decorated.isActive ? 'page' : undefined}
+    aria-keyshortcuts={tab.tabType === 'settings' ? undefined : 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown'}
+    data-rail-select-uid={tab.uid}
+    title={decorated.text}
+    onClick={(event) => handleSelect(event, {tab, reorder, decorated})}
+    onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
+    onPointerDown={tab.tabType === 'settings' ? undefined : (event) => reorder.onPointerDown(event, tab.uid)}
+    onPointerMove={reorder.onPointerMove}
+    onPointerUp={reorder.onPointerUp}
+    onPointerCancel={reorder.cancel}
+    onLostPointerCapture={reorder.cancel}
+    onKeyDown={(event) => handleRailKey(event, {tab, index, parentProps, reorder})}
+  >
+    <RailLabel props={decorated} />
+  </button>
+);
+
+const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowProps) => {
   const {onChange, onClose, tabs} = parentProps;
   const decorated = getTabProps({...tab, tabIndex: index}, parentProps, {
     text: tab.title === '' ? 'Shell' : tab.title,
@@ -77,43 +98,58 @@ const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
     onClose: () => onClose(tab.uid)
   });
 
-  return <DecoratedRow {...decorated} index={index} activeRow={activeRow} parentProps={parentProps} />;
+  return (
+    <DecoratedRow
+      {...decorated}
+      tab={tab}
+      index={index}
+      activeRow={activeRow}
+      parentProps={parentProps}
+      reorder={reorder}
+      drag={drag}
+    />
+  );
 };
 
-type RowControlProps = TabProps & Omit<RailRowProps, 'tab'>;
+const RailClose = ({decorated}: {decorated: TabProps}) => (
+  <button
+    type="button"
+    className={styles.close}
+    aria-label={`Close ${decorated.text}`}
+    onClick={(event) => {
+      event.stopPropagation();
+      decorated.onClose();
+    }}
+  >
+    ×
+  </button>
+);
 
-const RowControl = forwardRef<HTMLLIElement, RowControlProps>(function RowControl(
-  {activeRow, parentProps, index, ...decorated},
+const RowControl = forwardRef<HTMLLIElement, RailRowProps & TabProps>(function RowControl(
+  {tab, index, parentProps, activeRow, reorder, drag, ...decorated},
   ref
 ) {
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: child buttons forward keyboard clicks to plug-ins.
-    <li ref={ref} onClick={decorated.onClick} className={`${styles.row} ${decorated.isActive ? styles.active : ''}`}>
+    <li
+      ref={ref}
+      onClick={decorated.onClick}
+      data-terminal-tab-uid={tab.tabType === 'settings' ? undefined : tab.uid}
+      className={styles.row}
+      data-rail-active={decorated.isActive ? '' : undefined}
+      data-rail-dragging={drag?.sourceUid === tab.uid ? '' : undefined}
+      data-rail-drop={drag?.target?.uid === tab.uid ? drag.target.position : undefined}
+    >
       {decorated.customChildrenBefore}
-      <button
-        type="button"
-        data-rail-select=""
-        ref={decorated.isActive ? activeRow : undefined}
-        className={styles.select}
-        aria-current={decorated.isActive ? 'page' : undefined}
-        title={decorated.text}
-        onClick={decorated.onSelect}
-        onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
-        onKeyDown={(event) => handleArrowKey(event, parentProps.tabs, index, parentProps.onChange)}
-      >
-        <RailLabel props={decorated} />
-      </button>
-      <button
-        type="button"
-        className={styles.close}
-        aria-label={`Close ${decorated.text}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          decorated.onClose();
-        }}
-      >
-        ×
-      </button>
+      <RailSelect
+        tab={tab}
+        index={index}
+        parentProps={parentProps}
+        activeRow={activeRow}
+        reorder={reorder}
+        decorated={decorated}
+      />
+      <RailClose decorated={decorated} />
       {decorated.customChildren}
     </li>
   );
@@ -125,38 +161,58 @@ const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
  * Shows one scrollable tab rail without remounting any terminal surface.
  *
  * @example
- * <VerticalTabsRail {...tabsProps} /> // one rail and no horizontal strip
+ * <VerticalTabsRail {...tabsProps} onMoveTab={moveRootTab} /> // one rail
  */
-export const VerticalTabsRail = forwardRef<HTMLElement, TabsProps>(function VerticalTabsRail(props, ref) {
-  const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
-  const activeRow = useRef<HTMLButtonElement | null>(null);
-  const [, setDecorationVersion] = useState(0);
+export const VerticalTabsRail = forwardRef<HTMLElement, TabsProps & {onMoveTab: MoveRootTab}>(
+  function VerticalTabsRail(props, ref) {
+    const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
+    const activeRow = useRef<HTMLButtonElement | null>(null);
+    const [, setDecorationVersion] = useState(0);
+    const reorder = useRailReorder(props.tabs, props.onMoveTab);
 
-  useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
-  useEffect(() => {
-    // Chromium can return a promise here. React reserves the effect result for cleanup.
-    activeRow.current?.scrollIntoView({block: 'nearest'});
-  }, [activeUid]);
+    useImperativeHandle(ref, () => {
+      if (!reorder.railRef.current) throw new Error('Expected the mounted tab rail');
+      return reorder.railRef.current;
+    }, [reorder.railRef]);
 
-  return (
-    <nav
-      ref={ref}
-      className={styles.rail}
-      aria-label="Tabs"
-      data-velocetty-vertical-tabs=""
-      style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      {props.customChildrenBefore}
-      <ul className={styles.rows}>
-        {props.tabs.map((tab, index) => (
-          <RailRow key={tab.uid} tab={tab} index={index} parentProps={props} activeRow={activeRow} />
-        ))}
-      </ul>
-      {props.customChildren}
-      <div className={styles.newTab}>
-        <NewTabButton {...props} tabsVisible />
-      </div>
-    </nav>
-  );
-});
+    useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
+    useEffect(() => {
+      // Chromium can return a promise here. React reserves the effect result for cleanup.
+      activeRow.current?.scrollIntoView({block: 'nearest'});
+    }, [activeUid]);
+
+    return (
+      <nav
+        ref={reorder.railRef}
+        className={styles.rail}
+        aria-label="Tabs"
+        data-velocetty-vertical-tabs=""
+        style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {props.customChildrenBefore}
+        <ul ref={reorder.rowsRef} className={styles.rows}>
+          {props.tabs.map((tab, index) => (
+            <RailRow
+              key={tab.uid}
+              tab={tab}
+              index={index}
+              parentProps={props}
+              activeRow={activeRow}
+              reorder={reorder}
+              drag={reorder.drag}
+            />
+          ))}
+        </ul>
+        {props.customChildren}
+        <output className={styles.announcement} aria-live="polite" aria-atomic="true">
+          {/* A fresh child announces a repeated message after another move. */}
+          {reorder.announcement && <span key={reorder.announcementRevision}>{reorder.announcement}</span>}
+        </output>
+        <div className={styles.newTab}>
+          <NewTabButton {...props} tabsVisible />
+        </div>
+      </nav>
+    );
+  }
+);

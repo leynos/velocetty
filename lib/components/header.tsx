@@ -14,8 +14,8 @@ const Tabs = decorate(Tabs_, 'Tabs');
 const VerticalTabs = decorate(VerticalTabsRail, 'Tabs', {cacheKey: 'VerticalTabs'});
 
 /** Chooses the one strip mounted for this window. */
-const renderTabStrip = (isVertical: boolean, props: TabsProps) =>
-  isVertical ? <VerticalTabs {...props} /> : <Tabs {...props} />;
+const renderTabStrip = (isVertical: boolean, props: TabsProps, onMoveTab: HeaderProps['onMoveTab']) =>
+  isVertical ? <VerticalTabs {...props} onMoveTab={onMoveTab} /> : <Tabs {...props} />;
 
 const Header = forwardRef(function Header(props: HeaderProps, ref: React.ForwardedRef<HTMLElement>) {
   const [headerMouseDownWindowX, setHeaderMouseDownWindowX] = useState<number>(0);
@@ -75,7 +75,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
     >
       {!isMac && <HeaderWindowChrome props={props} />}
       {props.customChildrenBefore}
-      {renderTabStrip(props.verticalTabs, tabsProps)}
+      {renderTabStrip(props.verticalTabs, tabsProps, props.onMoveTab)}
       {props.customChildren}
     </header>
   );

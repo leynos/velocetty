@@ -20,7 +20,8 @@ import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 
 import type {HyperState, HyperDispatch, ITab} from '../../typings/hyper';
 import {closeTab, changeTab, maximize, openHamburgerMenu, unmaximize, minimize, close} from '../actions/header';
-import {requestTermGroup} from '../actions/term-groups';
+import {requestTermGroup, reorderRootTab} from '../actions/term-groups';
+import type {TabMovePosition} from '@shared/tabs/reorder';
 import Header from '../components/header';
 import {useTranslation} from '../hooks/use-translation';
 import {selectTabStrip} from '../selectors/tab-strip';
@@ -56,6 +57,10 @@ const mapDispatchToProps = (dispatch: HyperDispatch) => {
 
     onChangeTab: (i: string) => {
       dispatch(changeTab(i));
+    },
+
+    onMoveTab: (sourceUid: string, targetUid: string, position: TabMovePosition) => {
+      dispatch(reorderRootTab(sourceUid, targetUid, position));
     },
 
     maximize: () => {

@@ -161,8 +161,14 @@ application state (window layout, caches, preferences), not configuration.
 
 ## Settings tab
 
-For a left tab rail, see [Bundled vertical tabs fork](vertical-tabs-fork.md).
-The rail is opt-in; the normal horizontal strip is the default.
+Tabs appear across the top by default. Enable **Vertical tabs** for a left
+rail. Drag a terminal title above or below another tab with a mouse or pen. The
+insertion line shows where it will land. Press Escape to cancel. With a title
+focused, use Up or Down to select a tab, or Alt+Shift+Up or Alt+Shift+Down to
+move it one place. Focus stays on the title and the rail announces the old and
+new positions to screen readers. Closing one of two panes keeps the remaining
+pane in the same tab position. Settings stays last. See the
+[vertical tabs guide](vertical-tabs-fork.md) for setup and touch controls.
 
 Velocetty keeps your settings in `config.json5`. You can edit that file
 directly, as [Where configuration lives](#where-configuration-lives) explains,

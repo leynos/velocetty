@@ -14,6 +14,8 @@ The host selects either the built-in rail or the normal horizontal strip from
 the `verticalTabs` config value. Both consume the host's `selectTabStrip`
 order, tab decoration hook, and new-tab/profile control. The rail reserves
 width for the terminal and Settings surfaces through one scoped CSS variable.
+The rail's pointer and keyboard gestures call the host's root-tab reorder
+action; no upstream drag code or external drop payload is loaded.
 
 To review future upstream changes, compare the pinned revision with the
 upstream repository, especially `index.js`, `package.json`, and `LICENSE`.

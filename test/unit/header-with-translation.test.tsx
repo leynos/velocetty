@@ -73,6 +73,7 @@ const makeHeaderProps = (overrides: Partial<HeaderConnectedProps> = {}): HeaderC
   defaultProfile: 'default',
   onCloseTab: () => {},
   onChangeTab: () => {},
+  onMoveTab: () => {},
   maximize: () => {},
   unmaximize: () => {},
   openHamburgerMenu: () => {},

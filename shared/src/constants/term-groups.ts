@@ -1,10 +1,12 @@
 /** @file Shared terminal group action constants and action contracts. */
 import type {TermGroupId} from '../types/common';
+import type {TabMovePosition} from '../tabs/reorder';
 
 export const TERM_GROUP_REQUEST = 'TERM_GROUP_REQUEST';
 export const TERM_GROUP_EXIT = 'TERM_GROUP_EXIT';
 export const TERM_GROUP_RESIZE = 'TERM_GROUP_RESIZE';
 export const TERM_GROUP_EXIT_ACTIVE = 'TERM_GROUP_EXIT_ACTIVE';
+export const TERM_GROUP_REORDER = 'TERM_GROUP_REORDER';
 
 /** Split orientation for terminal groups. */
 export enum DIRECTION {
@@ -35,9 +37,18 @@ export interface TermGroupExitActiveAction {
   readonly type: typeof TERM_GROUP_EXIT_ACTIVE;
 }
 
+/** Moves one root tab beside another within the current window. */
+export interface TermGroupReorderAction {
+  readonly type: typeof TERM_GROUP_REORDER;
+  readonly sourceUid: TermGroupId;
+  readonly targetUid: TermGroupId;
+  readonly position: TabMovePosition;
+}
+
 /** Union of every shared terminal group action contract. */
 export type TermGroupActions =
   | TermGroupRequestAction
   | TermGroupExitAction
   | TermGroupResizeAction
-  | TermGroupExitActiveAction;
+  | TermGroupExitActiveAction
+  | TermGroupReorderAction;

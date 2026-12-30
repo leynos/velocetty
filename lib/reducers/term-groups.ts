@@ -4,8 +4,9 @@ import {v4 as uuidv4} from 'uuid';
 
 import {SESSION_ADD, SESSION_SET_ACTIVE} from '@shared/constants/sessions';
 import type {SessionAddAction} from '@shared/constants/sessions';
-import {TERM_GROUP_EXIT, TERM_GROUP_RESIZE} from '@shared/constants/term-groups';
+import {TERM_GROUP_EXIT, TERM_GROUP_RESIZE, TERM_GROUP_REORDER} from '@shared/constants/term-groups';
 import type {ITermGroup, ITermState, ITermGroups, ITermGroupReducer, Mutable} from '../../typings/hyper';
+import {moveTabUid} from '@shared/tabs/reorder';
 import {decorateTermGroupsReducer} from '../utils/plugins';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 
@@ -168,6 +169,21 @@ const splitGroup = (state: ITermState, action: SessionAddAction) => {
   return state;
 };
 
+// Root enumeration defines tab order. Promote the survivor in its parent's
+// slot, even if a drag put that slot before the survivor's original key.
+const promoteRoot = (state: ITermState, parent: ITermGroup, child: ITermGroup) => {
+  const keys = Object.keys(state.termGroups).filter((key) => key !== child.uid);
+  const groups = Object.fromEntries(
+    keys.map((key) => (key === parent.uid ? [child.uid, child.set('parentUid', null)] : [key, state.termGroups[key]]))
+  );
+  const survivingSession = child.sessionUid || state.activeSessions[parent.uid];
+  const sessions = state.activeSessions.without(parent.uid).set(child.uid, survivingSession);
+  const next = state.set('termGroups', groups).set('activeSessions', sessions);
+  return state.activeRootGroup === parent.uid
+    ? next.set('activeTermGroup', child.uid).set('activeRootGroup', child.uid)
+    : next;
+};
+
 // Replace the parent by the given child in the tree,
 // used when we remove another child and we're left
 // with a one-to-one mapping between parent and child.
@@ -181,14 +197,7 @@ const replaceParent = (state: ITermState, parent: ITermGroup, child: ITermGroup)
 
     state = state.setIn(['termGroups', parentParent.uid, 'children'], newChildren);
   } else {
-    // This means the given child will be
-    // a root group, so we need to set it up as such:
-    const newSessions = state.activeSessions.without(parent.uid).set(child.uid, state.activeSessions[parent.uid]);
-
-    state = state
-      .set('activeTermGroup', child.uid)
-      .set('activeRootGroup', child.uid)
-      .set('activeSessions', newSessions);
+    return promoteRoot(state, parent, child);
   }
 
   return state
@@ -246,6 +255,20 @@ const resizeGroup = (state: ITermState, uid: string, sizes: number[]) => {
   return state.setIn(['termGroups', uid, 'sizes'], sizes);
 };
 
+/** Reorders root keys only; pane groups and their identity remain untouched. */
+const reorderRootGroups = (state: ITermState, sourceUid: string, targetUid: string, position: 'before' | 'after') => {
+  const keys = Object.keys(state.termGroups);
+  const isRoot = (uid: string) => state.termGroups[uid]?.parentUid === null;
+  const rootUids = keys.filter((uid) => isRoot(uid));
+  const moved = moveTabUid(rootUids, sourceUid, targetUid, position);
+  if (moved === rootUids) return state;
+
+  let rootIndex = 0;
+  const reorderedKeys = keys.map((uid) => (isRoot(uid) ? moved[rootIndex++] : uid));
+  const reorderedGroups = Object.fromEntries(reorderedKeys.map((uid) => [uid, state.termGroups[uid]]));
+  return state.set('termGroups', reorderedGroups);
+};
+
 const reducer: ITermGroupReducer = (state = initialState, action) => {
   switch (action.type) {
     case SESSION_ADD: {
@@ -270,6 +293,9 @@ const reducer: ITermGroupReducer = (state = initialState, action) => {
     }
     case TERM_GROUP_RESIZE: {
       return resizeGroup(state, action.uid, action.sizes);
+    }
+    case TERM_GROUP_REORDER: {
+      return reorderRootGroups(state, action.sourceUid, action.targetUid, action.position);
     }
     case TERM_GROUP_EXIT: {
       return removeGroup(state, action.uid);
