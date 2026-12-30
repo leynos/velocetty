@@ -1,7 +1,13 @@
 /** @file Give the default Windows Paste shortcut one owner per window. */
 import type {Input, MenuItemConstructorOptions} from 'electron';
 
-const standardPaste = 'ctrl+shift+v';
+const controlKeys = new Set(['ctrl', 'control', 'cmdorctrl', 'commandorcontrol']);
+
+function isStandardPaste(accelerator?: string | null) {
+  const parts = accelerator?.toLowerCase().split('+');
+  if (parts?.length !== 3 || parts.pop() !== 'v') return false;
+  return parts.includes('shift') && parts.some((part) => controlKeys.has(part));
+}
 export const pasteItemId = 'velocetty-edit-paste';
 
 /**
@@ -17,7 +23,7 @@ export const pasteMenuItem = (
   id: pasteItemId,
   role: 'paste',
   accelerator,
-  registerAccelerator: platform !== 'win32' || accelerator?.toLowerCase() !== standardPaste
+  registerAccelerator: platform !== 'win32' || !isStandardPaste(accelerator)
 });
 
 type Shortcut = Pick<Input, 'type' | 'key' | 'control' | 'shift' | 'alt' | 'meta' | 'isComposing' | 'isAutoRepeat'>;
@@ -44,8 +50,8 @@ export const windowsPasteHandler =
   (event: {preventDefault(): void}, input: Shortcut) => {
     if (!isPasteKey(input)) return;
     const item = getItem();
-    if (!item?.enabled || item.registerAccelerator !== false || item.accelerator?.toLowerCase() !== standardPaste)
-      return;
+    if (!item?.enabled || item.registerAccelerator !== false) return;
+    if (!isStandardPaste(item.accelerator)) return;
     event.preventDefault();
     if (!input.isAutoRepeat) paste();
   };

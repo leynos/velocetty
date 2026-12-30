@@ -19,6 +19,13 @@ terminal keeps running, and opening the tab does not resize or restart it. With
 more than one window, Preferences opens Settings in the window that invoked the
 command. Reopening Preferences focuses the existing Settings tab.
 
+## Move a pane to a terminal tab
+
+The new **Send to** submenu lists numbered terminal tabs. Settings has no shell
+and cannot receive a pane. Existing shortcuts and configuration need no
+changes. See
+[Move a terminal pane to another tab](users-guide.md#move-a-terminal-pane-to-another-tab).
+
 ## Returning to a terminal
 
 After closing Settings, switching tabs or restoring a hidden window, the pane

@@ -20,7 +20,7 @@ const isForbiddenUrlCharacter = (character: string): boolean => {
 export type LinkTarget = Readonly<{kind: 'plain'; url: string}> | Readonly<{kind: 'anchor'; url: string; text: string}>;
 
 /** The pane callback and its bound dispatcher share the captured arguments. */
-export type TerminalMenuArgs = [selection: string, link?: LinkTarget];
+export type TerminalMenuArgs = [selection: string, link?: LinkTarget, shiftKey?: boolean];
 
 /** A menu request bound to its captured target, not the current selection. */
 export type LinkMenuCommand =

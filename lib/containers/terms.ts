@@ -89,9 +89,9 @@ const mapDispatchToProps = (dispatch: HyperDispatch) => {
       dispatch(closeSearch(uid));
     },
 
-    onContextMenu(uid: string, ...[selection, link]: TerminalMenuArgs) {
+    onContextMenu(uid: string, ...[selection, link, shiftKey]: TerminalMenuArgs) {
       dispatch(setActiveSession(uid));
-      dispatch(openContextMenu(uid, selection, link));
+      dispatch(openContextMenu(uid, selection, link, shiftKey));
     }
   };
 };

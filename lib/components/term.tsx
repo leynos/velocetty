@@ -599,6 +599,7 @@ export default class Term extends React.PureComponent<
   onMouseUp = (e: React.MouseEvent) => {
     if (e.button === 2 && resolveTerminalLink(this.term, e.nativeEvent).kind === 'hit') return;
     if (this.props.quickEdit && e.button === 2) {
+      if (e.shiftKey) return;
       if (this.term.hasSelection()) {
         void this.copySelectionToClipboard();
         this.term.clearSelection();
@@ -641,7 +642,7 @@ export default class Term extends React.PureComponent<
     event.preventDefault();
     event.stopPropagation();
     const selection = this.term.getSelection() || globalThis.getSelection()?.toString() || '';
-    this.props.onContextMenu(selection);
+    this.props.onContextMenu(selection, undefined, event.shiftKey);
   };
 
   private async pasteClipboardText() {

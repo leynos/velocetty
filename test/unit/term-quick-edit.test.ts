@@ -17,7 +17,7 @@ import {withTermTestHarness} from '../testUtils/term-harness';
 import type {HyperDispatch, HyperState} from '../../typings/hyper';
 
 /** The slice of a React mouse event the quick-edit path reads. */
-type QuickEditMouseEvent = Pick<React.MouseEvent, 'button' | 'nativeEvent'>;
+type QuickEditMouseEvent = Pick<React.MouseEvent, 'button' | 'nativeEvent'> & {shiftKey?: boolean};
 type MouseDownCaptureEvent = Pick<React.MouseEvent, 'button' | 'ctrlKey' | 'nativeEvent' | 'stopPropagation'>;
 type ContextMenuCaptureEvent = Pick<React.MouseEvent, 'nativeEvent' | 'preventDefault' | 'stopPropagation'>;
 
@@ -133,6 +133,17 @@ const flushClipboardReads = async () => {
 };
 
 describe('Term quick-edit clipboard routing', () => {
+  for (const hasSelection of [false, true]) {
+    test(`Shift-right-click leaves the clipboard alone with selection = ${hasSelection}`, () =>
+      withTermTestHarness(({createTermInstance, transportMock}) => {
+        const term = buildQuickEditHarness(createTermInstance<QuickEditTerm>('menu'), hasSelection);
+        term.props.copyOnSelect = true;
+        term.onMouseUp({...rightClick(), shiftKey: true});
+        expect(transportMock.invoke).not.toHaveBeenCalled();
+        expect(term.term.hasSelection()).toBe(hasSelection);
+      }));
+  }
+
   test('copies the selection through the main process when one exists', () =>
     withTermTestHarness(({createTermInstance, transportMock}) => {
       const termInstance = buildQuickEditHarness(createTermInstance<QuickEditTerm>('uid-quick-edit'), true);
