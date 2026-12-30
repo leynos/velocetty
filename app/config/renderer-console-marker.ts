@@ -15,4 +15,6 @@ type ConsoleMessage = Pick<
  * ```
  */
 export const rendererConsoleErrorMarker = ({level, message, lineNumber, sourceId}: ConsoleMessage): string | null =>
-  level === 'error' ? `[e2e][renderer-error] ${sourceId}:${lineNumber} ${message}` : null;
+  level === 'error'
+    ? `[e2e][renderer-error] ${sourceId}:${lineNumber} ${message}`.replaceAll(/\r\n|[\r\n\u2028\u2029]/gu, ' ')
+    : null;
