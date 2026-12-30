@@ -82,6 +82,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
   componentDidUpdate(prevProps: TermsProps) {
     for (const uid in prevProps.sessions) {
       if (!this.props.sessions[uid]) {
+        this.terms[uid].progressHandle?.dispose();
         this.terms[uid].term.dispose();
         delete this.terms[uid];
       }
@@ -137,6 +138,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
             onActive: this.props.onActive,
             onResize: this.props.onResize,
             onTitle: this.props.onTitle,
+            onProgress: this.props.onProgress,
             onData: this.props.onData,
             onOpenSearch: this.props.onOpenSearch,
             onCloseSearch: this.props.onCloseSearch,

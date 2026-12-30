@@ -2,6 +2,7 @@
  * @file Terminal container sizing helpers used by layout wrappers and fit logic.
  */
 .termFit {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;

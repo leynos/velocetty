@@ -1179,6 +1179,25 @@ rules when changing context-loss handling and renderer instrumentation:
 - When adding or renaming fallback reasons or allocation metric fields, update
   this guide, `docs/roadmap.md`, and diagnostics tests in the same change.
 
+## OSC 9;4 progress lifecycle
+
+Load `@xterm/addon-progress` once per terminal. Keep its explicit handle on
+`Term` across a split-pane remount. Transfer the publisher to the new `Term`
+instance, then dispose the handle when `Terms` removes the session. The
+`ProgressDelivery` scheduler batches reports over 50 ms and cancels pending
+reports on disposal.
+
+`shared/src/types/progress.ts` defines the report contract and
+`shared/src/constants/sessions.ts` names the session action. In `lib/progress/`,
+`progress-normalize.ts` validates parser states, `progress-state.ts`
+summarizes pane reports, `progress-reducer.ts` updates session state,
+`progress-adapter.ts` owns the add-on and scheduler, `progress-dispatch.ts`
+reaches Redux, and `progress-badge.tsx` renders the accessible indicator. The
+tab selector combines live panes in priority order of error, paused,
+indeterminate and normal. For normal reports it shows the lowest percentage. See
+`test/unit/osc-progress*.test.ts` for parser, lifecycle, summary, selection
+and rendering coverage.
+
 ## Terminal output during hide and restore
 
 [ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.
@@ -1476,7 +1495,9 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
-The 6.0 renderer bundles the scoped terminal family together. The 5.5
+The 6.0 renderer bundles the scoped terminal family together. Include
+`@xterm/addon-progress` in the `package.json` dependencies and exclude it from
+`rendererExternalRequireMap` alongside the other scoped add-ons. The 5.5
 checkpoint mapped those packages through `rendererExternalRequireMap` and
 included them in the snapshot lists. Keep both mechanisms free of terminal
 packages on 6.0. The snapshot generator cannot parse the new distribution. Run

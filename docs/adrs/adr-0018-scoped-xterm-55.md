@@ -78,3 +78,8 @@ cursor geometry. Restore a selection only when its identity survives resize.
 This experiment leaves the 5.5 decision above proposed. The comparison in
 [#322](https://github.com/leynos/velocetty/issues/322) governs promotion. Keep
 the earlier checkpoints available for comparison and rollback.
+
+### Progress addendum, 29 December 2026
+
+The optional OSC 9;4 change in #323 adds `@xterm/addon-progress` to the
+renderer bundle. With this change the core ships with eight scoped add-ons.

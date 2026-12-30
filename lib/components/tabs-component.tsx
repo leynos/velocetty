@@ -1,4 +1,5 @@
 /** @file Renders the tabs strip and new tab controls. */
+import {SingleTabProgress} from '../progress/progress-badge';
 import type React from 'react';
 import {forwardRef, useCallback, useEffect, useReducer} from 'react';
 
@@ -54,6 +55,7 @@ export const createTabsComponent = ({
       borderColor,
       isActive,
       hasActivity,
+      progress: tab.progress,
       onSelect: handleSelect,
       onClose: handleClose
     });
@@ -79,7 +81,12 @@ export const createTabsComponent = ({
         ref={ref}
       >
         {props.customChildrenBefore}
-        {tabs.length === 1 && isMac ? <div className={styles.tabsTitle}>{tabs[0].title}</div> : null}
+        {tabs.length === 1 && isMac ? (
+          <div className={styles.tabsTitle}>
+            {tabs[0].title}
+            <SingleTabProgress tabs={tabs} />
+          </div>
+        ) : null}
         {tabs.length > 1 ? (
           <>
             <ul
