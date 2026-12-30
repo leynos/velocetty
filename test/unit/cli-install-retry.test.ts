@@ -12,7 +12,9 @@ const missingLink = Object.assign(new Error('missing link'), {code: 'ENOENT'});
 const deniedLink = Object.assign(new Error('permission denied'), {code: 'EACCES'});
 const notifications: Array<{title: string; body: string}> = [];
 const helperCalls: Array<readonly [string, string]> = [];
+const copiedCommands: string[] = [];
 let shouldHelperFail = false;
+let dialogResponse = 0;
 
 registerModuleMock('node:fs', () => ({
   ...fs,
@@ -21,8 +23,8 @@ registerModuleMock('node:fs', () => ({
   symlink: (_source: string, _destination: string, callback: (error: Error) => void) => callback(deniedLink)
 }));
 const electronModule = () => ({
-  clipboard: {writeText: mock(() => {})},
-  dialog: {showMessageBox: mock(async () => ({response: 0}))}
+  clipboard: {writeText: mock((text: string) => copiedCommands.push(text))},
+  dialog: {showMessageBox: mock(async () => ({response: dialogResponse}))}
 });
 registerModuleMock('electron', electronModule);
 registerModuleMock(fileURLToPath(new URL('../../app/node_modules/electron/index.js', import.meta.url)), electronModule);
@@ -46,7 +48,7 @@ registerModuleMock('../../app/utils/cli-link-command', () => ({
 }));
 
 test.skipIf(process.platform !== 'linux')(
-  'accepted Linux CLI retries use the helper and report its result',
+  'Linux CLI retries run the helper only when accepted and report each result',
   async () => {
     const priorAppImage = process.env.APPIMAGE;
     delete process.env.APPIMAGE;
@@ -66,7 +68,23 @@ test.skipIf(process.platform !== 'linux')(
         title: 'Hyper CLI installation failed',
         body: 'Symlink creation failed: Error: helper refused'
       });
+
+      shouldHelperFail = false;
+      for (const response of [1, 2]) {
+        dialogResponse = response;
+        const copiesBefore = copiedCommands.length;
+        await installCLI(true);
+        expect(helperCalls).toHaveLength(2);
+        expect(notifications.at(-1)).toEqual({
+          title: 'Hyper CLI installation failed',
+          body: 'Symlink creation failed: EACCES (permission denied)'
+        });
+        expect(copiedCommands).toHaveLength(copiesBefore + (response === 1 ? 1 : 0));
+      }
+      expect(copiedCommands).toEqual(['sudo ln -sf source destination']);
     } finally {
+      dialogResponse = 0;
+      shouldHelperFail = false;
       if (priorAppImage === undefined) delete process.env.APPIMAGE;
       else process.env.APPIMAGE = priorAppImage;
     }
