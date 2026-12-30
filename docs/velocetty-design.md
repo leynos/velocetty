@@ -1456,7 +1456,9 @@ Example pattern:
 OSC 52 clipboard access uses a dedicated renderer-to-main-process boundary.
 When renderer isolation is enabled, plug-ins that depend on Node integration or
 Electron remote access must move those operations to dedicated bridge commands.
-The renderer receives no general clipboard or Node capability.
+The OSC 52 mode lookup grants no general clipboard or Node capability. The
+current renderer retains its existing Node access and separate clipboard read
+and write commands until the isolation migration.
 
 `shared/src/types/clipboard.ts` defines the typed clipboard IPC group. The
 restricted command `clipboard.getSessionOsc52Mode(uid)` returns only `off`,

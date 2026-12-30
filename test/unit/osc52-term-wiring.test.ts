@@ -192,7 +192,7 @@ for (const override of [{isTermActive: false}, {isActiveRootGroup: false}, {isSe
         const term = createTermInstance<Osc52Term>(requestingPaneUid);
         const mounted = mountOsc52Term(term, requestingPaneUid);
         try {
-          Object.assign(term.props, override);
+          term.props = {...term.props, ...override};
           await mounted.handler()(request);
           expect(document.querySelector('dialog[data-osc52]')).toBeNull();
           const channels = transportMock.invoke.mock.calls.map(([channel]) => channel);

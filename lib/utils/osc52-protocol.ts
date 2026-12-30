@@ -9,7 +9,6 @@ export type ClipboardProtocolFailure =
   | 'malformed-request'
   | 'unsupported-selector'
   | 'request-too-large'
-  | 'empty-payload'
   | 'encoded-payload-too-large'
   | 'invalid-base64'
   | 'non-canonical-base64'
@@ -45,7 +44,6 @@ const failure = (reason: ClipboardProtocolFailure): ClipboardProtocolResult<neve
 
 /** Decodes canonical base64 containing valid UTF-8 within the byte bound. */
 export const decode = (payload: string): ClipboardProtocolResult<string> => {
-  if (!payload) return failure('empty-payload');
   if (payload.length > maxEncoded) return failure('encoded-payload-too-large');
 
   let binary: string;

@@ -2,7 +2,7 @@
  * @file Clipboard commands shared by the main process and typed renderer transport.
  * The session query exposes only the current permission for that pane.
  */
-import type {SessionId} from './common';
+import type {SessionId} from './session-id';
 import type {configOptions} from './config';
 
 /** OSC 52 access levels the main process may disclose to a renderer. */

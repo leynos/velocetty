@@ -8,10 +8,10 @@ import type parseUrl from 'parse-url';
 import type {ClipboardIpcCommands} from './clipboard';
 import type {CommandDefinition, CommandId} from './commands';
 import type {configOptions} from './config';
+import type {SessionId} from './session-id';
 import type {SettingsIpcCommands} from '../settings/protocol';
 
-/** Branded identifier for session entities. */
-export type SessionId = string & {readonly brand: 'SessionId'};
+export type {SessionId} from './session-id';
 
 /** Branded identifier for terminal profile names. */
 export type ProfileId = string & {readonly brand: 'ProfileId'};

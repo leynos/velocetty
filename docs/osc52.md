@@ -7,16 +7,18 @@ commands before running them. Use `"ask"` only when queries are also needed.
 Each query requires a separate **Send once** decision in the requesting pane.
 Only the active pane can write or ask. Background writes are discarded.
 Velocetty checks the pane again before reading, writing or sending a reply.
-Closing the pane cancels pending requests. The prompt cannot identify which
-remote process sent it. Deny unexpected queries. Clipboard text can contain
-passwords and other private data.
+Closing a pane dismisses its prompt and suppresses any reply. A clipboard
+operation already sent to the main process can still complete, so a pending
+write may change the clipboard after the pane closes. The prompt cannot
+identify which remote process sent it. Deny unexpected queries. Clipboard text
+can contain passwords and other private data.
 
 SSH transports these sequences as terminal output. In a multiplexer, enable OSC
 52 forwarding only for trusted sessions. A multiplexer may handle a query
 itself or suppress it. Only the clipboard selector (`c` or empty) and UTF-8
-text up to 64 KiB are supported. Prompts expire after ten seconds. The window
-declines further queries while a prompt is open and for ten seconds after it
-closes. Closing the pane cancels consent.
+text up to 64 KiB are supported. An empty write clears the clipboard when
+writes are allowed. Prompts expire after ten seconds. The window declines
+further queries while a prompt is open and for ten seconds after it closes.
 
 Set the option to `"off"` in the session profile to revoke access. The next
 request uses the current setting after configuration reload. An unavailable

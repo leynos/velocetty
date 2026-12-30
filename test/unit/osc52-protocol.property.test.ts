@@ -19,7 +19,7 @@ const payload = fc.oneof(
 );
 
 function canonicalUtf8(candidate: string): string | undefined {
-  if (!candidate || candidate.length > maxEncoded) return;
+  if (candidate.length > maxEncoded) return;
   try {
     const binary = atob(candidate);
     if (binary.length > maxBytes || btoa(binary) !== candidate) return;

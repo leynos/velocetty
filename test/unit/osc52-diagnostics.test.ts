@@ -43,7 +43,7 @@ test('emits aggregate counts every hundred events without logging default denial
     {reason: 'prompt-refused', count: 100},
     {reason: 'granted', count: 100}
   ]);
-  expect(Object.keys(diagnostics.snapshot())).toHaveLength(19);
+  expect(Object.keys(diagnostics.snapshot())).toHaveLength(18);
 });
 
 test('counts expired and failed prompts independently at first and hundredth occurrence', () => {

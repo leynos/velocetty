@@ -79,7 +79,6 @@ export function createClipboardDiagnostics(
     'malformed-request': 0,
     'unsupported-selector': 0,
     'request-too-large': 0,
-    'empty-payload': 0,
     'encoded-payload-too-large': 0,
     'invalid-base64': 0,
     'non-canonical-base64': 0,

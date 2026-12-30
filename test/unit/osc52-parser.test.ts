@@ -171,14 +171,32 @@ for (const decision of ['prompt-expired', 'prompt-failed'] as const) {
   });
 }
 
+for (const mode of ['off', 'write', 'ask'] as const) {
+  test(`an empty OSC 52 write observes the ${mode} policy for both clipboard selectors`, async () => {
+    const harness = await createParserHarness({mode: () => mode, confirmRead: async () => false});
+    try {
+      await harness.writeOsc('c;');
+      await harness.writeOsc(';');
+      expect(harness.writes).toEqual(mode === 'off' ? [] : ['', '']);
+      const outcome = mode === 'off' ? 'mode-denied' : 'granted';
+      expect(harness.reports).toEqual([outcome, outcome]);
+      expect(harness.confirmCount()).toBe(0);
+      expect(harness.readCount()).toBe(0);
+      expect(harness.replies).toEqual([]);
+    } finally {
+      harness.cleanup();
+    }
+  });
+}
+
 test('malformed and unsupported requests stop at the protocol boundary', async () => {
   const harness = await createParserHarness({mode: () => 'write', confirmRead: async () => true});
   try {
     await harness.writeOsc('p;YQ==');
-    await harness.writeOsc('c;');
+    await harness.writeOsc('c');
     await harness.writeOsc('c;Zg');
     expect(harness.writes).toEqual([]);
-    expect(harness.reports).toEqual(['unsupported-selector', 'empty-payload', 'non-canonical-base64']);
+    expect(harness.reports).toEqual(['unsupported-selector', 'malformed-request', 'non-canonical-base64']);
   } finally {
     harness.cleanup();
   }
