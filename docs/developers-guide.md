@@ -2539,6 +2539,84 @@ interaction and reporting.
 Before either lane, build packaged artefacts with `bun run dist` if they do not
 already exist.
 
+### Four-pane replay comparison
+
+Run `test/replay/four-pane/run.ts` to compare four live terminal workloads in a
+disposable profile. Run `bun test --isolate test/unit/four-pane-*.test.ts` to
+check the measurement helpers without Electron.
+
+Pass the executable, a new evidence directory, either `gpu-off` or
+`swiftshader`, and an optional integer duration from 0 to 1800 seconds. The
+default of zero runs the sentinel smoke. Positive durations require an exported
+`BAUD_DIR` containing the reviewed workload scripts. The reproduction recipe
+uses `PACKAGE` and `OUT` for the first two positional arguments. Preparing the
+scripts for a timed run also requires `RECAP` and `GRAPHICS` for the two
+fixture worktrees and `DATA` for the Notcurses data directory. Only `BAUD_DIR`
+is read directly by the runner's configuration parser.
+
+1. Use Linux x64, Xvfb, Bun, and a packaged Electron build.
+2. Prepare the pinned recap input from #422 and graphics fixtures from #354.
+3. Set the required paths and run each backend as described in the
+   [four-pane comparison](four-pane-comparison.md). Follow that report's
+   reproduction steps and release-hold rules.
+
+`configuration.ts` checks the backend and duration and requires non-empty
+executable and evidence paths. Timed runs also require `BAUD_DIR`. These checks
+do not inspect the file system. `run.ts` owns the application, profile and
+final shell recovery. `schedule.ts` uses an injected clock to schedule samples.
+It retains missing workload markers so recovery can still run.
+`qualification.ts` rejects an incomplete run even if every shell returns.
+
+`geometry.ts` defines the dashboard crop and excludes the splitter edge.
+`captures.ts` converts crop coordinates and captures images. `interaction.ts`
+records dashboard input and presentation observations. In `observe.ts`,
+registering terminals, sampling state and writing evidence are separate steps.
+
+`resources.ts` reads process and heap counters through the platform adapters.
+`telemetry.ts` returns an instrument handle. Reading a snapshot leaves it
+intact. An explicit reset advances the interval for pending bytes and write
+callbacks. `summary.ts` combines the bounded counter samples.
+
+To test the packaged runner, set `FOUR_PANE_APP` to the executable and
+`FOUR_PANE_OUTPUT` to an empty directory. Run `bun run test:e2e:four-pane`
+under Xvfb with IceWM as described in the
+[four-pane comparison](four-pane-comparison.md), which also lists the
+SwiftShader prerequisites. The test runs a sentinel check, then drives a
+scheduled transition using synthetic workload markers before rejecting the
+measurement. It checks the divider, zoom, theme, minimization and restored
+glyphs. Both runs verify four shell returns and image hashes. This bounded test
+does not qualify a workload or replace the timed comparison.
+
+The four-pane modules separate observations from the verdict.
+
+- `dashboard-glyphs.ts` defines the banner and cell raster evidence.
+  `referenceProgress` samples the expected glyphs while the screenshot starts.
+  `matchingProgressGlyphs` checks captured pixels from that same attempt.
+- `presented-glyphs.ts` exports `assessPaneRaster`, which checks a pane
+  checkpoint against the captured glyph cells.
+- `retain-first.ts` exports `retainFirst`. It wraps the evidence writer so
+  later failures cannot replace the first failing input.
+
+- `workload-ui.ts` launches workloads and drives window transitions.
+  `startup-checkpoint.ts` checks pane state and glyph evidence before sampling.
+  `sample-policy.ts` evaluates progress and presentation failures.
+  `sample-evidence.ts` writes samples and images. The scheduler receives the
+  clock, load reader and evidence writer from the driver.
+
+- `continuity.ts` identifies each workload and its progress markers.
+  `checkpoints.ts` coordinates repeated observations. `presented.ts` decides
+  whether changed dashboard cells have sufficient raster evidence.
+- `selected-glyph.ts` identifies marker cells and sets the acceptance rule.
+  `pane-markers.ts` associates each pane with its probe and capture result.
+  `glyph-reference.ts` draws independent reference cells. `raster-geometry.ts`
+  maps cells to image bounds, `glyph-capture.ts` reads the actual pixels and
+  `glyph-mask.ts` compares the ink masks.
+- `restore-evidence.ts` checks marker identity and returned content.
+  `restore-failure-evidence.ts` preserves the exact frames used for the first
+  incomplete restore. `checkpoint-failure-evidence.ts` retains the first
+  incomplete interaction separately. `recovery.ts` coordinates shell recovery
+  before reporting a stall or a failed run.
+
 ### Proofs
 
 The dispatcher's contractual logic is one pure state machine,
