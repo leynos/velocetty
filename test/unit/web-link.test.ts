@@ -80,6 +80,7 @@ test('renderer anchors share the macOS context-menu activation guard', () => {
 test('only a stationary configured Shift-click can override incremental selection', () => {
   const opened: string[] = [];
   let reporting = false;
+  let selected = true;
   const gesture = createLinkGestureState();
   const activate = createWebLinkHandler(
     'shift',
@@ -92,7 +93,7 @@ test('only a stationary configured Shift-click can override incremental selectio
         get modes() {
           return {mouseTrackingMode: reporting ? 'vt200' : 'none'} as const;
         },
-        hasSelection: () => true
+        hasSelection: () => selected
       },
       gesture
     }
@@ -101,6 +102,9 @@ test('only a stationary configured Shift-click can override incremental selectio
   gesture.onPointerDown(click);
   activate(click, 'https://example.org/drag');
   gesture.onPointerMove();
+  selected = false;
+  activate(click, 'https://example.org/unanchored');
+  selected = true;
   activate(click, 'https://example.org/moved');
   expect(opened).toEqual(['https://example.org/drag']);
 

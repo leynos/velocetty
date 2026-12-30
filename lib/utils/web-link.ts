@@ -50,8 +50,8 @@ function terminalOwnsPointer(pointer: Pointer | undefined, modifier: Modifier): 
   if (!pointer) return false;
   if (pointer.terminal.modes.mouseTrackingMode !== 'none') return true;
   // Shift-click extends a previous selection before xterm calls the handler.
-  // A drag ending on its starting URL remains a selection gesture.
-  if (modifier === 'shift' && pointer.gesture.isStationaryShiftPress()) return false;
+  // An unanchored drag can leave no selection. Only a stationary press opens the link.
+  if (modifier === 'shift') return !pointer.gesture.isStationaryShiftPress();
   return pointer.terminal.hasSelection();
 }
 
