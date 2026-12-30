@@ -2339,6 +2339,56 @@ interaction and reporting.
 Before either lane, build packaged artefacts with `bun run dist` if they do not
 already exist.
 
+### Scrolling-region replay harness
+
+In a clean checkout, run `bun install --frozen-lockfile` from the repository
+root with development dependencies enabled. This installs Happy DOM and its
+locked `whatwg-mimetype` dependency for the generated xterm cases. Then run
+`bun run test:scrolling-region` for the unit and generated cases. The manual
+Electron comparison needs `xvfb-run`, Bash, the `C.UTF-8` locale, DejaVu Sans
+Mono and a built `dist/app/e2e-entry.mjs` with its matching Electron and native
+PTY module. Use an expiring scratch directory for the evidence.
+
+The [pinned baseline](baud-to-the-bone-baseline.md) starts at
+`test/replay/run.ts`. Its helpers live under `test/replay/`:
+
+- `probe.ts` exposes `installProbe` and `snapshot` to inspect the mounted
+  terminal and its parsed writes.
+- `compare.ts` uses `fingerprint` and `mismatch` to compare state and pictures.
+- `surfaces.ts` supplies `hide` for recovery cases. The `liveContexts` query
+  in `contexts.ts` counts live WebGL contexts.
+
+The [scrolling-region comparison](baud-to-the-bone-scrolling-region.md) starts
+at `test/replay/scrolling-region/run.ts`. Set `BAUD_APP_ROOT` to a candidate
+build root, which the harness never edits. It defaults to the current
+directory. Set `BAUD_DISABLE_GPU=1` to pass `--disable-gpu` and
+`--ozone-platform=x11`. Otherwise Electron uses `--use-angle=swiftshader`.
+Request WebGL by default, `--canvas` on 5.x or `--dom` on 6.0. Add `--stress`
+for 12 cycles of segmented input with seed 9600.
+
+In `test/replay/scrolling-region/oracle.ts`, `buildScrollingRegionTrace` models
+row movement, `traceDigest` fingerprints input bytes, `stressChunks` splits
+writes and `compareFrame` checks the resulting state. The manual gate uses
+`launch.ts` to own Electron and its isolated profile. The driver in `runner.ts`
+calls `delivery.deliver`. In `delivery.ts`, `createDelivery` builds the
+`Delivery` adapter around the `PtyChannel` from `channel.ts`. It sends PTY
+bytes and waits for the terminal to parse them. The driver allows ten seconds
+for the readiness marker to appear.
+
+In `report.ts`, `runReport` coordinates the cycles, writes their evidence and
+assembles the report for the identified build. At each checkpoint,
+`attributeDifferences` in `attributes.ts` compares cell attributes with the
+expected state. In `pixel-capture.ts`, `pixelCapture` supplies the
+`PixelCapture` adapter that captures the terminal screen and decodes PNG pixels
+for the guard measurements. The cycle in `verdict.ts` uses `checkpoint.ts` for
+cell and scrollback comparisons and `pixels.ts` for guard measurements. In
+`evidence.ts`, `writeCycle` saves `observations.json` for each cycle before
+`writeEvidenceOrThrowMismatch` saves available pictures and raises
+`ReplayMismatch` for an observed discrepancy. The `failureReport` function
+records this as `unclassified_mismatch`. A failed observation with no
+independent discrepancy remains an infrastructure failure. Inspect the cycle
+history for earlier checkpoints and any simultaneous errors.
+
 ### Proofs
 
 The dispatcher's contractual logic is one pure state machine,
