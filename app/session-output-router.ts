@@ -1,4 +1,5 @@
 /** @file Adapts renderer output IPC to per-session output channels. */
+import {isObject, isString} from './utils/runtime-guards';
 import {SessionOutputChannel} from './session-output-channel';
 import type {SessionOutputChannelPorts} from './session-output-channel';
 import {
@@ -46,6 +47,18 @@ export type SessionOutputRouterOptions = {
   onOutputOffsetExhausted?: SessionOutputExhaustionHandler | undefined;
   channelFactory?: SessionOutputChannelFactory | undefined;
 };
+
+/**
+ * Resolve a renderer exit request against the current window sessions.
+ * For example, an exit for an already removed pane leaves its peers running.
+ */
+export function createSessionExitHandler(sessions: ReadonlyMap<string, SessionOutputSession>) {
+  return (request: unknown) => {
+    if (!isObject(request) || !('uid' in request)) return;
+    const {uid} = request;
+    if (isString(uid)) sessions.get(uid)?.exit();
+  };
+}
 
 /** Creates a stale-safe exit callback. Example: replacing a session keeps the replacement alive. */
 export function createSessionOutputExhaustionHandler(

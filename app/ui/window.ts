@@ -24,7 +24,11 @@ import notify from '../notify';
 import {decorateSessionOptions, decorateSessionClass} from '../plugins';
 import createRPC from '../rpc';
 import Session from '../session';
-import {createSessionOutputExhaustionHandler, SessionOutputRouter} from '../session-output-router';
+import {
+  createSessionExitHandler,
+  createSessionOutputExhaustionHandler,
+  SessionOutputRouter
+} from '../session-output-router';
 import type {SessionOutputExhaustionHandler} from '../session-output-router';
 import type {BackpressureDiagnosticsPort} from '../runtime/output-diagnostics';
 import updater from '../updater';
@@ -320,12 +324,7 @@ export function newWindow(
     }
   });
 
-  rpc.on('exit', ({uid}) => {
-    const session = sessions.get(uid);
-    if (session) {
-      session.exit();
-    }
-  });
+  rpc.on('exit', createSessionExitHandler(sessions));
   rpc.on('unmaximize', () => {
     window.unmaximize();
   });

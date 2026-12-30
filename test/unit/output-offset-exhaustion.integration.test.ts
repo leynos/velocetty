@@ -6,7 +6,12 @@ import {SESSION_PTY_DATA} from '@shared/constants/sessions';
 import {asSessionId} from '@shared/types/common';
 import {isFunction, isObject, isString} from '@shared/types/guards';
 import type {RendererCommandTransport} from '@shared/types/transport';
-import {SessionOutputRouter, type SessionOutputSession} from '../../app/session-output-router';
+import {
+  createSessionExitHandler,
+  createSessionOutputExhaustionHandler,
+  SessionOutputRouter,
+  type SessionOutputSession
+} from '../../app/session-output-router';
 import {registerRendererTransportListeners} from '../../lib/bootstrap/renderer-bootstrap';
 import {createWriteMiddleware} from '../../lib/store/write-middleware';
 import {OutputRegistry} from '../../lib/utils/output-registry';
@@ -37,7 +42,10 @@ class BoundarySession implements SessionOutputSession {
   private exited = false;
   exitCalls = 0;
 
-  constructor(readonly uid: string) {}
+  constructor(
+    readonly uid: string,
+    private readonly beforeExit?: () => void
+  ) {}
 
   on(event: 'data' | 'exit' | 'pty ready', listener: (data?: string) => void): void {
     const listeners = this.listeners.get(event) ?? [];
@@ -56,6 +64,7 @@ class BoundarySession implements SessionOutputSession {
 
   exit(): void {
     if (this.exited) return;
+    this.beforeExit?.();
     this.exited = true;
     this.exitCalls += 1;
     this.batcher.flush();
@@ -67,12 +76,6 @@ const isDispatchableAction = (action: unknown): action is UnknownAction => {
   if (!isObject(action)) return false;
   if (!('type' in action)) return false;
   return isString(action.type);
-};
-
-const isExitRequest = (payload: unknown): payload is {uid: string} => {
-  if (!isObject(payload)) return false;
-  if (!('uid' in payload)) return false;
-  return isString(payload.uid);
 };
 
 const addSessionData: typeof import('../../lib/actions/sessions').addSessionData =
@@ -154,7 +157,12 @@ function connectRenderer(
   });
 }
 
-function connectMain(transportMock: TestTransport, options: HarnessOptions, lifecycle: HarnessLifecycle) {
+function connectMain(
+  transportMock: TestTransport,
+  options: HarnessOptions,
+  lifecycle: HarnessLifecycle,
+  sessions: ReadonlyMap<string, BoundarySession>
+) {
   const router = new SessionOutputRouter(
     (data) => transportMock.emit('session data', data),
     (payload) => transportMock.emit('session output barrier', payload),
@@ -167,14 +175,7 @@ function connectMain(transportMock: TestTransport, options: HarnessOptions, life
       beginSessionOutputBarrier: () => () => {}
     },
     {
-      onOutputOffsetExhausted: (_uid, session) => {
-        const before = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
-        if (session instanceof BoundarySession) session.emitOutput('late-after-close');
-        const after = transportMock.emit.mock.calls.filter(([event]) => event === 'session data').length;
-        expect(after).toBe(before);
-        lifecycle.events.push('main-channel-closed', 'main-exit');
-        session.exit();
-      },
+      onOutputOffsetExhausted: createSessionOutputExhaustionHandler(sessions),
       channelFactory: createOffsetSeededChannelFactory(ownerUid, options.mainInitialOffset ?? 0)
     }
   );
@@ -195,15 +196,12 @@ function createHarness(options: HarnessOptions = {}) {
 
   const {outputs} = boundary;
   const unregisterRenderer = connectRenderer(transportMock, boundary);
-  const router = connectMain(transportMock, options, lifecycle);
+  const sessions = new Map<string, BoundarySession>();
+  const router = connectMain(transportMock, options, lifecycle, sessions);
   transportMock.on('session output ack', (payload) => acknowledgements.push(payload));
   transportMock.on('session output barrier', (payload) => barriers.push(payload));
 
-  const sessions = new Map<string, BoundarySession>();
-  transportMock.on('exit', (payload) => {
-    if (!isExitRequest(payload)) return;
-    sessions.get(payload.uid)?.exit();
-  });
+  transportMock.on('exit', createSessionExitHandler(sessions));
 
   function attachSession(session: BoundarySession): void {
     sessions.set(session.uid, session);
@@ -272,7 +270,11 @@ function expectOnlyPendingFrame(harness: ReturnType<typeof createHarness>) {
 test('main exhaustion exits one owner, cancels its restore and preserves the peer', () => {
   const harness = createHarness({mainInitialOffset: limit - Buffer.byteLength('pending')});
   try {
-    const owner = new BoundarySession(ownerUid);
+    const owner = new BoundarySession(ownerUid, () => {
+      owner.emitOutput('late-after-close');
+      expectOnlyPendingFrame(harness);
+      harness.lifecycle.events.push('main-exit');
+    });
     const peer = new BoundarySession(peerUid);
     harness.attachSession(owner);
     harness.attachSession(peer);
@@ -293,12 +295,7 @@ test('main exhaustion exits one owner, cancels its restore and preserves the pee
     expect(harness.outputs.lookup(peerUid)).toBe(peerOutput);
     expectOnlyPendingFrame(harness);
     expect(harness.lifecycle.warnings).toContainEqual({category: 'output-offset-exhausted', side: 'main'});
-    expect(harness.lifecycle.events.slice(-4)).toEqual([
-      'main-exhausted',
-      'main-channel-closed',
-      'main-exit',
-      'session-exit'
-    ]);
+    expect(harness.lifecycle.events.slice(-4)).toEqual(['main-exhausted', 'main-exit', 'session-exit']);
     expect(harness.barriers).toEqual([]);
     expect(harness.reports.get(ownerUid)?.some((event) => event.kind === 'closed')).toBe(true);
     expect(harness.cancellations.get(ownerUid)).toBe(1);
