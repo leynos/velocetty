@@ -1760,12 +1760,13 @@ those flags.
 
 ### Local gates do not cover the whole build surface
 
-`make all` runs typechecking and linting separately. Only `make typecheck`
-compiles `tsconfig.typecheck.json`. This project inherits `strict`,
-`useUnknownInCatchVariables`, `noPropertyAccessFromIndexSignature`, and
-`verbatimModuleSyntax` from `tsconfig.base.json`. It relaxes
-`noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. It includes
-`app/`, `lib/`, `cli/`, `typings/`, `shared/src/`, and `test/`.
+`make all` runs typechecking and linting separately. `make typecheck` runs
+`bun run check:types` to compile `tsconfig.typecheck.json`. This project
+inherits `strict`, `useUnknownInCatchVariables`,
+`noPropertyAccessFromIndexSignature`, and `verbatimModuleSyntax` from
+`tsconfig.base.json`. It relaxes `noUncheckedIndexedAccess`, and
+`exactOptionalPropertyTypes`. It includes `app/`, `lib/`, `cli/`, `typings/`,
+`shared/src/`, and `test/`.
 
 Those remaining relaxations are a measured ratchet, not an oversight. Enabling
 `noImplicitOverride` required 17 `TS4114` repairs across five files. An earlier
