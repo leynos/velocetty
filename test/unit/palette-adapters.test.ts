@@ -338,3 +338,18 @@ test('a clipped first restoration is retained as missing control before an intac
   expect(restoration.samples[0]).toEqual(first);
   expect(restoration).toMatchObject({delayed: true, stable: true, firstFrameCurrent: false});
 });
+
+test('a matching renderer detected after the split deadline is too late', async () => {
+  const {ports, events} = paneFixture(['webgl']);
+  let elapsed = 0;
+  const delayed = {
+    ...ports,
+    now: () => elapsed,
+    renderer: async () => {
+      elapsed += 15_001;
+      return ports.renderer();
+    }
+  };
+  await expect(switchAndRecordSibling(delayed, 'webgl')).rejects.toThrow('New split did not take WebGL');
+  expect(events).not.toContain('record');
+});

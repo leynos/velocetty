@@ -16,7 +16,9 @@ type PanePorts = PaletteTimer &
 async function awaitRenderer(ports: PanePorts, expected: Probe['actual'], timeout: number, message: string) {
   const deadline = ports.now() + timeout;
   while (ports.now() < deadline) {
-    if ((await ports.renderer()) === expected) return;
+    const actual = await ports.renderer();
+    if (ports.now() >= deadline) break;
+    if (actual === expected) return;
     await ports.wait(25);
   }
   throw new Error(message);

@@ -4,7 +4,7 @@
  */
 import {expect, test} from 'bun:test';
 import {execFile} from 'node:child_process';
-import {mkdir, mkdtemp, readFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {z} from 'zod';
@@ -20,9 +20,14 @@ const frame = z.object({
   pixels: z.array(pixel).length(5)
 });
 const sample = z.object({id: z.string(), hash: z.string(), comparison: z.string(), captureCompletedAtMs: z.number()});
+const artifact = z.object({kind: z.literal('app.asar'), path: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/)});
 const reportSchema = z.object({
   actual: z.enum(['canvas', 'webgl']),
-  build: z.object({packaged: z.literal(true), xterm}),
+  build: z.object({
+    packaged: z.literal(true),
+    xterm,
+    artifact
+  }),
   reference: frame,
   results: z.array(z.object({red: frame, blue: frame})),
   checkpoints: z.object({restored: frame, other: frame, reset: frame}),
@@ -34,10 +39,13 @@ const reportSchema = z.object({
   })
 });
 
-async function verifyReport(directory: string, backend: 'canvas' | 'webgl', passes: number) {
+async function verifyReport(directory: string, binary: string, backend: 'canvas' | 'webgl', passes: number) {
   const raw = await readFile(path.join(directory, 'palette.json'), 'utf8');
-  const {actual, reference, results, checkpoints, restoration} = reportSchema.parse(JSON.parse(raw));
+  const {build, actual, reference, results, checkpoints, restoration} = reportSchema.parse(JSON.parse(raw));
   expect(actual).toBe(backend);
+  const archive = path.join(path.dirname(await realpath(binary)), 'resources', 'app.asar');
+  expect(await realpath(build.artifact.path)).toBe(archive);
+  expect(build.artifact.sha256).toBe(digest(await readFile(archive)));
   verifyReference(reference);
   expect(results).toHaveLength(passes);
   for (const {red, blue} of results) {
@@ -66,7 +74,7 @@ async function runPackaged(backend: 'canvas' | 'webgl', stress: boolean) {
   await promisify(execFile)('python3', ['test/replay/bounded_xvfb.py', '175', ...command], {
     env: {...process.env, WAYLAND_DISPLAY: ''}
   });
-  await verifyReport(destination, backend, stress ? 20 : 1);
+  await verifyReport(destination, binary, backend, stress ? 20 : 1);
 }
 
 for (const backend of ['canvas', 'webgl'] as const) {

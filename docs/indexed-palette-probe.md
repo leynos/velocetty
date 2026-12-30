@@ -100,7 +100,7 @@ second pane's state. Only the local archive path has been removed. The archive
 digest matches the package in the
 [filmstrip checkout](https://github.com/leynos/velocetty/tree/c5703f8e9694002284418fd9dff76ad167bf4275).
 The driver stopped with `Missing true-colour control` before saving the
-restored cell state. The black image alone cannot tell us whether the
+restored cell state. The black image alone cannot establish whether the
 underlying cells changed. The cause remains unclassified.
 
 The [repeat run](evidence/indexed-palette/repeat.png) showed the expected
