@@ -81,16 +81,15 @@ export default class DataBatcher {
 
   private append(decoded: string) {
     const chunkBytes = utf8ByteLength(decoded);
-    let appended = this.appendedBytes(decoded, chunkBytes);
-    if (shouldFlushBatch(this.dataBytes, appended, PTY_BATCH_MAX_BYTES)) {
-      this.flush();
-      // The callback may have started another batch.
-      appended = this.appendedBytes(decoded, chunkBytes);
-    }
+    const appended = this.appendedBytes(decoded, chunkBytes);
+    const previous = shouldFlushBatch(this.dataBytes, appended, PTY_BATCH_MAX_BYTES) ? this.takeBatch() : null;
 
+    // A listener can synchronously finish this PTY. Make the incoming chunk
+    // visible to finish() before giving the preceding batch to that listener.
     this.data += decoded;
-    this.dataBytes += appended;
+    this.dataBytes += previous === null ? appended : chunkBytes;
     this.hasData ||= decoded.length > 0;
+    if (previous !== null) this.onFlush(previous);
 
     if (!this.isFinished && !this.cancelScheduledFlush) {
       // A late callback must never clear a newer batch's cancellation handle.
@@ -108,14 +107,14 @@ export default class DataBatcher {
     }
   }
 
-  flush() {
-    this.cancelScheduledFlush?.();
-    this.cancelScheduledFlush = null;
-    if (!this.hasData) return;
-    // Reset before emitting to allow for potential reentrancy
-    const data = this.data;
+  private takeBatch(): string | null {
+    const data = this.hasData ? this.data : null;
     this.reset();
+    return data;
+  }
 
-    this.onFlush(data);
+  flush() {
+    const data = this.takeBatch();
+    if (data !== null) this.onFlush(data);
   }
 }

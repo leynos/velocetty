@@ -223,6 +223,23 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
   }
 });
 
+test('a threshold flush accepts the next chunk before a data listener destroys the session', () => {
+  const f = fixture();
+  const session = new Session({uid: 'session', profile: 'work', shell: '/custom-shell', shellArgs: []}, f.ports);
+  const output = observe(session, f.order);
+  const prefix = 'x'.repeat(PTY_BATCH_MAX_BYTES - Buffer.byteLength('session') - 1);
+  f.order.length = 0;
+  session.once('data', () => session.destroy());
+
+  f.ptys[0].emitData(prefix);
+  f.ptys[0].emitData('X');
+  expect(output).toEqual([`session${prefix}`, 'sessionX']);
+  expect(f.order.filter((event) => event === 'data' || event === 'exit')).toEqual(['data', 'data', 'exit']);
+  session.batcher?.flush();
+  expect(f.order.at(-1)).toBe('exit');
+  expect(output).toHaveLength(2);
+});
+
 test('fallback finish publishes all output before a re-entrant destroy exits the session', () => {
   for (const splitsBeforeTail of [false, true]) {
     const f = fixture();

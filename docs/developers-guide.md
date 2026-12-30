@@ -1266,8 +1266,10 @@ intact. Exit, destroy and fallback finish once, emitting any replacement
 character before diagnostics and before the next generation. A string also ends
 a pending byte fragment so it cannot overtake that fragment. Cancelled
 callbacks cannot publish a later batch. The 16 ms timer and 200 KiB threshold
-include the UID in the size decision. Equality flushes the preceding batch. One
-oversized input remains whole, so the threshold is no memory bound.
+include the UID in the size decision. Equality flushes the preceding batch. The
+incoming chunk belongs to the next batch before listeners receive the preceding
+one, so a listener that destroys the session still drains the chunk before
+exit. One oversized input remains whole, so the threshold is no memory bound.
 
 On Linux with Node 26.13.0, a native node-pty child writing bytes
 `F0 9F 98 80 E2 82` returned one emoji in default string mode. The incomplete
