@@ -61,6 +61,11 @@ test('the delivery error identifies unexpected bytes without logging them', () =
   expect(() => verifyDelivery(raw)).toThrow(
     `Unexpected PTY delivery: received 6 bytes (${digest(raw)}), expected ${grid.length}`
   );
+  const sameLengthCorruption = Buffer.from(grid);
+  sameLengthCorruption[0] = sameLengthCorruption[0] === 0 ? 1 : 0;
+  expect(() => verifyDelivery(sameLengthCorruption)).toThrow(
+    `Unexpected PTY delivery: received ${grid.length} bytes (${digest(sameLengthCorruption)}), expected ${grid.length}`
+  );
 });
 
 test('one window query and two pane queries supply the report without a live compositor', async () => {

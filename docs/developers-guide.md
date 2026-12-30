@@ -1469,11 +1469,13 @@ Electron starts only when all of the following hold.
   `XDG_RUNTIME_DIR` intact. An inherited `WAYLAND_SOCKET` takes precedence over
   paths, so the launcher skips both probes in that case.
 - This fallback does not apply to custom or absolute socket names, explicit
-  Ozone or headless switches, remote X displays, or invocations after `--`.
-- The invocation has no explicit Ozone backend, headless switch or literal
-  argument separator. Node-mode commands bypass the launcher.
+  Ozone or headless switches before `--`, or remote X displays. Arguments after
+  `--` stay literal and do not override display selection.
+
+Node-mode commands bypass the launcher.
 
 Appended switches preserve the leading directory or informational argument. The
+Wayland switch is inserted before `--` when a literal suffix is present. The
 Linux packaging hook keeps the desktop entry at `/opt/Hyper/hyper` and moves
 the Electron binary beside it as `hyper-electron`. Package architecture checks
 should inspect that binary and verify that `hyper` is executable. The CLI in
@@ -1493,6 +1495,14 @@ with the default, explicit X11 and headless launches. Compare the default with
 explicit Wayland on WSLg. Check that the terminal accepts keyboard input and
 clipboard paste, and verify the physical raster independently at native scale.
 A virtual X display alone cannot qualify WSLg.
+
+The opt-in `[velocetty-display]` record retains `backend` for existing
+consumers. It is Electron's Ozone switch value after startup.
+`requestedBackend` reads the launch arguments and is `auto` without a
+recognized switch. Electron may set its own switch after launch, so these
+fields can differ. Neither is an observed compositor backend. Use the
+[display probe](hidpi-baseline.md#collect-a-trial) to check X11 window
+ownership and Wayland buffer attachment before making a backend claim.
 
 ### Check the window chrome
 
