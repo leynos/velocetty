@@ -38,5 +38,5 @@ export async function preparePtySession(
   await establishHandshake({page, home, io, waits, timeouts});
   // Natural layout must settle first; the probe then reapplies the fixture size.
   await steps.waitForFit(page, timeouts.fitDebounceMs);
-  return steps.installProbe(page, size, {kind: 'performance'});
+  return steps.installProbe(page, {size, clock: {kind: 'performance'}});
 }

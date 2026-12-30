@@ -120,7 +120,7 @@ test('the initial fit settles before probe installation reapplies fixture geomet
       waitForFit: async (_page, timeoutMs) => {
         events.push(`fit:${timeoutMs}`);
       },
-      installProbe: async (_page, size) => {
+      installProbe: async (_page, {size} = {}) => {
         events.push(`install:${size?.columns}x${size?.rows}`);
         return async () => {};
       }

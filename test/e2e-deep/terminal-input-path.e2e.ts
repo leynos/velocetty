@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import {_electron} from 'playwright';
 import {expect, test} from 'playwright/test';
 import type {TestInfo} from 'playwright/test';
+import {installProbe} from '../replay/probe-lifecycle';
 
 import {
   createIsolatedE2EEnvironment,
@@ -121,6 +122,21 @@ test('renders command output after terminal input', async ({page: _page}, testIn
         }
       )
       .toContain(sentinel);
+
+    const preserve = await installProbe(window, {size: null, buffer: 'preserve'});
+    try {
+      const lines = await readActiveTerminalBuffer(window);
+      expect(lines.join('\n')).toContain(sentinel);
+    } finally {
+      await preserve();
+    }
+    const reset = await installProbe(window, {size: null});
+    try {
+      const lines = await readActiveTerminalBuffer(window);
+      expect(lines.join('\n')).not.toContain(sentinel);
+    } finally {
+      await reset();
+    }
 
     expect(monitor.criticalErrors).toHaveLength(0);
   } finally {
