@@ -25,11 +25,14 @@ validated bootstrap snapshot. The accessor does not expose the main process. A
 shell and its arguments come from the configured profile. A decorator cannot
 supply a replacement shell to a session request.
 
-On first load, valid decorators can start even if a peer fails to import. While
-a non-empty batch is active, a failed import or invalid default export leaves
-it in place until a complete replacement is available. With no active
-decorators, reloading follows the first-load policy. A missing package version
-does not hide other plug-ins from the version list.
+View > Reload keeps the active hooks while the new entries load. If the
+configuration snapshot is unavailable, the active hooks stay in place. Once the
+entries have loaded, the renderer unloads the old hooks and registers the
+enabled decorators in the new order. A failed import or invalid default export
+can reuse a previously loaded module only when both its name and entry URL
+still match. Otherwise the renderer skips that entry. Disabled decorators are
+removed even if another import fails. A missing package version does not hide
+other plug-ins from the version list.
 
 Dispatching `SESSION_SET_CWD` still updates renderer state. It no longer
 chooses the working directory for new sessions, tabs or splits. Remove any

@@ -94,7 +94,8 @@ const notifyInvalidModule = (
  * @param entries - Browser entries from the main process bootstrap snapshot.
  * @param notify - The renderer notification port for actionable failures.
  * @param ports - The injected module loader and bounded diagnostics sinks.
- * @returns Valid default decorator objects in their configured order.
+ * @param active - Previously loaded modules eligible for reuse if the same entry fails.
+ * @returns Valid default decorator objects in the new snapshot's configured order.
  *
  * @example
  * ```ts
@@ -105,7 +106,8 @@ const notifyInvalidModule = (
 export async function stageDecorators<Module extends object>(
   entries: readonly RendererDecoratorEntry[],
   notify: DecoratorNotification,
-  ports: DecoratorLoadPorts
+  ports: DecoratorLoadPorts,
+  active: readonly StagedDecorator<Module>[] = []
 ): Promise<StagedDecorator<Module>[]> {
   const staged: StagedDecorator<Module>[] = [];
 
@@ -138,7 +140,18 @@ export async function stageDecorators<Module extends object>(
     });
   }
 
-  return staged;
+  if (active.length === 0 || staged.length === entries.length) return staged;
+
+  // A failed import must never keep an unrelated or disabled decorator alive.
+  // Reuse only the exact configured entry, retaining its actual loaded version.
+  const loaded = new Map(staged.map((item) => [item.ordinal, item]));
+  return entries.flatMap(({name, url}, index) => {
+    const ordinal = index + 1;
+    const fresh = loaded.get(ordinal);
+    if (fresh) return [fresh];
+    const previous = active.find((item) => item.name === name && item.url === url);
+    return previous ? [{...previous, ordinal}] : [];
+  });
 }
 
 /**

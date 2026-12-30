@@ -1,6 +1,6 @@
 /**
  * @file Exercise browser decorator staging and atomic replacement with real ES modules.
- * Invalid exports and failed imports leave the prior active batch in place.
+ * Only still-enabled entries may reuse a previous module after a failed import.
  */
 import {expect, mock, spyOn, test} from 'bun:test';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
@@ -198,15 +198,69 @@ test('an array default export is rejected before staging a renderer decorator', 
   expect(warnings).toHaveLength(1);
 });
 
+test('a failed entry can reuse only the still-enabled module at the same URL in its new position', async () => {
+  const entries = ['moved', 'broken', 'invalid', 'renamed'].map((name) => ({
+    name,
+    url: `https://fixtures.invalid/${name}/renderer.mjs`,
+    version: '2.0.0'
+  }));
+  const active = entries.map((entry, index) => ({
+    ...entry,
+    mod: {source: entry.name},
+    ordinal: index + 1,
+    version: '1.0.0'
+  }));
+  const [moved, broken, invalid, renamed] = entries;
+  const batch = await stageDecorators(
+    [broken, moved, {...invalid, url: broken.url}, {...renamed, name: 'replacement'}],
+    () => {},
+    {
+      counters: {record: () => ({category: 'invalid-module', count: 1})},
+      warn: () => {},
+      loadModule: async (entry) => {
+        if (entry.name === moved.name) return {default: {source: 'fresh'}};
+        if (entry.name === invalid.name) return {default: []};
+        throw new Error('missing');
+      }
+    },
+    active
+  );
+  expect(batch).toEqual([
+    {...active[1], ordinal: 1},
+    {...moved, mod: {source: 'fresh'}, ordinal: 2}
+  ]);
+});
+
 function replacementEntry({root, marker, startedMarker, gateMarker}: DecoratorFixture) {
   return makeEntry(
     root,
     'replacement',
     `globalThis.${startedMarker}(); await globalThis.${gateMarker}; export default {
           decorateTerm(Component){globalThis.${marker}.push('new'); return Component;},
-          decorateHeader(Component){globalThis.${marker}.push('retained'); return Component;}
+          onRendererUnload(){globalThis.${marker}.push('unloaded');},
+          decorateHeader(Component){globalThis.${marker}.push('disabled'); return Component;}
         };`
   );
+}
+
+function partialEntry({root, marker}: DecoratorFixture) {
+  return makeEntry(
+    root,
+    'partial',
+    `export default {
+      decorateHeader(Component){globalThis.${marker}.push('partial'); return Component;},
+      decorateTerm(Component){globalThis.${marker}.push('still-active'); return Component;},
+      onRendererUnload(){globalThis.${marker}.push('removed');}
+    };`
+  );
+}
+
+function createRenderProbe(decorate: typeof import('../../lib/utils/plugins').decorate) {
+  return (name = 'Term') => {
+    const Component = decorate(() => null, name);
+    const rendered = new Component({}).render();
+    expect(rendered).toBeDefined();
+  };
 }
 
 function expectRefreshFailure(notices: readonly PluginNotice[]) {
@@ -217,7 +271,7 @@ function expectRefreshFailure(notices: readonly PluginNotice[]) {
   });
 }
 
-test('decorator reload stages a complete batch and preserves active hooks while importing', async () => {
+test('partial reload unloads disabled hooks and activates valid peers once staging completes', async () => {
   const root = mkdtempSync(paths.join(tmpdir(), 'renderer-decorators-'));
   const marker = '__rendererDecoratorHooks';
   const startedMarker = '__rendererDecoratorReloadStarted';
@@ -238,12 +292,7 @@ test('decorator reload stages a complete batch and preserves active hooks while 
     }, notices);
 
     const plugins = await import('../../lib/utils/plugins');
-    const renderTerm = (name = 'Term') => {
-      const Component = plugins.decorate(() => null, name);
-      const rendered = new Component({}).render();
-      expect(rendered).toBeDefined();
-    };
-
+    const renderTerm = createRenderProbe(plugins.decorate);
     await plugins.loadDecorators();
     renderTerm();
     expect(hooks).toEqual(['old']);
@@ -272,18 +321,25 @@ test('decorator reload stages a complete batch and preserves active hooks while 
     renderTerm();
     expect(hooks).toEqual(['old', 'pending', 'new']);
 
-    currentEntries = [makeEntry(root, 'unavailable'), makeEntry(root, 'partial', 'export default {};')];
+    currentEntries = [makeEntry(root, 'unavailable'), partialEntry(fixture)];
     await plugins.reload();
+    renderTerm('Header');
+    expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial']);
+
+    unavailable = true;
+    await plugins.reload();
+    expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError', count: 1}]);
+    expectRefreshFailure(notices);
+    renderTerm();
+    expect(hooks.at(-1)).toBe('still-active');
+
+    unavailable = false;
     currentEntries = [makeEntry(root, 'bad-default', 'export default 7;')];
     await plugins.reload();
     currentEntries = [makeEntry(root, 'bad-array', 'export default [];')];
     await plugins.reload();
     renderTerm('Header');
-    expect(hooks).toEqual(['old', 'pending', 'new', 'retained']);
-    unavailable = true;
-    await plugins.reload();
-    expect(warnings.mock.calls.at(-1)).toEqual(['Renderer decorator reload failed', {category: 'TypeError', count: 1}]);
-    expectRefreshFailure(notices);
+    expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial', 'still-active', 'removed']);
   } finally {
     Reflect.deleteProperty(globalThis, marker);
     Reflect.deleteProperty(globalThis, startedMarker);

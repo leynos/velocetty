@@ -571,9 +571,7 @@ function commitDecorators(batch: readonly StagedDecorator<BrowserPluginModule>[]
 export const loadDecorators = serialDecoratorLoader(async () => {
   if (!hasBridge()) return;
   const {entries, deprecated} = readWindowOrThrow();
-  const batch = await stageDecorators<BrowserPluginModule>(entries, notify, decoratorLoadPorts);
-  // A partial first load can still provide useful hooks. During reload keep the known working batch.
-  if (modules.length > 0 && batch.length !== entries.length) return;
+  const batch = await stageDecorators<BrowserPluginModule>(entries, notify, decoratorLoadPorts, modules);
   commitDecorators(batch);
   for (const [name, details] of Object.entries(deprecated)) {
     if (details.css.length > 0) decoratorFailurePorts.warn('Deprecated CSS in plugin', name, details.css);
