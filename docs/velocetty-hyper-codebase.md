@@ -7602,23 +7602,27 @@ ______________________________________________________________________
 
 ##### 6.4.8.1 Critical security issues
 
+Roadmap item 1.4.13 recorded the migration to Electron 40. The current security
+review uses the locked release. Check its bundled engines with
+`process.versions` in Electron's main process.
+
 | Concern            | Current State             | Risk Level   | Evidence                            |
 | ------------------ | ------------------------- | ------------ | ----------------------------------- |
-| Electron Version   | 40.2.1 (current baseline) | **Critical** | `app/package.json`                  |
-| Chromium Version   | 144.0.7559.111            | **Critical** | Bundled with Electron 40            |
-| Node.js Version    | 24.11.1 (bundled)         | **High**     | Bundled with Electron 40            |
+| Electron Version   | 45.2.1 (locked)           | **Critical** | `package.json` and `bun.lock`       |
+| Chromium Version   | 156.0.8078.75             | **Critical** | Bundled with Electron 45.2.1        |
+| Node.js Version    | 24.22.1 (bundled)         | **High**     | Bundled with Electron 45.2.1        |
 | Plugin Trust Model | Full trust, no sandboxing | **High**     | Architectural decision              |
 | `@electron/remote` | Enabled (deprecated)      | **Medium**   | `app/index.mts`, `app/ui/window.ts` |
 | Node Integration   | Enabled in renderer       | **Medium**   | `app/ui/window.ts`                  |
 | Context Isolation  | Disabled                  | **Medium**   | `app/ui/window.ts`                  |
 
-##### 6.4.8.2 Electron 40 baseline risk profile
+##### 6.4.8.2 Electron 45 baseline risk profile
 
-| Area                    | Observation                                                           | Status in 40.2.1                  |
-| ----------------------- | --------------------------------------------------------------------- | --------------------------------- |
-| Chromium baseline       | Bundled Chromium 144.0.7559.111 aligns with the current staged target | Roadmap item 1.4.13 complete      |
-| Main/renderer hardening | `nodeIntegration` enabled and `contextIsolation` disabled             | Outstanding hardening debt        |
-| Cross-process access    | `@electron/remote` remains enabled                                    | Planned migration to explicit IPC |
+| Area                    | Observation                                               | Status in 45.2.1                    |
+| ----------------------- | --------------------------------------------------------- | ----------------------------------- |
+| Chromium baseline       | Electron 45.2.1 bundles Chromium 156.0.8078.75            | Update with Electron patch releases |
+| Main/renderer hardening | `nodeIntegration` enabled and `contextIsolation` disabled | Outstanding hardening debt          |
+| Cross-process access    | `@electron/remote` remains enabled                        | Planned migration to explicit IPC   |
 
 ##### 6.4.8.3 Security configuration compliance
 
@@ -7629,7 +7633,7 @@ ______________________________________________________________________
 | Disable `@electron/remote` | Enabled                | **Non-compliant** | Cross-process access                   |
 | Enable `sandbox`           | Disabled               | **Non-compliant** | Plugin Node.js access                  |
 | Define CSP                 | Inline scripts blocked | **Partial**       | Styles and local file URLs remain open |
-| Use current Electron       | ^45.2.1                | **Partial**       | Keep Electron patch releases current   |
+| Use current Electron       | `^45.2.1`              | **Partial**       | Keep Electron patch releases current   |
 
 ______________________________________________________________________
 
@@ -7689,55 +7693,33 @@ ______________________________________________________________________
 ##### Files examined (6.4.10 References)
 
 - `app/ui/window.ts` - BrowserWindow security settings (webPreferences)
-
 - `app/index.html` - Content Security Policy meta tag
-
 - `app/index.mts` - @electron/remote initialization
-
 - `app/session.ts` - PTY spawning, environment sanitization
-
 - `app/plugins.ts` - Main process plugin loading
-
 - `app/plugins/extensions.ts` - Available extension hooks (40+)
-
 - `lib/utils/plugins.ts` - Renderer plugin system, error isolation
-
 - `app/rpc.ts` - IPC bridge implementation (main process)
-
 - `lib/utils/rpc.ts` - IPC client implementation (renderer)
-
 - `app/config/init.ts` - Legacy config VM sandbox
-
 - `app/config/paths.ts` - Configuration file paths
-
 - `app/config/windows.ts` - Window geometry persistence
-
 - `build/mac/entitlements.plist` - macOS code signing entitlements
-
 - `electron-builder.json` - Packaging and signing configuration
-
 - `bin/notarize.mjs` - macOS notarization script
-
 - `.github/workflows/codeql-analysis.yml` - CodeQL security scanning
-
 - `.github/dependabot.yml` - Dependency update automation
-
 - `typings/common.d.ts` - IPC event type definitions
-
-- `app/package.json` - Runtime dependencies, Electron version
+- `app/package.json` - Application runtime dependencies
+- `package.json` and `bun.lock` - Electron version range and locked release
 
 ##### Folders explored (6.4.10 References)
 
 - `app/` - Main process implementation
-
 - `app/config/` - Configuration system
-
 - `app/plugins/` - Plugin hook definitions
-
 - `lib/utils/` - Renderer utilities including plugin system
-
 - `build/mac/` - macOS entitlements
-
 - `.github/workflows/` - CI/CD and security workflows
 
 ##### External security resources
