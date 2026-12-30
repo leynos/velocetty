@@ -56,6 +56,7 @@ const createFocusedWindow = () => {
   const reload = mock(() => {});
   const window = asCommandWindow({
     isAlwaysOnTop: () => false,
+    isDestroyed: () => false,
     reload,
     rpc: {emit},
     setAlwaysOnTop,
@@ -213,6 +214,22 @@ test('window:preferences keeps two target windows and their sessions separate', 
     ['settings open req', {keepThroughInitialSession: false}]
   ]);
   expect(harness.effects).toEqual([]);
+});
+
+test('Preferences falls back for auxiliary and destroyed windows', () => {
+  const harness = createHarness();
+  const auxiliary = asCommandWindow({isDestroyed: () => false});
+  const closed = asCommandWindow({
+    isDestroyed: () => true,
+    rpc: {
+      emit: () => {
+        throw new Error('closed');
+      }
+    }
+  });
+  harness.table['window:preferences']?.(auxiliary);
+  harness.table['window:preferences']?.(closed);
+  expect(harness.effects).toEqual(['openSettingsWindow', 'openSettingsWindow']);
 });
 
 test('window:preferences opens a settings window when none has focus', () => {

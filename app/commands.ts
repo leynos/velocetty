@@ -120,13 +120,16 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
       focusedWindow?.rpc.emit('termgroup close req');
     },
     'window:preferences': (focusedWindow) => {
-      if (focusedWindow) {
-        // The window already has a terminal, so the user is choosing to leave
-        // it: the tab may be taken back by the next new session.
-        focusedWindow.rpc.emit('settings open req', {keepThroughInitialSession: false});
+      // Auxiliary Electron windows have no terminal RPC endpoint.
+      if (!focusedWindow || focusedWindow.isDestroyed()) {
+        openSettingsWindow();
         return;
       }
-      openSettingsWindow();
+      if (!Object.hasOwn(focusedWindow, 'rpc')) {
+        openSettingsWindow();
+        return;
+      }
+      focusedWindow.rpc.emit('settings open req', {keepThroughInitialSession: false});
     },
     'window:openConfigFile': () => {
       openConfig();

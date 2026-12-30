@@ -57,7 +57,10 @@ grid. An arbitrary change in the shell dimensions cannot pass.
 The packaged check waits for a known Bash prompt before sending input. Each
 poll reopens the output file because Bash can create it before `stty` writes
 the dimensions. An earlier implementation retained a zero-length Bun file
-across polls, hiding a later write until the 30-second deadline.
+across polls, hiding a later write until the 30-second deadline. If the grid
+changes during a measurement, the runner checks that the result matches one of
+the two observed grids and measures again using a new file within the same
+deadline. A steady grid must agree with the PTY on the first complete line.
 
 The deep lane reports only the last recognized stage on failure. The stages
 distinguish launch, renderer readiness, prompt, initial measurement, native
