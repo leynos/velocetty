@@ -5,7 +5,7 @@ import {createLinkCommandHandlers, LINK_COPY_TEXT, LINK_COPY_URL, LINK_OPEN} fro
 import type {RendererCommandRequest} from '../../lib/command-registry-handlers';
 import {linkTarget} from '@shared/types/links';
 
-const destination = 'https://example.org/a%2Fb?q=One#L42';
+const destination = 'https://example.org/a/../b%2Fc?q=One#L42';
 
 const request = (args: RendererCommandRequest['args']): RendererCommandRequest => {
   // SAFETY: link handlers only read args; the dispatcher supplies the other members in production.

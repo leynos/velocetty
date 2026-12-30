@@ -1,7 +1,7 @@
 /** @file Validates external web destinations and preserves their original text.
  * Define LinkTarget, TerminalMenuArgs and LinkMenuCommand. Validate with
- * linkTarget and visibleLinkText. The separately packaged main process mirrors
- * validation in app/ui/external-link-target.ts.
+ * linkTarget and visibleLinkText. The main-process runtime copy is generated
+ * byte-for-byte by bin/sync-link-policy-runtime.ts.
  */
 import {z} from 'zod';
 

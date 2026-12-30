@@ -5,7 +5,7 @@ import {terminalLinks} from '../../app/utils/terminal-links';
 import {webUrl} from '../../app/utils/web-url';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
-test('only canonical web destinations reach the browser and warnings omit private text', async () => {
+test('only valid web destinations reach the browser without rewriting them', async () => {
   const opened: string[] = [];
   const failures: string[] = [];
   const links = terminalLinks(
@@ -20,23 +20,26 @@ test('only canonical web destinations reach the browser and warnings omit privat
   }
   expect(opened).toEqual([]);
   await links.openExternal({url: 'HTTPS://EXAMPLE.ORG'});
-  expect(opened).toEqual(['https://example.org/']);
+  const unusual = 'https://example.org/a/../b%2Fc?q=One#L42';
+  await links.openExternal({url: unusual});
+  expect(opened).toEqual(['HTTPS://EXAMPLE.ORG', unusual]);
   expect(links.denyPopup({url: ''})).toEqual({action: 'deny'});
   expect(failures).toEqual([
     ...Array.from({length: 4}, () => 'invalid-destination'),
+    'browser-handoff-failed',
     'browser-handoff-failed',
     'renderer-popup-denied'
   ]);
 });
 
-test('every accepted destination is canonical, control-free HTTP or HTTPS', () => {
+test('every accepted destination is unchanged, control-free HTTP or HTTPS', () => {
   const destinations = fc.oneof(fc.anything(), fc.webUrl());
   fc.assert(
     fc.property(destinations, (input) => {
       const url = webUrl(input);
       if (url === undefined) return;
-      expect(input).toBeString();
-      expect(String(input)).not.toMatch(/\p{Cc}/u);
+      expect(input).toBe(url);
+      expect(url).not.toMatch(/\p{Cc}/u);
       expect(['https:', 'http:']).toContain(new URL(url).protocol);
       expect(webUrl(url)).toBe(url);
     }),

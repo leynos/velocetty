@@ -17,7 +17,12 @@ import {LigaturesAddon} from 'xterm-addon-ligatures';
 import {SearchAddon} from 'xterm-addon-search';
 import type {ISearchDecorationOptions} from 'xterm-addon-search';
 import {Unicode11Addon} from 'xterm-addon-unicode11';
-import {createWebLinkHandler} from '../utils/web-link';
+import {
+  createLinkGestureState,
+  createWebLinkHandler,
+  isMacControlClick,
+  isPrimaryLinkActivation
+} from '../utils/web-link';
 import {TerminalWebLinks} from '../utils/terminal-web-links';
 import {WebglAddon} from 'xterm-addon-webgl';
 
@@ -45,7 +50,7 @@ import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
 import {WebGLContextPool} from '../utils/webgl-context-pool';
-import {resolveTerminalLink} from '../utils/xterm-link-hit';
+import {terminalLinkMenuAction} from '../utils/terminal-link-context-menu';
 
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
@@ -263,6 +268,7 @@ export default class Term extends React.PureComponent<
   static rendererTypes: Partial<Record<RendererUid, RendererType>> = {};
   static contextType = CommandDispatcherContext;
   declare context: React.ContextType<typeof CommandDispatcherContext>;
+  private readonly linkGesture = createLinkGestureState();
   term!: Terminal;
   resizeObserver?: ResizeObserver;
   resizeTimeout?: NodeJS.Timeout;
@@ -351,7 +357,7 @@ export default class Term extends React.PureComponent<
       () => this.props.webLinksActivationKey,
       this.openExternalLink,
       this.props.isMac,
-      {terminal: this.term, stationaryShiftPress: () => this.stationaryShiftPress}
+      {terminal: this.term, gesture: this.linkGesture}
     );
     const links = new TerminalWebLinks(activate);
     this.term.options.linkHandler = {activate};
@@ -634,7 +640,7 @@ export default class Term extends React.PureComponent<
   }
 
   onMouseUp = (e: React.MouseEvent) => {
-    if (e.button === 2 && resolveTerminalLink(this.term, e.nativeEvent).kind === 'hit') return;
+    if (e.button === 2 && terminalLinkMenuAction(this.term, e.nativeEvent).kind === 'open-link') return;
     if (this.props.quickEdit && e.button === 2) {
       if (this.term.hasSelection()) {
         void this.copySelectionToClipboard();
@@ -647,31 +653,28 @@ export default class Term extends React.PureComponent<
     }
   };
 
-  private stationaryShiftPress = false;
-
   onMouseMoveCapture = () => {
-    this.stationaryShiftPress = false;
+    this.linkGesture.onPointerMove();
   };
 
   onMouseDownCapture = (event: React.MouseEvent) => {
-    this.stationaryShiftPress = event.button === 0 && event.shiftKey;
+    this.linkGesture.onPointerDown(event.nativeEvent);
 
-    if (!this.props.isMac) return;
-    if (event.button !== 0 || !event.ctrlKey) return;
+    if (isPrimaryLinkActivation(event.nativeEvent, this.props.isMac)) return;
+    if (!isMacControlClick(event.nativeEvent, this.props.isMac)) return;
     if (this.term.modes.mouseTrackingMode !== 'none') return;
     // Let Chromium deliver the native contextmenu while keeping xterm's selection intact.
-    if (resolveTerminalLink(this.term, event.nativeEvent).kind === 'hit') event.stopPropagation();
+    if (terminalLinkMenuAction(this.term, event.nativeEvent).kind === 'open-link') event.stopPropagation();
   };
 
   // On macOS xterm selects the clicked word before a bubbling handler runs.
   // Leave ordinary context gestures to xterm, including mouse reporting.
   onContextMenuCapture = (event: React.MouseEvent) => {
-    const link = resolveTerminalLink(this.term, event.nativeEvent);
-    if (link.kind === 'unavailable') console.warn('terminal-link', link.reason);
-    if (link.kind !== 'hit') return;
+    const action = terminalLinkMenuAction(this.term, event.nativeEvent, true);
+    if (action.kind !== 'open-link') return;
     event.preventDefault();
     event.stopPropagation();
-    this.props.onContextMenu(this.term.getSelection() || globalThis.getSelection()?.toString() || '', link.target);
+    this.props.onContextMenu(this.term.getSelection() || globalThis.getSelection()?.toString() || '', action.target);
   };
 
   onContextMenu = (event: React.MouseEvent) => {

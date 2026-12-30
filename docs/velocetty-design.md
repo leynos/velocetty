@@ -690,9 +690,9 @@ opens, including wrapped terminal lines, scrollback and split panes.[^prd]
 The xterm 5.3.0 hit adapter declines unknown provider layouts. Recheck the
 provider order and wrapped ranges when porting to #319 or #321. See the
 [developer guide](developers-guide.md#terminal-link-activation). The packaged
-main process uses `externalWebUrl` before `webUrl` canonicalizes a browser
-handoff. Copy preserves the original spelling. Property tests compare the
-independently packaged validator with the renderer policy.
+main process uses the generated runtime projection of the shared policy.
+Browser handoff and copy preserve the original spelling. An exact-source test
+guards the packaged projection against drift.
 
 - `link.open` validates an absolute HTTP(S) destination at the privileged
   external-open boundary and launches the system browser once.
