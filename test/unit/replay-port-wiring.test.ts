@@ -8,6 +8,8 @@ import {readFile} from 'node:fs/promises';
 import type {ElectronApplication, Page} from 'playwright';
 import type {ReplayRequest} from '../replay/run';
 import {borderTrace} from '../replay/border-trace';
+import {setup} from '../replay/replay-profile';
+import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import {runReplay} from '../replay/run';
 import type {Pass, SoakSession as Session} from '../replay/replay-passes';
 import {runSoak} from '../replay/replay-soak';
@@ -341,4 +343,27 @@ test('runSoak uses supplied memory and reset adapters for repeated cycles', asyn
     {memory: [123], lag: [4], pictures: ['picture']},
     {memory: [123], lag: [4], pictures: ['picture']}
   ]);
+});
+
+test('DOM setup forwards its backend flags to the Electron launch port', async () => {
+  let args: string[] | undefined;
+  const options = {
+    backend: 'dom',
+    seed: '{}',
+    executablePath: 'electron',
+    entry: 'app',
+    locale: 'C',
+    fontConfigPath: 'fonts.conf'
+  } as const;
+  await expect(
+    setup(options, {
+      createProfile: createIsolatedE2EEnvironment,
+      launchApp: async (request) => {
+        args = request?.args;
+        throw new Error('launch observed');
+      }
+    })
+  ).rejects.toThrow('launch observed');
+  expect(args).toContain('--disable-gpu');
+  expect(args).not.toContain('--use-angle=swiftshader');
 });

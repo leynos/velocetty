@@ -101,6 +101,15 @@ for (const mode of ['hidden', 'over-pool'] as const) {
 
 const checkpoint = z.object({base: z.number(), x: z.number(), y: z.number()}).loose();
 const borderTrial = z.object({
+  trial: z
+    .object({
+      cols: z.literal([80, 81]),
+      rows: z.number(),
+      region: z.boolean(),
+      wrap: z.boolean(),
+      action: z.enum(['print', 'return', 'left', 'erase'])
+    })
+    .refine(({cols, rows}) => rows === (cols === 80 ? 24 : 25)),
   trace: z.array(z.object({expected: checkpoint})).min(1),
   observed: z.array(checkpoint).min(1)
 });
@@ -124,6 +133,8 @@ replayTest(
     await runBounded([process.execPath, 'test/replay/run.ts', destination, 'border', 'canvas', 'stress'], 240);
     const raw = await readFile(path.join(destination, 'border.json'), 'utf8');
     const {trials} = borderReport.parse(JSON.parse(raw));
+    // Two geometries, two region modes, two wrap modes and four actions.
+    expect(new Set(trials.map(({trial}) => JSON.stringify(trial))).size).toBe(32);
     expect(trials.every((trial) => matchesTrace(trial))).toBe(true);
     const trial = trials.at(0);
     const first = trial?.observed.at(0);

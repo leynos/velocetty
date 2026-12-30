@@ -36,13 +36,29 @@ const differenceSchema = z.object({backend: z.string(), ...recordSchema.shape});
 const presentationSchema = z.object({presentation: z.enum(['two-frames', 'unverified'])});
 const reportSchema = z.object({backend: z.string(), passes: z.number(), trials: z.array(recordSchema)});
 
-function evidencePage(presented: boolean): BorderDifferenceInput['page'] {
+function evidencePage(presented: boolean, events: string[]): BorderDifferenceInput['page'] {
   const page = {
-    waitForFunction: async () => {
+    waitForFunction: async (present: () => Promise<boolean>) => {
       if (!presented) throw new Error('presentation timeout');
+      const previous = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+      try {
+        Object.defineProperty(globalThis, 'requestAnimationFrame', {
+          configurable: true,
+          value: (callback: FrameRequestCallback) =>
+            queueMicrotask(() => {
+              events.push('frame');
+              callback(0);
+            })
+        });
+        await present();
+      } finally {
+        if (previous) Object.defineProperty(globalThis, 'requestAnimationFrame', previous);
+        else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+      }
       return {dispose: async () => {}};
     },
     screenshot: async ({path: screenshotPath}: {path: string}) => {
+      events.push('capture');
       await writeFile(screenshotPath, 'screenshot');
       return Buffer.from('screenshot');
     }
@@ -79,12 +95,14 @@ test('file evidence writer persists the trial, presentation status, screenshot a
       [verified, true],
       [unverified, false]
     ] as const) {
+      const events: string[] = [];
       await fileBorderEvidenceWriter.difference({
         destination: directory,
         backend: 'DOM',
-        page: evidencePage(presented),
+        page: evidencePage(presented, events),
         record
       });
+      expect(events).toEqual(presented ? ['frame', 'frame', 'capture'] : ['capture']);
       const expectedDifference = differenceSchema.parse({
         backend: 'DOM',
         trial: record.trial,
