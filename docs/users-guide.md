@@ -268,8 +268,9 @@ pixels on either axis and 16,777,216 pixels in total. Images beyond those
 limits are not shown.
 
 Empty or non-integer Sixel rasters are ignored without moving the cursor. If
-the image handler cannot start, images stay disabled for that terminal session;
-restart the terminal to try again. Text output continues to work.
+the image handler cannot start, images stay disabled for that terminal session.
+Text output continues to work. Check for a Velocetty update and report the
+problem if it persists with the latest version.
 
 The renderer blocks inline scripts, inline `on*` event handlers and
 `javascript:` URLs. Custom CSS remains available. If a plug-in stops
