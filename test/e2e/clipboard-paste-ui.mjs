@@ -38,7 +38,6 @@ try {
   }, uriList);
 
   await page.locator('.xterm').first().click();
-  await page.keyboard.insertText('printf "<%s>" ');
   // Wait for the PTY echo before submitting. The clipboard read is asynchronous.
   // The observer retains only a short suffix and never logs clipboard content.
   const echo = await app.evaluateHandle(({app}) => {
@@ -50,11 +49,15 @@ try {
     };
     session.on('data', read);
     return {
+      ready: () => tail.includes('printf "<%s>"'),
       pasted: () => tail.includes('quoted'),
       detach: () => session.removeListener('data', read)
     };
   });
   try {
+    // Renderer readiness precedes the shell accepting interactive input.
+    await page.keyboard.insertText('printf "<%s>" ');
+    await waitForCondition(() => echo.evaluate((state) => state.ready()), 10_000, 'No initial Bash input echo');
     await page.locator('.xterm').first().click({button: 'right'});
     await waitForCondition(() => echo.evaluate((state) => state.pasted()), 10_000, 'No quick-edit file paste echo');
   } finally {

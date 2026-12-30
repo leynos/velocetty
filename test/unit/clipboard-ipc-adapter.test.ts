@@ -53,7 +53,7 @@ const handlerFor = (channel: string): Parameters<IpcMain['handle']>[1] => {
 
 /** Replaces the clipboard mock's `read` with a fixed list of entries. */
 const stubClipboardEntries = (
-  entries: ReadonlyArray<{types: string[]; getType: () => Promise<ClipboardTypePayload>}>
+  entries: ReadonlyArray<{types: string[]; getType: (type: string) => Promise<ClipboardTypePayload>}>
 ) => {
   const clipboard = getElectronMock().clipboard;
   if (!clipboard) {
@@ -168,30 +168,40 @@ test('writes the requested text to the clipboard', () => {
 
 test('formats only for sessions belonging to the sending window', async () => {
   const previous = windowFromWebContents;
+  const otherEvent = rendererEvent();
+  documents.registerRenderer(otherEvent.sender, otherEvent.sender.mainFrame.url);
   const session = {
     shell: process.platform === 'win32' ? 'pwsh.exe' : 'bash',
     pty: {process: 'pwsh'},
     write: () => {}
   };
-  const sessions = new Map([['active', session]]);
-  windowFromWebContents = () => ({sessions, isDestroyed: () => false});
+  const sendingSessions = new Map<string, typeof session>();
+  const otherSessions = new Map([['active', session]]);
+  windowFromWebContents = (sender) => {
+    if (sender === trustedEvent.sender) return {sessions: sendingSessions, isDestroyed: () => false};
+    if (sender === otherEvent.sender) return {sessions: otherSessions, isDestroyed: () => false};
+    return null;
+  };
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
   try {
     stubClipboardEntries([{types: [uriListType], getType: async () => tempUri("O'Brien.txt")}]);
     register('darwin');
     const read = handlerFor('clipboard.readFileArguments');
-    expect(await read(trustedEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
-    expect(await read(trustedEvent, 'other')).toBe('');
+    expect(await read(trustedEvent, 'active')).toBe('');
+    expect(await read(otherEvent, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
+    expect(await read(otherEvent, 'other')).toBe('');
     stubClipboardEntries([
       {
         types: [uriListType],
         getType: async () => {
-          sessions.delete('active');
+          otherSessions.delete('active');
           return tempUri('closed.txt');
         }
       }
     ]);
-    expect(await read(trustedEvent, 'active')).toBe('');
+    expect(await read(otherEvent, 'active')).toBe('');
   } finally {
+    warning.mockRestore();
     windowFromWebContents = previous;
   }
 });
@@ -280,6 +290,14 @@ test('uses every file item or checked text without logging successes', async () 
     const plain = {types: ['text/plain'], getType: async () => 'plain'};
     stubClipboardEntries([plain]);
     expect(await read()).toBe('plain');
+    const browserUrl = 'https://example.org/docs';
+    stubClipboardEntries([
+      {
+        types: [uriListType, 'text/plain'],
+        getType: async (type: string) => (type === 'text/plain' ? browserUrl : `${browserUrl}\r\n`)
+      }
+    ]);
+    expect(await read()).toBe(browserUrl);
     const files = ['a', 'b'].map((name) => ({types: [uriListType], getType: async () => tempUri(name)}));
     stubClipboardEntries([plain, ...files]);
     expect(await read()).toBe(['a', 'b'].map((name) => `'${tempPath(name)}'`).join(' '));

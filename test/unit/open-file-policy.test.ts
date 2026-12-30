@@ -6,7 +6,8 @@ import {resolveOpenPath} from '../../lib/actions/open-path';
 
 test('directory and regular-file facts constrain the platform executable policy', () => {
   const file = {directory: false, regular: true, executeBit: false};
-  expect(openFileKind(file, 'win32')).toBe('executable-file');
+  expect(openFileKind(file, 'win32')).toBe('regular-file');
+  expect(openFileKind({...file, executeBit: true}, 'win32')).toBe('regular-file');
   expect(openFileKind(file, 'linux')).toBe('regular-file');
   expect(openFileKind({...file, executeBit: true}, 'linux')).toBe('executable-file');
   expect(openFileKind({...file, regular: false}, 'win32')).toBe('regular-file');

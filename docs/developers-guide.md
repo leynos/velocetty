@@ -1569,16 +1569,21 @@ file-list interception. Formatting has moved out of the renderer.
 `ClipboardIpcCommands` in `shared/src/types/clipboard.ts` declares
 `clipboard.readFileArguments(uid)`. The branded session ID selects a session in
 the sending window. `resolveFileArguments` checks the same session and window
-after the asynchronous read and resolves the foreground shell then.
-`quoteShellPaths` in `app/utils/clipboard-arguments.ts` quotes every file in
-order or refuses the entire list. Logs contain a reason and a normalized shell
-name only.
+after the asynchronous read and obtains a shell target then. On Linux it looks
+up the foreground executable. On other Unix hosts it uses the PTY process; on
+Windows it uses an unverified ConPTY target, so nested-shell detection is
+unavailable there. `quoteShellPaths` in `app/utils/clipboard-arguments.ts`
+quotes every file in order or refuses the entire list. Logs contain a reason
+and a normalized shell name only.
 
 Electron 45.2.1 enumerates clipboard types before retrieving payloads.
 `readClipboardSnapshot` compares the advertised types before, between and after
 two reads of the selected content. Both readings must agree on the ordered
 paths or plain text. The reader refuses a detected change or a failed read. It
 never retries a failed file read as plain text.
+
+A URI list containing only valid non-file URLs uses its `text/plain` value. A
+mixed file and non-file list, or a malformed list, is refused as a whole.
 
 These checks cannot prove that the clipboard stayed unchanged. For example, a
 change and reversal between observations can go undetected. The public

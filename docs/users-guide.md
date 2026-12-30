@@ -303,11 +303,15 @@ sends no command to the shell. Opening an ordinary file requests insertion of
 its quoted path after the new session first produces output. The
 [quoting rules for dropped files](#dropping-a-file-into-a-session) apply.
 
+First output is only a readiness signal; it does not prove the shell has
+reached a prompt. A startup script reading terminal input can consume an
+automatically submitted executable before the interactive prompt appears.
+
 On Unix, Velocetty submits an executable only if it can identify a supported
 foreground shell and quote the path successfully. An unsupported shell receives
-nothing. Windows classifies every regular file as executable for this action.
-ConPTY cannot verify the foreground shell, so opening a file on Windows starts
-a session without inserting or submitting its path.
+nothing. Windows treats regular files as paths to insert, not commands to
+submit. ConPTY cannot verify the foreground shell, so it uses the restricted
+quoting rules above and refuses paths those rules cannot represent safely.
 
 File names containing control characters or line separators are refused.
 Velocetty displays a notification and starts no session for that file. If a
@@ -330,12 +334,16 @@ On Unix, Velocetty quotes the path for the foreground shell.
   and percent signs prevent insertion.
 
 On Windows, ConPTY cannot reliably identify a nested shell. All sessions use
-the same restricted quoting rules, regardless of the configured shell. Ordinary
-paths such as `C:\Work files\O'Brien.txt` use double quotes. A trailing
-backslash or two consecutive backslashes prevent insertion. This includes UNC
-paths such as `\\server\share\report.txt`. Expansion characters such as dollar
-signs, backticks, percent signs and exclamation marks also prevent insertion,
-even in PowerShell.
+the same restricted quoting rules, regardless of the configured shell. The
+fallback accepts only non-empty paths made from Unicode letters, combining
+marks, numbers, U+0020 spaces, underscores, full stops, colons, forward
+slashes, single backslashes, straight or typographic apostrophes, parentheses
+and hyphens. Ordinary paths such as `C:\Work files\O'Brien.txt` use double
+quotes. A trailing backslash or two consecutive backslashes prevent insertion.
+This includes UNC paths such as `\\server\share\report.txt`. Other punctuation,
+including commas and plus signs, prevents insertion. Expansion characters such
+as dollar signs, backticks, percent signs and exclamation marks also prevent
+insertion, even in PowerShell.
 
 If Velocetty refuses a drop, nothing appears and no notification opens. Control
 characters always prevent insertion. On Unix, an unavailable or unsupported
@@ -372,6 +380,9 @@ using the syntax of the current prompt. See the
 On macOS and Windows, paste a copied file list at a shell prompt. Quick edit
 also checks for files when you right-click without a selection. On Linux,
 ordinary paste still uses the text supplied by the desktop.
+
+A browser link copied as a URL-only URI list pastes its plain-text link. A list
+mixing file and non-file URIs is refused, even when plain text is available.
 
 Velocetty quotes each copied path for the receiving session using the
 [drop rules](#dropping-a-file-into-a-session). POSIX shells use single quotes
