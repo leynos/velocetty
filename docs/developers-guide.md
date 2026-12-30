@@ -54,9 +54,11 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 - Import local classes with typed CSS modules from component directories:
   `import * as styles from './<name>.module.css';`
-- Use `styles.<className>` through `className={styles.value}` and keep dynamic
-  class composition in JS/TS; avoid ad hoc string concatenation across
-  unrelated modules.
+- Destructure static class names, for example
+  `const {searchBox: boxClass} = styles`, then use `className={boxClass}`. The
+  shared declaration types each module as a read-only dictionary. TypeScript
+  checks the value type but cannot detect a misspelled class name. Use brackets
+  for dynamic keys and keep class composition in JS/TS.
 - Prefer static imports for `.module.css` inside the renderer pipeline, and
   keep them co-located with the component that owns the styles.
 - For PostCSS + Tailwind + daisyUI integration, keep Tailwind entrypoints in
@@ -2217,7 +2219,8 @@ plugins or user custom CSS may target must remain attached to the same
 elements. Apply both the CSS Module token and the legacy string:
 
 ```tsx
-<div className={`${styles.termFit} term_fit`}>
+const {termFit} = styles;
+<div className={`${termFit} term_fit`}>
 ```
 
 Document intentionally retired legacy class names in the migration ExecPlan
