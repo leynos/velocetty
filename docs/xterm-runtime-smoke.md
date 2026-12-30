@@ -133,6 +133,8 @@ image checks twice. The observed timing ranges, in milliseconds, were:
 | Minimized  | 34.1–39.6                      | 8.3–13.8                      | 151.1–169.0                   |
 | Over pool  | 613.5–631.8                    | 587.8–606.0                   | 743.1–759.1                   |
 
+_Table 1. Observed delivery and restore timings by terminal mode._
+
 These two trials per mode describe this host. They cannot establish a
 regression threshold. The working-set sum across Electron processes ranged from
 922,756 to 977,140 KiB at the before and after samples. Peaks between samples
@@ -259,6 +261,8 @@ identical across each pair.
 | DOM               | 24                                            | Loaded                       |
 | WebGL             | 0                                             | Disposed on attachment       |
 
+_Table 2. Fira Code operator changes in the packaged xterm.js 5.5 build._
+
 In each launch, switching the OpenType contextual alternates feature (`calt`)
 off and on in a separate Chromium text element changed 862 pixels. Chromium
 reported `FiraCode-Regular` for this control and the DOM terminal sample.
@@ -269,11 +273,12 @@ shaping. Chromium cannot identify the canvas glyph font through the same
 inspection. The WebGL comparison establishes only that the setting made no
 visible difference to this sample on a software renderer.
 
-For [issue 320](https://github.com/leynos/velocetty/issues/320), we propose
-enabling contextual alternates for joined DOM runs when requested, then
-repeating the pixel controls with selection and cursor checks. Before claiming
-parity on WebGL, verify a renderer-supported shaping path or agree on a
-documented DOM fallback for users requesting ligatures. Neither change to
-renderer policy is part of this measurement. It does not settle
+The proposed follow-up for
+[issue 320](https://github.com/leynos/velocetty/issues/320) enables contextual
+alternates for joined DOM runs when requested, then repeats the pixel controls
+with selection and cursor checks. Before claiming parity on WebGL, verify a
+renderer-supported shaping path or agree on a documented DOM fallback for users
+requesting ligatures. Neither change to renderer policy is part of this
+measurement. It does not settle
 [issue 507](https://github.com/leynos/velocetty/issues/507), which concerns the
 Windows xterm.js 6 preview and Monaspace Xenon NF stylistic sets.
