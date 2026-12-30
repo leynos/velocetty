@@ -2,6 +2,7 @@
 import {expect, test} from 'bun:test';
 import {auditZoom, auditEnlargement} from '../replay/hidpi/qualification/control-audit';
 import {auditTitle} from '../replay/hidpi/qualification/title-audit';
+import {edgeStrength} from '../replay/hidpi/chrome-raster';
 
 const image = (shade: number) => ({width: 16, height: 28, data: Buffer.alloc(16 * 28 * 4, shade)});
 const reference = image(0);
@@ -60,4 +61,21 @@ test('the archived blur and enlargement must match the reported damage and edge 
   }
   await expect(auditTitle(read, {...title, blur: {...blur, strength: 125}})).rejects.toThrow('differs');
   await expect(auditTitle(read, {...title, enlarged: {...blur, changed: 1}})).rejects.toThrow('differs');
+});
+
+test('a blur below the calibrated edge floor remains rejected within pixel tolerance', async () => {
+  const title = {width: 40, height: 40, data: Buffer.alloc(40 * 40 * 4)};
+  for (let i = 0; i < title.data.length; i += 8) title.data[i] = 255;
+  const blurred = {...title, data: Buffer.from(title.data)};
+  blurred.data[0] = 120;
+  const minimum = edgeStrength(title);
+  const strength = edgeStrength(blurred);
+  expect(strength).toBeLessThan(minimum);
+  const read = async (name: string) => (name === 'title.png' ? title : blurred);
+  await auditTitle(read, {
+    edges: [minimum, minimum, minimum],
+    tolerance: 1,
+    blur: {changed: 1, strength, accepted: false},
+    enlarged: null
+  });
 });

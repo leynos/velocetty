@@ -9,6 +9,7 @@ import {configuration} from '../replay/hidpi/launch';
 import {grid} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
 import {assertControlRejected, verifyDelivery, buildReport} from '../replay/hidpi/report';
+import {terminal} from '../replay/hidpi/qualification/observation';
 
 function asTestDouble<T>(value: unknown): T {
   // SAFETY: The fixture implements only the Electron calls exercised by this test.
@@ -93,6 +94,15 @@ test('one window query and two pane queries supply the report without a live com
     deviceCell: {width: 10, height: 20},
     imageNative: null
   });
+  const packagedReport = buildReport({
+    ...observations,
+    window: {...window, packaged: true, versions: {electron: '45', chromium: '156'}},
+    cells: digest(grid),
+    hashes: Array.from({length: 3}, () => digest(grid)),
+    deviations: [0, 0],
+    textSurface: null
+  });
+  expect(terminal.parse(packagedReport).scale?.imageNative).toBeNull();
   expect(report.control).toEqual({changed: 7, rejected: false});
   expect(() => assertControlRejected(report, 'reference')).toThrow('accepted a bitmap enlargement');
   const distinct = buildReport({...observations, textSurface: {area, changed: 7, mixed: 6, bands: [5, 5, 5, 0]}});

@@ -4,7 +4,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
-import {checkBacking, checkZoom, type ZoomStep} from '../replay/hidpi/qualification/geometry';
+import {checkBackend, checkBacking, checkZoom, type ZoomStep} from '../replay/hidpi/qualification/geometry';
 import {checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
 import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
 import {checkWorkload, fourPane} from '../replay/hidpi/qualification/workload';
@@ -43,12 +43,19 @@ test('the plan preserves unsupported targets and never silently drops missing ho
   }
 });
 
-const metrics = (frameMs: number) => ({parserMs: 100, restoreMs: 100, workingSetMiB: 100, frameMs});
-test('three paired idle runs use independent medians with a strict 20% boundary', () => {
-  const pair = (value: number) => ({baseline: metrics(100), candidate: metrics(value)});
-  expect(regressions({idle: true, pairs: [pair(120), pair(500), pair(110)]})).toEqual([]);
-  expect(regressions({idle: true, pairs: [pair(121), pair(500), pair(110)]})).toEqual(['frameMs']);
-});
+const metrics = (value: number) => ({parserMs: value, frameMs: value, restoreMs: value, workingSetMiB: value});
+for (const field of ['parserMs', 'frameMs', 'restoreMs', 'workingSetMiB'] as const) {
+  test(`${field} uses all three paired medians with a strict 20% boundary`, () => {
+    const pair = (baseline: number, candidate: number) => ({
+      baseline: metrics(baseline),
+      candidate: {...metrics(baseline), [field]: candidate}
+    });
+    const passing = [pair(50, 1000), pair(100, 120), pair(150, 110)];
+    const failing = passing.with(1, pair(100, 121));
+    expect(regressions({idle: true, pairs: passing})).toEqual([]);
+    expect(regressions({idle: true, pairs: failing})).toEqual([field]);
+  });
+}
 
 const report = terminal.parse({
   requested: {renderer: 'dom', args: ['--force-device-scale-factor=2', '--use-angle=swiftshader']},
@@ -72,6 +79,22 @@ const report = terminal.parse({
   host: null,
   control: null,
   cells: bundle
+});
+test('backend, protocol, renderer and DPR must match the requested native trial', () => {
+  expect(() => checkBackend(recorded, report)).not.toThrow();
+  expect(() => checkBackend(recorded, {...report, window: {...report.window, backend: 'x11'}})).toThrow(
+    'Wrong compositor'
+  );
+  expect(() => checkBackend(recorded, {...report, window: {...report.window, wayland: {attached: false}}})).toThrow(
+    'No Wayland buffer'
+  );
+  expect(() => checkBackend(recorded, {...report, pane: {...report.pane, renderer: 'webgl'}})).toThrow(
+    'Wrong renderer'
+  );
+  expect(() => checkBackend(recorded, {...report, requested: {...report.requested, renderer: 'webgl'}})).toThrow(
+    'Wrong renderer'
+  );
+  expect(() => checkBackend(recorded, {...report, pane: {...report.pane, dpr: 1.75}})).toThrow('DPR mismatch');
 });
 test('matching dimensions and enabled compositing cannot promote a synthetic run', () => {
   checkSize(report.window, report.physical, 200);
@@ -141,6 +164,19 @@ test('the CLI holds incomplete audits and rejects contradictory manifests', () =
   expect(output).toContain('"failed"');
   expect(output).not.toContain(root.folder);
   expect(run([recorded, recorded]).exitCode).toBe(2);
+});
+
+test('the audit holds when a configured workload folder is unreadable', () => {
+  using root = temporaryFolder();
+  const missing = path.join(root.folder, 'missing-workload');
+  const file = path.join(root.folder, 'input.json');
+  writeFileSync(file, JSON.stringify({rows: [recorded], fourPane: {folder: missing, bundle}}));
+  const response = Bun.spawnSync([process.execPath, 'test/replay/hidpi/qualification/run.ts', 'audit', file]);
+  expect(response.exitCode).toBe(1);
+  const result = JSON.parse(response.stdout.toString());
+  expect(result.stress).toBeNull();
+  expect(result.holds).toContain('Four-pane evidence missing');
+  expect(response.stdout.toString()).not.toContain(missing);
 });
 
 test('four-pane recovery needs a full timeline, validated sentinels and bounded contexts', async () => {

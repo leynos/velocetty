@@ -297,3 +297,38 @@ test('an explicit backend never probes sockets and an automatic choice adds at m
     {seed: 455, numRuns: fastCheckRunCount()}
   );
 });
+
+linux('the staged WSL launcher selects Wayland through the real Node helper and clears Node mode', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'hyper staged-'));
+  const server = createServer((socket) => socket.destroy());
+  try {
+    const bin = path.join(directory, 'resources', 'bin');
+    mkdirSync(bin, {recursive: true});
+    for (const file of ['hyper-launch', 'hyper-start.mjs', 'hyper-ozone.mjs']) {
+      copyFileSync(path.join('build/linux', file), path.join(bin, file));
+    }
+    const gui = path.join(directory, 'hyper');
+    // Electron runs the staged helper in Node mode. Use Node here because
+    // hyper-start.mjs replaces that process with process.execve.
+    writeFileSync(gui, '#!/bin/bash\nset -eu\n[[ "$ELECTRON_RUN_AS_NODE" == 1 ]]\nexec node "$@"\n', {mode: 0o755});
+    stageLinuxLauncher(directory);
+    const capture = path.join(directory, 'capture.cjs');
+    writeFileSync(
+      capture,
+      'const {ELECTRON_RUN_AS_NODE, WAYLAND_DISPLAY, XDG_RUNTIME_DIR} = process.env;\n' +
+        'console.log(JSON.stringify({ELECTRON_RUN_AS_NODE, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, args: process.argv.slice(2)}));'
+    );
+    const env = {...wsl, PATH: process.env.PATH, XDG_RUNTIME_DIR: directory, WAYLAND_DISPLAY: 'wayland-fixture'};
+    server.listen(path.join(directory, env.WAYLAND_DISPLAY));
+    await once(server, 'listening');
+    const output = execFileSync(gui, [capture, literal], {env, encoding: 'utf8', timeout: 5000});
+    expect(JSON.parse(output)).toEqual({
+      WAYLAND_DISPLAY: env.WAYLAND_DISPLAY,
+      XDG_RUNTIME_DIR: directory,
+      args: [literal, '--ozone-platform=wayland']
+    });
+  } finally {
+    server.close();
+    rmSync(directory, {force: true, recursive: true});
+  }
+});

@@ -24,7 +24,7 @@ const measurement = z.object({
   expected: size,
   viewport: size,
   measuredBacking: z.boolean(),
-  imageNative: z.boolean()
+  imageNative: z.boolean().nullable()
 });
 const strings = z.array(z.string());
 const fixtureHash = z.literal(digest(grid));

@@ -73,6 +73,10 @@ test('a stable title still needs the expected CSS size independently of device s
   const style = {ancestors: [], font: 'DejaVu Sans', size: '12px'};
   expect(() => assertTitleStyle(style)).not.toThrow();
   expect(() => assertTitleStyle({...style, size: '13px'})).toThrow('12px');
+  expect(() => assertTitleStyle({...style, font: 'monospace'})).toThrow('font');
+  expect(() => assertTitleStyle({...style, ancestors: [{filter: 'blur(1px)', transform: 'none', zoom: '1'}]})).toThrow(
+    'ancestors'
+  );
 });
 
 const setup = {

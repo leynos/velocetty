@@ -32,11 +32,21 @@ async function reviewRows(input: Manifest) {
   return rows;
 }
 
+async function reviewWorkload(input: Manifest['fourPane']) {
+  if (!input) return null;
+  try {
+    return await fourPane(input.folder);
+  } catch {
+    // An unreadable capture is failed evidence, not a malformed manifest.
+    return null;
+  }
+}
+
 async function review(input: Manifest) {
   const rows = await reviewRows(input);
   const workload = input.fourPane;
   const comparison = workload?.performance ? regressions(workload.performance) : null;
-  const stress = workload ? await fourPane(workload.folder) : null;
+  const stress = await reviewWorkload(workload);
   const holds = checkWorkload(stress, comparison);
   if (rows.some(({status}) => status !== 'observed')) holds.push('Incomplete display matrix');
   if (!packagePresent(input)) holds.push('Workload package absent from display trials');

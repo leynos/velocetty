@@ -62,8 +62,8 @@ settings the tab wrote.
 
 Version 4.0.0 prefers native Wayland on WSLg for sharper text. To restore the
 earlier X11 path for one launch, run `hyper --ozone-platform=x11`. Run
-`VELOCETTY_DISPLAY_DIAGNOSTICS=1 hyper` to check the selected backend and
-scale. See the
+`VELOCETTY_DISPLAY_DIAGNOSTICS=1 /opt/Hyper/hyper` to check the selected
+backend and scale. See the
 [display guide](users-guide.md#sharper-linux-text-on-windows-subsystem-for-linux).
 
 The search box and notification badge follow `uiFontFamily`. On Windows, the
