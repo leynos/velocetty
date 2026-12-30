@@ -90,7 +90,11 @@ const installRecordingObserver = (shouldThrowOnObserve = false) => {
   const windowApi = globalThis.window;
   const previous = snapshotProperty(windowApi);
   const record = {observed: 0, disconnected: 0};
+  let notify: () => void;
   class RecordingObserver {
+    constructor(callback: () => void) {
+      notify = callback;
+    }
     observe() {
       record.observed += 1;
       if (shouldThrowOnObserve) throw new Error('observer setup failed');
@@ -100,7 +104,7 @@ const installRecordingObserver = (shouldThrowOnObserve = false) => {
     }
   }
   Object.defineProperty(windowApi, 'MutationObserver', {configurable: true, value: RecordingObserver});
-  return {record, restore: () => restoreProperty(previous)};
+  return {record, notify: () => notify(), restore: () => restoreProperty(previous)};
 };
 
 test.serial('pollForElement rejects a pre-aborted signal before searching', async () => {
@@ -122,86 +126,52 @@ test.serial('pollForElement rejects a pre-aborted signal before searching', asyn
   }
 });
 
-test.serial('pollForElement abort releases its observer, timer and listener', async () => {
-  const cleanup = await setupHappyDom();
-  const container = document.createElement('div');
-  const controller = new AbortController();
-  const observer = installRecordingObserver();
-  const clearTimer = spyOn(globalThis, 'clearTimeout');
-  const removeListener = spyOn(controller.signal, 'removeEventListener');
+for (const outcome of ['abort', 'timeout', 'success', 'observer failure'] as const) {
+  test.serial(`pollForElement releases all acquired resources on ${outcome}`, async () => {
+    const cleanup = await setupHappyDom();
+    const container = document.createElement('div');
+    const controller = new AbortController();
+    const observer = installRecordingObserver(outcome === 'observer failure');
+    const startTimer = spyOn(globalThis, 'setTimeout');
+    const clearTimer = spyOn(globalThis, 'clearTimeout');
+    const addListener = spyOn(controller.signal, 'addEventListener');
+    const removeListener = spyOn(controller.signal, 'removeEventListener');
 
-  try {
-    const waiter = pollForElement(container, 'span', {signal: controller.signal});
-    controller.abort();
-    await expect(waiter).rejects.toHaveProperty('name', 'AbortError');
-    expect(observer.record.observed).toBe(1);
-    expect(observer.record.disconnected).toBe(1);
-    expect(clearTimer).toHaveBeenCalledTimes(2);
-    expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function));
-  } finally {
-    removeListener.mockRestore();
-    clearTimer.mockRestore();
-    observer.restore();
-    cleanup();
-  }
-});
-
-test.serial('pollForElement timeout releases its observer and listener', async () => {
-  const cleanup = await setupHappyDom();
-  const container = document.createElement('div');
-  const controller = new AbortController();
-  const observer = installRecordingObserver();
-  const removeListener = spyOn(controller.signal, 'removeEventListener');
-
-  try {
-    await expect(pollForElement(container, 'span', {timeoutMs: 20, signal: controller.signal})).rejects.toThrow(
-      'pollForElement: "span" not found within 20 ms'
-    );
-    expect(observer.record.disconnected).toBe(1);
-    expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function));
-  } finally {
-    removeListener.mockRestore();
-    observer.restore();
-    cleanup();
-  }
-});
-
-test.serial('pollForElement success releases resources before later abort', async () => {
-  const cleanup = await setupHappyDom();
-  const container = document.createElement('div');
-  const controller = new AbortController();
-  const observer = installRecordingObserver();
-
-  try {
-    const waiter = pollForElement<HTMLSpanElement>(container, 'span', {timeoutMs: 200, signal: controller.signal});
-    container.append(document.createElement('span'));
-    const element = await waiter;
-    expect(element.tagName).toBe('SPAN');
-    expect(observer.record.disconnected).toBe(1);
-    controller.abort();
-    expect(observer.record.disconnected).toBe(1);
-  } finally {
-    observer.restore();
-    cleanup();
-  }
-});
-
-test.serial('pollForElement preserves observer setup failures and releases resources', async () => {
-  const cleanup = await setupHappyDom();
-  const container = document.createElement('div');
-  const observer = installRecordingObserver(true);
-  const clearTimer = spyOn(globalThis, 'clearTimeout');
-
-  try {
-    await expect(pollForElement(container, 'span')).rejects.toThrow('observer setup failed');
-    expect(observer.record.disconnected).toBe(1);
-    expect(clearTimer).toHaveBeenCalledTimes(1);
-  } finally {
-    clearTimer.mockRestore();
-    observer.restore();
-    cleanup();
-  }
-});
+    try {
+      // Expire before the 16 ms polling backstop so both handles are known.
+      const timeoutMs = outcome === 'timeout' ? 5 : 200;
+      const waiter = pollForElement(container, 'span', {timeoutMs, signal: controller.signal});
+      const handles = startTimer.mock.results.map((result) => result.value);
+      expect(handles).toHaveLength(outcome === 'observer failure' ? 1 : 2);
+      if (outcome === 'abort') {
+        controller.abort();
+        await expect(waiter).rejects.toHaveProperty('name', 'AbortError');
+      } else if (outcome === 'timeout') {
+        await expect(waiter).rejects.toThrow('pollForElement: "span" not found within 5 ms');
+      } else if (outcome === 'success') {
+        const span = document.createElement('span');
+        container.append(span);
+        observer.notify();
+        expect(await waiter).toBe(span);
+      } else {
+        await expect(waiter).rejects.toThrow('observer setup failed');
+      }
+      expect(observer.record).toEqual({observed: 1, disconnected: 1});
+      for (const handle of handles) expect(clearTimer).toHaveBeenCalledWith(handle);
+      expect(addListener).toHaveBeenCalledWith('abort', expect.any(Function), {once: true});
+      expect(removeListener).toHaveBeenCalledWith('abort', addListener.mock.calls[0]?.[1]);
+      controller.abort();
+      expect(observer.record.disconnected).toBe(1);
+    } finally {
+      removeListener.mockRestore();
+      addListener.mockRestore();
+      clearTimer.mockRestore();
+      startTimer.mockRestore();
+      observer.restore();
+      cleanup();
+    }
+  });
+}
 
 test.serial('pollForElement accepts a numeric timeout used by pending regression coverage', async () => {
   const cleanup = await setupHappyDom();

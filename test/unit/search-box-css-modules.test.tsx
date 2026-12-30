@@ -94,7 +94,10 @@ const makeProps = (overrides: Partial<SearchBoxProps> = {}): SearchBoxProps => (
   ...overrides
 });
 
-const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
+const renderSearchBox = async (
+  overrides: Partial<SearchBoxProps> = {},
+  {load = loadSearchBoxComponent, unmount = (root: Root) => root.unmount()} = {}
+) => {
   const cleanup = await setupHappyDom();
   let container: HTMLDivElement | undefined;
   let root: Root | undefined;
@@ -104,7 +107,7 @@ const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
       const rootToUnmount = root;
       if (rootToUnmount) {
         await act(async () => {
-          rootToUnmount.unmount();
+          unmount(rootToUnmount);
           await waitFor(0);
         });
       }
@@ -118,7 +121,7 @@ const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
   };
 
   try {
-    const SearchBoxComponent = await loadSearchBoxComponent();
+    const SearchBoxComponent = await load();
     container = document.createElement('div');
     document.body.append(container);
     // React determines input-event support on its first DOM import.
@@ -139,6 +142,29 @@ const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
     throw error;
   }
 };
+
+test.serial('SearchBox restores the previous document after import failure', async () => {
+  const previous = globalThis.document;
+  const failure = new Error('component import failed');
+  const load = async (): Promise<never> => {
+    throw failure;
+  };
+  await expect(renderSearchBox({}, {load})).rejects.toThrow('component import failed');
+  expect(globalThis.document).toBe(previous);
+});
+
+test.serial('SearchBox removes its container and restores the document after unmount failure', async () => {
+  const previous = globalThis.document;
+  const failure = new Error('unmount failed');
+  const unmount = (root: Root) => {
+    root.unmount();
+    throw failure;
+  };
+  const {container, teardown} = await renderSearchBox({}, {unmount});
+  await expect(teardown()).rejects.toThrow('unmount failed');
+  expect(container.parentNode).toBeNull();
+  expect(globalThis.document).toBe(previous);
+});
 
 // ---------------------------------------------------------------------------
 // SearchResultsCount

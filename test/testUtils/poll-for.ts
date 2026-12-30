@@ -26,28 +26,6 @@ const isMutationObserverConstructor = (candidate: unknown): candidate is Mutatio
 
 const isDocumentNode = (node: Node): node is Document => 'defaultView' in node;
 
-/**
- * Polls for an element matching `selector` within `container`.
- *
- * Resolves when a matching element is found within the container, or rejects
- * after `options.timeoutMs` or when `options.signal` aborts. Timers and the
- * observer are released on every outcome.
- *
- * @param container - The parent node to search within.
- * @param selector - The CSS selector to match.
- * @param options - Maximum wait and optional cancellation signal.
- * @returns Promise that resolves with the found element.
- * @throws Error if the element is not found within the timeout.
- * @throws DOMException named AbortError if the signal is aborted.
- *
- * @example
- * ```ts
- * const {container, teardown} = await renderSearchBox(overrides);
- * const output = await pollForElement<HTMLOutputElement>(container, 'output',
- *   {timeoutMs: 250, signal: controller.signal});
- * expect(output.textContent?.trim()).toBe('expected');
- * ```
- */
 const getContainerDocument = (container: Node & ParentNode): Document | null => {
   return isDocumentNode(container) ? container : container.ownerDocument;
 };
@@ -145,6 +123,29 @@ class ElementWait<T extends Element> {
   }
 }
 
+/**
+ * Polls for an element matching `selector` within `container`.
+ *
+ * Resolves when a matching element is found within the container, or rejects
+ * after `options.timeoutMs` or when `options.signal` aborts. Timers and the
+ * observer are released on every outcome. A pre-aborted signal rejects
+ * before querying the container, even if the element already exists.
+ *
+ * @param container - The parent node to search within.
+ * @param selector - The CSS selector to match.
+ * @param options - Maximum wait and optional cancellation signal.
+ * @returns Promise that resolves with the found element.
+ * @throws Error if the element is not found within the timeout.
+ * @throws DOMException named AbortError if the signal is aborted.
+ *
+ * @example
+ * ```ts
+ * const {container, teardown} = await renderSearchBox(overrides);
+ * const output = await pollForElement<HTMLOutputElement>(container, 'output',
+ *   {timeoutMs: 250, signal: controller.signal});
+ * expect(output.textContent?.trim()).toBe('expected');
+ * ```
+ */
 export const pollForElement = <T extends Element = Element>(
   container: Node & ParentNode,
   selector: string,
