@@ -134,7 +134,6 @@ function createOutputRouter(
   return router;
 }
 
-/** Exits only the matching live session. Example: a replaced session stays running when an old callback fires. */
 /** Resolves the launch directory after platform argument normalization. Example: launchWorkingDirectory(cfg.workingDirectory). */
 function launchWorkingDirectory(configuredDirectory: string | undefined): string {
   return selectLaunchDirectory(

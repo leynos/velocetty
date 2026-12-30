@@ -1,13 +1,16 @@
 /** @file Actual Session lifecycle ordering with injected PTY and clock ports. */
 import fc from 'fast-check';
 import {SessionOutputRouter} from '../../../app/session-output-router';
+import {isString} from '../../../app/utils/runtime-guards';
 import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offset';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {beforeAll, expect, test} from 'bun:test';
 import {PTY_BATCH_MAX_BYTES} from '../../../app/constants/runtime-telemetry';
 import type SessionClass from '../../../app/session';
-import type {SessionRuntimePorts} from '../../../app/session';
+import {fixture} from '../../testUtils/session-runtime';
+import {expectedStream, generation} from '../../testUtils/pty-stream-oracle';
+import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 import {registerModuleMock} from '../../testUtils/mock-module';
 
 const noop = () => {};
@@ -37,87 +40,6 @@ let Session: typeof SessionClass;
 beforeAll(async () => {
   ({default: Session} = await import('../../../app/session'));
 });
-type Pty = ReturnType<SessionRuntimePorts['spawn']>;
-type SpawnCall = Parameters<SessionRuntimePorts['spawn']>;
-
-class FakePty implements Pty {
-  readonly pid = 123;
-  readonly cols = 80;
-  readonly rows = 24;
-  readonly process = 'fake-shell';
-  handleFlowControl = false;
-  kills = 0;
-  private dataListener: (data: string) => void = noop;
-  private exitListener: (event: {exitCode: number}) => void = noop;
-  constructor(
-    private readonly order: string[],
-    private readonly initialData = ''
-  ) {}
-  onData(listener: (data: string) => void) {
-    this.dataListener = listener;
-    if (this.initialData) listener(this.initialData);
-    return {dispose: noop};
-  }
-  onExit(listener: (event: {exitCode: number}) => void) {
-    this.exitListener = listener;
-    return {dispose: noop};
-  }
-  emitData(data: string) {
-    this.dataListener(data);
-  }
-  emitExit(exitCode: number) {
-    this.exitListener({exitCode});
-  }
-  kill() {
-    this.kills++;
-    this.order.push('kill');
-  }
-  resize() {}
-  clear() {}
-  write() {}
-  pause() {}
-  resume() {}
-}
-
-const fixture = (replacementData = '') => {
-  let now = 0;
-  const order: string[] = [];
-  const ptys: FakePty[] = [];
-  const spawns: SpawnCall[] = [];
-  const environments: Array<[string, string]> = [];
-  const warnings: string[] = [];
-  const ports: SessionRuntimePorts = {
-    spawn(...args) {
-      spawns.push(args);
-      order.push('spawn');
-      const pty = new FakePty(order, ptys.length > 0 ? replacementData : '');
-      ptys.push(pty);
-      return pty;
-    },
-    now: () => now,
-    environment(profile, shell) {
-      environments.push([profile, shell]);
-      return {RESOLVED_SHELL: shell};
-    },
-    warn(message) {
-      warnings.push(message);
-      order.push('warn');
-    },
-    defaultShell: '/default-shell',
-    useConpty: true
-  };
-  return {
-    order,
-    ptys,
-    spawns,
-    environments,
-    warnings,
-    ports,
-    advance: (milliseconds: number) => {
-      now += milliseconds;
-    }
-  };
-};
 
 const observe = (session: SessionClass, order: string[]) => {
   const output: string[] = [];
@@ -393,3 +315,74 @@ for (const end of ['destroy', 'exit', 'fallback']) {
     session.destroy();
   });
 }
+
+for (const close of [false, true]) {
+  test(`a restore from the first listener waits for routed frames (close channel: ${close})`, () => {
+    const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+    const prefix = 'x'.repeat(PTY_BATCH_MAX_BYTES - uid.length - 1);
+    const f = fixture();
+    const session = new Session({uid, profile: 'work'}, f.ports);
+    const rpc = new RestoreRpc();
+    const events: string[] = [];
+    const router = new SessionOutputRouter(
+      (frame) => events.push('data:' + Buffer.byteLength(frame.slice(uid.length))),
+      ({token, bytes}) => events.push(`barrier:${token}:${bytes}`)
+    );
+    router.register(rpc);
+    session.once('data', () => {
+      rpc.restore({uid, token: 7});
+      if (close) router.close(uid);
+    });
+    router.attach(uid, session);
+    try {
+      f.ptys[0].emitData(prefix);
+      f.ptys[0].emitData('€');
+      expect(events).toEqual(close ? [] : [`data:${prefix.length}`, 'data:3', `barrier:7:${prefix.length + 3}`]);
+    } finally {
+      session.destroy();
+    }
+  });
+}
+
+function writeGeneration(
+  batch: NonNullable<SessionClass['batcher']>,
+  pty: {emitData(value: string): void},
+  parts: Parameters<typeof expectedStream>[0]
+) {
+  for (const {value, flush} of parts) {
+    // node-pty types the listener as string-only. Drive its byte-mode decoder directly.
+    if (isString(value)) pty.emitData(value);
+    else batch.write(Buffer.from(value));
+    expect(batch.dataBytes).toBe(Buffer.byteLength(batch.data));
+    if (flush) batch.flush();
+  }
+}
+
+test('mixed streams through real Session fallback preserve each generation and its frame charges', () => {
+  fc.assert(
+    fc.property(fc.array(generation, {minLength: 2, maxLength: 4}), (generations) => {
+      const uid = 'session';
+      const f = fixture();
+      const session = new Session({uid, profile: 'work', shell: '/custom-shell', shellArgs: ['--broken']}, f.ports);
+      const frames = observe(session, f.order);
+      for (const [index, parts] of generations.entries()) {
+        const pty = f.ptys.at(index);
+        const batch = session.batcher;
+        if (!batch || !pty) throw new Error('Expected the next PTY generation');
+        const first = frames.length;
+        writeGeneration(batch, pty, parts);
+        const fallback = index + 1 < generations.length;
+        pty.emitExit(fallback ? 1 : 0);
+        pty.emitData('late');
+        pty.emitExit(1);
+        batch.finish('duplicate');
+        const diagnostic = fallback ? f.warnings[index].replaceAll('\n', '\r\n') : '';
+        const payloads = frames.slice(first).map((frame) => frame.slice(uid.length));
+        expect(payloads.join('')).toBe(expectedStream(parts) + diagnostic);
+      }
+      expect(f.ptys).toHaveLength(generations.length);
+      expect(f.order.at(-1)).toBe('exit');
+    }),
+    {seed: 359, numRuns: fastCheckRunCount()}
+  );
+});

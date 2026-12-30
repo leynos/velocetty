@@ -2,6 +2,7 @@
 import {isString} from '../../../app/utils/runtime-guards';
 import {describe, expect, test} from 'bun:test';
 import fc from 'fast-check';
+import {expectedStream, generation} from '../../testUtils/pty-stream-oracle';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 import {PTY_BATCH_MAX_BYTES} from '../../../app/constants/runtime-telemetry';
 
@@ -167,29 +168,7 @@ test('a decoded message follows any earlier malformed byte tail', () => {
   expect(frames).toEqual(['uid�ready']);
 });
 
-type StreamPart = {value: Uint8Array | string; flush: boolean};
-
-function expectedStream(parts: readonly StreamPart[]): string {
-  // Decode whole byte runs independently of StringDecoder and timer boundaries.
-  let text = '';
-  let pending: Uint8Array[] = [];
-  for (const {value} of parts) {
-    if (isString(value)) {
-      text += Buffer.concat(pending).toString('utf8') + value;
-      pending = [];
-    } else {
-      pending.push(value);
-    }
-  }
-  return text + Buffer.concat(pending).toString('utf8');
-}
-
 test('mixed PTY generations conserve frame charges and never inherit decoder carry', () => {
-  const part = fc.record({
-    value: fc.oneof(fc.uint8Array({maxLength: 32}), fc.string(), fc.constantFrom('\uD83D', '\uDE00')),
-    flush: fc.boolean()
-  });
-  const generation = fc.array(part, {maxLength: 16});
   fc.assert(
     fc.property(fc.array(generation, {minLength: 2, maxLength: 4}), (generations) => {
       const {schedule, scheduled} = createFlushScheduler();

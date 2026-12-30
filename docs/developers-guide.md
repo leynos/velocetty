@@ -1276,9 +1276,12 @@ callbacks cannot publish a later batch. The 16 ms timer and 200 KiB threshold
 include the UID in the size decision. Equality flushes the preceding batch. The
 incoming chunk belongs to the next batch before listeners receive the preceding
 one. Session queues frames produced by a synchronous data listener until all
-listeners receive the current frame. It emits exit only after delivery and any
-nested finish calls complete. One oversized input remains whole, so the
-threshold is no memory bound.
+listeners receive the current frame. A restore requested by an earlier listener
+places its barrier behind the frames that it flushed. The channel samples the
+produced offset at delivery and suppresses the barrier if the channel closed in
+the meantime. Session emits exit only after delivery and any nested finish
+calls complete. One oversized input remains whole, so the threshold is no
+memory bound.
 
 On Linux with Node 26.13.0, a native node-pty child writing bytes
 `F0 9F 98 80 E2 82` returned one emoji in default string mode. The incomplete
@@ -1326,6 +1329,13 @@ The synthetic frame benchmark passed with 1200 frames, 1200 input samples and
 12.3 ms p95 latency. Changing the interval to 17 ms failed the independent
 renderer threshold test. The proof workflow also verifies the handwritten
 integer lemmas directly with Dafny.
+
+The
+[integrated comparison](evidence/issue-360/replay.md#integrated-restore-ordering)
+uses #396 at `82cb01e4` and the merged #398 tree `6206a5e7`. Pinned and rapid
+terminal output agreed in all four modes. Only the baseline reported an unowned
+WebGL registration after the over-pool split closed. Keep that intermittent
+discrepancy separate from the output comparison.
 
 The [paired replay reports](evidence/issue-360/replay.json.gz) compare the #359
 baseline at `12ea1cdd` and the #360 application tree `7bc66ade` using #318's
