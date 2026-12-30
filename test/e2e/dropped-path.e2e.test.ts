@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 const enabled = process.env.RUN_E2E === '1' && process.platform === 'linux' && Bun.which('pwsh');
 
 test.skipIf(!enabled)(
-  'the active renderer session delivers one literal argument through the window data handler',
+  'the active renderer session delivers a file and a web link as separate literal arguments',
   () => {
     // The native PTY was compiled for Electron's ABI.
     execFileSync('node_modules/electron/dist/electron', ['test/e2e/dropped-path-pty.mjs'], {

@@ -1210,6 +1210,42 @@ sends its messages through the window data handler to real PowerShell nested in
 a Bash PTY. This checks the session boundary without requiring a desktop drag
 gesture.
 
+### Dropped web and file URLs
+
+`newWindow` in `app/ui/window.ts` registers both URL handlers through
+`registerWindowDrops` in `app/ui/window-drops.ts`. The `will-navigate` handler
+always prevents navigation so the terminal keeps its session, even for an
+unsupported target such as `about:blank`. The window-open handler denies
+accepted drops and rejected HTTP(S) opens. Other rejected opens retain their
+existing allow behaviour. Neither route emits rejected input.
+
+Both handlers use `droppedInput` in `app/utils/dropped-url.ts`. It returns
+validated text or a fixed refusal reason. Check for controls before parsing,
+since the URL parser can discard tabs and line breaks. For HTTP(S), forward
+`parsed.href`. For a file URL, validate percent escapes and UTF-8 strictly with
+`decodeURIComponent`, checking for controls in the decoded path. Pass the
+original parsed URL to `fileURLToPath` with the selected platform and check the
+converted path again.
+
+On refusal, the window reports one warning through its injected sink. The
+operation is `dropped-link`, the handler is `will-navigate` or `window-open`,
+and the category is `control-character`, `invalid-encoding`, `malformed-url` or
+`unsupported-scheme`. The warning describes refusal as session input, even if
+the window-open handler allows the open. Never log a URL, path, decoded text or
+parser error. The exact field checks in `test/unit/window-drops.test.ts` cover
+both handlers.
+
+On success, the window emits `session data send` once with `uid: null`, the
+validated `data` and `escaped: true`. The renderer selects the session. Its
+input handler applies the shell rules above, including the cmd.exe expansion
+restrictions and the stricter Windows and macOS character set.
+
+The Linux PTY fixture also sends a web link through the window handler,
+renderer action and nested PowerShell. Both POSIX and PowerShell checks assume
+a fresh, unquoted argument position. They cannot establish the editing context
+of a live prompt. The Windows conversion test uses an injected converter.
+Native Windows shell execution remains unverified.
+
 ## Terminal output during hide and restore
 
 [ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.

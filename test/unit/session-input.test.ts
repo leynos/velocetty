@@ -154,3 +154,16 @@ test('Enter inside an open quote does not establish a fresh argument', () => {
   expect(writes).toEqual(["cat '", '\r']);
   expect(reports).toEqual([['uncertain-boundary', 'unknown']]);
 });
+
+test('a web drop inside an existing quote is refused even after a space', () => {
+  const link = 'https://example.org/find?a=1&b=2';
+  const {send, writes, reports} = fixture({process: 'bash', pid: 42});
+  send("curl 'two ", false);
+  send(link);
+  expect(writes).toEqual(["curl 'two "]);
+  expect(reports).toEqual([['uncertain-boundary', 'unknown']]);
+  send('\x03', false);
+  send('curl ', false);
+  send(link);
+  expect(writes.at(-1)).toBe(`'${link}'`);
+});

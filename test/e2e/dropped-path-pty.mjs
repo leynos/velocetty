@@ -11,8 +11,13 @@ import {linuxForeground} from '../../dist/app/utils/linux-foreground.js';
 const requireFromApp = createRequire(new URL('../../app/package.json', import.meta.url));
 const {spawn} = requireFromApp('node-pty');
 const filename = "Archive O'Brien ‘a’ ‚b‛ $name `end";
+const link = "https://example.org/O'Brien?a=1&b=$name;more";
 const input = JSON.stringify(['refused\r', filename]);
-const messages = JSON.parse(execFileSync('bun', ['test/e2e/dropped-path-renderer.mjs', input], {encoding: 'utf8'}));
+const messages = JSON.parse(
+  execFileSync('bun', ['test/e2e/dropped-path-renderer.mjs', input, link], {encoding: 'utf8'})
+);
+assert.equal(messages.length, 3);
+const [refused, pathDrop, webDrop] = messages;
 const pty = spawn('/bin/bash', ['--noprofile', '--norc'], {cols: 160, rows: 25, env: {...process.env, TERM: 'dumb'}});
 const session = {shell: '/bin/bash', pty, write: (data) => pty.write(data)};
 const reports = [];
@@ -44,10 +49,16 @@ try {
   await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not own the foreground PTY');
 
   pty.write('function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop ');
-  for (const message of messages) receive(message);
-  assert.deepEqual(reports, ['control-character']);
-  pty.write('\r');
+  receive(refused);
+  receive(pathDrop);
+  receive(webDrop);
+  assert.deepEqual(reports, ['control-character', 'uncertain-boundary']);
+  receive({uid: 'target', data: '\r'});
   await waitUntil(() => output.includes(JSON.stringify([filename])), 'PowerShell did not receive one literal argument');
+  receive({uid: 'target', data: 'Read-Drop '});
+  receive(webDrop);
+  receive({uid: 'target', data: '\r'});
+  await waitUntil(() => output.includes(JSON.stringify([link])), 'PowerShell did not receive one literal web URL');
 } finally {
   pty.kill();
 }

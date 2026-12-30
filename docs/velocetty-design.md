@@ -225,6 +225,14 @@ and records a bounded reason. The
 [session input contract](developers-guide.md#dropped-paths-and-session-input)
 covers platform limits and tests.
 
+The same session boundary quotes a dropped HTTP(S) URL after browser
+serialization. Reject raw controls before normalization. For file URLs, check
+escapes strictly before conversion because a platform converter can replace
+invalid UTF-8 with a replacement character. Convert the original URL only once
+so literal percent escapes survive. The
+[URL drop contract](developers-guide.md#dropped-web-and-file-urls) records
+navigation behaviour and the fresh-argument limitation.
+
 ## Proposed target architecture
 
 

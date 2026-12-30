@@ -24,3 +24,12 @@ paths using the quoting rules of the current prompt.
 See
 [Dropping a file into a session](users-guide.md#dropping-a-file-into-a-session)
 for supported shells and examples.
+
+## Web links
+
+Previously, dropped HTTP and HTTPS links entered the terminal as raw text. Now
+a drop requests the same shell quoting as a file path. Use a fresh, unquoted
+argument position. The cmd.exe formatter refuses expansion characters such as
+`%` and `!`. Windows and macOS use a narrower set, so links with query
+delimiters, dollar signs or backticks can also be refused. See
+[Dropping a web link into a session](users-guide.md#dropping-a-web-link-into-a-session).
