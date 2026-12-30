@@ -21,7 +21,8 @@ import {
 } from '../testUtils/open-path-action';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'open path-'));
-const file = path.join(directory, "O'Brien.txt");
+// Force the ConPTY refusal regardless of whether the temp path uses a DOS short name.
+const file = path.join(directory, "O'Brien 50%.txt");
 const executable = path.join(directory, 'run me');
 writeFileSync(executable, '', {mode: 0o700});
 const invalid = path.join(directory, 'private\u2029file');
@@ -90,9 +91,7 @@ test.serial('only matching session output triggers one write with quoting deferr
   transportMock.emit('session data', `${uid}prompt`);
   transportMock.emit('session data', `${uid}echo`);
   const windows = process.platform === 'win32';
-  expect(input()).toEqual([
-    ['data', {uid, data: file, escaped: windows ? 'executable' : true, inputSentAtMs: undefined}]
-  ]);
+  expect(input()).toEqual([['data', {uid, data: file, escaped: true, inputSentAtMs: undefined}]]);
   expect(writes).toEqual(windows ? [] : [`'${file.replaceAll("'", String.raw`'\''`)}'`]);
 });
 
@@ -105,10 +104,15 @@ test.serial('early exit cancels once with no path in the notification', async ()
   expect(state.listenersByEvent).toEqual({});
 });
 
-test.serial('executable files explicitly request submission after the matching prompt', async () => {
+test.serial('execute bits request submission only on platforms that can verify the shell', async () => {
   await launchFile(executable);
   transportMock.emit('session data', `${uid}prompt`);
-  expect(input()).toEqual([['data', {uid, data: executable, escaped: 'executable', inputSentAtMs: undefined}]]);
+  expect(input()).toEqual([
+    [
+      'data',
+      {uid, data: executable, escaped: process.platform === 'win32' ? true : 'executable', inputSentAtMs: undefined}
+    ]
+  ]);
 });
 
 test.serial('requestSession uses a launch override without changing the UI cwd fallback', async () => {
