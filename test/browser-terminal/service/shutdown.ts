@@ -18,8 +18,6 @@ type ProcessStat = {
   readonly contents: string;
 };
 
-type ProcessDeadline = {readonly at: number};
-
 type ProcessIdentity = {
   readonly pid: ProcessId;
   readonly state: string;
@@ -37,7 +35,7 @@ type TrackedSession = {
  * Retain the shell identity even after node-pty has reported its exit.
  * For example, await owner.stop() on disconnect to reap surviving children.
  */
-export function ownPty(pty: IPty) {
+export function ownPty(pty: Pick<IPty, 'pid'>) {
   if (process.platform !== 'linux') throw new Error('PTY session teardown requires Linux /proc process identities');
   const pid = {value: pty.pid};
   const initial = readProcessIdentity(pid);
@@ -55,63 +53,50 @@ export function ownPty(pty: IPty) {
 }
 
 async function stopSession(leader: ProcessIdentity): Promise<void> {
-  // Linux retains the SID while session members remain. Reject a recycled PID.
-  const current = readProcessIdentity(leader.pid);
-  if (current && current.startTime !== leader.startTime) return;
-  const session = trackSession(leader);
-  if (await stopGracefully(session)) return;
+  const session: TrackedSession = {leader, members: new Map(), termSignalsSent: new Set()};
+  const graceDeadline = performance.now() + gracefulStopMs;
+  do {
+    const members = refreshSession(session);
+    if (members.length === 0) return;
+    signalNewMembers(session, members);
+    await waitForNextProcessPoll();
+  } while (performance.now() < graceDeadline);
   await stopForcefully(session);
 }
 
-function trackSession(leader: ProcessIdentity): TrackedSession {
-  const session = {leader, members: new Map<number, ProcessIdentity>(), termSignalsSent: new Set<string>()};
-  captureSessionMembers(session);
-  signalNewMembers(session, 'SIGTERM');
-  return session;
-}
-
-async function stopGracefully(session: TrackedSession): Promise<boolean> {
-  const deadline = performance.now() + gracefulStopMs;
-  do {
-    refreshSession(session);
-    if (!hasActiveMembers(session)) return true;
-    await waitForNextProcessPoll();
-  } while (performance.now() < deadline);
-  return !hasActiveMembers(session);
-}
-
-function refreshSession(session: TrackedSession): void {
-  if (!isCurrentProcess(session.leader)) return;
-  captureSessionMembers(session);
-  signalNewMembers(session, 'SIGTERM');
-}
-
 async function stopForcefully(session: TrackedSession): Promise<void> {
-  signalMembers(activeMembers(session), 'SIGKILL', session.leader);
-  const deadline = {at: performance.now() + forcedStopWaitMs};
-  if (await waitForSessionStop(session, deadline)) return;
-  const survivors = activeMembers(session).map((member) => member.pid.value);
-  throw new Error(`PTY session did not stop after SIGKILL: ${survivors.join(', ')}`);
-}
-
-async function waitForSessionStop(session: TrackedSession, deadline: ProcessDeadline): Promise<boolean> {
-  while (performance.now() < deadline.at && hasActiveMembers(session)) await waitForNextProcessPoll();
-  return !hasActiveMembers(session);
+  const deadline = performance.now() + forcedStopWaitMs;
+  for (;;) {
+    const survivors = refreshSession(session);
+    if (survivors.length === 0) return;
+    if (performance.now() >= deadline) {
+      const pids = survivors.map((member) => member.pid.value);
+      throw new Error(`PTY session did not stop after SIGKILL: ${pids.join(', ')}`);
+    }
+    signalMembers(survivors, 'SIGKILL', session.leader);
+    await waitForNextProcessPoll();
+  }
 }
 
 function waitForNextProcessPoll(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, processPollMs));
 }
 
-function hasActiveMembers(session: TrackedSession): boolean {
-  return activeMembers(session).length > 0;
+function leaderWasReused(leader: ProcessIdentity): boolean {
+  const current = readProcessIdentity(leader.pid);
+  return current !== undefined && current.startTime !== leader.startTime;
 }
 
-function captureSessionMembers(session: TrackedSession): void {
-  for (const identity of listSessionMembers(session.leader.session)) {
-    rememberMember(session.members, identity);
-  }
-  session.members.set(session.leader.pid.value, session.leader);
+function refreshSession(session: TrackedSession): ProcessIdentity[] {
+  // Linux retains the SID after shell exit. Check for leader PID reuse on
+  // both sides of the /proc walk before accepting any newly forked workers.
+  const {leader} = session;
+  if (leaderWasReused(leader)) return [];
+  const members = listSessionMembers(leader.session);
+  if (leaderWasReused(leader)) return [];
+  for (const identity of members) rememberMember(session.members, identity);
+  session.members.set(leader.pid.value, leader);
+  return activeMembers(session);
 }
 
 function rememberMember(members: Map<number, ProcessIdentity>, identity: ProcessIdentity): void {
@@ -187,14 +172,9 @@ function parseProcessIdentity({pid, contents}: ProcessStat): ProcessIdentity | u
   return {pid, state, session: {id: sessionId}, startTime};
 }
 
-function signalNewMembers(session: TrackedSession, signal: NodeJS.Signals): void {
-  const pending = activeMembers(session)
-    .filter((member) => !session.termSignalsSent.has(identityKey(member)))
-    .toSorted(
-      (left, right) =>
-        Number(left.pid.value === session.leader.pid.value) - Number(right.pid.value === session.leader.pid.value)
-    );
-  signalMembers(pending, signal, session.leader);
+function signalNewMembers(session: TrackedSession, members: readonly ProcessIdentity[]): void {
+  const pending = members.filter((member) => !session.termSignalsSent.has(identityKey(member)));
+  signalMembers(pending, 'SIGTERM', session.leader);
   for (const member of pending) session.termSignalsSent.add(identityKey(member));
 }
 
