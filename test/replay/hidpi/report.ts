@@ -55,6 +55,10 @@ export function buildReport({
 }
 
 /** Example: a 2× trial must distinguish the native raster from the enlarged 1× control. */
-export function assertControlRejected(report: Pick<ReturnType<typeof buildReport>, 'control'>) {
+export function assertControlRejected(
+  report: Pick<ReturnType<typeof buildReport>, 'control'>,
+  reference: Configuration['reference']
+) {
+  if (reference && !report.control) throw new Error('Missing enlargement control for the reference trial');
   if (report.control && !report.control.rejected) throw new Error('The raster oracle accepted a bitmap enlargement');
 }

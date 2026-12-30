@@ -16,7 +16,7 @@ import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {compareText} from './surface';
 import {decodeInApp, negativeControl} from './codec';
-import {changedPixels, digest, hasImageTile} from './raster';
+import {changedPixels, digest, hasImageTile, type Pixels} from './raster';
 
 async function paint(page: Page) {
   await page.evaluate(async () => {
@@ -45,14 +45,22 @@ async function frames(app: ElectronApplication, page: Page) {
     10_000,
     'Missing presented SIXEL tile'
   );
+  return sampleFrames(
+    () => captureFrame(app, page),
+    (png) => decodeInApp(app, png)
+  );
+}
+
+/** For example, two altered pixels in the third capture contribute 2 to deviations[1]. */
+export async function sampleFrames(capture: () => Promise<Buffer>, decode: (png: Buffer) => Promise<Pixels>) {
   const pictures = [];
   for (let index = 0; index < 3; index++) {
-    const picture = await captureFrame(app, page);
+    const picture = await capture();
     pictures.push(picture);
   }
-  const first = await decodeInApp(app, pictures[0]);
+  const first = await decode(pictures[0]);
   const deviations = [];
-  for (const picture of pictures.slice(1)) deviations.push(changedPixels(first, await decodeInApp(app, picture)));
+  for (const picture of pictures.slice(1)) deviations.push(changedPixels(first, await decode(picture)));
   return {first, pictures, deviations, hashes: pictures.map((picture) => digest(picture))};
 }
 

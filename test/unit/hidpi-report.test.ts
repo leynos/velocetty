@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import type {Page} from 'playwright';
 import type {ElectronWindowEvaluationPort} from '../replay/hidpi/display-query';
 import {inspectPane, inspectWindow, observeWayland} from '../replay/hidpi/display';
-import {captureFittedGrid, persistTrial} from '../replay/hidpi/measure';
+import {captureFittedGrid, persistTrial, sampleFrames} from '../replay/hidpi/measure';
 import {configuration} from '../replay/hidpi/launch';
 import {grid} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
@@ -84,11 +84,12 @@ test('one window query and two pane queries supply the report without a live com
   const area = {left: 0, right: 20, top: 0, bottom: 10};
   const report = buildReport({...observations, textSurface: {area, changed: 7, mixed: 2, bands: [0, 0, 1, 1]}});
   expect(report.control).toEqual({changed: 7, rejected: false});
-  expect(() => assertControlRejected(report)).toThrow('accepted a bitmap enlargement');
+  expect(() => assertControlRejected(report, 'reference')).toThrow('accepted a bitmap enlargement');
   const distinct = buildReport({...observations, textSurface: {area, changed: 7, mixed: 6, bands: [5, 5, 5, 0]}});
   expect(distinct.control).toEqual({changed: 7, rejected: true});
-  expect(() => assertControlRejected(distinct)).not.toThrow();
-  expect(() => assertControlRejected({control: null})).not.toThrow();
+  expect(() => assertControlRejected(distinct, 'reference')).not.toThrow();
+  expect(() => assertControlRejected({control: null}, observations.config.reference)).not.toThrow();
+  expect(() => assertControlRejected({control: null}, 'reference')).toThrow('Missing enlargement control');
 });
 
 function persistenceApp(events: string[], calls: {value: number}) {
@@ -137,11 +138,13 @@ function persistencePorts(
   app: Parameters<typeof persistTrial>[0]['app'],
   referenceInfo: unknown,
   referenceBytes: Buffer,
-  events: string[]
+  events: string[],
+  saved: Map<string, Buffer | string>
 ) {
   return {
     lookup: async () => '',
-    save: async (name: string) => {
+    save: async (name: string, data: Buffer | string) => {
+      saved.set(name, data);
       events.push(`save:${name}`);
     },
     loadReference: async () => {
@@ -173,9 +176,13 @@ test('trial persistence writes observations before host capture and keeps the di
     deviations: [0, 0],
     frames: [referenceHash, referenceHash, referenceHash]
   };
-  const ports = persistencePorts(app, referenceInfo, referenceBytes, events);
+  const saved = new Map<string, Buffer | string>();
+  const ports = persistencePorts(app, referenceInfo, referenceBytes, events, saved);
   const config = configuration(['evidence', 'default', 'canvas'], {HIDPI_REFERENCE_1X: 'reference'});
-  const report = await persistTrial({app, config, ports, trial, fonts: []});
+  const fonts = [
+    {familyName: 'DejaVu Sans Mono', postScriptName: 'DejaVuSansMono', isCustomFont: false, glyphCount: 12}
+  ];
+  const report = await persistTrial({app, config, ports, trial, fonts});
 
   expect(config.hostCapture).toBe(false);
   expect(events).toEqual([
@@ -191,6 +198,11 @@ test('trial persistence writes observations before host capture and keeps the di
     'host-capture',
     'save:report.json'
   ]);
+  trial.pictures.forEach((picture, index) => expect(saved.get(`app-${index}.png`)).toEqual(picture));
+  expect(saved.get('enlarged.png')).toEqual(Buffer.from('enlarged PNG'));
+  expect(saved.get('cells.json')).toBe(JSON.stringify(trial.state, null, 2));
+  expect(saved.get('fonts.json')).toBe(JSON.stringify(fonts, null, 2));
+  expect(saved.get('report.json')).toBe(JSON.stringify(report, null, 2));
   expect(calls.value).toBe(2);
   expect(report.host).toBeNull();
   expect(report.workspaceXterm).toBe('5.3.0');
@@ -229,4 +241,17 @@ test('the viewport settles before the grid write and first capture', async () =>
   fit.resolve();
   expect(await sample).toBe('frame');
   expect(calls).toEqual(['viewport', 'fit', 'write', 'capture']);
+});
+
+test('frame noise counts changed pixels in each independent sample against the first', async () => {
+  const pictures = [Buffer.alloc(8), Buffer.from([1, 0, 0, 0, 0, 0, 0, 0]), Buffer.from([1, 0, 0, 0, 1, 0, 0, 0])];
+  let calls = 0;
+  const sample = await sampleFrames(
+    async () => pictures[calls++],
+    async (data) => ({width: 2, height: 1, data})
+  );
+  expect(calls).toBe(3);
+  expect(sample.pictures).toEqual(pictures);
+  expect(sample.hashes).toEqual(pictures.map((picture) => digest(picture)));
+  expect(sample.deviations).toEqual([1, 2]);
 });
