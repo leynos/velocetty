@@ -54,6 +54,16 @@ window. Initial geometry varies with the display. The probe waits for the
 renderer grid to change, then compares the live PTY dimensions with the mounted
 grid. An arbitrary change in the shell dimensions cannot pass.
 
+The packaged check waits for a known Bash prompt before sending input. Each
+poll reopens the output file because Bash can create it before `stty` writes
+the dimensions. An earlier implementation retained a zero-length Bun file
+across polls, hiding a later write until the 30-second deadline.
+
+The deep lane reports only the last recognized stage on failure. The stages
+distinguish launch, renderer readiness, prompt, initial measurement, native
+resize, resized measurement, shell exit, and cleanup. The supervisor omits the
+child command, environment, and terminal output from the failure message.
+
 ## Check visible output during redraws
 
 The isolated xterm.js 6 fixture reads visible DOM text and captures the
