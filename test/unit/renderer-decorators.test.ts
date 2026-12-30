@@ -4,9 +4,11 @@
  */
 import {expect, mock, spyOn, test} from 'bun:test';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import paths from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {build} from 'esbuild';
 import {
   stageDecorators,
   type DecoratorLoadPorts,
@@ -24,6 +26,43 @@ const makeEntry = (root: string, name: string, source?: string): RendererEntry =
   if (source !== undefined) writeFileSync(file, source);
   return {name, version: '1.0.0', url: pathToFileURL(file).href};
 };
+
+test('reloading an edited renderer entry imports the same path afresh', async () => {
+  const root = mkdtempSync(paths.join(tmpdir(), 'renderer-reload-'));
+  try {
+    const entry = makeEntry(root, 'same-path', 'export default {marker: "before"};');
+    const bundle = paths.join(root, 'loader.mjs');
+    const result = await build({
+      entryPoints: [paths.join(process.cwd(), 'lib/utils/renderer-decorators.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      write: false,
+      outfile: bundle,
+      alias: {'@shared': paths.join(process.cwd(), 'shared/src')}
+    });
+    const output = result.outputFiles[0];
+    writeFileSync(bundle, output.text);
+    const script = `
+      import {writeFileSync} from 'node:fs';
+      import {pathToFileURL} from 'node:url';
+      const {loadDecoratorModule} = await import(pathToFileURL(process.argv[1]).href);
+      const file = process.argv[2];
+      const entry = {name: 'same-path', version: '1.0.0', url: pathToFileURL(file).href};
+      const before = (await loadDecoratorModule(entry)).default.marker;
+      writeFileSync(file, 'export default {marker: "after"};');
+      const after = (await loadDecoratorModule(entry)).default.marker;
+      process.stdout.write(JSON.stringify([before, after]));
+    `;
+    // Node uses ESM URL cache keys here; Bun's test loader caches the file across query strings.
+    const observed = execFileSync('node', ['--input-type=module', '-e', script, bundle, fileURLToPath(entry.url)], {
+      encoding: 'utf8'
+    });
+    expect(JSON.parse(observed)).toEqual(['before', 'after']);
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
 
 const installPluginMocks = (readEntries: () => RendererEntry[], notices: PluginNotice[]) => {
   registerModuleMock('../../lib/transport/window-bridge', () => ({

@@ -9,13 +9,18 @@ test('only a configured bell reaches the reader and failures redact paths', asyn
   const read = async (path: string) => {
     reads.push(path);
     if (path === 'private') throw Object.assign(new Error(path), {code: 'EACCES'});
+    if (path === 'unclassified') throw new Error('private path');
     return Uint8Array.of(1, 2);
   };
   expect(await readWindowBell(undefined, read, warn)).toBeNull();
   expect(await readWindowBell('bell', read, warn)).toBe('AQI=');
   expect(await readWindowBell('private', read, warn)).toBeNull();
-  expect(reads).toEqual(['bell', 'private']);
-  expect(warnings).toEqual([['window:bell', 'EACCES']]);
+  expect(await readWindowBell('unclassified', read, warn)).toBeNull();
+  expect(reads).toEqual(['bell', 'private', 'unclassified']);
+  expect(warnings).toEqual([
+    ['window:bell', 'EACCES'],
+    ['window:bell', 'unavailable']
+  ]);
 });
 
 test('the packaged window channels match the preload source', async () => {

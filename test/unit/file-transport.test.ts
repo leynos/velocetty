@@ -3,9 +3,14 @@ import {expect, mock, test} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {registerModuleMock} from '../testUtils/mock-module';
 
-const inspect = mock(async () => ({directory: 'yes', executable: false}));
+type FixtureReplies = {
+  file: {directory: string; executable: boolean} | {kind: 'described'; directory: boolean; executable: boolean};
+  bell: number | string;
+};
+const replies: FixtureReplies = {file: {directory: 'yes', executable: false}, bell: 42};
+const inspect = mock(async (_path: string) => replies.file);
 registerModuleMock('../../lib/transport/window-bridge', () => ({
-  bridge: () => ({inspectOpenPath: inspect, openPermittedPath: inspect, readBell: async () => 42})
+  bridge: () => ({inspectOpenPath: inspect, openPermittedPath: inspect, readBell: async () => replies.bell})
 }));
 
 test('file commands reject invalid requests before dispatch and invalid responses on return', async () => {
@@ -16,6 +21,14 @@ test('file commands reject invalid requests before dispatch and invalid response
   await expect(openPermittedPath('/chosen')).rejects.toThrow();
   expect(inspect).toHaveBeenCalledTimes(2);
   await expect(readBell()).rejects.toThrow();
+
+  const validReply = {kind: 'described', directory: false, executable: true} as const;
+  replies.file = validReply;
+  replies.bell = 'AQI=';
+  expect(await inspectOpenPath('/inspected')).toEqual(validReply);
+  expect(await openPermittedPath('/opened')).toEqual(validReply);
+  expect(inspect.mock.calls.slice(-2).map(([path]) => path)).toEqual(['/inspected', '/opened']);
+  expect(await readBell()).toBe('AQI=');
 });
 
 test('the packaged main process uses the shared IPC request registry', () => {

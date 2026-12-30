@@ -29,8 +29,16 @@ export type RendererDecoratorModuleLoader = (
 ) => Promise<RendererDecoratorModuleNamespace>;
 export type DecoratorLoadPorts = DecoratorFailurePorts & Readonly<{loadModule: RendererDecoratorModuleLoader}>;
 
-/** Example: loadDecoratorModule(entry) loads the validated snapshot URL. */
-export const loadDecoratorModule: RendererDecoratorModuleLoader = (entry) => import(entry.url);
+let nextImportId = 0;
+
+/** Example: loadDecoratorModule(entry) loads a fresh copy of the validated browser module. */
+export const loadDecoratorModule: RendererDecoratorModuleLoader = (source) => {
+  const url = new URL(source.url);
+  // ESM caches modules by URL, while View > Reload must observe the edited entry.
+  url.searchParams.set('velocettyReload', String(++nextImportId));
+  const entry = {...source, url: url.href};
+  return import(entry.url);
+};
 
 const entryUrlForDiagnostics = (url: string): string => {
   try {

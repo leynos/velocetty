@@ -1,11 +1,14 @@
 /** @file Verify the isolated production and E2E preload bundle boundaries. */
 import {expect, setDefaultTimeout, test} from 'bun:test';
-import {readFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {build} from 'esbuild';
 import path from 'node:path';
 
-import {createPreloadBuildOptions} from '../../build/esbuild/run-esbuild';
+import {createPreloadBuildOptions, watchPreloads} from '../../build/esbuild/run-esbuild';
 import {preloadPath} from '../../app/ui/terminal-window';
+import {ensureDevelopmentTarget, requiredTargetFiles} from '../../bin/ensure-e2e-dev-target.mjs';
 
 setDefaultTimeout(60_000);
 
@@ -52,9 +55,62 @@ test('both preload bundles live in the directory packaged by electron-builder', 
   }
 });
 
-test('the E2E prepare step rebuilds when either preload bundle is missing', async () => {
-  const source = await readFile(path.join(process.cwd(), 'bin', 'ensure-e2e-dev-target.mjs'), 'utf8');
+test('E2E preparation rebuilds for either missing preload and skips complete output', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'velocetty-e2e-prepare-'));
+  try {
+    await mkdir(path.join(root, 'app/node_modules'), {recursive: true});
+    for (const relative of requiredTargetFiles) {
+      const file = path.join(root, relative);
+      await mkdir(path.dirname(file), {recursive: true});
+      await writeFile(file, 'fixture');
+    }
+    for (const missing of [null, 'dist/app/preload.cjs', 'dist/app/preload.e2e.cjs']) {
+      if (missing) await rm(path.join(root, missing));
+      const commands: string[] = [];
+      ensureDevelopmentTarget(root, (description: string) => {
+        commands.push(description);
+        if (missing) writeFileSync(path.join(root, missing), 'rebuilt');
+      });
+      expect(commands).toEqual(
+        missing ? ['Build Hyper app and renderer artefacts', 'Compile Electron main-process output'] : []
+      );
+      if (missing) {
+        const rebuilt = await readFile(path.join(root, missing), 'utf8');
+        expect(rebuilt).toBe('rebuilt');
+      }
+    }
+  } finally {
+    await rm(root, {recursive: true, force: true});
+  }
+});
 
-  expect(source).toContain("'dist/app/preload.cjs'");
-  expect(source).toContain("'dist/app/preload.e2e.cjs'");
+test('watching a shared preload dependency refreshes both isolated bundles', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'velocetty-preload-watch-'));
+  const preload = path.join(root, 'preload');
+  await mkdir(preload);
+  await writeFile(path.join(preload, 'shared.ts'), 'export const marker = "before";');
+  for (const entry of ['index.ts', 'e2e.ts']) {
+    await writeFile(path.join(preload, entry), 'import {marker} from "./shared"; console.log(marker);');
+  }
+  const contexts = await watchPreloads(root);
+  const bundles = ['preload.cjs', 'preload.e2e.cjs'].map((file) => path.join(root, 'dist/app', file));
+  const contains = async (marker: string) => {
+    const texts = await Promise.all(bundles.map((file) => readFile(file, 'utf8').catch(() => '')));
+    return texts.every((text) => text.includes(marker));
+  };
+  const waitForMarker = async (marker: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await contains(marker)) return true;
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  try {
+    expect(await waitForMarker('before')).toBe(true);
+    await writeFile(path.join(preload, 'shared.ts'), 'export const marker = "after";');
+    expect(await waitForMarker('after')).toBe(true);
+  } finally {
+    await Promise.all(contexts.map((buildContext) => buildContext.dispose()));
+    await rm(root, {recursive: true, force: true});
+  }
 });

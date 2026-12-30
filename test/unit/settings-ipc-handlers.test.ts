@@ -118,6 +118,15 @@ test.serial('registers a handler for each settings command', () => {
   expect([...handlers.keys()].toSorted()).toEqual(['settings:getSnapshot', 'settings:resetValue', 'settings:setValue']);
 });
 
+test.serial('unregistered renderers cannot call settings services', async () => {
+  register(serviceDouble());
+  const foreignEvent = rendererEvent();
+  expect(() => handlerFor('settings:getSnapshot')(foreignEvent)).toThrow('Unrecognized renderer');
+  expect(() => handlerFor('settings:setValue')(foreignEvent, editableTarget, 16)).toThrow('Unrecognized renderer');
+  expect(() => handlerFor('settings:resetValue')(foreignEvent, editableTarget)).toThrow('Unrecognized renderer');
+  expect(calls).toEqual([]);
+});
+
 type RefusalCase = {
   readonly name: string;
   readonly channel: 'settings:setValue' | 'settings:resetValue';

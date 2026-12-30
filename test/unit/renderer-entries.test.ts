@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import paths from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createPluginLoader, type PluginModule} from '../../app/plugins-load';
+import {windowSnapshot} from '@shared/ipc/responses';
 import {registerModuleMock} from '../testUtils/mock-module';
 
 test('renderer entries require loaded plug-ins and regular files', async () => {
@@ -56,6 +57,7 @@ test('renderer entries use successful plugin paths, including browser-only modul
     const rendererFile = paths.join(loaded, 'renderer.mjs');
     writeFileSync(paths.join(failed, 'renderer.mjs'), 'export default {};');
     writeFileSync(rendererFile, 'export default {};');
+    let version: string | number = '1.2.3';
 
     const load = createPluginLoader<PluginModule>({
       availableExtensions: new Set(['decorateConfig']),
@@ -68,7 +70,8 @@ test('renderer entries use successful plugin paths, including browser-only modul
         }
         if (request === paths.join(loaded, 'package.json')) {
           // SAFETY: This exact fixture request resolves to its declared manifest.
-          return {version: '1.2.3'} as Module;
+          // SAFETY: The fixture checks an untrusted manifest value at runtime.
+          return {version} as Module;
         }
         throw Object.assign(new Error('missing module'), {code: 'MODULE_NOT_FOUND'});
       },
@@ -79,6 +82,11 @@ test('renderer entries use successful plugin paths, including browser-only modul
 
     const {rendererEntries} = await import('../../app/renderer-entries');
     expect(rendererEntries()).toEqual([{name: 'same-name', version: '1.2.3', url: pathToFileURL(rendererFile).href}]);
+    version = 1;
+    load([loaded]);
+    const entries = rendererEntries();
+    expect(entries).toEqual([{name: 'same-name', version: null, url: pathToFileURL(rendererFile).href}]);
+    expect(windowSnapshot.shape.entries.parse(entries)).toEqual(entries);
   } finally {
     mock.restore();
     rmSync(root, {recursive: true, force: true});

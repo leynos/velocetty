@@ -11,6 +11,7 @@
  */
 import path from 'node:path';
 import {lstatSync} from 'node:fs';
+import {isString} from './utils/runtime-guards';
 
 import {errorCode} from './utils/error-code';
 import type {NotificationDetails} from './utils/notification-log';
@@ -64,6 +65,23 @@ function inspectEntry(file: string) {
   return lstatSync(file, {throwIfNoEntry: false})?.isFile() ?? false;
 }
 
+/** Example: a numeric manifest version is omitted and yields one bounded warning. */
+function readPluginVersion(
+  pluginPath: string,
+  ordinal: number,
+  requireModule: PluginLoaderDependencies['requireModule'],
+  warn: PluginLoaderDependencies['warn']
+): string | undefined {
+  try {
+    const version = requireModule<{version?: unknown}>(path.resolve(pluginPath, 'package.json')).version;
+    if (version === undefined || isString(version)) return version;
+  } catch {
+    // A missing or unreadable manifest has the same bounded report as invalid metadata.
+  }
+  warn(pluginMetadataWarning(ordinal));
+  return undefined;
+}
+
 /**
  * Builds the loader for one configured list of plugin directories.
  *
@@ -110,11 +128,7 @@ export function createPluginLoader<Module extends PluginModule>(dependencies: Pl
         // Populate the name for internal errors here; it is module state a
         // plugin may read, not a log field.
         mod._name = path.basename(pluginPath);
-        try {
-          mod._version = requireModule<{version?: string}>(path.resolve(pluginPath, 'package.json')).version;
-        } catch {
-          warn(pluginMetadataWarning(ordinal));
-        }
+        mod._version = readPluginVersion(pluginPath, ordinal, requireModule, warn);
         // The version is unbounded metadata from the plugin's own manifest, so
         // the console line numbers the plugin instead of quoting it.
         log(pluginLoadedText(ordinal));
@@ -140,7 +154,7 @@ export function createPluginLoader<Module extends PluginModule>(dependencies: Pl
     const modules = pluginPaths.flatMap((pluginPath, index) => {
       const value = load(pluginPath, index + 1);
       if (!value) return [];
-      directories.push({root: pluginPath, version: value._version ?? null});
+      directories.push({root: pluginPath, version: isString(value._version) ? value._version : null});
       return [value];
     });
     loaded = directories;

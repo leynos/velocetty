@@ -61,6 +61,29 @@ test('the open that creates a window precedes events while its renderer starts',
   expect(delivered).toEqual([1, 2]);
 });
 
+test('startup and stalled-document queues reject overflow without losing accepted opens', () => {
+  const delivered: number[] = [];
+  let active: Window | null = null;
+  const queue = createOpenQueue({
+    diagnostics: quietQueueDiagnostics,
+    createWindow: () => ({kind: 'not-ready'}) as const,
+    getLastFocusedWindow: () => active
+  });
+  const open = (index: number) => queue.route(() => delivered.push(index));
+  for (let index = 0; index < 128; index++) {
+    expect(open(index)).toMatchObject({kind: 'queued', phase: 'startup', count: index + 1});
+  }
+  expect(open(128)).toEqual({kind: 'failed', reason: 'activation-queue-full'});
+  active = activationWindow();
+  const deliver = queue.bind(active, idleSessions, undefined, () => {});
+  for (let index = 128; index < 256; index++) {
+    expect(open(index)).toMatchObject({kind: 'queued', phase: 'awaiting-document', count: index - 127});
+  }
+  expect(open(256)).toEqual({kind: 'failed', reason: 'activation-queue-full'});
+  deliver();
+  expect(delivered).toEqual(Array.from({length: 256}, (_, index) => index));
+});
+
 test('file and URL events before configuration wait for window routing', () => {
   // SAFETY: Before start.ts loads, the event emitter has no window helpers.
   // oxlint-disable-next-line unicorn/prefer-event-target -- Electron.App exposes Node event names and positional arguments.

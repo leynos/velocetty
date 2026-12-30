@@ -54,6 +54,12 @@ const messages = {
   )
 } satisfies Record<Channel, fc.Arbitrary<unknown>>;
 
+test('external links reject non-HTTP schemes at the event boundary', () => {
+  for (const url of ['file:///private/config', 'javascript:alert(1)', 'ssh://example.org', 'data:text/plain,hello']) {
+    expect(validEvent('open external', {url})).toBe(false);
+  }
+});
+
 function checkMessages(channel: Channel, payloads: fc.Arbitrary<unknown>) {
   fc.assert(
     fc.property(payloads, fc.string(), (payload, field) => {

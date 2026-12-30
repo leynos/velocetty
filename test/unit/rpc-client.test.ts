@@ -204,9 +204,9 @@ test('a decorator import can delay the first ready listener without losing start
   const harness = createRpcClientHarness();
   const client = harness.createClient();
   harness.emitChannel('init', 'rpc-uid', 'default-profile');
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  expect(harness.sendMock).not.toHaveBeenCalled();
   client.on('ready', () => client.emit('command', asCommandId('tab:new')));
-  await Promise.resolve();
-  client.on('ready', () => {});
   await Promise.resolve();
   expect(harness.sendMock.mock.calls).toEqual([['rpc-uid', {ev: 'command', data: 'tab:new'}]]);
   client.destroy();

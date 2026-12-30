@@ -10,6 +10,7 @@ test('directory and regular-file facts constrain the platform executable policy'
   expect(openFileKind({...file, executeBit: true}, 'win32')).toBe('regular-file');
   expect(openFileKind(file, 'linux')).toBe('regular-file');
   expect(openFileKind({...file, executeBit: true}, 'linux')).toBe('executable-file');
+  expect(openFileKind({...file, regular: false, executeBit: true}, 'linux')).toBe('regular-file');
   expect(openFileKind({...file, regular: false}, 'win32')).toBe('regular-file');
   expect(openFileKind({...file, directory: true}, 'win32')).toBe('directory');
 });

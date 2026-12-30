@@ -7,6 +7,7 @@ import type {SshDestination} from './utils/ssh-address';
 type Open<Handle> = (window: Handle) => void;
 type SessionPort = {launch: (request: SshDestination) => void; failed: () => void};
 type Target<Handle> = {waiting?: Open<Handle>[]; sessions: SessionPort};
+const MAX_PENDING_ACTIVATIONS = 128;
 
 export type WindowCreationResult =
   | Readonly<{kind: 'created'}>
@@ -24,6 +25,7 @@ export type OpenRouteResult =
         | 'window-creation-unavailable'
         | 'window-creation-failed'
         | 'window-target-unregistered'
+        | 'activation-queue-full'
         | 'activation-delivery-failed';
       error?: unknown;
     }>;
@@ -65,6 +67,7 @@ export function createOpenQueue<Handle extends object>({
   }
 
   function enqueueCold(open: Open<Handle>): OpenRouteResult {
+    if (cold.length >= MAX_PENDING_ACTIVATIONS) return {kind: 'failed', reason: 'activation-queue-full'};
     cold.push(open);
     diagnostics.queued(cold.length);
     return {kind: 'queued', phase: 'startup', count: cold.length};
@@ -97,6 +100,7 @@ export function createOpenQueue<Handle extends object>({
     const target = targetFor(window);
     if (!target) return {kind: 'failed', reason: 'window-target-unregistered'};
     if (target.waiting) {
+      if (target.waiting.length >= MAX_PENDING_ACTIVATIONS) return {kind: 'failed', reason: 'activation-queue-full'};
       target.waiting.push(open);
       diagnostics.queued(target.waiting.length);
       return {kind: 'queued', phase: 'awaiting-document', count: target.waiting.length};

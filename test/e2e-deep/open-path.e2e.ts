@@ -116,7 +116,13 @@ test('opening an executable runs it in the new terminal session', async () => {
         // SAFETY: the synthetic OS event only needs its acknowledgement method.
         app.emit('open-file', {preventDefault() {}} as Electron.Event, target);
       }, executable);
-      await expect.poll(() => readFile(result, 'utf8').catch(() => null)).not.toBeNull();
+      await expect
+        .poll(() =>
+          readFile(result, 'utf8')
+            .then((text) => /^[1-9]\d*$/.test(text))
+            .catch(() => false)
+        )
+        .toBe(true);
       const launchedPid = Number(await readFile(result, 'utf8'));
       const newSessionPid = () =>
         app.evaluate(({BrowserWindow}, previous) => {

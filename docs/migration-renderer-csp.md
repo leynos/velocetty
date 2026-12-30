@@ -9,10 +9,16 @@ control and remove them when the control unmounts. Use a button for an action
 and a normal link for navigation. For example, replace
 `<button onclick="refresh()">Refresh</button>` with
 `<button id="refresh">Refresh</button>` and register the handler in the bundle.
+Call this function after mounting the control, and call its returned cleanup
+function before unmounting it:
 
 ```js
-const button = document.getElementById('refresh');
-button.addEventListener('click', refresh);
+function mountRefreshButton(root, refresh) {
+  const button = root.querySelector('#refresh');
+  if (!button) throw new Error('Refresh control is missing');
+  button.addEventListener('click', refresh);
+  return () => button.removeEventListener('click', refresh);
+}
 ```
 
 Reload the window, exercise each control and check the developer console for

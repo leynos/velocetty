@@ -7,4 +7,10 @@ export function getConfig(): configOptions {
   return readWindowOrThrow().config;
 }
 
+// Browser decorators have always read this window-scoped value synchronously.
+Object.defineProperty(globalThis, 'profileName', {
+  configurable: true,
+  get: () => readWindowOrThrow().name
+});
+
 export {subscribeWindowChanges as subscribe} from '../transport/window-bridge';

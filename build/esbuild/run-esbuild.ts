@@ -30,7 +30,7 @@ type TargetExecutionContext = {
 
 type TargetDescriptor = {
   runOneShot: (context: TargetExecutionContext) => Promise<void>;
-  runWatch: (context: TargetExecutionContext) => Promise<BuildContext | null>;
+  runWatch: (context: TargetExecutionContext) => Promise<BuildContext[]>;
 };
 
 const isProductionMode = (mode: BuildMode) => mode === 'production';
@@ -171,6 +171,22 @@ async function bundlePreloads(rootDir: string) {
   }
 }
 
+/** Watch both isolated preload entry points so a shared dependency refreshes both. */
+export async function watchPreloads(rootDir: string): Promise<BuildContext[]> {
+  const contexts: BuildContext[] = [];
+  try {
+    for (const kind of ['production', 'e2e'] as const) {
+      const target = {rootDir, kind};
+      await mkdir(path.dirname(preloadOutputPath(target)), {recursive: true});
+      contexts.push(await watchBuild(createPreloadBuildOptions(target)));
+    }
+    return contexts;
+  } catch (error) {
+    await Promise.all(contexts.map((buildContext) => buildContext.dispose()));
+    throw error;
+  }
+}
+
 const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
   return {
     'hyper-app': {
@@ -179,7 +195,7 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
       },
       runWatch: async ({rootDir}) => {
         await copyHyperAppArtifacts({rootDir});
-        return null;
+        return [];
       }
     },
     renderer: {
@@ -190,9 +206,14 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
         await mirrorRendererBundleToDistLib(rootDir);
       },
       runWatch: async ({mode, rootDir}) => {
-        await bundlePreloads(rootDir);
         await copyRendererArtifacts({rootDir});
-        return watchBuild(createRendererBuildOptions(mode, rootDir));
+        const preloads = await watchPreloads(rootDir);
+        try {
+          return [...preloads, await watchBuild(createRendererBuildOptions(mode, rootDir))];
+        } catch (error) {
+          await Promise.all(preloads.map((buildContext) => buildContext.dispose()));
+          throw error;
+        }
       }
     },
     cli: {
@@ -200,7 +221,7 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
         await build(createCliBuildOptions(mode, rootDir));
       },
       runWatch: async ({mode, rootDir}) => {
-        return watchBuild(createCliBuildOptions(mode, rootDir));
+        return [await watchBuild(createCliBuildOptions(mode, rootDir))];
       }
     }
   };
@@ -225,10 +246,7 @@ const runTargets = async (options: RunEsbuildOptions) => {
     if (!targetSet.has(target)) {
       continue;
     }
-    const watchContext = await descriptors[target].runWatch({mode: options.mode, rootDir});
-    if (watchContext) {
-      contexts.push(watchContext);
-    }
+    contexts.push(...(await descriptors[target].runWatch({mode: options.mode, rootDir})));
   }
 
   const closeAllContexts = async () => {

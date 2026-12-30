@@ -4,7 +4,8 @@ This is a breaking change for plugin authors. The application no longer loads a
 plugin's Node entry into the renderer. Keep main-process hooks in that entry.
 Ship a browser-compatible ES module named `renderer.mjs` beside it. Export the
 renderer hooks as a default object. Bundle any browser dependencies with the
-entry. Restart after changing the module.
+entry. Use View > Reload after changing `renderer.mjs`; restart to reload
+main-process hooks.
 
 ```js
 export default {
@@ -19,6 +20,8 @@ arbitrary IPC channel. For example, use `globalThis.velocetty.platform` to
 select platform labels. The preload owns the IPC channel. Its named operations
 are listed in `shared/src/ipc/bridge.ts` and `preload/index.ts`. The main
 process checks the sending document, frame and arguments before dispatch. A
+decorator can read `globalThis.profileName`, which follows its window's
+validated bootstrap snapshot. The accessor does not expose the main process. A
 shell and its arguments come from the configured profile. A decorator cannot
 supply a replacement shell to a session request.
 

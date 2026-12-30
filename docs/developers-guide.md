@@ -236,7 +236,9 @@ The operating system can send several open events while a decorator loads.
 first ready window drains cold-start requests before its own queued requests.
 Subsequent events go directly to the ready window. Reloading queues new
 requests until initialization and never replays the file that created the
-window.
+window. Each pending queue retains at most 128 activations. Additional events
+fail with an `activation-queue-full` diagnostic rather than growing
+indefinitely.
 
 Only the transport adapters access the preload directly. The boundary check
 rejects computed imports and CommonJS module names in the renderer. Its one

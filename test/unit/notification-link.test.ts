@@ -25,7 +25,9 @@ test('clicking more checks the current destination and reports only a fixed refu
     expect(link.textContent).toBe('more');
     for (const destination of [href, 'http://example.org/', 'ssh://example.org', 'file:///example']) {
       link.href = destination;
-      link.click();
+      const click = new globalThis.window.MouseEvent('click', {bubbles: true, cancelable: true});
+      link.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
     }
     expect(opened).toEqual([href, 'http://example.org/']);
     expect(warn.mock.calls).toEqual([
