@@ -264,6 +264,13 @@ The renderer blocks inline scripts, inline `on*` event handlers and
 `javascript:` URLs. Custom CSS remains available. If a plug-in stops
 responding, see the [plug-in migration guide](migration-renderer-csp.md).
 
+### Inline sixel images
+
+With `imageSupport` enabled (the default), programs can display sixel images in
+the terminal. The renderer’s Content Security Policy allows the image decoder
+to compile WebAssembly. That permission applies throughout the document.
+JavaScript string evaluation remains blocked.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the

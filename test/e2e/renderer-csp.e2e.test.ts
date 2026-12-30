@@ -9,7 +9,7 @@ import electron from 'electron';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 
-import {observeSixelOutput, seedSixelShell} from './sixel-probe';
+import {observeSixelOutput, seedSixelShell, verifySixelOutput} from './sixel-probe';
 import {spawnConsoleProbe} from './spawn-console-probe';
 import {detectSpawnCspViolations} from './csp-violation-detection';
 import {cleanupSpawnedProcess, waitForSpawnLaunch, waitForStability} from './spawn-lifecycle';
@@ -96,7 +96,7 @@ e2eTest(
         try {
           await waitForRendererReady(page, timeoutMs);
           // observeSixelOutput reads the painted frame without modifying renderer internals.
-          await observeSixelOutput(app, page);
+          await verifySixelOutput(page, () => observeSixelOutput(app, page));
           expect(monitor.criticalErrors).toEqual([]);
         } finally {
           monitor.stop();

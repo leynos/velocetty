@@ -2007,10 +2007,13 @@ a timeout names the marker that never arrived. Existing markers include
 `command-executed <command>`.
 
 The renderer Content Security Policy in `app/index.html` sets
-`script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
-Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
-`on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
-CSS and plug-ins still rely on inline styles. The parsed HTML contract in
+`script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`
+and `form-action 'none'`. The sixel decoder needs WebAssembly compilation. The
+keyword applies to WebAssembly throughout the document and does not enable
+JavaScript string evaluation. Keep `'unsafe-eval'` disabled. Keep the
+initialization timer in `lib/index.tsx`. Avoid inline scripts, inline `on*`
+handlers and `javascript:` URLs. Base HTML, terminal rendering, custom CSS and
+plug-ins still rely on inline styles. The parsed HTML contract in
 `test/unit/renderer-csp-contract.test.ts` checks the policy and its position.
 
 `test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run
@@ -2031,6 +2034,12 @@ blocks in a screenshot of the terminal. On Linux and macOS, `seedSixelShell`
 also configures a temporary Bun shell. Pressing Enter must produce blue and
 yellow blocks through the PTY. Windows checks the renderer route alone because
 ConPTY can consume device control strings.
+
+`verifySixelOutput` in `test/e2e/sixel-probe.ts` runs the paint step, then
+checks `page.pageErrors()`. Any renderer error fails the probe, even when a
+retry paints the expected tiles. The regression in
+`test/unit/sixel-tile.test.ts` injects a decoder error during a successful
+paint to exercise that case.
 
 `hasSixelTile` in `test/e2e/sixel-tile.ts` reads the screenshot bytes without
 modifying them or inspecting terminal internals. Each route requires a frame

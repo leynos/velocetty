@@ -80,3 +80,12 @@ export async function observeSixelOutput(app: ElectronApplication, page: Page) {
     () => readTile(app, page, clip, 'pty')
   );
 }
+
+/** Calling verifySixelOutput(page, paint) rejects a decoder failure even if a later frame paints. */
+export async function verifySixelOutput(page: Pick<Page, 'pageErrors'>, paint: () => Promise<void>) {
+  await paint();
+  // Playwright retains pageerror events from before firstWindow() resolves
+  // as well as errors from earlier retries. Console messages omit these.
+  const errors = await page.pageErrors();
+  if (errors.length > 0) throw errors[0];
+}
