@@ -1,7 +1,7 @@
 /** @file Pure byte counts and acknowledgement offset boundary tests. */
 import {expect, test} from 'bun:test';
 import {utf8ByteLength} from '@shared/utf8-byte-length';
-import {isSafeOffset} from '@shared/offset-policy';
+import {admitCompletion, isSafeOffset} from '@shared/offset-policy';
 import {isOutputByteOffset} from '../../lib/utils/output-byte-offset';
 
 test('byte counts agree with the transport for UTF-8 and lone surrogates', () => {
@@ -22,4 +22,13 @@ test('shared offset policy owns the safe integer boundary', () => {
     expect(isSafeOffset(value)).toBe(false);
   }
   for (const value of [0, 12, Number.MAX_SAFE_INTEGER]) expect(isSafeOffset(value)).toBe(true);
+});
+
+test('completion admits each proposal within the inclusive receive window exactly', () => {
+  for (const proposed of [2, 3, 4, 5]) {
+    expect(admitCompletion(2, 5, proposed)).toBe(proposed);
+  }
+  for (const proposed of [1, 6]) {
+    expect(admitCompletion(2, 5, proposed)).toBe(2);
+  }
 });

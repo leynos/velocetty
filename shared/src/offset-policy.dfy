@@ -65,6 +65,7 @@ lemma admitCompletion_ensures(previous: int, received: int, proposed: int)
   ensures (previous <= admitCompletion(previous, received, proposed))
   ensures (admitCompletion(previous, received, proposed) <= received)
   ensures (((proposed < previous) || (proposed > received)) ==> (admitCompletion(previous, received, proposed) == previous))
+  ensures ((previous <= proposed) ==> (proposed <= received) ==> (admitCompletion(previous, received, proposed) == proposed))
 {
 }
 

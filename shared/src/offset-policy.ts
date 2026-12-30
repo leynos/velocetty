@@ -30,6 +30,7 @@ function advanceOffset(current: number, delta: number): number {
 //@ requires previous >= 0 && previous <= received
 //@ ensures previous <= \result && \result <= received
 //@ ensures proposed < previous || proposed > received ==> \result === previous
+//@ ensures previous <= proposed && proposed <= received ==> \result === proposed
 export function admitCompletion(previous: number, received: number, proposed: number): number {
   return proposed < previous || proposed > received ? previous : proposed;
 }
