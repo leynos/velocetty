@@ -166,6 +166,20 @@ Package-local build checks are available via:
 - `bun run build:backend`
 - `bun run build:packages`
 
+### Move a pane between tabs
+
+The native **Send to** menu displays tab numbers but sends stable identifiers
+in the `move pane` event. The renderer bootstrap routes the event to `movePane`
+in `lib/actions/term-groups.ts`. The action calls `resolvePaneMove` against the
+current group tree before dispatching `TERM_GROUP_MOVE_PANE`. A stale source or
+missing destination leaves the layout and focus unchanged.
+
+The reducer moves the existing leaf beside the destination's active pane and
+collapses the vacated split. The action focuses the moved session. Starting a
+shell or disposing of the original terminal here would lose running work. See
+`test/unit/tab-reorder.test.ts` for stale menu choices and
+`test/e2e-deep/send-pane.e2e.ts` for shell and terminal continuity.
+
 ## Command registry practice
 
 Roadmap item `1.2.1` introduces shared command contracts and deterministic
