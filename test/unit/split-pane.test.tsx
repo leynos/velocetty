@@ -32,7 +32,9 @@ test('applies drag deltas from the pointer-anchored drag-start snapshot instead 
     },
     mousedownEvent: {clientX: 302, clientY: 0},
     mousemoveBatches: [[{clientX: 352, clientY: 0}], [{clientX: 362, clientY: 0}]],
-    assertResizeCalls: (resizeCalls) => {
+    assertResizeCalls: (resizeCalls, divider) => {
+      expect(divider.style.getPropertyValue('--split-position')).toBe('360px');
+      expect(divider.style.left).toBe('');
       expect(resizeCalls).toHaveLength(2);
       expect(resizeCalls[0][0]).toBeCloseTo(0.35, 12);
       expect(resizeCalls[0][1]).toBeCloseTo(0.65, 12);
@@ -40,7 +42,7 @@ test('applies drag deltas from the pointer-anchored drag-start snapshot instead 
       expect(resizeCalls[1][1]).toBeCloseTo(0.64, 12);
     },
     afterMouseUp: (divider) => {
-      expect(divider.style.left).toBe('');
+      expect(divider.style.getPropertyValue('--split-position')).toBe('');
     }
   });
 });
@@ -61,7 +63,9 @@ test('applies drag deltas from the pointer-anchored drag-start snapshot for hori
     },
     mousedownEvent: {clientX: 0, clientY: 122},
     mousemoveBatches: [[{clientX: 0, clientY: 172}], [{clientX: 0, clientY: 182}]],
-    assertResizeCalls: (resizeCalls) => {
+    assertResizeCalls: (resizeCalls, divider) => {
+      expect(divider.style.getPropertyValue('--split-position')).toBe('180px');
+      expect(divider.style.top).toBe('');
       expect(resizeCalls).toHaveLength(2);
       expect(resizeCalls[0][0]).toBeCloseTo(0.425, 12);
       expect(resizeCalls[0][1]).toBeCloseTo(0.575, 12);
@@ -69,7 +73,7 @@ test('applies drag deltas from the pointer-anchored drag-start snapshot for hori
       expect(resizeCalls[1][1]).toBeCloseTo(0.55, 12);
     },
     afterMouseUp: (divider) => {
-      expect(divider.style.top).toBe('');
+      expect(divider.style.getPropertyValue('--split-position')).toBe('');
     }
   });
 });

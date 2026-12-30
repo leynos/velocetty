@@ -58,7 +58,7 @@ export interface DragTestOptions {
    */
   mousemoveBatches: ReadonlyArray<ReadonlyArray<{readonly clientX: number; readonly clientY: number}>>;
   /** Called after all `mousemove` acts and before `mouseup`. */
-  assertResizeCalls: (resizeCalls: number[][]) => void;
+  assertResizeCalls: (resizeCalls: number[][], divider: HTMLElement) => void;
   /** Optional assertions to run immediately after the `mouseup` act. */
   afterMouseUp?: (divider: HTMLElement) => void;
 }
@@ -105,7 +105,7 @@ export async function runDragTest({
       });
     }
 
-    assertResizeCalls(resizeCalls);
+    assertResizeCalls(resizeCalls, divider);
 
     await act(async () => {
       domWindow.dispatchEvent(new domWindow.MouseEvent('mouseup', {bubbles: true}));
