@@ -1,0 +1,245 @@
+{
+  "renderer": "SwiftShader on Linux Xvfb",
+  "expectedBuffer": {
+    "cursor": [3, 17],
+    "lines": [
+      "KEEP ▀ 界 é 🌐",
+      "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟▖▗▘▙─━│á界🌐",
+      "⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿▗▘▙▚┃┄┅é漢🍎",
+      "⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏⡐⡑⡒⡓⡔⡕⡖⡗⡘⡙⡚⡛⡜⡝⡞⡟▘▙▚▛┆┇┈í字🚀",
+      "⡠⡡⡢⡣⡤⡥⡦⡧⡨⡩⡪⡫⡬⡭⡮⡯⡰⡱⡲⡳⡴⡵⡶⡷⡸⡹⡺⡻⡼⡽⡾⡿▙▚▛▜┉┊┋ó日🐈",
+      "⢀⢁⢂⢃⢄⢅⢆⢇⢈⢉⢊⢋⢌⢍⢎⢏⢐⢑⢒⢓⢔⢕⢖⢗⢘⢙⢚⢛⢜⢝⢞⢟▚▛▜▝┌┍┎ú本🔥",
+      "⢠⢡⢢⢣⢤⢥⢦⢧⢨⢩⢪⢫⢬⢭⢮⢯⢰⢱⢲⢳⢴⢵⢶⢷⢸⢹⢺⢻⢼⢽⢾⢿▛▜▝▞┏┐┑ý語🎨",
+      "⣀⣁⣂⣃⣄⣅⣆⣇⣈⣉⣊⣋⣌⣍⣎⣏⣐⣑⣒⣓⣔⣕⣖⣗⣘⣙⣚⣛⣜⣝⣞⣟▜▝▞▟┒┓└ć中🎵",
+      "⣠⣡⣢⣣⣤⣥⣦⣧⣨⣩⣪⣫⣬⣭⣮⣯⣰⣱⣲⣳⣴⣵⣶⣷⣸⣹⣺⣻⣼⣽⣾⣿▝▞▟▖┕┖┗ń文🏠",
+      "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟▞▟▖▗┘┙┚Á天🏆",
+      "⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿▟▖▗▘┛├┝É地🌸",
+      "⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏⡐⡑⡒⡓⡔⡕⡖⡗⡘⡙⡚⡛⡜⡝⡞⡟▖▗▘▙┞┟┠Í東🍋",
+      "⡠⡡⡢⡣⡤⡥⡦⡧⡨⡩⡪⡫⡬⡭⡮⡯⡰⡱⡲⡳⡴⡵⡶⡷⡸⡹⡺⡻⡼⡽⡾⡿▗▘▙▚┡┢┣Ó西🚲",
+      "⢀⢁⢂⢃⢄⢅⢆⢇⢈⢉⢊⢋⢌⢍⢎⢏⢐⢑⢒⢓⢔⢕⢖⢗⢘⢙⢚⢛⢜⢝⢞⢟▘▙▚▛┤┥┦Ú南🐟",
+      "⢠⢡⢢⢣⢤⢥⢦⢧⢨⢩⢪⢫⢬⢭⢮⢯⢰⢱⢲⢳⢴⢵⢶⢷⢸⢹⢺⢻⢼⢽⢾⢿▙▚▛▜┧┨┩Ý北🌍",
+      "⣀⣁⣂⣃⣄⣅⣆⣇⣈⣉⣊⣋⣌⣍⣎⣏⣐⣑⣒⣓⣔⣕⣖⣗⣘⣙⣚⣛⣜⣝⣞⣟▚▛▜▝┪┫┬Ć山💡",
+      "⣠⣡⣢⣣⣤⣥⣦⣧⣨⣩⣪⣫⣬⣭⣮⣯⣰⣱⣲⣳⣴⣵⣶⣷⣸⣹⣺⣻⣼⣽⣾⣿▛▜▝▞┭┮┯Ń水🍇",
+      "END"
+    ],
+    "cellWidths": {
+      "row1": [1, 1, 1, 1, 1, 1, 1, 2, 0, 1, 1, 1, 2, 0],
+      "rows2through17": [
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 2, 0, 2, 0
+      ],
+      "row18": [1, 1, 1]
+    }
+  },
+  "webgl53": {
+    "archiveSha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+    "inputSha256": {
+      "cycle": "9a5838e5ac1271338904507517511f0fc50f1659b15d3c1f60a76a08f9507745",
+      "pressure": "9d99b536bb246f652549df8b69d3f4185289734ebd3b38f711a1b29b461ef05c"
+    },
+    "expected": {
+      "cycles": 2,
+      "returnSha256": "951e252ad80a141d77c901dd9bd0fdc3ac693f3ca067a8d90bd3040f27b55a24"
+    },
+    "observed": {
+      "cols": 105,
+      "rows": 46,
+      "cursor": [3, 17],
+      "scale": 1.2000000476837158,
+      "lastCapture": "webgl-53-initial.png",
+      "sha256": "951e252ad80a141d77c901dd9bd0fdc3ac693f3ca067a8d90bd3040f27b55a24",
+      "bufferMatchesExpected": true,
+      "completedCycles": 0,
+      "error": "evaluate: Target page, context or browser has been closed"
+    },
+    "repeat": {
+      "returnSha256": [
+        "951e252ad80a141d77c901dd9bd0fdc3ac693f3ca067a8d90bd3040f27b55a24",
+        "951e252ad80a141d77c901dd9bd0fdc3ac693f3ca067a8d90bd3040f27b55a24"
+      ]
+    }
+  },
+  "dom60": {
+    "archiveSha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+    "inputSha256": {
+      "cycle": "01c3241c2c43e41fada61e82419b35a3b798ec09693ad0a30a948e6262ba84ae",
+      "pressure": "66729b1b31824d4ff63ca9e2c6229c59efc7dec5380f0b0fd96c40e60daa8297"
+    },
+    "expected": {
+      "control": "dom-60-control-103.png",
+      "cols": 103,
+      "rows": 23,
+      "cursor": [3, 17],
+      "scale": 1.2000000476837158,
+      "cropSha256": "d92823a9c27e44c8f1ab9bb658e30db3903b700bb29b1a2f5c4aed1accfb8243",
+      "screenSha256": "0ed9b15ce05c5588b2457cc7176a683a1688a33e0cd5923050d61fd32c1ef71b"
+    },
+    "observed": {
+      "fallback": "dom-60-fallback-104.png",
+      "cols": 104,
+      "rows": 23,
+      "cursor": [3, 17],
+      "scale": 1.2000000476837158,
+      "cropSha256": "857e9984b551824f1bf04e4b577a769b014c2e78343f4222b87f31f140a5f698",
+      "screenSha256": "d8386afffddbae7f58d9f1252eb3896371a67e5784d33f08e3d2a0f4a450239f"
+    },
+    "repeatedControl": {
+      "cols": 104,
+      "rows": 23,
+      "cursor": [3, 17],
+      "scale": 1.2000000476837158,
+      "cropSha256": "857e9984b551824f1bf04e4b577a769b014c2e78343f4222b87f31f140a5f698",
+      "screenSha256": "d8386afffddbae7f58d9f1252eb3896371a67e5784d33f08e3d2a0f4a450239f"
+    },
+    "allBuffersMatchExpected": true
+  },
+  "packagedTrials": [
+    {
+      "version": "5.3",
+      "renderer": "canvas",
+      "archiveSha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": true
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 52,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": true
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [891116, 906168]
+    },
+    {
+      "version": "5.3",
+      "renderer": "webgl",
+      "archiveSha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": true,
+        "observable": true
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 55,
+        "removed": 24,
+        "tracksRemoval": true,
+        "observable": true
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [1016236, 998828]
+    },
+    {
+      "version": "5.5",
+      "renderer": "canvas",
+      "archiveSha256": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": true
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 40,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": true
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [872220, 888480]
+    },
+    {
+      "version": "5.5",
+      "renderer": "webgl",
+      "archiveSha256": "cc58897814b504c2a79c631313beeb50e3116c0a81b738cc8728f21021f43366",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": true,
+        "observable": true
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 53,
+        "removed": 24,
+        "tracksRemoval": true,
+        "observable": true
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [1017980, 996324]
+    },
+    {
+      "version": "5.5",
+      "renderer": "dom",
+      "archiveSha256": "55bf71f5703755752fa42d6b30ec41cd1e1a7ee51cba858ac3367e8bf98c947a",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": false
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": false
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [811448, 822292]
+    },
+    {
+      "version": "6.0",
+      "renderer": "dom",
+      "archiveSha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": false
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": false,
+        "observable": false
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [814680, 821744, 829472, 827688, 820536, 820788, 821100, 825740, 823872, 824168]
+    },
+    {
+      "version": "6.0",
+      "renderer": "webgl",
+      "archiveSha256": "0f1cfc0978aff9ccd450c54e79426a17792a9e0ec42e514c0ec6246306597e0c",
+      "initialEvents": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "tracksRemoval": true,
+        "observable": true
+      },
+      "firstReturnEvents": {
+        "changed": 0,
+        "added": 53,
+        "removed": 24,
+        "tracksRemoval": true,
+        "observable": true
+      },
+      "firstReturnForcedClear": false,
+      "workingSetsKiB": [1021480, 1038296, 1047544, 1052336, 1061200, 1026480, 1061332, 1064916, 1074896, 1079752]
+    }
+  ]
+}

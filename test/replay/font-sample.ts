@@ -4,7 +4,12 @@
  */
 import type {Page} from 'playwright';
 
-export type FontOptions = Readonly<{fontFamily: string; fontSize: number}>;
+export type FontOptions = Readonly<{
+  fontFamily: string;
+  fontSize: number;
+  text?: string | undefined;
+  style?: 'normal' | 'italic' | 'bold' | undefined;
+}>;
 export type PlatformFont = Readonly<{
   postScriptName: string;
   familyName: string;
@@ -49,18 +54,20 @@ export async function queryPlatformFonts(
   return fonts;
 }
 
-type MountFontSample = Readonly<{id: string; fontFamily: string; fontSize: number}>;
+type MountFontSample = FontOptions & Readonly<{id: string}>;
 type RemoveFontSample = Readonly<{id: string}>;
 
 function mountFontSample(command: MountFontSample): boolean {
   if (document.querySelector(`#${command.id}`)) return false;
   const sample = document.createElement('span');
   sample.id = command.id;
-  sample.textContent = 'READY UTF-8: é🦀';
+  sample.textContent = command.text ?? 'READY UTF-8: é🦀';
   Object.assign(sample.style, {
     position: 'fixed',
     opacity: '0',
     fontFamily: command.fontFamily,
+    fontStyle: command.style === 'italic' ? 'italic' : 'normal',
+    fontWeight: command.style === 'bold' ? 'bold' : 'normal',
     fontSize: `${command.fontSize}px`
   });
   document.body.append(sample);

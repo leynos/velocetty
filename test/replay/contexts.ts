@@ -8,10 +8,14 @@ import type {Page} from 'playwright';
 type Mounted = {webglAddon?: {_renderer?: {_gl?: WebGL2RenderingContext}}};
 type Fiber = {stateNode?: Mounted; return?: Fiber};
 
-const selectors = {active: '.term_active .term_wrapper', all: '.term_wrapper'};
+const selectors = {
+  inactive: '.term_fit:not(.term_active) > .term_wrapper',
+  active: '.term_active .term_wrapper',
+  all: '.term_wrapper'
+};
 
 /** Example: liveContexts(page) measures actual live pane renderers, excluding the atlas. */
-export function liveContexts(page: Page, scope: 'all' | 'active' = 'all') {
+export function liveContexts(page: Page, scope: keyof typeof selectors = 'all') {
   return page.evaluate((selector) => {
     const contexts = new Set<WebGL2RenderingContext>();
     function collect(element: Element) {

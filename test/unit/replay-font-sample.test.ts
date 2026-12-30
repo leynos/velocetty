@@ -135,3 +135,34 @@ test('a failed removal is reported without replacing the original query error', 
     cleanup();
   }
 });
+
+test('the font query measures the supplied atlas glyphs and removes the sample', async () => {
+  const cleanup = await setupHappyDom();
+  try {
+    Object.defineProperty(document, 'fonts', {value: {ready: Promise.resolve()}, configurable: true});
+    const {session} = createSession();
+    const text = '漢字 é ⣷';
+    const original = document.body.innerHTML;
+    for (const style of ['normal', 'bold', 'italic'] as const) {
+      let observed = '';
+      await withFontSample({
+        evaluate: createEvaluator(),
+        createSession: async () => ({
+          ...session,
+          getPlatformFonts: async () => {
+            observed = document.body.textContent;
+            const sample = document.querySelector<HTMLElement>('#baud-font-sample');
+            expect(sample?.style.fontWeight).toBe(style === 'bold' ? 'bold' : 'normal');
+            expect(sample?.style.fontStyle).toBe(style === 'italic' ? 'italic' : 'normal');
+            return {fonts: platformFonts};
+          }
+        }),
+        fontOptions: {...fontOptions, text, style}
+      });
+      expect(observed).toContain(text);
+    }
+    expect(document.body.innerHTML).toBe(original);
+  } finally {
+    cleanup();
+  }
+});

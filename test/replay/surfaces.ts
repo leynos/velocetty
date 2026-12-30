@@ -4,7 +4,8 @@
  * and fit behaviour.
  */
 import type {ElectronApplication, Page} from 'playwright';
-import {capture, waitForCondition} from '../e2e/terminal-restore-probe';
+import {isTerminalActive} from '../testUtils/terminal-active';
+import {waitForCondition} from '../testUtils/wait-for-condition';
 import {liveContexts} from './contexts';
 import {waitForFit} from './pty-fit';
 import {defaultPtyTimeouts} from './pty-options';
@@ -40,22 +41,27 @@ export async function hide(page: Page, app: ElectronApplication, mode: RecoveryM
 
 async function hideTab(page: Page) {
   await tab(page);
-  await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Pane stayed active');
+  await waitForCondition(async () => !(await isTerminalActive(page)), 10_000, 'Pane stayed active');
   return async () => {
     await page.keyboard.press('Control+1');
-    await waitForCondition(() => capture.isActive(page), 10_000, 'Original pane did not activate');
+    await waitForCondition(() => isTerminalActive(page), 10_000, 'Original pane did not activate');
   };
 }
 
-async function split(page: Page) {
+/** Example: openSplit(page) reproduces the pool geometry even with WebGL disabled. */
+export async function openSplit(page: Page) {
   await page.keyboard.press('Control+Shift+E');
   await waitForCondition(
     async () => (await page.locator('.term_wrapper .xterm-screen:visible').count()) === 2,
     10_000,
     'Expected two visible panes'
   );
-  await waitForCondition(async () => !(await capture.isActive(page)), 10_000, 'Split did not take focus');
+  await waitForCondition(async () => !(await isTerminalActive(page)), 10_000, 'Split did not take focus');
   await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
+}
+
+async function split(page: Page) {
+  await openSplit(page);
   await waitForCondition(async () => (await liveContexts(page)) === 1, 5000, 'Expected a saturated single-slot pool');
   return async () => {
     await page.keyboard.press('Control+Shift+W');
@@ -65,6 +71,6 @@ async function split(page: Page) {
       'Split stayed open'
     );
     await waitForFit(page, defaultPtyTimeouts.fitDebounceMs);
-    await waitForCondition(() => capture.isActive(page), 10_000, 'Original pane did not regain focus');
+    await waitForCondition(() => isTerminalActive(page), 10_000, 'Original pane did not regain focus');
   };
 }

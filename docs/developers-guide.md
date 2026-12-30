@@ -2204,6 +2204,85 @@ supported renderer combinations and limits of the sampled screenshots. The
 [packaged observations](evidence/synchronized-filmstrip/observations.json)
 include the capture intervals and hashes used to verify the archived images.
 
+### Glyph atlas probe
+
+The manual [glyph atlas procedure](glyph-atlas-probe.md) checks glyphs after
+repeated cache pressure, fallback and restoration. Install the Bun
+dependencies, Bash, `xvfb-run`, Fontconfig and the pinned DejaVu Sans Mono and
+fallback fonts. Use a packaged executable or a development entry with its
+matching Electron binary. The launcher selects SwiftShader.
+
+```bash
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/webgl" packaged "$APP" webgl 6.0
+xvfb-run -a -s '-screen 0 1600x1200x24' bun test/replay/atlas.ts "$OUT/dev" "$ENTRY" "$ELECTRON" canvas 5.3 --stress
+```
+
+Choose the actual renderer (`webgl`, `canvas` or `dom`) and matching xterm
+generation (`5.3`, `5.5` or `6.0`). Use `--stress` for ten cycles instead of
+two.
+
+For the
+[packaged application gate](glyph-atlas-probe.md#packaged-application-gate), set
+`ATLAS_APP`, `ATLAS_OUTPUT` and `ATLAS_REVISION`. Under Xvfb,
+`bun run test:atlas:stress` runs `test/e2e/atlas.e2e.test.ts` with `RUN_E2E=1`
+and `ATLAS_STRESS=1`. The ten cycles require a packaged build. Use
+`bun run test:atlas:mutations` to check that constant, whole-frame and stale
+crop digests fail.
+
+In `test/replay/`, `atlas.ts` calls `runProbe` from `launch.ts` and runs
+`compareReference` for the WebGL fallback. The workload and return checks live
+in `glyphs.ts`. The coordinator in `atlas-trial.ts` exports `turnover` so tests
+can inject both the browser and the reader.
+
+- `atlas-commands.ts` sizes the window, paints glyphs and switches panes.
+- `atlas-queries.ts` exposes read-only measurements through `atlasReader`.
+- `atlas-selectors.ts` exports `atlasSelectors`, the single browser boundary
+  for inactive-pane selectors. It keeps the pane and DOM row queries together
+  so fallback detection uses the same pane in both cases.
+- `atlas-trial.ts` exports `runTrial` to coordinate the experiment and
+  `turnover` to run and verify a split, eviction and return.
+- `atlas-checks.ts` provides `verifyState`, `verifyEnvironment` and
+  `rejectStale` for the trial's assertions.
+- `atlas-observer.ts` manages counters and disposes of subscriptions.
+- `atlas-capture.ts` reads snapshots and passes the crops to the evidence
+  adapter without changing the terminal.
+- `atlas-evidence.ts` saves observations through the filmstrip ports.
+- `atlas-reference.ts` compares the original pane with a separate window
+  that uses the fallback renderer.
+- `atlas-fonts.ts` measures styled text and lists installed fonts.
+- `atlas-coverage.ts` checks font identity, pinned digests and glyph coverage.
+- `atlas-fallback.ts` selects an independent reference. Version 5.3 requires
+  Canvas and 6.0 requires DOM. Version 5.5 accepts Canvas or DOM and rejects
+  WebGL as a fallback.
+- `atlas-mutations.mjs` runs the crop controls for `test:atlas:mutations`.
+
+The split and renderer queries also serve the reference comparison.
+`surfaces.ts` exports `openSplit(page)`, which opens a split and waits for
+focus and fit. In `atlas-reference.ts`, `compareReference` uses it to reproduce
+the pool geometry with WebGL disabled. In `contexts.ts`, the call
+`liveContexts(page, 'inactive')` selects the non-active pane.
+`inactiveRenderer` in `atlas-queries.ts` uses that scope to classify the
+original pane's fallback renderer.
+
+The shared helpers in `test/testUtils/` separate measurements from browser
+control. `atlas-window.ts` scripts the original and reference windows for tests.
+`atlas-globals.ts` installs a fake mounted probe for unit tests and restores
+the original property descriptors. `terminal-observer.ts` locates the mounted
+terminal for observation. `terminal-active.ts` reads its active state and
+`wait-for-condition.ts` bounds polling. `atlas-window-types.ts` defines shared
+window options and grid types. `atlas-window-ports.ts` supplies terminal, pane
+and renderer doubles, while `atlas-window-reader.ts` returns scripted
+measurements. `atlas-test-fixtures.ts` supplies reference states and in-memory
+evidence. `atlas-digest-controls.ts` checks constant, whole-frame and stale
+digest mutations.
+
+In `browser-fonts.ts`, `mountMeasureAndRemoveFontSample(page, text?, style?)`
+passes the workload through `FontOptions.text` in `font-sample.ts`. The
+optional style selects normal, bold or italic text. Unit coverage lives in
+`test/unit/glyphs.test.ts`, `test/unit/atlas.test.ts`,
+`test/unit/atlas-browser.test.ts`, `test/unit/atlas-cycle.test.ts` and
+`test/unit/replay-font-sample.test.ts`.
+
 ### End-to-end (E2E) tests (layered strategy)
 
 The Linux fast lane includes the bounded real-PTY run from the
