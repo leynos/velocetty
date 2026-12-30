@@ -20,7 +20,7 @@ test('web drops request quoting for the receiving session', () => {
   expect(writesFor(url, 'editor')).toEqual([]);
 });
 
-for (const shell of ['bash', 'sh', 'dash']) {
+for (const shell of ['bash', 'sh', 'dash', 'zsh', 'ksh', 'ash']) {
   test.skipIf(!Bun.which(shell))(`${shell} receives a single unchanged URL at a fresh argument boundary`, () => {
     const [literal] = writesFor(url, shell);
     expect(literal).toBeDefined();

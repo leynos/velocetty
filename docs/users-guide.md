@@ -313,9 +313,8 @@ insertion, even in PowerShell.
 
 If Velocetty refuses a drop, nothing appears and no notification opens. Control
 characters always prevent insertion. On Unix, an unavailable or unsupported
-foreground shell also prevents insertion. Type the path yourself using the
-syntax of the current prompt. See the
-[migration note](migration-dropped-paths.md).
+foreground shell also prevents insertion. Type the path using the syntax of the
+current prompt. See the [migration note](migration-dropped-paths.md).
 
 ## Dropping a web link into a session
 
