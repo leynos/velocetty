@@ -91,7 +91,15 @@ const RowControl = forwardRef<HTMLLIElement, RowControlProps>(function RowContro
       >
         <RailLabel props={decorated} />
       </button>
-      <button type="button" className={styles.close} aria-label={`Close ${decorated.text}`} onClick={decorated.onClose}>
+      <button
+        type="button"
+        className={styles.close}
+        aria-label={`Close ${decorated.text}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          decorated.onClose();
+        }}
+      >
         ×
       </button>
       {decorated.customChildren}

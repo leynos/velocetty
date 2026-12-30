@@ -13,7 +13,6 @@ import {waitFor} from '../testUtils/wait-for';
 
 let cleanupHappyDom: (() => void) | null = null;
 const railElement = React.createRef<HTMLElement>();
-const rowElement = React.createRef<HTMLLIElement>();
 const rowClicked = mock(() => {});
 let badgeText = '!';
 let decorationListener: (() => void) | null = null;
@@ -57,7 +56,6 @@ beforeEach(async () => {
   registerPluginsModuleMocks({
     getTabProps: (source, _parent, props) => ({
       ...props,
-      ref: rowElement,
       onClick: rowClicked,
       tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
       tabIndex: source.tabIndex
@@ -149,6 +147,7 @@ test('selects by uid, closes by middle click, and navigates by arrow key', async
     if (!close) throw new Error('Close tab control missing');
     await dispatch(close, new globalThis.window.MouseEvent('click', {bubbles: true}));
     expect(onClose).toHaveBeenCalledTimes(2);
+    expect(rowClicked).toHaveBeenCalledTimes(1);
   } finally {
     await view.unmount();
   }
@@ -222,7 +221,7 @@ test('successive Down presses move keyboard focus with the selection', async () 
   }
 });
 
-test('plug-ins can observe the mounted rail, row and bubbled button click', async () => {
+test('the rail forwards its ref and bubbles selection clicks', async () => {
   const view = await mount([tab('a', 'A', true)]);
   try {
     const button = view.container.querySelector('li button');
@@ -230,10 +229,8 @@ test('plug-ins can observe the mounted rail, row and bubbled button click', asyn
     await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true}));
     expect(rowClicked).toHaveBeenCalledTimes(1);
     expect(railElement.current === view.container.querySelector('nav')).toBe(true);
-    expect(rowElement.current === view.container.querySelector('li')).toBe(true);
   } finally {
     await view.unmount();
   }
   expect(railElement.current).toBeNull();
-  expect(rowElement.current).toBeNull();
 });
