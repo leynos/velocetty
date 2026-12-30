@@ -20,8 +20,15 @@ async function assertRendererSelection(page: Page) {
   return renderers;
 }
 
-async function exercise(page: Page) {
-  page.on('pageerror', (error) => console.error(error));
+const readSelection = (page: Page) => page.evaluate(() => globalThis.fixtureTerminals.get('A')?.getSelection());
+
+const capturePageErrors = (page: Page): Error[] => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  return errors;
+};
+
+async function exercise(page: Page, errors: readonly Error[]) {
   await page.locator('.xterm').first().waitFor();
   await page.waitForFunction(() => globalThis.fixtureTerminals.get('B')?.buffer.active.cursorX === 4);
   const renderers = await assertRendererSelection(page);
@@ -41,6 +48,7 @@ async function exercise(page: Page) {
   assert.equal(initial.scrollback, 80 - initial.rows);
   assert.equal(initial.cursor, initial.rows - 1);
   await page.getByRole('button', {name: 'B'}).click();
+  assert.equal(await readSelection(page), initial.selection, 'selection after switching away');
   await page.locator('.xterm:visible').click();
   await page.keyboard.type('xyz');
   await page.waitForFunction(() => globalThis.fixtureTerminals.get('B')?.buffer.active.cursorX === 7);
@@ -49,19 +57,23 @@ async function exercise(page: Page) {
     if (section) section.style.width = '420px';
   });
   await page.waitForFunction((cols) => globalThis.fixtureTerminals.get('A')?.cols !== cols, initial.cols);
+  assert.equal(await readSelection(page), initial.selection, 'selection after fit');
   await page.getByRole('button', {name: 'A'}).click();
+  assert.equal(await readSelection(page), initial.selection, 'selection after returning');
   const lines = await page.evaluate(() =>
     Array.from(globalThis.fixtureTerminals.values(), (term) => term.buffer.active.getLine(79)?.translateToString(true))
   );
   assert.deepEqual(lines, ['A-79', 'B-79xyz']);
+  assert.deepEqual(errors, [], 'uncaught fixture page errors');
   return {initial, lines, renderers};
 }
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_BIN, args: ['--no-sandbox']});
 async function browserRun() {
   try {
     const page = await browser.newPage({viewport: {width: 800, height: 600}});
+    const errors = capturePageErrors(page);
     await page.goto(pathToFileURL(path.resolve('target/browser-terminal-v1/index.html')).href);
-    return await exercise(page);
+    return await exercise(page, errors);
   } finally {
     await browser.close();
   }
@@ -77,7 +89,10 @@ const app = await _electron.launch({
   ]
 });
 try {
-  const observed = await exercise(await app.firstWindow());
+  const page = await app.firstWindow();
+  const errors = capturePageErrors(page);
+  await page.goto(pathToFileURL(path.resolve('target/browser-terminal-v1/index.html')).href);
+  const observed = await exercise(page, errors);
   console.log({expected, observed});
   assert.deepEqual(observed.lines, expected.lines);
 } finally {

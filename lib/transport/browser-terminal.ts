@@ -27,15 +27,17 @@ export type TerminalRequest =
  * request throws `Error` with these messages:
  *
  * - `open`: `Invalid terminal size` for non-positive, fractional, non-finite
- *   or unsafe dimensions; `Invalid replay session` for a duplicate session or
- *   when both supported sessions are already open.
+ *   or unsafe dimensions. `Invalid replay session` means the ID is open or
+ *   closing, or both supported sessions are already open.
  * - `resize`: `Invalid terminal size` for invalid dimensions; `Unknown session`
  *   when the session is not open.
  * - `input`: `Unknown session` when the session is not open; `Outside replay
  *   credit` when the input bytes exceed its remaining output allowance.
  * - `credit`: `Unknown session`, `Invalid credit` for a non-positive or unsafe
  *   byte count, or `Excess credit` when the allowance would exceed 65,536.
- * - `close`: `Unknown session` when the session is not open.
+ * - `close`: `Unknown session` when the session is not open, except during
+ *   synchronous `exit` delivery for that ID. The host accepts the cleanup close
+ *   without emitting another exit and releases the ID once delivery ends.
  *
  * Subscribe before `open`. The replay host activates the session and
  * synchronously sends its initial `data` event before `send(open)` returns. A

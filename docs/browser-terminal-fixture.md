@@ -11,11 +11,13 @@ bun test/browser-terminal/build.ts
 timeout 150 xvfb-run -a bun test/browser-terminal/check.ts
 ```
 
-The manual `check.ts` probe runs outside `make test`. It checks both panes in
-Chromium and Electron with the default WebGL setting disabled. Expect Canvas on
-both legacy panes and DOM on both scoped panes. Keep `XTERM_SCOPED_ROOT` set
-consistently for the build and probe. Unset it for the legacy run. The unit
-suite checks the two fallback adapters separately.
+Run the commands above and the scoped build below as a required fixture check
+before merging changes to the browser entry. The `check.ts` probe is the only
+check of the assembled UI wiring. It runs outside `make test`. It checks both
+panes in Chromium and Electron with the default WebGL setting disabled. Expect
+Canvas on both legacy panes and DOM on both scoped panes. Keep
+`XTERM_SCOPED_ROOT` set consistently for the build and probe. Unset it for the
+legacy run. The unit suite checks the two fallback adapters separately.
 
 Load target/browser-terminal-v1/index.html from the same build in Servo. The
 static bundle uses no privileged host imports. The test launcher uses a
@@ -29,8 +31,8 @@ opening a session. `send` returns `void`; the replay host reports a rejected
 request by throwing `Error`. It rejects these cases:
 
 - `open`: `Invalid terminal size` for non-positive, fractional, non-finite or
-  unsafe dimensions; `Invalid replay session` for a duplicate session or when
-  two sessions are already open.
+  unsafe dimensions; `Invalid replay session` for an open or closing session
+  ID, or when two sessions are already open.
 - `resize`: `Invalid terminal size` for invalid dimensions; `Unknown session`
   when the session is not open.
 - `input`: `Unknown session` when the session is not open;
@@ -39,7 +41,9 @@ request by throwing `Error`. It rejects these cases:
 - `credit`: `Unknown session`; `Invalid credit` for a non-positive or unsafe
   byte count; `Excess credit` when the byte count would raise its allowance
   above 65,536.
-- `close`: `Unknown session` when the session is not open.
+- `close`: `Unknown session` when the session is not open, except during
+  synchronous `exit` delivery for that ID. The host accepts the cleanup close
+  without emitting another exit and releases the ID once delivery ends.
 
 For a known session, empty input and output arrays do nothing: they emit no
 event, schedule no terminal write and return no credit. Each open starts with
