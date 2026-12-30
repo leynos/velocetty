@@ -14,6 +14,31 @@ import {readLegacyKeymaps} from './import-keybindings';
 import type {ConfigImportNotify} from './import-report';
 
 /**
+ * Repair the profile list and merge user settings while keeping argv intact.
+ * Example: `mergeOptions(defaults, {shellArgs: []}).shellArgs` returns `[]`.
+ */
+const mergeOptions = (defaults: rawConfig['config'], conf: Partial<configOptions>): configOptions => {
+  conf.defaultProfile = conf.defaultProfile || 'default';
+  const profiles = conf.profiles?.length ? conf.profiles : [{name: 'default', config: {}}];
+  conf.profiles = profiles.map((profile, index) => ({
+    ...profile,
+    name: profile.name || `profile-${index + 1}`,
+    config: profile.config
+  }));
+  if (!conf.profiles.map((profile) => profile.name).includes(conf.defaultProfile)) {
+    conf.defaultProfile = conf.profiles[0].name;
+  }
+
+  // SAFETY: The bundled default config supplies every required option;
+  // the user config is a validated partial override of that default.
+  const merged = merge({}, defaults, conf) as configOptions;
+  // Lodash merges arrays by index. An explicit argument list, even [],
+  // must replace the whole command line instead of inheriting its tail.
+  if (Array.isArray(conf.shellArgs)) merged.shellArgs = [...conf.shellArgs];
+  return merged;
+};
+
+/**
  * Merges the user configuration over the bundled defaults.
  *
  * The user's profiles are repaired in place: a missing `defaultProfile` or
@@ -35,21 +60,7 @@ const _init = (userCfg: rawConfig, defaultCfg: rawConfig, notify: ConfigImportNo
   return {
     config: (() => {
       if (userCfg.config) {
-        const conf = userCfg.config;
-        conf.defaultProfile = conf.defaultProfile || 'default';
-        conf.profiles = conf.profiles || [];
-        conf.profiles = conf.profiles.length > 0 ? conf.profiles : [{name: 'default', config: {}}];
-        conf.profiles = conf.profiles.map((p, i) => ({
-          ...p,
-          name: p.name || `profile-${i + 1}`,
-          config: p.config
-        }));
-        if (!conf.profiles.map((p) => p.name).includes(conf.defaultProfile)) {
-          conf.defaultProfile = conf.profiles[0].name;
-        }
-        // SAFETY: The bundled default config supplies every required option;
-        // the user config is a validated partial override of that default.
-        return merge({}, defaultCfg.config, conf) as configOptions;
+        return mergeOptions(defaultCfg.config, userCfg.config);
       } else {
         notify('Error reading configuration: `config` key is missing');
         // SAFETY: The bundled default config is complete when present. The
