@@ -1,0 +1,55 @@
+diff --git a/app/src/app.blood b/app/src/app.blood
+index d642d22..219c236 100644
+--- a/app/src/app.blood
++++ b/app/src/app.blood
+@@ -259,17 +259,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
+-        v.image("picture", window, s.image)
+-        if s.help {
+-            v.col("inset", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.all(14.0) }) { mut v =>
+-                let panel = v.style(ui.Style {
+-                    bg: .Some(ui.Color.srgb(10, 12, 18, 0.78))
+-                    radius: 8.0
+-                    pad: ui.Insets.xy(14.0, 11.0)
+-                })
+-                let strong = v.style(ui.Style { color: .Some(ui.Color.srgb(240, 242, 246, 1.0)), font: ui.Font { size_pt: 14.0 } })
+-                let soft = v.style(ui.Style { color: .Some(ui.Color.srgb(176, 184, 198, 1.0)), font: ui.Font { size_pt: 12.0 } })
+-                v.col("panel", ui.Box { w: .Hug, h: .Hug, gap: 5.0, style: panel }) { mut v =>
+-                    v.text("status", status(s), strong)
+-                    v.text("place", place(s.view), soft)
+-                    v.text("help1", "wheel or + -  zoom    drag or arrows  move    Shift+arrows  next screen", soft)
+-                    v.text("help2", "double-click  dive    [ ]  detail    P  palette    R  reset    H  hide    Esc  quit", soft)
+-                }
+-            }
++        let bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 1.0)), pad: ui.Insets.xy(16.0, 16.0) })
++        let mono = v.style(ui.Style { color: .Some(ui.Color.srgb(255, 255, 255, 1.0)), font: ui.Font { face: 16u8, explicit_face: true, size_pt: 14.0 } })
++        v.col("panel", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: bg }) { mut v =>
++            v.text("line0", "HI-DPI  0123456789  Il1|  O0  /\\  ()[]  {}  @#", mono)
++            v.text("line1", "┌───────────────┬───────────────┐", mono)
++            v.text("line2", "│  ─── │ ═══ ║  │  ⠁ ⠃ ⠇ ⡇ ⣇ ⣧ ⣷ ⣿ │", mono)
++            v.text("line3", "├───────────────┼───────────────┤", mono)
++            v.text("line4", "│  ╭──╮ ╭──╮    │  ◇  ◆  ○  ●   │", mono)
++            v.text("line5", "└───────────────┴───────────────┘", mono)
++            v.text("line6", "é 界 漢字 🚀", mono)
+@@ -277,2 +270,4 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
+-        if s.pointer is .Some(p) {
+-            v.canvas("cross", window) { mut c, _t => cross(mut c, p.0.to_f32(), p.1.to_f32()) }
++        v.canvas("rules", window) { mut c, _t =>
++            let rule = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.srgb(255,255,255,1.0) }
++            c.line(ui.canvas.Pt { x: 16.0, y: 240.0 },ui.canvas.Pt { x: 216.0, y: 240.0 },rule)
++            c.line(ui.canvas.Pt { x: 232.0, y: 240.0 },ui.canvas.Pt { x: 232.0, y: 290.0 },rule)
+diff --git a/app/src/main.blood b/app/src/main.blood
+index 63bdf6a..34197ab 100644
+--- a/app/src/main.blood
++++ b/app/src/main.blood
+@@ -4,2 +4,2 @@ namespace manday
+-const WIDTH: f32 = 1200.0
+-const HEIGHT: f32 = 800.0
++const WIDTH: f32 = 800.0
++const HEIGHT: f32 = 400.0
+@@ -54,0 +55,3 @@ pub fn explore() -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.sys.Clock, ma
++        let fonts = ui.app.FontSet.new()
++        fonts.add(16u8, "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf")
++        r.set_fonts(move fonts)
+@@ -58 +61 @@ pub fn explore() -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.sys.Clock, ma
+-                sh.window(ui.app.MAIN, "Manday", WIDTH, HEIGHT)
++                sh.window(ui.app.MAIN, "Manday-HiDPI-454", WIDTH, HEIGHT)

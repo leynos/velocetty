@@ -1976,6 +1976,72 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Linux HiDPI baseline
+
+Use a Linux desktop with Bash, Bun, `xprop` and a Wayland compositor. Run
+`bun run test:e2e:prepare` first. Set `OUT` to a private evidence directory.
+Run a separate launch for each combination of backend and renderer. Each output
+subdirectory must be new. The driver creates it exclusively. After resizing the
+window, `measure.ts` awaits `waitForFit` before capture. A PTY mismatch reports
+a byte count and digest. In `test/replay/contexts.ts`, `drawingBuffers(page)`
+returns the physical dimensions of each live drawing buffer. Await
+`liveContexts(page)` to count those buffers. The driver supplies the workspace
+xterm version to `report.ts`. Electron handles PNG conversion in `codec.ts`.
+Reference validation and noise thresholds live in `decision.ts`.
+
+The display checks in `test/replay/hidpi/` separate observation from the
+decision about what the evidence establishes.
+
+- `display-query.ts` reads the Electron window and mounted terminal pane.
+  It returns display dimensions, zoom, canvases and drawing buffers without
+  changing the window or pane.
+- `x11-ownership.ts` checks the native handle against the Electron process
+  ID. A failed lookup returns unavailable ownership.
+- `wayland.ts` reads Electron's standard error stream and retains bounded
+  evidence of buffer attachment, scales and protocol versions. It cannot
+  recover messages emitted before subscription.
+- In `display-policy.ts`, `backendFor` identifies X11 from a matching owner
+  with no Wayland attachment. An attachment with a foreign or absent X11 handle
+  identifies Wayland. Missing ownership evidence or contradictory observations
+  yield `unconfirmed`. The `rendererFor` function identifies WebGL from one
+  active drawing buffer and Canvas from a text layer with no active buffer.
+  Other combinations are `unconfirmed`.
+
+The live measurement owns the Wayland subscription for the lifetime of the
+trial. It waits for the terminal to fit before writing the fixture and mounts
+the font sample only after capturing the terminal. These steps stay together
+because they depend on the same running Electron window. The report builder
+uses completed observations and performs no file or display operations.
+
+```bash
+bun test/replay/hidpi/run.ts "$OUT/default-canvas" default canvas
+bun test/replay/hidpi/run.ts "$OUT/wayland-webgl" wayland webgl
+```
+
+The driver accepts `default`, `x11` or `wayland` and `canvas` or `webgl`. In
+the same directory, `launch.ts` configures the disposable profile, `display.ts`
+inspects surface and renderer evidence, `grid.ts` checks terminal contents and
+`raster.ts` compares captured pixels. The `compareText` function in
+`test/replay/hidpi/surface.ts` checks the 2× text surface in the first eight
+terminal rows, excluding window chrome and the SIXEL tile. Run
+`bun test test/unit/hidpi-archive.test.ts` to verify the archived evidence. The
+driver records a separate browser font sample in `fonts.json`. This measures
+browser font resolution for the sample, not each canvas glyph. `report.ts`
+validates the delivered bytes and builds the report from the observations.
+
+- Set `HIDPI_EXECUTABLE` to the absolute packaged executable path to replace
+  the development entry.
+- Set `HIDPI_FORCE_SCALE` to `1` or `2` only for synthetic scale controls.
+- Set `HIDPI_FONT` to `DejaVu Sans Mono` or `Adwaita Mono` for matched trials.
+  Install the chosen family locally, inspect `fonts.json` for the browser
+  sample and keep the family fixed across scales.
+- Set `HIDPI_SWIFTSHADER=1` to request software ANGLE rendering.
+- Set `HIDPI_REFERENCE_1X` to a comparable 1× run directory when checking
+  whether a 2× trial rejects a doubled bitmap.
+- Set `HIDPI_HOST_CAPTURE=1` to request an external capture of the disposable
+  window. Follow the [HiDPI baseline procedure](hidpi-baseline.md) to supply
+  the image and interpret the observations.
+
 ### Real Electron terminal replay
 
 The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0
@@ -2249,6 +2315,9 @@ to the main process. The file is read only when `RUN_E2E=1`.
 Deep lane (scheduled and release validation):
 
 - Run `bun run test:e2e:deep`.
+- `test/e2e-deep/hidpi.e2e.ts` requires a Linux X11 display. It selects
+  `HIDPI_FORCE_SCALE=1`, `HIDPI_SWIFTSHADER=1` and
+  `HIDPI_FONT='DejaVu Sans Mono'` and verifies the recorded frame digests.
 - Executes Playwright Test under Node.js using
   `playwright.e2e.config.ts` and `test/e2e-deep/`.
 - Installs Playwright Chromium on demand before execution.

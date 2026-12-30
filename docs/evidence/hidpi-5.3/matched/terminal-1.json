@@ -1,0 +1,158 @@
+{
+  "requested": {
+    "backend": "x11",
+    "renderer": "canvas",
+    "args": [
+      "--ozone-platform=x11",
+      "--force-device-scale-factor=1",
+      "--use-angle=swiftshader",
+      "dist/app/e2e-entry.mjs"
+    ]
+  },
+  "workspaceXterm": "5.3.0",
+  "window": {
+    "versions": {
+      "electron": "45.2.1",
+      "chromium": "156.0.8078.75"
+    },
+    "packaged": false,
+    "scaleFactor": 1,
+    "displaySize": {
+      "width": 1920,
+      "height": 1080
+    },
+    "contentSize": [800, 400],
+    "zoom": 1.2,
+    "gpu": {
+      "2d_canvas": "enabled",
+      "direct_rendering_display_compositor": "disabled_off_ok",
+      "gpu_compositing": "enabled",
+      "multiple_raster_threads": "enabled_on",
+      "opengl": "enabled_on",
+      "rasterization": "enabled",
+      "raw_draw": "disabled_off_ok",
+      "skia_graphite": "disabled_off",
+      "trees_in_viz": "disabled_off",
+      "video_decode": "enabled",
+      "video_encode": "disabled_software",
+      "vulkan": "disabled_off",
+      "webgl": "enabled",
+      "webgpu": "unavailable_software",
+      "webgpu_on_vk_via_gl_interop": "disabled_off",
+      "webnn": "disabled_off"
+    },
+    "backend": "x11",
+    "x11": true,
+    "wayland": {
+      "attached": false,
+      "scales": [],
+      "protocols": []
+    }
+  },
+  "pane": {
+    "dpr": 1.2000000476837158,
+    "logical": {
+      "width": 667,
+      "height": 333
+    },
+    "terminal": {
+      "x": 13.997395515441895,
+      "y": 45.98958206176758,
+      "width": 382.9947814941406,
+      "height": 256.9921875,
+      "top": 45.98958206176758,
+      "right": 396.9921770095825,
+      "bottom": 302.9817695617676,
+      "left": 13.997395515441895
+    },
+    "cssCell": {
+      "width": 8.325973510742188,
+      "height": 18.356584821428573
+    },
+    "font": {
+      "family": "Adwaita Mono",
+      "size": 14
+    },
+    "canvases": [
+      {
+        "layer": "xterm-text-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9921875
+        },
+        "backing": {
+          "width": 459,
+          "height": 309
+        }
+      },
+      {
+        "layer": "xterm-selection-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9921875
+        },
+        "backing": {
+          "width": 459,
+          "height": 309
+        }
+      },
+      {
+        "layer": "xterm-link-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9921875
+        },
+        "backing": {
+          "width": 459,
+          "height": 309
+        }
+      },
+      {
+        "layer": "xterm-cursor-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9921875
+        },
+        "backing": {
+          "width": 459,
+          "height": 309
+        }
+      },
+      {
+        "layer": "xterm-image-layer",
+        "css": {
+          "width": 382.9947814941406,
+          "height": 256.9921875
+        },
+        "backing": {
+          "width": 383,
+          "height": 257
+        }
+      }
+    ],
+    "renderer": "canvas",
+    "drawingBuffers": []
+  },
+  "fixture": {
+    "geometry": {
+      "columns": 46,
+      "rows": 14
+    },
+    "sha256": "b63679777ed96ed7f1ebcf884d499ed6996760141a31e4940e580961e996747f"
+  },
+  "cells": "36f6b9af35111ae225a80bdd711718cb1fb6fe08a9d2cb4a5888420b006bb5db",
+  "physical": {
+    "width": 800,
+    "height": 400
+  },
+  "frames": [
+    "17e77f7bb89da6e9ab63e1f524adb7365d3e76037e3bfb7e5659167484367bcb",
+    "17e77f7bb89da6e9ab63e1f524adb7365d3e76037e3bfb7e5659167484367bcb",
+    "17e77f7bb89da6e9ab63e1f524adb7365d3e76037e3bfb7e5659167484367bcb"
+  ],
+  "deviations": [0, 0],
+  "textSurface": null,
+  "tolerance": 0,
+  "control": null,
+  "host": null
+}
