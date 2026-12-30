@@ -58,6 +58,7 @@ test('root project inherits strict compiler flags from the base', async () => {
   for (const option of [
     'strict',
     'noImplicitAny',
+    'strictNullChecks',
     'useUnknownInCatchVariables',
     'noImplicitOverride',
     'noPropertyAccessFromIndexSignature',
@@ -66,8 +67,9 @@ test('root project inherits strict compiler flags from the base', async () => {
     'verbatimModuleSyntax'
   ]) {
     expect(rootConfig).not.toHaveProperty(`compilerOptions.${option}`);
-    // tsgo omits noImplicitAny when its value comes from strict.
-    const effective = option === 'noImplicitAny' ? (resolved[option] ?? resolved['strict']) : resolved[option];
+    // tsgo omits these two options when their values come from strict.
+    const inheritsStrict = option === 'noImplicitAny' || option === 'strictNullChecks';
+    const effective = inheritsStrict ? (resolved[option] ?? resolved['strict']) : resolved[option];
     expect(effective, option).toBe(true);
   }
 });
