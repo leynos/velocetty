@@ -43,6 +43,16 @@ const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {
   onClose();
 };
 
+const RailBadges = ({decoration}: {decoration: TabProps['tabDecoration']}) =>
+  decoration?.badges?.map((badge, index) => {
+    const label = badge.text ?? badge.icon ?? '';
+    return (
+      <span key={`${label}-${index}`} className={styles.badge} title={badge.tooltip}>
+        {label}
+      </span>
+    );
+  });
+
 const RailLabel = ({props}: {props: TabProps}) => (
   <>
     <span className={styles.label}>
@@ -50,11 +60,7 @@ const RailLabel = ({props}: {props: TabProps}) => (
       {props.tabDecoration?.subtitle && <span className={styles.subtitle}>{props.tabDecoration.subtitle}</span>}
     </span>
     {props.hasActivity && <span className={styles.activity} role="img" aria-label="Activity" />}
-    {props.tabDecoration?.badges?.map((badge, badgeIndex) => (
-      <span key={`${badge.text ?? badge.icon ?? ''}-${badgeIndex}`} className={styles.badge} title={badge.tooltip}>
-        {badge.text ?? badge.icon}
-      </span>
-    ))}
+    <RailBadges decoration={props.tabDecoration} />
   </>
 );
 

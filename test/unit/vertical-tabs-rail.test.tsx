@@ -57,7 +57,12 @@ beforeEach(async () => {
     getTabProps: (source, _parent, props) => ({
       ...props,
       onClick: rowClicked,
-      tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
+      tabDecoration: {
+        badges: [
+          {text: badgeText, icon: 'fallback', tooltip: 'Alert'},
+          {icon: '★', tooltip: 'Pinned'}
+        ]
+      },
       tabIndex: source.tabIndex
     }),
     subscribeTabDecorationUpdates: (listener) => {
@@ -158,6 +163,7 @@ test('refreshes decorations and releases its listener on disable', async () => {
   try {
     expect(decorationListener).toEqual(expect.any(Function));
     expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('!');
+    expect(view.container.querySelector('[title="Pinned"]')?.textContent).toBe('★');
     badgeText = 'updated';
     await act(async () => {
       decorationListener?.();
