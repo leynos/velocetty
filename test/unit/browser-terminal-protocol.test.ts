@@ -33,3 +33,26 @@ test('reject invalid protocol, geometry, lengths and control codes', () => {
   }
   expect(() => encode({type: 'input', session: 'A', bytes: new Uint8Array(maxPayload + 1)})).toThrow();
 });
+
+for (const [code, type] of [
+  [2, 'input'],
+  [6, 'data']
+] as const) {
+  test(`decoder enforces the inbound ${type} payload limit independently of the encoder`, () => {
+    const packet = new Uint8Array(3 + maxPayload + 1);
+    packet.set([1, code, 65]);
+    expect(decode('A', packet.subarray(0, -1))).toEqual({type, session: 'A', bytes: new Uint8Array(maxPayload)});
+    expect(() => decode('A', packet)).toThrow('Payload size');
+  });
+}
+
+for (const [code, type] of [
+  [1, 'open'],
+  [3, 'resize']
+] as const) {
+  test(`decoder accepts exactly 1 through 250 rows on ${type}`, () => {
+    const frame = (rows: number) => Uint8Array.of(1, code, 65, 0, 80, 0, rows);
+    for (const rows of [1, 250]) expect(decode('A', frame(rows))).toEqual({type, session: 'A', size: {cols: 80, rows}});
+    for (const rows of [0, 251]) expect(() => decode('A', frame(rows))).toThrow('Row range');
+  });
+}

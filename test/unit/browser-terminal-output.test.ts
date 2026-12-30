@@ -29,10 +29,10 @@ function recordOutput() {
       }
     }),
     stop: async () => {
-      throw new Error('unexpected stop');
+      events.push('stop');
     }
   });
-  return {flow, events, output};
+  return {flow, events, output, socket};
 }
 
 test('returning credit resumes a paused live PTY before subsequent output', async () => {
@@ -50,6 +50,7 @@ test('returning credit resumes a paused live PTY before subsequent output', asyn
   await flow.append(next);
   expect(Buffer.concat(output)).toEqual(Buffer.concat([sent, held, next]));
   expect(events).not.toContain('exit');
+  expect(events).not.toContain('stop');
 });
 
 test('a crossing PTY chunk pauses the pane and drains before exit', async () => {
@@ -67,6 +68,32 @@ test('a crossing PTY chunk pauses the pane and drains before exit', async () => 
   await flow.credit(second.length + last.length - initialCredit);
   expect(Buffer.concat(output)).toEqual(Buffer.concat([first, second, last]));
   expect(events.slice(-2)).toEqual(['exit', 'close']);
+  expect(events).not.toContain('stop');
+});
+
+test('a stalled reader can hold three pending windows but one extra byte stops the session', async () => {
+  const {flow, events, output} = recordOutput();
+  const sent = Buffer.alloc(initialCredit, 1);
+  const pending = Buffer.alloc(initialCredit, 2);
+  await flow.append(sent);
+  await flow.append(pending);
+  await flow.append(pending);
+  await flow.append(pending);
+  expect(events).not.toContain('stop');
+  await flow.append(Buffer.of(3));
+  expect(events.at(-1)).toBe('stop');
+  expect(Buffer.concat(output)).toEqual(sent);
+});
+
+test('the socket buffer can reach one window but exceeding it stops output before another frame', async () => {
+  const {flow, events, output, socket} = recordOutput();
+  socket.bufferedAmount = initialCredit;
+  await flow.append(Buffer.of(1));
+  expect(events).not.toContain('stop');
+  socket.bufferedAmount++;
+  await flow.append(Buffer.of(2));
+  expect(events.at(-1)).toBe('stop');
+  expect(Buffer.concat(output)).toEqual(Buffer.of(1));
 });
 
 test('a slow consumer cannot queue unbounded input acknowledgements', () => {

@@ -92,6 +92,38 @@ if (process.platform === 'linux') {
     writer.close();
   });
 
+  test('PTY input retries the same bytes after EAGAIN and acknowledges them once', async () => {
+    const drained = Promise.withResolvers<void>();
+    const credits: number[] = [];
+    const attempts: number[][] = [];
+    const writer = ptyInput(
+      {fd: 23},
+      (count) => {
+        credits.push(count);
+        drained.resolve();
+      },
+      () => drained.reject(new Error('Unexpected session stop')),
+      (_fd, pending) => {
+        attempts.push([...pending]);
+        if (attempts.length === 1) throw Object.assign(new Error('would block'), {code: 'EAGAIN'});
+        return pending.length;
+      }
+    );
+    try {
+      writer.enqueue(Uint8Array.of(65, 66));
+      expect(attempts).toEqual([[65, 66]]);
+      expect(credits).toEqual([]);
+      await drained.promise;
+      expect(attempts).toEqual([
+        [65, 66],
+        [65, 66]
+      ]);
+      expect(credits).toEqual([2]);
+    } finally {
+      writer.close();
+    }
+  });
+
   test('PTY input stops the session after a fatal master write error', () => {
     const credits: number[] = [];
     let stops = 0;
