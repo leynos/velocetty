@@ -228,34 +228,24 @@ test('non-macOS Control-click leaves terminal link event routing unchanged', () 
     expect(pane.term.getSelection()).toBe('selected text');
   }));
 
-test('the terminal context-menu capture forwards a resolved link target', () =>
-  withTermTestHarness(({createTermInstance}) => {
-    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('context-menu-link'), true);
-    const {event, target} = linkScreen(pane, {type: 'contextmenu', button: 2});
-    const preventDefault = mock(() => event.preventDefault());
-    const propagation = propagationFor(event);
+for (const hasLink of [true, false]) {
+  const behaviour = hasLink ? 'forwards a resolved link target' : 'leaves an ordinary cell to xterm';
+  test(`the terminal context-menu capture ${behaviour}`, () =>
+    withTermTestHarness(({createTermInstance}) => {
+      const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('context-menu'), true);
+      const {event, target} = linkScreen(pane, {type: 'contextmenu', button: 2, hasLink});
+      const preventDefault = mock(() => event.preventDefault());
+      const propagation = propagationFor(event);
 
-    pane.onContextMenuCapture({nativeEvent: event, preventDefault, stopPropagation: propagation.stop});
+      pane.onContextMenuCapture({nativeEvent: event, preventDefault, stopPropagation: propagation.stop});
 
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(event.defaultPrevented).toBe(true);
-    expect(propagation.wasStopped()).toBe(true);
-    expect(pane.props.onContextMenu).toHaveBeenCalledWith('selected text', target);
-  }));
-
-test('the terminal context-menu capture leaves an ordinary cell to xterm', () =>
-  withTermTestHarness(({createTermInstance}) => {
-    const pane = buildQuickEditHarness(createTermInstance<QuickEditTerm>('context-menu-empty'), true);
-    const {event} = linkScreen(pane, {type: 'contextmenu', button: 2, hasLink: false});
-    const preventDefault = mock(() => event.preventDefault());
-    const propagation = propagationFor(event);
-
-    pane.onContextMenuCapture({nativeEvent: event, preventDefault, stopPropagation: propagation.stop});
-
-    expect(preventDefault).not.toHaveBeenCalled();
-    expect(propagation.wasStopped()).toBe(false);
-    expect(pane.props.onContextMenu).not.toHaveBeenCalled();
-  }));
+      expect(preventDefault).toHaveBeenCalledTimes(hasLink ? 1 : 0);
+      expect(event.defaultPrevented).toBe(hasLink);
+      expect(propagation.wasStopped()).toBe(hasLink);
+      if (hasLink) expect(pane.props.onContextMenu).toHaveBeenCalledWith('selected text', target);
+      else expect(pane.props.onContextMenu).not.toHaveBeenCalled();
+    }));
+}
 
 test('openContextMenu emits a link menu while Quick Edit is enabled', () =>
   withTermTestHarness(async ({transportMock}) => {
