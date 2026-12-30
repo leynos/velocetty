@@ -169,6 +169,21 @@ const splitGroup = (state: ITermState, action: SessionAddAction) => {
   return state;
 };
 
+// Root enumeration defines tab order. Promote the survivor in its parent's
+// slot, even if a drag put that slot before the survivor's original key.
+const promoteRoot = (state: ITermState, parent: ITermGroup, child: ITermGroup) => {
+  const keys = Object.keys(state.termGroups).filter((key) => key !== child.uid);
+  const groups = Object.fromEntries(
+    keys.map((key) => (key === parent.uid ? [child.uid, child.set('parentUid', null)] : [key, state.termGroups[key]]))
+  );
+  const survivingSession = child.sessionUid || state.activeSessions[parent.uid];
+  const sessions = state.activeSessions.without(parent.uid).set(child.uid, survivingSession);
+  const next = state.set('termGroups', groups).set('activeSessions', sessions);
+  return state.activeRootGroup === parent.uid
+    ? next.set('activeTermGroup', child.uid).set('activeRootGroup', child.uid)
+    : next;
+};
+
 // Replace the parent by the given child in the tree,
 // used when we remove another child and we're left
 // with a one-to-one mapping between parent and child.
@@ -182,14 +197,7 @@ const replaceParent = (state: ITermState, parent: ITermGroup, child: ITermGroup)
 
     state = state.setIn(['termGroups', parentParent.uid, 'children'], newChildren);
   } else {
-    // This means the given child will be
-    // a root group, so we need to set it up as such:
-    const newSessions = state.activeSessions.without(parent.uid).set(child.uid, state.activeSessions[parent.uid]);
-
-    state = state
-      .set('activeTermGroup', child.uid)
-      .set('activeRootGroup', child.uid)
-      .set('activeSessions', newSessions);
+    return promoteRoot(state, parent, child);
   }
 
   return state

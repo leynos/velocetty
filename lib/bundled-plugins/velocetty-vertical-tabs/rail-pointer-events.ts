@@ -29,8 +29,9 @@ const DRAG_THRESHOLD_PX = 6;
 
 const pointerDown = (event: ReactPointerEvent<HTMLButtonElement>, sourceUid: string, context: PointerContext) => {
   if (event.button !== 0 || !event.isPrimary) return;
-  if (event.pointerType === 'touch') return;
+  // A fresh tap cannot be the synthetic click from a previous drag.
   context.suppressedClickUid.current = null;
+  if (event.pointerType === 'touch') return;
   context.candidateRef.current = {
     sourceUid,
     pointerId: event.pointerId,

@@ -178,6 +178,25 @@ test('refreshes decorations and releases its listener on disable', async () => {
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
 
+const moveKey = (key: string) =>
+  new globalThis.window.KeyboardEvent('keydown', {
+    bubbles: true,
+    key,
+    altKey: true,
+    shiftKey: true
+  });
+
+async function expectRepeatedPosition(container: HTMLElement) {
+  const first = container.querySelector('[data-rail-select-uid="a"]');
+  if (!first) throw new Error('First terminal control missing');
+  const status = container.querySelector('output');
+  const previous = status?.textContent;
+  await dispatch(first, moveKey('ArrowDown'));
+  expect(onMoveTab).toHaveBeenCalledWith('a', 'c', 'after');
+  expect(status?.textContent).toContain('position 2 of 3');
+  expect(status?.textContent).not.toBe(previous);
+}
+
 test('keyboard reorder uses stable UIDs, keeps focus, and leaves Settings fixed', async () => {
   const settings = {...tab('settings', 'Settings'), tabType: 'settings' as const};
   const view = await mount([tab('a', 'Same', true), tab('b', 'Same'), tab('c', 'Same'), settings]);
@@ -185,15 +204,7 @@ test('keyboard reorder uses stable UIDs, keeps focus, and leaves Settings fixed'
     const source = view.container.querySelector<HTMLButtonElement>('[data-rail-select-uid="c"]');
     if (!source) throw new Error('Third terminal control missing');
     source.focus();
-    await dispatch(
-      source,
-      new globalThis.window.KeyboardEvent('keydown', {
-        bubbles: true,
-        key: 'ArrowUp',
-        altKey: true,
-        shiftKey: true
-      })
-    );
+    await dispatch(source, moveKey('ArrowUp'));
     expect(onMoveTab).toHaveBeenCalledWith('c', 'b', 'before');
     expect(onChange).not.toHaveBeenCalled();
     expect(view.container.querySelector('output')?.textContent).toContain('position 2 of 3');
@@ -202,16 +213,10 @@ test('keyboard reorder uses stable UIDs, keeps focus, and leaves Settings fixed'
     expect(document.activeElement?.getAttribute('data-rail-select-uid')).toBe('c');
     const settingsButton = view.container.querySelector('[data-rail-select-uid="settings"]');
     if (!settingsButton) throw new Error('Settings control missing');
-    await dispatch(
-      settingsButton,
-      new globalThis.window.KeyboardEvent('keydown', {
-        bubbles: true,
-        key: 'ArrowUp',
-        altKey: true,
-        shiftKey: true
-      })
-    );
+    await dispatch(settingsButton, moveKey('ArrowUp'));
     expect(onMoveTab).toHaveBeenCalledTimes(1);
+
+    await expectRepeatedPosition(view.container);
   } finally {
     await view.unmount();
   }
@@ -288,6 +293,17 @@ test('successive Down presses move keyboard focus with the selection', async () 
   }
 });
 
+const railPointer = (type: string, clientY: number, pointerType = 'mouse') =>
+  new globalThis.window.PointerEvent(type, {
+    bubbles: true,
+    pointerId: 7,
+    pointerType,
+    isPrimary: true,
+    button: 0,
+    clientX: 60,
+    clientY
+  });
+
 for (const kind of ['mouse', 'touch', 'escape'] as const) {
   test(`${kind} cancellation preserves the next keyboard activation`, async () => {
     const view = await mount([tab('a', 'A', true), tab('b', 'B')]);
@@ -297,29 +313,25 @@ for (const kind of ['mouse', 'touch', 'escape'] as const) {
       const capture = mock(() => {});
       button.setPointerCapture = capture;
       button.hasPointerCapture = () => false;
-      const pointer = (type: string, clientY: number) =>
-        new globalThis.window.PointerEvent(type, {
-          bubbles: true,
-          pointerId: 1,
-          pointerType: kind === 'escape' ? 'mouse' : kind,
-          isPrimary: true,
-          button: 0,
-          clientY
-        });
-      await dispatch(button, pointer('pointerdown', 10));
-      await dispatch(button, pointer('pointermove', 30));
+      const pointerType = kind === 'escape' ? 'mouse' : kind;
+      await dispatch(button, railPointer('pointerdown', 10, pointerType));
+      await dispatch(button, railPointer('pointermove', 30, pointerType));
       expect(capture).toHaveBeenCalledTimes(kind === 'touch' ? 0 : 1);
       const row = button.closest('li');
       expect(row?.hasAttribute('data-rail-dragging')).toBe(kind !== 'touch');
       if (kind === 'escape') {
         await dispatch(button, new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'Escape'}));
-        await dispatch(button, pointer('pointerup', 30));
+        await dispatch(button, railPointer('pointerup', 30, pointerType));
         await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 1}));
         expect(onChange).not.toHaveBeenCalled();
         expect(rowClicked).not.toHaveBeenCalled();
       } else {
-        await dispatch(button, pointer('pointercancel', 30));
+        await dispatch(button, railPointer('pointercancel', 30, pointerType));
         expect(row?.hasAttribute('data-rail-dragging')).toBe(false);
+        await dispatch(button, railPointer('pointerdown', 10, 'touch'));
+        await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 1}));
+        expect(onChange).toHaveBeenCalledWith('b');
+        onChange.mockClear();
       }
       await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 0}));
       expect(onChange).toHaveBeenCalledWith('b');
@@ -343,17 +355,6 @@ test('the rail forwards its ref and bubbles selection clicks', async () => {
   expect(railElement.current).toBeNull();
 });
 
-const mousePointer = (type: string, clientY: number) =>
-  new globalThis.window.PointerEvent(type, {
-    bubbles: true,
-    pointerId: 7,
-    pointerType: 'mouse',
-    isPrimary: true,
-    button: 0,
-    clientX: 60,
-    clientY
-  });
-
 test('removing the source releases capture before the remaining button receives pointer-up', async () => {
   const first = tab('a', 'A', true);
   const view = await mount([first, tab('b', 'B')]);
@@ -373,15 +374,15 @@ test('removing the source releases capture before the remaining button receives 
     button.setPointerCapture = () => {};
     button.hasPointerCapture = () => true;
     button.releasePointerCapture = release;
-    await dispatch(button, mousePointer('pointerdown', 120));
-    await dispatch(button, mousePointer('pointermove', 30));
+    await dispatch(button, railPointer('pointerdown', 120));
+    await dispatch(button, railPointer('pointermove', 30));
     expect(sourceRow.hasAttribute('data-rail-dragging')).toBe(true);
     expect(targetRow.getAttribute('data-rail-drop')).toBe('before');
     await view.render([first]);
     expect(release).toHaveBeenCalledWith(7);
     expect(targetRow.isConnected).toBe(true);
     expect(targetRow.hasAttribute('data-rail-drop')).toBe(false);
-    await dispatch(survivor, mousePointer('pointerup', 30));
+    await dispatch(survivor, railPointer('pointerup', 30));
     expect(onMoveTab).not.toHaveBeenCalled();
   } finally {
     await view.unmount();

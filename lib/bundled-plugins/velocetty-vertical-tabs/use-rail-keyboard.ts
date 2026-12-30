@@ -10,7 +10,7 @@ const targetForMove = (tabs: readonly ITab[], sourceUid: string, direction: 'up'
   const targetIndex = index + (direction === 'up' ? -1 : 1);
   const targetUid = terminalUids[targetIndex];
   if (index === -1 || !targetUid) return null;
-  return {targetUid, targetIndex, count: terminalUids.length};
+  return {targetUid, targetIndex, sourceIndex: index, count: terminalUids.length};
 };
 
 const restoreFocus = (rail: HTMLElement | null, focusUid: string) => {
@@ -26,7 +26,9 @@ export function useRailKeyboard(tabs: readonly ITab[], onMoveTab: MoveRootTab, r
     if (!target) return;
     pendingFocusUid.current = sourceUid;
     onMoveTab(sourceUid, target.targetUid, direction === 'up' ? 'before' : 'after');
-    setAnnouncement(`Moved tab to position ${target.targetIndex + 1} of ${target.count}`);
+    setAnnouncement(
+      `Moved tab from position ${target.sourceIndex + 1} to position ${target.targetIndex + 1} of ${target.count}`
+    );
   };
   useEffect(() => {
     const focusUid = pendingFocusUid.current;
