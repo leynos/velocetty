@@ -6,6 +6,9 @@ installed PTY before and after resizing and on shell exit. The standalone
 `main.mjs` fixture remains a manual check because it installs xterm 6
 separately from the locked application dependencies.
 
+For the release decision, measured results and remaining checks, see the
+[xterm.js 6 qualification report](xterm-qualification.md).
+
 Use the [5.3 replay baseline](baud-to-the-bone-baseline.md) for parser and
 presentation comparisons. Keep that checkout available. The disposable fixture
 below exercises xterm 6 independently of application integration. Run from the

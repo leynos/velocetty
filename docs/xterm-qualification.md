@@ -26,6 +26,8 @@ pixel oracle distinguish the builds.
 | 6.0 DOM #434      | 2        | 8      | 497    | 9.0               | 16.8           | 858.29                | 0        |
 | 6.0 WebGL #434    | 2        | 8      | 365    | 6.4               | 16.8           | 871.69                | 1        |
 
+_Table 1. Linux replay measurements by xterm.js build and renderer._
+
 Use each report's last cumulative write and frame arrays once. Pool samples
 within a row, sort and take the nearest rank at 95%. Sum process working sets
 once per launch before computing the percentile. Shared pages may count twice.
@@ -53,6 +55,8 @@ an elapsed one-second wait after the final write.
 | Historical 5.5 cleanup                                                   | Repeated 5.5 cleanup after one second                                     |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | ![Previous redraw with READY](evidence/issue-319/historical-cleanup.png) | ![Current BAUD-FINAL-6 sentinel](evidence/issue-319/repeated-cleanup.png) |
+
+_Table 2. Historical and repeated cleanup frames on scoped xterm.js 5.5._
 
 On 29 December, six launches each of 5.3 (`f0dedce1`) and 5.5 (`62b142ac`)
 alternated under Xvfb. The first `.xterm-screen` locator captured 161 × 71
