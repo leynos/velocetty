@@ -57,3 +57,9 @@ edited in the file as before. See
 There is nothing to roll back: the tab only edits the existing file. A build
 without the tab opens the same file from **Preferences…** and ignores no
 settings the tab wrote.
+
+## Terminal selections
+
+When resizing a pane, Velocetty now tries to restore a cleared selection if the
+original text and cells still match. To keep resizing responsive, it tracks up
+to 1,024 rows including wrapped lines. Copy longer selections before resizing.

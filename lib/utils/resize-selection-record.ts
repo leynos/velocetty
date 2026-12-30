@@ -51,13 +51,20 @@ function continuation(buffer: Screen, row: number) {
   return buffer.getLine(row)?.isWrapped;
 }
 
+// A synchronous fit must not allocate a marker for every scrollback row.
+// Include the complete wrap chain in the same budget as the selection.
+const maxTrackedRows = 1024;
+
 // Anchor whole logical lines even when the selected cells cover only the
 // middle of a wrap chain. A missing prefix cannot establish the boundary.
 function enclosingRows(buffer: Screen, {start, end}: Range) {
   let first = start.y;
-  while (first > 0 && continuation(buffer, first)) first--;
+  const lower = Math.max(0, end.y - maxTrackedRows);
+  while (first > lower && continuation(buffer, first)) first--;
   let last = end.y;
-  while (last + 1 < buffer.length && continuation(buffer, last + 1)) last++;
+  const upper = Math.min(buffer.length - 1, first + maxTrackedRows);
+  while (last < upper && continuation(buffer, last + 1)) last++;
+  if (last - first >= maxTrackedRows) return;
   return {first, last};
 }
 
@@ -72,7 +79,9 @@ function selectedCells(line: Line, row: number, {range: {start, end}, columns}: 
 
 function readRows(buffer: Screen, range: Range) {
   if (range.start.y < 0 || range.end.y >= buffer.length) return;
-  const {first, last} = enclosingRows(buffer, range);
+  const bounds = enclosingRows(buffer, range);
+  if (!bounds) return;
+  const {first, last} = bounds;
   const rows = [];
   for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row);
@@ -125,9 +134,10 @@ export function capture(term: SelectionTerminal) {
   if (!range || !validRange(range, term)) return;
   const buffer = term.buffer.active;
   if (buffer.type !== 'normal') return;
-  const selected = term.getSelection();
   const record = snapshot(term, range);
-  if (!record || clipboardText(record.text) !== selected.replaceAll('\r\n', '\n')) return;
+  if (!record) return;
+  const selected = term.getSelection();
+  if (clipboardText(record.text) !== selected.replaceAll('\r\n', '\n')) return;
   return {buffer, range, selected, cols: term.cols, rows: term.rows, ...record};
 }
 
