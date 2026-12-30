@@ -1,0 +1,382 @@
+{
+  "emoji_vs15_results": {
+    "9.0.0": {
+      "failed_codepoints": [
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u231a\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u231b\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u23e9\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u23ea\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u23eb\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u23ec\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u23f0\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u23f3\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u25fd\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u25fe\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u2614\\ufe0e"
+        },
+        {
+          "measured_by_terminal": 2,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u2615\\ufe0e"
+        }
+      ],
+      "n_errors": 12,
+      "n_total": 12,
+      "pct_success": 0.0
+    }
+  },
+  "emoji_vs16_results": {
+    "9.0.0": {
+      "failed_codepoints": [
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "#\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "*\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "0\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "1\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "2\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "3\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "4\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "5\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "6\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "7\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "8\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "9\\ufe0f"
+        }
+      ],
+      "n_errors": 12,
+      "n_total": 24,
+      "pct_success": 50.0
+    }
+  },
+  "emoji_zwj_results": {
+    "18.0.0": {
+      "failed_codepoints": [
+        {
+          "measured_by_terminal": 3,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26d3\\ufe0f\\u200d\\U0001f4a5"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fb\\u200d\\u2640\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fb\\u200d\\u2642\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fc\\u200d\\u2640\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fc\\u200d\\u2642\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fd\\u200d\\u2640\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fd\\u200d\\u2642\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fe\\u200d\\u2640\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3fe\\u200d\\u2642\\ufe0f"
+        },
+        {
+          "measured_by_terminal": 4,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u26f9\\U0001f3ff\\u200d\\u2640\\ufe0f"
+        }
+      ],
+      "n_errors": 10,
+      "n_total": 12,
+      "pct_success": 16.666666666666664
+    }
+  },
+  "narrow_results": {
+    "18.0.0": {
+      "failed_codepoints": [
+        {
+          "measured_by_terminal": 0,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u0600"
+        },
+        {
+          "measured_by_terminal": 0,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u0601"
+        },
+        {
+          "measured_by_terminal": 0,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u0602"
+        },
+        {
+          "measured_by_terminal": 0,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u0603"
+        },
+        {
+          "measured_by_terminal": 0,
+          "measured_by_wcwidth": 1,
+          "wchar": "\\u0604"
+        }
+      ],
+      "n_errors": 5,
+      "n_total": 12,
+      "pct_success": 58.333333333333336
+    }
+  },
+  "ri_results": {
+    "18.0.0": {
+      "failed_codepoints": [],
+      "n_errors": 0,
+      "n_total": 12,
+      "pct_success": 100.0
+    }
+  },
+  "sfz_results": {
+    "18.0.0": {
+      "failed_codepoints": [],
+      "n_errors": 0,
+      "n_total": 5,
+      "pct_success": 100.0
+    }
+  },
+  "sri_results": {
+    "18.0.0": {
+      "failed_codepoints": [
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1e6"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1e7"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1e8"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1e9"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1ea"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1eb"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1ec"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1ed"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1ee"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1ef"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1f0"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\U0001f1f1"
+        }
+      ],
+      "n_errors": 12,
+      "n_total": 12,
+      "pct_success": 0.0
+    }
+  },
+  "unicode_wide_results": {
+    "18.0.0": {
+      "failed_codepoints": [
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2630"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2631"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2632"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2633"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2634"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2635"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2636"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u2637"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u268a"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u268b"
+        },
+        {
+          "measured_by_terminal": 1,
+          "measured_by_wcwidth": 2,
+          "wchar": "\\u268c"
+        }
+      ],
+      "n_errors": 11,
+      "n_total": 12,
+      "pct_success": 8.333333333333332
+    }
+  }
+}

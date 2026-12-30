@@ -1,0 +1,1189 @@
+{
+  "runtime": {
+    "revision": "5.3",
+    "unicode": "11",
+    "renderer": "canvas",
+    "artifact": {
+      "kind": "app.asar",
+      "sha256": "7817e4c4e5c9ea9e2f1986f3bdfd3ff95498ae2653be9bf67d7db27d204c2cb9"
+    },
+    "xterm": {
+      "generation": "5.3",
+      "capabilities": {
+        "hasInput": false,
+        "hasSynchronizedOutputMode": false
+      }
+    }
+  },
+  "checksum": {
+    "reply": null
+  },
+  "widths": {
+    "ambiguous_width": 1,
+    "environment": {
+      "COLORTERM": "truecolor",
+      "TERM": "xterm-256color",
+      "TERM_PROGRAM": "Hyper",
+      "TERM_PROGRAM_VERSION": "4.0.0-canary.5"
+    },
+    "height": 24,
+    "preferred_encoding": "utf-8",
+    "python_version": "3.15.2",
+    "session_arguments": {
+      "all": false,
+      "limit_category_time": 15.0,
+      "limit_codepoints": 12,
+      "limit_errors": 0,
+      "limit_graphemes": 0,
+      "limit_graphemes_pct": 0,
+      "stream": "stdout",
+      "timeout_cps": 3.0
+    },
+    "software_name": "",
+    "software_version": "",
+    "system": "Linux",
+    "terminal_results": {},
+    "test_results": {
+      "emoji_vs15_results": {
+        "9.0.0": {
+          "failed_codepoints": [
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u231a\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u231b\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u23e9\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u23ea\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u23eb\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u23ec\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u23f0\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u23f3\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u25fd\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u25fe\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u2614\\ufe0e"
+            },
+            {
+              "measured_by_terminal": 2,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u2615\\ufe0e"
+            }
+          ],
+          "n_errors": 12,
+          "n_total": 12,
+          "pct_success": 0.0
+        }
+      },
+      "emoji_vs16_results": {
+        "9.0.0": {
+          "failed_codepoints": [
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "#\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "*\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "0\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "1\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "2\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "3\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "4\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "5\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "6\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "7\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "8\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "9\\ufe0f"
+            }
+          ],
+          "n_errors": 12,
+          "n_total": 24,
+          "pct_success": 50.0
+        }
+      },
+      "emoji_zwj_results": {
+        "18.0.0": {
+          "failed_codepoints": [
+            {
+              "measured_by_terminal": 3,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26d3\\ufe0f\\u200d\\U0001f4a5"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fb\\u200d\\u2640\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fb\\u200d\\u2642\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fc\\u200d\\u2640\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fc\\u200d\\u2642\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fd\\u200d\\u2640\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fd\\u200d\\u2642\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fe\\u200d\\u2640\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3fe\\u200d\\u2642\\ufe0f"
+            },
+            {
+              "measured_by_terminal": 4,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u26f9\\U0001f3ff\\u200d\\u2640\\ufe0f"
+            }
+          ],
+          "n_errors": 10,
+          "n_total": 12,
+          "pct_success": 16.666666666666664
+        }
+      },
+      "language_results": null,
+      "narrow_results": {
+        "18.0.0": {
+          "failed_codepoints": [
+            {
+              "measured_by_terminal": 0,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u0600"
+            },
+            {
+              "measured_by_terminal": 0,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u0601"
+            },
+            {
+              "measured_by_terminal": 0,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u0602"
+            },
+            {
+              "measured_by_terminal": 0,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u0603"
+            },
+            {
+              "measured_by_terminal": 0,
+              "measured_by_wcwidth": 1,
+              "wchar": "\\u0604"
+            }
+          ],
+          "n_errors": 5,
+          "n_total": 12,
+          "pct_success": 58.333333333333336
+        }
+      },
+      "ri_results": {
+        "18.0.0": {
+          "failed_codepoints": [],
+          "n_errors": 0,
+          "n_total": 12,
+          "pct_success": 100.0
+        }
+      },
+      "sfz_results": {
+        "18.0.0": {
+          "failed_codepoints": [],
+          "n_errors": 0,
+          "n_total": 5,
+          "pct_success": 100.0
+        }
+      },
+      "sri_results": {
+        "18.0.0": {
+          "failed_codepoints": [
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1e6"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1e7"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1e8"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1e9"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1ea"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1eb"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1ec"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1ed"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1ee"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1ef"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1f0"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\U0001f1f1"
+            }
+          ],
+          "n_errors": 12,
+          "n_total": 12,
+          "pct_success": 0.0
+        }
+      },
+      "tofu_results": {},
+      "unicode_wide_results": {
+        "18.0.0": {
+          "failed_codepoints": [
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2630"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2631"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2632"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2633"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2634"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2635"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2636"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u2637"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u268a"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u268b"
+            },
+            {
+              "measured_by_terminal": 1,
+              "measured_by_wcwidth": 2,
+              "wchar": "\\u268c"
+            }
+          ],
+          "n_errors": 11,
+          "n_total": 12,
+          "pct_success": 8.333333333333332
+        }
+      }
+    },
+    "ucs_detect_version": "2.3.13",
+    "unicode_version": "18.0.0",
+    "wcwidth_version": "0.9.6",
+    "width": 80
+  },
+  "samples": [
+    ["wide", "\u115f", 2, 2, 0],
+    ["wide", "\u2630", 2, 1, 0],
+    ["wide", "\u2631", 2, 1, 0],
+    ["wide", "\u2632", 2, 1, 0],
+    ["wide", "\u2633", 2, 1, 0],
+    ["wide", "\u2634", 2, 1, 0],
+    ["wide", "\u2635", 2, 1, 0],
+    ["wide", "\u2636", 2, 1, 0],
+    ["wide", "\u2637", 2, 1, 0],
+    ["wide", "\u268a", 2, 1, 0],
+    ["wide", "\u268b", 2, 1, 0],
+    ["wide", "\u268c", 2, 1, 0],
+    ["sri", "\ud83c\udde6", 2, 1, 0],
+    ["sri", "\ud83c\udde7", 2, 1, 0],
+    ["sri", "\ud83c\udde8", 2, 1, 0],
+    ["sri", "\ud83c\udde9", 2, 1, 0],
+    ["sri", "\ud83c\uddea", 2, 1, 0],
+    ["sri", "\ud83c\uddeb", 2, 1, 0],
+    ["sri", "\ud83c\uddec", 2, 1, 0],
+    ["sri", "\ud83c\udded", 2, 1, 0],
+    ["sri", "\ud83c\uddee", 2, 1, 0],
+    ["sri", "\ud83c\uddef", 2, 1, 0],
+    ["sri", "\ud83c\uddf0", 2, 1, 0],
+    ["sri", "\ud83c\uddf1", 2, 1, 0],
+    ["sfz", "\ud83c\udffb", 2, 2, 0],
+    ["sfz", "\ud83c\udffc", 2, 2, 0],
+    ["sfz", "\ud83c\udffd", 2, 2, 0],
+    ["sfz", "\ud83c\udffe", 2, 2, 0],
+    ["sfz", "\ud83c\udfff", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\udde8", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\udde9", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddea", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddeb", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddec", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddee", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddf1", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddf2", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddf4", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddf6", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddf7", 2, 2, 0],
+    ["ri", "\ud83c\udde6\ud83c\uddf8", 2, 2, 0],
+    ["zwj", "\u26d3\ufe0f\u200d\ud83d\udca5", 2, 3, 0],
+    ["zwj", "\u26f9\ufe0f\u200d\u2640\ufe0f", 2, 2, 0],
+    ["zwj", "\u26f9\ufe0f\u200d\u2642\ufe0f", 2, 2, 0],
+    ["zwj", "\u26f9\ud83c\udffb\u200d\u2640\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffb\u200d\u2642\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffc\u200d\u2640\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffc\u200d\u2642\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffd\u200d\u2640\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffd\u200d\u2642\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffe\u200d\u2640\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udffe\u200d\u2642\ufe0f", 2, 4, 0],
+    ["zwj", "\u26f9\ud83c\udfff\u200d\u2640\ufe0f", 2, 4, 0],
+    ["vs16", "#\ufe0f", 2, 1, 0],
+    ["vs16", "*\ufe0f", 2, 1, 0],
+    ["vs16", "0\ufe0f", 2, 1, 0],
+    ["vs16", "1\ufe0f", 2, 1, 0],
+    ["vs16", "2\ufe0f", 2, 1, 0],
+    ["vs16", "3\ufe0f", 2, 1, 0],
+    ["vs16", "4\ufe0f", 2, 1, 0],
+    ["vs16", "5\ufe0f", 2, 1, 0],
+    ["vs16", "6\ufe0f", 2, 1, 0],
+    ["vs16", "7\ufe0f", 2, 1, 0],
+    ["vs16", "8\ufe0f", 2, 1, 0],
+    ["vs16", "9\ufe0f", 2, 1, 0],
+    ["vs16n", "#", 1, 1, 0],
+    ["vs16n", "*", 1, 1, 0],
+    ["vs16n", "0", 1, 1, 0],
+    ["vs16n", "1", 1, 1, 0],
+    ["vs16n", "2", 1, 1, 0],
+    ["vs16n", "3", 1, 1, 0],
+    ["vs16n", "4", 1, 1, 0],
+    ["vs16n", "5", 1, 1, 0],
+    ["vs16n", "6", 1, 1, 0],
+    ["vs16n", "7", 1, 1, 0],
+    ["vs16n", "8", 1, 1, 0],
+    ["vs16n", "9", 1, 1, 0],
+    ["vs15", "\u231a\ufe0e", 1, 2, 0],
+    ["vs15", "\u231b\ufe0e", 1, 2, 0],
+    ["vs15", "\u23e9\ufe0e", 1, 2, 0],
+    ["vs15", "\u23ea\ufe0e", 1, 2, 0],
+    ["vs15", "\u23eb\ufe0e", 1, 2, 0],
+    ["vs15", "\u23ec\ufe0e", 1, 2, 0],
+    ["vs15", "\u23f0\ufe0e", 1, 2, 0],
+    ["vs15", "\u23f3\ufe0e", 1, 2, 0],
+    ["vs15", "\u25fd\ufe0e", 1, 2, 0],
+    ["vs15", "\u25fe\ufe0e", 1, 2, 0],
+    ["vs15", "\u2614\ufe0e", 1, 2, 0],
+    ["vs15", "\u2615\ufe0e", 1, 2, 0],
+    ["narrow", "\u00ad", 1, 1, 0],
+    ["narrow", "\u0375", 1, 1, 0],
+    ["narrow", "\u0384", 1, 1, 0],
+    ["narrow", "\u0385", 1, 1, 0],
+    ["narrow", "\u0558", 1, 1, 0],
+    ["narrow", "\u058b", 1, 1, 0],
+    ["narrow", "\u058c", 1, 1, 0],
+    ["narrow", "\u0600", 1, 0, 0],
+    ["narrow", "\u0601", 1, 0, 0],
+    ["narrow", "\u0602", 1, 0, 0],
+    ["narrow", "\u0603", 1, 0, 0],
+    ["narrow", "\u0604", 1, 0, 0]
+  ],
+  "rates": [0, 120, 960],
+  "cursor": {
+    "combining": [1, 2],
+    "zwj": [1, 5],
+    "flag": [1, 3],
+    "text": [1, 2],
+    "emoji": [1, 2],
+    "wide": [1, 3],
+    "U+0600": [1, 2],
+    "U+0601": [1, 2],
+    "U+0602": [1, 2],
+    "U+0603": [1, 2],
+    "U+0604": [1, 2],
+    "prefixed": [1, 2],
+    "isolated": [1, 2],
+    "wrap": [2, 2],
+    "double-width": [1, 3],
+    "smooth": [24, 1],
+    "origin": [4, 4],
+    "erase": [1, 5],
+    "insert": [1, 3],
+    "graphics": [1, 3]
+  },
+  "frames": [
+    {
+      "name": "start",
+      "rows": ["A>B"]
+    },
+    {
+      "name": "insert",
+      "rows": ["A  >B"]
+    },
+    {
+      "name": "graphics",
+      "rows": ["A\u2500\u2500>B"]
+    },
+    {
+      "name": "erase",
+      "rows": ["A\u2500\u2500"]
+    },
+    {
+      "name": "origin",
+      "rows": ["A\u2500\u2500", "TOP", "BOTTOM"]
+    },
+    {
+      "name": "scroll",
+      "rows": ["A\u2500\u2500", "BOTTOM", "END"]
+    },
+    {
+      "name": "wrap",
+      "rows": ["                                                                               X", "Z"]
+    },
+    {
+      "name": "double-size",
+      "rows": ["WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"]
+    },
+    {
+      "name": "double-height-top",
+      "rows": ["TOP"]
+    },
+    {
+      "name": "double-height-bottom",
+      "rows": ["TOP", "BOTTOM"]
+    },
+    {
+      "name": "attribute-combination",
+      "rows": ["V"],
+      "cells": [
+        {
+          "row": 0,
+          "column": 0,
+          "chars": "V",
+          "foreground": {
+            "mode": "rgb",
+            "color": 1122867
+          },
+          "background": {
+            "mode": "rgb",
+            "color": 526602
+          },
+          "bold": true,
+          "italic": true,
+          "underline": true,
+          "blink": false,
+          "inverse": true,
+          "strikethrough": true
+        }
+      ]
+    },
+    {
+      "name": "blink-combinations",
+      "rows": ["ABCDEFGHIJKLMNOP"],
+      "cells": [
+        {
+          "row": 0,
+          "column": 0,
+          "chars": "A",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": false,
+          "blink": false,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 1,
+          "chars": "B",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": false,
+          "blink": false,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 2,
+          "chars": "C",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": true,
+          "blink": false,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 3,
+          "chars": "D",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": true,
+          "blink": false,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 4,
+          "chars": "E",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": false,
+          "blink": true,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 5,
+          "chars": "F",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": false,
+          "blink": true,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 6,
+          "chars": "G",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": true,
+          "blink": true,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 7,
+          "chars": "H",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": true,
+          "blink": true,
+          "inverse": false,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 8,
+          "chars": "I",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": false,
+          "blink": false,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 9,
+          "chars": "J",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": false,
+          "blink": false,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 10,
+          "chars": "K",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": true,
+          "blink": false,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 11,
+          "chars": "L",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": true,
+          "blink": false,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 12,
+          "chars": "M",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": false,
+          "blink": true,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 13,
+          "chars": "N",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": false,
+          "blink": true,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 14,
+          "chars": "O",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": false,
+          "italic": false,
+          "underline": true,
+          "blink": true,
+          "inverse": true,
+          "strikethrough": false
+        },
+        {
+          "row": 0,
+          "column": 15,
+          "chars": "P",
+          "foreground": {
+            "mode": "default",
+            "color": -1
+          },
+          "background": {
+            "mode": "default",
+            "color": -1
+          },
+          "bold": true,
+          "italic": false,
+          "underline": true,
+          "blink": true,
+          "inverse": true,
+          "strikethrough": false
+        }
+      ]
+    },
+    {
+      "name": "device-string-open",
+      "rows": ["PRE"]
+    },
+    {
+      "name": "device-string-end",
+      "rows": ["PREPOST"]
+    },
+    {
+      "name": "bell-and-indicators",
+      "rows": ["LEFTRIGHT"],
+      "bells": 3
+    },
+    {
+      "name": "mode-boundaries",
+      "rows": ["\u2500END"]
+    },
+    {
+      "name": "cursor-up-default",
+      "rows": ["", "", "   Y", "  X"]
+    },
+    {
+      "name": "cursor-up-explicit",
+      "rows": ["", "   Y", "", "  X"]
+    },
+    {
+      "name": "erase-below-seed",
+      "rows": ["ABOVE", "KEEPold", "BELOW"]
+    },
+    {
+      "name": "erase-below",
+      "rows": ["ABOVE", "KEEP!"]
+    },
+    {
+      "name": "standalone-terminator",
+      "rows": ["INOUT"]
+    },
+    {
+      "name": "device-string-zero",
+      "rows": ["AB"]
+    }
+  ],
+  "screens": {
+    "combining": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "e\u0301", 1]]
+      }
+    ],
+    "zwj": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\ud83d\udc69\u200d", 2], [1, "", 0], [2, "\ud83d\udcbb", 2], [3, "", 0]]
+      }
+    ],
+    "flag": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\ud83c\uddec", 1], [1, "\ud83c\udde7", 1]]
+      }
+    ],
+    "text": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u2665\ufe0e", 1]]
+      }
+    ],
+    "emoji": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u2665\ufe0f", 1]]
+      }
+    ],
+    "wide": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u754c", 2], [1, "", 0]]
+      }
+    ],
+    "U+0600": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u0600", 0]]
+      }
+    ],
+    "U+0601": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u0601", 0]]
+      }
+    ],
+    "U+0602": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u0602", 0]]
+      }
+    ],
+    "U+0603": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u0603", 0]]
+      }
+    ],
+    "U+0604": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u0604", 0]]
+      }
+    ],
+    "prefixed": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "A\u0600", 1]]
+      }
+    ],
+    "isolated": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "A\u0600", 1]]
+      }
+    ],
+    "wrap": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [
+          [0, "X", 1],
+          [1, "X", 1],
+          [2, "X", 1],
+          [3, "X", 1],
+          [4, "X", 1],
+          [5, "X", 1],
+          [6, "X", 1],
+          [7, "X", 1],
+          [8, "X", 1],
+          [9, "X", 1],
+          [10, "X", 1],
+          [11, "X", 1],
+          [12, "X", 1],
+          [13, "X", 1],
+          [14, "X", 1],
+          [15, "X", 1],
+          [16, "X", 1],
+          [17, "X", 1],
+          [18, "X", 1],
+          [19, "X", 1],
+          [20, "X", 1],
+          [21, "X", 1],
+          [22, "X", 1],
+          [23, "X", 1],
+          [24, "X", 1],
+          [25, "X", 1],
+          [26, "X", 1],
+          [27, "X", 1],
+          [28, "X", 1],
+          [29, "X", 1],
+          [30, "X", 1],
+          [31, "X", 1],
+          [32, "X", 1],
+          [33, "X", 1],
+          [34, "X", 1],
+          [35, "X", 1],
+          [36, "X", 1],
+          [37, "X", 1],
+          [38, "X", 1],
+          [39, "X", 1],
+          [40, "X", 1],
+          [41, "X", 1],
+          [42, "X", 1],
+          [43, "X", 1],
+          [44, "X", 1],
+          [45, "X", 1],
+          [46, "X", 1],
+          [47, "X", 1],
+          [48, "X", 1],
+          [49, "X", 1],
+          [50, "X", 1],
+          [51, "X", 1],
+          [52, "X", 1],
+          [53, "X", 1],
+          [54, "X", 1],
+          [55, "X", 1],
+          [56, "X", 1],
+          [57, "X", 1],
+          [58, "X", 1],
+          [59, "X", 1],
+          [60, "X", 1],
+          [61, "X", 1],
+          [62, "X", 1],
+          [63, "X", 1],
+          [64, "X", 1],
+          [65, "X", 1],
+          [66, "X", 1],
+          [67, "X", 1],
+          [68, "X", 1],
+          [69, "X", 1],
+          [70, "X", 1],
+          [71, "X", 1],
+          [72, "X", 1],
+          [73, "X", 1],
+          [74, "X", 1],
+          [75, "X", 1],
+          [76, "X", 1],
+          [77, "X", 1],
+          [78, "X", 1],
+          [79, "X", 1]
+        ]
+      },
+      {
+        "y": 1,
+        "wrapped": true,
+        "cells": [[0, "X", 1]]
+      }
+    ],
+    "double-width": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "A", 1], [1, "B", 1]]
+      }
+    ],
+    "smooth": [],
+    "origin": [],
+    "erase": [],
+    "insert": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "a", 1], [1, "b", 1], [4, "C", 1], [5, "D", 1]]
+      }
+    ],
+    "graphics": [
+      {
+        "y": 0,
+        "wrapped": false,
+        "cells": [[0, "\u2500", 1], [1, "\u2500", 1]]
+      }
+    ]
+  }
+}

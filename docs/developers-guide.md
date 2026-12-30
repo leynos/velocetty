@@ -2154,6 +2154,53 @@ The harness in `test/replay/` uses these contracts.
   soak are manual. `soak.ts` persists each complete cycle before checking the
   elapsed time.
 
+### Live terminal capabilities
+
+The [terminal capability matrix](terminal-capability-matrix.md) describes the
+pinned Python environment in `target/width` and the expected differences across
+xterm.js revisions. The Linux workflow runs the packaged application under
+Xvfb. To repeat that check after preparing the environment, set
+`CAPABILITY_OUTPUT` to a fresh absolute scratch path and `CAPABILITY_BINARY` to
+the absolute path of the unpacked executable. Choose the installed major and
+minor revision.
+
+```bash
+export RUN_E2E=1 RUN_CAPABILITIES=1 CAPABILITY_REVISION=5.3
+bun test test/e2e/capabilities.e2e.test.ts
+```
+
+The driver in `test/replay/capabilities.ts` supplies file operations and the
+PTY wait function. The filmstrip launcher passes each run its own temporary
+home. `capability-files.ts` uses that directory to seed the profile and retain
+only the named reports and diagnostics. `capability-session.ts` checks Unicode
+11 before writing `runtime.json`, then checks VT frames, PTY screens and
+widths. A failed read stops acknowledgement at that checkpoint. The driver
+restores the original resize method before retaining available evidence.
+
+Run the generated checkpoint and width checks without Electron. Both suites use
+fixed seeds. Omit `FAST_CHECK_NUM_RUNS` for the default count.
+
+```bash
+FAST_CHECK_NUM_RUNS=1000 bun test --isolate test/unit/{checkpoint,width-samples}.property.test.ts
+```
+
+Prepare a Python 3 virtual environment in `target/width` with
+`ucs-detect==2.3.13` and `wcwidth==0.9.6`. The Linux run also needs Bash, Bun,
+Playwright, Xvfb and DejaVu Sans Mono. Each run retains the runtime, frames,
+screens, cursor replies, aggregate widths and individual samples as JSON files
+in the output directory.
+
+- `vt-frames.ts` defines `frames`. Its `writeFramesAndCapture` command paces
+  writes on the renderer clock, reads the resulting buffer and resets the
+  terminal. `verifyFrames` checks intermediate rows and cell attributes.
+- `cursor.py` issues cursor queries and waits for screen acknowledgements.
+  `pty-screens.ts` reads the checkpoint names from `cursor-5.3.json`.
+- `width-samples.py` records individual measurements from the pinned detector.
+  `width-policy.ts` compares the reports with their original fixtures.
+  `verifyCursor` uses `cursor-5.3.json`, `verifyWidths` uses `widths-5.3.json`
+  and `verifySamples` uses `width-samples.json`. Review any new discrepancies
+  against the matching earlier package before revising those fixtures.
+
 ### Synchronized update probe
 
 `test/replay/synchronized.ts` records parser checkpoints and screenshots for
