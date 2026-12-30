@@ -4,6 +4,7 @@ import type {Page} from 'playwright';
 import type {ElectronWindowEvaluationPort} from '../replay/hidpi/display-query';
 import {inspectPane, inspectWindow, observeWayland} from '../replay/hidpi/display';
 import {captureFittedGrid, persistTrial, sampleFrames} from '../replay/hidpi/measure';
+import {inspectCyclePane} from '../replay/hidpi/turnover';
 import {configuration} from '../replay/hidpi/launch';
 import {grid} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
@@ -44,6 +45,8 @@ async function readMeasurements() {
       dpr: 1,
       logical: {width: 800, height: 400},
       terminal: {x: 0, y: 0, width: 800, height: 400, top: 0, right: 800, bottom: 400, left: 0},
+      grid: {columns: 80, rows: 20},
+      domRows: 0,
       cssCell: {width: 10, height: 20},
       font: {family: 'DejaVu Sans Mono', size: 14},
       canvases: [{layer: 'xterm-text-layer', css: {width: 800, height: 400}, backing: {width: 800, height: 400}}]
@@ -83,6 +86,13 @@ test('one window query and two pane queries supply the report without a live com
   expect(buildReport({...observations, textSurface: null}).control).toBeNull();
   const area = {left: 0, right: 20, top: 0, bottom: 10};
   const report = buildReport({...observations, textSurface: {area, changed: 7, mixed: 2, bands: [0, 0, 1, 1]}});
+  expect(report.scale).toEqual({
+    expected: {width: 800, height: 400},
+    viewport: {width: 800, height: 400},
+    measuredBacking: true,
+    deviceCell: {width: 10, height: 20},
+    imageNative: null
+  });
   expect(report.control).toEqual({changed: 7, rejected: false});
   expect(() => assertControlRejected(report, 'reference')).toThrow('accepted a bitmap enlargement');
   const distinct = buildReport({...observations, textSurface: {area, changed: 7, mixed: 6, bands: [5, 5, 5, 0]}});
@@ -181,6 +191,15 @@ test('trial persistence writes observations before host capture and keeps the di
   const fonts = [
     {familyName: 'DejaVu Sans Mono', postScriptName: 'DejaVuSansMono', isCustomFont: false, glyphCount: 12}
   ];
+  for (const renderer of ['canvas', 'dom'] as const) {
+    const requested = configuration(['evidence', 'default', 'webgl'], {});
+    const observed = {...trial, pane: {...trial.pane, renderer}};
+    await expect(persistTrial({app, config: requested, ports, trial: observed, fonts})).rejects.toThrow(
+      `Expected webgl, observed ${renderer}`
+    );
+    expect(events).toEqual([]);
+    expect(saved.size).toBe(0);
+  }
   const report = await persistTrial({app, config, ports, trial, fonts});
 
   expect(config.hostCapture).toBe(false);
@@ -253,4 +272,17 @@ test('frame noise counts changed pixels in each independent sample against the f
   expect(sample.pictures).toEqual(pictures);
   expect(sample.hashes).toEqual(pictures.map((picture) => digest(picture)));
   expect(sample.deviations).toEqual([1, 2]);
+});
+
+test('a DOM pane qualifies a requested DOM cycle but rejects WebGL fallback', async () => {
+  const dom = {domRows: 20, grid: {rows: 20}, canvases: []};
+  const replies = [[{width: 800, height: 400}], {...dom, domRows: 0}, [], dom, [], dom];
+  const page = asTestDouble<Page>({evaluate: async () => replies.shift()});
+  const baseline = await inspectPane(page);
+  expect(baseline.renderer).toBe('webgl');
+  await expect(inspectCyclePane({page, renderer: 'webgl'})).rejects.toThrow('Expected webgl, observed dom');
+  const requested = configuration(['out', 'x11', 'dom'], {});
+  const pane = await inspectCyclePane({page, renderer: requested.renderer});
+  expect(pane.renderer).toBe('dom');
+  expect(replies).toEqual([]);
 });

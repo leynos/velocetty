@@ -53,6 +53,9 @@ test('a changed bitmap, renderer, zoom or parser snapshot cannot stand in for th
     deviations: [0, 0],
     frames: [digest(png), digest(png), digest(png)]
   };
+  const dom = {...reference, pane: {font, renderer: 'dom'}};
+  expect(() => verifyReference(dom, png, {...trial, renderer: 'dom'})).not.toThrow();
+  expect(() => verifyReference(dom, png, trial)).toThrow('Mismatched');
   expect(() => verifyReference(reference, png, trial)).not.toThrow();
   expect(() => verifyReference({...reference, deviations: [0, 1]}, png, trial)).toThrow();
   const stale = {...reference, frames: [digest(png), digest(png), digest(Buffer.from('other'))]};
