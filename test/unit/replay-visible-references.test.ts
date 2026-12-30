@@ -36,12 +36,13 @@ test('removing a calibrated hidden cursor never reintroduces the old image', () 
   const withoutHidden = composeBaseline(pictures.map(({id, picture}) => ({id, picture})));
   expect(withoutHidden.every((frame) => !Object.hasOwn(frame, 'hiddenCursorPicture'))).toBe(true);
   const [first] = original;
-  const sample = (picture: string) => [{id: first.id, signature: {...first.signature, picture}}];
+  // Vary only the alternate-screen picture. Every control needs a complete trace.
+  const sample = (picture: string) => [{id: first.id, signature: {...first.signature, picture}}, ...baseline.slice(1)];
   const scoped = pictures[0].hiddenCursorPicture;
   const legacy = first.hiddenCursorPicture;
   if (!scoped || !legacy) throw new Error('Missing cursor control');
   verify(sample(scoped), baseline);
   expect(() => verify(sample(scoped), withoutHidden)).toThrow('mismatch');
   expect(() => verify(sample(legacy), baseline)).toThrow('mismatch');
-  expect(() => verify([first], baseline)).toThrow('mismatch');
+  expect(() => verify(sample(first.signature.picture), baseline)).toThrow('mismatch');
 });
