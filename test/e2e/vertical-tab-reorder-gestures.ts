@@ -10,7 +10,7 @@ export const terminalOrder = (page: Page) =>
     .locator(`${railSelector} [data-terminal-tab-uid]`)
     .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-terminal-tab-uid')));
 
-export const drag = async (page: Page, sourceUid: string, targetUid: string, edge: 'top' | 'bottom') => {
+export const beginDrag = async (page: Page, sourceUid: string, targetUid: string, edge: 'top' | 'bottom') => {
   const source = page.locator(`${railSelector} [data-terminal-tab-uid="${sourceUid}"] button`).first();
   const target = page.locator(`${railSelector} [data-terminal-tab-uid="${targetUid}"]`);
   const sourceBox = await source.boundingBox();
@@ -23,6 +23,11 @@ export const drag = async (page: Page, sourceUid: string, targetUid: string, edg
   });
   expect(await source.locator('..').getAttribute('data-rail-dragging')).toBe('');
   expect(await target.getAttribute('data-rail-drop')).toBe(edge === 'top' ? 'before' : 'after');
+};
+
+export const drag = async (...args: Parameters<typeof beginDrag>) => {
+  await beginDrag(...args);
+  const [page] = args;
   await page.screenshot({path: path.join('dist', 'tmp', `${process.platform}_vertical_tab_drag.png`)});
   await page.mouse.up();
 };

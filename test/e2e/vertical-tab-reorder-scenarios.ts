@@ -1,15 +1,16 @@
 /** @file Packaged scenarios for stable root order and overflow cancellation. */
 import path from 'node:path';
 import {expect} from 'bun:test';
-import type {Page} from 'playwright';
-import {cancelOutside, drag, railSelector, terminalOrder} from './vertical-tab-reorder-gestures';
+import type {ElectronApplication, Page} from 'playwright';
+import {observeSplit, railConfig, verifyDragRegions} from './vertical-tab-reorder-probes';
+import {beginDrag, cancelOutside, drag, railSelector, terminalOrder} from './vertical-tab-reorder-gestures';
 
 const isMac = process.platform === 'darwin';
 const newTabShortcut = isMac ? 'Meta+T' : 'Control+Shift+T';
 const splitShortcut = isMac ? 'Meta+D' : 'Control+Shift+D';
 const settingsShortcut = isMac ? 'Meta+,' : 'Control+,';
 
-export const exerciseReorder = async (page: Page) => {
+const createTabs = async (page: Page) => {
   const rail = page.locator(railSelector);
   await rail.waitFor({state: 'visible'});
   await page.keyboard.press(newTabShortcut);
@@ -25,21 +26,87 @@ export const exerciseReorder = async (page: Page) => {
   await rail.locator(`[data-terminal-tab-uid="${b}"] button`).first().click();
   await page.keyboard.press(splitShortcut);
   await page.locator('.xterm').nth(3).waitFor({state: 'attached'});
-  await rail.locator(`[data-terminal-tab-uid="${c}"] button`).first().click();
-  await page.keyboard.press(settingsShortcut);
-  expect(await rail.locator('li').count()).toBe(4);
-  await rail.locator(`[data-terminal-tab-uid="${c}"] button`).first().click();
+  return {rail, a, b, c};
+};
 
-  const terminals = await page.evaluateHandle(() => [...document.querySelectorAll('.xterm')]);
+type Roots = Awaited<ReturnType<typeof createTabs>>;
+
+const selectShortcut = async (page: Page, shortcut: string, uid: string) => {
+  // Exercise rail navigation independently of the shell's terminal key handling.
+  await page.locator(`${railSelector} [aria-current="page"]`).focus();
+  await page.keyboard.press(shortcut);
+  await page.locator(`${railSelector} [data-rail-select-uid="${uid}"][aria-current="page"]`).waitFor({timeout: 5000});
+};
+
+const verifyNavigation = async (page: Page, {a, b, c}: Roots) => {
+  const prefix = isMac ? 'Meta' : 'Control';
+  await selectShortcut(page, `${prefix}+1`, c);
+  await selectShortcut(page, 'Control+Tab', a);
+  await selectShortcut(page, 'Control+Shift+Tab', c);
+  await selectShortcut(page, `${prefix}+2`, a);
+  await selectShortcut(page, `${prefix}+3`, b);
+};
+
+const verifySettings = async (page: Page, {a, b, c}: Roots) => {
+  const rail = page.locator(railSelector);
+  await page.keyboard.press(settingsShortcut);
+  const settings = rail.locator('li').last();
+  await settings.getByRole('button', {name: 'Close Settings'}).waitFor();
+  await drag(page, c, b, 'bottom');
+  expect(await terminalOrder(page)).toEqual([a, b, c]);
+  expect(await settings.getAttribute('data-terminal-tab-uid')).toBeNull();
+  expect(await settings.locator('[aria-current="page"]').count()).toBe(1);
   await drag(page, c, a, 'top');
   expect(await terminalOrder(page)).toEqual([c, a, b]);
-  expect(await rail.locator('li').last().getAttribute('data-terminal-tab-uid')).toBeNull();
-  expect(await rail.locator('[aria-current="page"]').getAttribute('data-rail-select-uid')).toBe(c);
-  expect(await page.locator('.xterm').count()).toBe(4);
-  expect(await terminals.evaluate((nodes) => nodes.length === 4 && nodes.every((node) => node.isConnected))).toBe(true);
-  await terminals.dispose();
+  expect(await settings.locator('[aria-current="page"]').count()).toBe(1);
+};
+
+const verifyHorizontal = async (page: Page, configPath: string, order: string[]) => {
+  await Bun.write(configPath, railConfig(false));
+  await page.locator(railSelector).waitFor({state: 'detached', timeout: 10_000});
+  const horizontal = page.locator('header nav [data-observed-root]');
+  await horizontal.first().waitFor();
+  expect(await horizontal.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-observed-root')))).toEqual(
+    order
+  );
+  await Bun.write(configPath, railConfig(true));
+  await page.locator(railSelector).waitFor({timeout: 10_000});
+  expect(await terminalOrder(page)).toEqual(order);
+};
+
+const verifyRemovedTarget = async (page: Page, {a, b, c}: Roots) => {
+  await beginDrag(page, c, a, 'top');
+  const target = page.locator(`${railSelector} [data-terminal-tab-uid="${a}"]`);
+  // Close through the row's own button without releasing the captured pointer.
+  await target
+    .locator('button')
+    .last()
+    .evaluate((button) => {
+      if (button instanceof HTMLButtonElement) button.click();
+    });
+  await target.waitFor({state: 'detached', timeout: 5000});
+  await page.locator('[data-rail-dragging], [data-rail-drop]').waitFor({state: 'detached', timeout: 5000});
+  await page.mouse.up();
+  expect(await terminalOrder(page)).toEqual([b, c]);
+};
+
+export const exerciseReorder = async (app: ElectronApplication, page: Page, configPath: string) => {
+  const roots = await createTabs(page);
+  const {rail, a, b, c} = roots;
+  await verifyDragRegions(page);
+  const checkSplit = await observeSplit(app, page);
+  // Reflow can move the seeded marker out of scrollback without losing it.
+  await page.setViewportSize({width: 700, height: 550});
+  expect(await rail.locator('button[title="Duplicate"]').count()).toBe(3);
+  await drag(page, c, a, 'top');
+  expect(await terminalOrder(page)).toEqual([c, a, b]);
+  expect(await rail.locator('[aria-current="page"]').getAttribute('data-rail-select-uid')).toBe(b);
+  await checkSplit();
   await cancelOutside(page, c);
   expect(await terminalOrder(page)).toEqual([c, a, b]);
+  await verifyNavigation(page, roots);
+  await verifySettings(page, roots);
+  await verifyHorizontal(page, configPath, [c, a, b]);
 
   const moved = rail.locator(`[data-terminal-tab-uid="${c}"] button`).first();
   await moved.focus();
@@ -53,6 +120,9 @@ export const exerciseReorder = async (page: Page) => {
   expect(await terminalOrder(page)).toEqual([a, b, c]);
   expect(await rail.locator('li').last().getAttribute('data-terminal-tab-uid')).toBeNull();
   await page.screenshot({path: path.join('dist', 'tmp', `${process.platform}_vertical_tab_reorder.png`)});
+  await verifyRemovedTarget(page, roots);
+  await page.keyboard.press(newTabShortcut);
+  await rail.locator('[data-terminal-tab-uid]').nth(2).waitFor({timeout: 10_000});
   await exerciseOverflowCancellation(page);
 };
 
