@@ -22,12 +22,12 @@ precedence.
 ## Check an existing installation
 
 Run `command -v hyper` and `readlink /usr/bin/hyper` after installation. If the
-first command names an older local copy, invoke `/usr/bin/hyper` directly until
-you have checked which application owns the older command. Keep any local
-override you still use.
+first command names an older local copy, invoke `/usr/bin/hyper` directly and
+check which application owns the older command. Keep any local overrides still
+in use.
 
 ## Remove the package
 
 On Debian and Ubuntu, run `sudo apt remove hyper`. On Fedora and Rocky Linux,
 run `sudo dnf remove hyper`. The package manager removes the application and
-its system link. Local overrides remain under your control.
+its system link. Local overrides remain in place.
