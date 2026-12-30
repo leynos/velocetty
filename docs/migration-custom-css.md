@@ -5,9 +5,9 @@ per-profile `css` or CSS added by a plug-in through `decorateConfig`. Remove
 the retired rules named in the warning and check the affected views. See
 [Custom CSS](users-guide.md#custom-css) for how warnings work.
 
-Velocetty supports `#hyper`, `.fullScreen`, `.term_fit`, `.term_term`,
-`.term_active` and `.term_wrapper`. The `.xterm*` classes belong to xterm.js.
-Avoid generated names, which can change between builds.
+Within the `#hyper` scope, Velocetty supports `.fullScreen`, `.term_fit`,
+`.term_term`, `.term_active` and `.term_wrapper`. The `.xterm*` classes belong
+to xterm.js. Avoid generated names, which can change between builds.
 
 | Retired group   | Migration                                                         |
 | --------------- | ----------------------------------------------------------------- |
@@ -17,7 +17,7 @@ Avoid generated names, which can change between builds.
 | Split pane      | No layout or divider hook. Style terminal contents only.          |
 | Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
 | Notification    | No supported replacement.                                         |
-| Application     | Scope application rules to `#hyper`.                              |
+| Application     | Use `&` for the root. Writing `#hyper` repeats the scope.         |
 
 ## All retired class names
 

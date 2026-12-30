@@ -7,7 +7,6 @@ import {createRemoteCssBinding, registerPluginCssReader, PluginCssPendingError} 
 import {
   createPluginCssLifecycle,
   initializePluginCssBeforeFirstWindow,
-  inspectingWindowFactory,
   type InspectionRecord
 } from '../../app/plugin-css-lifecycle';
 import {reportPluginCss} from '../../lib/utils/plugin-css-warnings';
@@ -26,37 +25,36 @@ const incompletePluginCssPorts: PluginCssPorts = {getModules: () => []};
 test('the app factory stays bound while onApp and CSS inspection precede the first window', () => {
   const calls: string[] = [];
   let pluginCss = '.tab_tab{}';
-  let inspectedCss: string | undefined;
-  let firstWindowCss: string | undefined;
-  const createWindow = () => {
-    calls.push('first window');
-    firstWindowCss = pluginCss;
+  const createWindow = () => calls.push('first window: ' + pluginCss);
+  let bound = createWindow;
+  const app = {
+    get createWindow() {
+      return bound;
+    },
+    set createWindow(factory: typeof createWindow) {
+      calls.push(factory === createWindow ? 'bind normal factory' : 'bind app.createWindow');
+      bound = factory;
+    }
   };
-  let appCreateWindow: typeof createWindow | undefined;
   let lifecycleCreateWindow: typeof createWindow | undefined;
 
   initializePluginCssBeforeFirstWindow({
-    bindInspectingWindowFactory: () => {
-      calls.push('bind app.createWindow');
-      appCreateWindow = createWindow;
-    },
+    app,
+    createWindow,
+    inspectPluginCss: () => calls.push('unexpected early inspection'),
     registerWindowLifecycle: () => {
       calls.push('register window lifecycle');
       lifecycleCreateWindow = createWindow;
     },
     onApp: () => {
-      expect(appCreateWindow).toBe(createWindow);
+      expect(app.createWindow).not.toBe(createWindow);
       expect(lifecycleCreateWindow).toBe(createWindow);
       calls.push('onApp');
       pluginCss = '';
     },
     makeMenu: () => calls.push('make menu'),
     subscribeToPluginChanges: () => calls.push('subscribe to plug-in changes'),
-    bindWindowFactory: () => calls.push('bind normal factory'),
-    startCssInspection: () => {
-      calls.push('inspect CSS');
-      inspectedCss = pluginCss;
-    },
+    startCssInspection: () => calls.push('inspect CSS: ' + pluginCss),
     subscribeToConfigChanges: () => calls.push('subscribe to config changes'),
     createInitialWindow: createWindow
   });
@@ -67,49 +65,36 @@ test('the app factory stays bound while onApp and CSS inspection precede the fir
     'onApp',
     'make menu',
     'subscribe to plug-in changes',
-    'inspect CSS',
+    'inspect CSS: ',
     'bind normal factory',
     'subscribe to config changes',
-    'first window'
+    'first window: '
   ]);
-  expect(inspectedCss).toBe('');
-  expect(firstWindowCss).toBe(inspectedCss);
-  expect(appCreateWindow).toBe(createWindow);
+  expect(app.createWindow).toBe(createWindow);
   expect(lifecycleCreateWindow).toBe(createWindow);
 });
 
 test('onApp can create a window before removing its retired rule', () => {
   let css = '.tab_tab{}';
-  let open = () => {
-    seen.push('unbound');
-  };
   const seen: string[] = [];
+  const createWindow = (label: string) => seen.push(label + ' ' + css);
+  const app = {createWindow};
   initializePluginCssBeforeFirstWindow({
-    bindInspectingWindowFactory: () => {
-      open = inspectingWindowFactory(
-        () => seen.push('inspection ' + css),
-        () => {
-          seen.push('window ' + css);
-        }
-      );
-    },
+    app,
+    createWindow,
+    inspectPluginCss: () => seen.push('inspection ' + css),
     registerWindowLifecycle: () => {},
     onApp: () => {
-      open();
+      expect(app.createWindow('early')).toBe(2);
       css = '';
     },
     makeMenu: () => {},
     subscribeToPluginChanges: () => {},
-    bindWindowFactory: () => {
-      open = () => {
-        seen.push('window ' + css);
-      };
-    },
     startCssInspection: () => seen.push('start ' + css),
     subscribeToConfigChanges: () => {},
-    createInitialWindow: () => open()
+    createInitialWindow: () => app.createWindow('initial')
   });
-  expect(seen).toEqual(['inspection .tab_tab{}', 'window .tab_tab{}', 'start ', 'window ']);
+  expect(seen).toEqual(['inspection .tab_tab{}', 'early .tab_tab{}', 'start ', 'initial ']);
 });
 
 test('remote and IPC share the injected reader while another process stays pending', () => {
