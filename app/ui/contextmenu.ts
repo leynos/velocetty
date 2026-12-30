@@ -6,6 +6,7 @@ import {getProfiles} from '../config';
 import editMenu from '../menus/menus/edit';
 import shellMenu from '../menus/menus/shell';
 import {getDecoratedKeymaps} from '../plugins';
+import {bindSelectionCopy} from './selection-copy';
 
 const separator: MenuItemConstructorOptions = {type: 'separator'};
 
@@ -28,14 +29,18 @@ const filterCutCopy = (selection: string, menuItem: MenuItemConstructorOptions) 
   return menuItem;
 };
 
-const contextMenuTemplate = (selection: string, execCommand: CommandDispatcher) => {
+const contextMenuTemplate = (selection: string, execCommand: CommandDispatcher, writeText: (text: string) => void) => {
   const commandKeys = getCommandKeys(getDecoratedKeymaps());
   const _shell = shellMenu(
     commandKeys,
     execCommand,
     getProfiles().map((p) => p.name)
   ).submenu;
-  const _edit = editMenu(commandKeys, execCommand).submenu.filter(filterCutCopy.bind(null, selection));
+  const _edit = bindSelectionCopy(
+    editMenu(commandKeys, execCommand).submenu.filter(filterCutCopy.bind(null, selection)),
+    selection,
+    writeText
+  );
   return [..._edit, separator, ..._shell].filter((menuItem) => !Object.hasOwn(menuItem, 'enabled') || menuItem.enabled);
 };
 

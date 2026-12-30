@@ -614,6 +614,7 @@ export default class Term extends React.PureComponent<
 
   onMouseUp = (e: React.MouseEvent) => {
     if (this.props.quickEdit && e.button === 2) {
+      if (e.shiftKey) return;
       if (this.term.hasSelection()) {
         void this.copySelectionToClipboard();
         this.term.clearSelection();

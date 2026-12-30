@@ -1,5 +1,6 @@
 /** @file Model and reducer tests for root-tab reordering by stable UID. */
 import {beforeAll, expect, test} from 'bun:test';
+import {isString} from '@shared/types/guards';
 import {applyMiddleware, legacy_createStore as createStore} from 'redux';
 import {thunk} from 'redux-thunk';
 
@@ -115,6 +116,124 @@ test('moving C before A changes every navigation order but preserves B split sta
   expect(store.getState()).toBe(after);
 });
 
+test('Send to numbers live tabs, skips Settings and follows the chosen ID across reordering', async () => {
+  const {paneMenu} = await import('../../lib/utils/pane-transfer');
+  const {movePane} = await import('../../lib/actions/term-groups');
+  const store = makeStore();
+  for (const uid of ['a', 'b', 'c']) add(store, uid);
+  const [source, target, third] = terminalUids(store.getState());
+  store.dispatch(openSettingsTab({keepThroughInitialSession: false}));
+  const menu = paneMenu(store.getState(), 'a', 'selected');
+  if (isString(menu)) throw new Error('Expected a pane menu');
+  expect(menu.destinations.map(({number, target}) => [number, target])).toEqual([
+    [2, target],
+    [3, third]
+  ]);
+  store.dispatch({
+    type: TERM_GROUP_REORDER,
+    sourceUid: asTermGroupId(third),
+    targetUid: asTermGroupId(source),
+    position: 'before'
+  });
+  const sessions = store.getState().sessions.sessions;
+  store.dispatch(movePane({uid: 'a', source, target}));
+  const state = store.getState();
+  expect(terminalUids(state)).toEqual([third, target]);
+  expect(state.sessions.sessions).toBe(sessions);
+  expect(state.sessions.activeUid).toBe('a');
+  expect(state.termGroups.activeRootGroup).toBe(target);
+  const group = state.termGroups.termGroups[target];
+  expect(group?.children.asMutable().map((key) => state.termGroups.termGroups[key]?.sessionUid)).toEqual(['b', 'a']);
+});
+
+test('moving the clicked pane collapses the source in place and preserves a split destination', async () => {
+  const {movePane} = await import('../../lib/actions/term-groups');
+  const store = makeStore();
+  add(store, 'a');
+  add(store, 'b');
+  add(store, 'b2', 'b');
+  add(store, 'a2', 'a');
+  const [source, target] = terminalUids(store.getState());
+  const move = {uid: 'a2', source, target};
+  store.dispatch(movePane(move));
+  const state = store.getState();
+  expect(terminalUids(state)).toEqual([source, target]);
+  expect(state.termGroups.termGroups[source]?.sessionUid).toBe('a');
+  expect(state.termGroups.activeSessions.asMutable()).toEqual({[source]: 'a', [target]: 'a2'});
+  expect(
+    state.termGroups.termGroups[target]?.children.asMutable().map((id) => state.termGroups.termGroups[id]?.sessionUid)
+  ).toEqual(['b', 'b2', 'a2']);
+  for (const stale of [
+    move,
+    {...move, uid: 'a', target: 'closed'},
+    {...move, uid: 'a', target: source},
+    {...move, uid: 'closed'}
+  ]) {
+    store.dispatch(movePane(stale));
+    expect(store.getState()).toBe(state);
+  }
+});
+
+test('moving a sibling of a nested split keeps every remaining parent link valid', async () => {
+  const {movePane} = await import('../../lib/actions/term-groups');
+  const store = makeStore();
+  add(store, 'a');
+  add(store, 'b', 'a');
+  store.dispatch(
+    addSession({
+      uid: asSessionId('nested'),
+      shell: '/bin/bash',
+      pid: 3,
+      profile: asProfileId('default'),
+      splitDirection: 'HORIZONTAL',
+      activeUid: asSessionId('a')
+    })
+  );
+  add(store, 'target');
+  const [source, target] = terminalUids(store.getState());
+  store.dispatch(movePane({uid: 'b', source, target}));
+  const state = store.getState();
+  const {termGroups: groups, activeSessions} = state.termGroups;
+  expect(terminalUids(state)).toEqual([source, target]);
+  const destination = requiredGroup(groups, target).children.asMutable();
+  expect(destination.map((id) => requiredGroup(groups, id).sessionUid)).toEqual(['target', 'b']);
+  expect(activeSessions[target]).toBe('b');
+  expect(groups[source]?.direction).toBe('HORIZONTAL');
+  expect(activeSessions[source]).toBe('nested');
+  expect(groups[source]?.children.length).toBe(2);
+  for (const child of groups[source]?.children ?? []) expect(groups[child]?.parentUid).toBe(source);
+});
+
+function requiredGroup(groups: HyperState['termGroups']['termGroups'], uid: string) {
+  const group = groups[uid];
+  if (!group) throw new Error('Missing pane group ' + uid);
+  return group;
+}
+
+test('moving the middle pane shares its width across both surviving siblings', async () => {
+  const {movePane, resizeTermGroup} = await import('../../lib/actions/term-groups');
+  const store = makeStore();
+  add(store, 'a');
+  add(store, 'b', 'a');
+  add(store, 'c', 'b');
+  add(store, 'destination');
+  const [source, target] = terminalUids(store.getState());
+  store.dispatch(resizeTermGroup(source, [0.25, 0.25, 0.5]));
+  store.dispatch(setActiveSession('b'));
+  store.dispatch(movePane({uid: 'b', source, target}));
+
+  const {termGroups: groups, activeSessions} = store.getState().termGroups;
+  const children = requiredGroup(groups, source).children.asMutable();
+  expect(children.map((id) => groups[id]?.sessionUid)).toEqual(['a', 'c']);
+  for (const child of children) expect(groups[child]?.parentUid).toBe(source);
+  expect(requiredGroup(groups, source).sizes?.asMutable()).toEqual([0.375, 0.625]);
+  expect(activeSessions.asMutable()).toEqual({[source]: 'a', [target]: 'b'});
+  expect(
+    requiredGroup(groups, target)
+      .children.asMutable()
+      .map((id) => groups[id]?.sessionUid)
+  ).toEqual(['destination', 'b']);
+});
 for (const active of ['c-split', 'a']) {
   test(`promoting the last pane retains the moved root position with ${active} active`, () => {
     const store = makeStore();

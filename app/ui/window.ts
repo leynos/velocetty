@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {URL, fileURLToPath} from 'node:url';
 
-import {app, BrowserWindow, shell, Menu} from 'electron';
+import {app, BrowserWindow, clipboard, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
 import {enable as remoteEnable} from '@electron/remote/main';
@@ -35,6 +35,7 @@ import {
 } from '../utils/session-working-directory';
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
+import {readPaneMenu} from './pane-menu';
 import contextMenuTemplate from './contextmenu';
 
 class InvalidSessionExtraOptionsError extends Error {
@@ -366,8 +367,12 @@ export function newWindow(
   rpc.on('open external', ({url}) => {
     void shell.openExternal(url);
   });
-  rpc.on('open context menu', (selection) => {
-    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
+  rpc.on('open context menu', (request) => {
+    const {selection, sendTo} = readPaneMenu(request, (move) => rpc.emit('move pane', move));
+    Menu.buildFromTemplate([
+      ...sendTo,
+      ...contextMenuTemplate(selection, execCommand, (text) => clipboard.writeText(text))
+    ]).popup({window});
   });
   rpc.on('open hamburger menu', ({x, y}) => {
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
