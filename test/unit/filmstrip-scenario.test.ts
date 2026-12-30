@@ -1,11 +1,14 @@
 /** @file Exercise the production scenario against an in-memory terminal and clock. */
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {expect, test} from 'bun:test';
 import {z} from 'zod';
 import type {ElectronApplication, Page} from 'playwright';
 import {liveContexts} from '../replay/contexts';
 import {verifyPair} from '../replay/filmstrip';
 import {detectRenderer} from '../replay/filmstrip-queries';
-import {artifactPathFor, createBuildIdentityReader} from '../replay/filmstrip-build-identity';
+import {artifactPathFor, createBuildIdentityReader, digestArtifact} from '../replay/filmstrip-build-identity';
 import {
   filmstripLaunch,
   parseProbeArguments,
@@ -55,7 +58,11 @@ function scenario(hashes = 'XBBACPBBAAABB') {
   return {ports, events, writes};
 }
 
-function launchPorts(capabilities: RuntimeCapabilities, detectedRenderer: 'webgl' | 'canvas' | 'dom') {
+function launchPorts(
+  capabilities: RuntimeCapabilities,
+  detectedRenderer: 'webgl' | 'canvas' | 'dom',
+  location?: {appPath: string; packaged: boolean}
+) {
   const events: string[] = [];
   const page = z
     .custom<Page>(() => true)
@@ -73,7 +80,7 @@ function launchPorts(capabilities: RuntimeCapabilities, detectedRenderer: 'webgl
     .parse({
       evaluate: async () => {
         events.push('app:location');
-        return {appPath: '/fake/app', packaged: false};
+        return location ?? {appPath: '/fake/app', packaged: false};
       },
       firstWindow: async () => {
         events.push('app:first-window');
@@ -127,7 +134,7 @@ function launchPorts(capabilities: RuntimeCapabilities, detectedRenderer: 'webgl
       return detectedRenderer;
     }
   };
-  return {events, ports};
+  return {events, ports, app, page};
 }
 
 for (const mode of ['initial', 'resize', 'restored'] as const) {
@@ -305,5 +312,33 @@ test('detectRenderer and liveContexts inspect the active pane without mutating i
     if (previous) Object.defineProperty(globalThis, 'WebGL2RenderingContext', previous);
     else Reflect.deleteProperty(globalThis, 'WebGL2RenderingContext');
     cleanup();
+  }
+});
+
+test('the identity reader hashes the running archive and enforces the declared packaging state', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'filmstrip-'));
+  try {
+    const appPath = path.join(directory, 'app.asar');
+    await writeFile(appPath, 'abc');
+    const capabilities = {hasInput: true, hasSynchronizedOutputMode: true};
+    const {app, page} = launchPorts(capabilities, 'dom', {appPath, packaged: true});
+    const read = createBuildIdentityReader(digestArtifact);
+    const request = {app, page, expectedGeneration: '6.0' as const};
+    expect(await read({...request, entry: 'packaged'})).toEqual({
+      packaged: true,
+      artifact: {
+        kind: 'app.asar',
+        path: appPath,
+        sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+      },
+      xterm: {generation: '6.0', capabilities}
+    });
+    await expect(read({...request, entry: 'dev'})).rejects.toThrow('Expected packaged=false, running packaged=true');
+    const dev = launchPorts(capabilities, 'dom');
+    await expect(read({...request, app: dev.app, entry: 'packaged'})).rejects.toThrow(
+      'Expected packaged=true, running packaged=false'
+    );
+  } finally {
+    await rm(directory, {recursive: true, force: true});
   }
 });
