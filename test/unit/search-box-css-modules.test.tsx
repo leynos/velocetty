@@ -17,8 +17,7 @@
  * - Translation hook: `lib/hooks/use-translation.ts`
  */
 import React, {act} from 'react';
-import {flushSync} from 'react-dom';
-import {createRoot} from 'react-dom/client';
+import type {Root} from 'react-dom/client';
 
 import {expect, test} from 'bun:test';
 
@@ -95,52 +94,77 @@ const makeProps = (overrides: Partial<SearchBoxProps> = {}): SearchBoxProps => (
   ...overrides
 });
 
-const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
+const renderSearchBox = async (
+  overrides: Partial<SearchBoxProps> = {},
+  {load = loadSearchBoxComponent, unmount = (root: Root) => root.unmount()} = {}
+) => {
   const cleanup = await setupHappyDom();
-  const SearchBoxComponent = await loadSearchBoxComponent();
-  // Both are bound before the `try` so the catch block and the returned
-  // teardown see a definite root. Declaring them nullable only invited the
-  // compiler to widen the reads inside the async callbacks back to `null`.
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
+  let container: HTMLDivElement | undefined;
+  let root: Root | undefined;
+
+  const teardown = async () => {
+    try {
+      const rootToUnmount = root;
+      if (rootToUnmount) {
+        await act(async () => {
+          unmount(rootToUnmount);
+          await waitFor(0);
+        });
+      }
+    } finally {
+      try {
+        container?.remove();
+      } finally {
+        cleanup();
+      }
+    }
+  };
 
   try {
+    const SearchBoxComponent = await load();
+    container = document.createElement('div');
+    document.body.append(container);
+    // React determines input-event support on its first DOM import.
+    const {createRoot} = await import('react-dom/client');
+    root = createRoot(container);
+    const rootToRender = root;
     await act(async () => {
-      flushSync(() => {
-        root.render(React.createElement(SearchBoxComponent, makeProps(overrides)));
-      });
+      rootToRender.render(React.createElement(SearchBoxComponent, makeProps(overrides)));
       await waitFor(0);
     });
+    return {container, teardown};
   } catch (error) {
-    // Ensure cleanup on setup failure to prevent global DOM state leakage
     try {
-      // Explicitly swallow errors from unmount - cleanup continues regardless
-      await act(async () => {
-        root.unmount();
-        await waitFor(0);
-      });
-    } catch {
-      // Swallow unmount errors to ensure cleanup proceeds
-    } finally {
-      container.remove();
-      cleanup();
+      await teardown();
+    } catch (teardownError) {
+      throw new AggregateError([error, teardownError], 'SearchBox setup and teardown failed');
     }
     throw error;
   }
-
-  const teardown = async () => {
-    // Explicitly swallow errors from unmount - cleanup continues regardless.
-    await act(async () => {
-      root.unmount();
-      await waitFor(0);
-    });
-    container.remove();
-    cleanup();
-  };
-
-  return {container, teardown};
 };
+
+test.serial('SearchBox restores the previous document after import failure', async () => {
+  const previous = globalThis.document;
+  const failure = new Error('component import failed');
+  const load = async (): Promise<never> => {
+    throw failure;
+  };
+  await expect(renderSearchBox({}, {load})).rejects.toThrow('component import failed');
+  expect(globalThis.document).toBe(previous);
+});
+
+test.serial('SearchBox removes its container and restores the document after unmount failure', async () => {
+  const previous = globalThis.document;
+  const failure = new Error('unmount failed');
+  const unmount = (root: Root) => {
+    root.unmount();
+    throw failure;
+  };
+  const {container, teardown} = await renderSearchBox({}, {unmount});
+  await expect(teardown()).rejects.toThrow('unmount failed');
+  expect(container.parentNode).toBeNull();
+  expect(globalThis.document).toBe(previous);
+});
 
 // ---------------------------------------------------------------------------
 // SearchResultsCount
@@ -197,10 +221,6 @@ for (const [prop, expectedTitle] of searchNavigationLabelCases) {
 // SearchNavigation – button callbacks
 // ---------------------------------------------------------------------------
 
-// Separate test cases for navigation callbacks with search term propagation
-// The prev/next cases are marked as failing because Happy DOM does not reliably
-// propagate React synthetic event values. When the environment is upgraded to
-// support proper event propagation, remove the .failing() modifier.
 type SearchNavigationCallback = 'prev' | 'next';
 
 /** Callback result the navigation assertions read after the component fires. */
@@ -212,7 +232,7 @@ const navTermCallbackCases: Array<[SearchNavigationCallback, Exclude<SearchNavig
 ];
 
 for (const [callbackProp, labelProp, buttonTitle] of navTermCallbackCases) {
-  test.serial.failing(`SearchNavigation invokes the ${callbackProp} callback with the search term`, async () => {
+  test.serial(`SearchNavigation invokes the ${callbackProp} callback with the search term`, async () => {
     const searchTerm = 'test-query';
     let called = false;
     // Held on an object rather than in a `let`: the callback is only invoked
@@ -241,29 +261,23 @@ for (const [callbackProp, labelProp, buttonTitle] of navTermCallbackCases) {
     const {container, teardown} = await renderSearchBox(overrides);
 
     try {
-      const input = container.querySelector<HTMLInputElement>('input[type="text"]');
-      expect(input).toBeTruthy();
-      if (!input) throw new Error('Input element not found');
+      const input = await pollForElement<HTMLInputElement>(container, 'input[type="text"]');
 
       await act(async () => {
-        input.value = searchTerm;
-        const inputEvent = new Event('input', {bubbles: true});
-        Object.defineProperty(inputEvent, 'target', {
-          get: () => input,
-          enumerable: true
-        });
-        Object.defineProperty(inputEvent, 'currentTarget', {
-          get: () => input,
-          enumerable: true
-        });
-        input.dispatchEvent(inputEvent);
+        // Simulate an edit by the browser without updating React's value tracker.
+        const prototype = globalThis.window.HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+        if (!setter) throw new Error('Missing native input value setter');
+        setter.call(input, searchTerm);
+        input.dispatchEvent(new globalThis.window.Event('input', {bubbles: true}));
+        // React initialized before a document exists detects text edits on keyup.
+        input.dispatchEvent(new globalThis.window.KeyboardEvent('keyup', {key: 'y', bubbles: true}));
         await waitFor(0);
       });
 
-      const button = container.querySelector<HTMLButtonElement>(`button[title="${buttonTitle}"]`);
-      expect(button).toBeTruthy();
+      const button = await pollForElement<HTMLButtonElement>(container, `button[title="${buttonTitle}"]`);
       await act(async () => {
-        button?.dispatchEvent(new globalThis.window.MouseEvent('click', {bubbles: true}));
+        button.dispatchEvent(new globalThis.window.MouseEvent('click', {bubbles: true}));
         await waitFor(0);
       });
 
