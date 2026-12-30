@@ -20,14 +20,15 @@ async function fitWindow(app: ElectronApplication, page: Page, height: number) {
   }
 }
 
-type Scenario = 'linear' | 'rectangle' | 'wrapped';
+type Scenario = 'linear' | 'rectangle' | 'wrapped' | 'hard break';
 
 async function selectBeforeFit(term: Terminal, scenario: Scenario) {
   term.reset();
   const content = scenario === 'wrapped' ? 'A'.repeat(term.cols) + 'B' : 'ABC\r\nDEFGH';
   await new Promise<void>((resolve) => term.write(content, resolve));
   // ABC and DEF can also be copied by selecting a three-column rectangle.
-  if (scenario !== 'wrapped') term.select(0, 0, scenario === 'rectangle' ? term.cols + 3 : 3);
+  if (scenario === 'linear') term.select(0, 0, 3);
+  if (scenario === 'rectangle') term.select(0, 0, term.cols + 3);
   const initial = term.rows;
   const listener = term.onResize(({rows}) => {
     if (rows === initial) return;
@@ -52,10 +53,8 @@ async function dragToWrap(page: Page, {cols, rows}: {cols: number; rows: number}
   await page.mouse.up();
 }
 
-async function checkHardBreak(page: Page, terminal: JSHandle<Terminal>) {
-  const {left, top, height} = await terminal.evaluate(async (term) => {
-    term.reset();
-    await new Promise<void>((resolve) => term.write('ABC\r\nDEF', resolve));
+async function checkHardBreak(app: ElectronApplication, page: Page, terminal: JSHandle<Terminal>, rows: number) {
+  const {left, top, height} = await terminal.evaluate((term) => {
     const screen = term.element?.querySelector('.xterm-screen');
     if (!screen) throw new Error('Missing xterm screen');
     const rect = screen.getBoundingClientRect();
@@ -68,6 +67,15 @@ async function checkHardBreak(page: Page, terminal: JSHandle<Terminal>) {
   const mouse = await terminal.evaluate((term) => ({text: term.getSelection(), range: term.getSelectionPosition()}));
   expect(mouse.range).toEqual({start: {x: 0, y: 0}, end: {x: 0, y: 1}});
   expect(mouse.text).toBe('ABC\n');
+  await fitWindow(app, page, 560);
+  const after = await terminal.evaluate((term) => ({
+    rows: term.rows,
+    text: term.getSelection(),
+    range: term.getSelectionPosition()
+  }));
+  expect(after.rows).toBeGreaterThan(rows);
+  expect(after.text).toBe('');
+  expect(after.range).toBeUndefined();
   // A public length-based selection ends on the preceding row, omitting the hard break.
   const api = await terminal.evaluate((term) => {
     term.select(0, 0, term.cols);
@@ -77,7 +85,7 @@ async function checkHardBreak(page: Page, terminal: JSHandle<Terminal>) {
   expect(api.text).toBe('ABC');
 }
 
-async function checkSelection(app: ElectronApplication, scenario: Scenario | 'hard break') {
+async function checkSelection(app: ElectronApplication, scenario: Scenario) {
   const page = await app.firstWindow();
   await waitForRendererReady(page, 15_000);
   await fitWindow(app, page, 450);
@@ -89,8 +97,8 @@ async function checkSelection(app: ElectronApplication, scenario: Scenario | 'ha
     return capture.terminal as Terminal;
   });
   try {
-    if (scenario === 'hard break') return await checkHardBreak(page, terminal);
     const grid = await terminal.evaluate(selectBeforeFit, scenario);
+    if (scenario === 'hard break') return await checkHardBreak(app, page, terminal, grid.rows);
     const wrapped = scenario === 'wrapped';
     if (wrapped) await dragToWrap(page, grid);
     const read = () =>
