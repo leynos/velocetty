@@ -254,6 +254,21 @@ function createHarness(options: HarnessOptions = {}) {
   };
 }
 
+function expectOnlyPendingData(harness: ReturnType<typeof createHarness>) {
+  const dispatched = dispatchMock.mock.calls
+    .map(([action]) => action)
+    .filter((action) => isDispatchableAction(action))
+    .filter((action) => action.type === SESSION_PTY_DATA);
+  expect(dispatched).toMatchObject([{uid: ownerUid, data: 'pending'}]);
+  expect(harness.writes.get(ownerUid)).toHaveLength(1);
+}
+
+function expectOnlyPendingFrame(harness: ReturnType<typeof createHarness>) {
+  const frames = harness.transportMock.emit.mock.calls.filter(([event]) => event === 'session data');
+  expect(frames).toEqual([['session data', ownerUid + 'pending']]);
+  expectOnlyPendingData(harness);
+}
+
 test('main exhaustion exits one owner, cancels its restore and preserves the peer', () => {
   const harness = createHarness({mainInitialOffset: limit - Buffer.byteLength('pending')});
   try {
@@ -265,7 +280,7 @@ test('main exhaustion exits one owner, cancels its restore and preserves the pee
     const peerOutput = harness.attachOutput(peerUid, true);
 
     owner.emitOutput('pending');
-    expect(harness.writes.get(ownerUid)).toHaveLength(1);
+    expectOnlyPendingFrame(harness);
     owner.setFlushOutput(() => owner.emitOutput('unaccounted'));
     ownerOutput.updateVisibility(false, () => {});
     ownerOutput.updateVisibility(true, (token) =>
@@ -276,6 +291,7 @@ test('main exhaustion exits one owner, cancels its restore and preserves the pee
     expect(peer.exitCalls).toBe(0);
     expect(harness.outputs.lookup(ownerUid)).toBeUndefined();
     expect(harness.outputs.lookup(peerUid)).toBe(peerOutput);
+    expectOnlyPendingFrame(harness);
     expect(harness.lifecycle.warnings).toContainEqual({category: 'output-offset-exhausted', side: 'main'});
     expect(harness.lifecycle.events.slice(-4)).toEqual([
       'main-exhausted',
@@ -318,7 +334,9 @@ test('renderer exhaustion closes its handle before diagnostics and exit, then ig
     expect(harness.barriers).toContainEqual({uid: asSessionId(ownerUid), token: 1, bytes: 7});
 
     expect(ownerOutput.recordReceivedBytes('')).toEqual({kind: 'accepted', total: limit});
+    expectOnlyPendingData(harness);
     owner.emitOutput('overflow');
+    expectOnlyPendingData(harness);
 
     expect(harness.lifecycle.events.slice(-2)).toEqual(['renderer-exhausted', 'session-exit']);
     expect(owner.exitCalls).toBe(1);
