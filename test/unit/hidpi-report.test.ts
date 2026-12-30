@@ -194,6 +194,13 @@ test('trial persistence writes observations before host capture and keeps the di
   expect(calls.value).toBe(2);
   expect(report.host).toBeNull();
   expect(report.workspaceXterm).toBe('5.3.0');
+  expect(report.frames).toEqual(trial.hashes);
+  expect(report.cells).toBe(trial.cells);
+  expect(report.physical).toEqual({width: trial.first.width, height: trial.first.height});
+  // The large payloads belong in the separate PNGs and cells.json.
+  expect(report).not.toHaveProperty('pictures');
+  expect(report).not.toHaveProperty('state');
+  expect(report).not.toHaveProperty('first');
 });
 
 test('the viewport settles before the grid write and first capture', async () => {

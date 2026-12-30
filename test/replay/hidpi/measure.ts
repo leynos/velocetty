@@ -167,17 +167,6 @@ async function referenceControl(
   });
 }
 
-function assembleReport(
-  config: Configuration,
-  xtermVersion: string,
-  trial: PersistTrialInput['trial'],
-  textSurface: ReturnType<typeof compareText> | null,
-  host: Awaited<ReturnType<Ports['requestHostCapture']>>
-) {
-  const {first, hashes, deviations, cells, pane, window} = trial;
-  return buildReport({xtermVersion, config, window, pane, cells, first, hashes, deviations, textSurface, host});
-}
-
 async function persistReport(save: Ports['save'], report: ReturnType<typeof buildReport>) {
   await save('report.json', JSON.stringify(report, null, 2));
 }
@@ -193,7 +182,7 @@ export async function persistTrial({app, config, ports, trial, fonts}: PersistTr
   }
 
   const host = await requestHostCapture(app);
-  const report = assembleReport(config, xtermVersion, trial, textSurface, host);
+  const report = buildReport({...trial, config, xtermVersion, textSurface, host});
   await persistReport(save, report);
   return report;
 }
